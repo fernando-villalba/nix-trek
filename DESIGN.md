@@ -64,6 +64,29 @@ nobody does"):
 7. **The command behind every view.** Always visible, one key to copy. The
    tool teaches Nix instead of hiding it.
 
+### Rules for the commands we show
+
+1. **New CLI first** (`nix path-info`, `nix store gc`, `nix why-depends`).
+   **Old CLI only when the new one can't do the job** (`nix-store --gc
+   --print-roots`, `--print-dead`, `-q --referrers`), with a note saying so:
+   *"no `nix` equivalent; this is the old command"*. Each of those notes is a
+   `wtf-nix.md` entry made visible.
+2. **Runnable on this machine.** The new CLI is still behind
+   `experimental-features = nix-command`. If it isn't enabled here, a copied
+   `nix path-info …` just fails. So we check `nix config show
+   experimental-features` at startup; if the feature is off, the command is
+   shown with `--extra-experimental-features nix-command` added, and a one-line
+   hint about how to enable it for good.
+3. **Honest about being an equivalent.** We read the store from SQLite, not
+   by running the command we show. So the strip says "same answer as" rather
+   than implying we ran it. A test runs every shown command on the dev VM and
+   checks it gives our answer.
+4. **A pipeline when no single command exists**, said plainly: *"no single
+   Nix command; this is the pipeline"* (for example, the store total via
+   `nix path-info --all -s | awk …`).
+5. **Where the new CLI has no counterpart at all,** show the tool that owns
+   the job: `nixos-rebuild`, `nix-collect-garbage -d` (old generations).
+
 ---
 
 ## 3. Name
@@ -88,19 +111,18 @@ what people say when they first see it.
 
 ---
 
-## 4. Inspiration, distilled
+## 4. Interaction ideas
 
-We study four kinds of terminal app for **patterns**, not looks. We don't
-copy layouts, colours or keymaps.
+The UI ideas we're building on, and what each one becomes here.
 
-| From a… | The pattern worth stealing | How it becomes ours |
-|---|---|---|
-| **container dashboard** | narrow stacked panels on the left, one big detail pane on the right; every action one key, listed at the bottom | the **Inspector**: whatever is selected, anywhere, gets a full card on the right |
-| **cluster navigator** | `:` jumps to any kind of resource; `/` filters everything; drill down with Enter, back with Esc; breadcrumbs | `:` is a **palette for questions** (`:which pg_isready`, `:why zlib`), not resource types; the breadcrumb becomes the **trek trail** |
-| **system monitor** | dense but calm; rounded boxes with titles in the border; gradient meters; braille graphs; themes; mouse works | the **pulse bar**: one meter for the whole store (live / shared / dead), used as a headline, not as decoration |
-| **terminal music player** | personality; one hero element; animation that *means* something; theming as a feature | the **GC critter**: animation only while something is happening, and it shows progress |
+| Idea | What it becomes in nix-trek |
+|---|---|
+| one big detail pane beside the list; every action one key, listed at the bottom | the **Inspector**: whatever is selected, anywhere, gets a full card on the right |
+| `:` to jump anywhere; `/` to filter any list; Enter drills down, Esc goes back; breadcrumbs | `:` is a **palette for questions** (`:which pg_isready`, `:why zlib`); the breadcrumb becomes the **trek trail** |
+| dense but calm screens; rounded boxes with titles in the border; gradient meters; braille graphs; themes; mouse support | the **pulse bar**: one meter for the whole store (live / shared / dead), used as a headline, not as decoration |
+| personality; one hero element; animation that *means* something; theming as a feature | the **GC critter**: animation only while something is happening, and it shows progress |
 
-### Principles that come out of this
+### Principles
 
 - **Calm by default, dense on demand.** First screen: under ten numbers. You
   drill in for the rest.
@@ -542,7 +564,7 @@ of cells, and these characters split each cell into finer pieces:
 | box drawing | `╭─╮ │ ╰─╯ ├ ┬` | — | panels with rounded corners |
 | block eighths | `▏▎▍▌▋▊▉█` and `▁▂▃▄▅▆▇█` | 8 steps | meters that move smoothly, not in jumps |
 | shades | `░▒▓█` | 4 levels | the live / shared / dead bar |
-| **braille** | `⠁⠃⠇⡇⣇⣧⣷⣿` | **2×4 dots** | line graphs, sparklines (the system-monitor look) |
+| **braille** | `⠁⠃⠇⡇⣇⣧⣷⣿` | **2×4 dots** | line graphs, sparklines |
 | **half blocks** | `▀` with different fg and bg colour | **1×2 pixels, full colour** | pixel art: the critter |
 | truecolor | `ESC[38;2;r;g;bm` | 16M colours | gradients across a meter |
 
@@ -572,7 +594,7 @@ check.
 
 | Where | What runs there | Rules |
 |---|---|---|
-| **`nix-trek-dev` VM** (OrbStack, NixOS, to be created) | building, tests, gc, deleting generations, seeding fake history | anything goes; rebuild it from scratch whenever |
+| **`nix-trek` VM** (OrbStack, NixOS 25.11, Nix 2.31, flakes on) | building, tests, gc, deleting generations, seeding fake history | anything goes; rebuild it from scratch whenever |
 | **Mac** (plain Nix 2.35) | editing; checking the Mac build works | read-only against the Mac's store |
 | **`nix-tutorial` VM** (the course) | occasional runs against a real, messy store | **read-only, never destructive** |
 
@@ -612,7 +634,7 @@ check.
 | Performance | budgets in section 10, checked in CI |
 | Drawing | Unicode blocks, braille and half-blocks with truecolor, via ratatui |
 | Critter | panda (half-block pixel art; text fallback) |
-| Dev setup | dedicated `nix-trek-dev` VM for building and destructive tests, seeded by script; Mac and `nix-tutorial` read-only |
+| Dev setup | dedicated `nix-trek` VM for building and destructive tests, seeded by script; Mac and `nix-tutorial` read-only |
 
 ### Open
 
