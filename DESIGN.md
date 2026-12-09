@@ -64,6 +64,56 @@ nobody does"):
 7. **The command behind every view.** Always visible, one key to copy. The
    tool teaches Nix instead of hiding it.
 
+### Replacing nix-tree and nix-du
+
+Goal: someone who uses either tool today never needs it again. That means
+**everything they do (parity)**, then **the failures logged in
+`wtf-nix.md` fixed**. Feature lists read from both repos on 2026-12-09.
+
+#### Parity: what they do that we must also do
+
+| Feature | Who has it | Our design | Status |
+|---|---|---|---|
+| browse any closure, hjkl navigation | nix-tree | store view (section 6) | ✓ |
+| why-depends from the selection | nix-tree `w` | why tree, inverted, direct users first | ✓ better |
+| search, sort, yank path | nix-tree `/` `s` `y` | `/` filter, sort key, `y` yank | ✓ |
+| NAR size, closure size, **added size** | nix-tree | "alone", "with everything it needs", **"frees alone"** (added size is the same idea, computed by the dominator tree) | ✓ |
+| build-time graph (`--derivation`) | nix-tree | the BUILD closure on the package card | ✓ |
+| **any installable, even unbuilt** (`nixpkgs#hello`) | nix-tree | **missing.** The DB only knows what's on disk. Use the CLI backend: evaluate, then query the closure | added |
+| **remote stores** (`--store https://cache.nixos.org`) | nix-tree | **missing.** "How big is this before I download it?" Same CLI backend with `--store` | added |
+| which roots hold the space, sized | nix-du | roots view; sizes that add up | ✓ better |
+| `--root PATH`, `--min-size`, `-n` biggest | nix-du | closure query, filters; thresholds that adapt, never hide everything | ✓ |
+| **store optimisation (hard links)** | nix-du `-O` | **missing.** With `auto-optimise-store`, identical files are shared between paths, so summed sizes overstate disk use. Detect it, and show both "Nix size" and "on disk", labelled | added |
+| graph export (`--dot`) | both | **missing.** I had limited output to text and JSON. Both tools offer dot, and people use it for pictures | added, graph-shaped queries only (`closure`, `why`, `roots`) |
+
+The CLI backend from section 9 (the fallback for unknown DB schemas) does
+double duty here: it is also how we look at things that aren't in the
+local store.
+
+#### Better: their logged failures become acceptance tests
+
+Each one is a test on the dev VM's seeded store: the screen must answer it
+in one look.
+
+| Logged failure (`wtf-nix.md`) | Our answer |
+|---|---|
+| nix-tree `w`: 53 full routes of ~200 characters, the deciding line last | direct users first, collapsed, verdict line on top |
+| nix-tree shows one closure at a time; "what is actually big across the store?" needs SQL | overview of the whole store, sizes that add up |
+| nix-tree `--tree` style repeats and self-references | each path once; repeats say "shown above" |
+| nix-du: the octagon means "root" or "package" depending on a flag | one glyph per kind, in every mode |
+| nix-du: box labels "may or may not have a meaning" | bundles named biggest member + count |
+| nix-du: 41.7 GB of dead paths never drawn | dead space is the headline when there is any |
+| nix-du: a 506 MB shared system shown as 19 B, 18 B, 35 B… | "frees 52 MB alone; 506 MB shared with /run/current-system" |
+| nix-du: `{filtered out}`, `{transient}` unexplained | thresholds adapt; running programs named |
+| nix-du: `1m ago` means one month | plain ages: `1 month` |
+| nix-du prints Graphviz source; colour on an unlabelled scale | a real screen; dot export only on request |
+
+**Where we will not be better:** neither tool needs a database read or
+handles a live view, so on a tiny store their speed will feel the same as
+ours. And nix-du's dot picture of the whole store is a genuinely different
+view, a graph you can look at as a whole. A terminal tree doesn't replace
+it, which is why dot export stays.
+
 ### Rules for the commands we show
 
 1. **New CLI first** (`nix path-info`, `nix store gc`, `nix why-depends`).
@@ -325,6 +375,7 @@ Nix) and the `nix-trek` command (to script it).
 | **plain text** | default when piped | no colour, stable columns, one record per line, for `grep`/`awk` |
 | **`--json`** | asked for | one JSON document, versioned schema |
 | **`--json --watch`** | asked for | NDJSON: one JSON line now, and another each time the store changes |
+| **`--dot`** | asked for, graph-shaped queries only (`closure`, `why`, `roots`) | Graphviz source, for pictures; parity with nix-tree and nix-du |
 
 Not YAML, TOML, CSV or anything else. Every format is a promise to
 maintain, and `jq` turns JSON into all of them.
@@ -507,6 +558,8 @@ through the CLI, and still well under a second through SQLite.
 | GC roots, including running programs | `nix-store --gc --print-roots` | only the daemon can see every process's roots; it's also exactly what gc uses |
 | generations | profile symlinks on disk + `nix profile history` | |
 | declared at | `nix eval` on `definitionsWithLocations` | NixOS only |
+| closures of things not on disk (`nixpkgs#hello`, a binary cache) | `nix path-info -r --json [--store URL]` | the DB only knows the local store |
+| real disk use when the store is optimised | `nix config show auto-optimise-store`, then file link counts | hard links make summed sizes overstate disk use |
 | gc, deleting generations | `nix store gc` / `nix-collect-garbage` | **all writes go through Nix**, never around it |
 
 ### Platforms: NixOS first, Mac too
@@ -624,7 +677,8 @@ check.
 |---|---|
 | Scope | the one question; a query engine with a TUI and a CLI as equal faces; assertion tool later, same core |
 | Language | Rust, ratatui, cargo workspace with a core crate |
-| Data output | text (tty), plain text (pipe), `--json`, `--json --watch` (NDJSON); versioned schema; nothing else |
+| Data output | text (tty), plain text (pipe), `--json`, `--json --watch` (NDJSON), `--dot` for graph queries; versioned schema; nothing else |
+| nix-tree / nix-du | full parity (incl. unbuilt installables, remote stores, hard-link-aware sizes), and their logged failures as acceptance tests |
 | Name | `nix-trek` (provisional) |
 | Views (MVP) | overview, generations, packages, store, roots & garbage |
 | Rebuild view | not in MVP (`nh` + `nom` cover it) |
