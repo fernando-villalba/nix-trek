@@ -13,21 +13,29 @@ found while learning). This document turns them into a product.
 
 > **What is on my system, why is it there, and what happens if I change it?**
 
-Every screen answers part of that question. A feature that answers a
-different question (managing config, running deployments, editing modules)
-is out of scope. The outside review warned against building "a NixOS
-management suite", and this rule is how we avoid it.
+Every screen and every command answers part of that question. A feature
+that answers a different question (managing config, running deployments,
+editing modules) is out of scope. The outside review warned against building
+"a NixOS management suite", and this rule is how we avoid it.
 
-The second tool from the notes, the **assertion tool** for agents and CI, is
-**not** this app. They will share a data layer (section 8) and nothing else.
+**It is a query engine with several faces, not a TUI with a `--json`
+flag.** The full-screen app is the face most people will see, but every
+answer it shows is also available as a command, in text or JSON, for
+scripts, agents and desktop widgets (section 7).
+
+The second tool from the notes, the **assertion tool** for agents and CI,
+asks a different question (*does this built config contain what I
+intended?*). It stays separate for now, but it will use the same query
+layer. Whether it becomes `nix-trek check` or its own binary is an open
+question (section 13).
 
 ### Who it is for
 
-| | Newcomer | Operator |
-|---|---|---|
-| Wants | a mental model: what a root, generation or closure *is* | answers fast: what is big, what is safe to delete |
-| Served by | the three-layer picture, plain words, the command strip | the overview, sizes that add up, one-key actions |
-| Risk if we ignore them | it's another tool full of jargon | it's a tutorial they outgrow |
+| | Newcomer | Operator | Other programs |
+|---|---|---|---|
+| Wants | a mental model: what a root, generation or closure *is* | answers fast: what is big, what is safe to delete | the same facts, as data |
+| Served by | the three-layer picture, plain words, the command strip | the overview, sizes that add up, one-key actions | `nix-trek <query> --json`, `--watch` |
+| Risk if we ignore them | it's another tool full of jargon | it's a tutorial they outgrow | they scrape our text output, and break |
 
 Design for the newcomer first, but never slow the operator down. That means
 explanations sit one key away, not on screen by default.
@@ -244,7 +252,7 @@ The **why** tab (`w`) in the Inspector, from the notes' mockup:
 
 The critter stays from the notes, but only during GC. Whether Nix emits
 progress during gc (`--log-format internal-json`) is an open question
-(section 12).
+(section 13).
 
 ### The palette (`:`): ask a question from anywhere
 
@@ -261,7 +269,80 @@ search of the local store only, and it says which it used.
 
 ---
 
-## 7. Visual language
+## 7. Commands and data output
+
+Everything the app shows is a **query**, and every query is also a command.
+The TUI is one client of the query layer; the CLI is another. They call the
+same Rust functions and get the same structs. That's what keeps the JSON
+from rotting: it isn't a side feature someone has to remember to update. It
+*is* the data the screen is drawn from.
+
+### The commands
+
+```
+nix-trek                         the full-screen app
+nix-trek status                  the pulse bar: store size, live/shared/dead, current gen, warnings
+nix-trek roots                   every GC root, with its cause and what it frees alone
+nix-trek gens [profile]          generations, with what each frees alone
+nix-trek why <path|pkg>          direct users, as a tree
+nix-trek impact <path|pkg|gen>   removal estimate: frees alone, shared with whom, held by what
+nix-trek closure <x> [--build]   what it needs to run (or build), each path once
+nix-trek which <program>         program → package
+nix-trek explain                 the plain-language story of the store (first milestone)
+```
+
+These match the TUI's views and Inspector tabs one to one, so the TUI's
+command strip can show **two** equivalents: the raw Nix pipeline (to learn
+Nix) and the `nix-trek` command (to script it).
+
+### Three output modes, and no more
+
+| Mode | When | Shape |
+|---|---|---|
+| **text** | default when stdout is a terminal | aligned, coloured, the same words as the TUI |
+| **plain text** | default when piped | no colour, stable columns, one record per line, for `grep`/`awk` |
+| **`--json`** | asked for | one JSON document, versioned schema |
+| **`--json --watch`** | asked for | NDJSON: one JSON line now, and another each time the store changes |
+
+Not YAML, TOML, CSV or anything else. Every format is a promise to
+maintain, and `jq` turns JSON into all of them.
+
+### The JSON contract
+
+- **Versioned.** Every document carries `"schema": 1`. Adding fields is
+  allowed; renaming or removing one means `schema: 2`.
+- **Raw numbers.** Sizes in bytes, times as Unix seconds. The consumer
+  formats them; we don't send `"1.2 GiB"` strings to be parsed back.
+- **The same words as the UI.** `frees_alone_bytes`, `shared_bytes`,
+  `cause: "generation"`. The vocabulary rule (one word per idea) applies to
+  field names too.
+- **Uncertainty is data.** `"confidence": "low"`, `"estimate": true`,
+  `"type": "unknown"`. Never a guess that looks certain.
+- **Errors are JSON too** when `--json` is set, with meaningful exit codes
+  (0 ok, 1 query failed, 2 usage error).
+- Documented and tested: a JSON Schema file in the repo, and snapshot tests
+  on the VM's store.
+
+### Example: a desktop widget
+
+A Noctalia plugin (QML) runs a command and reads its stdout. It can read the
+whole output at the end, or line by line as it arrives. The watch mode is
+built for the line-by-line case:
+
+```
+$ nix-trek status --json --watch
+{"schema":1,"store_bytes":47029522432,"dead_bytes":44775096320,"live_bytes":1503238553,"shared_bytes":751619276,"current_generation":7,"warning":{"kind":"gc_available","bytes":44775096320}}
+{"schema":1,"store_bytes":2254426112,"dead_bytes":0, … }      ← printed only after a gc
+```
+
+The plugin starts one long-running process and gets a new line only when
+something changed. That means no polling and no CPU use while idle. (Polling
+would also work: startup is ~20 ms. But watching is cleaner.) The same
+output feeds a Mac menu-bar widget, a status line, or an agent.
+
+---
+
+## 8. Visual language
 
 ### Glyphs: one per kind, everywhere
 
@@ -302,7 +383,7 @@ meters, with degradation to 256 and 16 colours.
 
 ---
 
-## 8. Architecture and language
+## 9. Architecture and language
 
 ### Recommendation: Rust. Agreed, but for different reasons than speed.
 
@@ -331,9 +412,15 @@ later.
 nix-trek/                    cargo workspace
 ├─ crates/trek-core          data layer: store graph, roots, generations,
 │                            typing, size credit. Reports uncertainty, not verdicts.
-├─ crates/nix-trek           the TUI (ratatui + crossterm)
-└─ (later) crates/nixcheck   the assertion tool, same core
+│                            Queries return plain, serialisable structs.
+├─ crates/nix-trek           ONE binary, three faces over the same queries:
+│    ├─ cli                  text / plain / --json / --watch
+│    └─ tui                  ratatui + crossterm
+└─ (later) assertion tool    same core; subcommand or own binary, undecided
 ```
+
+The TUI never computes anything the CLI can't print. If a number appears on
+screen, there's a query that returns it.
 
 ### Where the data comes from: read the DB, write through Nix
 
@@ -414,7 +501,7 @@ A view never shows an empty NixOS-only panel on a Mac. It just isn't there.
 
 ---
 
-## 9. Performance
+## 10. Performance
 
 Fast and lean from the first commit. These are budgets, checked in CI, not
 hopes:
@@ -444,7 +531,7 @@ How:
 
 ---
 
-## 10. How we draw: it isn't ASCII
+## 11. How we draw: it isn't ASCII
 
 The good-looking terminal apps aren't drawing ASCII art. They use **Unicode
 characters that act as pixels**, plus 24-bit colour. The terminal is a grid
@@ -478,50 +565,54 @@ Falls back to the small text panda `(•ᴥ•)` when the terminal is too small.
 
 ---
 
-## 11. Development setup
+## 12. Development setup
 
-| Where | What runs there |
-|---|---|
-| **Mac** | editing, `cargo build`, tests, running the tool against the Mac's own store |
-| **`nix-tutorial` VM** (OrbStack, NixOS 25.11, Nix 2.31) | running the Linux binary against a real NixOS store, **read-only** |
-| (later) a throwaway VM | testing gc and generation deletion |
+A dedicated VM for development, and the course VM as a read-only reality
+check.
 
-- **Toolchain from a flake dev shell** (`nix develop`): Rust, plus
-  `cargo-zigbuild` + `zig` to cross-compile a static
-  `aarch64-unknown-linux-musl` binary on the Mac. Nothing gets installed
-  globally on either machine.
-- **Getting the binary into the VM:** the VM is isolated (it only sees the
-  `learn-nix` repo), so `scripts/vm.sh` copies the binary over `ssh
-  nix-tutorial@orb` and runs it, the same way `learn-nix` syncs. No OrbStack
-  settings change, and the course's store stays untouched (no Rust
-  toolchain in it).
-- **Never run destructive actions on `nix-tutorial`.** The course depends
-  on what's in its store (a gc there costs the 50-minute Flox build, for
-  one). The gc and delete features get their own disposable VM when we reach
-  them.
-- A bonus: the course VM's store *is* the test corpus. It holds every
-  confusion logged in `wtf-nix.md`.
+| Where | What runs there | Rules |
+|---|---|---|
+| **`nix-trek-dev` VM** (OrbStack, NixOS, to be created) | building, tests, gc, deleting generations, seeding fake history | anything goes; rebuild it from scratch whenever |
+| **Mac** (plain Nix 2.35) | editing; checking the Mac build works | read-only against the Mac's store |
+| **`nix-tutorial` VM** (the course) | occasional runs against a real, messy store | **read-only, never destructive** |
+
+- **Why a separate VM:** it can mount this repo (file sharing on), so
+  `cargo` runs inside it on the real source with no syncing. It can hold the
+  Rust toolchain. And the gc and delete features can be tested for real.
+  None of that is safe on the course VM: a gc there costs the 50-minute
+  Flox build, among other things.
+- **Toolchain from a flake dev shell** (`nix develop`) in this repo, so the
+  same toolchain works in the VM and on the Mac.
+- **A seed script** (`scripts/seed.sh`) builds a realistic store in the dev
+  VM: profile generations, rollbacks, stray `result` links, dead paths, a
+  dev shell root. A fresh VM's store is boring; a scripted one is
+  reproducible, and gives tests known answers ("generation 3 frees 52 MiB
+  alone").
+- **The course VM still matters:** its store holds every confusion logged in
+  `wtf-nix.md`, built by a real person learning. Run the finished binary there
+  read-only, copied over `ssh nix-tutorial@orb`, to check against reality.
 
 ---
 
-## 12. Decisions
+## 13. Decisions
 
 ### Made
 
 | Decision | Choice |
 |---|---|
-| Scope | the one question; visualiser only; assertion tool later, same core |
+| Scope | the one question; a query engine with a TUI and a CLI as equal faces; assertion tool later, same core |
 | Language | Rust, ratatui, cargo workspace with a core crate |
+| Data output | text (tty), plain text (pipe), `--json`, `--json --watch` (NDJSON); versioned schema; nothing else |
 | Name | `nix-trek` (provisional) |
 | Views (MVP) | overview, generations, packages, store, roots & garbage |
 | Rebuild view | not in MVP (`nh` + `nom` cover it) |
 | Safety | read-only by default; every destructive action previews its effect and shows its command |
 | Platforms | NixOS first; Mac (plain Nix) works for everything not NixOS-specific |
 | Data | store graph from SQLite, read-only; roots, eval and every write through `nix`; automatic CLI fallback |
-| Performance | budgets in section 9, checked in CI |
+| Performance | budgets in section 10, checked in CI |
 | Drawing | Unicode blocks, braille and half-blocks with truecolor, via ratatui |
 | Critter | panda (half-block pixel art; text fallback) |
-| Dev setup | build on the Mac in a flake dev shell; run read-only on `nix-tutorial`; destructive tests in a throwaway VM |
+| Dev setup | dedicated `nix-trek-dev` VM for building and destructive tests, seeded by script; Mac and `nix-tutorial` read-only |
 
 ### Open
 
@@ -532,19 +623,23 @@ Falls back to the small text panda `(•ᴥ•)` when the terminal is too small.
 - **Declared at, line level:** feasible at all for `systemPackages`?
 - **Program → package without `nix-index`:** is local-store-only search
   useful, or misleading?
+- **Assertion tool:** `nix-trek check`, or a separate binary? With a shared
+  query layer, merging is cheap; keeping it separate keeps each tool to one
+  question. Decide when we start it.
 - **Mouse:** support clicks and scroll from day one (cheap in ratatui), or
   keyboard only?
 
 ---
 
-## 13. First steps
+## 14. First steps
 
 Following the notes' "cheap first step that tests the idea":
 
-1. **`trek-core` + `nix-trek explain`**: a plain, non-TUI command that
-   prints the overview breakdown (sizes that add up, dead vs alive, frees
-   alone per generation). If this alone makes the model click, build the
-   TUI.
+1. **`trek-core` + the first queries as commands:** `status`, `roots`,
+   `explain`, each in text and `--json`. This is the notes' cheap first
+   step ("explain my store"), and it builds the CLI face before the TUI, so
+   the JSON contract exists from day one. If `explain` alone makes the model
+   click, build the TUI.
 2. **TUI shell:** frame, pulse bar, trail, inspector, command strip, with
    the overview view on real data.
 3. **Why tree + impact estimate:** the store view and its Inspector tabs.
