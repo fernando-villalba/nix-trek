@@ -1,0 +1,555 @@
+# nix-trek: design
+
+A terminal app that makes a Nix system **legible**. You open it and see what is
+on the machine, why each thing is there, and what happens if you remove it.
+You don't have to piece that together from a dozen commands.
+
+Source material: [`wtf-nix.md`](wtf-nix.md) (the complaints, and the gaps
+found while learning). This document turns them into a product.
+
+---
+
+## 1. The one question
+
+> **What is on my system, why is it there, and what happens if I change it?**
+
+Every screen answers part of that question. A feature that answers a
+different question (managing config, running deployments, editing modules)
+is out of scope. The outside review warned against building "a NixOS
+management suite", and this rule is how we avoid it.
+
+The second tool from the notes, the **assertion tool** for agents and CI, is
+**not** this app. They will share a data layer (section 8) and nothing else.
+
+### Who it is for
+
+| | Newcomer | Operator |
+|---|---|---|
+| Wants | a mental model: what a root, generation or closure *is* | answers fast: what is big, what is safe to delete |
+| Served by | the three-layer picture, plain words, the command strip | the overview, sizes that add up, one-key actions |
+| Risk if we ignore them | it's another tool full of jargon | it's a tutorial they outgrow |
+
+Design for the newcomer first, but never slow the operator down. That means
+explanations sit one key away, not on screen by default.
+
+---
+
+## 2. What makes it different
+
+Nothing else does these. They are the product (from the notes' "parts
+nobody does"):
+
+1. **Sizes that add up.** Shared space goes to no single root, so the
+   breakdown sums to the store total.
+2. **Why is this here?** Start from any path and list its *direct users*.
+   Each one expands upward, collapsed by default, with route counts. You
+   never get a wall of repeated full routes.
+3. **What if I remove it?** An *impact estimate*: what it frees on its own,
+   what it shares and with whom, and what holds it. It is labelled an
+   estimate.
+4. **GC roots attributed to a cause.** *"`~/repos/x/result`: your build
+   output, pins 300 MiB"*, with `/proc` noise grouped away.
+5. **Typed store entries.** Package, systemd unit, data, profile, or
+   unknown, each with a confidence level.
+6. **Declared at.** A package maps back to the module file that added it
+   (file level now, line level later, maybe).
+7. **The command behind every view.** Always visible, one key to copy. The
+   tool teaches Nix instead of hiding it.
+
+---
+
+## 3. Name
+
+**`nix-trek`, kept for now.** It's free on GitHub and it fits the core
+interaction: you *trek* through the graph (store → package → who uses it →
+which root holds that), and the breadcrumb trail at the top of the screen is
+literally your trek. The trail is an important UI element (section 5), so
+the name has earned its place.
+
+Other candidates if it stops fitting:
+
+| Name | Pitch | Concern |
+|---|---|---|
+| `nix-trek` | journey through the graph; the trail is the UI | "trek" hints at travel more than insight |
+| `rootline` | everything is explained by what roots hold it | sounds like a utility, not a place you explore |
+| `nixlens` / `nix-scope` | seeing inside | small repos already use both names |
+| `nix-atlas` | a map of your system | a 2★ repo exists; "atlas" is overused |
+
+Revisit once the overview screen exists. The right name usually comes from
+what people say when they first see it.
+
+---
+
+## 4. Inspiration, distilled
+
+We study four kinds of terminal app for **patterns**, not looks. We don't
+copy layouts, colours or keymaps.
+
+| From a… | The pattern worth stealing | How it becomes ours |
+|---|---|---|
+| **container dashboard** | narrow stacked panels on the left, one big detail pane on the right; every action one key, listed at the bottom | the **Inspector**: whatever is selected, anywhere, gets a full card on the right |
+| **cluster navigator** | `:` jumps to any kind of resource; `/` filters everything; drill down with Enter, back with Esc; breadcrumbs | `:` is a **palette for questions** (`:which pg_isready`, `:why zlib`), not resource types; the breadcrumb becomes the **trek trail** |
+| **system monitor** | dense but calm; rounded boxes with titles in the border; gradient meters; braille graphs; themes; mouse works | the **pulse bar**: one meter for the whole store (live / shared / dead), used as a headline, not as decoration |
+| **terminal music player** | personality; one hero element; animation that *means* something; theming as a feature | the **GC critter**: animation only while something is happening, and it shows progress |
+
+### Principles that come out of this
+
+- **Calm by default, dense on demand.** First screen: under ten numbers. You
+  drill in for the rest.
+- **One selection, many lenses.** Selecting something updates the Inspector,
+  the trail and the command strip together. Same idea as the notes' "selected
+  item highlighted in all three columns".
+- **Colour encodes state, never decoration.** Live, shared, dead, current
+  and at risk each get a fixed colour. Nothing else is coloured.
+- **A shape never changes meaning** (rule from the notes). One glyph per
+  kind, in every view.
+- **Motion means work.** Spinners and the critter appear only while Nix is
+  doing something. Nothing moves when idle.
+- **Read-only until you press a key that says otherwise.** Destructive
+  actions always show a preview of what gets freed, plus the exact command.
+
+---
+
+## 5. Layout
+
+One frame, five zones. Every view fills the same frame.
+
+```
+╭─ nix-trek ─────────────────────────────────────────────── macOS · Nix 2.35.4 ─╮
+│ ① PULSE BAR    store size meter · current generation · the one warning        │
+╰───────────────────────────────────────────────────────────────────────────────╯
+╭ ¹overview  ²generations  ³packages  ⁴store  ⁵roots ─────╮╭ inspector ─────────╮
+│ ② TREK TRAIL  store › python3 › used by › fish          ││ ④ INSPECTOR       │
+│                                                         ││ card for whatever │
+│ ③ MAIN LIST                                             ││ is selected       │
+│   the view's rows; ▸ expands, ⏎ drills in               ││ tabs: why · roots │
+│                                                         ││ · closure · impact│
+╰─────────────────────────────────────────────────────────╯╰───────────────────╯
+ ⑤ $ nix path-info -rSh /nix/store/…-python3-3.12.8                 c copy  ? why
+ ⏎ open  w why  r roots  d diff  / filter  : ask  x act  ? help           q quit
+```
+
+| Zone | Job | Rules |
+|---|---|---|
+| ① Pulse bar | the headline: how big, how much dead, anything wrong | at most one warning; it links to the view that explains it |
+| ② Trek trail | where you are and how you got here | Esc walks back one step; clicking a crumb jumps |
+| ③ Main list | the view's rows | every number labelled; bundles named "biggest + N paths" |
+| ④ Inspector | full card for the selection | same card layout everywhere; collapses under ~110 columns |
+| ⑤ Command strip + keys | the Nix command for this screen; the keys valid *here* | says "no single Nix command; this is the pipeline" when that's the truth |
+
+**Narrow terminals:** under ~110 columns the Inspector becomes a pane you
+toggle with `i`. Under ~70, the pulse bar shrinks to one line. It never
+truncates numbers, only names (from the middle: `python3-…-3.12.8`).
+
+---
+
+## 6. Views
+
+Five views for the MVP. Rebuild (view 6 in the notes) waits: `nh` and `nom`
+already cover it, and it is not part of the one question.
+
+### ¹ Overview: the store at a glance
+
+```
+╭─ nix-trek ───────────────────────────────────────────── macOS · Nix 2.35.4 ─╮
+│ store 43.8 GiB  ▕██▓▓░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░▏  dead 41.7 GiB    │
+│                  live 1.4 · shared 0.7 · dead 41.7       gc frees it, safe │
+╰─────────────────────────────────────────────────────────────────────────────╯
+╭ ¹overview ──────────────────────────────────────╮╭ inspector ──────────────╮
+│ WHERE THE SPACE IS                    adds up ✓ ││ ◆ dead paths            │
+│  ░ dead (gc would free)    41.7 GiB  8,107 paths││   41.7 GiB · 8,107      │
+│  ◆ only profile gens 1–13   612 MiB             ││                         │
+│  ◆ only system gen 42       488 MiB             ││ nothing points at them. │
+│  ▣ shared by 2+ roots       701 MiB  glibc + 311││ mostly build-time deps  │
+│  ◆ only build results        92 MiB  2 roots    ││ (BUILD minus RUN).      │
+│  ◆ only running programs     18 MiB  nix-daemon ││                         │
+│                                                 ││ x  collect garbage …    │
+│ GENERATIONS        7 of 13 current · 1 → 7     ││                         │
+│  ●──●──●──●──●──●──◉  ·  ·  ·  ·  ·  ·          ││                         │
+╰─────────────────────────────────────────────────╯╰─────────────────────────╯
+ $ nix-store --gc --print-dead | wc -l   (the new CLI only gives a count)
+```
+
+### ² Generations: the three-layer picture
+
+The notes' own diagram becomes the view. Select a generation and all three
+columns light up.
+
+```
+ GENERATION          LINK (= GC ROOT)        STORE                   FREES ALONE
+ 5  rg 14.1.1   ───► profile-5-link   ───►  …-profile ─► rg 14.1.1     52 MiB
+ 6  rg 15.1.0   ───► profile-6-link   ───►  …-profile ─► rg 15.1.0      0 B  shared w/ 7
+▶7  (current)   ───► profile-7-link ◄ current …-profile                 —   can't: current
+```
+
+- One word: **generation**. The `history` number and the on-disk link name
+  are shown beside it, so the three names visibly mean one thing.
+- `d` on two generations: diff, as added / removed / changed with sizes.
+- `x`: delete generation, with a preview of what it frees alone first.
+
+### ³ Packages: what you asked for, what you got
+
+| column | example |
+|---|---|
+| name, version | `nautilus 47.2` |
+| how it got here | **direct** (you asked) · **pulled in** by 3 |
+| size | `38 MiB with everything it needs` · `4 MiB alone` |
+| declared at | `modules/desktop.nix` (file level; NixOS only) |
+| profile entry | asked `flake:nixpkgs`, got `nixpkgs@a1b2c3` (24.11) |
+
+### ⁴ Store: browse, typed, each path once
+
+Tree view of a closure, **each path shown once**; repeats collapse to
+"↑ shown above". Self-references are omitted. A package card shows both
+closures:
+
+```
+ ● hello 2.12.3                                       package · high confidence
+   RUN    5 paths    47 MiB   hello, glibc, libgcc, libidn2, libunistring
+   BUILD  350 paths           gcc-15.3.0, bash, coreutils, … bootstrap-tools
+          cached ✓  one download, nothing below it gets built
+          after a build, BUILD minus RUN is garbage
+```
+
+The **why** tab (`w`) in the Inspector, from the notes' mockup:
+
+```
+ shadow-4.18.0                                74 MiB with everything it needs
+ can't remove: the system refers to it directly (and 8 others use it)
+
+ ▾ used directly by 9
+   ● nixos-system-…                ← the system itself: this alone settles it
+   ▸ system-path                   the systemPackages folder (sw)
+   ▸ util-linux-2.41.4-bin         6 routes
+   ▸ security-wrapper-… (4)        sg, newgrp, newuidmap, newgidmap
+```
+
+### ⁵ Roots & garbage
+
+- Every root, **with a cause**: generation, build result, dev shell, running
+  program (named), or unknown.
+- `/proc` roots grouped into one row: "running programs (92)", expandable
+  to process names.
+- `x` → GC, with live progress:
+
+```
+╭ collecting garbage ─────────────────────────────────────────────────╮
+│                                                                     │
+│      (•ᴥ•)      ▕████████████░░░░░░░░░░░░░░░░░▏  14.2 / 41.7 GiB     │
+│     /(  )\        3,021 of 8,107 paths   ·   ~2 min left            │
+│    ▁▁▁▁▁▁▁▁                                                         │
+│                                                                     │
+╰ $ nix-store --gc ─────────────────────────────────── esc: background ╯
+```
+
+The critter stays from the notes, but only during GC. Whether Nix emits
+progress during gc (`--log-format internal-json`) is an open question
+(section 12).
+
+### The palette (`:`): ask a question from anywhere
+
+```
+ : which pg_isready      → postgresql 17.10   (bin/pg_isready)
+ : why zlib              → opens the why tree
+ : roots ~/repos         → roots under this folder
+ : size                  → store total, with the command that computes it
+```
+
+`which` covers the "program → package" gap, hit twice in one day while
+learning. It needs a file index: `nix-locate` if installed, otherwise a
+search of the local store only, and it says which it used.
+
+---
+
+## 7. Visual language
+
+### Glyphs: one per kind, everywhere
+
+| glyph | kind | example |
+|---|---|---|
+| `◆` | GC root | `profile-7-link`, `./result` |
+| `●` | package | `hello-2.12.3` |
+| `▣` | bundle of paths | `glibc + 311 paths` |
+| `⚙` | systemd unit | `unit-save-hwclock.service` |
+| `◇` | data / source | a copied-in file, `ca` hash, no deriver |
+| `·` | unknown | typed, but not confidently |
+
+Low-confidence types show the glyph dimmed with a `?` on hover/inspect.
+Plain Unicode only. Nerd Font icons are an optional theme, never required.
+
+### Colour: semantic tokens, not hex codes
+
+| token | meaning |
+|---|---|
+| `live` | held by a root |
+| `shared` | held by 2+ roots; nobody alone frees it |
+| `dead` | gc would delete it |
+| `current` | the running generation / system |
+| `risk` | an action would remove something in use |
+| `muted` | commands, hints, units |
+
+Themes map tokens to colours. Ship two (dark, light) plus one with personality;
+detect `NO_COLOR` and fall back to glyphs + bold. Truecolor gradients in
+meters, with degradation to 256 and 16 colours.
+
+### Words and numbers
+
+- **Every number says what it counts:** "frees alone", "with everything it
+  needs", "shared with 3 roots". Never a bare size.
+- **IEC units, always:** `MiB`, `GiB`. Plain ages: `3 days`, `1 month`,
+  never `1m`.
+- **Estimates are labelled** as estimates. "Unknown" is a valid answer.
+
+---
+
+## 8. Architecture and language
+
+### Recommendation: Rust. Agreed, but for different reasons than speed.
+
+Speed is a weaker argument than it looks. The slow parts are Nix itself
+(evaluation, gc) and disk I/O, and any of these languages would wait on them
+equally. What actually decides it:
+
+| | **Rust** (ratatui) | Go (bubbletea + lipgloss) | Haskell (brick) |
+|---|---|---|---|
+| Looks out of the box | very good; canvas, braille, gradients; you style it all | best defaults; polish comes free | plain |
+| Nix ecosystem | `nh`, `dix`, `nix-du`, `nix-btm` are Rust; `nix-compat` crate parses store paths, NARs, derivations | little | `nom`, `nix-tree` |
+| Graph work (50k+ paths, shared-space credit, dominators) | `petgraph`, tight memory | fine | fine |
+| Shared core for the assertion tool | a library crate both binaries link | a package; also fine | fine |
+| Iteration speed | slower | fastest | slow |
+| Contributors | largest Nix-tooling crowd | large general crowd | small |
+
+**Rust + ratatui**, because the Nix tooling community already writes Rust,
+there's a crate for the store's formats, and the graph maths is the heart
+of the product. The cost is iteration speed. Go would get a pretty
+prototype on screen sooner, but we'd be fighting it for the graph core
+later.
+
+### Shape
+
+```
+nix-trek/                    cargo workspace
+├─ crates/trek-core          data layer: store graph, roots, generations,
+│                            typing, size credit. Reports uncertainty, not verdicts.
+├─ crates/nix-trek           the TUI (ratatui + crossterm)
+└─ (later) crates/nixcheck   the assertion tool, same core
+```
+
+### Where the data comes from: read the DB, write through Nix
+
+**The rule: read the store graph straight from Nix's SQLite database,
+read-only. Do everything else, and every change, through the `nix`
+command.** The tool never writes to the store or its database, so it cannot
+break anything that Nix would not break itself.
+
+#### What existing tools do (source read 2026-12-09)
+
+| Tool | How it gets the store graph |
+|---|---|
+| `dix` (Rust) | **SQLite, read-only**, with `nix` command fallback if the DB query fails |
+| `nix-du` (Rust) | **links Nix's C++ library** (`libnixstore`) through a C++ wrapper |
+| `nix-tree` (Haskell) | `nix path-info --json` subprocess |
+| `nix-sweep` (Rust) | `nix-store` subprocess, plus reading `/nix/var/nix/gcroots` symlinks |
+| `nh` (Rust) | `nix` subprocess |
+
+So there are three approaches in the wild, and a fourth possible one:
+
+| Approach | Speed | Breaks when… | Verdict |
+|---|---|---|---|
+| **SQLite, read-only** | fastest | Nix changes its schema (it has been version 10 for years; Lix uses the same) | **use for the graph** |
+| `nix … --json` subprocess | ~20× slower, scales with store size | Nix changes its JSON (it has, between versions) | **use for everything else, and as fallback** |
+| link `libnixstore` / the C API | fast | every Nix version change; C++ ABI; Lix vs CppNix | no: ties the binary to one Nix build |
+| speak the daemon protocol | medium; one round trip per path | rarely (it's versioned) | maybe later, for remote stores |
+
+#### Measured (2026-12-09)
+
+| | Mac (5,394 paths) | VM (≈6,400 paths) |
+|---|---|---|
+| SQLite: every path + every reference | **0.02 s** | (no sqlite3 there; same schema) |
+| `nix path-info --all --json` | 0.44 s | 0.45 s |
+| `nix-store --gc --print-roots` | — | 0.04 s |
+
+These are small stores. A desktop NixOS with 50k+ paths would take seconds
+through the CLI, and still well under a second through SQLite.
+
+#### How we read the DB without breaking anything
+
+- Open with `mode=ro` + `PRAGMA query_only` (what `dix` does): SQLite
+  itself refuses any write.
+- **Short reads only.** The DB is in WAL mode. A long-held read transaction
+  doesn't block Nix, but it stops the WAL from being checkpointed. So: take
+  a snapshot, close the transaction, work from memory.
+- **Check the schema before trusting it.** `/nix/var/nix/db/schema` must say
+  `10` and the tables must look right. Otherwise, fall back to the CLI and
+  show a small "slow mode: unknown Nix DB schema" note.
+- **Refresh on change.** Watch `db.sqlite-wal` for writes (a build or gc
+  just happened) and re-snapshot. No polling.
+- **Fall back automatically** for non-local stores (`--store`), unreadable
+  DBs or unknown schemas.
+- **Prove it in tests.** One test runs both backends on the VM and checks
+  that they agree, so a schema change shows up as a red test, not a wrong
+  number on screen.
+
+#### Where each kind of data comes from
+
+| Data | Source | Why |
+|---|---|---|
+| paths, sizes, references, deriver, ca | **SQLite** (`ValidPaths`, `Refs`) | the whole store in milliseconds |
+| GC roots, including running programs | `nix-store --gc --print-roots` | only the daemon can see every process's roots; it's also exactly what gc uses |
+| generations | profile symlinks on disk + `nix profile history` | |
+| declared at | `nix eval` on `definitionsWithLocations` | NixOS only |
+| gc, deleting generations | `nix store gc` / `nix-collect-garbage` | **all writes go through Nix**, never around it |
+
+### Platforms: NixOS first, Mac too
+
+We build against **NixOS** first: it's where the interesting questions are
+(system generations, drift, declared at). The Mac (plain Nix 2.35) must
+work from day one for everything that isn't NixOS-specific.
+
+- **Everywhere (MVP):** store, sizes, roots, profile generations, why, gc.
+- **NixOS:** system generations, booted vs current drift, declared at.
+- **nix-darwin / Home Manager:** later; their generations are just more roots.
+
+A view never shows an empty NixOS-only panel on a Mac. It just isn't there.
+
+---
+
+## 9. Performance
+
+Fast and lean from the first commit. These are budgets, checked in CI, not
+hopes:
+
+| Budget | Target |
+|---|---|
+| launch to first useful frame | < 100 ms at 10k paths, < 300 ms at 100k |
+| idle CPU | 0%: redraw only on input, data change, or a running animation |
+| memory | < 50 MiB at 100k paths |
+| binary | < 5 MiB, static, no runtime dependencies |
+
+How:
+
+- **First frame before full load.** Draw the frame instantly; the pulse bar
+  fills as the background thread finishes. You never stare at a blank screen.
+- **Compact graph.** Store paths interned to `u32` ids, references in flat
+  arrays (CSR), not a graph of heap objects.
+- **"Frees alone" is a dominator tree.** A path is held by one root alone
+  exactly when that root *dominates* it in the reference graph. One
+  near-linear pass (Lengauer–Tarjan) gives every root's "frees alone" and the
+  "shared" remainder, so the sizes add up by construction.
+- **No async runtime.** A worker thread and channels. Async would add weight
+  and buy nothing here.
+- **Few, lean crates:** `ratatui` + `crossterm`, `rusqlite` (bundled SQLite,
+  so the binary is self-contained), `serde_json` for the fallback. Every new
+  dependency has to justify its size.
+
+---
+
+## 10. How we draw: it isn't ASCII
+
+The good-looking terminal apps aren't drawing ASCII art. They use **Unicode
+characters that act as pixels**, plus 24-bit colour. The terminal is a grid
+of cells, and these characters split each cell into finer pieces:
+
+| Technique | Characters | Resolution per cell | Used for |
+|---|---|---|---|
+| box drawing | `╭─╮ │ ╰─╯ ├ ┬` | — | panels with rounded corners |
+| block eighths | `▏▎▍▌▋▊▉█` and `▁▂▃▄▅▆▇█` | 8 steps | meters that move smoothly, not in jumps |
+| shades | `░▒▓█` | 4 levels | the live / shared / dead bar |
+| **braille** | `⠁⠃⠇⡇⣇⣧⣷⣿` | **2×4 dots** | line graphs, sparklines (the system-monitor look) |
+| **half blocks** | `▀` with different fg and bg colour | **1×2 pixels, full colour** | pixel art: the critter |
+| truecolor | `ESC[38;2;r;g;bm` | 16M colours | gradients across a meter |
+
+`ratatui` has all of these built in (`Gauge`, `Sparkline`, `BarChart`, and a
+`Canvas` with braille and half-block markers). The look comes from
+restraint: a small palette, gradients only on meters, and plenty of empty
+space.
+
+### The critter: panda
+
+Both animals are equally easy as half-block pixel art (~16×16 pixels, which
+is 16×8 cells). **Panda**, because:
+
+- It's black and white, so it still reads in 16-colour terminals and with
+  `NO_COLOR`. A penguin needs its orange beak and feet to read as a penguin.
+- A penguin means Linux (Tux), and this tool runs on the Mac too.
+
+Two or three frames, swapped about 4 times a second, only while gc runs.
+Falls back to the small text panda `(•ᴥ•)` when the terminal is too small.
+
+---
+
+## 11. Development setup
+
+| Where | What runs there |
+|---|---|
+| **Mac** | editing, `cargo build`, tests, running the tool against the Mac's own store |
+| **`nix-tutorial` VM** (OrbStack, NixOS 25.11, Nix 2.31) | running the Linux binary against a real NixOS store, **read-only** |
+| (later) a throwaway VM | testing gc and generation deletion |
+
+- **Toolchain from a flake dev shell** (`nix develop`): Rust, plus
+  `cargo-zigbuild` + `zig` to cross-compile a static
+  `aarch64-unknown-linux-musl` binary on the Mac. Nothing gets installed
+  globally on either machine.
+- **Getting the binary into the VM:** the VM is isolated (it only sees the
+  `learn-nix` repo), so `scripts/vm.sh` copies the binary over `ssh
+  nix-tutorial@orb` and runs it, the same way `learn-nix` syncs. No OrbStack
+  settings change, and the course's store stays untouched (no Rust
+  toolchain in it).
+- **Never run destructive actions on `nix-tutorial`.** The course depends
+  on what's in its store (a gc there costs the 50-minute Flox build, for
+  one). The gc and delete features get their own disposable VM when we reach
+  them.
+- A bonus: the course VM's store *is* the test corpus. It holds every
+  confusion logged in `wtf-nix.md`.
+
+---
+
+## 12. Decisions
+
+### Made
+
+| Decision | Choice |
+|---|---|
+| Scope | the one question; visualiser only; assertion tool later, same core |
+| Language | Rust, ratatui, cargo workspace with a core crate |
+| Name | `nix-trek` (provisional) |
+| Views (MVP) | overview, generations, packages, store, roots & garbage |
+| Rebuild view | not in MVP (`nh` + `nom` cover it) |
+| Safety | read-only by default; every destructive action previews its effect and shows its command |
+| Platforms | NixOS first; Mac (plain Nix) works for everything not NixOS-specific |
+| Data | store graph from SQLite, read-only; roots, eval and every write through `nix`; automatic CLI fallback |
+| Performance | budgets in section 9, checked in CI |
+| Drawing | Unicode blocks, braille and half-blocks with truecolor, via ratatui |
+| Critter | panda (half-block pixel art; text fallback) |
+| Dev setup | build on the Mac in a flake dev shell; run read-only on `nix-tutorial`; destructive tests in a throwaway VM |
+
+### Open
+
+- **Big-store check:** confirm the speed budgets on a 50k+ path store (the
+  VM's store is small).
+- **GC progress:** does `--log-format internal-json` report it, or do we
+  poll the DB as paths disappear?
+- **Declared at, line level:** feasible at all for `systemPackages`?
+- **Program → package without `nix-index`:** is local-store-only search
+  useful, or misleading?
+- **Mouse:** support clicks and scroll from day one (cheap in ratatui), or
+  keyboard only?
+
+---
+
+## 13. First steps
+
+Following the notes' "cheap first step that tests the idea":
+
+1. **`trek-core` + `nix-trek explain`**: a plain, non-TUI command that
+   prints the overview breakdown (sizes that add up, dead vs alive, frees
+   alone per generation). If this alone makes the model click, build the
+   TUI.
+2. **TUI shell:** frame, pulse bar, trail, inspector, command strip, with
+   the overview view on real data.
+3. **Why tree + impact estimate:** the store view and its Inspector tabs.
+4. **Roots & garbage**, including GC with progress.
+5. **Generations**, then **packages** (declared at last; it's the hardest).
+
+Test corpus: every confusion logged in `wtf-nix.md`. Each one should be
+answerable from a single screen.
