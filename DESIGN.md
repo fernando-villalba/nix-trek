@@ -4,7 +4,7 @@ A terminal app that makes a Nix system **legible**. You open it and see what is
 on the machine, why each thing is there, and what happens if you remove it.
 You don't have to piece that together from a dozen commands.
 
-Source material: [`wtf-nix.md`](wtf-nix.md) (the complaints, and the gaps
+Source material: [`wtf-nix.md`](wtf-nix.md) (confusions logged while learning Nix, and the gaps
 found while learning). This document turns them into a product.
 
 ---
@@ -64,55 +64,64 @@ nobody does"):
 7. **The command behind every view.** Always visible, one key to copy. The
    tool teaches Nix instead of hiding it.
 
-### Replacing nix-tree and nix-du
+### Closures and roots: what must be covered
 
-Goal: someone who uses either tool today never needs it again. That means
-**everything they do (parity)**, then **the failures logged in
-`wtf-nix.md` fixed**. Feature lists read from both repos on 2026-12-09.
+Browsing closures and finding what holds disk space are core jobs, so the
+coverage has to be complete. The confusions logged in `wtf-nix.md` while
+doing these jobs are the acceptance tests.
 
-#### Parity: what they do that we must also do
+#### Must do
 
-| Feature | Who has it | Our design | Status |
-|---|---|---|---|
-| browse any closure, hjkl navigation | nix-tree | store view (section 6) | ✓ |
-| why-depends from the selection | nix-tree `w` | why tree, inverted, direct users first | ✓ better |
-| search, sort, yank path | nix-tree `/` `s` `y` | `/` filter, sort key, `y` yank | ✓ |
-| NAR size, closure size, **added size** | nix-tree | "alone", "with everything it needs", **"frees alone"** (added size is the same idea, computed by the dominator tree) | ✓ |
-| build-time graph (`--derivation`) | nix-tree | the BUILD closure on the package card | ✓ |
-| **any installable, even unbuilt** (`nixpkgs#hello`) | nix-tree | **missing.** The DB only knows what's on disk. Use the CLI backend: evaluate, then query the closure | added |
-| **remote stores** (`--store https://cache.nixos.org`) | nix-tree | **missing.** "How big is this before I download it?" Same CLI backend with `--store` | added |
-| which roots hold the space, sized | nix-du | roots view; sizes that add up | ✓ better |
-| `--root PATH`, `--min-size`, `-n` biggest | nix-du | closure query, filters; thresholds that adapt, never hide everything | ✓ |
-| **store optimisation (hard links)** | nix-du `-O` | **missing.** With `auto-optimise-store`, identical files are shared between paths, so summed sizes overstate disk use. Detect it, and show both "Nix size" and "on disk", labelled | added |
-| graph export (`--dot`) | both | **missing.** I had limited output to text and JSON. Both tools offer dot, and people use it for pictures | added, graph-shaped queries only (`closure`, `why`, `roots`) |
+| Capability | Where |
+|---|---|
+| browse any closure; hjkl navigation; search, sort, yank a path | store view (section 6) |
+| why does X depend on Y, from the selection | why tree: direct users first, collapsed |
+| three sizes, labelled: alone; with everything it needs; **frees alone** (the cost of this path on top of everything else, from the dominator tree) | every card and list |
+| build-time graph as well as run-time | BUILD and RUN on the package card |
+| **anything, even unbuilt** (`nixpkgs#hello`) | the CLI backend: evaluate, then query the closure (the DB only knows what's on disk) |
+| **remote stores** ("how big is this before I download it?") | the CLI backend with `--store https://cache.nixos.org` |
+| which roots hold the space, sized, adding up to the total | roots view |
+| start from one path instead of all roots; size thresholds | closure query; thresholds that adapt and never hide everything |
+| **real disk use with an optimised store** (identical files hard-linked, so summed sizes overstate disk use) | detect `auto-optimise-store`; show "Nix size" and "on disk", labelled |
+| **the whole picture: who holds what, and who shares with whom** | the sharing map in the roots view (below) |
 
-The CLI backend from section 9 (the fallback for unknown DB schemas) does
-double duty here: it is also how we look at things that aren't in the
-local store.
+#### The sharing map
 
-#### Better: their logged failures become acceptance tests
+The whole-store view people otherwise get from a graph picture, drawn in the
+terminal. One bar per root: the dark part is what it frees alone, the light
+part is what it shares.
+
+```
+ WHO HOLDS WHAT                            ▓ frees alone   ░ shared
+ ◆ system gen 42      ▓▓▓▓▓▓▓▓▓░░░░░░░░░░░░░   488 MiB alone · 701 MiB shared
+ ◆ profile gens 1–13  ▓▓▓▓▓▓▓▓▓▓▓░░░░░░░       612 MiB alone · 340 MiB shared
+ ◆ ~/repos/x/result   ▓▓░░░                     92 MiB alone ·  60 MiB shared
+
+ SHARED
+ ▣ glibc + 311 paths   701 MiB   held by system 42, profile 7, result
+ ▣ python3 + 40 paths  213 MiB   held by system 42, profile 7
+```
+
+Select a root and its shared bundles light up; select a bundle and the roots
+holding it light up. That's the edges of the graph without drawing the
+graph.
+
+#### Confusions that become acceptance tests
 
 Each one is a test on the dev VM's seeded store: the screen must answer it
 in one look.
 
-| Logged failure (`wtf-nix.md`) | Our answer |
+| Logged confusion (`wtf-nix.md`) | Our answer |
 |---|---|
-| nix-tree `w`: 53 full routes of ~200 characters, the deciding line last | direct users first, collapsed, verdict line on top |
-| nix-tree shows one closure at a time; "what is actually big across the store?" needs SQL | overview of the whole store, sizes that add up |
-| nix-tree `--tree` style repeats and self-references | each path once; repeats say "shown above" |
-| nix-du: the octagon means "root" or "package" depending on a flag | one glyph per kind, in every mode |
-| nix-du: box labels "may or may not have a meaning" | bundles named biggest member + count |
-| nix-du: 41.7 GB of dead paths never drawn | dead space is the headline when there is any |
-| nix-du: a 506 MB shared system shown as 19 B, 18 B, 35 B… | "frees 52 MB alone; 506 MB shared with /run/current-system" |
-| nix-du: `{filtered out}`, `{transient}` unexplained | thresholds adapt; running programs named |
-| nix-du: `1m ago` means one month | plain ages: `1 month` |
-| nix-du prints Graphviz source; colour on an unlabelled scale | a real screen; dot export only on request |
-
-**Where we will not be better:** neither tool needs a database read or
-handles a live view, so on a tiny store their speed will feel the same as
-ours. And nix-du's dot picture of the whole store is a genuinely different
-view, a graph you can look at as a whole. A terminal tree doesn't replace
-it, which is why dot export stays.
+| why-depends as 53 full routes of ~200 characters, the deciding line last | direct users first, collapsed, verdict line on top |
+| "what is actually big across the store?" needed hand-written SQL | overview of the whole store, sizes that add up |
+| trees that repeat paths and show self-references | each path once; repeats say "shown above" |
+| one shape meaning "root" or "package" depending on a flag | one glyph per kind, in every mode |
+| group labels that "may or may not have a meaning" | bundles named biggest member + count |
+| 41.7 GB of dead paths never shown | dead space is the headline when there is any |
+| a 506 MB shared system shown as 19 B, 18 B, 35 B… | "frees 52 MB alone; 506 MB shared with /run/current-system" |
+| `{filtered out}`, `{transient}` unexplained | thresholds adapt; running programs named |
+| `1m ago` meaning one month | plain ages: `1 month` |
 
 ### Rules for the commands we show
 
@@ -375,7 +384,6 @@ Nix) and the `nix-trek` command (to script it).
 | **plain text** | default when piped | no colour, stable columns, one record per line, for `grep`/`awk` |
 | **`--json`** | asked for | one JSON document, versioned schema |
 | **`--json --watch`** | asked for | NDJSON: one JSON line now, and another each time the store changes |
-| **`--dot`** | asked for, graph-shaped queries only (`closure`, `why`, `roots`) | Graphviz source, for pictures; parity with nix-tree and nix-du |
 
 Not YAML, TOML, CSV or anything else. Every format is a promise to
 maintain, and `jq` turns JSON into all of them.
@@ -677,8 +685,8 @@ check.
 |---|---|
 | Scope | the one question; a query engine with a TUI and a CLI as equal faces; assertion tool later, same core |
 | Language | Rust, ratatui, cargo workspace with a core crate |
-| Data output | text (tty), plain text (pipe), `--json`, `--json --watch` (NDJSON), `--dot` for graph queries; versioned schema; nothing else |
-| nix-tree / nix-du | full parity (incl. unbuilt installables, remote stores, hard-link-aware sizes), and their logged failures as acceptance tests |
+| Data output | text (tty), plain text (pipe), `--json`, `--json --watch` (NDJSON); versioned schema; nothing else |
+| Closures and roots | full coverage incl. unbuilt installables, remote stores, hard-link-aware sizes, sharing map; logged confusions as acceptance tests |
 | Name | `nix-trek` (provisional) |
 | Views (MVP) | overview, generations, packages, store, roots & garbage |
 | Rebuild view | not in MVP (`nh` + `nom` cover it) |
