@@ -421,6 +421,38 @@ something changed. That means no polling and no CPU use while idle. (Polling
 would also work: startup is ~20 ms. But watching is cleaner.) The same
 output feeds a Mac menu-bar widget, a status line, or an agent.
 
+### Configuration: flags, environment, file
+
+Every setting can be set three ways. Environment variables are first-class,
+not an afterthought: in a container or CI job there may be no home folder
+and nowhere to put a file.
+
+| Precedence | Source | Example | Good for |
+|---|---|---|---|
+| 1 (wins) | flag | `--no-update-check` | one run |
+| 2 | environment | `NIX_TREK_UPDATE_CHECK=false` | containers, CI, systemd units, a Noctalia plugin's process |
+| 3 | config file | `update_check = false` in `$XDG_CONFIG_HOME/nix-trek/config.toml` | a desktop user's lasting preferences |
+| 4 | built-in default | `true` | |
+
+- **One table defines every setting.** Flag, variable and file key are
+  generated from it, so the three can't drift apart, and `--help` and the
+  docs come from the same place.
+- **Naming is mechanical:** key `update_check` → variable
+  `NIX_TREK_UPDATE_CHECK` → flag `--update-check` / `--no-update-check`.
+- **The config file is optional, never required.** No file means defaults.
+  nix-trek never creates one unless you ask it to save something.
+- **`nix-trek config` shows the effective settings and where each value
+  came from** (flag, environment, file or default). Without it, three
+  sources become a guessing game.
+- **Standard variables are respected:** `NO_COLOR`, `XDG_CONFIG_HOME`,
+  `XDG_CACHE_HOME`, and Nix's own (`NIX_REMOTE`, `NIX_CONFIG`), so it
+  behaves like the `nix` it sits next to.
+- No secrets live in settings, so variables leaking into child processes
+  is not a concern.
+
+Settings so far: `update_check`, `flake` (where your config lives), `theme`,
+`color`, `store` (a non-local store, through the CLI backend).
+
 ---
 
 ## 8. Visual language
@@ -767,7 +799,7 @@ versions are in the names.
 | Order | Where | Note |
 |---|---|---|
 | 1 | `--flake PATH` flag | per run |
-| 2 | `config` file (`~/.config/nix-trek/config.toml`) | remembered |
+| 2 | `NIX_TREK_FLAKE`, or `flake` in the config file | remembered; the variable suits containers |
 | 3 | `/etc/nixos/flake.nix`, configuration `nixosConfigurations.<hostname>` | what `nixos-rebuild` itself defaults to |
 | 4 | `/etc/nixos/configuration.nix` + channels | non-flake systems |
 | 5 | ask once, offer to save | the running system doesn't record where its source lives |
@@ -792,8 +824,9 @@ downloading again."*
 
 - Step 1 is the only automatic network call. The status bar shows when it
   last ran.
-- Off with `--no-update-check` per run, or `update_check = false` in the
-  config file. Also off when offline, with the limits note saying so.
+- Off with `--no-update-check`, `NIX_TREK_UPDATE_CHECK=false`, or
+  `update_check = false` in the config file (section 7). Also off when
+  offline, with the limits note saying so.
 - Steps 2 and 3 only ever run on a keypress.
 
 ---
@@ -818,6 +851,7 @@ downloading again."*
 | Drawing | Unicode blocks, braille and half-blocks with truecolor, via ratatui |
 | Critter | panda (half-block pixel art; text fallback) |
 | Permissions | never fail silently; mark hidden data; elevate one query or command, not the app; running as root allowed, flagged, no files written |
+| Configuration | flags > environment (`NIX_TREK_*`) > optional config file > defaults; one table generates all three; `nix-trek config` shows where each value came from |
 | Update preview | first feature after the MVP: check on open (switchable off), evaluate on keypress, declared first |
 | Dev setup | dedicated `nix-trek` VM for building and destructive tests, seeded by script; Mac and `nix-tutorial` read-only |
 
