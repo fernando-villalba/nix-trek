@@ -5,6 +5,10 @@ A query engine for Nix systems with two faces: a TUI and a CLI (`--json`,
 
 ## Files
 
+- `~/repos/ai-memory/nix-trek/project.md` (private repo): live state, rules
+  the user set and the release plan, shared across machines. Read it at the
+  start; update and push it when a rule or the plan changes.
+
 - `DESIGN.md`: the product. Change it when a decision changes.
 - `wtf-nix.md`: the master list of Nix confusions, the tool's test corpus.
   Sessions in `~/repos/learn-nix` append to it while teaching. Keep its
