@@ -4,8 +4,8 @@ A terminal app that makes a Nix system **legible**. You open it and see what is
 on the machine, why each thing is there, and what happens if you remove it.
 You don't have to piece that together from a dozen commands.
 
-Source material: [`wtf-nix.md`](wtf-nix.md) (confusions logged while learning Nix, and the gaps
-found while learning). This document turns them into a product.
+Source material: [`wtf-nix.md`](wtf-nix.md) (confusions and gaps logged while
+learning Nix). This document turns them into a product.
 
 ---
 
