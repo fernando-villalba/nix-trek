@@ -27,7 +27,7 @@ The second tool from the notes, the **assertion tool** for agents and CI,
 asks a different question (*does this built config contain what I
 intended?*). It stays separate for now, but it will use the same query
 layer. Whether it becomes `nix-trek check` or its own binary is an open
-question (section 13).
+question (section 15).
 
 ### Who it is for
 
@@ -333,7 +333,7 @@ The **why** tab (`w`) in the Inspector, from the notes' mockup:
 
 The critter stays from the notes, but only during GC. Whether Nix emits
 progress during gc (`--log-format internal-json`) is an open question
-(section 13).
+(section 15).
 
 ### The palette (`:`): ask a question from anywhere
 
@@ -677,7 +677,128 @@ check.
 
 ---
 
-## 13. Decisions
+## 13. Permissions and limits
+
+The rule from `wtf-nix.md` applies to the tool itself: **never fail
+silently.** If nix-trek can't see or do something, it says what, why, and
+how to get it.
+
+### Hidden data is marked, never dropped
+
+Measured on the dev VM (2026-12-09): as a normal user, Nix hides running
+programs' GC roots. 92 lines came back as `{censored} -> …`; with `sudo`
+they read `/proc/1/exe -> …systemd`. In the UI:
+
+```
+ ⊘ 92 running-program roots hidden (needs root) · s: show with sudo
+```
+
+Other cases: other users' profiles, `result` links in other people's home
+folders, root's channel list (`/root/.nix-channels` is unreadable to a
+normal user).
+
+### Elevate one query, not the app
+
+- **Reads:** run only the query that needs root, `sudo nix-trek roots
+  --json`, and merge the result in. The CLI face makes this almost free.
+- **Changes** (deleting system generations): one `sudo` command, shown in
+  full before it runs.
+- For either, the TUI suspends its screen so `sudo` can ask for the
+  password normally, then resumes.
+
+### If you run the whole app with sudo
+
+Your choice; it works. nix-trek doesn't refuse, but:
+
+- the status bar says **running as root**, all the time;
+- it writes no cache or config files while root (so nothing in your home
+  folder ends up owned by root);
+- destructive actions still ask for confirmation, as always.
+
+### Limits, in one place
+
+A small **limits** note in the status bar when anything is degraded, with
+details one key away: hidden data, slow mode (unknown DB schema),
+`nix-command` disabled, offline, update checks switched off.
+
+---
+
+## 14. After the MVP: update preview
+
+> *"When nixpkgs moves, what will change on my system?"*
+
+Today, finding out means updating `flake.lock` (which changes nothing by
+itself), rebuilding, and reading the result, or reverting the lock if you
+don't like it. nix-trek answers before you touch anything.
+
+### Three steps, each more expensive
+
+| Step | When | Cost (measured 2026-12-09) |
+|---|---|---|
+| **1. Is there a newer nixpkgs?** Compare the locked commit with the branch you follow (from the lock file's `original` entry, or the channel URL) | on open, then every few hours | **0.25 s**, one small request to `channels.nixos.org` (`git ls-remote` against GitHub took 5.6 s) |
+| **2. Evaluate your config against it**, without writing your lock file | when you press a key | the nixpkgs source once (**187 MiB** in the store) + evaluation: **9 s, 640 MiB RAM** on the minimal dev VM; a full desktop config, roughly 20–60 s and 1–3 GiB (estimate) |
+| **3. Size it.** Ask the binary cache about each changed path | right after step 2 | a few seconds of small parallel requests |
+
+No build is needed: evaluation alone gives every new store path, and
+versions are in the names.
+
+### What it shows, declared first
+
+```
+ UPDATE   nixos-unstable  b6018f8 → d4e5f61   (3 days newer)
+ YOU DECLARED      5 of 23 change
+   firefox       146.0  → 147.0.1      ⚠ major version
+   neovim        0.11.4 → 0.11.5
+ NIXOS DEFAULTS   12 of 61 change     (folded)
+ PULLED IN       214 paths change     (folded)
+ download ≈ 410 MiB from cache · 3 packages will be built locally
+ ⚠ your modules/desktop.nix: option services.foo.bar was renamed
+```
+
+- **Three tiers**, from declared at: packages your own files add, packages
+  NixOS adds by default, and everything pulled in.
+- **Built locally** is the line that matters most: a path missing from the
+  cache means compiling on your machine, which can take hours or fail
+  midway.
+- Evaluation warnings and errors come along for free.
+
+### Finding the config
+
+| Order | Where | Note |
+|---|---|---|
+| 1 | `--flake PATH` flag | per run |
+| 2 | `config` file (`~/.config/nix-trek/config.toml`) | remembered |
+| 3 | `/etc/nixos/flake.nix`, configuration `nixosConfigurations.<hostname>` | what `nixos-rebuild` itself defaults to |
+| 4 | `/etc/nixos/configuration.nix` + channels | non-flake systems |
+| 5 | ask once, offer to save | the running system doesn't record where its source lives |
+
+Checking the answer is cheap once it's evaluated: if evaluating the config
+at its *current* lock gives `/run/current-system`, it's the right one. If
+not, that's worth showing too: "your config has changes you haven't
+applied".
+
+### What it leaves behind
+
+Step 2 puts things in the store: the new nixpkgs source (187 MiB) and the
+evaluation's `.drv` files (thousands of small files). Nothing roots them,
+so they are **dead space**, and the next gc deletes them. That's harmless,
+but in a tool whose headline is "how much is dead", unexplained new garbage
+would be confusing. So nix-trek records what it created and labels it in
+the dead-space breakdown: *"187 MiB from nix-trek's update preview,
+2026-12-09. Kept until gc. If you do update, Nix reuses it instead of
+downloading again."*
+
+### Network: visible, and easy to turn off
+
+- Step 1 is the only automatic network call. The status bar shows when it
+  last ran.
+- Off with `--no-update-check` per run, or `update_check = false` in the
+  config file. Also off when offline, with the limits note saying so.
+- Steps 2 and 3 only ever run on a keypress.
+
+---
+
+## 15. Decisions
 
 ### Made
 
@@ -696,6 +817,8 @@ check.
 | Performance | budgets in section 10, checked in CI |
 | Drawing | Unicode blocks, braille and half-blocks with truecolor, via ratatui |
 | Critter | panda (half-block pixel art; text fallback) |
+| Permissions | never fail silently; mark hidden data; elevate one query or command, not the app; running as root allowed, flagged, no files written |
+| Update preview | first feature after the MVP: check on open (switchable off), evaluate on keypress, declared first |
 | Dev setup | dedicated `nix-trek` VM for building and destructive tests, seeded by script; Mac and `nix-tutorial` read-only |
 
 ### Open
@@ -715,7 +838,7 @@ check.
 
 ---
 
-## 14. First steps
+## 16. First steps
 
 Following the notes' "cheap first step that tests the idea":
 
