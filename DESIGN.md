@@ -349,12 +349,15 @@ and "only via" leaves half of them out. One thing selected, one thing
 highlighted (lighting up what it needs too was tried, and read as a bug);
 only where a row is a group, on Space and the roots list, does the whole
 group light up. A box with no room for its size and a readable name (all
-of it, or eight letters) goes into the one grey "N smaller" box; several arrangements (box
-shapes, places for the grey box) are tried and the one that names the most
+of it, or eight letters) is not drawn: one line at the bottom, always in the same place, counts
+what's left out and its size ("+ 524 smaller · 244 MiB"), and shows the
+selected thing when it is one of those. (A grey box drawn to scale was
+tried: a huge empty slab on big sets, an unlabelled sliver on small
+ones.) So boxes are to scale with each other, and the line says what they
+leave out. Several box shapes are tried and the one that names the most
 wins. A selected box too small to carry its name and size
 gets a floating label with a lens (⌕): the map never moves or rescales
-under the cursor. Drawn in half-rows. What
-is too small to label is one grey box, last, with the count.
+under the cursor. Drawn in half-rows.
 
 | Zone | Job | Rules |
 |---|---|---|

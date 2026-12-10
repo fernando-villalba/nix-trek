@@ -150,86 +150,32 @@ fn squarify_wide(sizes: &[f64], area: Box2, wide: f64) -> Vec<Box2> {
     out
 }
 
-/// Where the box of everything too small goes.
-#[derive(Debug, Clone, Copy)]
-enum Rest {
-    /// Last in the layout: the bottom right corner.
-    Corner,
-    /// A column of its own.
-    Right,
-    /// A row of its own.
-    Bottom,
-}
-
-/// Boxes for `named` (biggest first), then one for `rest` if there is any.
-fn arrange(named: &[f64], rest: f64, area: Box2, wide: f64, at: Rest) -> Vec<Box2> {
-    if rest <= 0.0 {
-        return squarify_wide(named, area, wide);
-    }
-    let share = rest / (rest + named.iter().sum::<f64>());
-    let (a, b) = match at {
-        Rest::Corner => {
-            let all: Vec<f64> = named.iter().copied().chain([rest]).collect();
-            return squarify_wide(&all, area, wide);
-        }
-        Rest::Right => {
-            let w = area.w * (1.0 - share);
-            (
-                Box2 { w, ..area },
-                Box2 {
-                    x: area.x + w,
-                    w: area.w - w,
-                    ..area
-                },
-            )
-        }
-        Rest::Bottom => {
-            let h = area.h * (1.0 - share);
-            (
-                Box2 { h, ..area },
-                Box2 {
-                    y: area.y + h,
-                    h: area.h - h,
-                    ..area
-                },
-            )
-        }
-    };
-    let mut out = squarify_wide(named, a, wide);
-    out.push(b);
-    out
-}
-
 /// The arrangement that names the most: how many of `sizes` (biggest
-/// first, at most `max`) get a box of their own, and the boxes. `ok` says
-/// whether one can be read.
+/// first) get a box, and the boxes. All of them in `area`, or as many as
+/// can be read in `short`, which leaves a line to say what isn't drawn.
+/// `ok` says whether a box can be read. `(0, [])`: not even one can.
 fn best_arrangement(
     sizes: &[f64],
-    max: usize,
-    total: f64,
     area: Box2,
+    short: Box2,
     ok: impl Fn(usize, Box2) -> bool,
 ) -> (usize, Vec<Box2>) {
-    let left = |n: usize| {
-        if n == sizes.len() {
-            0.0
-        } else {
-            total - sizes[..n].iter().sum::<f64>()
-        }
-    };
     let attempt = |n: usize| {
-        for wide in [1.4, 1.9, 2.5, 3.3, 1.0] {
-            for at in [Rest::Corner, Rest::Right, Rest::Bottom] {
-                let boxes = arrange(&sizes[..n], left(n), area, wide, at);
-                // The smallest is the likeliest to fail.
-                if boxes.len() >= n && (0..n).rev().all(|i| ok(i, boxes[i])) {
-                    return Some(boxes);
-                }
-            }
+        let room = if n == sizes.len() { area } else { short };
+        let sum: f64 = sizes[..n].iter().sum();
+        // Too small for any text: no need to lay it out.
+        if sum <= 0.0 || sizes[n - 1] * room.w * room.h < 12.0 * sum {
+            return None;
         }
-        None
+        [1.4, 1.9, 2.5, 3.3, 1.0].into_iter().find_map(|wide| {
+            let boxes = squarify_wide(&sizes[..n], room, wide);
+            // The smallest is the likeliest to fail.
+            let all = boxes.len() == n && (0..n).rev().all(|i| ok(i, boxes[i]));
+            all.then_some(boxes)
+        })
     };
     // Down in growing steps to a count that works, then back up.
+    let max = sizes.len().min((area.w * area.h / 12.0) as usize);
     let mut n = max;
     while n > 0 {
         if let Some(mut boxes) = attempt(n) {
@@ -243,8 +189,7 @@ fn best_arrangement(
         }
         n -= (n / 10).max(1);
     }
-    // Not even the biggest: one box for everything.
-    (0, vec![area])
+    (0, Vec::new())
 }
 
 /// Whole columns and half-rows, with a gap after each box.
@@ -257,7 +202,9 @@ struct Cells {
 }
 
 fn cells(b: Box2) -> Cells {
-    let r = |v: f64| v.round().max(0.0) as usize;
+    // Nudged, so one box's end and the next one's start, the same but for
+    // float noise, never round apart and lose the gap.
+    let r = |v: f64| (v + 1e-6).round().max(0.0) as usize;
     let (x0, y0) = (r(b.x), r(b.y));
     let (x1, y1) = (r(b.x + b.w), r(b.y + b.h));
     let gap = |a: usize, b: usize| b.saturating_sub(1).max(a);
@@ -331,6 +278,59 @@ impl Painted {
     }
 }
 
+/// The line under a group's boxes: what is too small to draw.
+struct Strip {
+    x0: usize,
+    x1: usize,
+    /// The row.
+    y: usize,
+    /// What it says, and shorter.
+    texts: [String; 2],
+    /// The highlighted path, when it is one of them.
+    within: Option<String>,
+    /// The cursor is about other things.
+    faded: bool,
+}
+
+impl Strip {
+    fn draw(&self, t: &Theme, buf: &mut ratatui::buffer::Buffer, area: Rect) {
+        let (x, y) = (area.x + self.x0 as u16, area.y + self.y as u16);
+        let w = self.x1 - self.x0;
+        let room = w.saturating_sub(2);
+        let style = if !t.color {
+            Style::new()
+        } else {
+            let grey = match t.live {
+                Color::Rgb(..) => Color::Rgb(58, 63, 77),
+                _ => Color::Indexed(238),
+            };
+            if self.faded {
+                let (bg, fg) = faded(t, grey);
+                Style::new().fg(fg).bg(bg)
+            } else {
+                Style::new().fg(Color::Indexed(252)).bg(grey)
+            }
+        };
+        buf.set_string(x, y, " ".repeat(w), style);
+        // The one the cursor is on says more than the count.
+        let mut at = 0;
+        if let Some(p) = &self.within {
+            let p = format!(" {} ", ellipsize(p, room));
+            let style = if t.color {
+                Style::new().fg(t.on_accent).bg(t.accent)
+            } else {
+                style.add_modifier(Modifier::BOLD)
+            };
+            buf.set_stringn(x, y, &p, w, style);
+            at = p.width() + 1;
+        }
+        let room = room.saturating_sub(at);
+        if let Some(text) = self.texts.iter().find(|s| s.width() <= room) {
+            buf.set_stringn(x + 1 + at as u16, y, text, room, style);
+        }
+    }
+}
+
 /// A path's name and shorter ones, for a box it may not fit.
 fn names(full: &str) -> Vec<String> {
     let (name, version) = package(full);
@@ -369,6 +369,7 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
     let mut painted: Vec<Painted> = Vec::new();
     // The label for the highlighted path: its box, and the two lines.
     let mut callout: Option<(Cells, String, String)> = None;
+    let mut strips: Vec<Strip> = Vec::new();
     let mut titles: Vec<(usize, usize, usize, &Group)> = Vec::new();
     for (g, b) in groups.iter().zip(squarify(&sizes, whole)) {
         // On whole rows, so a heading has a line to itself.
@@ -390,8 +391,8 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
             w: (x1 - x0) as f64 + 1.0,
             h: ((y1 - top) * 2) as f64 + 1.0,
         };
-        // As many boxes as can say what they are; the rest go together in
-        // one, last, in the corner, however big it is.
+        // As many boxes as can say what they are, to scale with each other;
+        // one line at the bottom counts the rest.
         let size = |p: u32| d.snapshot.nar_size[p as usize];
         let place = |b: Box2| {
             let mut at = cells(b);
@@ -399,18 +400,39 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
             at.y1 = at.y1.min(y1 * 2);
             at
         };
-        let per = inner.w * inner.h / g.bytes as f64;
-        let max = g.top.partition_point(|&p| size(p) as f64 * per >= 24.0);
+        let short = Box2 {
+            h: ((y1 - top) * 2) as f64 - 2.0,
+            ..inner
+        };
         let sizes: Vec<f64> = g.top.iter().map(|&p| size(p) as f64).collect();
-        let (n, boxes) = best_arrangement(&sizes, max, g.bytes as f64, inner, |i, b| {
+        let (n, mut boxes) = best_arrangement(&sizes, inner, short, |i, b| {
             let p = g.top[i];
             readable(d.snapshot.display_name(p), &bytes(size(p)), place(b))
         });
         let mut tiles: Vec<(u64, Option<u32>)> =
             g.top[..n].iter().map(|&p| (size(p), Some(p))).collect();
         let named: u64 = tiles.iter().map(|t| t.0).sum();
-        if g.bytes > named {
-            tiles.push((g.bytes - named, None));
+        if n == 0 {
+            // Not even the biggest fits: one box for everything.
+            tiles.push((g.bytes, None));
+            boxes.push(inner);
+        } else if n < g.top.len() {
+            let within = hi.path.filter(|p| g.top[n..].contains(p));
+            strips.push(Strip {
+                x0,
+                x1,
+                y: y1 - 1,
+                texts: {
+                    let n = count((g.paths - n) as u64);
+                    let left = bytes(g.bytes - named);
+                    [format!("+ {n} smaller · {left}"), format!("+ {n} · {left}")]
+                },
+                within: within
+                    .map(|p| format!("⌕ {}  {}", d.snapshot.display_name(p), bytes(size(p)))),
+                faded: hi
+                    .set
+                    .is_some_and(|set| !g.top[n..].iter().any(|&p| set[p as usize])),
+            });
         }
         let rest_lit = hi
             .set
@@ -435,7 +457,7 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
                     w >= name.width() && rows >= 2 || w > name.width() + line.width() && rows >= 1;
                 if within {
                     let k = count((g.paths - n) as u64);
-                    callout = Some((at, name.into(), format!("{line}, one of the {k} smaller")));
+                    callout = Some((at, name.into(), format!("{line}, one of {k} things")));
                 } else if !carries {
                     callout = Some((at, name.into(), line));
                 }
@@ -454,10 +476,7 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
             let k = 1.0 - (*b as f64 / biggest).sqrt();
             let mut color = match p {
                 Some(_) => shade(t, state, k),
-                None if n == 0 => shade(t, state, 0.5),
-                // A mix of everything small: no colour of its own.
-                None if matches!(t.live, Color::Rgb(..)) => Color::Rgb(66, 72, 88),
-                None => Color::Indexed(239),
+                None => shade(t, state, 0.5),
             };
             let mut ink = Color::Indexed(255);
             if is {
@@ -485,12 +504,8 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
                 names: match p {
                     Some(p) => names(d.snapshot.display_name(*p)),
                     None => {
-                        let n = count((g.paths - n) as u64);
-                        if tiles.len() == 1 {
-                            vec![format!("{n} things"), n]
-                        } else {
-                            vec![format!("{n} smaller"), format!("{n} more"), "more".into()]
-                        }
+                        let n = count(g.paths as u64);
+                        vec![format!("{n} things"), n]
                     }
                 },
                 size: bytes(*b),
@@ -558,7 +573,11 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
             buf.set_stringn(x, area.y + (top + row) as u16, s, width, style);
         };
         // Cut short, but never to something unreadable.
-        let name = p.name(width);
+        let name = if rows == 1 {
+            p.name(width.saturating_sub(p.size.width() + 1))
+        } else {
+            p.name(width)
+        };
         let name: String = if name.width() <= width {
             name.to_string()
         } else if width >= 6 {
@@ -577,6 +596,9 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
                 put(first + 1, &p.size, style);
             }
         }
+    }
+    for s in strips {
+        s.draw(t, buf, area);
     }
     for (x, y, width, g) in titles {
         let s = format!("{} · {}", g.title, bytes(g.bytes));
@@ -640,18 +662,23 @@ mod tests {
             h: 32.0,
         };
         let sizes: Vec<f64> = (1..200).map(|i| 1000.0 / i as f64).collect();
-        let total: f64 = sizes.iter().sum();
+        let short = Box2 { h: 29.0, ..area };
         let ok = |_: usize, b: Box2| b.w >= 12.0 && b.h >= 5.0;
-        let (n, boxes) = best_arrangement(&sizes, 199, total, area, ok);
-        assert!(n >= 8, "only {n} named");
-        assert_eq!(boxes.len(), n + 1);
-        assert!(boxes[..n].iter().all(|&b| ok(0, b)));
-        // Still to scale, the box of the rest included.
-        let scale = area.w * area.h / total;
-        let rest = total - sizes[..n].iter().sum::<f64>();
-        for (b, s) in boxes.iter().zip(sizes[..n].iter().chain([&rest])) {
+        let (n, boxes) = best_arrangement(&sizes, area, short, ok);
+        assert!(n >= 10 && n < sizes.len(), "{n} named");
+        assert_eq!(boxes.len(), n);
+        assert!(boxes.iter().all(|&b| ok(0, b)));
+        // To scale with each other, above the line for the rest.
+        let scale = short.w * short.h / sizes[..n].iter().sum::<f64>();
+        for (b, s) in boxes.iter().zip(&sizes) {
             assert!((b.w * b.h - s * scale).abs() < 1e-6, "{b:?}");
+            assert!(b.y + b.h <= short.h + 1e-6, "{b:?}");
         }
+        // All of them fit: no line, the whole area.
+        let (n, boxes) = best_arrangement(&sizes[..4], area, short, ok);
+        assert_eq!(n, 4);
+        let used: f64 = boxes.iter().map(|b| b.w * b.h).sum();
+        assert!((used - area.w * area.h).abs() < 1e-6);
     }
 
     #[test]
