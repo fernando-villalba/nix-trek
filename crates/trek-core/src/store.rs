@@ -44,6 +44,9 @@ pub enum SourceChoice {
 pub struct LoadOptions {
     pub source: SourceChoice,
     pub db_path: PathBuf,
+    /// The user chose this database. Then a failure to read it is an error:
+    /// falling back to the nix command would silently read a different store.
+    pub db_explicit: bool,
 }
 
 impl Default for LoadOptions {
@@ -51,6 +54,7 @@ impl Default for LoadOptions {
         LoadOptions {
             source: SourceChoice::Auto,
             db_path: PathBuf::from(DEFAULT_DB),
+            db_explicit: false,
         }
     }
 }
@@ -96,6 +100,7 @@ impl Snapshot {
             SourceChoice::NixCommand => Snapshot::from_nix_command(),
             SourceChoice::Auto => match Snapshot::from_database(&opts.db_path) {
                 Ok(s) => Ok(s),
+                Err(why) if opts.db_explicit => Err(why),
                 Err(why) => {
                     let mut s = Snapshot::from_nix_command()
                         .map_err(|e| format!("database: {why}; nix command: {e}"))?;
@@ -153,16 +158,16 @@ impl Snapshot {
     pub fn from_database(db_path: &Path) -> Result<Snapshot, String> {
         use rusqlite::{Connection, OpenFlags};
 
+        if !db_path.exists() {
+            return Err(format!("{} does not exist", db_path.display()));
+        }
         let schema_file = db_path.with_file_name("schema");
         match std::fs::read_to_string(&schema_file) {
             Ok(v) if v.trim() == KNOWN_SCHEMA => {}
             Ok(v) => return Err(format!("unknown Nix database schema {}", v.trim())),
             Err(e) => return Err(format!("cannot read {}: {e}", schema_file.display())),
         }
-        if !db_path.exists() {
-            return Err(format!("{} does not exist", db_path.display()));
-        }
-        let uri = format!("file:{}?mode=ro", db_path.display());
+        let uri = format!("file:{}?mode=ro", uri_escape(&db_path.to_string_lossy()));
         let conn = Connection::open_with_flags(
             &uri,
             OpenFlags::SQLITE_OPEN_READ_ONLY
@@ -239,6 +244,20 @@ impl Snapshot {
             .collect();
         s
     }
+}
+
+/// Percent-encodes a path for a SQLite `file:` URI (`#`, `?`, `%` and
+/// spaces would otherwise be read as URI syntax).
+fn uri_escape(path: &str) -> String {
+    let mut out = String::with_capacity(path.len());
+    for b in path.bytes() {
+        if b.is_ascii_alphanumeric() || b"/-_.~".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
 }
 
 fn hash_of(base: &str) -> Option<[u8; 32]> {
@@ -448,6 +467,15 @@ mod tests {
                           "{B}":{{"narSize":5,"references":[]}}}},"storeDir":"/nix/store","version":2}}"#
         );
         check(parse_path_info_json(json.as_bytes()).unwrap());
+    }
+
+    #[test]
+    fn uri_escaping() {
+        assert_eq!(
+            uri_escape("/nix/var/nix/db/db.sqlite"),
+            "/nix/var/nix/db/db.sqlite"
+        );
+        assert_eq!(uri_escape("/tmp/db#x/a?b%c d"), "/tmp/db%23x/a%3Fb%25c%20d");
     }
 
     #[test]

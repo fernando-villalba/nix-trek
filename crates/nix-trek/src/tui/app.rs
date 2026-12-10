@@ -207,14 +207,26 @@ impl App {
                 match *r {
                     Ok(l) => {
                         let first = self.data.is_none();
-                        if let Some(e) = &l.roots_error
-                            && self.sudo != Sudo::No
-                        {
-                            // sudo stopped working (timeout); fall back quietly.
-                            self.sudo = Sudo::No;
-                            self.toast(format!(
-                                "sudo failed, showing what a normal user sees: {e}"
-                            ));
+                        // Fingerprint after the load: listing roots makes Nix
+                        // tidy stale links, which must not count as a change.
+                        self.last_fp = Some(self.watcher.fingerprint());
+                        if let Some(e) = &l.roots_error {
+                            if self.sudo != Sudo::No {
+                                // sudo expired: keep what we had, read again as
+                                // a normal user.
+                                self.sudo = Sudo::No;
+                                self.toast("sudo expired; reading roots as a normal user".into());
+                                self.reload();
+                                return;
+                            }
+                            if self.data.is_some() {
+                                // A failed refresh must not replace good data
+                                // with "everything is dead".
+                                self.toast(format!(
+                                    "could not re-read GC roots, keeping the last reading: {e}"
+                                ));
+                                return;
+                            }
                         }
                         self.data = Some(l);
                         self.error = None;

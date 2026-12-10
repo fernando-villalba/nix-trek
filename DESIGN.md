@@ -848,6 +848,11 @@ normal user).
 - For either, the TUI suspends its screen so `sudo` can ask for the
   password normally, then resumes.
 
+Built in iteration 1: hidden roots are marked (CLI, JSON, TUI); `s` / `--sudo`
+elevates only `nix-store --gc --print-roots`; the header shows "running as
+root" and a count of limits; a failed refresh keeps the last good reading
+instead of showing everything as dead.
+
 ### If you run the whole app with sudo
 
 Your choice; it works. nix-trek doesn't refuse, but:

@@ -59,8 +59,11 @@ pub struct Bucket {
 pub struct SystemGeneration {
     pub current: Option<u32>,
     pub booted: Option<u32>,
-    /// The running system differs from the booted one.
+    /// The kernel, initrd or kernel modules differ between the running and
+    /// the booted system: only a reboot applies them.
     pub reboot_pending: bool,
+    /// The running system is not the booted one (after any switch).
+    pub switched_since_boot: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -159,6 +162,7 @@ pub fn status(l: &Loaded) -> Status {
             current: gen_of(&l.system.current_system),
             booted: gen_of(&l.system.booted_system),
             reboot_pending: l.system.reboot_pending(),
+            switched_since_boot: l.system.switched_since_boot(),
         }
     });
 
@@ -303,23 +307,31 @@ pub fn holder_doc(l: &Loaded, i: usize) -> HolderDoc {
 }
 
 /// "system, generation 3 (current)" for the most telling link of a holder.
-pub fn describe_holder(l: &Loaded, i: usize) -> String {
-    let h = &l.analysis.holders[i];
-    // Prefer a generation link over /run/current-system, which says less.
-    let best = h
+/// The link that says most about a holder: a generation link over
+/// `/run/current-system`, which over anything else.
+pub fn best_root(l: &Loaded, i: usize) -> &Root {
+    use crate::roots::RootKind::*;
+    l.analysis.holders[i]
         .roots
         .iter()
         .map(|&r| &l.roots[r])
         .min_by_key(|r| match r.kind {
-            crate::roots::RootKind::SystemGeneration { .. }
-            | crate::roots::RootKind::ProfileGeneration { .. }
-            | crate::roots::RootKind::ChannelsGeneration { .. }
-            | crate::roots::RootKind::HomeManagerGeneration { .. } => 0,
-            crate::roots::RootKind::CurrentSystem => 1,
-            crate::roots::RootKind::BootedSystem => 2,
-            _ => 3,
+            SystemGeneration { .. }
+            | ProfileGeneration { .. }
+            | ChannelsGeneration { .. }
+            | HomeManagerGeneration { .. } => 0,
+            CurrentSystem => 1,
+            BootedSystem => 2,
+            BuildResult | DevShell => 3,
+            NixCache | Other => 4,
+            RunningProgram => 5,
         })
-        .expect("a holder has at least one link");
+        .expect("a holder has at least one link")
+}
+
+pub fn describe_holder(l: &Loaded, i: usize) -> String {
+    let h = &l.analysis.holders[i];
+    let best = best_root(l, i);
     let mut s = best.describe(&l.ctx);
     let mut tags = Vec::new();
     if h.roots.iter().any(|&r| l.roots[r].current) {

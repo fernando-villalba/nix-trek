@@ -147,10 +147,12 @@ pub fn analyse(snap: &Snapshot, roots: &[Root], sys: &System) -> Analysis {
     let mut marks = Marks::new(n);
     let mut categories = Vec::new();
     for cat in Category::ALL {
-        let starts: Vec<u32> = holders
+        // Each link counts for its own kind, even when its holder is listed
+        // under another (a build result pointing at a profile path).
+        let starts: Vec<u32> = roots
             .iter()
-            .filter(|h| h.category == cat)
-            .map(|h| h.target)
+            .filter(|r| r.kind.category() == cat)
+            .filter_map(|r| snap.lookup(&r.target))
             .collect();
         if starts.is_empty() {
             continue;
@@ -226,10 +228,29 @@ pub fn analyse(snap: &Snapshot, roots: &[Root], sys: &System) -> Analysis {
     let preds = gc.reversed();
     let dom = dominators_from(&gc, &preds, &targets);
 
-    // A target is "free" when nothing but its own links keeps it: no live
-    // path refers to it.
+    // A target is "free" when nothing but its own links keeps it: every live
+    // path that refers to it is itself only reachable through it. (Live
+    // referrers can be dominated by the target: with keep-outputs and
+    // keep-derivations, an output and its .drv point at each other.)
+    let dominated_by = |mut p: u32, t: u32| -> bool {
+        loop {
+            if p == t {
+                return true;
+            }
+            if p == s || p == NONE {
+                return false;
+            }
+            p = dom.idom[p as usize];
+        }
+    };
     let free_target: Vec<bool> = (0..n)
-        .map(|v| is_target[v] && preds.succ(v as u32).iter().all(|&p| mask[p as usize] == 0))
+        .map(|v| {
+            is_target[v]
+                && preds
+                    .succ(v as u32)
+                    .iter()
+                    .all(|&p| mask[p as usize] == 0 || dominated_by(p, v as u32))
+        })
         .collect();
     let mut owner = vec![NONE; n + 1];
     for &v in dom.rpo.iter().skip(1) {
@@ -541,6 +562,36 @@ mod tests {
         assert_eq!(analyse(&snap, &roots, &s).dead_bytes, 10);
         s.keep_outputs = true;
         assert_eq!(analyse(&snap, &roots, &s).dead_bytes, 0);
+    }
+
+    #[test]
+    fn keep_outputs_cycle_does_not_hide_frees_alone() {
+        // hello <-> hello.drv point at each other under keep-outputs +
+        // keep-derivations; the root on hello still frees both.
+        let mut raw = vec![path('h', "hello", 10, &[]), path('x', "hello.drv", 3, &[])];
+        raw[0].deriver = Some(name('x', "hello.drv"));
+        let snap = Snapshot::from_raw(raw, &[(name('x', "hello.drv"), name('h', "hello"))]);
+        let roots = vec![root("/home/u/result", 'h', "hello")];
+        let mut s = sys();
+        s.keep_outputs = true;
+        let a = analyse(&snap, &roots, &s);
+        assert!(!a.holders[0].held_elsewhere);
+        assert_eq!(a.holders[0].frees_alone_bytes, 13);
+    }
+
+    #[test]
+    fn each_link_counts_for_its_own_kind() {
+        // A build result pointing at the profile path: both kinds hold it.
+        let (snap, mut roots) = fixture();
+        roots.push(root("/home/u/src/result", 'p', "profile"));
+        let a = analyse(&snap, &roots, &sys());
+        let builds = a
+            .categories
+            .iter()
+            .find(|c| c.category == Category::BuildResults);
+        assert!(builds.is_some(), "the build-results row must not vanish");
+        let link_total: usize = a.categories.iter().map(|c| c.roots).sum();
+        assert_eq!(link_total, roots.len());
     }
 
     #[test]

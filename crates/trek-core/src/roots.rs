@@ -357,8 +357,20 @@ fn profile_label(dir: &Path, profile: &str, ctx: &Context) -> String {
     tilde(&dir.join(profile).to_string_lossy(), ctx)
 }
 
+/// Makes a string safe to print on a terminal: control characters (escape
+/// sequences in a hostile link name, say) become `?`.
+pub fn printable(s: &str) -> String {
+    s.chars()
+        .map(|c| if c.is_control() { '?' } else { c })
+        .collect()
+}
+
 /// Replaces the home folder with `~` for display.
 pub fn tilde(path: &str, ctx: &Context) -> String {
+    printable(&tilde_raw(path, ctx))
+}
+
+fn tilde_raw(path: &str, ctx: &Context) -> String {
     if let Some(home) = ctx.home.as_ref().and_then(|h| h.to_str())
         && let Some(rest) = path.strip_prefix(home)
         && (rest.is_empty() || rest.starts_with('/'))
@@ -401,7 +413,7 @@ impl Root {
             RootKind::RunningProgram => {
                 let what = self.target_name();
                 match &self.process {
-                    Some(p) => format!("{what} (in use by {p})"),
+                    Some(p) => format!("{what} (in use by {})", printable(p)),
                     None => format!("{what} (in use)"),
                 }
             }
@@ -518,6 +530,13 @@ removing stale link from '/nix/var/nix/gcroots/auto/x' to '/tmp/result'
         );
         assert_eq!(generation_link("result"), None);
         assert_eq!(generation_link("-3-link"), None);
+    }
+
+    #[test]
+    fn control_characters_are_not_printed() {
+        let c = ctx();
+        let r = classify("/tmp/x\u{1b}[31mRED/result", "/nix/store/x".into(), &c);
+        assert!(!r.describe(&c).contains('\u{1b}'));
     }
 
     #[test]

@@ -288,7 +288,11 @@ mod tests {
         let s = render(&mut a, 130, 32);
         assert!(s.contains("WHERE THE SPACE IS"), "{s}");
         assert!(s.contains("rows add up to"), "{s}");
-        assert!(s.contains("not the one you booted"), "{s}");
+        // The fixture's systems differ, but their boot files can't be
+        // compared (they don't exist), so: switched, no reboot warning.
+        assert!(s.contains("system generation 2 (booted 1)"), "{s}");
+        assert!(!s.contains("reboot pending"), "{s}");
+        assert!(s.contains("gc would free"), "{s}");
         assert!(s.contains("dead (gc would free)"), "{s}");
     }
 

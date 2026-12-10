@@ -47,13 +47,82 @@ impl System {
             notes: Vec::new(),
         };
         sys.read_settings();
+        if sys.gc_runs_in_daemon() {
+            sys.read_daemon_gc_settings();
+        }
         sys
     }
 
     /// True when the running system differs from the booted one: a reboot
     /// would change something.
+    /// True when the running system differs from the booted one in a way
+    /// only a reboot applies: kernel, initrd or kernel modules. (After any
+    /// `nixos-rebuild switch` the two systems differ, but usually not there.)
     pub fn reboot_pending(&self) -> bool {
+        let (Some(c), Some(b)) = (&self.current_system, &self.booted_system) else {
+            return false;
+        };
+        c != b
+            && ["kernel", "initrd", "kernel-modules"].iter().any(|part| {
+                let resolve = |sys: &str| std::fs::canonicalize(Path::new(sys).join(part)).ok();
+                resolve(c) != resolve(b)
+            })
+    }
+
+    /// The running system is not the booted one (any difference).
+    pub fn switched_since_boot(&self) -> bool {
         matches!((&self.current_system, &self.booted_system), (Some(c), Some(b)) if c != b)
+    }
+
+    /// gc runs in the Nix daemon unless we own the store (root, or a
+    /// single-user install). The daemon ignores the user's own nix.conf and
+    /// NIX_CONFIG, so its keep-* settings are what decide what is dead.
+    fn gc_runs_in_daemon(&self) -> bool {
+        use std::os::unix::fs::MetadataExt;
+        if self.is_root {
+            return false;
+        }
+        match std::fs::metadata("/nix/var/nix/db") {
+            Ok(m) => m.uid() != effective_uid(),
+            Err(_) => true,
+        }
+    }
+
+    /// Reads the keep-* settings the way the daemon sees them: without the
+    /// user's config files or NIX_CONFIG.
+    fn read_daemon_gc_settings(&mut self) {
+        let out = Command::new("nix")
+            .args([
+                "--extra-experimental-features",
+                "nix-command",
+                "config",
+                "show",
+                "--json",
+            ])
+            .env_remove("NIX_CONFIG")
+            .env("NIX_USER_CONF_FILES", "/dev/null")
+            .output();
+        let Some(json) = out.ok().filter(|o| o.status.success()).map(|o| o.stdout) else {
+            self.notes
+                .push("could not read the daemon's gc settings; using yours".into());
+            return;
+        };
+        if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&json) {
+            let get = |k: &str| {
+                v.get(k)
+                    .and_then(|s| s.get("value"))
+                    .and_then(|b| b.as_bool())
+            };
+            if let Some(b) = get("keep-derivations") {
+                self.keep_derivations = b;
+            }
+            if let Some(b) = get("keep-outputs") {
+                self.keep_outputs = b;
+            }
+            if let Some(b) = get("auto-optimise-store") {
+                self.auto_optimise_store = b;
+            }
+        }
     }
 
     fn read_settings(&mut self) {
@@ -129,9 +198,13 @@ fn resolve(link: &str) -> Option<String> {
         .map(|p| p.to_string_lossy().into_owned())
 }
 
-fn is_root() -> bool {
+fn effective_uid() -> u32 {
     // SAFETY: geteuid has no preconditions and cannot fail.
-    unsafe { libc_geteuid() == 0 }
+    unsafe { libc_geteuid() }
+}
+
+fn is_root() -> bool {
+    effective_uid() == 0
 }
 
 unsafe extern "C" {

@@ -129,6 +129,7 @@ fn load_options(s: &Settings) -> LoadOptions {
             _ => SourceChoice::Auto,
         },
         db_path: PathBuf::from(s.get("db")),
+        db_explicit: s.entry("db").origin != settings::Origin::Default,
     }
 }
 
@@ -170,12 +171,24 @@ fn fail(json: bool, kind: &str, message: &str, code: u8) -> ExitCode {
     ExitCode::from(code)
 }
 
+unsafe extern "C" {
+    fn signal(signum: i32, handler: usize) -> usize;
+}
+
 fn main() -> ExitCode {
+    // Rust ignores SIGPIPE, so printing into a closed pipe (`nix-trek roots
+    // | head`) would panic. Restore the default: end quietly, like any
+    // Unix tool. SIGPIPE is 13 and SIG_DFL is 0 on Linux and macOS.
+    // SAFETY: setting a signal disposition to the default is always sound.
+    unsafe {
+        signal(13, 0);
+    }
     let args = match parse_args() {
         Ok(a) => a,
         Err(e) => {
-            eprintln!("nix-trek: {e}");
-            return ExitCode::from(2);
+            // Usage errors are JSON too when --json was asked for.
+            let json = std::env::args().any(|a| a == "--json");
+            return fail(json, "usage", &e, 2);
         }
     };
     match args.cmd {
@@ -277,6 +290,20 @@ fn main() -> ExitCode {
             };
             timings(&l);
             let code = if l.roots_error.is_some() { 1 } else { 0 };
+            if let Some(e) = &l.roots_error {
+                // Without roots everything looks dead. `status` still prints
+                // (store size is right, and its warning says the rest is
+                // not); `roots` and `impact` have no honest answer at all.
+                let msg = format!(
+                    "could not read GC roots, so nothing can be said about what is kept: {e}"
+                );
+                if cmd != Cmd::Status {
+                    return fail(args.json, "roots_unavailable", &msg, 1);
+                }
+                if !args.json {
+                    eprintln!("nix-trek: {msg}");
+                }
+            }
             match cmd {
                 Cmd::Status => {
                     if args.json {
@@ -349,7 +376,6 @@ fn watch_status(opts: &LoadOptions, p: &Painter, plain: bool, json: bool, sudo: 
             if last.is_some() {
                 std::thread::sleep(std::time::Duration::from_millis(500));
             }
-            let fp = watcher.fingerprint();
             match load(opts, if sudo { Sudo::Ask } else { Sudo::No }) {
                 Ok(l) => {
                     if json {
@@ -363,10 +389,10 @@ fn watch_status(opts: &LoadOptions, p: &Painter, plain: bool, json: bool, sudo: 
                     let _ = fail(json, "load", &e, 1);
                 }
             }
-            if std::io::stdout().flush().is_err() {
-                return ExitCode::SUCCESS; // reader went away
-            }
-            last = Some(fp);
+            let _ = std::io::stdout().flush();
+            // Fingerprint after loading: listing roots makes Nix delete stale
+            // links, which would otherwise look like a change next time.
+            last = Some(watcher.fingerprint());
         }
         std::thread::sleep(std::time::Duration::from_secs(2));
     }

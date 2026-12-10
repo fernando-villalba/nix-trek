@@ -164,7 +164,7 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
         let n = |x: Option<u32>| x.map(|n| n.to_string()).unwrap_or_else(|| "?".into());
         l2.push(Span::raw(" · system generation "));
         l2.push(Span::styled(n(g.current), t.current()));
-        if g.reboot_pending {
+        if g.switched_since_boot {
             l2.push(Span::raw(format!(" (booted {})", n(g.booted))));
         }
     }
@@ -172,11 +172,24 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
     let fresh = if app.loading {
         format!(" · {} refreshing", SPINNER[app.spinner % SPINNER.len()])
     } else if read == "just now" {
-        " · read just now".to_string()
+        " · just read".to_string()
     } else {
         format!(" · read {read} ago")
     };
     l2.push(Span::styled(fresh, t.muted()));
+    if d.system.is_root {
+        l2.push(Span::styled(" · running as root", t.warn()));
+    }
+    let limits = report::limits(d).len();
+    if limits > 0 {
+        l2.push(Span::styled(
+            format!(
+                " · {} (?)",
+                trek_core::format::plural(limits as u64, "limit", "limits")
+            ),
+            t.muted(),
+        ));
+    }
 
     // Line 3: the one warning that matters most.
     let l3 = if let Some(e) = &d.roots_error {
@@ -191,7 +204,7 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
         Line::from(vec![
             Span::styled("⚠ ", t.warn()),
             Span::raw(
-                "the running system is not the one you booted: a reboot would change the kernel or boot setup",
+                "reboot pending: the running system's kernel or boot files differ from the booted one's",
             ),
         ])
     } else if a.dead_bytes > 0 {
@@ -575,9 +588,16 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, w: usize) -> Line
             right.push((Span::styled(pct, t.muted()), 5));
             right.push((Span::raw(bytes(size)), 9));
             if show_paths {
-                right.push((Span::styled(plural(paths as u64, "path", "paths"), t.muted()), 12));
+                right.push((
+                    Span::styled(plural(paths as u64, "path", "paths"), t.muted()),
+                    12,
+                ));
             }
-            columns(vec![Span::styled(format!("  {glyph} "), style), Span::raw(label)], right, w)
+            columns(
+                vec![Span::styled(format!("  {glyph} "), style), Span::raw(label)],
+                right,
+                w,
+            )
         }
         Row::Holder(i) => {
             let h = &a.holders[*i];
@@ -761,13 +781,15 @@ fn push_biggest<'a>(t: &Theme, d: &Loaded, out: &mut Vec<Line<'a>>, paths: &[u32
 }
 
 /// What a holder is, and what you could do about it (said, never done).
-fn verdict(d: &Loaded, h: &Holder) -> String {
+fn verdict(d: &Loaded, i: usize) -> String {
+    let h = &d.analysis.holders[i];
     let roots: Vec<_> = h.roots.iter().map(|&r| &d.roots[r]).collect();
     let current = roots.iter().any(|r| r.current);
     if h.held_elsewhere {
         return "Removing these links frees nothing: another root also keeps this path.".into();
     }
-    match &roots[0].kind {
+    let best = report::best_root(d, i);
+    match &best.kind {
         RootKind::SystemGeneration { .. } | RootKind::CurrentSystem | RootKind::BootedSystem => {
             if current {
                 "The running system. It can't go until you switch to another generation.".into()
@@ -777,11 +799,38 @@ fn verdict(d: &Loaded, h: &Holder) -> String {
                 "An old system generation. `sudo nix-collect-garbage --delete-older-than 30d` removes old ones.".into()
             }
         }
-        RootKind::ProfileGeneration { .. } | RootKind::HomeManagerGeneration { .. } => {
+        RootKind::ProfileGeneration { profile, .. } => {
             if current {
                 "This profile as it is now: what is installed.".into()
             } else {
-                "An old generation, kept so you can roll back. `nix profile wipe-history` removes old ones.".into()
+                let dir = std::path::Path::new(&best.link)
+                    .parent()
+                    .map(|p| p.to_path_buf());
+                let name = std::path::Path::new(&best.link)
+                    .file_name()
+                    .and_then(|f| f.to_str())
+                    .and_then(|f| f.strip_suffix("-link"))
+                    .and_then(|f| f.rsplit_once('-').map(|(n, _)| n.to_string()));
+                let path = match (dir, name) {
+                    (Some(dir), Some(n)) => tilde(&dir.join(n).to_string_lossy(), &d.ctx),
+                    _ => tilde(&best.link, &d.ctx),
+                };
+                if profile.starts_with("your ") {
+                    format!(
+                        "An old generation, kept so you can roll back. `nix profile wipe-history --profile {path}` removes old ones."
+                    )
+                } else {
+                    format!(
+                        "An old generation of a profile you don't own. Its owner (or root) can remove old ones: `nix profile wipe-history --profile {path}`."
+                    )
+                }
+            }
+        }
+        RootKind::HomeManagerGeneration { .. } => {
+            if current {
+                "Home Manager as it is now.".into()
+            } else {
+                "An old Home Manager generation. `home-manager expire-generations '-30 days'` removes old ones.".into()
             }
         }
         RootKind::ChannelsGeneration { .. } => {
@@ -843,7 +892,7 @@ fn holder_card<'a>(t: &Theme, d: &Loaded, i: usize, w: usize) -> Vec<Line<'a>> {
             bytes(h.closure_bytes.saturating_sub(h.frees_alone_bytes)),
         ),
         Line::from(""),
-        Line::from(verdict(d, h)),
+        Line::from(verdict(d, i)),
         Line::from(""),
         Line::from(Span::styled(
             if h.roots.len() == 1 {

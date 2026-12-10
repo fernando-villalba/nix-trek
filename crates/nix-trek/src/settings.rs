@@ -84,7 +84,7 @@ pub fn config_file() -> Option<PathBuf> {
 pub fn parse_file(text: &str) -> Result<HashMap<String, String>, String> {
     let mut out = HashMap::new();
     for (n, line) in text.lines().enumerate() {
-        let line = line.split_once(" #").map(|(a, _)| a).unwrap_or(line).trim();
+        let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
@@ -92,11 +92,20 @@ pub fn parse_file(text: &str) -> Result<HashMap<String, String>, String> {
             return Err(format!("line {}: expected `key = value`", n + 1));
         };
         let v = v.trim();
-        let v = v
-            .strip_prefix('"')
-            .and_then(|v| v.strip_suffix('"'))
-            .unwrap_or(v);
-        out.insert(k.trim().to_string(), v.to_string());
+        let value = if let Some(rest) = v.strip_prefix('"') {
+            // A quoted value ends at the closing quote; `#` inside is text.
+            let Some(end) = rest.find('"') else {
+                return Err(format!("line {}: missing closing quote", n + 1));
+            };
+            rest[..end].to_string()
+        } else {
+            v.split_once('#')
+                .map(|(a, _)| a)
+                .unwrap_or(v)
+                .trim()
+                .to_string()
+        };
+        out.insert(k.trim().to_string(), value);
     }
     Ok(out)
 }
@@ -186,6 +195,8 @@ mod tests {
         assert_eq!(f["color"], "never");
         assert_eq!(f["source"], "database");
         assert!(parse_file("nonsense").is_err());
+        let q = parse_file("db = \"/tmp/a #b\" # comment").unwrap();
+        assert_eq!(q["db"], "/tmp/a #b");
     }
 
     #[test]

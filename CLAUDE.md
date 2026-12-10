@@ -27,6 +27,26 @@ A query engine for Nix systems with two faces: a TUI and a CLI (`--json`,
 - `nixos-rebuild switch` there exits 4 because `sys-kernel-debug.mount`
   can't mount in a container. Harmless; the switch still applies.
 
+## Working on the code
+
+- `nix develop` gives the toolchain (Mac and VM). In the VM, builds go to
+  `~/.cache/nix-trek/target` so they don't fight the Mac's `target/`.
+- `scripts/check.sh` runs everything: fmt, clippy `-D warnings`, unit and
+  render tests, and the live-store tests (nix-trek's dead set must equal
+  `nix-store --gc --print-dead`) on the Mac and in the VM. Run it before
+  committing.
+- `scripts/vm.sh <cmd>` runs a command in the VM inside the dev shell;
+  `scripts/seed.sh` (VM only) adds generations, results and dead paths.
+- See the app without a terminal: `NIX_TREK_SNAPSHOT=120x40
+  NIX_TREK_KEYS="down,enter,print" nix-trek` prints frames as text.
+  `NIX_TREK_TIMINGS=1` prints phase timings.
+- Benchmark: `cargo run --release -p trek-core --example bench -- 100000`.
+- Layout: `crates/trek-core` (engine: store, roots, analysis, JSON
+  documents in `report.rs`) and `crates/nix-trek` (CLI text, settings,
+  TUI in `tui/`). Every number the TUI shows must come from trek-core.
+- JSON is a public contract (`docs/json.md`): add fields freely; renaming
+  or removing one means bumping `schema`.
+
 ## Rules
 
 - The tool never writes to the Nix store or its database. Reads come from

@@ -41,16 +41,40 @@ impl Watcher {
     }
 
     pub fn fingerprint(&self) -> Fingerprint {
-        Fingerprint(
-            self.paths
-                .iter()
-                .map(|p| {
-                    // symlink_metadata: a profile switch replaces the link
-                    // itself, which gives it a new modification time.
-                    let m = std::fs::symlink_metadata(p).ok()?;
-                    Some((m.modified().ok()?, m.len()))
-                })
-                .collect(),
-        )
+        let mut parts = self.stat_all();
+        parts.extend(auto_root_targets());
+        Fingerprint(parts)
     }
+
+    fn stat_all(&self) -> Vec<Option<(SystemTime, u64)>> {
+        self.paths
+            .iter()
+            .map(|p| {
+                // symlink_metadata: a profile switch replaces the link
+                // itself, which gives it a new modification time.
+                let m = std::fs::symlink_metadata(p).ok()?;
+                Some((m.modified().ok()?, m.len()))
+            })
+            .collect()
+    }
+}
+
+/// `nix build -o result` registers an indirect root in
+/// `/nix/var/nix/gcroots/auto` pointing at the `result` link. Deleting
+/// `result` changes nothing in that folder, so watch the links' targets too:
+/// whether each still exists, and when it last changed.
+fn auto_root_targets() -> Vec<Option<(SystemTime, u64)>> {
+    let Ok(dir) = std::fs::read_dir("/nix/var/nix/gcroots/auto") else {
+        return Vec::new();
+    };
+    let mut out: Vec<Option<(SystemTime, u64)>> = dir
+        .filter_map(|e| e.ok())
+        .map(|e| {
+            let target = std::fs::read_link(e.path()).ok()?;
+            let m = std::fs::symlink_metadata(target).ok()?;
+            Some((m.modified().ok()?, m.len()))
+        })
+        .collect();
+    out.sort();
+    out
 }

@@ -13,8 +13,13 @@ scripts, agents and desktop widgets.
   `held_elsewhere`.
 - **Uncertainty is data.** `"estimate": true`, `"attribution": "inferred"`,
   `limits` explaining what nix-trek could not see.
-- **Errors are JSON too** when `--json` is set:
-  `{"schema": 1, "error": {"kind": "not_found", "message": "…"}}`.
+- **Errors are JSON too** when `--json` is set, usage errors included:
+  `{"schema": 1, "error": {"kind": "not_found", "message": "…"}}`. Kinds:
+  `usage`, `load`, `roots_unavailable`, `not_found`, `ambiguous`.
+- **No confident wrong answers.** If the GC roots can't be read, `roots`
+  and `impact` fail with `roots_unavailable` instead of reporting the whole
+  store as dead; `status` still prints (its sizes are right) with a
+  `roots_unavailable` warning, a message on stderr, and exit code 1.
 
 | Exit code | Meaning |
 |---|---|
@@ -57,11 +62,10 @@ add up to `store.bytes`.
     {"bucket": "shared", "label": "shared by 2+ kinds of root", "bytes": 698817776, "paths": 981},
     {"bucket": "dead", "label": "dead (gc would free)", "bytes": 980651872, "paths": 870}
   ],
-  "system_generation": {"current": 3, "booted": 2, "reboot_pending": true},
+  "system_generation": {"current": 3, "booted": 2, "reboot_pending": false, "switched_since_boot": true},
   "roots": {"total": 133, "hidden": 118, "unresolved": 0},
   "warnings": [
-    {"kind": "gc_available", "bytes": 980651872, "paths": 870},
-    {"kind": "reboot_pending", "current": 3, "booted": 2}
+    {"kind": "gc_available", "bytes": 980651872, "paths": 870}
   ],
   "limits": [
     {"kind": "hidden_roots", "count": 118,
@@ -73,14 +77,14 @@ add up to `store.bytes`.
 | Field | Meaning |
 |---|---|
 | `store.live_*` | kept alive by at least one GC root |
-| `store.dead_*` | nothing keeps it: `nix-store --gc` would delete it. Follows gc's own rules, including `keep-derivations` and `keep-outputs` |
+| `store.dead_*` | nothing keeps it: `nix-store --gc` would delete it. Follows gc's own rules, including `keep-derivations` and `keep-outputs`, read the way the Nix daemon sees them (your own `nix.conf` and `NIX_CONFIG` don't change what the daemon's gc keeps) |
 | `store.shared_*` | kept by two or more *kinds* of root (say, a system generation and a profile) |
 | `breakdown[].bucket` | `only` (one kind of root; see `category`), `shared`, or `dead` |
 | `breakdown[].category` | `system_generations`, `profile_generations`, `channels`, `build_results`, `dev_shells`, `running_programs`, `other` |
-| `system_generation` | NixOS only: generation numbers of `/run/current-system` and `/run/booted-system` |
+| `system_generation` | NixOS only: generation numbers of `/run/current-system` and `/run/booted-system`. `switched_since_boot`: they differ (true after any `nixos-rebuild switch`). `reboot_pending`: their kernel, initrd or kernel modules differ, so only a reboot applies the change |
 | `roots.hidden` | roots held by running programs that Nix hides from normal users (`{censored}`). They still count; `--sudo` names them |
 | `provenance.*_read_at` | when each source was read. Sources are read in parallel, not atomically; running-program roots go stale fastest |
-| `warnings[].kind` | `roots_unavailable` (every number is unreliable), `gc_available`, `reboot_pending` |
+| `warnings[].kind` | `roots_unavailable` (the store's size is right; every kept/dead number is not), `gc_available`, `reboot_pending` |
 | `limits[].kind` | `hidden_roots`, `slow_mode` (database unusable, read through `nix`), `nix_command_disabled`, `hard_links` (sizes overstate disk use), `no_derivation_outputs`, `settings_unread` |
 
 **Sizes are Nix's own** (`narSize`): the size of each path's contents. With
