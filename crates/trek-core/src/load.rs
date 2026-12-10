@@ -43,6 +43,25 @@ impl Loaded {
     }
 }
 
+impl Loaded {
+    /// Assembles a `Loaded` from parts already in hand (tests, fixtures).
+    pub fn from_parts(snapshot: Snapshot, roots: Vec<Root>, system: System) -> Loaded {
+        let analysis = analyse(&snapshot, &roots, &system);
+        Loaded {
+            snapshot,
+            roots,
+            system,
+            analysis,
+            ctx: Context::default(),
+            roots_error: None,
+            roots_elevated: false,
+            store_read_at: now(),
+            roots_read_at: now(),
+            timings: Timings::default(),
+        }
+    }
+}
+
 /// Reads the store, the roots and the settings at once, then analyses.
 pub fn load(opts: &LoadOptions, sudo_roots: Sudo) -> Result<Loaded, String> {
     let start = Instant::now();

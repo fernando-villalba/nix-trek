@@ -151,6 +151,38 @@ impl App {
         app
     }
 
+    /// An app over data already loaded (tests).
+    #[cfg(test)]
+    pub fn new_with(data: Loaded, theme: Theme) -> App {
+        let (tx, rx) = channel();
+        let opts = LoadOptions::default();
+        App {
+            watcher: Watcher::new(&opts.db_path),
+            opts,
+            theme,
+            data: Some(data),
+            error: None,
+            loading: false,
+            load_started: Instant::now(),
+            sudo: Sudo::No,
+            tab: Tab::Overview,
+            stack: vec![Level::new(View::Overview)],
+            parked: None,
+            inspector: None,
+            help: false,
+            toast: None,
+            spinner: 0,
+            quit: false,
+            want_sudo: false,
+            page: 10,
+            impact_cache: HashMap::new(),
+            tx,
+            rx,
+            last_fp: None,
+            last_check: Instant::now(),
+        }
+    }
+
     /// Starts reading everything in the background.
     pub fn reload(&mut self) {
         if self.loading {

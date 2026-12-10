@@ -1,0 +1,69 @@
+//! A small, made-up store for tests and demos: two system generations, a
+//! profile, a build result, a running program and some dead paths.
+
+use crate::load::Loaded;
+use crate::roots::{Context, Root, classify};
+use crate::store::{RawPath, Snapshot};
+use crate::system::System;
+
+fn name(c: char, n: &str) -> String {
+    format!("{}-{n}", c.to_string().repeat(32))
+}
+
+fn path(c: char, n: &str, size: u64, refs: &[(char, &str)]) -> RawPath {
+    RawPath {
+        name: name(c, n),
+        nar_size: size,
+        registration_time: 1_700_000_000,
+        deriver: None,
+        references: refs.iter().map(|&(c, n)| name(c, n)).collect(),
+    }
+}
+
+fn root(link: &str, c: char, n: &str) -> Root {
+    classify(link, format!("/nix/store/{}", name(c, n)), &Context::default())
+}
+
+pub fn system() -> System {
+    System {
+        os: "linux".into(),
+        nixos: true,
+        nix_version: Some("2.31.5".into()),
+        nix_command_enabled: true,
+        keep_derivations: true,
+        keep_outputs: false,
+        auto_optimise_store: false,
+        is_root: false,
+        current_system: Some(format!("/nix/store/{}", name('b', "nixos-system-2"))),
+        booted_system: Some(format!("/nix/store/{}", name('a', "nixos-system-1"))),
+        notes: vec![],
+    }
+}
+
+pub fn loaded() -> Loaded {
+    let snap = Snapshot::from_raw(
+        vec![
+            path('a', "nixos-system-1", 10_000, &[('g', "glibc-2.40"), ('o', "firefox-145.0")]),
+            path('b', "nixos-system-2", 10_000, &[('g', "glibc-2.40"), ('n', "firefox-146.0")]),
+            path('o', "firefox-145.0", 250_000_000, &[('g', "glibc-2.40")]),
+            path('n', "firefox-146.0", 260_000_000, &[('g', "glibc-2.40")]),
+            path('g', "glibc-2.40", 30_000_000, &[]),
+            path('p', "user-environment", 5_000, &[('g', "glibc-2.40"), ('r', "ripgrep-14.1.1")]),
+            path('r', "ripgrep-14.1.1", 6_000_000, &[]),
+            path('c', "cowsay-3.8.4", 120_000, &[('g', "glibc-2.40")]),
+            path('d', "python3-3.13.12", 110_000_000, &[]),
+            path('e', "gcc-15.3.0", 300_000_000, &[('g', "glibc-2.40")]),
+        ],
+        &[],
+    );
+    let roots = vec![
+        root("/nix/var/nix/profiles/system-1-link", 'a', "nixos-system-1"),
+        root("/nix/var/nix/profiles/system-2-link", 'b', "nixos-system-2"),
+        root("/run/current-system", 'b', "nixos-system-2"),
+        root("/run/booted-system", 'a', "nixos-system-1"),
+        root("/home/alice/.local/state/nix/profiles/profile-7-link", 'p', "user-environment"),
+        root("/home/alice/src/moo/result", 'c', "cowsay-3.8.4"),
+        root("{censored}", 'g', "glibc-2.40"),
+    ];
+    Loaded::from_parts(snap, roots, system())
+}

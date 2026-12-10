@@ -17,3 +17,4 @@ pub mod roots;
 pub mod store;
 pub mod system;
 pub mod watch;
+pub mod fixture;

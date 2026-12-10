@@ -228,3 +228,96 @@ pub fn snapshot(opts: LoadOptions, size: &str, keys: &str) -> Result<String, Str
     }
     Ok(out)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+
+    fn app() -> App {
+        let mut app = App::new_with(trek_core::fixture::loaded(), Theme::new(true, true));
+        app.rebuild_rows();
+        app
+    }
+
+    fn render(app: &mut App, w: u16, h: u16) -> String {
+        let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+        term.draw(|f| ui::draw(f, app)).unwrap();
+        let buf = term.backend().buffer().clone();
+        (0..h)
+            .map(|y| (0..w).map(|x| buf[(x, y)].symbol().to_string()).collect::<String>() + "\n")
+            .collect()
+    }
+
+    fn press(app: &mut App, code: KeyCode) {
+        on_key(app, KeyEvent::new(code, KeyModifiers::NONE));
+    }
+
+    #[test]
+    fn renders_at_every_size_without_panicking() {
+        let mut a = app();
+        for w in (20..=220).step_by(7) {
+            for h in (5..=70).step_by(5) {
+                render(&mut a, w, h);
+            }
+        }
+        // And deep in the trail, with the help open.
+        for k in [KeyCode::Down, KeyCode::Enter, KeyCode::Enter, KeyCode::Enter, KeyCode::Char('?')] {
+            press(&mut a, k);
+        }
+        for w in (20..=220).step_by(11) {
+            render(&mut a, w, 30);
+        }
+    }
+
+    #[test]
+    fn overview_adds_up_and_shows_the_warning() {
+        let mut a = app();
+        let s = render(&mut a, 130, 32);
+        assert!(s.contains("WHERE THE SPACE IS"), "{s}");
+        assert!(s.contains("rows add up to"), "{s}");
+        assert!(s.contains("not the one you booted"), "{s}");
+        assert!(s.contains("dead (gc would free)"), "{s}");
+    }
+
+    #[test]
+    fn drilling_in_and_back_follows_the_trail() {
+        let mut a = app();
+        // First row is the biggest "only" bucket: system generations.
+        press(&mut a, KeyCode::Enter);
+        let s = render(&mut a, 130, 32);
+        assert!(s.contains("overview › system generations"), "{s}");
+        assert!(s.contains("system, generation 2 (current)"), "{s}");
+        press(&mut a, KeyCode::Enter);
+        let s = render(&mut a, 130, 32);
+        assert!(s.contains("REMOVING system, generation 2 (current) WOULD FREE"), "{s}");
+        assert!(s.contains("firefox-146.0"), "{s}");
+        press(&mut a, KeyCode::Esc);
+        press(&mut a, KeyCode::Esc);
+        let s = render(&mut a, 130, 32);
+        assert!(s.contains("WHERE THE SPACE IS"), "{s}");
+    }
+
+    #[test]
+    fn tabs_keep_their_own_trail() {
+        let mut a = app();
+        press(&mut a, KeyCode::Enter);
+        press(&mut a, KeyCode::Char('2'));
+        assert!(render(&mut a, 130, 32).contains("all roots"));
+        press(&mut a, KeyCode::Char('1'));
+        assert!(render(&mut a, 130, 32).contains("overview › system generations"));
+    }
+
+    #[test]
+    fn dead_paths_explain_themselves() {
+        let mut a = app();
+        let dead_row = a.level().rows.iter().position(|r| *r == app::Row::Bucket(app::Bucket::Dead)).unwrap();
+        a.move_to(dead_row);
+        press(&mut a, KeyCode::Enter);
+        let s = render(&mut a, 130, 32);
+        assert!(s.contains("gcc-15.3.0"), "{s}");
+        assert!(s.contains("dead: nothing keeps it"), "{s}");
+        assert!(s.contains("nix-store --query --roots"), "{s}");
+    }
+}
