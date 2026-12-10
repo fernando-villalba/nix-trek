@@ -24,7 +24,8 @@ use super::ui::block;
 
 /// The dialog over everything else, from the question to the result.
 pub enum Cleaning {
-    Confirm(Plan),
+    /// The question; how far down it is scrolled.
+    Confirm(Plan, usize),
     Running(Plan, Arc<Job>),
     Over(Plan, Arc<Job>, Result<Progress, Failure>),
 }
@@ -146,7 +147,8 @@ impl App {
             Some(p) if !p.is_empty() => {
                 let p = p.clone();
                 self.toast = None;
-                self.cleaning = Some(Cleaning::Confirm(p));
+                self.question_seen = false;
+                self.cleaning = Some(Cleaning::Confirm(p, 0));
             }
             _ => self.toast("nothing to clean up: tick a generation to free more".into()),
         }
@@ -154,7 +156,7 @@ impl App {
 
     /// Runs what was agreed to. sudo, if it takes that, has already asked.
     pub fn start_cleanup(&mut self) {
-        let Some(Cleaning::Confirm(plan)) = self.cleaning.take() else {
+        let Some(Cleaning::Confirm(plan, _)) = self.cleaning.take() else {
             return;
         };
         let job = Arc::new(Job::default());
@@ -174,7 +176,9 @@ impl App {
         if let Some(Cleaning::Running(plan, job)) = self.cleaning.take() {
             self.cleaning = Some(Cleaning::Over(plan, job, r));
         }
-        if !self.pretend {
+        if self.leaving {
+            self.quit = true;
+        } else if !self.pretend {
             self.reload();
         }
     }
@@ -182,11 +186,17 @@ impl App {
     /// The commands need a password, and the question has been answered.
     pub fn sudo_commands(&self) -> Vec<String> {
         match &self.cleaning {
-            Some(Cleaning::Confirm(p)) => {
+            Some(Cleaning::Confirm(p, _)) => {
                 let steps = p.steps.iter().filter(|s| s.sudo);
                 steps.map(|s| s.command()).collect()
             }
             _ => vec![],
+        }
+    }
+
+    fn scroll_question(&mut self, to: usize) {
+        if let Some(Cleaning::Confirm(_, at)) = &mut self.cleaning {
+            *at = to;
         }
     }
 
@@ -198,14 +208,24 @@ impl App {
                     let p = part_way(plan, 1.0);
                     self.cleaned(Ok(p));
                 } else if quit || code == KeyCode::Esc {
+                    // Not before it has stopped: it could be writing the
+                    // boot menu.
                     job.stop();
-                    self.quit |= quit;
+                    self.leaving |= quit;
                 }
             }
             _ if quit => self.quit = true,
-            Some(Cleaning::Confirm(plan)) => match code {
+            Some(Cleaning::Confirm(plan, at)) => match code {
+                KeyCode::Down | KeyCode::Char('j') => {
+                    let at = at + 1;
+                    self.scroll_question(at);
+                }
+                KeyCode::Up | KeyCode::Char('k') => {
+                    let at = at.saturating_sub(1);
+                    self.scroll_question(at);
+                }
                 // Not ⏎: that opened this, and pressing it twice is easy.
-                KeyCode::Char('y') => {
+                KeyCode::Char('y') if self.question_seen => {
                     if plan.sudo() && !self.pretend {
                         self.want_sudo_cleanup = true;
                     } else {
@@ -394,7 +414,7 @@ pub fn shown(p: &Plan) -> impl Iterator<Item = (&'static str, Shown)> + '_ {
 
 // --- the dialog ---------------------------------------------------------------------
 
-pub fn draw(f: &mut Frame, app: &App, area: Rect) {
+pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
     let t = &app.theme;
     // The question is in the middle. Once it's answered, out of the way of
     // the map, where things disappear.
@@ -407,7 +427,7 @@ pub fn draw(f: &mut Frame, app: &App, area: Rect) {
         let p = super::ui::panes(body, app.inspector);
         p.about.filter(|_| p.map.is_some()).unwrap_or(p.list)
     };
-    let asking = matches!(app.cleaning, Some(Cleaning::Confirm(_)));
+    let asking = matches!(app.cleaning, Some(Cleaning::Confirm(..)));
     let w = if asking {
         88.min(area.width.saturating_sub(4))
     } else {
@@ -415,11 +435,11 @@ pub fn draw(f: &mut Frame, app: &App, area: Rect) {
     };
     let inner = w.saturating_sub(4) as usize;
     let room = if asking { area.height } else { pane.height }.saturating_sub(4) as usize;
-    let (title, lines, keys): (_, _, &[(&str, &str)]) = match &app.cleaning {
+    let (title, mut lines, mut keys): (_, _, &[(&str, &str)]) = match &app.cleaning {
         None => return,
-        Some(Cleaning::Confirm(p)) => (
+        Some(Cleaning::Confirm(p, _)) => (
             "clean up?",
-            confirm(t, p, inner, room),
+            confirm(t, p, inner),
             &[
                 ("y", "yes, clean up"),
                 ("c", "copy the commands"),
@@ -449,6 +469,21 @@ pub fn draw(f: &mut Frame, app: &App, area: Rect) {
             ("clean up", over(t, p, r, left, inner), &[("⏎", "done")])
         }
     };
+    // All of the question, before it can be answered.
+    let mut seen = true;
+    let mut scrolled = None;
+    if let Some(Cleaning::Confirm(_, at)) = &app.cleaning
+        && lines.len() > room
+    {
+        let last = lines.len() - room;
+        let at = (*at).min(last);
+        seen = at == last || app.question_seen;
+        if !seen {
+            keys = &[("↓", "read the rest"), ("esc", "no")];
+        }
+        lines = lines.into_iter().skip(at).take(room).collect();
+        scrolled = Some(at);
+    }
     let mut foot = vec![Span::raw(" ")];
     for (k, v) in keys {
         foot.push(Span::styled(k.to_string(), t.accent()));
@@ -480,6 +515,12 @@ pub fn draw(f: &mut Frame, app: &App, area: Rect) {
     .padding(ratatui::widgets::Padding::symmetric(1, 1))
     .title_bottom(Line::from(foot));
     f.render_widget(Paragraph::new(lines).block(b), at);
+    if asking {
+        app.question_seen |= seen;
+        if let (Some(to), Some(Cleaning::Confirm(_, at))) = (scrolled, &mut app.cleaning) {
+            *at = to;
+        }
+    }
 }
 
 fn text(s: &str, style: Style, w: usize) -> Vec<Line<'static>> {
@@ -487,7 +528,7 @@ fn text(s: &str, style: Style, w: usize) -> Vec<Line<'static>> {
     lines.map(|l| Line::from(Span::styled(l, style))).collect()
 }
 
-fn confirm(t: &Theme, p: &Plan, w: usize, room: usize) -> Vec<Line<'static>> {
+fn confirm(t: &Theme, p: &Plan, w: usize) -> Vec<Line<'static>> {
     let frees = match p.bytes {
         0 => "Frees no space by itself".to_string(),
         b => format!("Frees {}", bytes(b)),
@@ -504,57 +545,28 @@ fn confirm(t: &Theme, p: &Plan, w: usize, room: usize) -> Vec<Line<'static>> {
         Span::styled(frees, t.heading()),
         Span::styled(format!("   {what}"), t.muted()),
     ])];
-    out.push(Line::from(""));
-    let mut said = Vec::new();
     if p.generations > 0 {
-        let them = if p.generations == 1 {
-            "that generation"
-        } else {
-            "those generations"
+        let s = match p.generations {
+            1 => "You can't go back to that generation afterwards.",
+            _ => "You can't go back to those generations afterwards.",
         };
-        let mut l = text(
-            &format!("You can't go back to {them} afterwards."),
-            t.warn(),
-            w,
-        );
-        said.append(&mut l);
+        out.extend(text(s, t.warn(), w));
     }
-    said.extend(text(
+    for (i, s) in p.steps.iter().enumerate() {
+        out.push(Line::from(""));
+        out.extend(step_lines(t, &format!("{}  ", i + 1), t.accent(), s, w));
+        let command = format!("$ {}", s.command());
+        for mut l in text(&command, t.muted(), w.saturating_sub(4)) {
+            l.spans.insert(0, Span::raw("   "));
+            out.push(l);
+        }
+    }
+    out.push(Line::from(""));
+    out.extend(text(
         "What you have installed isn't touched. The rest can be downloaded or built again.",
         t.muted(),
         w,
     ));
-    // The commands too, if they all fit.
-    let commands: Vec<Vec<Line>> = p
-        .steps
-        .iter()
-        .map(|s| {
-            text(
-                &format!("$ {}", s.command()),
-                t.muted(),
-                w.saturating_sub(4),
-            )
-        })
-        .collect();
-    let n: usize = commands.iter().map(|c| c.len()).sum();
-    let full = out.len() + p.steps.len() * 2 + n + 1 + said.len() <= room;
-    let roomy = out.len() + p.steps.len() * 2 + n + said.len() <= room;
-    for (i, (s, c)) in p.steps.iter().zip(commands).enumerate() {
-        out.extend(step_lines(t, &format!("{}  ", i + 1), t.accent(), s, w));
-        if full {
-            for mut l in c {
-                l.spans.insert(0, Span::raw("   "));
-                out.push(l);
-            }
-        }
-        if roomy {
-            out.push(Line::from(""));
-        }
-    }
-    if !roomy {
-        out.push(Line::from(""));
-    }
-    out.extend(said);
     out
 }
 
@@ -681,7 +693,7 @@ fn over(
         out.push(Line::from(Span::styled("Stopped.", t.heading())));
         out.push(Line::from(""));
         out.extend(text(
-            "What was already deleted is gone; the rest is still here. You can clean up again whenever you like.",
+            "What was already deleted is gone; the rest is still here. Clean up again whenever you like: it picks up where this left off.",
             t.muted(),
             w,
         ));
@@ -703,7 +715,7 @@ fn over(
     }
     if step.kind == StepKind::BootMenu {
         out.extend(text(
-            "So nothing was deleted from the store, and every entry in the menu still works. When you have sorted it out, refresh the menu yourself before cleaning up again:",
+            "So nothing was deleted from the store, and every entry in the menu still works. The next cleanup tries this first. The command, to try it yourself:",
             Style::new(),
             w,
         ));

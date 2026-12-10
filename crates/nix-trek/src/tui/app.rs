@@ -382,6 +382,10 @@ pub struct App {
     pub cleaning: Option<Cleaning>,
     /// Set when a cleanup needs sudo; the run loop suspends the screen.
     pub want_sudo_cleanup: bool,
+    /// All of its question has been on screen.
+    pub question_seen: bool,
+    /// Quit once the cleanup under way has stopped.
+    pub leaving: bool,
     /// Only drawing pictures: a cleanup deletes nothing.
     pub pretend: bool,
     /// Home's status lines, most important first.
@@ -463,6 +467,8 @@ impl App {
             all_found: false,
             have: None,
             want_sudo_cleanup: false,
+            question_seen: false,
+            leaving: false,
             pretend: false,
             insights: Vec::new(),
             store_map: None,
@@ -528,6 +534,8 @@ impl App {
             all_found: false,
             have: None,
             want_sudo_cleanup: false,
+            question_seen: false,
+            leaving: false,
             pretend: true,
             insights,
             store_map: None,
@@ -669,6 +677,7 @@ impl App {
                             }
                         }
                         let l = Arc::new(l);
+                        let on = self.selected_name();
                         let before = self
                             .data
                             .as_ref()
@@ -706,6 +715,7 @@ impl App {
                         self.impact_cache.clear();
                         self.explorer = None;
                         self.rebuild_rows();
+                        self.select_named(on);
                         self.want_config();
                         if !first && self.cleaning.is_none() {
                             self.toast("refreshed".into());
@@ -810,6 +820,38 @@ impl App {
             lvl.truncated = truncated;
             let i = lvl.selected.min(lvl.rows.len().saturating_sub(1));
             lvl.selected = snap(&lvl.rows, i, 1);
+        }
+    }
+
+    /// What the cursor is on, named so as to survive a reload: ids and row
+    /// numbers don't.
+    fn row_name(&self, r: &Row) -> Option<String> {
+        let d = self.data.as_ref()?;
+        Some(match r {
+            Row::Gen(g) => {
+                let g = self.history.get(g.profile)?.generations.get(g.index)?;
+                d.roots.get(g.root)?.link.clone()
+            }
+            Row::Holder(h) => {
+                let t = d.analysis.holders.get(*h)?.target;
+                d.snapshot.base_name(t).to_string()
+            }
+            r => d.snapshot.base_name(r.path()?).to_string(),
+        })
+    }
+
+    fn selected_name(&self) -> Option<String> {
+        self.row_name(self.selected_row()?)
+    }
+
+    /// The same thing again, if it's still there.
+    fn select_named(&mut self, name: Option<String>) {
+        if name.is_none() || self.selected_name() == name {
+            return;
+        }
+        let mut rows = self.level().rows.iter();
+        if let Some(at) = rows.position(|r| self.row_name(r) == name) {
+            self.level_mut().selected = at;
         }
     }
 

@@ -320,6 +320,8 @@ pub fn snapshot(opts: LoadOptions, size: &str, keys: &str, flake: &str) -> Resul
             other => return Err(format!("unknown key `{other}`")),
         };
         on_key(&mut app, KeyEvent::new(code, KeyModifiers::NONE));
+        // Some keys depend on what the last frame showed.
+        frame(&mut app, &mut String::new())?;
         // The frame after a key that has the config read shows the result.
         while app.asked == app::Asked::Reading || matches!(app.list, find::List::Reading) {
             match app.rx.recv_timeout(Duration::from_secs(120)) {
@@ -1090,6 +1092,7 @@ mod tests {
         assert!(a.cleaning.is_none());
         // Yes: in tests it only draws it.
         press(&mut a, KeyCode::Char('x'));
+        render(&mut a, 137, 41);
         press(&mut a, KeyCode::Char('y'));
         assert!(a.is_cleaning());
         for (w, h) in [(60, 16), (80, 24), (137, 41), (320, 75)] {
@@ -1107,10 +1110,55 @@ mod tests {
     }
 
     #[test]
+    fn cleanup_shows_the_whole_question_before_it_can_be_answered() {
+        let mut a = cleanup_app();
+        press(&mut a, KeyCode::Char('a'));
+        press(&mut a, KeyCode::Char('x'));
+        // More steps than a small terminal has lines.
+        if let Some(cleanup::Cleaning::Confirm(p, _)) = &mut a.cleaning {
+            let step = p.steps[0].clone();
+            p.steps.splice(0..0, vec![step; 9]);
+        }
+        let s = render(&mut a, 60, 16);
+        assert!(s.contains("↓ read the rest"), "{s}");
+        press(&mut a, KeyCode::Char('y'));
+        assert!(!a.is_cleaning());
+        for _ in 0..60 {
+            press(&mut a, KeyCode::Down);
+            render(&mut a, 60, 16);
+        }
+        let s = render(&mut a, 60, 16);
+        assert!(s.contains("y yes, clean up"), "{s}");
+        assert!(s.contains("nix store gc"), "{s}");
+        // Up again, right away: it stops at the end, however often pressed.
+        press(&mut a, KeyCode::Up);
+        let up = render(&mut a, 60, 16);
+        assert_ne!(up, s);
+        press(&mut a, KeyCode::Char('y'));
+        assert!(a.is_cleaning());
+    }
+
+    #[test]
+    fn leaving_waits_for_a_cleanup_to_stop() {
+        let mut a = cleanup_app();
+        a.pretend = false;
+        let job = std::sync::Arc::new(trek_core::cleanup::Job::default());
+        a.cleaning = Some(cleanup::Cleaning::Running(Default::default(), job.clone()));
+        on_key(
+            &mut a,
+            KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
+        );
+        assert!(job.stopping() && !a.quit);
+        a.on_msg(app::Msg::Cleaned(Box::new(Ok(Default::default()))));
+        assert!(a.quit);
+    }
+
+    #[test]
     fn cleanup_says_what_went_wrong() {
         let mut a = cleanup_app();
         press(&mut a, KeyCode::Char('a'));
         press(&mut a, KeyCode::Char('x'));
+        render(&mut a, 137, 41);
         press(&mut a, KeyCode::Char('y'));
         a.on_msg(app::Msg::Cleaned(Box::new(Err(
             trek_core::cleanup::Failure {

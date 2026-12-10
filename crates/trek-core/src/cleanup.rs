@@ -67,7 +67,7 @@ impl Choice {
     }
 
     pub fn older_than(&self, days: u64) -> bool {
-        let made = |c: u64| now().saturating_sub(c) >= days * 86_400;
+        let made = |c: u64| now().saturating_sub(c) >= days.saturating_mul(86_400);
         self.may_go() && self.older && (days == 0 || self.created.is_some_and(made))
     }
 }
@@ -85,24 +85,34 @@ fn access(root: &Root, ctx: &Context, is_root: bool) -> Access {
     let Some(dir) = path.parent() else {
         return Access::Theirs;
     };
-    if is_root || ctx.home.as_ref().is_some_and(|h| path.starts_with(h)) {
+    if ctx.home.as_ref().is_some_and(|h| path.starts_with(h)) {
         return Access::Mine;
     }
     let Ok(rest) = dir.strip_prefix("/nix/var/nix/profiles") else {
         return Access::Theirs;
     };
-    use std::os::unix::fs::MetadataExt;
-    if std::fs::metadata(dir).is_ok_and(|m| m.uid() == crate::system::effective_uid()) {
-        return Access::Mine;
+    let mut parts = rest.components().filter_map(|c| c.as_os_str().to_str());
+    match (parts.next(), parts.next()) {
+        // Systems kept under names of their own (`nixos-rebuild -p`): which
+        // of them the boot menu should start is not ours to guess.
+        (Some("system-profiles"), _) => return Access::Theirs,
+        (Some("per-user"), Some("root")) => {}
+        (Some("per-user"), who) => {
+            let me = std::env::var("USER").ok();
+            if is_root || who.is_none() || who != me.as_deref() {
+                return Access::Theirs;
+            }
+        }
+        _ => {}
     }
-    let mut parts = rest.components().map(|c| c.as_os_str());
-    match (
-        parts.next().and_then(|p| p.to_str()),
-        parts.next().and_then(|p| p.to_str()),
-    ) {
-        (Some("per-user"), Some("root")) => Access::Sudo,
-        (Some("per-user"), _) => Access::Theirs,
-        _ => Access::Sudo,
+    use std::os::unix::fs::MetadataExt;
+    let mine = || std::fs::metadata(dir).is_ok_and(|m| m.uid() == crate::system::effective_uid());
+    if is_root || mine() {
+        Access::Mine
+    } else if rest.starts_with("per-user") && !rest.starts_with("per-user/root") {
+        Access::Theirs
+    } else {
+        Access::Sudo
     }
 }
 
@@ -125,7 +135,6 @@ pub fn choices(l: &Loaded, history: &[Profile]) -> Vec<Choice> {
                 let mut roots = l.analysis.holders[g.holder].roots.iter();
                 roots.any(|&r| l.roots[r].kind == k)
             };
-            let system = matches!(root.kind, RootKind::SystemGeneration { .. });
             // One of several exactly alike is enough to keep.
             let twin = p
                 .generations
@@ -137,7 +146,7 @@ pub fn choices(l: &Loaded, history: &[Profile]) -> Vec<Choice> {
                 None
             } else if g.booted {
                 Some(Kept::Booted)
-            } else if system && is(RootKind::CurrentSystem) {
+            } else if is(RootKind::CurrentSystem) {
                 Some(Kept::Running)
             } else {
                 None
@@ -227,6 +236,8 @@ pub struct Plan {
     /// was made from).
     pub paths: Vec<u32>,
     pub bytes: u64,
+    /// Remember when the boot menu falls behind, until it's caught up.
+    track_menu: bool,
     /// Each of those paths' size, by name: what progress is measured in.
     sizes: HashMap<String, u64>,
 }
@@ -258,10 +269,61 @@ fn has_boot_menu(l: &Loaded) -> bool {
 /// The cleanup that also deletes the generations with these links. Links
 /// that may not go are ignored, whoever asks.
 pub fn plan(l: &Loaded, history: &[Profile], ticked: &[&Choice]) -> Plan {
-    plan_with(l, history, ticked, has_boot_menu(l))
+    let menu = match (has_boot_menu(l), menu_owed()) {
+        (false, _) => Menu::None,
+        (true, false) => Menu::Fresh,
+        (true, true) => Menu::Behind,
+    };
+    Plan {
+        track_menu: menu != Menu::None,
+        ..plan_with(l, history, ticked, menu)
+    }
 }
 
-fn plan_with(l: &Loaded, history: &[Profile], ticked: &[&Choice], menu: bool) -> Plan {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Menu {
+    None,
+    Fresh,
+    /// It may list generations that an earlier cleanup deleted before it
+    /// was stopped.
+    Behind,
+}
+
+/// Where that is remembered.
+fn menu_note() -> Option<std::path::PathBuf> {
+    Some(crate::installed::cache_dir()?.join("boot-menu-behind"))
+}
+
+fn menu_owed() -> bool {
+    let Some(note) = menu_note() else {
+        return false;
+    };
+    let when = |p: &Path| std::fs::symlink_metadata(p).and_then(|m| m.modified()).ok();
+    match (when(&note), when(Path::new(SYSTEM))) {
+        // A rebuild since has written the menu.
+        (Some(noted), Some(system)) => system <= noted,
+        (noted, _) => noted.is_some(),
+    }
+}
+
+fn note_menu(behind: bool) {
+    let Some(note) = menu_note() else { return };
+    if !behind {
+        let _ = std::fs::remove_file(note);
+        return;
+    }
+    // Root's files have no place in somebody's home.
+    use std::os::unix::fs::MetadataExt;
+    let home = std::env::var_os("HOME").and_then(|h| std::fs::metadata(h).ok());
+    if home.is_some_and(|h| h.uid() == crate::system::effective_uid())
+        && let Some(dir) = note.parent()
+        && std::fs::create_dir_all(dir).is_ok()
+    {
+        let _ = std::fs::write(note, "");
+    }
+}
+
+fn plan_with(l: &Loaded, history: &[Profile], ticked: &[&Choice], menu: Menu) -> Plan {
     let ticked: Vec<&Choice> = ticked.iter().copied().filter(|c| c.may_go()).collect();
     let links: HashSet<&str> = ticked.iter().map(|c| c.link.as_str()).collect();
     let paths = would_go(l, &links);
@@ -284,11 +346,13 @@ fn plan_with(l: &Loaded, history: &[Profile], ticked: &[&Choice], menu: bool) ->
     for (p, mut gens) in profiles {
         gens.sort_by_key(|c| c.number);
         gens.dedup_by_key(|c| c.number);
-        let tail = format!("-{}-link", gens[0].number);
-        let Some(path) = gens[0].link.strip_suffix(&tail) else {
+        let path = history[p].path.as_str();
+        // Numbers mean nothing in another profile.
+        gens.retain(|c| crate::roots::profile_of(&c.link) == Some(path));
+        if gens.is_empty() {
             continue;
-        };
-        menu_changes |= path == SYSTEM || path.starts_with("/nix/var/nix/profiles/system-profiles");
+        }
+        menu_changes |= path == SYSTEM;
         let mut argv: Vec<String> = ["nix-env", "-p", path, "--delete-generations"]
             .map(String::from)
             .to_vec();
@@ -309,10 +373,16 @@ fn plan_with(l: &Loaded, history: &[Profile], ticked: &[&Choice], menu: bool) ->
             sudo: gens[0].sudo,
         });
     }
-    if menu_changes && menu {
+    let behind = menu == Menu::Behind && !plan.paths.is_empty();
+    if behind || menu_changes && menu != Menu::None {
         plan.steps.push(Step {
             kind: StepKind::BootMenu,
-            what: "take them out of the boot menu".into(),
+            what: if menu_changes {
+                "take them out of the boot menu"
+            } else {
+                "bring the boot menu up to date"
+            }
+            .into(),
             argv: vec![SWITCH.into(), "boot".into()],
             sudo: !l.system.is_root,
         });
@@ -390,15 +460,26 @@ impl Job {
     pub fn run(&self, plan: &Plan, sudo: Sudo) -> Result<Progress, Failure> {
         for (i, step) in plan.steps.iter().enumerate() {
             self.progress.lock().unwrap().step = i;
-            let fail = |message: String| Failure {
+            let fail = |stopped: bool, message: String| Failure {
                 step: i,
-                stopped: self.stopping(),
+                stopped,
                 message,
             };
             if self.stopping() {
-                return Err(fail(String::new()));
+                return Err(fail(true, String::new()));
             }
-            self.run_step(plan, step, sudo).map_err(fail)?;
+            let menu = plan.track_menu && plan.boot_menu();
+            if menu && step.kind == StepKind::DeleteGenerations {
+                note_menu(true);
+            }
+            self.run_step(plan, step, sudo).map_err(|e| {
+                // Only the last step can be cut short; another that fails
+                // has really failed.
+                fail(self.stopping() && step.kind == StepKind::Collect, e)
+            })?;
+            if menu && step.kind == StepKind::BootMenu {
+                note_menu(false);
+            }
         }
         let mut p = self.progress.lock().unwrap();
         p.step = plan.steps.len();
@@ -411,7 +492,9 @@ impl Job {
             if sudo == Sudo::NoPrompt {
                 c.arg("-n");
             }
-            c.args(&step.argv);
+            // sudo's own PATH may leave Nix out.
+            c.arg(crate::roots::program(&step.argv[0]));
+            c.args(&step.argv[1..]);
             c
         } else {
             let mut c = Command::new(&step.argv[0]);
@@ -505,7 +588,7 @@ mod tests {
         );
         // Not even when asked for.
         let all: Vec<&Choice> = c.iter().collect();
-        let p = plan_with(&l, &h, &all, true);
+        let p = plan_with(&l, &h, &all, Menu::Fresh);
         assert_eq!(p.generations, 1);
         let cmd = &p.steps[0].argv;
         assert_eq!(cmd[2..], [SYSTEM, "--delete-generations", "0"]);
@@ -549,7 +632,7 @@ mod tests {
         let l = loaded();
         let h = history(&l);
         let c = choices(&l, &h);
-        let none = plan_with(&l, &h, &[], true);
+        let none = plan_with(&l, &h, &[], Menu::Fresh);
         assert_eq!(none.bytes, l.analysis.garbage_bytes);
         assert_eq!(none.paths.len() as u32, l.analysis.garbage_paths);
         // Nothing but the store changes, so there's no menu to refresh.
@@ -558,7 +641,7 @@ mod tests {
         assert!(!none.sudo());
 
         let old = c.iter().find(|c| c.may_go()).unwrap();
-        let p = plan_with(&l, &h, &[old], true);
+        let p = plan_with(&l, &h, &[old], Menu::Fresh);
         assert_eq!(p.bytes - none.bytes, 110_000_000);
         // The menu before the store, or it would list what can't boot.
         use StepKind::*;
@@ -569,7 +652,77 @@ mod tests {
             p.steps[0].command(),
             "sudo nix-env -p /nix/var/nix/profiles/system --delete-generations 0"
         );
-        assert!(!plan_with(&l, &h, &[old], false).boot_menu());
+        assert!(!plan_with(&l, &h, &[old], Menu::None).boot_menu());
+    }
+
+    #[test]
+    fn a_menu_left_behind_is_caught_up_first() {
+        // An earlier cleanup deleted generations and was stopped: this one
+        // must not delete what the menu still lists.
+        let l = loaded();
+        let p = plan_with(&l, &history(&l), &[], Menu::Behind);
+        let kinds: Vec<_> = p.steps.iter().map(|s| s.kind).collect();
+        assert_eq!(kinds, [StepKind::BootMenu, StepKind::Collect]);
+        assert_eq!(p.steps[0].what, "bring the boot menu up to date");
+        assert!(p.sudo());
+    }
+
+    #[test]
+    fn profiles_with_the_same_name_stay_apart() {
+        // Yours where Nix keeps it now, and where it used to.
+        let l = fixture::with_two_profiles();
+        let h = history(&l);
+        let yours: Vec<_> = h.iter().filter(|p| p.name.starts_with("your ")).collect();
+        assert_eq!(yours.len(), 2, "{h:?}");
+        assert_ne!(yours[0].name, yours[1].name);
+        // A number in one is no reason to delete it in the other.
+        let choice = |number: u32, link: &str| Choice {
+            profile: h.iter().position(|p| p.name == yours[0].name).unwrap(),
+            index: 0,
+            link: link.into(),
+            number,
+            created: None,
+            older: true,
+            kept: None,
+            sudo: false,
+        };
+        let a = choice(3, &format!("{}-3-link", yours[0].path));
+        let b = choice(4, &format!("{}-4-link", yours[1].path));
+        let p = plan_with(&l, &h, &[&a, &b], Menu::None);
+        assert_eq!(p.steps.len(), 2);
+        assert_eq!(
+            p.steps[0].argv[2..],
+            [&yours[0].path, "--delete-generations", "3"]
+        );
+    }
+
+    #[test]
+    fn root_leaves_other_people_alone_too() {
+        let ctx = Context {
+            home: Some("/root".into()),
+            read_proc: false,
+        };
+        let at = |link: &str| {
+            let r = crate::roots::classify(link, "/nix/store/x".into(), &ctx);
+            access(&r, &ctx, true)
+        };
+        assert_eq!(
+            at("/home/bob/.local/state/nix/profiles/profile-1-link"),
+            Access::Theirs
+        );
+        assert_eq!(
+            at("/nix/var/nix/profiles/per-user/bob/profile-1-link"),
+            Access::Theirs
+        );
+        assert_eq!(at("/nix/var/nix/profiles/system-1-link"), Access::Mine);
+        assert_eq!(
+            at("/nix/var/nix/profiles/system-profiles/x-1-link"),
+            Access::Theirs
+        );
+        assert_eq!(
+            at("/root/.local/state/nix/profiles/profile-1-link"),
+            Access::Mine
+        );
     }
 
     #[test]
@@ -577,7 +730,7 @@ mod tests {
         let mut c = choices(&loaded(), &history(&loaded())).remove(2);
         c.created = Some(now() - 10 * 86_400);
         assert!(c.older_than(0) && c.older_than(10));
-        assert!(!c.older_than(11));
+        assert!(!c.older_than(11) && !c.older_than(u64::MAX));
         // Newer than the one in use: only by hand.
         c.older = false;
         assert!(!c.older_than(0) && c.may_go());
@@ -632,6 +785,24 @@ mod tests {
         assert_eq!((f.step, f.stopped), (0, false));
         assert_eq!(f.message, "no space left on /boot");
         assert!(!dir.exists());
+    }
+
+    #[test]
+    fn a_step_that_fails_is_not_one_you_stopped() {
+        let job = Job::default();
+        job.stopping.store(true, Ordering::SeqCst);
+        let f = job.run_step(
+            &Plan::default(),
+            &sh(StepKind::BootMenu, "exit 1"),
+            Sudo::No,
+        );
+        assert!(f.is_err());
+        // Asked to stop before a step: that is stopping.
+        let plan = Plan {
+            steps: vec![sh(StepKind::BootMenu, "exit 1")],
+            ..Plan::default()
+        };
+        assert!(job.run(&plan, Sudo::No).unwrap_err().stopped);
     }
 
     #[test]

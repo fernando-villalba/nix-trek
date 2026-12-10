@@ -521,7 +521,14 @@ definition of `environment.systemPackages`, the file it is in.
   doesn't rebuild, so it can't apply half-finished edits to your config.
   Skipped in a container, which has no menu.
 - **Any failure stops it.** The menu comes before the store, so if it
-  can't be written, what it lists still boots.
+  can't be written, what it lists still boots. Until it is, the next cleanup tries
+  it first (`~/.cache/nix-trek/boot-menu-behind` remembers), however the
+  last one ended. Ctrl-c during one waits for the step to end.
+- **All of the question has to have been on screen** before `y` works.
+- **Profiles are told apart by path**, never by name: "your profile" can be
+  both `~/.local/state/nix/profiles/profile` and an older one under
+  `/nix/var/nix/profiles/per-user`.
+- Not offered: systems under names of their own (`nixos-rebuild -p`).
 - **sudo** only for the steps that need it. The app steps aside and sudo
   itself asks on the plain terminal, so nix-trek never sees the password.
   Wrong three times, or ctrl-c: back to the question, nothing deleted.
@@ -1417,7 +1424,7 @@ the screens.
 5. ~~**Find anything**: search that also answers "which package gives me
    `pg_isready`?".~~ Done (section 7).
 6. **Update preview** (section 15). Can wait until after going public.
-7. **Go public**: review, docs, a fresh repo.
+7. **Go public**: only when the user says so. Until then, not a next step.
 
 ### Later (ideas worth keeping)
 

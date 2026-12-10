@@ -232,10 +232,11 @@ impl Packages {
 /// How well a package (in lower case) fits, 0 the best. `None` when the
 /// words are only in its version.
 fn rank(p: &Package, q: &str, words: &[&str]) -> Option<(u32, Why)> {
-    let last = p.attr.rsplit('.').next().unwrap_or(p.attr);
+    let parts = attr_parts(p.attr);
+    let last = parts.last().map_or(p.attr, |l| l.trim_matches('"'));
     // A Python library called `requests` is not what `requests` gives you
     // first, unless it's all there is.
-    let mut nested = if p.attr.contains('.') { 25 } else { 0 };
+    let mut nested = if parts.len() > 1 { 25 } else { 0 };
     if p.elsewhere() {
         nested += 45;
     }
@@ -333,12 +334,12 @@ impl Fetch {
             found.ok_or("channels.nixos.org has no list for this version of NixOS")?;
         // Without the commands it's still worth having.
         let index_url = index_url();
-        let index = look(&index_url).ok().flatten();
-        let stamp = format!(
-            "{} {}",
-            there.when,
-            index.as_ref().map_or("", |i| i.when.as_str())
-        );
+        let index_there = look(&index_url).ok().flatten();
+        let stamp = |index: bool| {
+            let i = index.then_some(index_there.as_ref()).flatten();
+            format!("{} {}", there.when, i.map_or("", |i| i.when.as_str()))
+        };
+        let latest = stamp(true);
 
         // Is that the one we have?
         let old = std::fs::read_to_string(&file).ok();
@@ -346,16 +347,16 @@ impl Fetch {
             let mut h = head.split('\t');
             let same = h.next() == Some(MAGIC)
                 && h.next() == Some(&channel)
-                && h.nth(2) == Some(stamp.as_str());
+                && h.nth(2) == Some(latest.as_str());
             if same {
                 let commands = head.split('\t').nth(3) == Some("commands");
-                let text = format!("{}\n{rest}", head_line(&channel, commands, &stamp));
+                let text = format!("{}\n{rest}", head_line(&channel, commands, &latest));
                 return save(&file, text);
             }
         }
 
         self.total.store(
-            there.bytes + index.as_ref().map_or(0, |i| i.bytes),
+            there.bytes + index_there.as_ref().map_or(0, |i| i.bytes),
             Ordering::Relaxed,
         );
         let part = |n: &str| dir.join(format!("{n}.{}.part", std::process::id()));
@@ -363,7 +364,7 @@ impl Fetch {
         *self.parts.lock().unwrap() = vec![json.clone(), idx.clone()];
         let made = (|| {
             get(&url, &json)?;
-            let commands = match index.is_some() && get(&index_url, &idx).is_ok() {
+            let commands = match index_there.is_some() && get(&index_url, &idx).is_ok() {
                 true => File::open(&idx).ok().and_then(|f| read_index(f).ok()),
                 false => None,
             };
@@ -372,7 +373,9 @@ impl Fetch {
             if lines.is_empty() {
                 return Err("the list came back empty".to_string());
             }
-            let mut text = head_line(&channel, commands.is_some(), &stamp);
+            // Without the commands, the next update tries for them again.
+            let got = commands.is_some() || index_there.is_none();
+            let mut text = head_line(&channel, commands.is_some(), &stamp(got));
             text.push('\n');
             for l in &lines {
                 text.push_str(l);
@@ -548,7 +551,9 @@ fn read_packages(packed: impl Read, commands: Option<&Commands>) -> Result<Vec<S
             let mut out = Vec::new();
             while let Some((attr, e)) = m.next_entry::<String, Entry>()? {
                 let has = self.0.and_then(|c| c.get(&attr));
-                out.push(line(&attr, &e, has, &platform));
+                if plain_attr(&attr) {
+                    out.push(line(&attr, &e, has, &platform));
+                }
             }
             Ok(out)
         }
@@ -577,6 +582,23 @@ fn read_packages(packed: impl Read, commands: Option<&Commands>) -> Result<Vec<S
         .map_err(|e| format!("couldn't read the list: {e}"))
 }
 
+/// Whether a name is one that nixpkgs uses, and so safe to put in a
+/// command: the list comes off the internet.
+fn plain_attr(attr: &str) -> bool {
+    let ok = |c: char| c.is_ascii_alphanumeric() || "_-.+@'\"".contains(c);
+    !attr.is_empty() && !attr.starts_with('-') && attr.chars().all(ok)
+}
+
+/// `a."b.c".d` → `a`, `"b.c"`, `d`.
+pub fn attr_parts(attr: &str) -> Vec<&str> {
+    let mut quoted = false;
+    let dot = move |c: char| {
+        quoted ^= c == '"';
+        c == '.' && !quoted
+    };
+    attr.split(dot).collect()
+}
+
 /// One package, as the cache keeps it.
 fn line(attr: &str, e: &Entry, commands: Option<&Vec<String>>, platform: &str) -> String {
     // Tabs and lines are what holds the file together.
@@ -589,7 +611,7 @@ fn line(attr: &str, e: &Entry, commands: Option<&Vec<String>>, platform: &str) -
         .into_iter()
         .flatten()
         .map(|c| c.as_str())
-        .filter(|c| *c != main && !c.contains(char::is_whitespace))
+        .filter(|c| *c != main && !c.contains(|c: char| c.is_whitespace() || c.is_control()))
         .collect();
     let mut flags = String::new();
     let is = |v: &serde_json::Value| v.as_bool() == Some(true);
@@ -788,6 +810,16 @@ mod tests {
         assert!(p.unfree() && p.elsewhere() && !p.broken());
         let l = line("odd", &entry("odd"), None, "aarch64-linux");
         assert!(!Package::parse(&l).elsewhere());
+    }
+
+    #[test]
+    fn strange_names_are_kept_out_of_commands() {
+        assert!(plain_attr("aroccPackages.\"0-unstable-2026-04-02\""));
+        assert!(plain_attr("python3Packages.requests"));
+        for bad in ["", "a b", "a;rm", "$(x)", "a\x1b[0m", "--expr", "a`b`"] {
+            assert!(!plain_attr(bad), "{bad:?}");
+        }
+        assert_eq!(attr_parts("a.\"b.c\".d"), ["a", "\"b.c\"", "d"]);
     }
 
     #[test]

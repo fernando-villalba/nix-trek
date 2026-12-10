@@ -13,6 +13,9 @@ use crate::store::Snapshot;
 #[derive(Debug, Clone)]
 pub struct Profile {
     pub name: String,
+    /// What its links are named after: `/nix/var/nix/profiles/system`.
+    /// Names may be the same; this isn't.
+    pub path: String,
     /// Newest first.
     pub generations: Vec<Generation>,
 }
@@ -177,7 +180,7 @@ pub fn history(l: &Loaded) -> Vec<Profile> {
             let Some((name, number)) = generation_of(&root.kind) else {
                 continue;
             };
-            let system = matches!(root.kind, RootKind::SystemGeneration { .. });
+            let path = crate::roots::profile_of(&root.link).unwrap_or(&root.link);
             let rank = match &root.kind {
                 RootKind::SystemGeneration { .. } => 0,
                 RootKind::ProfileGeneration { profile, .. } if profile.starts_with("your ") => 1,
@@ -196,23 +199,32 @@ pub fn history(l: &Loaded) -> Vec<Profile> {
                 root: r,
                 created,
                 current: root.current,
-                booted: system && has(&RootKind::BootedSystem),
+                booted: has(&RootKind::BootedSystem),
                 same_as: None,
                 change: None,
             };
-            match sets.iter_mut().find(|(k, p)| *k == rank && p.name == name) {
+            match sets.iter_mut().find(|(_, p)| p.path == path) {
                 Some((_, p)) => p.generations.push(g),
                 None => sets.push((
                     rank,
                     Profile {
                         name,
+                        path: path.to_string(),
                         generations: vec![g],
                     },
                 )),
             }
         }
     }
-    sets.sort_by(|a, b| (a.0, &a.1.name).cmp(&(b.0, &b.1.name)));
+    sets.sort_by(|a, b| (a.0, &a.1.name, &a.1.path).cmp(&(b.0, &b.1.name, &b.1.path)));
+    // Nix has moved where profiles live, and left some behind: two can be
+    // "your profile".
+    let names: Vec<String> = sets.iter().map(|(_, p)| p.name.clone()).collect();
+    for (_, p) in &mut sets {
+        if names.iter().filter(|n| **n == p.name).count() > 1 {
+            p.name = format!("{} ({})", p.name, crate::roots::tilde(&p.path, &l.ctx));
+        }
+    }
     let mut marks = Marks::new(l.snapshot.len());
     for (rank, p) in &mut sets {
         let gens = &mut p.generations;
@@ -262,7 +274,7 @@ pub fn history_current(l: &Loaded) -> Vec<Installed> {
     let mut v: Vec<(u8, Installed)> = Vec::new();
     // Per profile, what's current, or else the newest: (number, target, link).
     type Found<'a> = (u8, Option<u32>, (u32, u32, &'a str));
-    let mut profiles: BTreeMap<String, Found> = BTreeMap::new();
+    let mut profiles: BTreeMap<(String, &str), Found> = BTreeMap::new();
     for h in &l.analysis.holders {
         for &r in &h.roots {
             let root = &l.roots[r];
@@ -289,7 +301,8 @@ pub fn history_current(l: &Loaded) -> Vec<Installed> {
                 continue;
             };
             let this = (number, h.target, root.link.as_str());
-            let e = profiles.entry(name).or_insert((rank, None, this));
+            let path = crate::roots::profile_of(&root.link).unwrap_or(&root.link);
+            let e = profiles.entry((name, path)).or_insert((rank, None, this));
             if root.current {
                 e.1 = Some(h.target);
             }
@@ -298,7 +311,7 @@ pub fn history_current(l: &Loaded) -> Vec<Installed> {
             }
         }
     }
-    for (name, (rank, current, (_, newest, link))) in profiles {
+    for ((name, _), (rank, current, (_, newest, link))) in profiles {
         let (target, guess) = match current {
             Some(t) => (t, false),
             None if crate::roots::private(link) => (newest, true),

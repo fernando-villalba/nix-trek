@@ -643,7 +643,7 @@ fn run_cleanup(plan: &trek_core::cleanup::Plan) -> ExitCode {
             if step.kind == trek_core::cleanup::StepKind::BootMenu {
                 eprintln!(
                     "Nothing was deleted from the store, so every entry in the boot menu still \
-                     works. Refresh the menu before cleaning up again:\n  {}",
+                     works. The next cleanup tries this first. To try it yourself:\n  {}",
                     step.command()
                 );
             }

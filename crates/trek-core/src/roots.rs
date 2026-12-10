@@ -159,6 +159,15 @@ pub enum Sudo {
     NoPrompt,
 }
 
+/// Where a program is, for sudo, whose own PATH may leave Nix out.
+pub(crate) fn program(name: &str) -> PathBuf {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let found = std::env::split_paths(&path)
+        .map(|d| d.join(name))
+        .find(|p| p.is_absolute() && p.exists());
+    found.unwrap_or_else(|| name.into())
+}
+
 /// Runs `nix-store --gc --print-roots` and parses it. With `sudo`, runs
 /// only that command through sudo: nix-trek itself never runs elevated for
 /// this.
@@ -167,12 +176,12 @@ pub fn list_roots(sudo: Sudo) -> Result<Vec<Root>, String> {
         Sudo::No => Command::new("nix-store"),
         Sudo::Ask => {
             let mut c = Command::new("sudo");
-            c.arg("nix-store");
+            c.arg(program("nix-store"));
             c
         }
         Sudo::NoPrompt => {
             let mut c = Command::new("sudo");
-            c.args(["-n", "nix-store"]);
+            c.arg("-n").arg(program("nix-store"));
             c
         }
     };
@@ -344,6 +353,14 @@ fn profile_label(dir: &Path, profile: &str, ctx: &Context) -> String {
         return format!("{profile} (system-wide)");
     }
     tilde(&dir.join(profile).to_string_lossy(), ctx)
+}
+
+/// The profile a generation's link belongs to: `/…/system-3-link` is one
+/// of `/…/system`'s.
+pub fn profile_of(link: &str) -> Option<&str> {
+    let file = link.rsplit('/').next()?;
+    let (name, _) = generation_link(file)?;
+    Some(&link[..link.len() - file.len() + name.len()])
 }
 
 /// Whose profiles a folder holds: "your", "bob's".

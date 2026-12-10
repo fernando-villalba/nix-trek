@@ -533,7 +533,11 @@ pub fn ways(sys: &System, p: &crate::nixpkgs::Package, command: Option<&str>) ->
         true => ("NIXPKGS_ALLOW_UNFREE=1 ", " --impure"),
         false => ("", ""),
     };
-    let from = format!("nixpkgs#{}", quote(attr));
+    let from = match quote(attr) {
+        q if q == attr => format!("nixpkgs#{attr}"),
+        _ => quote(&format!("nixpkgs#{attr}")),
+    };
+    let old_attr = quote(attr);
     let mut out = Vec::new();
     let mut add = |group, label, changes, shown: Shown| {
         let mut shown = Shown {
@@ -567,7 +571,7 @@ pub fn ways(sys: &System, p: &crate::nixpkgs::Package, command: Option<&str>) ->
     if let Some(run) = run {
         let just = "Runs it, and leaves nothing installed.";
         let shown = if !flakes {
-            let c = format!("{allow}nix-shell -p {attr} --run {}", quote(run));
+            let c = format!("{allow}nix-shell -p {old_attr} --run {}", quote(run));
             shown(c, old, just, vec![part("-p", "a shell with this package")])
         } else if run == p.main {
             let c = format!("{allow}nix run{impure} {from}");
@@ -592,7 +596,12 @@ pub fn ways(sys: &System, p: &crate::nixpkgs::Package, command: Option<&str>) ->
                 shell,
                 vec![],
             ),
-            false => shown(format!("{allow}nix-shell -p {attr}"), old, shell, vec![]),
+            false => shown(
+                format!("{allow}nix-shell -p {old_attr}"),
+                old,
+                shell,
+                vec![],
+            ),
         }
     });
 
@@ -612,7 +621,7 @@ pub fn ways(sys: &System, p: &crate::nixpkgs::Package, command: Option<&str>) ->
             shown(c, None, keep, parts)
         } else {
             let channel = if sys.nixos { "nixos" } else { "nixpkgs" };
-            let c = format!("{allow}nix-env -iA {channel}.{attr}");
+            let c = format!("{allow}nix-env -iA {}", quote(&format!("{channel}.{attr}")));
             let parts = vec![part("-iA", "install, by its name in nixpkgs")];
             shown(c, old, keep, parts)
         }
@@ -624,10 +633,12 @@ pub fn ways(sys: &System, p: &crate::nixpkgs::Package, command: Option<&str>) ->
             && s.chars()
                 .all(|c| c.is_ascii_alphanumeric() || "_-'".contains(c))
     };
-    let words = attr.split('.').map(|w| match plain(w) {
-        true => w.to_string(),
-        false => format!("\"{}\"", w.trim_matches('"')),
-    });
+    let words = crate::nixpkgs::attr_parts(attr)
+        .into_iter()
+        .map(|w| match plain(w) {
+            true => w.to_string(),
+            false => format!("\"{}\"", w.trim_matches('"')),
+        });
     let pkgs = format!("pkgs.{}", words.collect::<Vec<_>>().join("."));
     let mut config = |group, option: &str, what: &str, file: &'static str| {
         let mut parts = vec![part(option, file)];

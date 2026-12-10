@@ -62,6 +62,37 @@ pub fn with_twins() -> Loaded {
     with_roots(vec![root(link, 'a', "nixos-system-1")])
 }
 
+/// The same, with your profile both where Nix keeps it now and where it
+/// used to.
+pub fn with_two_profiles() -> Loaded {
+    let ctx = Context {
+        home: Some("/home/me".into()),
+        read_proc: false,
+    };
+    let at = |link: &str, c: char, n: &str| {
+        let target = format!("/nix/store/{}", name(c, n));
+        crate::roots::classify(link, target, &ctx)
+    };
+    with_roots(vec![
+        at(
+            "/home/me/.local/state/nix/profiles/profile-3-link",
+            'p',
+            "user-environment",
+        ),
+        Root {
+            kind: crate::roots::RootKind::ProfileGeneration {
+                profile: "your profile".into(),
+                generation: 3,
+            },
+            ..at(
+                "/nix/var/nix/profiles/per-user/alice/profile-3-link",
+                'r',
+                "ripgrep-14.1.1",
+            )
+        },
+    ])
+}
+
 fn with_roots(more: Vec<Root>) -> Loaded {
     let snap = Snapshot::from_raw(
         vec![
