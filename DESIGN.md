@@ -304,7 +304,7 @@ One frame, five zones. Every view fills the same frame.
 │   the view's rows; ▸ expands, ⏎ drills in               ││ tabs: why · roots │
 │                                                         ││ · closure · impact│
 ╰─────────────────────────────────────────────────────────╯╰───────────────────╯
- ⑤ ⏎ open  w why  d needs  / search  c nix command  : ask  x act  ? help  q quit
+ ⑤ ⏎ needs  w why  f frees  / search  c nix commands  : ask  ? help  q quit
 ```
 
 | Zone | Job | Rules |
@@ -416,7 +416,7 @@ closures:
    BUILD-ONLY  345 paths: 312 still live (used elsewhere) · 33 dead
 ```
 
-**Built so far (browsing down):** `d` on any root or path opens *what it
+**Built so far (browsing down):** Enter on any root or path opens *what it
 needs*: its direct dependencies, each with "only via" (what only that
 dependency brings in) and "with deps". Enter on a dependency goes one
 level further down; the trail records the way. The full tree, the package
@@ -443,11 +443,14 @@ page rather than an Inspector tab:
    ▣ systemd-258.7                        69.4 MiB       system + running
 ```
 
-**Enter goes in, `w` goes up.** Enter (or →) always goes *into* the
-selection: a root opens what it frees, a path opens what it needs. Only
-`w` asks why. So in the why view, `w` on a route step or a user asks why
-*that* is here, walking up the graph one decision at a time, and Enter on
-it looks inside. `c` on a route step gives `nix why-depends` from the
+**Enter goes down, `w` goes up, `f` frees.** Enter (or →) always opens
+what the selection needs, for a root as for a path, so every hop is the
+same kind of hop, as in any dependency browser. `w` asks why it's here
+(up). `f`, on a root, lists what removing it would free: a different
+question, so it gets its own key instead of hiding behind Enter. (An
+earlier build sent Enter on a root to "frees" and Enter on a path to
+"needs", plus a `d` key for "needs" on roots; the trail mixed two kinds
+of step and `d` was redundant.) `c` on a route step gives `nix why-depends` from the
 route's root to that step.
 
 **A root's own target is not "kept alive by 1 root".** That's true and
@@ -641,11 +644,16 @@ Settings so far: `update_check`, `flake` (where your config lives), `theme`,
 
 ### Glyphs: one per kind, everywhere
 
+**Shape says what a row is; colour says its state.** Never one colour
+tied to one shape: a yellow `●` is a shared path, a yellow `■` a shared
+group. The help splits the legend in two, symbols and colours, with
+colours shown as plain swatches so they don't suggest a shape.
+
 | glyph | kind | example |
 |---|---|---|
 | `◆` | GC root | `profile-7-link`, `./result` |
-| `●` | package | `hello-2.12.3` |
-| `▣` | bundle of paths | `glibc + 311 paths` |
+| `●` | store path (later: package) | `hello-2.12.3` |
+| `■` | group of paths | the overview's rows; later `glibc + 311 paths` |
 | `⚙` | systemd unit | `unit-save-hwclock.service` |
 | `◇` | data / source | a copied-in file, `ca` hash, no deriver |
 | `·` | unknown | typed, but not confidently |
@@ -660,7 +668,7 @@ Plain Unicode only. Nerd Font icons are an optional theme, never required.
 | `live` | held by a root |
 | `shared` | held by 2+ roots; nobody alone frees it |
 | `dead` | gc would delete it |
-| `current` | the generation a profile points to now: the running system, your current profile (the help's legend says so) |
+| `current` | the generation its profile points to now. Every profile has one, so the label says whose: "(current system)", "(current profile)", "(current channels)" |
 | `risk` | an action would remove something in use |
 | `muted` | commands, hints, units |
 
@@ -1125,7 +1133,7 @@ the screens.
 - The help legend explains every colour of `◆`: a root, the current
   generation, and a root that frees nothing alone.
 - `nix-trek why` and `nix-trek closure` (section 8), with `--json`.
-- In the app: the why view (`w`), what-it-needs (`d`) with "only via"
+- In the app: the why view (`w`), what-it-needs (Enter) with "only via"
   sizes, and `/` search over the whole store (section 7, Store). Measured
   on a 100k-path store: needs 10 ms, why 5 ms, search 4 ms.
 

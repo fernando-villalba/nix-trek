@@ -76,12 +76,9 @@ fn shown(p: &Painter, s: &Shown) -> String {
     }
 }
 
-fn glyph(bucket: &str) -> &'static str {
-    match bucket {
-        "only" => "◆",
-        "shared" => "▣",
-        _ => "░",
-    }
+/// Every bucket is a group of paths; its colour says which.
+fn glyph(_bucket: &str) -> &'static str {
+    "■"
 }
 
 fn platform(l: &Loaded) -> String {
@@ -452,7 +449,7 @@ pub fn impact(l: &Loaded, id: u32, p: &Painter, plain: bool) -> String {
         let _ = writeln!(
             o,
             "{} nothing keeps it: gc would delete it",
-            p.paint(Token::Dead, "░ dead:")
+            p.paint(Token::Dead, "● dead:")
         );
     } else {
         let _ = writeln!(
@@ -569,7 +566,7 @@ pub fn why(
         let _ = writeln!(
             o,
             "{} nothing keeps it: gc would delete it",
-            p.paint(Token::Dead, "░ dead:")
+            p.paint(Token::Dead, "● dead:")
         );
     } else {
         let others: Vec<&report::HolderDoc> = d

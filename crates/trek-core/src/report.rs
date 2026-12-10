@@ -336,7 +336,14 @@ pub fn describe_holder(l: &Loaded, i: usize) -> String {
     let mut s = best.describe(&l.ctx);
     let mut tags = Vec::new();
     if h.roots.iter().any(|&r| l.roots[r].current) {
-        tags.push("current");
+        // Every profile has its own current generation; say whose.
+        use crate::roots::RootKind as K;
+        tags.push(match &best.kind {
+            K::SystemGeneration { .. } | K::CurrentSystem | K::BootedSystem => "current system",
+            K::ChannelsGeneration { .. } => "current channels",
+            K::HomeManagerGeneration { .. } => "current home-manager",
+            _ => "current profile",
+        });
     }
     if h.roots
         .iter()

@@ -473,7 +473,7 @@ fn view_heading<'a>(t: &Theme, d: &Loaded, view: &View, typing: bool, w: usize) 
             let name = super::app::subject(d, b);
             heading_cols(
                 t,
-                &format!("REMOVING {} WOULD FREE", ellipsize(&name, 36)),
+                &format!("REMOVING {} WOULD FREE", ellipsize(&name, 48)),
                 &[("size", 9)],
                 w,
             )
@@ -581,7 +581,7 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, w: usize) -> Line
                 Bucket::Only(c) => {
                     let st = a.categories.iter().find(|x| x.category == *c).unwrap();
                     (
-                        "◆",
+                        "■",
                         t.live(),
                         c.label().to_string(),
                         st.only_bytes,
@@ -589,14 +589,14 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, w: usize) -> Line
                     )
                 }
                 Bucket::Shared => (
-                    "▣",
+                    "■",
                     t.shared(),
                     "shared by 2+ kinds of root".into(),
                     a.shared_bytes,
                     a.shared_paths,
                 ),
                 Bucket::Dead => (
-                    "░",
+                    "■",
                     t.dead(),
                     "dead (gc would free)".into(),
                     a.dead_bytes,
@@ -666,13 +666,7 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, w: usize) -> Line
         }
         Row::Path(p) => {
             let m = a.mask[*p as usize];
-            let (glyph, style) = if m == 0 {
-                ("░", t.dead())
-            } else if m.count_ones() > 1 {
-                ("▣", t.shared())
-            } else {
-                ("●", t.live())
-            };
+            let (glyph, style) = ("●", state_style(t, m));
             let name = s.display_name(*p).to_string();
             let mut right = vec![(Span::raw(bytes(s.nar_size[*p as usize])), 9)];
             match view {
@@ -714,14 +708,7 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, w: usize) -> Line
             )
         }
         Row::Dep(dep) => {
-            let m = a.mask[dep.path as usize];
-            let style = if m == 0 {
-                t.dead()
-            } else if m.count_ones() > 1 {
-                t.shared()
-            } else {
-                t.live()
-            };
+            let style = state_style(t, a.mask[dep.path as usize]);
             let only = if dep.only_via_bytes > 0 {
                 Span::raw(bytes(dep.only_via_bytes))
             } else {
@@ -787,7 +774,7 @@ fn bucket_card<'a>(t: &Theme, d: &Loaded, b: Bucket, w: usize) -> Vec<Line<'a>> 
         Bucket::Only(c) => {
             let st = a.categories.iter().find(|x| x.category == c).unwrap();
             out.push(Line::from(vec![
-                Span::styled("◆ ", t.live()),
+                Span::styled("■ ", t.live()),
                 Span::styled(c.label(), t.heading()),
             ]));
             out.push(Line::from(""));
@@ -824,7 +811,7 @@ fn bucket_card<'a>(t: &Theme, d: &Loaded, b: Bucket, w: usize) -> Vec<Line<'a>> 
         }
         Bucket::Shared => {
             out.push(Line::from(vec![
-                Span::styled("▣ ", t.shared()),
+                Span::styled("■ ", t.shared()),
                 Span::styled("shared by 2+ kinds of root", t.heading()),
             ]));
             out.push(Line::from(""));
@@ -836,7 +823,7 @@ fn bucket_card<'a>(t: &Theme, d: &Loaded, b: Bucket, w: usize) -> Vec<Line<'a>> 
         }
         Bucket::Dead => {
             out.push(Line::from(vec![
-                Span::styled("░ ", t.dead()),
+                Span::styled("■ ", t.dead()),
                 Span::styled("dead", t.heading()),
             ]));
             out.push(Line::from(""));
@@ -1006,7 +993,10 @@ fn holder_card<'a>(t: &Theme, d: &Loaded, i: usize, w: usize) -> Vec<Line<'a>> {
     }
     if h.frees_alone_paths > 0 {
         out.push(Line::from(""));
-        out.push(para(t, "⏎ lists what it frees"));
+        out.push(para(
+            t,
+            "⏎ what it needs · f what removing it frees · w why",
+        ));
     }
     out
 }
@@ -1014,13 +1004,7 @@ fn holder_card<'a>(t: &Theme, d: &Loaded, i: usize, w: usize) -> Vec<Line<'a>> {
 fn path_card<'a>(t: &Theme, d: &Loaded, p: u32, imp: Option<&Impact>, w: usize) -> Vec<Line<'a>> {
     let s = &d.snapshot;
     let m = d.analysis.mask[p as usize];
-    let (glyph, style) = if m == 0 {
-        ("░", t.dead())
-    } else if m.count_ones() > 1 {
-        ("▣", t.shared())
-    } else {
-        ("●", t.live())
-    };
+    let (glyph, style) = ("●", state_style(t, m));
     let mut out = vec![
         Line::from(vec![
             Span::styled(format!("{glyph} "), style),
@@ -1173,7 +1157,7 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
     }
     keys.extend([
         ("w", "why"),
-        ("d", "needs"),
+        ("f", "frees"),
         ("/", "search"),
         ("1 2", "tabs"),
         ("c", "nix command"),
@@ -1190,7 +1174,7 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
             .sum::<usize>()
             + 1
     };
-    for drop in ["y", "r", "1 2", "s", "/", "d", "c", "w"] {
+    for drop in ["y", "r", "1 2", "s", "/", "f", "c", "w"] {
         if width(&keys) <= area.width as usize {
             break;
         }
@@ -1320,6 +1304,22 @@ fn draw_command(f: &mut Frame, t: &Theme, s: &Shown, area: Rect) {
     );
 }
 
+/// The colour for a path's state: dead, shared between kinds, or kept by one.
+fn state_style(t: &Theme, mask: u8) -> Style {
+    if mask == 0 {
+        t.dead()
+    } else if mask.count_ones() > 1 {
+        t.shared()
+    } else {
+        t.live()
+    }
+}
+
+/// A legend line: a block of the colour, then what it means.
+fn swatch<'a>(style: Style, meaning: &'a str) -> Line<'a> {
+    Line::from(vec![Span::styled("  ██ ", style), Span::raw(meaning)])
+}
+
 fn draw_help(f: &mut Frame, app: &App, area: Rect) {
     let t = &app.theme;
     let w = 72.min(area.width.saturating_sub(4));
@@ -1345,8 +1345,11 @@ fn draw_help(f: &mut Frame, app: &App, area: Rect) {
             "⏎  →  l",
             "go into it: what a root frees, what a path needs",
         ),
-        key("w", "why is this here: its roots, the route, its users"),
-        key("d", "what this needs (also for a root)"),
+        key(
+            "w",
+            "go up: why this is here (its roots, the route, its users)",
+        ),
+        key("f", "what removing this root would free"),
         key("/", "search the whole store by name"),
         key("esc ←  h", "back one step along the trail"),
         key("1  2  tab", "overview, roots"),
@@ -1357,31 +1360,35 @@ fn draw_help(f: &mut Frame, app: &App, area: Rect) {
         key("r", "refresh (also automatic when the store changes)"),
         key("q  ctrl-c", "quit"),
         Line::from(""),
-        Line::from(Span::styled("words", t.heading())),
+        Line::from(Span::styled("symbols: what a row is", t.heading())),
         Line::from(vec![
-            Span::styled("  ◆ ", t.live()),
+            Span::styled("  ◆  ", t.heading()),
             Span::raw("a GC root: something that keeps paths alive"),
         ]),
         Line::from(vec![
-            Span::styled("  ◆ ", t.current()),
-            Span::raw("the generation in use now (current)"),
+            Span::styled("  ●  ", t.heading()),
+            Span::raw("a store path"),
         ]),
         Line::from(vec![
-            Span::styled("  ◆ ", t.muted()),
-            Span::raw("frees nothing alone: another root keeps the same thing"),
+            Span::styled("  ■  ", t.heading()),
+            Span::raw("a group of paths (the overview's rows)"),
         ]),
-        Line::from(vec![
-            Span::styled("  ● ", t.live()),
-            Span::raw("a store path, kept by one kind of root"),
-        ]),
-        Line::from(vec![
-            Span::styled("  ▣ ", t.shared()),
-            Span::raw("shared: kept by two or more kinds of root"),
-        ]),
-        Line::from(vec![
-            Span::styled("  ░ ", t.dead()),
-            Span::raw("dead: nothing keeps it; gc would delete it"),
-        ]),
+        Line::from(""),
+        Line::from(Span::styled(
+            "colours: its state, on any symbol",
+            t.heading(),
+        )),
+        swatch(t.live(), "kept alive by one kind of root"),
+        swatch(t.shared(), "shared: kept by two or more kinds of root"),
+        swatch(t.dead(), "dead: nothing keeps it; gc would delete it"),
+        swatch(
+            t.current(),
+            "current: the generation its profile points to now",
+        ),
+        swatch(
+            t.muted(),
+            "a root that frees nothing alone: another keeps the same",
+        ),
         Line::from(Span::styled(
             "  frees alone: what gc could delete if that root went",
             t.muted(),

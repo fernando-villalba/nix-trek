@@ -66,8 +66,8 @@ Every command takes `--json` (a stable, versioned format; see
 whenever the store changes, for desktop widgets. Piped output is plain
 tab-separated text.
 
-In the app: `w` asks why the selection is here, `d` shows what it needs
-(Enter keeps going down), `/` searches the whole store by name, and `c`
+In the app: Enter shows what the selection needs (keep going down), `w`
+asks why it's here, `f` lists what removing a root would free, `/` searches the whole store by name, and `c`
 shows the Nix command for what you're looking at, explained.
 
 Nix hides from normal users which running program holds a path. Pass

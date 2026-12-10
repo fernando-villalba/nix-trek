@@ -387,11 +387,11 @@ impl App {
             Row::Bucket(Bucket::Only(c)) => View::Category(c),
             Row::Bucket(Bucket::Shared) => View::Shared,
             Row::Bucket(Bucket::Dead) => View::Dead,
-            // Enter always goes *into* the selection: a root opens what it
-            // frees, a path opens what it needs. Asking why is `w`.
+            // Enter always goes *down*: what the selection needs, for a
+            // root as for a path. What a root frees is `f`; why is `w`.
             Row::Holder(h) => {
                 let t = d.analysis.holders[h].target;
-                View::Frees(d.snapshot.base_name(t).to_string())
+                View::Needs(d.snapshot.base_name(t).to_string())
             }
             Row::Dep(dep) => View::Needs(d.snapshot.base_name(dep.path).to_string()),
             Row::Path(p) | Row::Step(p, _) => View::Needs(d.snapshot.base_name(p).to_string()),
@@ -426,9 +426,24 @@ impl App {
         self.open_with(View::Why, "select a root or a path to ask why it's here");
     }
 
-    /// `d`: what the selected path needs.
-    pub fn open_needs(&mut self) {
-        self.open_with(View::Needs, "select a root or a path to see what it needs");
+    /// `f`: what removing the selected root would free.
+    pub fn open_frees(&mut self) {
+        let target = match (&self.data, self.selected_row()) {
+            (Some(d), Some(Row::Holder(h))) => Some(d.analysis.holders[*h].target),
+            (Some(d), Some(r)) => r
+                .path()
+                .filter(|&p| d.analysis.holders.iter().any(|h| h.target == p)),
+            _ => None,
+        };
+        match (target, &self.data) {
+            (Some(t), Some(d)) => {
+                let v = View::Frees(d.snapshot.base_name(t).to_string());
+                if self.level().view != v {
+                    self.push(v);
+                }
+            }
+            _ => self.toast("f works on a GC root: select one (2: all roots)".into()),
+        }
     }
 
     fn open_with(&mut self, view: fn(String) -> View, hint: &str) {
@@ -620,7 +635,7 @@ pub fn rows_for(d: &Loaded, ex: &mut Option<Explorer>, view: &View) -> (Vec<Row>
             if owned.is_empty() {
                 empty(
                     "removing this root frees nothing: other roots keep everything in it.  \
-                     d: what it needs · w: why it's here",
+                     esc, then ⏎: what it needs · w: why it's here",
                 )
             } else {
                 cap(owned.into_iter().map(Row::Path).collect())
@@ -635,7 +650,7 @@ pub fn rows_for(d: &Loaded, ex: &mut Option<Explorer>, view: &View) -> (Vec<Row>
             let mut rows = Vec::new();
             if w.dead {
                 rows.push(Row::Note(
-                    "░ dead: nothing keeps it; gc would delete it".into(),
+                    "● dead: nothing keeps it; gc would delete it".into(),
                 ));
             } else {
                 // A root's own target is "kept" by that root; say so plainly

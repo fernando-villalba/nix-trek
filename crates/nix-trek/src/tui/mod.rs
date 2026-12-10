@@ -161,7 +161,7 @@ fn on_key(app: &mut App, k: KeyEvent) {
             Tab::Overview
         }),
         KeyCode::Char('w') => app.open_why(),
-        KeyCode::Char('d') => app.open_needs(),
+        KeyCode::Char('f') => app.open_frees(),
         KeyCode::Char('/') => app.start_search(),
         KeyCode::Char('i') => {
             let auto = ratatui::crossterm::terminal::size()
@@ -340,11 +340,11 @@ mod tests {
         press(&mut a, KeyCode::Enter);
         let s = render(&mut a, 130, 32);
         assert!(s.contains("overview › system generations"), "{s}");
-        assert!(s.contains("system, generation 2 (current)"), "{s}");
-        press(&mut a, KeyCode::Enter);
+        assert!(s.contains("system, generation 2 (current system)"), "{s}");
+        press(&mut a, KeyCode::Char('f'));
         let s = render(&mut a, 130, 32);
         assert!(
-            s.contains("REMOVING system, generation 2 (current) WOULD FREE"),
+            s.contains("REMOVING system, generation 2 (current system) WOULD FREE"),
             "{s}"
         );
         assert!(s.contains("firefox-146.0"), "{s}");
@@ -425,7 +425,7 @@ mod tests {
         // current system needs, and Enter keeps going down.
         press(&mut a, KeyCode::Char('1'));
         press(&mut a, KeyCode::Enter);
-        press(&mut a, KeyCode::Char('d'));
+        press(&mut a, KeyCode::Enter);
         let s = render(&mut a, 130, 32);
         assert!(s.contains("NEEDS"), "{s}");
         assert!(s.contains("only via"), "{s}");
@@ -437,10 +437,13 @@ mod tests {
     }
 
     #[test]
-    fn enter_goes_into_a_root_and_w_explains_it() {
+    fn enter_goes_down_f_frees_w_explains() {
         let mut a = app();
         press(&mut a, KeyCode::Enter); // system generations
-        press(&mut a, KeyCode::Right); // a generation: what it frees
+        press(&mut a, KeyCode::Right); // a generation: what it needs
+        assert!(render(&mut a, 130, 32).contains("NEEDS"));
+        press(&mut a, KeyCode::Esc);
+        press(&mut a, KeyCode::Char('f')); // what removing it frees
         assert!(render(&mut a, 130, 32).contains("WOULD FREE"));
         press(&mut a, KeyCode::Esc);
         press(&mut a, KeyCode::Char('w'));
