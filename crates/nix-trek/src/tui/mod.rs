@@ -126,15 +126,18 @@ fn on_key(app: &mut App, k: KeyEvent) {
         }
         return;
     }
-    if let Some(s) = &app.command {
+    if let Some(menu) = &mut app.command {
         match k.code {
             KeyCode::Char('c') if ctrl => app.quit = true,
+            KeyCode::Down | KeyCode::Char('j') => menu.move_by(1),
+            KeyCode::Up | KeyCode::Char('k') => menu.move_by(-1),
             KeyCode::Char('c') | KeyCode::Enter => {
-                if let Some(c) = s.command.clone() {
+                let cmd = menu.current().and_then(|i| i.shown.command.clone());
+                app.command = None;
+                if let Some(c) = cmd {
                     let via = clipboard::copy(&c);
                     app.toast(format!("copied the command ({via})"));
                 }
-                app.command = None;
             }
             KeyCode::Esc | KeyCode::Char('q') => app.command = None,
             _ => {}
@@ -183,8 +186,8 @@ fn on_key(app: &mut App, k: KeyEvent) {
                 app.toast("no roots are hidden; nothing to gain from sudo".into());
             }
         }
-        KeyCode::Char('c') => match ui::shown_for(app) {
-            Some(s) => app.command = Some(s),
+        KeyCode::Char('c') => match ui::command_menu(app) {
+            Some(m) => app.command = Some(m),
             None => app.toast("still reading the store".into()),
         },
         KeyCode::Char('y') => match ui::path_to_copy(app) {
@@ -360,7 +363,7 @@ mod tests {
         // On "system generations": the closest command, and what Nix can't say.
         press(&mut a, KeyCode::Char('c'));
         let s = render(&mut a, 130, 40);
-        assert!(s.contains("the Nix command"), "{s}");
+        assert!(s.contains("the Nix commands"), "{s}");
         assert!(s.contains("compared with nix-trek"), "{s}");
         assert!(s.contains("c copy and close"), "{s}");
         // Keys go to the dialog while it is open: moving does nothing.
@@ -454,6 +457,59 @@ mod tests {
     }
 
     #[test]
+    fn c_menu_offers_why_needs_page_and_script() {
+        let mut a = app();
+        press(&mut a, KeyCode::Enter); // system generations
+        press(&mut a, KeyCode::Enter); // what the current one needs
+        press(&mut a, KeyCode::Char('c'));
+        let s = render(&mut a, 130, 50);
+        for want in [
+            "(selected)",
+            "why ",
+            "nix why-depends",
+            "needs ",
+            "nix-store --query --references",
+            "for this page",
+            "the same answer from nix-trek",
+            "nix-trek why",
+            "nix-trek closure",
+        ] {
+            assert!(s.contains(want), "missing {want}:\n{s}");
+        }
+        // ↑↓ choose; the details follow the highlight.
+        let menu = a.command.as_ref().unwrap();
+        let first = menu.current().unwrap().shown.command.clone();
+        press(&mut a, KeyCode::Down);
+        let menu = a.command.as_ref().unwrap();
+        assert_ne!(menu.current().unwrap().shown.command, first);
+        // Every command appears once.
+        let mut cmds: Vec<_> = menu
+            .items
+            .iter()
+            .filter_map(|i| i.shown.command.clone())
+            .collect();
+        let n = cmds.len();
+        cmds.sort();
+        cmds.dedup();
+        assert_eq!(cmds.len(), n);
+        press(&mut a, KeyCode::Esc);
+        assert!(a.command.is_none());
+        render(&mut a, 60, 16);
+        press(&mut a, KeyCode::Char('c'));
+        render(&mut a, 60, 16);
+    }
+
+    #[test]
+    fn menu_lists_shorten_hashes_but_keep_names() {
+        let h = "/nix/store/sfg6xslixkmn30vw4208diw39jm1h6si-lolcat-100.0.1";
+        assert_eq!(
+            ui::short_hashes(&format!("nix why-depends {h} /run/current-system")),
+            "nix why-depends /nix/store/sfg6…-lolcat-100.0.1 /run/current-system"
+        );
+        assert_eq!(ui::short_hashes("nix-trek status"), "nix-trek status");
+    }
+
+    #[test]
     fn esc_while_typing_cancels_the_search() {
         let mut a = app();
         let before = a.stack.len();
@@ -488,7 +544,8 @@ mod tests {
         press(&mut a, KeyCode::Enter);
         let s = render(&mut a, 130, 32);
         assert!(s.contains("gcc-15.3.0"), "{s}");
-        assert!(s.contains("dead: nothing keeps it"), "{s}");
+        assert!(s.contains("nothing: dead"), "{s}");
+        assert!(s.contains("gc would delete it"), "{s}");
         press(&mut a, KeyCode::Char('c'));
         let s = render(&mut a, 130, 40);
         assert!(s.contains("nix-store --query --roots"), "{s}");

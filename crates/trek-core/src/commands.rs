@@ -189,8 +189,8 @@ pub fn closure(sys: &System, path: &str) -> Shown {
         parts,
     )
     .differs(
-        "This is the \"with deps\" size. \"Frees alone\" is smaller: most of what a root needs \
-         is also needed by other roots, and gc keeps it for them.",
+        "This is the \"with deps\" size. nix-trek also shows the part nothing else needs: \
+         \"frees alone\" for a root, \"only via\" for a dependency.",
     )
 }
 

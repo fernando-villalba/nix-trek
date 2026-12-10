@@ -315,32 +315,49 @@ One frame, five zones. Every view fills the same frame.
 | ④ Inspector | full card for the selection | same card layout everywhere; collapses under ~110 columns |
 | ⑤ Keys | the keys valid *here* | sheds the least important keys when narrow; help and quit stay |
 
-**The command dialog (`c`).** Instead of a strip that shows a command cut
-off mid-path, `c` opens a dialog over the screen:
+**The command menu (`c`).** Instead of a strip that shows one command cut
+off mid-path, `c` opens a menu of every command relevant where you are,
+in three groups, with the highlighted one explained underneath:
 
 ```
-╭ the Nix command ─────────────────────────────────────────────╮
-│ $ nix path-info -Sh /nix/store/…-nixos-system-…              │
-│                                                              │
-│ Shows the size of this path together with everything it      │
-│ needs at run time.                                           │
-│                                                              │
-│   path-info  show information about store paths              │
-│   -S         closure size: this path plus everything it needs│
-│   -h         sizes in KiB, MiB, GiB                          │
-│                                                              │
-│ ✓ only reads; changes nothing                                │
-│                                                              │
-│ compared with nix-trek                                       │
-│ This is the "with deps" size. "Frees alone" is smaller: …    │
-│                                                              │
-│ c copy and close   esc close                                 │
-╰──────────────────────────────────────────────────────────────╯
+╭ the Nix commands ─────────────────────────────────────────────────────╮
+│ for lolcat-100.0.1 (selected)                                         │
+│ ▸ size    nix path-info -Sh /nix/store/sfg6…-lolcat-100.0.1           │
+│   why     nix why-depends /nix/store/c1fb…-lolcat-… /nix/store/sfg6…  │
+│   needs   nix-store --query --references /nix/store/sfg6…-lolcat-…    │
+│   roots   nix-store --query --roots /nix/store/sfg6…-lolcat-100.0.1   │
+│                                                                       │
+│ for this page                                                         │
+│   page    nix-store --query --references /nix/store/c1fb…-lolcat-…    │
+│                                                                       │
+│ the same answer from nix-trek                                         │
+│   script  nix-trek why /nix/store/sfg6…-lolcat-100.0.1                │
+│   script  nix-trek closure /nix/store/c1fb…-lolcat-100.0.1            │
+│ ───────────────────────────────────────────────────────────────────── │
+│ $ nix path-info -Sh /nix/store/sfg6xslixkmn30vw4208diw39jm1h6si-lol…  │
+│ Shows the size of this path together with everything it needs …       │
+│   path-info  show information about store paths   (…its parts)        │
+│ ✓ only reads; changes nothing                                         │
+│ compared with nix-trek: …                                             │
+│                                 ↑↓ choose   c copy and close   esc    │
+╰───────────────────────────────────────────────────────────────────────╯
 ```
 
-The command is never cut off. The same dialog will be the confirmation
-step once nix-trek can run cleanups: the command, what it frees, and a
-separate key to run it.
+- **For the selection:** why (`nix why-depends` from the root the why
+  view's route starts at), needs (`--references`), size (`path-info
+  -Sh`), roots (`--query --roots`). The first is what `c` used to copy,
+  so `c c` still copies it in two keys.
+- **For this page:** the command behind the list itself, whatever is
+  selected (the needs page's `--references`, the why page's
+  `why-depends`, the overview's pipeline).
+- **The same answer from nix-trek:** `nix-trek why …`, `closure …`,
+  `roots`, `status`, each with `--json` explained: the scriptable form.
+- Each command appears once. In the list, store hashes shrink to four
+  characters so names tell paths apart; the details show it in full.
+
+The command is never cut off in the details. The same menu will be the
+confirmation step once nix-trek can run cleanups: the command, what it
+frees, and a separate key to run it.
 
 **Narrow terminals:** under ~110 columns the Inspector becomes a pane you
 toggle with `i`. Under ~70, the pulse bar shrinks to one line. It never
@@ -1133,6 +1150,13 @@ the screens.
 - The help legend explains every colour of `◆`: a root, the current
   generation, and a root that frees nothing alone.
 - `nix-trek why` and `nix-trek closure` (section 8), with `--json`.
+- The inspector shows where a path sits, each line with its direction:
+  `↑ kept alive by` N roots at any depth, `↑ used by` N paths directly
+  (its parents), `↓ needs` N paths directly (its children). Three
+  different counts; without the arrows "used by 4" read like a
+  contradiction of a list of 2 children.
+- `c` is a menu: the selection's why / needs / size / roots commands, the
+  page's own command, and the nix-trek equivalents (section 6).
 - In the app: the why view (`w`), what-it-needs (Enter) with "only via"
   sizes, and `/` search over the whole store (section 7, Store). Measured
   on a 100k-path store: needs 10 ms, why 5 ms, search 4 ms.

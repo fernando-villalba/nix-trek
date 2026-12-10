@@ -104,6 +104,35 @@ fn snap(rows: &[Row], i: usize, dir: isize) -> usize {
     i
 }
 
+/// The `c` dialog: every command relevant where you are, grouped, one of
+/// them highlighted.
+pub struct CommandMenu {
+    pub items: Vec<MenuItem>,
+    pub selected: usize,
+}
+
+pub struct MenuItem {
+    /// The group heading it sits under ("for zlib-1.3.2", "for this page").
+    pub group: String,
+    /// One word for what it answers: why, needs, size, roots, page, script.
+    pub label: &'static str,
+    pub shown: trek_core::commands::Shown,
+}
+
+impl CommandMenu {
+    pub fn current(&self) -> Option<&MenuItem> {
+        self.items.get(self.selected)
+    }
+
+    pub fn move_by(&mut self, delta: isize) {
+        if self.items.is_empty() {
+            return;
+        }
+        let max = self.items.len() as isize - 1;
+        self.selected = (self.selected as isize + delta).clamp(0, max) as usize;
+    }
+}
+
 pub struct Level {
     pub view: View,
     pub selected: usize,
@@ -145,8 +174,8 @@ pub struct App {
     /// None: automatic (shown when wide enough).
     pub inspector: Option<bool>,
     pub help: bool,
-    /// The command dialog (`c`), frozen at the moment it opened.
-    pub command: Option<trek_core::commands::Shown>,
+    /// The command menu (`c`), frozen at the moment it opened.
+    pub command: Option<CommandMenu>,
     pub toast: Option<(String, Instant)>,
     pub spinner: usize,
     pub quit: bool,
@@ -419,6 +448,27 @@ impl App {
             Row::Holder(h) => Some(d.analysis.holders[*h].target),
             r => r.path(),
         }
+    }
+
+    /// Where the most telling route to `path` starts (a root's target), as
+    /// the why view would show it; `None` when it's dead or a root itself.
+    pub fn route_start(&mut self, path: u32) -> Option<u32> {
+        let d = self.data.as_ref()?;
+        let e = self
+            .explorer
+            .get_or_insert_with(|| Explorer::new(&d.snapshot));
+        let w = e.why(
+            &d.snapshot,
+            &d.analysis,
+            &trek_core::report::current_holders(d),
+            path,
+        );
+        (w.route.len() > 1).then(|| w.route[0])
+    }
+
+    /// The store path the selection stands for (public for the `c` menu).
+    pub fn selection_path(&self) -> Option<u32> {
+        self.selected_path()
     }
 
     /// `w`: why the selected path is here.

@@ -5,29 +5,29 @@ free.
 
 ```
 ╭ nix-trek ──────────────────────────────────────────────────────────────────────── NixOS · Nix 2.31.5 ╮
-│ store 4.7 GiB  █████████████████████████▓▓▓▓▓▓░░░░░░░  kept 3.8 GiB (677 MiB shared) · dead 940 MiB  │
-│ 6,977 paths · 143 roots (125 hidden) · system generation 6 (booted 2) · just read · 1 limit (?)      │
-│ ⚠ gc would free 940 MiB · nothing in use would be lost · see dead                                    │
+│ store 4.7 GiB  █████████████████████████▓▓▓▓▓▓░░░░░░░  kept 3.8 GiB (685 MiB shared) · dead 951 MiB  │
+│ 7,044 paths · 148 roots (129 hidden) · system generation 6 (booted 2) · just read · 1 limit (?)      │
+│ ⚠ gc would free 951 MiB · nothing in use would be lost · see dead                                    │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭ ¹overview  ²roots ──────────────────────────────────────────────╮╭ inspector ────────────────────────╮
-│ overview                                                        ││ ◆ system generations              │
+│ overview                                                        ││ ■ system generations              │
 │   WHERE THE SPACE IS                           share       size ││                                   │
-│                                                                 ││ size          867 MiB             │
-│   kept by one kind of root                                      ││ paths         4,245               │
-│     ◆ running programs                           47%    2.2 GiB ││ root links    8                   │
-│     ◆ system generations                         18%    867 MiB ││                                   │
-│     ◆ dev shells                                  1%   45.2 MiB ││ Space that system generations     │
-│     ◆ profile generations                        <1%    7.0 MiB ││ keep and nothing else does.       │
-│     ◆ build results                              <1%    6.0 MiB ││ Removing all of them would free   │
-│     ◆ other roots                                <1%   10.3 KiB ││ it.                               │
-│     ◆ channels (nixpkgs sources)                 <1%    1.7 KiB ││                                   │
-│   ▣ shared by 2+ kinds of root                   14%    677 MiB ││ biggest here (frees alone)        │
-│   ░ dead (gc would free)                         19%    940 MiB ││   8.6 MiB system, gen… (current)  │
+│                                                                 ││ size          864 MiB             │
+│   kept by one kind of root                                      ││ paths         3,804               │
+│     ■ running programs                           47%    2.2 GiB ││ root links    8                   │
+│     ■ system generations                         18%    864 MiB ││                                   │
+│     ■ dev shells                                  1%   45.2 MiB ││ Space that system generations     │
+│     ■ profile generations                        <1%    7.0 MiB ││ keep and nothing else does.       │
+│     ■ build results                              <1%    6.0 MiB ││ Removing all of them would free   │
+│     ■ other roots                                <1%   10.3 KiB ││ it.                               │
+│     ■ channels (nixpkgs sources)                 <1%    1.7 KiB ││                                   │
+│   ■ shared by 2+ kinds of root                   14%    685 MiB ││ biggest here (frees alone)        │
+│   ■ dead (gc would free)                         20%    951 MiB ││   8.5 MiB system, gen…nt system)  │
 │                                                                 ││   2.0 MiB system, gen…2 (booted)  │
 │                                                                 ││   945 KiB system, generation 1    │
 │                                  2/9 · rows add up to 4.7 GiB ✓ ││   199 KiB system, generation 4    │
 ╰─────────────────────────────────────────────────────────────────╯╰───────────────────────────────────╯
- ↑↓ move  ⏎ open  1 2 tabs  c nix command  y copy path  s sudo roots  r refresh  ? help  q quit
+ ↑↓ move  ⏎ open  w why  f frees  / search  1 2 tabs  c nix commands  s sudo roots  ? help  q quit
 ```
 
 Nix knows everything shown here, but spreads it across a dozen commands
@@ -68,7 +68,7 @@ tab-separated text.
 
 In the app: Enter shows what the selection needs (keep going down), `w`
 asks why it's here, `f` lists what removing a root would free, `/` searches the whole store by name, and `c`
-shows the Nix command for what you're looking at, explained.
+lists the Nix commands for what you're looking at, each explained, ready to copy.
 
 Nix hides from normal users which running program holds a path. Pass
 `--sudo` (or press `s` in the app) to name them: only `nix-store --gc

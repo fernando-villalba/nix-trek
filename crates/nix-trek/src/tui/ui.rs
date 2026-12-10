@@ -14,7 +14,7 @@ use trek_core::report;
 use trek_core::roots::{Category, RootKind, tilde};
 use unicode_width::UnicodeWidthStr;
 
-use super::app::{App, Bucket, Row, Tab, View};
+use super::app::{App, Bucket, CommandMenu, MenuItem, Row, Tab, View};
 use super::theme::Theme;
 
 const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
@@ -63,8 +63,8 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     if app.help {
         draw_help(f, app, area);
     }
-    if let Some(s) = &app.command {
-        draw_command(f, &app.theme, s, area);
+    if let Some(m) = &app.command {
+        draw_command(f, &app.theme, m, area);
     }
 }
 
@@ -1031,54 +1031,93 @@ fn path_card<'a>(t: &Theme, d: &Loaded, p: u32, imp: Option<&Impact>, w: usize) 
             format!("{} ago", age(now().saturating_sub(reg as u64))),
         ));
     }
+    // Where it sits in the graph, each line with its direction: up to the
+    // roots (any depth), up one step to its parents, down one step to its
+    // children. These are three different counts; labelling the direction
+    // keeps "used by 4" from being read against a list of 2 children.
+    let parents = d
+        .analysis
+        .gc_preds
+        .succ(p)
+        .iter()
+        .filter(|&&u| u != p && s.refs.succ(u).binary_search(&p).is_ok())
+        .count();
+    let children = s.refs.succ(p).iter().filter(|&&c| c != p).count();
+    let rel = |arrow: &str, k: &str, v: String, hint: &str| {
+        Line::from(vec![
+            Span::styled(format!("{arrow} "), t.accent()),
+            Span::styled(format!("{k:<13}"), t.muted()),
+            Span::raw(v),
+            Span::styled(format!("  {hint}"), t.muted()),
+        ])
+    };
     out.push(Line::from(""));
-    if i.dead {
-        out.push(Line::from(vec![
-            Span::styled("dead: ", t.dead()),
-            Span::raw("nothing keeps it; gc would delete it."),
-        ]));
+    out.push(if i.dead {
+        Line::from(vec![
+            Span::styled("↑ ", t.accent()),
+            Span::styled(format!("{:<13}", "kept alive by"), t.muted()),
+            Span::styled("nothing: dead", t.dead()),
+        ])
     } else {
-        out.push(Line::from(Span::styled(
+        rel(
+            "↑",
+            "kept alive by",
             format!(
-                "kept alive by {}",
+                "{}, at any depth",
                 plural(i.held_by.len() as u64, "root", "roots")
             ),
-            t.heading(),
-        )));
-        for &h in i.held_by.iter().take(5) {
-            let hs = holder_style(t, d, &d.analysis.holders[h]);
-            out.push(Line::from(vec![
-                Span::styled("◆ ", hs),
-                Span::raw(ellipsize(
-                    &report::describe_holder(d, h),
-                    w.saturating_sub(2),
-                )),
-            ]));
-        }
-        if i.held_by.len() > 5 {
-            out.push(para(t, &format!("… and {} more", i.held_by.len() - 5)));
-        }
-        out.push(Line::from(""));
+            "",
+        )
+    });
+    out.push(rel(
+        "↑",
+        "used by",
+        format!("{} directly", plural(parents as u64, "path", "paths")),
+        "w why",
+    ));
+    out.push(rel(
+        "↓",
+        "needs",
+        format!("{} directly", plural(children as u64, "path", "paths")),
+        "⏎ open",
+    ));
+    out.push(Line::from(""));
+    if i.dead {
+        out.push(para(t, "gc would delete it: nothing keeps it alive."));
+        return out;
+    }
+    out.push(Line::from(Span::styled(
+        "the roots that keep it",
+        t.heading(),
+    )));
+    for &h in i.held_by.iter().take(5) {
+        let hs = holder_style(t, d, &d.analysis.holders[h]);
         out.push(Line::from(vec![
-            Span::raw(if i.held_by.len() == 1 {
-                "removing that root frees "
-            } else {
-                "removing all of those roots frees "
-            }),
-            Span::styled(bytes(i.frees_bytes), t.heading()),
+            Span::styled("◆ ", hs),
+            Span::raw(ellipsize(
+                &report::describe_holder(d, h),
+                w.saturating_sub(2),
+            )),
         ]));
+    }
+    if i.held_by.len() > 5 {
         out.push(para(
             t,
-            "estimate: what gc could delete. A rebuild without it may keep some.",
+            &format!("… and {} more · w lists them", i.held_by.len() - 5),
         ));
     }
     out.push(Line::from(""));
+    out.push(Line::from(vec![
+        Span::raw(if i.held_by.len() == 1 {
+            "removing that root frees "
+        } else {
+            "removing all of those roots frees "
+        }),
+        Span::styled(bytes(i.frees_bytes), t.heading()),
+    ]));
     out.push(para(
         t,
-        &format!(
-            "used directly by {} · ⏎ what it needs · w why it's here",
-            plural(i.direct_users.len() as u64, "live path", "live paths")
-        ),
+        "estimate: what gc could delete. A rebuild without it may keep some.",
     ));
     out
 }
@@ -1160,7 +1199,7 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
         ("f", "frees"),
         ("/", "search"),
         ("1 2", "tabs"),
-        ("c", "nix command"),
+        ("c", "nix commands"),
         ("y", "copy path"),
     ]);
     if app.data.as_ref().is_some_and(|d| d.hidden_roots() > 0) {
@@ -1212,11 +1251,190 @@ fn wrapped_rows(lines: &[Line], w: usize) -> usize {
         .sum()
 }
 
-/// The `c` dialog: the command, what it does, its parts, what it changes,
+/// One `nix-trek …` command, as the menu shows it.
+fn script(args: String, what: &str) -> Shown {
+    Shown {
+        command: Some(format!("nix-trek {args}")),
+        note: None,
+        what: what.to_string(),
+        parts: vec![commands::Part {
+            part: "--json".into(),
+            meaning: "the same answer as JSON (schema 1), for scripts and widgets",
+        }],
+        differs: None,
+        changes: None,
+        needs_root: false,
+    }
+}
+
+/// The command behind the page itself, whatever is selected.
+fn page_shown(d: &Loaded, view: &View, route: Option<u32>) -> Option<Shown> {
+    let s = &d.snapshot;
+    let path = |b: &str| s.lookup(b).map(|p| s.full_path(p));
+    Some(match view {
+        View::Overview => commands::store_total(&d.system),
+        View::AllRoots => commands::roots(),
+        View::Category(c) => commands::category(&d.system, *c, profile_of(d, *c).as_deref()),
+        View::Shared => commands::shared(),
+        View::Dead => commands::dead(),
+        View::Frees(_) => return None,
+        View::Why(b) => match route {
+            Some(r) => commands::why_depends(&d.system, &s.full_path(r), &path(b)?),
+            None => commands::roots_of(&path(b)?),
+        },
+        View::Needs(b) => commands::references(&path(b)?),
+        View::Search(q) if !q.trim().is_empty() => commands::search(&d.system, q),
+        View::Search(_) => return None,
+    })
+}
+
+/// The `c` menu: the selection's commands (why, needs, size, roots), the
+/// page's command, and the same answers from nix-trek. The first is what
+/// `c` copied before the menu existed, so `c c` still copies it.
+pub fn command_menu(app: &mut App) -> Option<CommandMenu> {
+    let sel = app.selection_path();
+    let view = app.level().view.clone();
+    let page_path = match &view {
+        View::Why(b) | View::Needs(b) | View::Frees(b) => {
+            app.data.as_ref().and_then(|d| d.snapshot.lookup(b))
+        }
+        _ => None,
+    };
+    let sel_route = sel.and_then(|p| app.route_start(p));
+    let page_route = match view {
+        View::Why(_) => page_path.and_then(|p| app.route_start(p)),
+        _ => None,
+    };
+    let d = app.data.as_ref()?;
+    let (sys, s) = (&d.system, &d.snapshot);
+    let row = app.selected_row().cloned();
+    let mut items: Vec<MenuItem> = Vec::new();
+    let mut add = |group: &str, label: &'static str, shown: Shown| {
+        let dup = items
+            .iter()
+            .any(|i| i.shown.command.is_some() && i.shown.command == shown.command);
+        if !dup {
+            items.push(MenuItem {
+                group: group.to_string(),
+                label,
+                shown,
+            });
+        }
+    };
+
+    // The selection.
+    let sel_name = match &row {
+        Some(Row::Bucket(Bucket::Only(c))) => Some(c.label().to_string()),
+        Some(Row::Bucket(Bucket::Shared)) => Some("shared paths".into()),
+        Some(Row::Bucket(Bucket::Dead)) => Some("dead paths".into()),
+        Some(Row::Holder(h)) => Some(report::describe_holder(d, *h)),
+        Some(r) => r.path().map(|p| s.display_name(p).to_string()),
+        None => None,
+    };
+    if let (Some(name), Some(first)) = (&sel_name, shown_for(app)) {
+        let group = format!("for {} (selected)", ellipsize(name, 44));
+        let label = match &row {
+            Some(Row::Holder(_) | Row::Dep(_)) => "size",
+            Some(Row::Step(p, from)) if p != from => "why",
+            Some(Row::Path(_) | Row::Step(..)) => "roots",
+            _ => "list",
+        };
+        add(&group, label, first);
+        if let Some(p) = sel {
+            let full = s.full_path(p);
+            if let Some(r) = sel_route {
+                add(
+                    &group,
+                    "why",
+                    commands::why_depends(sys, &s.full_path(r), &full),
+                );
+            }
+            add(&group, "needs", commands::references(&full));
+            add(&group, "size", commands::closure(sys, &full));
+            add(&group, "roots", commands::roots_of(&full));
+        }
+    }
+
+    // The page.
+    if let Some(page) = page_shown(d, &view, page_route) {
+        add("for this page", "page", page);
+    }
+
+    // The same answers from nix-trek.
+    let group = "the same answer from nix-trek";
+    let page_script = match &view {
+        View::Overview | View::Shared | View::Dead => Some(script(
+            "status".into(),
+            "The overview as text: store size, what is kept, shared and dead.",
+        )),
+        View::AllRoots | View::Category(_) => Some(script(
+            "roots".into(),
+            "Every GC root with what it frees alone.",
+        )),
+        View::Needs(_) => page_path.map(|p| {
+            script(
+                format!("closure {}", s.full_path(p)),
+                "What it needs: each direct dependency with \"only via\" and \"with deps\".",
+            )
+        }),
+        View::Why(_) => page_path.map(|p| {
+            script(
+                format!("why {}", s.full_path(p)),
+                "Why it's here: every root that keeps it, the shortest route, its users.",
+            )
+        }),
+        View::Frees(_) => page_path.map(|p| {
+            script(
+                format!("impact {}", s.full_path(p)),
+                "What keeps it alive, and what removing those roots frees.",
+            )
+        }),
+        View::Search(_) => None,
+    };
+    if let Some(p) = sel {
+        add(
+            group,
+            "script",
+            script(
+                format!("why {}", s.full_path(p)),
+                "Why the selection is here: every root that keeps it, the shortest route, its users.",
+            ),
+        );
+    }
+    if let Some(ps) = page_script {
+        add(group, "script", ps);
+    }
+    (!items.is_empty()).then_some(CommandMenu { items, selected: 0 })
+}
+
+/// `/nix/store/sfg6xslixkmn30vw4208diw39jm1h6si-lolcat` → `/nix/store/sfg6…-lolcat`:
+/// in a list the name tells paths apart, not the hash. The details below
+/// the list show the command in full.
+pub fn short_hashes(cmd: &str) -> String {
+    let mut out = String::with_capacity(cmd.len());
+    let mut rest = cmd;
+    while let Some(i) = rest.find("/nix/store/") {
+        let (head, tail) = rest.split_at(i + "/nix/store/".len());
+        out.push_str(head);
+        let hash_len = tail
+            .bytes()
+            .take_while(|b| b.is_ascii_alphanumeric())
+            .count();
+        if hash_len == 32 && tail.as_bytes().get(32) == Some(&b'-') {
+            out.push_str(&tail[..4]);
+            out.push('…');
+            rest = &tail[32..];
+        } else {
+            rest = tail;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The details of one command: what it does, its parts, what it changes,
 /// and how its answer differs from nix-trek's.
-fn draw_command(f: &mut Frame, t: &Theme, s: &Shown, area: Rect) {
-    let w = 78.min(area.width.saturating_sub(4));
-    let inner = w.saturating_sub(4) as usize;
+fn command_details<'a>(t: &Theme, s: &'a Shown, inner: usize) -> Vec<Line<'a>> {
     let mut lines: Vec<Line> = Vec::new();
     match &s.command {
         Some(c) => lines.push(Line::from(vec![
@@ -1271,20 +1489,60 @@ fn draw_command(f: &mut Frame, t: &Theme, s: &Shown, area: Rect) {
         )));
         lines.push(Line::from(Span::styled(d.clone(), t.muted())));
     }
+    lines
+}
+
+/// The `c` menu: the commands, grouped, then the highlighted one explained.
+fn draw_command(f: &mut Frame, t: &Theme, m: &CommandMenu, area: Rect) {
+    let w = 84.min(area.width.saturating_sub(4));
+    let inner = w.saturating_sub(4) as usize;
+    let mut lines: Vec<Line> = Vec::new();
+    let mut group = "";
+    for (i, it) in m.items.iter().enumerate() {
+        if it.group != group {
+            if !group.is_empty() {
+                lines.push(Line::from(""));
+            }
+            group = &it.group;
+            lines.push(Line::from(Span::styled(group.to_string(), t.heading())));
+        }
+        let cmd = it
+            .shown
+            .command
+            .clone()
+            .unwrap_or_else(|| "no Nix command".into());
+        let text = format!(
+            "{} {:<7} {}",
+            if i == m.selected { "▸" } else { " " },
+            it.label,
+            ellipsize(&short_hashes(&cmd), inner.saturating_sub(10))
+        );
+        lines.push(if i == m.selected {
+            Line::from(Span::styled(
+                format!("{text:<inner$}"),
+                t.selected().add_modifier(Modifier::BOLD),
+            ))
+        } else {
+            Line::from(Span::raw(text))
+        });
+    }
+    lines.push(Line::from(Span::styled("─".repeat(inner), t.border())));
+    if let Some(cur) = m.current() {
+        lines.extend(command_details(t, &cur.shown, inner));
+    }
     lines.push(Line::from(""));
-    lines.push(Line::from(if s.command.is_some() {
-        vec![
-            Span::styled("c", t.accent()),
-            Span::styled(" copy and close   ", t.muted()),
-            Span::styled("esc", t.accent()),
-            Span::styled(" close", t.muted()),
-        ]
-    } else {
-        vec![
-            Span::styled("esc", t.accent()),
-            Span::styled(" close", t.muted()),
-        ]
-    }));
+    let can_copy = m.current().is_some_and(|c| c.shown.command.is_some());
+    let mut foot = vec![
+        Span::styled("↑↓", t.accent()),
+        Span::styled(" choose   ", t.muted()),
+    ];
+    if can_copy {
+        foot.push(Span::styled("c", t.accent()));
+        foot.push(Span::styled(" copy and close   ", t.muted()));
+    }
+    foot.push(Span::styled("esc", t.accent()));
+    foot.push(Span::styled(" close", t.muted()));
+    lines.push(Line::from(foot));
     let h = (wrapped_rows(&lines, inner) as u16 + 3).min(area.height.saturating_sub(2));
     let popup = Rect {
         x: area.x + (area.width - w) / 2,
@@ -1298,7 +1556,7 @@ fn draw_command(f: &mut Frame, t: &Theme, s: &Shown, area: Rect) {
             .wrap(Wrap { trim: false })
             .block(block(
                 t,
-                Line::from(Span::styled(" the Nix command ", t.accent())),
+                Line::from(Span::styled(" the Nix commands ", t.accent())),
             )),
         popup,
     );
@@ -1322,15 +1580,7 @@ fn swatch<'a>(style: Style, meaning: &'a str) -> Line<'a> {
 
 fn draw_help(f: &mut Frame, app: &App, area: Rect) {
     let t = &app.theme;
-    let w = 72.min(area.width.saturating_sub(4));
-    let h = 30.min(area.height.saturating_sub(2));
-    let popup = Rect {
-        x: area.x + (area.width - w) / 2,
-        y: area.y + (area.height - h) / 2,
-        width: w,
-        height: h,
-    };
-    f.render_widget(Clear, popup);
+    let w = 76.min(area.width.saturating_sub(4));
     let key = |k: &str, v: &str| {
         Line::from(vec![
             Span::styled(format!("  {k:<12}"), t.accent()),
@@ -1341,10 +1591,7 @@ fn draw_help(f: &mut Frame, app: &App, area: Rect) {
         Line::from(Span::styled("keys", t.heading())),
         key("↑ ↓  j k", "move"),
         key("PgUp PgDn", "move a page (g / G: top / bottom)"),
-        key(
-            "⏎  →  l",
-            "go into it: what a root frees, what a path needs",
-        ),
+        key("⏎  →  l", "go down: what this needs (a root or a path)"),
         key(
             "w",
             "go up: why this is here (its roots, the route, its users)",
@@ -1353,7 +1600,7 @@ fn draw_help(f: &mut Frame, app: &App, area: Rect) {
         key("/", "search the whole store by name"),
         key("esc ←  h", "back one step along the trail"),
         key("1  2  tab", "overview, roots"),
-        key("c", "the Nix command for this, explained; c again copies"),
+        key("c", "the Nix commands for here: ↑↓ choose, c copies"),
         key("y", "copy the selected store path"),
         key("s", "read roots with sudo, to name running programs"),
         key("i", "show or hide the inspector"),
@@ -1409,6 +1656,17 @@ fn draw_help(f: &mut Frame, app: &App, area: Rect) {
         "nix-trek only reads. It never changes the store.  ? or esc to close",
         t.muted(),
     )));
+    // As tall as the text, up to the screen; a short terminal scrolls nothing
+    // but still shows the keys first.
+    let h = (wrapped_rows(&lines, w.saturating_sub(4) as usize) as u16 + 3)
+        .min(area.height.saturating_sub(2));
+    let popup = Rect {
+        x: area.x + (area.width - w) / 2,
+        y: area.y + (area.height - h) / 2,
+        width: w,
+        height: h,
+    };
+    f.render_widget(Clear, popup);
     f.render_widget(
         Paragraph::new(lines)
             .wrap(Wrap { trim: false })

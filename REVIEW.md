@@ -38,7 +38,9 @@ Things worth trying in the app:
 5. **w** on anything: why it's here (its roots, the shortest route, its
    users). **⏎**: what it needs, with what only each dependency brings in.
    **f** on a root: what removing it frees. **/**: search the whole store by name.
-6. **c** shows the Nix command for what is selected, explained; **c** again copies it. **y** copies a path.
+6. **c** opens the Nix commands for here: the selection's why, needs,
+   size and roots, the page's own command, and the nix-trek equivalent.
+   ↑↓ choose (each is explained below the list), **c** copies. **y** copies a path.
 7. **s** (VM): re-reads roots with sudo; "(in use)" becomes "(in use by
    bash)".
 8. Build something in another terminal (`nix build nixpkgs#hello -o
