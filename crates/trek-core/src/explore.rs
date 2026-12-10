@@ -1,0 +1,416 @@
+//! Browsing the store: what a path needs, why a path is here, and finding a
+//! path by name.
+//!
+//! These answer from the run-time reference graph (what a path needs to
+//! run), except "why", which follows gc's own graph so that its answer
+//! agrees with what keeps the path alive.
+
+use crate::analysis::{Analysis, impact};
+use crate::graph::{Csr, Marks, NONE, dominators_from};
+use crate::roots::Category;
+use crate::store::Snapshot;
+
+/// One direct dependency of a path, with its sizes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Dep {
+    pub path: u32,
+    /// The path plus everything it needs.
+    pub closure_bytes: u64,
+    pub closure_paths: u32,
+    /// What the parent would stop needing if it no longer used this
+    /// dependency: the part of the parent's closure reached only through
+    /// it. Zero when another dependency also needs it.
+    pub only_via_bytes: u64,
+    pub only_via_paths: u32,
+}
+
+/// Why a path is on the system.
+#[derive(Debug, Clone)]
+pub struct Why {
+    pub path: u32,
+    /// Nothing keeps it; gc would delete it.
+    pub dead: bool,
+    /// Indices into `Analysis::holders` whose closure contains the path.
+    pub kept_by: Vec<usize>,
+    /// The shortest chain from a root's target to the path, both ends
+    /// included. Empty when the path is dead.
+    pub route: Vec<u32>,
+    /// The holder the route starts from.
+    pub route_holder: Option<usize>,
+    /// A holder whose target is the path itself (a running program that
+    /// maps it, a `result` link to it). The route then comes from another
+    /// root when there is one, since "it is its own root" explains little.
+    pub direct_holder: Option<usize>,
+    /// Paths that refer to it directly, live ones first, biggest first.
+    pub direct_users: Vec<u32>,
+}
+
+/// Graph state reused across queries on one snapshot.
+pub struct Explorer {
+    /// Reverse of the run-time references: who refers to each path.
+    pub refs_preds: Csr,
+    marks: Marks,
+}
+
+impl Explorer {
+    pub fn new(snap: &Snapshot) -> Explorer {
+        Explorer {
+            refs_preds: snap.refs.reversed(),
+            marks: Marks::new(snap.len()),
+        }
+    }
+
+    /// A path's size together with everything it needs.
+    pub fn closure(&mut self, snap: &Snapshot, path: u32) -> (u64, u32) {
+        let (mut bytes, mut paths) = (0u64, 0u32);
+        self.marks.reach(&snap.refs, &[path], |v| {
+            bytes += snap.nar_size[v as usize];
+            paths += 1;
+        });
+        (bytes, paths)
+    }
+
+    /// The direct dependencies of `path`, biggest "only via" first.
+    pub fn dependencies(&mut self, snap: &Snapshot, path: u32) -> Vec<Dep> {
+        let direct: Vec<u32> = snap
+            .refs
+            .succ(path)
+            .iter()
+            .copied()
+            .filter(|&d| d != path)
+            .collect();
+        if direct.is_empty() {
+            return vec![];
+        }
+        // Dominators of the path's closure, rooted at the path: a
+        // dependency `d` with idom(d) == path is needed only through `d`,
+        // and so is everything `d` dominates.
+        let dom = dominators_from(&snap.refs, &self.refs_preds, &[path]);
+        let n = snap.len();
+        let mut sub_bytes = vec![0u64; n + 1];
+        let mut sub_paths = vec![0u32; n + 1];
+        for &v in dom.rpo.iter().rev() {
+            let v = v as usize;
+            if v == n {
+                continue;
+            }
+            sub_bytes[v] += snap.nar_size[v];
+            sub_paths[v] += 1;
+            let p = dom.idom[v];
+            if p != NONE {
+                sub_bytes[p as usize] += sub_bytes[v];
+                sub_paths[p as usize] += sub_paths[v];
+            }
+        }
+        let mut out: Vec<Dep> = direct
+            .into_iter()
+            .map(|d| {
+                let (closure_bytes, closure_paths) = self.closure(snap, d);
+                // Reached only through the edge path → d: d hangs directly
+                // under the path in the dominator tree, and every other way
+                // into d comes from below d itself (a cycle back).
+                let dominated_by_d = |mut q: u32| loop {
+                    if q == d {
+                        return true;
+                    }
+                    let up = dom.idom[q as usize];
+                    if up == NONE || up == q || q == path {
+                        return false;
+                    }
+                    q = up;
+                };
+                let alone =
+                    dom.idom[d as usize] == path
+                        && self.refs_preds.succ(d).iter().all(|&q| {
+                            q == path || dom.idom[q as usize] == NONE || dominated_by_d(q)
+                        });
+                Dep {
+                    path: d,
+                    closure_bytes,
+                    closure_paths,
+                    only_via_bytes: if alone { sub_bytes[d as usize] } else { 0 },
+                    only_via_paths: if alone { sub_paths[d as usize] } else { 0 },
+                }
+            })
+            .collect();
+        out.sort_by_key(|d| {
+            (
+                std::cmp::Reverse(d.only_via_bytes),
+                std::cmp::Reverse(d.closure_bytes),
+            )
+        });
+        out
+    }
+
+    /// Who keeps `path` alive, the shortest route from one of them, and
+    /// what uses it directly.
+    pub fn why(&mut self, snap: &Snapshot, a: &Analysis, current: &[bool], path: u32) -> Why {
+        let i = impact(snap, a, path);
+        let n = snap.len();
+        // Breadth-first up gc's graph from the path until a holder's target.
+        let mut holder_of = vec![NONE; n];
+        for (h, holder) in a.holders.iter().enumerate() {
+            holder_of[holder.target as usize] = h as u32;
+        }
+        let mut parent = vec![NONE; n];
+        let mut seen = vec![false; n];
+        seen[path as usize] = true;
+        let direct_holder = match holder_of[path as usize] {
+            NONE => None,
+            h => Some(h as usize),
+        };
+        // Breadth-first over everything upstream, then pick the route that
+        // explains most: from a current generation, else from any root but
+        // a running program, else from a running program; shortest within
+        // each. A running program "keeping" glibc explains little.
+        let rank = |h: usize| {
+            if current[h] {
+                0
+            } else if a.holders[h].category == Category::RunningPrograms {
+                2
+            } else {
+                1
+            }
+        };
+        let mut best: Option<(u8, u32, u32)> = None; // (rank, distance, node)
+        let mut level = vec![path];
+        let mut dist = 0u32;
+        while !level.is_empty() {
+            for &v in &level {
+                let h = holder_of[v as usize];
+                if h != NONE && v != path {
+                    let key = (rank(h as usize), dist, v);
+                    if best.is_none_or(|b| (key.0, key.1) < (b.0, b.1)) {
+                        best = Some(key);
+                    }
+                }
+            }
+            if best.is_some_and(|b| b.0 == 0) {
+                break; // nothing beats a current generation found this early
+            }
+            let mut next = Vec::new();
+            for &v in &level {
+                for &p in a.gc_preds.succ(v) {
+                    if !seen[p as usize] {
+                        seen[p as usize] = true;
+                        parent[p as usize] = v;
+                        next.push(p);
+                    }
+                }
+            }
+            level = next;
+            dist += 1;
+        }
+        let mut found = best.map(|b| b.2);
+        if found.is_none() && direct_holder.is_some() {
+            found = Some(path);
+        }
+        let mut route = Vec::new();
+        if let Some(mut v) = found {
+            route.push(v);
+            while v != path {
+                v = parent[v as usize];
+                route.push(v);
+            }
+        }
+        let mut direct_users: Vec<u32> = self
+            .refs_preds
+            .succ(path)
+            .iter()
+            .copied()
+            .filter(|&u| u != path)
+            .collect();
+        direct_users.sort_by_key(|&u| {
+            (
+                a.mask[u as usize] == 0,
+                std::cmp::Reverse(snap.nar_size[u as usize]),
+            )
+        });
+        // Current generations first: they're what you're running.
+        let mut kept_by = i.held_by;
+        kept_by.sort_by_key(|&h| !current[h]);
+        Why {
+            path,
+            dead: i.dead,
+            direct_holder,
+            kept_by,
+            route_holder: found.map(|v| holder_of[v as usize] as usize),
+            route,
+            direct_users,
+        }
+    }
+}
+
+/// Paths whose name contains `query` (case-insensitive): live first, then
+/// biggest first. Returns at most `limit`, and how many matched in all.
+pub fn search(snap: &Snapshot, a: &Analysis, query: &str, limit: usize) -> (Vec<u32>, usize) {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return (vec![], 0);
+    }
+    let mut hits: Vec<u32> = (0..snap.len() as u32)
+        .filter(|&v| snap.display_name(v).to_lowercase().contains(&q))
+        .collect();
+    let total = hits.len();
+    hits.sort_by_key(|&v| {
+        (
+            a.mask[v as usize] == 0,
+            std::cmp::Reverse(snap.nar_size[v as usize]),
+        )
+    });
+    hits.truncate(limit);
+    (hits, total)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fixture;
+
+    fn id(s: &Snapshot, name: &str) -> u32 {
+        (0..s.len() as u32)
+            .find(|&v| s.display_name(v) == name)
+            .unwrap_or_else(|| panic!("no {name}"))
+    }
+
+    #[test]
+    fn dependencies_split_what_only_one_child_brings() {
+        let l = fixture::loaded();
+        let s = &l.snapshot;
+        let mut e = Explorer::new(s);
+        for v in 0..s.len() as u32 {
+            let deps = e.dependencies(s, v);
+            let (closure, _) = e.closure(s, v);
+            // What only one child brings can't add up to more than the
+            // closure without the path itself.
+            let only: u64 = deps.iter().map(|d| d.only_via_bytes).sum();
+            assert!(
+                only <= closure - s.nar_size[v as usize],
+                "{}",
+                s.display_name(v)
+            );
+            for d in &deps {
+                assert!(d.only_via_bytes <= d.closure_bytes);
+                assert_ne!(d.path, v, "no self-references");
+            }
+        }
+    }
+
+    /// Random stores with cycles and self-references, which real stores have.
+    fn random_store(seed: u64, n: usize) -> Snapshot {
+        let mut x = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        let mut next = move || {
+            x = x
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (x >> 33) as usize
+        };
+        let name = |i: usize| format!("{:032}-p{i}", i);
+        let raw = (0..n)
+            .map(|i| {
+                let k = next() % 4;
+                let refs = (0..k).map(|_| name(next() % n)).collect();
+                crate::store::RawPath {
+                    name: name(i),
+                    nar_size: 1 + (next() % 1000) as u64,
+                    registration_time: 0,
+                    deriver: None,
+                    references: refs,
+                }
+            })
+            .collect();
+        Snapshot::from_raw(raw, &[])
+    }
+
+    #[test]
+    fn only_via_matches_removing_the_edge_on_random_stores() {
+        for seed in 0..150 {
+            check_only_via(&random_store(seed, 25));
+        }
+    }
+
+    #[test]
+    fn only_via_matches_removing_the_edge() {
+        check_only_via(&fixture::loaded().snapshot);
+    }
+
+    /// Brute force: drop the edge parent → d and see what leaves the closure.
+    fn check_only_via(s: &Snapshot) {
+        let mut e = Explorer::new(s);
+        let mut marks = Marks::new(s.len());
+        for v in 0..s.len() as u32 {
+            let mut full = vec![false; s.len()];
+            marks.reach(&s.refs, &[v], |x| full[x as usize] = true);
+            for d in e.dependencies(s, v) {
+                // The closure of v in the graph without the edge v → d.
+                let mut kept = vec![false; s.len()];
+                kept[v as usize] = true;
+                let mut stack = vec![v];
+                while let Some(x) = stack.pop() {
+                    for &y in s.refs.succ(x) {
+                        if (x == v && y == d.path) || kept[y as usize] {
+                            continue;
+                        }
+                        kept[y as usize] = true;
+                        stack.push(y);
+                    }
+                }
+                let lost: u64 = (0..s.len())
+                    .filter(|&x| full[x] && !kept[x])
+                    .map(|x| s.nar_size[x])
+                    .sum();
+                assert_eq!(
+                    lost,
+                    d.only_via_bytes,
+                    "{} → {}",
+                    s.display_name(v),
+                    s.display_name(d.path)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn why_gives_a_route_from_a_root_that_keeps_it() {
+        let l = fixture::loaded();
+        let (s, a) = (&l.snapshot, &l.analysis);
+        let current: Vec<bool> = a
+            .holders
+            .iter()
+            .map(|h| h.roots.iter().any(|&r| l.roots[r].current))
+            .collect();
+        let mut e = Explorer::new(s);
+        for v in 0..s.len() as u32 {
+            let w = e.why(s, a, &current, v);
+            if w.dead {
+                assert!(w.route.is_empty());
+                continue;
+            }
+            assert_eq!(*w.route.last().unwrap(), v);
+            let h = w.route_holder.unwrap();
+            assert_eq!(a.holders[h].target, w.route[0]);
+            assert!(w.kept_by.contains(&h));
+            for pair in w.route.windows(2) {
+                assert!(a.gc.succ(pair[0]).contains(&pair[1]));
+            }
+        }
+        // A shared library used by both systems: kept by more than one.
+        let glibc = id(s, "glibc-2.40");
+        assert!(e.why(s, a, &current, glibc).kept_by.len() > 1);
+    }
+
+    #[test]
+    fn search_is_case_insensitive_and_puts_live_first() {
+        let l = fixture::loaded();
+        let (hits, total) = search(&l.snapshot, &l.analysis, "GLIBC", 10);
+        assert!(total >= 1);
+        assert!(
+            hits.iter()
+                .all(|&v| l.snapshot.display_name(v).contains("glibc"))
+        );
+        let (none, total) = search(&l.snapshot, &l.analysis, "  ", 10);
+        assert!(none.is_empty() && total == 0);
+    }
+}

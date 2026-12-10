@@ -222,6 +222,63 @@ pub fn referrers(path: &str) -> Shown {
     )
 }
 
+/// Why one path depends on another: the chain from `from` to `to`.
+pub fn why_depends(sys: &System, from: &str, to: &str) -> Shown {
+    let mut parts = flag_part(sys);
+    parts.extend([
+        part("why-depends A B", "the chain of references from A to B"),
+        part(
+            "A",
+            "the root's target nix-trek's shortest route starts from",
+        ),
+    ]);
+    shown(
+        format!("{} why-depends {} {}", nix(sys), quote(from), quote(to)),
+        None,
+        "Shows how one path ends up needing the other, through which references.",
+        parts,
+    )
+    .differs(
+        "Nix shows one root at a time and doesn't say which roots keep the path; nix-trek \
+         lists every root that does and the shortest route from one of them. Add --all to \
+         see every route.",
+    )
+}
+
+/// The paths one path refers to directly.
+pub fn references(path: &str) -> Shown {
+    shown(
+        format!("nix-store --query --references {}", quote(path)),
+        Some(NOTE_OLD_ONLY),
+        "Lists the store paths this one refers to directly: what it needs at run time, one \
+         level down.",
+        vec![part(
+            "--query --references",
+            "the paths this one's contents mention",
+        )],
+    )
+    .differs(
+        "Nix prints paths only. nix-trek adds each one's size with everything it needs, and \
+         what only it brings in.",
+    )
+}
+
+/// Finding store paths by name.
+pub fn search(sys: &System, query: &str) -> Shown {
+    let mut parts = flag_part(sys);
+    parts.extend([
+        part("path-info --all", "every path in the store"),
+        part("grep -i", "keep the ones whose name matches, ignoring case"),
+    ]);
+    shown(
+        format!("{} path-info --all | grep -i {}", nix(sys), quote(query)),
+        Some(NOTE_PIPELINE),
+        "Lists every store path whose name contains the text.",
+        parts,
+    )
+    .differs("nix-trek puts paths something keeps alive first, biggest first.")
+}
+
 /// The closest command for one kind of root. `profile` is the profile the
 /// roots belong to (`/nix/var/nix/profiles/system`), when nix-trek knows it.
 pub fn category(sys: &System, c: Category, profile: Option<&str>) -> Shown {

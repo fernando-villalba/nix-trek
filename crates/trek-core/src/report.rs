@@ -6,6 +6,7 @@ use serde::Serialize;
 
 use crate::analysis::{Impact, impact};
 use crate::commands::{self, Shown};
+use crate::explore::Explorer;
 use crate::load::{Loaded, now};
 use crate::roots::{Category, Root};
 use crate::store::Source;
@@ -440,6 +441,143 @@ pub fn impact_doc(l: &Loaded, path: u32) -> ImpactDoc {
         commands: vec![
             commands::roots_of(&full),
             commands::referrers(&full),
+            commands::closure(&l.system, &full),
+        ],
+        path: full,
+    }
+}
+
+/// `nix-trek why <path>`: why a path is on the system.
+#[derive(Debug, Serialize)]
+pub struct WhyDoc {
+    pub schema: u32,
+    pub nix_trek_version: &'static str,
+    pub generated_at: u64,
+    pub path: String,
+    pub name: String,
+    pub size_bytes: u64,
+    /// Nothing keeps it; gc would delete it.
+    pub dead: bool,
+    /// Every root whose closure contains the path, current generations first.
+    pub kept_by: Vec<HolderDoc>,
+    /// A root that points at the path itself, if any.
+    pub held_directly_by: Option<HolderDoc>,
+    /// The root the route starts from: a current generation when one keeps
+    /// the path, a running program only when nothing else does.
+    pub route_from: Option<HolderDoc>,
+    /// The shortest chain from that root's target to the path, both ends
+    /// included. Empty when dead.
+    pub shortest_route: Vec<PathRef>,
+    /// Paths that refer to it directly, live ones first.
+    pub direct_users: Vec<PathRef>,
+    pub commands: Vec<Shown>,
+}
+
+/// `nix-trek closure <path>`: what a path needs.
+#[derive(Debug, Serialize)]
+pub struct ClosureDoc {
+    pub schema: u32,
+    pub nix_trek_version: &'static str,
+    pub generated_at: u64,
+    pub path: String,
+    pub name: String,
+    pub size_bytes: u64,
+    /// The path plus everything it needs.
+    pub closure_bytes: u64,
+    pub closure_paths: u32,
+    /// Its direct dependencies, biggest `only_via_bytes` first.
+    pub dependencies: Vec<DepDoc>,
+    pub commands: Vec<Shown>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DepDoc {
+    pub path: String,
+    pub name: String,
+    pub size_bytes: u64,
+    pub closure_bytes: u64,
+    pub closure_paths: u32,
+    /// What the parent stops needing without this dependency: the part of
+    /// its closure reached only through it. 0 when another dependency also
+    /// brings it in.
+    pub only_via_bytes: u64,
+    pub only_via_paths: u32,
+}
+
+fn path_ref(l: &Loaded, v: u32) -> PathRef {
+    PathRef {
+        path: l.snapshot.full_path(v),
+        name: l.snapshot.display_name(v).to_string(),
+        size_bytes: l.snapshot.nar_size[v as usize],
+    }
+}
+
+/// Per holder: true when one of its links is a current generation.
+pub fn current_holders(l: &Loaded) -> Vec<bool> {
+    l.analysis
+        .holders
+        .iter()
+        .map(|h| h.roots.iter().any(|&r| l.roots[r].current))
+        .collect()
+}
+
+pub fn why_doc(l: &Loaded, e: &mut Explorer, path: u32) -> WhyDoc {
+    let w = e.why(&l.snapshot, &l.analysis, &current_holders(l), path);
+    let full = l.snapshot.full_path(path);
+    let mut commands = vec![];
+    if let (Some(&from), true) = (w.route.first(), w.route.len() > 1) {
+        commands.push(commands::why_depends(
+            &l.system,
+            &l.snapshot.full_path(from),
+            &full,
+        ));
+    }
+    commands.push(commands::roots_of(&full));
+    commands.push(commands::referrers(&full));
+    WhyDoc {
+        schema: SCHEMA,
+        nix_trek_version: VERSION,
+        generated_at: now(),
+        name: l.snapshot.display_name(path).to_string(),
+        size_bytes: l.snapshot.nar_size[path as usize],
+        dead: w.dead,
+        kept_by: w.kept_by.iter().map(|&h| holder_doc(l, h)).collect(),
+        held_directly_by: w.direct_holder.map(|h| holder_doc(l, h)),
+        route_from: w.route_holder.map(|h| holder_doc(l, h)),
+        shortest_route: w.route.iter().map(|&v| path_ref(l, v)).collect(),
+        direct_users: w.direct_users.iter().map(|&v| path_ref(l, v)).collect(),
+        commands,
+        path: full,
+    }
+}
+
+pub fn closure_doc(l: &Loaded, e: &mut Explorer, path: u32) -> ClosureDoc {
+    let s = &l.snapshot;
+    let (closure_bytes, closure_paths) = e.closure(s, path);
+    let full = s.full_path(path);
+    ClosureDoc {
+        schema: SCHEMA,
+        nix_trek_version: VERSION,
+        generated_at: now(),
+        name: s.display_name(path).to_string(),
+        size_bytes: s.nar_size[path as usize],
+        closure_bytes,
+        closure_paths,
+        dependencies: e
+            .dependencies(s, path)
+            .into_iter()
+            .map(|d| DepDoc {
+                path: s.full_path(d.path),
+                name: s.display_name(d.path).to_string(),
+                size_bytes: s.nar_size[d.path as usize],
+                closure_bytes: d.closure_bytes,
+                closure_paths: d.closure_paths,
+                only_via_bytes: d.only_via_bytes,
+                only_via_paths: d.only_via_paths,
+            })
+            .collect(),
+        commands: vec![
+            commands::references(&full),
             commands::closure(&l.system, &full),
         ],
         path: full,

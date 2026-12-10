@@ -31,6 +31,8 @@ USAGE
   nix-trek                      open the full-screen app
   nix-trek status               the store at a glance: size, kept, shared, dead
   nix-trek roots                every GC root, with what it frees alone
+  nix-trek why <path|name>      why it is here: the roots that keep it, the shortest route, its users
+  nix-trek closure <path|name>  what it needs: each direct dependency, and what only it brings in
   nix-trek impact <path|name>   what keeps something alive, and what removing that frees
   nix-trek config               the effective settings, and where each came from
 
@@ -56,6 +58,8 @@ enum Cmd {
     Status,
     Roots,
     Impact(String),
+    Why(String),
+    Closure(String),
     Config,
     Help,
     Version,
@@ -106,10 +110,16 @@ fn parse_args() -> Result<Args, String> {
         Some("roots") => Cmd::Roots,
         Some("config") => Cmd::Config,
         Some("help") => Cmd::Help,
-        Some("impact") => Cmd::Impact(
-            pos.next()
-                .ok_or("impact needs a store path or a name: nix-trek impact hello")?,
-        ),
+        Some(c @ ("impact" | "why" | "closure")) => {
+            let q = pos.next().ok_or(format!(
+                "{c} needs a store path or a name: nix-trek {c} hello"
+            ))?;
+            match c {
+                "impact" => Cmd::Impact(q),
+                "why" => Cmd::Why(q),
+                _ => Cmd::Closure(q),
+            }
+        }
         Some(other) => return Err(format!("unknown command `{other}` (try --help)")),
     };
     if let Some(extra) = pos.next() {
@@ -297,7 +307,7 @@ fn main() -> ExitCode {
                 let msg = format!(
                     "could not read GC roots, so nothing can be said about what is kept: {e}"
                 );
-                if cmd != Cmd::Status {
+                if !matches!(cmd, Cmd::Status | Cmd::Closure(_)) {
                     return fail(args.json, "roots_unavailable", &msg, 1);
                 }
                 if !args.json {
@@ -319,45 +329,61 @@ fn main() -> ExitCode {
                         print!("{}", cli::roots(&l, &painter, plain));
                     }
                 }
-                Cmd::Impact(q) => match report::resolve(&l, &q) {
-                    Resolved::Found(id) => {
-                        if args.json {
-                            print_json(&report::impact_doc(&l, id), true);
-                        } else {
-                            print!("{}", cli::impact(&l, id, &painter, plain));
+                Cmd::Impact(ref q) | Cmd::Why(ref q) | Cmd::Closure(ref q) => {
+                    match report::resolve(&l, q) {
+                        Resolved::Found(id) => {
+                            let mut e = trek_core::explore::Explorer::new(&l.snapshot);
+                            match (&cmd, args.json) {
+                                (Cmd::Impact(_), true) => {
+                                    print_json(&report::impact_doc(&l, id), true)
+                                }
+                                (Cmd::Impact(_), false) => {
+                                    print!("{}", cli::impact(&l, id, &painter, plain))
+                                }
+                                (Cmd::Why(_), true) => {
+                                    print_json(&report::why_doc(&l, &mut e, id), true)
+                                }
+                                (Cmd::Why(_), false) => {
+                                    print!("{}", cli::why(&l, &mut e, id, &painter, plain))
+                                }
+                                (_, true) => print_json(&report::closure_doc(&l, &mut e, id), true),
+                                (_, false) => {
+                                    print!("{}", cli::closure(&l, &mut e, id, &painter, plain))
+                                }
+                            }
+                        }
+                        Resolved::NotFound => {
+                            return fail(
+                                args.json,
+                                "not_found",
+                                &format!("no store path matches `{q}`"),
+                                1,
+                            );
+                        }
+                        Resolved::Ambiguous(ids) => {
+                            let names: Vec<String> = ids
+                                .iter()
+                                .take(10)
+                                .map(|&i| l.snapshot.full_path(i))
+                                .collect();
+                            let more = if ids.len() > 10 {
+                                format!("\n  … and {} more", ids.len() - 10)
+                            } else {
+                                String::new()
+                            };
+                            return fail(
+                                args.json,
+                                "ambiguous",
+                                &format!(
+                                    "`{q}` matches {} store paths; give the full path:\n  {}{more}",
+                                    ids.len(),
+                                    names.join("\n  ")
+                                ),
+                                1,
+                            );
                         }
                     }
-                    Resolved::NotFound => {
-                        return fail(
-                            args.json,
-                            "not_found",
-                            &format!("no store path matches `{q}`"),
-                            1,
-                        );
-                    }
-                    Resolved::Ambiguous(ids) => {
-                        let names: Vec<String> = ids
-                            .iter()
-                            .take(10)
-                            .map(|&i| l.snapshot.full_path(i))
-                            .collect();
-                        let more = if ids.len() > 10 {
-                            format!("\n  … and {} more", ids.len() - 10)
-                        } else {
-                            String::new()
-                        };
-                        return fail(
-                            args.json,
-                            "ambiguous",
-                            &format!(
-                                "`{q}` matches {} store paths; give the full path:\n  {}{more}",
-                                ids.len(),
-                                names.join("\n  ")
-                            ),
-                            1,
-                        );
-                    }
-                },
+                }
                 _ => unreachable!(),
             }
             ExitCode::from(code)

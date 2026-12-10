@@ -9,6 +9,7 @@
 
 pub mod analysis;
 pub mod commands;
+pub mod explore;
 pub mod fixture;
 pub mod format;
 pub mod graph;

@@ -488,10 +488,26 @@ nix-trek which <program>         program → package
 nix-trek explain                 the plain-language story of the store (first milestone)
 ```
 
-**Built in iteration 1:** `status` (which also does the job planned for
-`explain`), `roots`, `impact` (the planned `why` and `impact` in one:
-what keeps a path alive, its direct users, what removing its holders
-frees), and `config`. The rest follow their views.
+**Built:** `status` (which also does the job planned for `explain`),
+`roots`, `impact` (what keeps a path alive and what removing its holders
+frees), `why` (every root that keeps it, the shortest route from the most
+telling one, its direct users), `closure` (each direct dependency, with
+what only it brings in) and `config`. The rest follow their views.
+
+**How `why` picks its route.** The shortest route from *any* root is often
+useless: a running program that maps glibc "keeps" glibc in one step. So
+the route comes from a current generation when one keeps the path, else
+from any root except a running program, else from a running program, and
+is the shortest from that kind of root. A root that points at the path
+itself is reported as "held directly by", not as a one-step route.
+
+**"Only via" for a dependency.** For a path P and its direct dependency
+D: the part of P's closure reached only through D, which is what P would
+stop needing without D. Computed from the dominator tree of P's closure:
+D counts when it hangs directly under P and every other way into D comes
+from below D (a cycle). Checked against brute force (drop the edge,
+recompute the closure) on 150 random stores with cycles and
+self-references.
 
 These match the TUI's views and Inspector tabs one to one, so the TUI's
 command dialog can show **two** equivalents: the raw Nix pipeline (to learn
@@ -1063,6 +1079,7 @@ the screens.
   category rows get their closest real command (rule 6).
 - The help legend explains every colour of `◆`: a root, the current
   generation, and a root that frees nothing alone.
+- `nix-trek why` and `nix-trek closure` (section 8), with `--json`.
 
 ### Next, in order
 

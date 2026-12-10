@@ -185,6 +185,57 @@ use it. That's why `estimate` is `true`.
 A name that matches several paths, none of them uniquely alive, is an
 error of kind `ambiguous` listing the candidates.
 
+## `nix-trek why <path|name> --json`
+
+Why a path is on the system: every root that keeps it, the shortest route
+from one of them, and what uses it directly.
+
+```json
+{
+  "schema": 1, "nix_trek_version": "0.1.0", "generated_at": 1796899696,
+  "path": "/nix/store/5zq1…-zlib-1.3.2", "name": "zlib-1.3.2", "size_bytes": 147080,
+  "dead": false,
+  "kept_by": [ { "description": "system, generation 6 (current)", "…": "a holder, as in roots" } ],
+  "held_directly_by": { "description": "zlib-1.3.2 (in use)", "…": "a holder, or null" },
+  "route_from": { "description": "system, generation 6 (current)", "…": "a holder, or null when dead" },
+  "shortest_route": [
+    {"path": "/nix/store/7ylb…-nixos-system-…", "name": "nixos-system-…", "size_bytes": 16076},
+    {"path": "/nix/store/…-systemd-258.7", "name": "systemd-258.7", "size_bytes": 34000000},
+    {"path": "/nix/store/5zq1…-zlib-1.3.2", "name": "zlib-1.3.2", "size_bytes": 147080}
+  ],
+  "direct_users": [ {"path": "/nix/store/…-python3-3.13.12", "name": "python3-3.13.12", "size_bytes": 120000000} ],
+  "commands": [ {"command": "nix why-depends /nix/store/7ylb… /nix/store/5zq1…", "…": "as in impact"} ]
+}
+```
+
+`kept_by` lists current generations first. `route_from` prefers a current
+generation, then any root except a running program, then a running
+program; the route is the shortest from that kind of root. It follows gc's
+graph, so with `keep-derivations` a route can pass through a `.drv`.
+
+## `nix-trek closure <path|name> --json`
+
+What a path needs: its closure size and each direct dependency.
+
+```json
+{
+  "schema": 1, "nix_trek_version": "0.1.0", "generated_at": 1796899696,
+  "path": "/nix/store/7ylb…-nixos-system-…", "name": "nixos-system-…",
+  "size_bytes": 16076, "closure_bytes": 1181116006, "closure_paths": 557,
+  "dependencies": [
+    {"path": "/nix/store/…-etc", "name": "etc", "size_bytes": 60000,
+     "closure_bytes": 1180000000, "closure_paths": 540,
+     "only_via_bytes": 16986931, "only_via_paths": 30}
+  ],
+  "commands": [ {"command": "nix-store --query --references /nix/store/7ylb…", "…": "as in impact"} ]
+}
+```
+
+`only_via_*` is what the path would stop needing without that
+dependency: the part of its closure reached only through it. It is 0 when
+another dependency brings it in too. The answer depends only on the store,
+not on GC roots, so `closure` works even when roots can't be read.
+
 ## Plain text (piped)
 
 Without `--json`, output piped to another program is plain: tab-separated,

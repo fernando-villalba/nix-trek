@@ -1,4 +1,4 @@
-//! Text output for `status`, `roots` and `impact`.
+//! Text output for `status`, `roots`, `impact`, `why` and `closure`.
 //!
 //! Two modes: **pretty** for a terminal (aligned, coloured, human sizes) and
 //! **plain** when piped (tab-separated, raw bytes, one record per line, for
@@ -513,6 +513,205 @@ pub fn impact(l: &Loaded, id: u32, p: &Painter, plain: bool) -> String {
                 )
             );
         }
+    }
+    let _ = writeln!(o);
+    for c in &d.commands {
+        let _ = writeln!(o, "{}", shown(p, c));
+    }
+    o
+}
+
+/// Lists the first `n` lines, then "… and N more".
+fn capped<T>(o: &mut String, p: &Painter, items: &[T], n: usize, line: impl Fn(&T) -> String) {
+    for it in items.iter().take(n) {
+        let _ = writeln!(o, "{}", line(it));
+    }
+    if items.len() > n {
+        let _ = writeln!(
+            o,
+            "  {}",
+            p.paint(Token::Muted, format!("… and {} more", items.len() - n))
+        );
+    }
+}
+
+pub fn why(
+    l: &Loaded,
+    e: &mut trek_core::explore::Explorer,
+    id: u32,
+    p: &Painter,
+    plain: bool,
+) -> String {
+    let d = report::why_doc(l, e, id);
+    let mut o = String::new();
+    if plain {
+        let _ = writeln!(o, "path\t{}", d.path);
+        let _ = writeln!(o, "dead\t{}", d.dead);
+        for h in &d.kept_by {
+            let _ = writeln!(o, "kept_by\t{}\t{}", h.target, h.description);
+        }
+        for r in &d.shortest_route {
+            let _ = writeln!(o, "route\t{}", r.path);
+        }
+        for u in &d.direct_users {
+            let _ = writeln!(o, "used_by\t{}", u.path);
+        }
+        return o;
+    }
+    let _ = writeln!(
+        o,
+        "{}  {}",
+        p.paint(Token::Heading, format!("WHY IS {} HERE", d.name)),
+        p.paint(Token::Muted, &d.path)
+    );
+    let _ = writeln!(o);
+    if d.dead {
+        let _ = writeln!(
+            o,
+            "{} nothing keeps it: gc would delete it",
+            p.paint(Token::Dead, "░ dead:")
+        );
+    } else {
+        let _ = writeln!(
+            o,
+            "{}",
+            p.paint(
+                Token::Heading,
+                format!(
+                    "KEPT ALIVE BY {}",
+                    plural(d.kept_by.len() as u64, "ROOT", "ROOTS")
+                )
+            )
+        );
+        capped(&mut o, p, &d.kept_by, 8, |h| {
+            format!("  {} {}", p.paint(Token::Live, "◆"), h.description)
+        });
+        if let Some(h) = &d.held_directly_by {
+            let _ = writeln!(o);
+            let _ = writeln!(
+                o,
+                "{} {}",
+                p.paint(Token::Heading, "HELD DIRECTLY BY"),
+                h.description
+            );
+        }
+        // Held directly with no longer route: the line above says it all.
+        if d.shortest_route.len() > 1 {
+            let _ = writeln!(o);
+            let _ = writeln!(
+                o,
+                "{}",
+                p.paint(Token::Heading, "SHORTEST ROUTE FROM A ROOT")
+            );
+            let last = d.shortest_route.len().saturating_sub(1);
+            for (i, r) in d.shortest_route.iter().enumerate() {
+                let line = match (i, &d.route_from) {
+                    (0, Some(h)) => format!("  {} {}", p.paint(Token::Live, "◆"), h.description),
+                    _ if i == last => format!(
+                        "  {} {}",
+                        p.paint(Token::Muted, "→"),
+                        p.paint(Token::Heading, &r.name)
+                    ),
+                    _ => format!("  {} {}", p.paint(Token::Muted, "→"), r.name),
+                };
+                let _ = writeln!(o, "{line}");
+            }
+        }
+    }
+    if !d.direct_users.is_empty() {
+        let _ = writeln!(o);
+        let _ = writeln!(
+            o,
+            "{}",
+            p.paint(
+                Token::Heading,
+                format!("USED DIRECTLY BY {}", count(d.direct_users.len() as u64))
+            )
+        );
+        capped(&mut o, p, &d.direct_users, 12, |u| {
+            format!("  ● {}", ellipsize(&u.name, 70))
+        });
+    }
+    let _ = writeln!(o);
+    for c in &d.commands {
+        let _ = writeln!(o, "{}", shown(p, c));
+    }
+    o
+}
+
+pub fn closure(
+    l: &Loaded,
+    e: &mut trek_core::explore::Explorer,
+    id: u32,
+    p: &Painter,
+    plain: bool,
+) -> String {
+    let d = report::closure_doc(l, e, id);
+    let mut o = String::new();
+    if plain {
+        let _ = writeln!(o, "path\t{}", d.path);
+        let _ = writeln!(o, "closure_bytes\t{}", d.closure_bytes);
+        let _ = writeln!(o, "closure_paths\t{}", d.closure_paths);
+        for x in &d.dependencies {
+            let _ = writeln!(
+                o,
+                "dep\t{}\t{}\t{}\t{}",
+                x.only_via_bytes, x.closure_bytes, x.size_bytes, x.path
+            );
+        }
+        return o;
+    }
+    let _ = writeln!(
+        o,
+        "{}  {}",
+        p.paint(Token::Heading, format!("WHAT {} NEEDS", d.name)),
+        p.paint(Token::Muted, &d.path)
+    );
+    let _ = writeln!(
+        o,
+        "{} alone · {} with everything it needs ({})",
+        bytes(d.size_bytes),
+        bytes(d.closure_bytes),
+        plural(d.closure_paths as u64, "path", "paths")
+    );
+    let _ = writeln!(o);
+    if d.dependencies.is_empty() {
+        let _ = writeln!(o, "{}", p.paint(Token::Muted, "it needs nothing else"));
+    } else {
+        let w = d
+            .dependencies
+            .iter()
+            .map(|x| x.name.width())
+            .max()
+            .unwrap_or(10)
+            .min(48);
+        let _ = writeln!(
+            o,
+            "{}",
+            p.paint(
+                Token::Heading,
+                format!(
+                    "  {}  {:>10}  {:>10}",
+                    pad(&format!("{} DIRECT DEPENDENCIES", d.dependencies.len()), w),
+                    "only via",
+                    "with deps"
+                )
+            )
+        );
+        capped(&mut o, p, &d.dependencies, 40, |x| {
+            format!(
+                "  {}  {:>10}  {}",
+                pad(&ellipsize(&x.name, w), w),
+                if x.only_via_bytes > 0 {
+                    bytes(x.only_via_bytes)
+                } else {
+                    "—".into()
+                },
+                p.paint(Token::Muted, format!("{:>10}", bytes(x.closure_bytes)))
+            )
+        });
+        let _ = writeln!(o);
+        let _ = writeln!(o, "{}", p.paint(Token::Muted, "only via: what it would stop needing without this dependency; — means another dependency brings it in too"));
     }
     let _ = writeln!(o);
     for c in &d.commands {
