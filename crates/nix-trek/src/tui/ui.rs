@@ -15,7 +15,7 @@ use trek_core::roots::{Category, RootKind, tilde};
 use trek_core::sharing::Sharing;
 use unicode_width::UnicodeWidthStr;
 
-use super::app::{App, Bucket, CommandMenu, MenuItem, Row, SHARED_SECTION, Tab, View};
+use super::app::{App, Bucket, CommandMenu, Link, MenuItem, Row, SHARED_SECTION, Tab, View};
 use super::theme::Theme;
 
 const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
@@ -34,14 +34,15 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         return;
     }
     let [header, body, keys] = Layout::vertical([
-        Constraint::Length(5),
+        Constraint::Length(1),
         Constraint::Min(6),
         Constraint::Length(1),
     ])
     .areas(area);
     draw_header(f, app, header);
 
-    let show_inspector = app.inspector.unwrap_or(area.width >= INSPECTOR_MIN_WIDTH);
+    let home = app.level().view == View::Home && app.data.is_some();
+    let show_inspector = !home && app.inspector.unwrap_or(area.width >= INSPECTOR_MIN_WIDTH);
     let (main, side) = if show_inspector {
         let side_w = (area.width * 9 / 25).clamp(34, 60);
         let [m, s] =
@@ -50,7 +51,11 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     } else {
         (body, None)
     };
-    draw_main(f, app, main);
+    if home {
+        draw_home(f, app, main);
+    } else {
+        draw_main(f, app, main);
+    }
     if let Some(s) = side {
         draw_inspector(f, app, s);
     }
@@ -61,15 +66,15 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     {
         draw_toast(f, &app.theme, msg, body);
     }
-    if app.help {
-        draw_help(f, app, area);
+    if app.help.is_some() {
+        super::help::draw(f, app, area);
     }
     if let Some(m) = &app.command {
         draw_command(f, &app.theme, m, area);
     }
 }
 
-fn block<'a>(t: &Theme, title: Line<'a>) -> Block<'a> {
+pub fn block<'a>(t: &Theme, title: Line<'a>) -> Block<'a> {
     Block::bordered()
         .border_type(BorderType::Rounded)
         .border_style(t.border())
@@ -100,128 +105,258 @@ fn platform(d: &Loaded) -> String {
     format!(" {os} · {nix}{src} ")
 }
 
+/// One line: the name, the headline (except on home, whose cards have it),
+/// and the platform.
 fn draw_header(f: &mut Frame, app: &App, area: Rect) {
     let t = &app.theme;
+    let home = app.level().view == View::Home;
     let right = app.data.as_deref().map(platform).unwrap_or_default();
-    let b = block(t, Line::from(vec![Span::styled(" nix-trek ", t.accent())]))
-        .title(Line::from(Span::styled(right, t.muted())).right_aligned());
-    let inner = b.inner(area);
-    f.render_widget(b, area);
-
-    let Some(d) = &app.data else {
-        let msg = match &app.error {
-            Some(e) => Line::from(vec![
-                Span::styled("could not read the store: ", t.warn()),
-                Span::raw(e.clone()),
-            ]),
-            None => Line::from(vec![
-                Span::styled(SPINNER[app.spinner % SPINNER.len()], t.accent()),
-                Span::raw(" reading the store and its roots…"),
-            ]),
-        };
-        f.render_widget(Paragraph::new(vec![msg]), inner);
-        return;
-    };
-    let a = &d.analysis;
-    let only: u64 = a.categories.iter().map(|c| c.only_bytes).sum();
-
-    // Line 1: STORE size, meter, kept / dead.
-    let label = format!("store {}  ", bytes(a.total_bytes));
-    let tail = format!(
-        "  kept {} ({} shared) · dead {}",
-        bytes(a.live_bytes),
-        bytes(a.shared_bytes),
-        bytes(a.dead_bytes)
-    );
-    let meter_w = (inner.width as usize)
-        .saturating_sub(label.width() + tail.width() + 1)
-        .clamp(10, 48);
-    let mut l1 = vec![Span::styled(label, t.heading())];
-    l1.extend(meter(t, only, a.shared_bytes, a.dead_bytes, meter_w));
-    l1.push(Span::styled(
-        format!("  kept {}", bytes(a.live_bytes)),
-        t.live(),
-    ));
-    l1.push(Span::styled(
-        format!(" ({} shared)", bytes(a.shared_bytes)),
-        t.shared(),
-    ));
-    l1.push(Span::raw(" · "));
-    l1.push(Span::styled(
-        format!("dead {}", bytes(a.dead_bytes)),
-        t.dead(),
-    ));
-
-    // Line 2: counts, generation, freshness.
-    let mut l2 = vec![Span::raw(format!(
-        "{} · {}",
-        plural(a.total_paths as u64, "path", "paths"),
-        plural(d.roots.len() as u64, "root", "roots")
-    ))];
-    let hidden = d.hidden_roots();
-    if hidden > 0 {
-        l2.push(Span::styled(format!(" ({hidden} hidden)"), t.muted()));
-    }
-    if let Some(g) = report::status(d).system_generation {
-        let n = |x: Option<u32>| x.map(|n| n.to_string()).unwrap_or_else(|| "?".into());
-        l2.push(Span::raw(" · system generation "));
-        l2.push(Span::styled(n(g.current), t.current()));
-        if g.switched_since_boot {
-            l2.push(Span::raw(format!(" (booted {})", n(g.booted))));
+    let mut parts: Vec<Vec<Span>> = vec![vec![Span::styled(" nix-trek", t.accent())]];
+    let spinner = SPINNER[app.spinner % SPINNER.len()];
+    match (&app.data, &app.error) {
+        (None, Some(e)) => parts.push(vec![
+            Span::styled("could not read the store: ", t.warn()),
+            Span::raw(e.clone()),
+        ]),
+        (None, None) => parts.push(vec![
+            Span::styled(spinner, t.accent()),
+            Span::raw(" reading the store and its roots…"),
+        ]),
+        (Some(d), _) => {
+            let a = &d.analysis;
+            if let Some(e) = &d.roots_error {
+                parts.push(vec![Span::styled(
+                    "⚠ GC roots unreadable, so every number is wrong: ",
+                    t.warn(),
+                )]);
+                parts.push(vec![Span::raw(e.clone())]);
+            } else if !home {
+                let only: u64 = a.categories.iter().map(|c| c.only_bytes).sum();
+                let mut store = vec![Span::styled(
+                    format!("{}  ", bytes(a.total_bytes)),
+                    t.heading(),
+                )];
+                store.extend(meter(t, only, a.shared_bytes, a.dead_bytes, 16));
+                parts.push(store);
+                parts.push(vec![
+                    Span::styled(format!("kept {}", bytes(a.live_bytes)), t.live()),
+                    Span::raw(" · "),
+                    Span::styled(format!("dead {}", bytes(a.dead_bytes)), t.dead()),
+                ]);
+                if d.system.reboot_pending() {
+                    parts.push(vec![Span::styled("⚠ reboot pending", t.warn())]);
+                }
+            }
+            if d.system.is_root {
+                parts.push(vec![Span::styled("running as root", t.warn())]);
+            }
+            let read = age(now().saturating_sub(d.roots_read_at));
+            let fresh = if app.loading {
+                format!("{spinner} refreshing")
+            } else if read == "just now" {
+                "just read".to_string()
+            } else {
+                format!("read {read} ago")
+            };
+            parts.push(vec![Span::styled(fresh, t.muted())]);
         }
     }
-    let read = age(now().saturating_sub(d.roots_read_at));
-    let fresh = if app.loading {
-        format!(" · {} refreshing", SPINNER[app.spinner % SPINNER.len()])
-    } else if read == "just now" {
-        " · just read".to_string()
-    } else {
-        format!(" · read {read} ago")
-    };
-    l2.push(Span::styled(fresh, t.muted()));
-    if d.system.is_root {
-        l2.push(Span::styled(" · running as root", t.warn()));
+    // Whatever doesn't fit goes, the least important (last) first; then
+    // the platform on the right, if there's still room.
+    let width = area.width as usize;
+    let mut spans: Vec<Span> = Vec::new();
+    let mut used = 0;
+    for (i, part) in parts.into_iter().enumerate() {
+        let pw: usize = part.iter().map(|s| s.content.width()).sum::<usize>() + 3;
+        if i > 0 && used + pw > width {
+            break;
+        }
+        if i > 0 {
+            spans.push(Span::raw("   "));
+        }
+        used += pw;
+        spans.extend(part);
     }
-    let limits = report::limits(d).len();
-    if limits > 0 {
-        l2.push(Span::styled(
-            format!(
-                " · {} (?)",
-                trek_core::format::plural(limits as u64, "limit", "limits")
-            ),
-            t.muted(),
-        ));
+    f.render_widget(Paragraph::new(Line::from(spans)), area);
+    if used + right.width() <= width {
+        f.render_widget(
+            Paragraph::new(Line::from(Span::styled(right, t.muted())).right_aligned()),
+            area,
+        );
     }
+}
 
-    // Line 3: the one warning that matters most.
-    let l3 = if let Some(e) = &d.roots_error {
-        Line::from(vec![
+// --- home ----------------------------------------------------------------------
+
+/// One card per tab, side by side when there's room.
+fn draw_home(f: &mut Frame, app: &mut App, area: Rect) {
+    let t = app.theme;
+    let b = block(&t, tabs(app));
+    let inner = b.inner(area);
+    f.render_widget(b, area);
+    let Some(d) = &app.data else { return };
+    let selected = app.selected_row().cloned();
+    let wide = inner.width >= 120;
+    let card_w = if wide { inner.width / 2 } else { inner.width } as usize;
+    let text_w = card_w.saturating_sub(4);
+    let generations = generations_card(&t, d, text_w);
+    let space = space_card(&t, d, text_w);
+    let (gh, sh) = (generations.len() as u16 + 2, space.len() as u16 + 2);
+    let (g_area, s_area, hint) = if wide {
+        let [top, hint, _] = Layout::vertical([
+            Constraint::Length(gh.max(sh)),
+            Constraint::Length(2),
+            Constraint::Min(0),
+        ])
+        .areas(inner);
+        let [l, r] = Layout::horizontal([Constraint::Fill(1), Constraint::Fill(1)]).areas(top);
+        (l, r, hint)
+    } else {
+        let [g, s, hint, _] = Layout::vertical([
+            Constraint::Max(gh),
+            Constraint::Length(sh),
+            Constraint::Length(2),
+            Constraint::Min(0),
+        ])
+        .areas(inner);
+        (g, s, hint)
+    };
+    for (n, tab, question, lines, at) in [
+        (
+            "²",
+            Tab::Generations,
+            "what can I go back to?",
+            generations,
+            g_area,
+        ),
+        ("³", Tab::Space, "what's taking up room?", space, s_area),
+    ] {
+        let on = selected == Some(Row::Card(tab));
+        let title = Line::from(vec![
+            Span::styled(format!(" {n}"), t.accent()),
             Span::styled(
-                "⚠ GC roots unreadable, so every number is wrong: ",
-                t.warn(),
+                tab.name(),
+                if on {
+                    t.heading().add_modifier(Modifier::UNDERLINED)
+                } else {
+                    t.heading()
+                },
             ),
-            Span::raw(e.clone()),
-        ])
-    } else if d.system.reboot_pending() {
-        Line::from(vec![
-            Span::styled("⚠ ", t.warn()),
-            Span::raw(
-                "reboot pending: the running system's kernel or boot files differ from the booted one's",
+            Span::styled(format!("  {question} "), t.muted()),
+        ]);
+        let mut card = block(&t, title);
+        if on {
+            card = card.border_style(t.accent());
+        }
+        f.render_widget(Paragraph::new(lines).block(card), at);
+    }
+    f.render_widget(
+        Paragraph::new(vec![
+            Line::from(""),
+            Line::from(vec![
+                Span::styled("  New to Nix? ", t.muted()),
+                Span::styled("?", t.accent()),
+                Span::styled(" explains any page, using your own system.", t.muted()),
+            ]),
+        ]),
+        hint,
+    );
+}
+
+fn generations_card<'a>(t: &Theme, d: &Loaded, w: usize) -> Vec<Line<'a>> {
+    const SHOWN: usize = 3;
+    let sets = super::app::generations(d);
+    let mut out = Vec::new();
+    let name_w = sets
+        .iter()
+        .take(SHOWN)
+        .map(|g| g.name.width())
+        .max()
+        .unwrap_or(0)
+        .min(w / 3);
+    for g in sets.iter().take(SHOWN) {
+        let now = match g.current {
+            Some(n) => Span::styled(format!("generation {n} is current"), t.current()),
+            None => Span::raw(plural(g.numbers.len() as u64, "generation", "generations")),
+        };
+        let mut line = vec![
+            Span::styled(
+                format!("{:<name_w$}  ", ellipsize(&g.name, name_w)),
+                t.muted(),
             ),
-        ])
+            now,
+        ];
+        if g.current.is_some() && g.older() > 0 {
+            line.push(Span::raw(format!(" · {} older", count(g.older() as u64))));
+        }
+        out.push(Line::from(line));
+    }
+    if sets.is_empty() {
+        out.push(Line::from(Span::styled("no generations found", t.muted())));
+    } else if sets.len() > SHOWN {
+        out.push(Line::from(Span::styled(
+            format!("… and {} more", sets.len() - SHOWN),
+            t.muted(),
+        )));
+    }
+    if d.system.reboot_pending() {
+        out.push(Line::from(Span::styled(
+            "⚠ reboot pending: the kernel or boot files changed",
+            t.warn(),
+        )));
+    } else if let Some(g) = report::status(d).system_generation
+        && g.switched_since_boot
+        && let Some(booted) = g.booted
+    {
+        out.push(Line::from(Span::styled(
+            format!("the machine started in generation {booted}"),
+            t.muted(),
+        )));
+    }
+    out
+}
+
+fn space_card<'a>(t: &Theme, d: &Loaded, w: usize) -> Vec<Line<'a>> {
+    let a = &d.analysis;
+    let only: u64 = a.categories.iter().map(|c| c.only_bytes).sum();
+    let size = format!("{}  ", bytes(a.total_bytes));
+    let meter_w = w.saturating_sub(size.width()).clamp(10, 48);
+    let mut l1 = vec![Span::styled(size, t.heading())];
+    l1.extend(meter(t, only, a.shared_bytes, a.dead_bytes, meter_w));
+    let l2 = vec![
+        Span::styled(format!("kept {}", bytes(a.live_bytes)), t.live()),
+        Span::styled(format!(" ({} shared)", bytes(a.shared_bytes)), t.shared()),
+        Span::raw(" · "),
+        Span::styled(format!("dead {}", bytes(a.dead_bytes)), t.dead()),
+    ];
+    let l3 = if d.roots_error.is_some() {
+        Line::from(Span::styled(
+            "⚠ these numbers are wrong: no roots read",
+            t.warn(),
+        ))
     } else if a.dead_bytes > 0 {
         Line::from(vec![
             Span::styled("⚠ ", t.warn()),
-            Span::raw(format!("gc would free {} ", bytes(a.dead_bytes))),
-            Span::styled("· nothing in use would be lost · see dead", t.muted()),
+            Span::styled(bytes(a.dead_bytes), t.heading()),
+            Span::raw(" can be cleaned up: nothing needs it"),
         ])
     } else {
-        Line::from(Span::styled("✓ nothing to collect", t.live()))
+        Line::from(Span::styled("✓ nothing to clean up", t.live()))
     };
-    f.render_widget(
-        Paragraph::new(vec![Line::from(l1), Line::from(l2), l3]),
-        inner,
+    let mut counts = format!(
+        "{} · {}",
+        plural(a.total_paths as u64, "path", "paths"),
+        plural(d.roots.len() as u64, "root", "roots")
     );
+    if d.hidden_roots() > 0 {
+        counts.push_str(&format!(" ({} hidden)", d.hidden_roots()));
+    }
+    vec![
+        Line::from(l1),
+        Line::from(l2),
+        l3,
+        Line::from(Span::styled(counts, t.muted())),
+    ]
 }
 
 /// The store meter with eighth-block edges: kept by one kind, shared, dead.
@@ -287,9 +422,11 @@ fn tabs<'a>(app: &App) -> Line<'a> {
             ]
         }
     };
-    let mut spans = tab("¹", "overview", app.tab == Tab::Overview);
-    spans.extend(tab("²", "roots", app.tab == Tab::Roots));
-    Line::from(spans)
+    let spans = Tab::ALL
+        .iter()
+        .zip(["¹", "²", "³"])
+        .flat_map(|(&x, n)| tab(n, x.name(), app.tab == x));
+    Line::from(spans.collect::<Vec<_>>())
 }
 
 fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
@@ -429,7 +566,7 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
             t.muted(),
         ));
     }
-    if level.view == View::Overview {
+    if level.view == View::Space {
         let sum: u64 = d
             .analysis
             .categories
@@ -477,7 +614,7 @@ fn view_heading<'a>(
     w: usize,
 ) -> Line<'a> {
     match view {
-        View::Overview => {
+        View::Space => {
             let (bar, paths) = overview_columns(w);
             let mut cols: Vec<(&str, usize)> = Vec::new();
             if bar {
@@ -490,12 +627,17 @@ fn view_heading<'a>(
             }
             heading_cols(t, "WHERE THE SPACE IS", &cols, w)
         }
-        View::AllRoots | View::Category(_) => {
+        View::Home => Line::default(),
+        View::AllRoots | View::Category(_) | View::Generations => {
             let mut cols = vec![("frees alone", 11), ("with deps", 9)];
             if w >= BAR_MIN_WIDTH {
                 cols.insert(0, ("▓ alone ░ shared", BAR));
             }
-            heading_cols(t, "ROOT", &cols, w)
+            let what = match view {
+                View::Generations => "GENERATION",
+                _ => "ROOT",
+            };
+            heading_cols(t, what, &cols, w)
         }
         View::Group(names, running) => {
             let who = super::app::find_group_label(d, names, *running);
@@ -716,10 +858,30 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, cx: &RowCtx, w: u
                 w,
             )
         }
+        Row::Card(_) => Line::default(),
+        Row::Link(link) => {
+            let (name, n) = match link {
+                Link::Roots => (
+                    "every root, and what removing it frees",
+                    plural(a.holders.len() as u64, "root", "roots"),
+                ),
+                Link::Sharing => (
+                    "shared space, by who shares it",
+                    cx.sharing.map_or("…".into(), |sh| {
+                        plural(sh.groups.len() as u64, "group", "groups")
+                    }),
+                ),
+            };
+            columns(
+                vec![Span::raw(format!("  → {name}"))],
+                vec![(Span::styled(n, t.muted()), 12)],
+                w,
+            )
+        }
         Row::Note(n) => Line::from(Span::styled(format!("  {n}"), t.muted())),
         Row::Section(sec) => Line::from(Span::styled(
             format!("  {sec}"),
-            if matches!(view, View::Overview) {
+            if matches!(view, View::Space) {
                 t.muted()
             } else {
                 t.heading()
@@ -815,7 +977,9 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, cx: &RowCtx, w: u
                     ),
                     (Span::styled(bytes(h.closure_bytes), t.muted()), 9),
                 ];
-                if w >= BAR_MIN_WIDTH && matches!(view, View::AllRoots | View::Category(_)) {
+                if w >= BAR_MIN_WIDTH
+                    && matches!(view, View::AllRoots | View::Category(_) | View::Generations)
+                {
                     right.insert(0, (alone_bar(t, d, h), BAR));
                 }
                 right
@@ -974,6 +1138,14 @@ fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect) {
     let lines = match &row {
         None => vec![Line::from(Span::styled("nothing selected", t.muted()))],
         Some(Row::Note(_) | Row::Section(_)) => vec![],
+        Some(Row::Link(Link::Roots)) => vec![para(
+            &t,
+            "A root tells Nix to keep something. This lists them all, with what you would get back by removing each.",
+        )],
+        Some(Row::Link(Link::Sharing)) => vec![para(
+            &t,
+            "Much of the store is needed by several roots at once. This shows which roots share what: none of it can go until all of them do.",
+        )],
         Some(Row::Bucket(b)) => bucket_card(&t, d, *b, w),
         Some(Row::Holder(i)) => {
             let mut card = holder_card(&t, d, *i, w);
@@ -1513,6 +1685,8 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
     }
     if app.stack.len() > 1 {
         keys.push(("esc", "back"));
+    } else if app.tab != Tab::Home {
+        keys.push(("esc", "home"));
     }
     if app.can_why() {
         keys.push(("w", "why"));
@@ -1529,7 +1703,7 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
         View::NeedsAll(_) | View::Build(_, true) => keys.push(("a", "direct only")),
         _ => {}
     }
-    keys.extend([("/", "search"), ("1 2", "tabs"), ("c", "nix commands")]);
+    keys.extend([("/", "search"), ("1 2 3", "tabs"), ("c", "nix commands")]);
     if app.can_why() {
         keys.push(("y", "copy path"));
     }
@@ -1544,7 +1718,7 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
             .sum::<usize>()
             + 1
     };
-    for drop in ["y", "r", "1 2", "s", "/", "b", "f", "c", "w", "a"] {
+    for drop in ["y", "r", "1 2 3", "s", "/", "b", "f", "c", "w", "a"] {
         if width(&keys) <= area.width as usize {
             break;
         }
@@ -1610,7 +1784,15 @@ fn page_shown(d: &Loaded, view: &View, route: Option<u32>) -> Option<Shown> {
     let s = &d.snapshot;
     let path = |b: &str| s.lookup(b).map(|p| s.full_path(p));
     Some(match view {
-        View::Overview => commands::store_total(&d.system),
+        View::Home | View::Space => commands::store_total(&d.system),
+        View::Generations => {
+            let c = if d.system.nixos {
+                Category::SystemGenerations
+            } else {
+                Category::ProfileGenerations
+            };
+            commands::category(&d.system, c, profile_of(d, c).as_deref())
+        }
         View::AllRoots => commands::roots(),
         View::Category(c) => commands::category(&d.system, *c, profile_of(d, *c).as_deref()),
         View::Shared => commands::shared(),
@@ -1736,11 +1918,11 @@ pub fn command_menu(app: &mut App) -> Option<CommandMenu> {
     // The same answers from nix-trek.
     let group = "the same answer from nix-trek";
     let page_script = match &view {
-        View::Overview | View::Shared | View::Dead => Some(script(
+        View::Home | View::Space | View::Shared | View::Dead => Some(script(
             "status".into(),
             "The overview as text: store size, what is kept, shared and dead.",
         )),
-        View::AllRoots | View::Category(_) => Some(script(
+        View::AllRoots | View::Category(_) | View::Generations => Some(script(
             "roots".into(),
             "Every GC root with what it frees alone.",
         )),
@@ -1961,111 +2143,4 @@ fn state_style(t: &Theme, mask: u8) -> Style {
     } else {
         t.live()
     }
-}
-
-/// A legend line: a block of the colour, then what it means.
-fn swatch<'a>(style: Style, meaning: &'a str) -> Line<'a> {
-    Line::from(vec![Span::styled("  ██ ", style), Span::raw(meaning)])
-}
-
-fn draw_help(f: &mut Frame, app: &App, area: Rect) {
-    let t = &app.theme;
-    let w = 76.min(area.width.saturating_sub(4));
-    let key = |k: &str, v: &str| {
-        Line::from(vec![
-            Span::styled(format!("  {k:<12}"), t.accent()),
-            Span::raw(v.to_string()),
-        ])
-    };
-    let mut lines = vec![
-        Line::from(Span::styled("keys", t.heading())),
-        key("↑ ↓  j k", "move"),
-        key("PgUp PgDn", "move a page (g / G: top / bottom)"),
-        key("⏎  →  l", "go down: what this needs (a root or a path)"),
-        key(
-            "w",
-            "go up: why this is here (its roots, the route, its users)",
-        ),
-        key("f", "what removing this root would free"),
-        key(
-            "a",
-            "on a needs page: direct needs, or all (the \"closure\")",
-        ),
-        key("b", "what it takes to build this (its recipe, the .drv)"),
-        key("/", "search the whole store by name"),
-        key("esc ←  h", "back one step along the trail"),
-        key("1  2  tab", "overview, roots"),
-        key("c", "the Nix commands for here: ↑↓ choose, c copies"),
-        key("y", "copy the selected store path"),
-        key("s", "read roots with sudo, to name running programs"),
-        key("i", "show or hide the inspector"),
-        key("r", "refresh (also automatic when the store changes)"),
-        key("q  ctrl-c", "quit"),
-        Line::from(""),
-        Line::from(Span::styled("symbols: what a row is", t.heading())),
-        Line::from(vec![
-            Span::styled("  ◆  ", t.heading()),
-            Span::raw("a GC root: something that keeps paths alive"),
-        ]),
-        Line::from(vec![
-            Span::styled("  ●  ", t.heading()),
-            Span::raw("a store path"),
-        ]),
-        Line::from(vec![
-            Span::styled("  ■  ", t.heading()),
-            Span::raw("a group of paths (the overview's rows)"),
-        ]),
-        Line::from(""),
-        Line::from(Span::styled(
-            "colours: its state, on any symbol",
-            t.heading(),
-        )),
-        swatch(t.live(), "kept alive by one kind of root"),
-        swatch(t.shared(), "shared: kept by two or more kinds of root"),
-        swatch(t.dead(), "dead: nothing keeps it; gc would delete it"),
-        swatch(
-            t.current(),
-            "current: the generation its profile points to now",
-        ),
-        swatch(
-            t.muted(),
-            "a root that frees nothing alone: another keeps the same",
-        ),
-        Line::from(Span::styled(
-            "  frees alone: what gc could delete if that root went",
-            t.muted(),
-        )),
-    ];
-    if let Some(d) = &app.data {
-        let limits = report::limits(d);
-        if !limits.is_empty() {
-            lines.push(Line::from(""));
-            lines.push(Line::from(Span::styled("limits right now", t.heading())));
-            for l in &limits {
-                lines.push(Line::from(format!("  · {}", crate::cli::limit_text(l))));
-            }
-        }
-    }
-    lines.push(Line::from(""));
-    lines.push(Line::from(Span::styled(
-        "nix-trek only reads. It never changes the store.  ? or esc to close",
-        t.muted(),
-    )));
-    // As tall as the text, up to the screen; a short terminal scrolls nothing
-    // but still shows the keys first.
-    let h = (wrapped_rows(&lines, w.saturating_sub(4) as usize) as u16 + 3)
-        .min(area.height.saturating_sub(2));
-    let popup = Rect {
-        x: area.x + (area.width - w) / 2,
-        y: area.y + (area.height - h) / 2,
-        width: w,
-        height: h,
-    };
-    f.render_widget(Clear, popup);
-    f.render_widget(
-        Paragraph::new(lines)
-            .wrap(Wrap { trim: false })
-            .block(block(t, Line::from(Span::styled(" help ", t.accent())))),
-        popup,
-    );
 }

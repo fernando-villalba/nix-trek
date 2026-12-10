@@ -97,7 +97,7 @@ doing these jobs are the acceptance tests.
 #### The sharing map
 
 The whole-store view people otherwise get from a graph picture, as a list
-you can open. It sits at the bottom of the roots tab: first every root with
+you can open. It sits at the bottom of the roots list (Space leads there): first every root with
 a bar (▓ what it frees alone, ░ what it shares, to scale with the biggest
 root), then the shared space grouped by **exactly** which roots keep it.
 
@@ -311,25 +311,23 @@ The UI ideas we're building on, and what each one becomes here.
 
 ## 6. Layout
 
-One frame, five zones. Every view fills the same frame.
+One frame, five zones. Every page fills the same frame; home swaps the
+list and inspector for cards.
 
 ```
-╭─ nix-trek ─────────────────────────────────────────────── macOS · Nix 2.35.4 ─╮
-│ ① PULSE BAR    store size meter · current generation · the one warning        │
-╰───────────────────────────────────────────────────────────────────────────────╯
-╭ ¹overview  ²generations  ³packages  ⁴store  ⁵roots ─────╮╭ inspector ─────────╮
-│ ② TREK TRAIL  store › python3 › used by › fish          ││ ④ INSPECTOR       │
+ ① nix-trek   4.8 GiB ███▓▓░░░░   kept 1.6 GiB · dead 3.1 GiB      NixOS · Nix 2.31.5
+╭ ¹home  ²generations  ³space ────────────────────────────╮╭ inspector ─────────╮
+│ ② TREK TRAIL  space › system generations                ││ ④ INSPECTOR       │
 │                                                         ││ card for whatever │
 │ ③ MAIN LIST                                             ││ is selected       │
-│   the view's rows; ▸ expands, ⏎ drills in               ││ tabs: why · roots │
-│                                                         ││ · closure · impact│
+│   the page's rows; ⏎ drills in                          ││                   │
 ╰─────────────────────────────────────────────────────────╯╰───────────────────╯
  ⑤ ↑↓ move  ⏎ open  w why  f frees  / search  c nix commands  ? help  q quit
 ```
 
 | Zone | Job | Rules |
 |---|---|---|
-| ① Pulse bar | the headline: how big, how much dead, anything wrong | at most one warning; it links to the view that explains it |
+| ① Headline | one line: how big, how much dead, anything wrong | left out on home, whose cards say it better; what doesn't fit goes, least important first; unreadable roots always show |
 | ② Trek trail | where you are and how you got here | Esc walks back one step; clicking a crumb jumps |
 | ③ Main list | the view's rows | every number labelled; bundles named "biggest + N paths" |
 | ④ Inspector | full card for the selection | same card layout everywhere; collapses under ~110 columns |
@@ -386,6 +384,33 @@ truncates numbers, only names (from the middle: `python3-…-3.12.8`).
 ---
 
 ## 7. Views
+
+### The pages (decided 2026-12-10)
+
+The line: **explain what is on this machine**, not wrap every Nix command.
+Each page answers a question a newcomer would ask out loud:
+
+| Page | Question | State |
+|---|---|---|
+| **Home** | how is my system doing? | built: a card per page, side by side when there's room; only pages that exist get a card |
+| **Installed** | what do I have? | step 3 |
+| **Generations** | what can I go back to, and what changed? | the list is built; "what changed" is step 2 |
+| **Space** | what's taking up room, and what can go? | built: the breakdown, with the roots and the sharing map one step in; cleanup is step 4 |
+
+What a path needs, what building it takes and why it's here are questions
+about *one thing*, so they are keys that work everywhere, not pages. Roots
+aren't a page either: nobody new asks "what are my roots?". They are the
+explanation of why something is kept, so Space leads to them.
+
+**Esc** from a page's start goes home.
+
+**Help (`?`)** belongs to the page: what it shows, the keys that matter on
+it, then questions a newcomer would have ("What's a root?"), closed until
+opened. Answers use this machine's own numbers ("You have 118"). Symbols,
+every key, and what nix-trek can't see come last.
+
+The sections below are the original sketches, kept for the parts still to
+come.
 
 Five views for the MVP. Rebuild (view 6 in the notes) waits: `nh` and `nom`
 already cover it, and it is not part of the one question.
@@ -1208,6 +1233,11 @@ the screens.
   can name a `.drv` that isn't here while another that makes the same
   output is, so nix-trek looks through every recipe's outputs (Nix:
   `--valid-derivers`).
+- Home, Generations and Space replace the overview and roots tabs; the
+  header is one line; `?` is per page, with topics that open (section 7).
+- Generations with identical contents share one store path and so one row;
+  it names them all ("system, generations 3, 5"). It used to name only
+  one, so the other looked missing.
 - The key bar shows only the keys that work on the selected row: no `w`
   or `y` on a bucket or a group, no `f` on a path no root points at.
 - In the app: the why view (`w`), what-it-needs (Enter) with "only via"
@@ -1216,15 +1246,17 @@ the screens.
 
 ### Next, in order
 
-1. **Your review.** What reads wrong, what's missing, what's ugly.
-2. **Store view**: browse any closure, each path once; RUN vs BUILD on the
-   package card; search (`/`).
-3. **Generations view**: the three-layer picture, frees-alone per
-   generation, diff any two.
-4. **The `:` palette**, grown into global, context-aware search: packages,
-   store paths, programs (`:which pg_isready`), roots.
-5. **Packages with origins**: prototype what `definitionsWithLocations`
-   can really attribute before promising it in the UI.
+1. ~~**New frame and help**: home, Space, `?` per page.~~ Done.
+2. **Generations**: what changed between any two, in plain words.
+3. **Installed**: what you declared, your profiles, what came with NixOS.
+   First test whether `definitionsWithLocations` can reliably tell the
+   first from the last.
+4. **Cleanup**, inside Space: preview, then plain gc, with the panda.
+   Proposed, not yet agreed: also deleting chosen generations, never `-d`.
+5. **Find anything**: search that also answers "which package gives me
+   `pg_isready`?".
+6. **Update preview** (section 15). Can wait until after going public.
+7. **Go public**: review, docs, a fresh repo.
 
 ### Later (ideas worth keeping)
 

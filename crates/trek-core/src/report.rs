@@ -330,10 +330,51 @@ pub fn best_root(l: &Loaded, i: usize) -> &Root {
         .expect("a holder has at least one link")
 }
 
+/// Whose generation a root is ("system", "your profile"…), and its number.
+pub fn generation_of(kind: &crate::roots::RootKind) -> Option<(String, u32)> {
+    use crate::roots::RootKind as K;
+    match kind {
+        K::SystemGeneration { generation } => Some(("system".into(), *generation)),
+        K::ProfileGeneration {
+            profile,
+            generation,
+        }
+        | K::ChannelsGeneration {
+            profile,
+            generation,
+        } => Some((profile.clone(), *generation)),
+        K::HomeManagerGeneration { generation } => Some(("home-manager".into(), *generation)),
+        _ => None,
+    }
+}
+
+/// Every generation a holder is.
+fn generations_held(l: &Loaded, i: usize) -> Vec<(String, u32)> {
+    let roots = &l.analysis.holders[i].roots;
+    roots
+        .iter()
+        .filter_map(|&r| generation_of(&l.roots[r].kind))
+        .collect()
+}
+
 pub fn describe_holder(l: &Loaded, i: usize) -> String {
     let h = &l.analysis.holders[i];
     let best = best_root(l, i);
     let mut s = best.describe(&l.ctx);
+    // Generations with the same contents share one store path: name them
+    // all, or one of them seems to be missing.
+    if let Some((who, n)) = generation_of(&best.kind) {
+        let all: Vec<u32> = generations_held(l, i)
+            .into_iter()
+            .filter(|(w, _)| *w == who)
+            .map(|(_, n)| n)
+            .collect();
+        if all.len() > 1
+            && let Some(stem) = s.strip_suffix(&format!(", generation {n}"))
+        {
+            s = format!("{stem}, generations {}", runs(all));
+        }
+    }
     let mut tags = Vec::new();
     if h.roots.iter().any(|&r| l.roots[r].current) {
         // Every profile has its own current generation; say whose.
@@ -775,35 +816,21 @@ fn singular(c: Category) -> &'static str {
 /// A set of holders in a few words: "system gens 1–6, your profile gen 5,
 /// dev shell, 2 build results".
 pub fn describe_set(l: &Loaded, holders: &[usize]) -> String {
-    use crate::roots::RootKind as K;
     let mut gens: Vec<(String, Vec<u32>)> = Vec::new();
     let mut others: Vec<(Category, Vec<usize>)> = Vec::new();
     for &h in holders {
-        let r = best_root(l, h);
-        let g = match &r.kind {
-            K::SystemGeneration { generation } => Some(("system".to_string(), *generation)),
-            K::ProfileGeneration {
-                profile,
-                generation,
+        let held = generations_held(l, h);
+        for (who, n) in &held {
+            match gens.iter_mut().find(|(w, _)| w == who) {
+                Some((_, v)) => v.push(*n),
+                None => gens.push((who.clone(), vec![*n])),
             }
-            | K::ChannelsGeneration {
-                profile,
-                generation,
-            } => Some((profile.clone(), *generation)),
-            K::HomeManagerGeneration { generation } => Some(("home-manager".into(), *generation)),
-            _ => None,
-        };
-        match g {
-            Some((who, n)) => match gens.iter_mut().find(|(w, _)| *w == who) {
-                Some((_, v)) => v.push(n),
-                None => gens.push((who, vec![n])),
-            },
-            None => {
-                let c = l.analysis.holders[h].category;
-                match others.iter_mut().find(|(x, _)| *x == c) {
-                    Some((_, v)) => v.push(h),
-                    None => others.push((c, vec![h])),
-                }
+        }
+        if held.is_empty() {
+            let c = l.analysis.holders[h].category;
+            match others.iter_mut().find(|(x, _)| *x == c) {
+                Some((_, v)) => v.push(h),
+                None => others.push((c, vec![h])),
             }
         }
     }
@@ -935,6 +962,31 @@ mod shared_tests {
     fn generations_read_as_runs() {
         assert_eq!(runs(vec![3, 1, 2, 5, 7, 8]), "1–3, 5, 7, 8");
         assert_eq!(runs(vec![4]), "4");
+    }
+
+    #[test]
+    fn identical_generations_are_all_named() {
+        let mut l = crate::fixture::loaded();
+        // Generation 4 of the system is the same as generation 2.
+        let twin = l
+            .roots
+            .iter()
+            .find(|r| r.link.ends_with("system-2-link"))
+            .unwrap()
+            .clone();
+        let mut four = twin;
+        four.link = four.link.replace("-2-", "-4-");
+        four.kind = crate::roots::RootKind::SystemGeneration { generation: 4 };
+        l.roots.push(four);
+        let l = Loaded::from_parts(l.snapshot, l.roots, l.system);
+        let i = (0..l.analysis.holders.len())
+            .find(|&i| describe_holder(&l, i).contains("current system"))
+            .unwrap();
+        assert_eq!(
+            describe_holder(&l, i),
+            "system, generations 2, 4 (current system)"
+        );
+        assert_eq!(describe_set(&l, &[i]), "system gens 2, 4");
     }
 
     #[test]

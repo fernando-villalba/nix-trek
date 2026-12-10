@@ -2,6 +2,7 @@
 
 mod app;
 mod clipboard;
+mod help;
 mod theme;
 mod ui;
 
@@ -101,16 +102,20 @@ fn sudo_validate() -> bool {
 }
 
 fn on_key(app: &mut App, k: KeyEvent) {
-    if app.help {
-        if matches!(
-            k.code,
-            KeyCode::Char('?') | KeyCode::Esc | KeyCode::Char('q')
-        ) {
-            app.help = false;
+    let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+    if let Some(help) = &mut app.help {
+        match k.code {
+            KeyCode::Char('c') if ctrl => app.quit = true,
+            KeyCode::Char('?') | KeyCode::Esc | KeyCode::Char('q') => app.help = None,
+            KeyCode::Down | KeyCode::Char('j') => help.down(),
+            KeyCode::Up | KeyCode::Char('k') => help.up(),
+            KeyCode::Enter | KeyCode::Char(' ') => help.toggle(),
+            KeyCode::Right | KeyCode::Char('l') => help.set_open(true),
+            KeyCode::Left | KeyCode::Char('h') => help.set_open(false),
+            _ => {}
         }
         return;
     }
-    let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
     if app.typing {
         match k.code {
             KeyCode::Char('c') if ctrl => app.quit = true,
@@ -147,22 +152,33 @@ fn on_key(app: &mut App, k: KeyEvent) {
     match k.code {
         KeyCode::Char('c') if ctrl => app.quit = true,
         KeyCode::Char('q') => app.quit = true,
-        KeyCode::Char('?') => app.help = true,
+        KeyCode::Char('?') => app.help = Some(help::Help::default()),
         KeyCode::Down | KeyCode::Char('j') => app.move_by(1),
         KeyCode::Up | KeyCode::Char('k') => app.move_by(-1),
         KeyCode::PageDown => app.move_by(app.page as isize),
         KeyCode::PageUp => app.move_by(-(app.page as isize)),
         KeyCode::Home | KeyCode::Char('g') => app.move_to(0),
         KeyCode::End | KeyCode::Char('G') => app.move_to(usize::MAX),
+        // Home's cards sit side by side when there's room: ← → move too.
+        KeyCode::Right | KeyCode::Char('l') if app.level().view == app::View::Home => {
+            app.move_by(1);
+        }
+        KeyCode::Left | KeyCode::Char('h') if app.level().view == app::View::Home => {
+            app.move_by(-1);
+        }
         KeyCode::Enter | KeyCode::Right | KeyCode::Char('l') => app.open(),
         KeyCode::Esc | KeyCode::Left | KeyCode::Backspace | KeyCode::Char('h') => app.back(),
-        KeyCode::Char('1') => app.switch_tab(Tab::Overview),
-        KeyCode::Char('2') => app.switch_tab(Tab::Roots),
-        KeyCode::Tab => app.switch_tab(if app.tab == Tab::Overview {
-            Tab::Roots
-        } else {
-            Tab::Overview
-        }),
+        KeyCode::Char(c @ '1'..='9') => {
+            if let Some(&tab) = Tab::ALL.get(c as usize - '1' as usize) {
+                app.switch_tab(tab);
+            }
+        }
+        KeyCode::Tab | KeyCode::BackTab => {
+            let n = Tab::ALL.len();
+            let at = Tab::ALL.iter().position(|&t| t == app.tab).unwrap_or(0);
+            let step = if k.code == KeyCode::Tab { 1 } else { n - 1 };
+            app.switch_tab(Tab::ALL[(at + step) % n]);
+        }
         KeyCode::Char('w') => app.open_why(),
         KeyCode::Char('f') => app.open_frees(),
         KeyCode::Char('a') => app.toggle_all(),
@@ -279,7 +295,19 @@ mod tests {
     fn app() -> App {
         let mut app = App::new_with(trek_core::fixture::loaded(), Theme::new(true, true));
         app.rebuild_rows();
+        app.switch_tab(Tab::Space);
         app
+    }
+
+    /// Space, then "every root".
+    fn to_roots(app: &mut App) {
+        app.switch_tab(Tab::Space);
+        let at = app.level().rows.iter();
+        let at = at
+            .clone()
+            .position(|r| *r == app::Row::Link(app::Link::Roots));
+        app.move_to(at.unwrap());
+        press(app, KeyCode::Enter);
     }
 
     fn render(app: &mut App, w: u16, h: u16) -> String {
@@ -329,17 +357,13 @@ mod tests {
         let s = render(&mut a, 130, 32);
         assert!(s.contains("WHERE THE SPACE IS"), "{s}");
         assert!(s.contains("rows add up to"), "{s}");
-        // The fixture's systems differ, but their boot files can't be
-        // compared (they don't exist), so: switched, no reboot warning.
-        assert!(s.contains("system generation 2 (booted 1)"), "{s}");
         assert!(!s.contains("reboot pending"), "{s}");
-        assert!(s.contains("gc would free"), "{s}");
         assert!(s.contains("dead (gc would free)"), "{s}");
         // One group heading instead of "only" on every row; the cursor
         // starts below it and the counter doesn't count it.
         assert!(s.contains("kept by one kind of root"), "{s}");
         assert!(!s.contains("only system"), "{s}");
-        assert!(s.contains("1/6 ·"), "{s}");
+        assert!(s.contains("1/8 ·"), "{s}");
         press(&mut a, KeyCode::Up);
         assert!(matches!(a.selected_row(), Some(app::Row::Bucket(_))));
     }
@@ -350,7 +374,7 @@ mod tests {
         // First row is the biggest "only" bucket: system generations.
         press(&mut a, KeyCode::Enter);
         let s = render(&mut a, 130, 32);
-        assert!(s.contains("overview › system generations"), "{s}");
+        assert!(s.contains("space › system generations"), "{s}");
         assert!(s.contains("system, generation 2 (current system)"), "{s}");
         press(&mut a, KeyCode::Char('f'));
         let s = render(&mut a, 130, 32);
@@ -389,7 +413,8 @@ mod tests {
         // The dead row: Nix's own listing, which also prunes stale links.
         press(&mut a, KeyCode::Esc);
         press(&mut a, KeyCode::Esc);
-        a.move_to(usize::MAX);
+        let dead = app::Row::Bucket(app::Bucket::Dead);
+        a.move_to(a.level().rows.iter().position(|r| *r == dead).unwrap());
         press(&mut a, KeyCode::Char('c'));
         let s = render(&mut a, 130, 40);
         assert!(s.contains("nix-store --gc --print-dead"), "{s}");
@@ -432,9 +457,9 @@ mod tests {
         assert!(s.contains("used directly by"), "{s}");
         render(&mut a, 60, 16);
 
-        // Back to the overview, into system generations, then d: what the
+        // Back to space, into system generations, then d: what the
         // current system needs, and Enter keeps going down.
-        press(&mut a, KeyCode::Char('1'));
+        press(&mut a, KeyCode::Char('3'));
         press(&mut a, KeyCode::Enter);
         press(&mut a, KeyCode::Enter);
         let s = render(&mut a, 130, 32);
@@ -534,9 +559,19 @@ mod tests {
         let mut a = app();
         press(&mut a, KeyCode::Enter);
         press(&mut a, KeyCode::Char('2'));
-        assert!(render(&mut a, 130, 32).contains("all roots"));
-        press(&mut a, KeyCode::Char('1'));
-        assert!(render(&mut a, 130, 32).contains("overview › system generations"));
+        assert!(render(&mut a, 130, 32).contains("system, generation 2"));
+        press(&mut a, KeyCode::Enter);
+        press(&mut a, KeyCode::Char('3'));
+        assert!(render(&mut a, 130, 32).contains("space › system generations"));
+        press(&mut a, KeyCode::Char('2'));
+        assert!(render(&mut a, 130, 32).contains("generations › system"));
+        // Esc walks back, and from a tab's start goes home.
+        press(&mut a, KeyCode::Esc);
+        assert_eq!(a.tab, Tab::Generations);
+        press(&mut a, KeyCode::Esc);
+        assert_eq!(a.tab, Tab::Home);
+        press(&mut a, KeyCode::Esc);
+        assert_eq!(a.tab, Tab::Home);
     }
 
     #[test]
@@ -562,7 +597,7 @@ mod tests {
     #[test]
     fn roots_tab_ends_with_the_sharing_map() {
         let mut app = app();
-        press(&mut app, KeyCode::Char('2'));
+        to_roots(&mut app);
         let out = render(&mut app, 140, 40);
         assert!(out.contains(app::SHARED_SECTION), "{out}");
         assert!(out.contains("system gens 1, 2"), "{out}");
@@ -574,7 +609,7 @@ mod tests {
     #[test]
     fn a_group_opens_to_its_roots_and_paths() {
         let mut app = app();
-        press(&mut app, KeyCode::Char('2'));
+        to_roots(&mut app);
         // Walk down to the first group.
         while !matches!(app.selected_row(), Some(app::Row::Group(_))) {
             let before = app.level().selected;
@@ -608,7 +643,7 @@ mod tests {
             "{bar}"
         );
         // A root: all of them.
-        press(&mut app, KeyCode::Char('2'));
+        to_roots(&mut app);
         let out = render(&mut app, 160, 40);
         let bar = out.lines().rev().find(|l| l.contains("move")).unwrap();
         assert!(
@@ -641,7 +676,7 @@ mod tests {
         assert_eq!(app.stack.len(), 1);
         assert!(!bar(&render(&mut app, 160, 40)).contains("a show all"));
         // The current system: 2 direct needs, 3 paths with itself.
-        press(&mut app, KeyCode::Char('2'));
+        to_roots(&mut app);
         press(&mut app, KeyCode::Enter);
         let depth = app.stack.len();
         let out = render(&mut app, 160, 40);
@@ -744,5 +779,81 @@ mod tests {
             out.contains("BUILDING gcc NEEDS   direct 1 · all 1"),
             "{out}"
         );
+    }
+
+    #[test]
+    fn home_sums_up_and_opens_every_page() {
+        let mut a = app();
+        press(&mut a, KeyCode::Char('1'));
+        for (w, h) in [(60, 16), (100, 30), (200, 50)] {
+            let s = render(&mut a, w, h);
+            assert!(s.contains("²") && s.contains("³"), "{s}");
+            assert!(s.contains("generation 2 is current"), "{s}");
+            assert!(s.contains("can be cleaned up"), "{s}");
+            assert!(!s.contains("inspector"), "{s}");
+        }
+        let s = render(&mut a, 130, 32);
+        // The fixture's systems differ, but their boot files can't be
+        // compared (they don't exist), so: switched, no reboot warning.
+        assert!(s.contains("started in generation 1"), "{s}");
+        assert!(!s.contains("reboot"), "{s}");
+        press(&mut a, KeyCode::Enter);
+        assert_eq!(a.tab, Tab::Generations);
+        press(&mut a, KeyCode::Char('1'));
+        press(&mut a, KeyCode::Right);
+        press(&mut a, KeyCode::Enter);
+        assert_eq!(a.tab, Tab::Space);
+        // Elsewhere the headline is one line.
+        let s = render(&mut a, 130, 32);
+        assert!(s.lines().next().unwrap().contains("dead"), "{s}");
+    }
+
+    #[test]
+    fn space_links_to_the_sharing_map() {
+        let mut a = app();
+        a.move_to(usize::MAX);
+        assert_eq!(a.selected_row(), Some(&app::Row::Link(app::Link::Sharing)));
+        render(&mut a, 130, 32);
+        press(&mut a, KeyCode::Enter);
+        assert!(matches!(a.selected_row(), Some(app::Row::Group(_))));
+    }
+
+    #[test]
+    fn help_follows_the_page_and_explains_on_request() {
+        let mut a = app();
+        press(&mut a, KeyCode::Char('?'));
+        let s = render(&mut a, 130, 40);
+        assert!(s.contains("help: space"), "{s}");
+        assert!(s.contains("▸ What's a root?"), "{s}");
+        assert!(!s.contains("keep this"), "{s}");
+        press(&mut a, KeyCode::Enter);
+        let s = render(&mut a, 130, 40);
+        assert!(s.contains("▾ What's a root?"), "{s}");
+        assert!(s.contains("You have 7."), "{s}");
+        press(&mut a, KeyCode::Left);
+        assert!(!render(&mut a, 130, 40).contains("You have 7."));
+        // A short terminal scrolls: everything open, then down to the end.
+        for _ in 0..12 {
+            press(&mut a, KeyCode::Right);
+            render(&mut a, 70, 18);
+            for _ in 0..30 {
+                press(&mut a, KeyCode::Down);
+                render(&mut a, 70, 18);
+            }
+        }
+        assert!(render(&mut a, 70, 18).contains("▾ What nix-trek can't see"));
+        for _ in 0..200 {
+            press(&mut a, KeyCode::Up);
+            render(&mut a, 70, 18);
+        }
+        assert!(render(&mut a, 70, 18).contains("What is taking up room"));
+        press(&mut a, KeyCode::Esc);
+        assert!(a.help.is_none());
+        // Another page, another help.
+        press(&mut a, KeyCode::Char('2'));
+        press(&mut a, KeyCode::Char('?'));
+        let s = render(&mut a, 130, 40);
+        assert!(s.contains("help: generations"), "{s}");
+        assert!(s.contains("How do I go back?"), "{s}");
     }
 }

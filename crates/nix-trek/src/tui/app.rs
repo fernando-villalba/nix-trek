@@ -20,19 +20,46 @@ use trek_core::sharing::{Sharing, sharing};
 use trek_core::store::LoadOptions;
 use trek_core::watch::{Fingerprint, Watcher};
 
+use super::help::Help;
 use super::theme::Theme;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Tab {
-    Overview,
-    Roots,
+    Home,
+    Generations,
+    Space,
+}
+
+impl Tab {
+    /// In order: the first is key `1`.
+    pub const ALL: [Tab; 3] = [Tab::Home, Tab::Generations, Tab::Space];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Tab::Home => "home",
+            Tab::Generations => "generations",
+            Tab::Space => "space",
+        }
+    }
+
+    fn start(self) -> View {
+        match self {
+            Tab::Home => View::Home,
+            Tab::Generations => View::Generations,
+            Tab::Space => View::Space,
+        }
+    }
 }
 
 /// One screenful of rows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum View {
+    /// One card per tab.
+    Home,
+    /// Generations of the system and every profile, newest first.
+    Generations,
     /// Where the space is: one row per bucket.
-    Overview,
+    Space,
     /// Every holder, biggest frees-alone first.
     AllRoots,
     /// Holders of one category.
@@ -69,8 +96,20 @@ pub enum Bucket {
     Dead,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Link {
+    /// Every root, biggest frees-alone first.
+    Roots,
+    /// The sharing map, below the roots.
+    Sharing,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Row {
+    /// A tab's card on the home page.
+    Card(Tab),
+    /// A way into a closer look, at the end of the space page.
+    Link(Link),
     Bucket(Bucket),
     /// Index into `analysis.holders`.
     Holder(usize),
@@ -199,11 +238,11 @@ pub struct App {
     pub tab: Tab,
     /// The trek trail for the current tab; the last level is on screen.
     pub stack: Vec<Level>,
-    /// The other tab's trail, kept while you are away.
-    parked: Option<(Tab, Vec<Level>)>,
+    /// The other tabs' trails, kept while you are away.
+    parked: HashMap<Tab, Vec<Level>>,
     /// None: automatic (shown when wide enough).
     pub inspector: Option<bool>,
-    pub help: bool,
+    pub help: Option<Help>,
     /// The command menu (`c`), frozen at the moment it opened.
     pub command: Option<CommandMenu>,
     pub toast: Option<(String, Instant)>,
@@ -242,11 +281,11 @@ impl App {
             loading: false,
             load_started: Instant::now(),
             sudo: if sudo { Sudo::NoPrompt } else { Sudo::No },
-            tab: Tab::Overview,
-            stack: vec![Level::new(View::Overview)],
-            parked: None,
+            tab: Tab::Home,
+            stack: vec![Level::new(View::Home)],
+            parked: HashMap::new(),
             inspector: None,
-            help: false,
+            help: None,
             command: None,
             toast: None,
             spinner: 0,
@@ -283,11 +322,11 @@ impl App {
             loading: false,
             load_started: Instant::now(),
             sudo: Sudo::No,
-            tab: Tab::Overview,
-            stack: vec![Level::new(View::Overview)],
-            parked: None,
+            tab: Tab::Home,
+            stack: vec![Level::new(View::Home)],
+            parked: HashMap::new(),
             inspector: None,
-            help: false,
+            help: None,
             command: None,
             toast: None,
             spinner: 0,
@@ -470,6 +509,16 @@ impl App {
             return;
         };
         let view = match row {
+            Row::Card(tab) => return self.switch_tab(tab),
+            Row::Link(link) => {
+                self.push(View::AllRoots);
+                if link == Link::Sharing {
+                    let l = self.level_mut();
+                    let group = l.rows.iter().position(|r| matches!(r, Row::Group(_)));
+                    self.move_to(group.unwrap_or(usize::MAX));
+                }
+                return;
+            }
             Row::Bucket(Bucket::Only(c)) => View::Category(c),
             Row::Bucket(Bucket::Shared) => View::Shared,
             Row::Bucket(Bucket::Dead) => View::Dead,
@@ -629,7 +678,7 @@ impl App {
                     self.push(v);
                 }
             }
-            _ => self.toast("f works on a GC root: select one (2: all roots)".into()),
+            _ => self.toast("f works on a GC root: select one (2: generations, 3: space)".into()),
         }
     }
 
@@ -683,10 +732,12 @@ impl App {
         }
     }
 
-    /// Esc: one step back along the trail.
+    /// Esc: one step back along the trail; from a tab's start, home.
     pub fn back(&mut self) {
         if self.stack.len() > 1 {
             self.stack.pop();
+        } else if self.tab != Tab::Home {
+            self.switch_tab(Tab::Home);
         }
     }
 
@@ -697,14 +748,11 @@ impl App {
             return;
         }
         let current = std::mem::take(&mut self.stack);
-        let restored = match self.parked.take() {
-            Some((t, levels)) if t == tab => levels,
-            _ => vec![Level::new(match tab {
-                Tab::Overview => View::Overview,
-                Tab::Roots => View::AllRoots,
-            })],
-        };
-        self.parked = Some((self.tab, current));
+        let restored = self
+            .parked
+            .remove(&tab)
+            .unwrap_or_else(|| vec![Level::new(tab.start())]);
+        self.parked.insert(self.tab, current);
         self.stack = restored;
         self.tab = tab;
         self.rebuild_rows();
@@ -726,7 +774,9 @@ impl App {
         self.stack
             .iter()
             .map(|l| match &l.view {
-                View::Overview => "overview".into(),
+                View::Home => "home".into(),
+                View::Generations => "generations".into(),
+                View::Space => "space".into(),
                 View::AllRoots => "all roots".into(),
                 View::Category(c) => c.label().into(),
                 View::Shared => "shared".into(),
@@ -741,6 +791,90 @@ impl App {
             })
             .collect()
     }
+}
+
+/// One profile's generations.
+pub struct Generations {
+    /// "system", "your profile"…
+    pub name: String,
+    pub current: Option<u32>,
+    /// Every number kept, newest first.
+    pub numbers: Vec<u32>,
+    /// The holders behind them, newest first (generations with the same
+    /// contents share one, which names them all).
+    pub holders: Vec<usize>,
+}
+
+impl Generations {
+    /// How many there are to go back to.
+    pub fn older(&self) -> usize {
+        let now = self.current.unwrap_or(u32::MAX);
+        self.numbers.iter().filter(|&&n| n < now).count()
+    }
+}
+
+/// The generations of the system and every profile: the system first, then
+/// yours, then other profiles, then channels.
+pub fn generations(d: &Loaded) -> Vec<Generations> {
+    use trek_core::roots::RootKind as K;
+    // Where it sorts, the name, and each (number, holder, is it current).
+    type Set = (u8, String, Vec<(u32, usize, bool)>);
+    let mut sets: Vec<Set> = Vec::new();
+    for (h, holder) in d.analysis.holders.iter().enumerate() {
+        for &r in &holder.roots {
+            let root = &d.roots[r];
+            let (rank, name, n) = match &root.kind {
+                K::SystemGeneration { generation } => (0, "system".to_string(), *generation),
+                K::ProfileGeneration {
+                    profile,
+                    generation,
+                } => {
+                    let rank = if profile.starts_with("your ") { 1 } else { 3 };
+                    (rank, profile.clone(), *generation)
+                }
+                K::HomeManagerGeneration { generation } => {
+                    (2, "home-manager".to_string(), *generation)
+                }
+                K::ChannelsGeneration {
+                    profile,
+                    generation,
+                } => (4, profile.clone(), *generation),
+                _ => continue,
+            };
+            // `/run/current-system` can be what says a system is current.
+            let current = root.current
+                || (rank == 0
+                    && holder
+                        .roots
+                        .iter()
+                        .any(|&r| d.roots[r].kind == K::CurrentSystem));
+            let item = (n, h, current);
+            match sets.iter_mut().find(|s| s.0 == rank && s.1 == name) {
+                Some(s) => s.2.push(item),
+                None => sets.push((rank, name, vec![item])),
+            }
+        }
+    }
+    sets.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
+    sets.into_iter()
+        .map(|(_, name, mut gens)| {
+            gens.sort_unstable_by(|a, b| b.cmp(a));
+            let mut holders: Vec<usize> = Vec::new();
+            for &(_, h, _) in &gens {
+                if !holders.contains(&h) {
+                    holders.push(h);
+                }
+            }
+            let mut numbers: Vec<u32> = gens.iter().map(|g| g.0).collect();
+            numbers.dedup();
+            Generations {
+                name,
+                current: gens.iter().find(|g| g.2).map(|g| g.0),
+                numbers,
+                holders,
+            }
+        })
+        .collect()
 }
 
 /// Where Enter on a path goes: down to what it needs. For a recipe that is
@@ -838,13 +972,36 @@ pub fn rows_for(
     };
     let empty = |msg: &str| (vec![Row::Note(msg.to_string())], None);
     match view {
-        View::Overview => {
+        View::Home => (
+            vec![Row::Card(Tab::Generations), Row::Card(Tab::Space)],
+            None,
+        ),
+        View::Generations => {
+            let mut rows = Vec::new();
+            for g in generations(d) {
+                if !rows.is_empty() {
+                    rows.push(Row::Note(String::new()));
+                }
+                rows.push(Row::Section(g.name));
+                rows.extend(g.holders.into_iter().map(Row::Holder));
+            }
+            if rows.is_empty() {
+                empty("no generations found")
+            } else {
+                (rows, None)
+            }
+        }
+        View::Space => {
             let mut cats = a.categories.clone();
             cats.sort_by_key(|c| std::cmp::Reverse(c.only_bytes));
             let mut rows = vec![Row::Section("kept by one kind of root".into())];
             rows.extend(cats.iter().map(|c| Row::Bucket(Bucket::Only(c.category))));
             rows.push(Row::Bucket(Bucket::Shared));
             rows.push(Row::Bucket(Bucket::Dead));
+            rows.push(Row::Note(String::new()));
+            rows.push(Row::Section("look closer".into()));
+            rows.push(Row::Link(Link::Roots));
+            rows.push(Row::Link(Link::Sharing));
             (rows, None)
         }
         View::AllRoots => {

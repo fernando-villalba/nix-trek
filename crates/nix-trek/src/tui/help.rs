@@ -1,0 +1,564 @@
+//! The `?` help: what this page shows, its keys, and Nix explained with
+//! this machine's own numbers. Topics open and close, so a newcomer can
+//! read on and everyone else sees a short list.
+
+use ratatui::Frame;
+use ratatui::layout::Rect;
+use ratatui::style::Style;
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Clear, Paragraph};
+use trek_core::format::{bytes, count, ellipsize, plural};
+use trek_core::load::Loaded;
+use trek_core::report;
+use unicode_width::UnicodeWidthStr;
+
+use super::app::{App, View, generations};
+use super::theme::Theme;
+
+/// The open help: which topic the cursor is on, which are open.
+#[derive(Debug, Default)]
+pub struct Help {
+    pub selected: usize,
+    open: Vec<bool>,
+    offset: usize,
+    /// From the last frame: rows shown, and each topic's first and last row.
+    height: usize,
+    spans: Vec<(usize, usize)>,
+}
+
+impl Help {
+    /// ↓: scroll through a topic taller than the window, then on to the next.
+    pub fn down(&mut self) {
+        match self.spans.get(self.selected) {
+            Some(&(_, end)) if end >= self.offset + self.height => self.offset += 1,
+            _ if self.selected + 1 < self.spans.len() => self.selected += 1,
+            _ => {}
+        }
+    }
+
+    pub fn up(&mut self) {
+        match self.spans.get(self.selected) {
+            Some(&(start, _)) if start < self.offset => self.offset -= 1,
+            _ => {
+                self.selected = self.selected.saturating_sub(1);
+            }
+        }
+    }
+
+    pub fn toggle(&mut self) {
+        if let Some(o) = self.open.get_mut(self.selected) {
+            *o = !*o;
+        }
+    }
+
+    /// → and ←.
+    pub fn set_open(&mut self, open: bool) {
+        if let Some(o) = self.open.get_mut(self.selected) {
+            *o = open;
+        }
+    }
+}
+
+struct Topic {
+    title: String,
+    body: Vec<Body>,
+}
+
+enum Body {
+    Text(String),
+    Line(Line<'static>),
+}
+
+fn text(title: &str, paras: Vec<String>) -> Topic {
+    Topic {
+        title: title.into(),
+        body: paras.into_iter().map(Body::Text).collect(),
+    }
+}
+
+type Keys = &'static [(&'static str, &'static str)];
+
+/// What a page is for, and the keys that matter on it.
+fn page(view: &View) -> (&'static str, &'static str, Keys) {
+    const DOWN: (&str, &str) = ("⏎", "what it needs");
+    const WHY: (&str, &str) = ("w", "why it's here");
+    const BACK: (&str, &str) = ("esc", "back");
+    match view {
+        View::Home => (
+            "home",
+            "How your system is doing: one box per page. Choose one, or press its number.",
+            &[("↑↓", "choose a box"), ("⏎", "open it"), ("/", "search")],
+        ),
+        View::Space => (
+            "space",
+            "What is taking up room, and what could go. Each row is space kept for one \
+             reason, and together they add up to the whole store.",
+            &[("⏎", "open a row"), ("c", "the Nix command for it")],
+        ),
+        View::Generations => (
+            "generations",
+            "The saved versions of your system and profiles, newest first. These are what \
+             you can go back to.",
+            &[DOWN, ("f", "what removing it would free"), WHY],
+        ),
+        View::AllRoots | View::Category(_) => (
+            "roots",
+            "The things telling Nix what to keep, with what you would get back by removing \
+             each one.",
+            &[DOWN, ("f", "what removing it would free"), WHY],
+        ),
+        View::Group(..) => (
+            "shared group",
+            "Space several roots keep together. It can only go once all of them do.",
+            &[DOWN, WHY, BACK],
+        ),
+        View::Shared => (
+            "shared",
+            "Things more than one kind of root keeps, so removing one kind frees none of it.",
+            &[DOWN, WHY, BACK],
+        ),
+        View::Dead => (
+            "dead",
+            "Things nothing needs any more. A cleanup would delete them.",
+            &[DOWN, WHY, BACK],
+        ),
+        View::Frees(_) => (
+            "what removing it frees",
+            "Everything a cleanup could delete if this root were gone.",
+            &[DOWN, WHY, BACK],
+        ),
+        View::Why(_) => (
+            "why it's here",
+            "The roots that keep this, the shortest way from one of them to it, and what \
+             uses it directly.",
+            &[DOWN, WHY, BACK],
+        ),
+        View::Needs(_) | View::NeedsAll(_) => (
+            "what it needs",
+            "What this needs in order to run.",
+            &[
+                ("⏎", "go down a level"),
+                ("a", "direct needs, or all of them"),
+                ("b", "what building it takes"),
+                WHY,
+            ],
+        ),
+        View::Build(..) => (
+            "what building it takes",
+            "What Nix would use to build this from scratch, and which parts are already \
+             here.",
+            &[
+                ("⏎", "go down a level"),
+                ("a", "direct, or all the way down"),
+                BACK,
+            ],
+        ),
+        View::Search(_) => (
+            "search",
+            "Everything in the store whose name matches, whatever is still needed first.",
+            &[DOWN, WHY, ("/", "change the search"), BACK],
+        ),
+    }
+}
+
+fn store(d: &Loaded) -> Topic {
+    let a = &d.analysis;
+    text(
+        "What's the Nix store?",
+        vec![
+            "The folder /nix/store, where Nix keeps everything it installs. Each thing \
+             gets its own folder, called a store path, with a long code in its name. \
+             That's how two versions of a program can sit side by side without clashing."
+                .into(),
+            format!(
+                "Yours has {}, taking up {}.",
+                plural(a.total_paths as u64, "path", "paths"),
+                bytes(a.total_bytes)
+            ),
+        ],
+    )
+}
+
+fn root(d: &Loaded) -> Topic {
+    let mut p = vec![
+        "Something that tells Nix \"keep this\". A cleanup only deletes what no root \
+         needs. The usual ones are your generations, the `result` link a build leaves \
+         behind, development shells, and programs running right now."
+            .into(),
+    ];
+    let mut yours = format!("You have {}.", count(d.roots.len() as u64));
+    let system = d
+        .roots
+        .iter()
+        .any(|r| r.current && r.kind.category() == trek_core::roots::Category::SystemGenerations);
+    if system {
+        yours.push_str(" One is your current system, so a cleanup never deletes it.");
+    }
+    p.push(yours);
+    if d.hidden_roots() > 0 {
+        p.push(format!(
+            "{} of them are hidden: running programs Nix won't name without sudo. Press s \
+             on the main screen to see them.",
+            count(d.hidden_roots() as u64)
+        ));
+    }
+    text("What's a root?", p)
+}
+
+fn dead(d: &Loaded) -> Topic {
+    text(
+        "What does \"dead\" mean?",
+        vec![
+            "No root needs it, so a cleanup can delete it. Everything you have installed \
+             keeps working, and you can still go back to older generations. The one cost: \
+             if you want it again, Nix has to download or build it again."
+                .into(),
+            format!("Right now that's {}.", bytes(d.analysis.dead_bytes)),
+        ],
+    )
+}
+
+fn frees(d: &Loaded) -> Topic {
+    let mut p = vec![
+        "Things in the store share parts. \"With deps\" counts everything something \
+         needs; \"frees alone\" is what you would really get back by removing only that. \
+         The rest stays, because something else needs it too."
+            .into(),
+    ];
+    let a = &d.analysis;
+    let example = (0..a.holders.len())
+        .filter(|&i| a.holders[i].frees_alone_bytes < a.holders[i].closure_bytes)
+        .max_by_key(|&i| {
+            let h = &a.holders[i];
+            let current = h.roots.iter().any(|&r| d.roots[r].current);
+            (current, h.closure_bytes)
+        });
+    if let Some(i) = example {
+        let h = &a.holders[i];
+        p.push(format!(
+            "For example, yours has {}: {} with deps, but removing it would free only {}.",
+            report::describe_holder(d, i),
+            bytes(h.closure_bytes),
+            bytes(h.frees_alone_bytes)
+        ));
+    }
+    text("Why does removing something free so little?", p)
+}
+
+fn generation(d: &Loaded) -> Topic {
+    let mut p = vec![
+        "A saved version of your system, or of a profile. Each time you change it, Nix \
+         makes a new generation and keeps the old one, so you can go back. Old ones take \
+         up room: a cleanup leaves them alone until they are deleted."
+            .into(),
+    ];
+    for g in generations(d) {
+        if let Some(c) = g.current {
+            let older = match g.older() {
+                0 => String::new(),
+                n => format!(", with {} older kept", count(n as u64)),
+            };
+            p.push(format!("{}: generation {c} is current{older}.", g.name));
+        }
+    }
+    text("What's a generation?", p)
+}
+
+fn profile() -> Topic {
+    text(
+        "What's a profile?",
+        vec![
+            "A set of packages installed together. What you install with `nix profile` goes \
+             in yours; the whole system has one of its own. Changing a profile makes a new \
+             generation of it."
+                .into(),
+        ],
+    )
+}
+
+fn going_back(d: &Loaded) -> Topic {
+    let mut p = vec!["nix-trek won't do it for you, but these go back one generation:".into()];
+    if d.system.nixos {
+        p.push("The system: sudo nixos-rebuild switch --rollback".into());
+    }
+    p.push("Your profile: nix profile rollback".into());
+    if d.system.nixos {
+        p.push("You can also pick an older system from the menu when the machine starts.".into());
+    }
+    text("How do I go back?", p)
+}
+
+fn closure() -> Topic {
+    text(
+        "What's a closure?",
+        vec![
+            "Everything something needs to run: what it needs, what those need, and so on \
+             all the way down. Put all of it on a similar machine and it will run there. \
+             On this page, `a` lists it."
+                .into(),
+        ],
+    )
+}
+
+fn only_via() -> Topic {
+    text(
+        "What do \"only via\" and \"with deps\" mean?",
+        vec![
+            "\"With deps\" is a dependency's size with everything it needs. \"Only via\" \
+             is how much of that nothing else here brings in; — means it would all be \
+             needed anyway."
+                .into(),
+        ],
+    )
+}
+
+fn recipe() -> Topic {
+    text(
+        "What's a recipe (.drv)?",
+        vec![
+            "The exact instructions for building one thing. Nix writes one for a package \
+             and for everything needed to build it, even when it then downloads the \
+             package ready-made. That's why there are so many; they are tiny."
+                .into(),
+        ],
+    )
+}
+
+fn run_or_build() -> Topic {
+    text(
+        "Why does building need so much more than running?",
+        vec![
+            "Running a program takes a few libraries. Building it takes compilers, source \
+             code, and whatever it took to build those. You rarely have it all, because \
+             Nix usually downloads things ready-made."
+                .into(),
+        ],
+    )
+}
+
+fn kept_or_used() -> Topic {
+    text(
+        "\"Kept alive by\" or \"used by\"?",
+        vec![
+            "Used by: the things that point straight at this one. Kept alive by: the \
+             roots that lead to it, however many steps away. Only the roots decide \
+             whether a cleanup deletes it."
+                .into(),
+        ],
+    )
+}
+
+fn key_line(t: &Theme, k: &str, v: &str) -> Line<'static> {
+    Line::from(vec![
+        Span::styled(format!("{k:<11}"), t.accent()),
+        Span::raw(v.to_string()),
+    ])
+}
+
+fn symbols(t: &Theme) -> Topic {
+    let shape = |s: &str, v: &str| {
+        Body::Line(Line::from(vec![
+            Span::styled(format!("{s}   "), t.heading()),
+            Span::raw(v.to_string()),
+        ]))
+    };
+    let swatch = |style: Style, v: &str| {
+        Body::Line(Line::from(vec![
+            Span::styled("██  ", style),
+            Span::raw(v.to_string()),
+        ]))
+    };
+    Topic {
+        title: "Symbols and colours".into(),
+        body: vec![
+            Body::Text("The shape says what something is:".into()),
+            shape("◆", "a root: something that keeps paths alive"),
+            shape("●", "a store path"),
+            shape("■", "a group of paths"),
+            Body::Text("The colour says how it's doing, on any shape:".into()),
+            swatch(t.live(), "kept by one kind of root"),
+            swatch(t.shared(), "shared: kept by two or more kinds"),
+            swatch(t.dead(), "dead: a cleanup would delete it"),
+            swatch(t.current(), "current: the generation in use now"),
+            swatch(t.muted(), "a root that frees nothing by itself"),
+        ],
+    }
+}
+
+fn all_keys(t: &Theme) -> Topic {
+    let keys: Keys = &[
+        ("↑ ↓  j k", "move"),
+        ("PgUp PgDn", "move a page (g / G: top / bottom)"),
+        ("⏎  →  l", "open, or go down to what this needs"),
+        ("esc ←  h", "back one step; from a page's start, home"),
+        ("1 2 3 tab", "home, generations, space"),
+        ("w", "why this is here"),
+        ("f", "what removing this root would free"),
+        ("a", "direct needs, or all of them"),
+        ("b", "what building this takes"),
+        ("/", "search the whole store by name"),
+        ("c", "the Nix commands for here"),
+        ("y", "copy the selected store path"),
+        ("s", "name running programs, with sudo"),
+        ("i", "show or hide the inspector"),
+        ("r", "refresh (it also happens by itself)"),
+        ("q  ctrl-c", "quit"),
+    ];
+    Topic {
+        title: "All keys".into(),
+        body: keys
+            .iter()
+            .map(|(k, v)| Body::Line(key_line(t, k, v)))
+            .collect(),
+    }
+}
+
+fn topics(t: &Theme, d: Option<&Loaded>, view: &View) -> Vec<Topic> {
+    let mut v = match d {
+        None => vec![],
+        Some(d) => match view {
+            View::Home => vec![store(d), generation(d), root(d), dead(d)],
+            View::Space => vec![root(d), dead(d), frees(d), store(d)],
+            View::Generations => vec![generation(d), profile(), going_back(d), frees(d)],
+            View::AllRoots | View::Category(_) => vec![root(d), frees(d), generation(d)],
+            View::Group(..) | View::Shared | View::Frees(_) => vec![frees(d), root(d), dead(d)],
+            View::Dead => vec![dead(d), root(d)],
+            View::Why(_) => vec![kept_or_used(), root(d)],
+            View::Needs(_) | View::NeedsAll(_) => {
+                vec![closure(), only_via(), run_or_build(), recipe()]
+            }
+            View::Build(..) => vec![recipe(), run_or_build()],
+            View::Search(_) => vec![store(d), recipe(), dead(d)],
+        },
+    };
+    v.push(symbols(t));
+    v.push(all_keys(t));
+    if let Some(d) = d {
+        let limits = report::limits(d);
+        if !limits.is_empty() {
+            v.push(text(
+                &format!("What nix-trek can't see right now ({})", limits.len()),
+                limits.iter().map(crate::cli::limit_text).collect(),
+            ));
+        }
+    }
+    v
+}
+
+/// Words wrapped to `w` columns.
+fn wrap(s: &str, w: usize) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut line = String::new();
+    for word in s.split_whitespace() {
+        if !line.is_empty() && line.width() + 1 + word.width() > w {
+            out.push(std::mem::take(&mut line));
+        }
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        line.push_str(word);
+    }
+    if !line.is_empty() {
+        out.push(line);
+    }
+    out
+}
+
+pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
+    let t = app.theme;
+    let view = app.level().view.clone();
+    let topics = topics(&t, app.data.as_deref(), &view);
+    let Some(h) = &mut app.help else { return };
+    h.open.resize(topics.len(), false);
+    h.selected = h.selected.min(topics.len().saturating_sub(1));
+
+    let w = 76.min(area.width.saturating_sub(4));
+    let inner = w.saturating_sub(4) as usize;
+    let (title, about, keys) = page(&view);
+    let mut lines: Vec<Line> = wrap(about, inner).into_iter().map(Line::from).collect();
+    lines.push(Line::from(""));
+    lines.extend(keys.iter().map(|(k, v)| key_line(&t, k, v)));
+    lines.push(Line::from(""));
+    lines.push(Line::from(Span::styled("new to Nix?", t.heading())));
+    h.spans.clear();
+    for (i, topic) in topics.into_iter().enumerate() {
+        if topic.title == "Symbols and colours" {
+            lines.push(Line::from(""));
+            lines.push(Line::from(Span::styled("about nix-trek", t.heading())));
+        }
+        let start = lines.len();
+        let open = h.open[i];
+        let title = Line::from(vec![
+            Span::styled(if open { "▾ " } else { "▸ " }, t.accent()),
+            Span::raw(format!(
+                "{:<w$}",
+                ellipsize(&topic.title, inner.saturating_sub(2)),
+                w = inner.saturating_sub(2)
+            )),
+        ]);
+        lines.push(if i == h.selected {
+            title.patch_style(t.selected())
+        } else {
+            title
+        });
+        if open {
+            for b in topic.body {
+                match b {
+                    Body::Text(s) => {
+                        if lines.len() > start + 1 {
+                            lines.push(Line::from(""));
+                        }
+                        let rows = wrap(&s, inner.saturating_sub(4));
+                        lines.extend(rows.into_iter().map(|r| Line::from(format!("  {r}"))));
+                    }
+                    Body::Line(mut l) => {
+                        l.spans.insert(0, Span::raw("  "));
+                        lines.push(l);
+                    }
+                }
+            }
+            lines.push(Line::from(""));
+        }
+        // The introduction counts as part of the first topic, so going up
+        // to it brings the introduction back.
+        h.spans
+            .push((if i == 0 { 0 } else { start }, lines.len() - 1));
+    }
+
+    // As tall as the text, up to the screen; taller text scrolls.
+    let height = (lines.len() as u16 + 3).min(area.height.saturating_sub(2));
+    let shown = height.saturating_sub(3) as usize;
+    h.height = shown;
+    if let Some(&(start, end)) = h.spans.get(h.selected) {
+        if end - start < shown {
+            // The whole topic fits: show all of it.
+            h.offset = h.offset.clamp((end + 1).saturating_sub(shown), start);
+        } else {
+            h.offset = h.offset.clamp(start, end + 1 - shown);
+        }
+    }
+    h.offset = h.offset.min(lines.len().saturating_sub(shown));
+    let more = lines.len() > h.offset + shown;
+    let mut body: Vec<Line> = lines.into_iter().skip(h.offset).take(shown).collect();
+    body.resize(shown, Line::from(""));
+    body.push(Line::from(vec![
+        Span::styled("↑↓", t.accent()),
+        Span::styled(" choose  ", t.muted()),
+        Span::styled("⏎", t.accent()),
+        Span::styled(" read  ", t.muted()),
+        Span::styled("esc", t.accent()),
+        Span::styled(if more { " close   ↓ more" } else { " close" }, t.muted()),
+    ]));
+    let popup = Rect {
+        x: area.x + (area.width - w) / 2,
+        y: area.y + (area.height - height) / 2,
+        width: w,
+        height,
+    };
+    f.render_widget(Clear, popup);
+    let block = super::ui::block(
+        &t,
+        Line::from(Span::styled(format!(" help: {title} "), t.accent())),
+    );
+    f.render_widget(Paragraph::new(body).block(block), popup);
+}

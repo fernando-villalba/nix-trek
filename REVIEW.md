@@ -28,13 +28,15 @@ nix develop --command cargo run --release -- roots --sudo   # names running prog
 
 Things worth trying in the app:
 
-1. **Overview**: the rows add up to the store total (footer says so).
+0. **Home** (**1**): a card per page. **⏎** or a number opens one; **esc**
+   comes back. **?** on any page explains it, and Nix, with your numbers.
+1. **Space** (**3**): the rows add up to the store total (footer says so).
 2. **⏎ on "system generations"**, then **f** on a generation: the list of
    exactly what removing it would free. Generation 2 on the VM frees 2 MiB
    of its 998 MiB closure; the inspector says why.
 3. **⏎ on any path** in that list: what it needs; **w**: why it is here. The
    trail at the top is your trek. **esc** walks back.
-4. **2**: every root, sorted by what it frees alone, with a bar of what it
+4. **2**: your generations. **3**, then "every root" at the bottom: sorted by what it frees alone, with a bar of what it
    frees alone (▓) against what it shares (░). At the bottom (**G**), the
    sharing map: shared space grouped by exactly which roots keep it. The
    cursor on a root marks its groups with ▸; **⏎** on a group opens its

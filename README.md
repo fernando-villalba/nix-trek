@@ -4,30 +4,23 @@ See what is on your Nix system, why it is there, and what removing it would
 free.
 
 ```
-╭ nix-trek ──────────────────────────────────────────────────────────────────────── NixOS · Nix 2.31.5 ╮
-│ store 4.7 GiB  █████████████████████████▓▓▓▓▓▓░░░░░░░  kept 3.8 GiB (685 MiB shared) · dead 951 MiB  │
-│ 7,044 paths · 148 roots (129 hidden) · system generation 6 (booted 2) · just read · 1 limit (?)      │
-│ ⚠ gc would free 951 MiB · nothing in use would be lost · see dead                                    │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────────╯
-╭ ¹overview  ²roots ──────────────────────────────────────────────╮╭ inspector ────────────────────────╮
-│ overview                                                        ││ ■ system generations              │
-│   WHERE THE SPACE IS                           share       size ││                                   │
-│                                                                 ││ size          864 MiB             │
-│   kept by one kind of root                                      ││ paths         3,804               │
-│     ■ running programs                           47%    2.2 GiB ││ root links    8                   │
-│     ■ system generations                         18%    864 MiB ││                                   │
-│     ■ dev shells                                  1%   45.2 MiB ││ Space that system generations     │
-│     ■ profile generations                        <1%    7.0 MiB ││ keep and nothing else does.       │
-│     ■ build results                              <1%    6.0 MiB ││ Removing all of them would free   │
-│     ■ other roots                                <1%   10.3 KiB ││ it.                               │
-│     ■ channels (nixpkgs sources)                 <1%    1.7 KiB ││                                   │
-│   ■ shared by 2+ kinds of root                   14%    685 MiB ││ biggest here (frees alone)        │
-│   ■ dead (gc would free)                         20%    951 MiB ││   8.5 MiB system, gen…nt system)  │
-│                                                                 ││   2.0 MiB system, gen…2 (booted)  │
-│                                                                 ││   945 KiB system, generation 1    │
-│                                  2/9 · rows add up to 4.7 GiB ✓ ││   199 KiB system, generation 4    │
-╰─────────────────────────────────────────────────────────────────╯╰───────────────────────────────────╯
- ↑↓ move  ⏎ open  w why  f frees  / search  1 2 tabs  c nix commands  s sudo roots  ? help  q quit
+ nix-trek   just read                                          NixOS · Nix 2.31.5
+╭ ¹home  ²generations  ³space ─────────────────────────────────────────────────╮
+│ ╭ ²generations  what can I go back to? ────────────────────────────────────╮ │
+│ │ system           generation 6 is current · 5 older                       │ │
+│ │ your profile     generation 6 is current · 5 older                       │ │
+│ │ root's channels  generation 1 is current                                 │ │
+│ ╰──────────────────────────────────────────────────────────────────────────╯ │
+│ ╭ ³space  what's taking up room? ──────────────────────────────────────────╮ │
+│ │ 4.8 GiB  ██████████▓▓▓▓▓▓▓░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░                │ │
+│ │ kept 1.6 GiB (679 MiB shared) · dead 3.1 GiB                             │ │
+│ │ ⚠ 3.1 GiB can be cleaned up: nothing needs it                            │ │
+│ │ 7,074 paths · 118 roots (98 hidden)                                      │ │
+│ ╰──────────────────────────────────────────────────────────────────────────╯ │
+│                                                                              │
+│   New to Nix? ? explains any page, using your own system.                    │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ ↑↓ move  ⏎ open  / search  c nix commands  s sudo roots  ? help  q quit
 ```
 
 Nix knows everything shown here, but spreads it across a dozen commands
@@ -39,8 +32,7 @@ with different vocabularies. nix-trek puts it in one place:
   not the 998 MiB its closure weighs, because generation 3 shares the rest.
 - **Why something is kept.** Select any path to see the roots holding it
   and what uses it directly, one level at a time.
-- **The Nix command behind every view**, shown at the bottom, one key to
-  copy. Where Nix has no command for it, nix-trek says so.
+- **The Nix command behind every view**, one key away (`c`). Where Nix has no command for it, nix-trek says so.
 
 nix-trek only reads. It never changes the store or its database.
 
@@ -72,8 +64,9 @@ tab-separated text.
 In the app: Enter shows what the selection needs (keep going down), `w`
 asks why it's here, `f` lists what removing a root would free, `/` searches the whole store by name, and `c`
 lists the Nix commands for what you're looking at, each explained, ready to copy.
-The roots tab ends with the sharing map: shared space grouped by exactly
-which roots keep it. The key bar shows only the keys that work on the
+Space leads to every root, and to the sharing map: shared space grouped by
+exactly which roots keep it. `?` explains the page you are on, and Nix
+itself, using your own system's numbers. The key bar shows only the keys that work on the
 selected row.
 
 Nix hides from normal users which running program holds a path. Pass
