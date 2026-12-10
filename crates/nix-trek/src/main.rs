@@ -33,12 +33,14 @@ USAGE
   nix-trek roots                every GC root, with what it frees alone
   nix-trek shared               shared space, grouped by the exact roots that share it
   nix-trek why <path|name>      why it is here: the roots that keep it, the shortest route, its users
-  nix-trek closure <path|name>  what it needs: each direct dependency, and what only it brings in
+  nix-trek closure <path|name>  what it needs directly, and what only each dependency brings in
+                                (--all: everything it needs, at every level)
   nix-trek impact <path|name>   what keeps something alive, and what removing that frees
   nix-trek config               the effective settings, and where each came from
 
 OPTIONS
   --json            print JSON (schema 1) instead of text
+  --all             closure only: list everything it needs, not just the first level
   --watch           status only: print again whenever the store, roots or profiles change
   --sudo            read GC roots with sudo, to name the running programs Nix hides
   --color <when>    auto, always or never                 [NIX_TREK_COLOR]
@@ -71,6 +73,7 @@ struct Args {
     cmd: Cmd,
     json: bool,
     watch: bool,
+    all: bool,
     sudo: bool,
     flags: HashMap<&'static str, String>,
 }
@@ -82,6 +85,7 @@ fn parse_args() -> Result<Args, String> {
         cmd: Cmd::Tui,
         json: false,
         watch: false,
+        all: false,
         sudo: false,
         flags: HashMap::new(),
     };
@@ -92,6 +96,7 @@ fn parse_args() -> Result<Args, String> {
             Short('V') | Long("version") => a.cmd = Cmd::Version,
             Long("json") => a.json = true,
             Long("watch") => a.watch = true,
+            Long("all") => a.all = true,
             Long("sudo") => a.sudo = true,
             Long(name) if SETTINGS.iter().any(|s| s.key == name) => {
                 let key = SETTINGS.iter().find(|s| s.key == name).unwrap().key;
@@ -130,6 +135,9 @@ fn parse_args() -> Result<Args, String> {
     }
     if a.watch && a.cmd != Cmd::Status {
         return Err("--watch works with `status` only".into());
+    }
+    if a.all && !matches!(a.cmd, Cmd::Closure(_)) {
+        return Err("--all works with `closure` only".into());
     }
     Ok(a)
 }
@@ -357,9 +365,14 @@ fn main() -> ExitCode {
                                 (Cmd::Why(_), false) => {
                                     print!("{}", cli::why(&l, &mut e, id, &painter, plain))
                                 }
-                                (_, true) => print_json(&report::closure_doc(&l, &mut e, id), true),
+                                (_, true) => {
+                                    print_json(&report::closure_doc(&l, &mut e, id, args.all), true)
+                                }
                                 (_, false) => {
-                                    print!("{}", cli::closure(&l, &mut e, id, &painter, plain))
+                                    print!(
+                                        "{}",
+                                        cli::closure(&l, &mut e, id, args.all, &painter, plain)
+                                    )
                                 }
                             }
                         }

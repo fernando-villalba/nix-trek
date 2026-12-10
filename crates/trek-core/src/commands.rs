@@ -263,6 +263,23 @@ pub fn references(path: &str) -> Shown {
     )
 }
 
+/// A path and everything it needs, at any depth.
+pub fn requisites(path: &str) -> Shown {
+    shown(
+        format!("nix-store -qR {}", quote(path)),
+        None,
+        "Lists this path and everything it needs, at every level down: its closure.",
+        vec![
+            part("-q", "query the store (short for --query)"),
+            part("-R", "follow references all the way down (--requisites)"),
+        ],
+    )
+    .differs(
+        "Nix prints paths only; nix-trek adds sizes, biggest first. The newer `nix path-info \
+         -r` prints the same list.",
+    )
+}
+
 /// Finding store paths by name.
 pub fn search(sys: &System, query: &str) -> Shown {
     let mut parts = flag_part(sys);

@@ -70,6 +70,14 @@ impl Explorer {
         (bytes, paths)
     }
 
+    /// A path and everything it needs, at any depth, biggest first.
+    pub fn closure_list(&mut self, snap: &Snapshot, path: u32) -> Vec<u32> {
+        let mut all = Vec::new();
+        self.marks.reach(&snap.refs, &[path], |v| all.push(v));
+        all.sort_by_key(|&v| (std::cmp::Reverse(snap.nar_size[v as usize]), v));
+        all
+    }
+
     /// The direct dependencies of `path`, biggest "only via" first.
     pub fn dependencies(&mut self, snap: &Snapshot, path: u32) -> Vec<Dep> {
         let direct: Vec<u32> = snap
@@ -292,6 +300,26 @@ mod tests {
             for d in &deps {
                 assert!(d.only_via_bytes <= d.closure_bytes);
                 assert_ne!(d.path, v, "no self-references");
+            }
+        }
+    }
+
+    #[test]
+    fn closure_list_is_the_whole_closure_once_each() {
+        for seed in 0..50 {
+            let s = random_store(seed, 25);
+            let mut e = Explorer::new(&s);
+            for v in 0..s.len() as u32 {
+                let list = e.closure_list(&s, v);
+                let (bytes, paths) = e.closure(&s, v);
+                let mut unique = list.clone();
+                unique.sort_unstable();
+                unique.dedup();
+                assert_eq!(unique.len(), list.len());
+                assert_eq!(list.len() as u32, paths);
+                assert!(list.contains(&v));
+                let sum: u64 = list.iter().map(|&p| s.nar_size[p as usize]).sum();
+                assert_eq!(sum, bytes);
             }
         }
     }

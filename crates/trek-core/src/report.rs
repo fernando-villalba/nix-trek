@@ -494,6 +494,9 @@ pub struct ClosureDoc {
     pub closure_paths: u32,
     /// Its direct dependencies, biggest `only_via_bytes` first.
     pub dependencies: Vec<DepDoc>,
+    /// With `--all`: the path and everything it needs, biggest first.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub closure: Option<Vec<PathRef>>,
     pub commands: Vec<Shown>,
 }
 
@@ -558,7 +561,8 @@ pub fn why_doc(l: &Loaded, e: &mut Explorer, path: u32) -> WhyDoc {
     }
 }
 
-pub fn closure_doc(l: &Loaded, e: &mut Explorer, path: u32) -> ClosureDoc {
+/// `all` lists the whole closure too, not only the direct dependencies.
+pub fn closure_doc(l: &Loaded, e: &mut Explorer, path: u32, all: bool) -> ClosureDoc {
     let s = &l.snapshot;
     let (closure_bytes, closure_paths) = e.closure(s, path);
     let full = s.full_path(path);
@@ -583,8 +587,18 @@ pub fn closure_doc(l: &Loaded, e: &mut Explorer, path: u32) -> ClosureDoc {
                 only_via_paths: d.only_via_paths,
             })
             .collect(),
+        closure: all.then(|| {
+            e.closure_list(s, path)
+                .into_iter()
+                .map(|v| path_ref(l, v))
+                .collect()
+        }),
         commands: vec![
-            commands::references(&full),
+            if all {
+                commands::requisites(&full)
+            } else {
+                commands::references(&full)
+            },
             commands::closure(&l.system, &full),
         ],
         path: full,

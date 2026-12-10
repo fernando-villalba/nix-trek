@@ -236,6 +236,11 @@ dependency: the part of its closure reached only through it. It is 0 when
 another dependency brings it in too. The answer depends only on the store,
 not on GC roots, so `closure` works even when roots can't be read.
 
+With `--all` there is also `closure`: the path itself and everything it
+needs at any depth, biggest first, each as `{"path", "name",
+"size_bytes"}`. Piped as text, `--all` prints `needs`, size and path lines
+in place of the `dep` lines.
+
 ## `nix-trek shared --json`
 
 The sharing map: shared space grouped by exactly which roots keep it.

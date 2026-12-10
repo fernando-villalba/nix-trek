@@ -47,6 +47,9 @@ pub enum View {
     Why(String),
     /// What a path needs: its direct dependencies (base name).
     Needs(String),
+    /// Everything a path needs, at any depth, itself included (`a` on the
+    /// needs page switches between the two).
+    NeedsAll(String),
     /// Store paths whose name contains the text.
     Search(String),
     /// One sharing group: the roots that keep it and its paths. Named by
@@ -407,7 +410,9 @@ impl App {
         let mut keep = self.stack.len();
         for (i, lvl) in self.stack.iter().enumerate() {
             let gone = match &lvl.view {
-                View::Frees(b) | View::Why(b) | View::Needs(b) => d.snapshot.lookup(b).is_none(),
+                View::Frees(b) | View::Why(b) | View::Needs(b) | View::NeedsAll(b) => {
+                    d.snapshot.lookup(b).is_none()
+                }
                 _ => false,
             };
             if gone {
@@ -553,6 +558,33 @@ impl App {
         self.frees_target().is_some()
     }
 
+    /// `a`: on a needs page, switch between the first level down and
+    /// everything. Same place in the trail, so esc still goes back from
+    /// either; the cursor stays on the same path when both list it.
+    pub fn toggle_all(&mut self) {
+        let Some(d) = &self.data else { return };
+        let view = match &self.level().view {
+            View::Needs(b) => View::NeedsAll(b.clone()),
+            View::NeedsAll(b) => View::Needs(b.clone()),
+            _ => {
+                self.toast("a works on a needs page: ⏎ on a root or a path opens it".into());
+                return;
+            }
+        };
+        let on = self.selected_path();
+        let (rows, truncated) = rows_for(d, &mut self.explorer, self.sharing.as_ref(), &view);
+        let at = rows
+            .iter()
+            .position(|r| on.is_some() && r.path() == on)
+            .unwrap_or(0);
+        let lvl = self.stack.last_mut().expect("the trail is never empty");
+        lvl.view = view;
+        lvl.selected = snap(&rows, at, 1);
+        lvl.offset = 0;
+        lvl.rows = rows;
+        lvl.truncated = truncated;
+    }
+
     /// `f`: what removing the selected root would free.
     pub fn open_frees(&mut self) {
         let target = self.frees_target();
@@ -668,6 +700,7 @@ impl App {
                 View::Frees(b) => format!("{} frees", short(d, b)),
                 View::Why(b) => format!("why {}", short(d, b)),
                 View::Needs(b) => format!("{} needs", short(d, b)),
+                View::NeedsAll(b) => format!("all {} needs", short(d, b)),
                 View::Search(q) => format!("search \"{}\"", trek_core::format::ellipsize(q, 24)),
                 View::Group(..) => "shared group".into(),
             })
@@ -946,6 +979,15 @@ pub fn rows_for(
             } else {
                 cap(deps.into_iter().map(Row::Dep).collect())
             }
+        }
+        View::NeedsAll(base) => {
+            let Some(p) = s.lookup(base) else {
+                return empty("this path is no longer in the store");
+            };
+            let e = ex.get_or_insert_with(|| Explorer::new(s));
+            // Never cut short: this is the list to copy or bundle from.
+            let all = e.closure_list(s, p);
+            (all.into_iter().map(Row::Path).collect(), None)
         }
         View::Search(q) => {
             if q.trim().is_empty() {

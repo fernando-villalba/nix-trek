@@ -748,15 +748,22 @@ pub fn closure(
     l: &Loaded,
     e: &mut trek_core::explore::Explorer,
     id: u32,
+    all: bool,
     p: &Painter,
     plain: bool,
 ) -> String {
-    let d = report::closure_doc(l, e, id);
+    let d = report::closure_doc(l, e, id, all);
     let mut o = String::new();
     if plain {
         let _ = writeln!(o, "path\t{}", d.path);
         let _ = writeln!(o, "closure_bytes\t{}", d.closure_bytes);
         let _ = writeln!(o, "closure_paths\t{}", d.closure_paths);
+        if let Some(all) = &d.closure {
+            for x in all {
+                let _ = writeln!(o, "needs\t{}\t{}", x.size_bytes, x.path);
+            }
+            return o;
+        }
         for x in &d.dependencies {
             let _ = writeln!(
                 o,
@@ -780,7 +787,19 @@ pub fn closure(
         plural(d.closure_paths as u64, "path", "paths")
     );
     let _ = writeln!(o);
-    if d.dependencies.is_empty() {
+    if let Some(all) = &d.closure {
+        let _ = writeln!(
+            o,
+            "{}",
+            p.paint(
+                Token::Heading,
+                format!("ALL {} PATHS, ITSELF INCLUDED", all.len())
+            )
+        );
+        for x in all {
+            let _ = writeln!(o, "{}  {}", rpad(&bytes(x.size_bytes), 10), x.name);
+        }
+    } else if d.dependencies.is_empty() {
         let _ = writeln!(o, "{}", p.paint(Token::Muted, "it needs nothing else"));
     } else {
         let w = d
@@ -817,6 +836,14 @@ pub fn closure(
         });
         let _ = writeln!(o);
         let _ = writeln!(o, "{}", p.paint(Token::Muted, "only via: what it would stop needing without this dependency; — means another dependency brings it in too"));
+        let _ = writeln!(
+            o,
+            "{}",
+            p.paint(
+                Token::Muted,
+                "only the first level down; --all lists everything, at every level"
+            )
+        );
     }
     let _ = writeln!(o);
     for c in &d.commands {

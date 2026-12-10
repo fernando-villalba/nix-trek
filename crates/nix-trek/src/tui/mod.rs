@@ -165,6 +165,7 @@ fn on_key(app: &mut App, k: KeyEvent) {
         }),
         KeyCode::Char('w') => app.open_why(),
         KeyCode::Char('f') => app.open_frees(),
+        KeyCode::Char('a') => app.toggle_all(),
         KeyCode::Char('/') => app.start_search(),
         KeyCode::Char('i') => {
             let auto = ratatui::crossterm::terminal::size()
@@ -622,5 +623,49 @@ mod tests {
         let out = render(&mut app, 160, 40);
         let bar = out.lines().rev().find(|l| l.contains("move")).unwrap();
         assert!(bar.contains("w why") && !bar.contains("f frees"), "{bar}");
+    }
+
+    #[test]
+    fn a_switches_between_direct_and_all_needs() {
+        let mut app = app();
+        // Off a needs page it only says where it works, and isn't offered.
+        let bar = |out: &str| {
+            out.lines()
+                .rev()
+                .find(|l| l.contains("move"))
+                .unwrap()
+                .to_string()
+        };
+        press(&mut app, KeyCode::Char('a'));
+        assert_eq!(app.stack.len(), 1);
+        assert!(!bar(&render(&mut app, 160, 40)).contains("a show all"));
+        // The current system: 2 direct needs, 3 paths with itself.
+        press(&mut app, KeyCode::Char('2'));
+        press(&mut app, KeyCode::Enter);
+        let depth = app.stack.len();
+        let out = render(&mut app, 160, 40);
+        assert!(out.contains("direct 2 · all 3"), "{out}");
+        assert!(bar(&out).contains("a show all"), "{out}");
+        // A running program's path isn't named twice.
+        assert!(out.contains("glibc-2.40  (in use)"), "{out}");
+        // glibc, which both lists have: the cursor stays on it.
+        press(&mut app, KeyCode::Down);
+        let on = app.selection_path();
+        press(&mut app, KeyCode::Char('a'));
+        assert_eq!(app.stack.len(), depth);
+        assert_eq!(app.level().rows.len(), 3);
+        assert_eq!(app.selection_path(), on);
+        assert!(bar(&render(&mut app, 160, 40)).contains("a direct only"));
+        press(&mut app, KeyCode::Char('c'));
+        let menu = render(&mut app, 160, 50);
+        assert!(menu.contains("nix-store -qR"), "{menu}");
+        assert!(menu.contains("nix-trek closure --all"), "{menu}");
+        press(&mut app, KeyCode::Esc);
+        // Narrow still shows both modes.
+        assert!(render(&mut app, 80, 30).contains("all 3"));
+        press(&mut app, KeyCode::Char('a'));
+        assert_eq!(app.level().rows.len(), 2);
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(app.stack.len(), depth - 1);
     }
 }

@@ -294,6 +294,13 @@ fn tabs<'a>(app: &App) -> Line<'a> {
 
 fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
     let t = app.theme;
+    // How many paths a needs page has in all (cached, with the impact).
+    let all = match &app.level().view {
+        View::Needs(b) | View::NeedsAll(b) => app.data.as_ref().and_then(|d| d.snapshot.lookup(b)),
+        _ => None,
+    }
+    .and_then(|p| app.impact_of(p))
+    .map_or(0, |i| i.closure_paths);
     let b = block(&t, tabs(app));
     let inner = b.inner(area);
     f.render_widget(b, area);
@@ -354,7 +361,7 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
     let level = app.level();
     f.render_widget(
         Paragraph::new(vec![
-            view_heading(&t, d, &level.view, app.typing, w),
+            view_heading(&t, d, &level.view, app.typing, all, w),
             Line::from(""),
         ]),
         head_area,
@@ -457,7 +464,14 @@ fn overview_columns(w: usize) -> (bool, bool) {
     (w >= base + 14 + 12, w >= base + 14)
 }
 
-fn view_heading<'a>(t: &Theme, d: &Loaded, view: &View, typing: bool, w: usize) -> Line<'a> {
+fn view_heading<'a>(
+    t: &Theme,
+    d: &Loaded,
+    view: &View,
+    typing: bool,
+    all: u32,
+    w: usize,
+) -> Line<'a> {
     match view {
         View::Overview => {
             let (bar, paths) = overview_columns(w);
@@ -503,15 +517,7 @@ fn view_heading<'a>(t: &Theme, d: &Loaded, view: &View, typing: bool, w: usize) 
             let name = super::app::subject(d, b);
             heading_cols(t, &format!("WHY IS {} HERE", ellipsize(&name, 40)), &[], w)
         }
-        View::Needs(b) => {
-            let name = super::app::subject(d, b);
-            heading_cols(
-                t,
-                &format!("WHAT {} NEEDS", ellipsize(&name, 36)),
-                &[("only via", 9), ("with deps", 9)],
-                w,
-            )
-        }
+        View::Needs(b) | View::NeedsAll(b) => needs_heading(t, d, view, b, all, w),
         View::Search(q) => {
             let cursor = if typing { "█" } else { "" };
             heading_cols(
@@ -522,6 +528,45 @@ fn view_heading<'a>(t: &Theme, d: &Loaded, view: &View, typing: bool, w: usize) 
             )
         }
     }
+}
+
+/// "WHAT hello NEEDS   direct 4 · all 5", the mode you are in standing out.
+fn needs_heading<'a>(
+    t: &Theme,
+    d: &Loaded,
+    view: &View,
+    base: &str,
+    all: u32,
+    w: usize,
+) -> Line<'a> {
+    let direct = d.snapshot.lookup(base).map_or(0, |p| {
+        let refs = d.snapshot.refs.succ(p);
+        refs.iter().filter(|&&c| c != p).count()
+    });
+    let whole = matches!(view, View::NeedsAll(_));
+    let mode = |on: bool| if on { t.heading() } else { t.muted() };
+    let cols: &[(&str, usize)] = if whole {
+        &[("size", 9)]
+    } else {
+        &[("only via", 9), ("with deps", 9)]
+    };
+    let (direct, all) = (format!("direct {direct}"), format!("all {all}"));
+    let right: usize = cols.iter().map(|(_, cw)| cw + 2).sum();
+    let fixed = "  WHAT  NEEDS    · ".width() + direct.width() + all.width() + right;
+    let room = w.saturating_sub(fixed).clamp(8, 36);
+    let name = ellipsize(&super::app::subject(d, base), room);
+    let mut spans = vec![
+        Span::styled(format!("  WHAT {name} NEEDS   "), t.muted()),
+        Span::styled(direct, mode(!whole)),
+        Span::styled(" · ", t.muted()),
+        Span::styled(all, mode(whole)),
+    ];
+    let used: usize = spans.iter().map(|s| s.content.width()).sum();
+    spans.push(Span::raw(" ".repeat(w.saturating_sub(used + right))));
+    for (c, cw) in cols {
+        spans.push(Span::styled(format!("  {c:>cw$}"), t.muted()));
+    }
+    Line::from(spans)
 }
 
 /// Left text plus right-aligned columns, fitted to `w`.
@@ -816,10 +861,16 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, cx: &RowCtx, w: u
 /// all called "profile" read as one until each says "your profile,
 /// generation 5".
 fn path_name<'a>(t: &Theme, d: &Loaded, p: u32) -> Vec<Span<'a>> {
-    let mut v = vec![Span::raw(d.snapshot.display_name(p).to_string())];
+    let name = d.snapshot.display_name(p);
+    let mut v = vec![Span::raw(name.to_string())];
     if let Some(i) = d.analysis.holders.iter().position(|h| h.target == p) {
+        // A running program's root is named after the path itself.
+        let whose = report::describe_holder(d, i);
         v.push(Span::styled(
-            format!("  {}", report::describe_holder(d, i)),
+            format!(
+                "  {}",
+                whose.strip_prefix(name).unwrap_or(&whose).trim_start()
+            ),
             t.muted(),
         ));
     }
@@ -1425,6 +1476,11 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
     if app.can_free() {
         keys.push(("f", "frees"));
     }
+    match app.level().view {
+        View::Needs(_) => keys.push(("a", "show all")),
+        View::NeedsAll(_) => keys.push(("a", "direct only")),
+        _ => {}
+    }
     keys.extend([("/", "search"), ("1 2", "tabs"), ("c", "nix commands")]);
     if app.can_why() {
         keys.push(("y", "copy path"));
@@ -1440,7 +1496,7 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
             .sum::<usize>()
             + 1
     };
-    for drop in ["y", "r", "1 2", "s", "/", "f", "c", "w"] {
+    for drop in ["y", "r", "1 2", "s", "/", "f", "c", "w", "a"] {
         if width(&keys) <= area.width as usize {
             break;
         }
@@ -1517,6 +1573,7 @@ fn page_shown(d: &Loaded, view: &View, route: Option<u32>) -> Option<Shown> {
             None => commands::roots_of(&path(b)?),
         },
         View::Needs(b) => commands::references(&path(b)?),
+        View::NeedsAll(b) => commands::requisites(&path(b)?),
         View::Search(q) if !q.trim().is_empty() => commands::search(&d.system, q),
         View::Search(_) => return None,
         View::Group(..) => commands::shared_groups(),
@@ -1530,7 +1587,7 @@ pub fn command_menu(app: &mut App) -> Option<CommandMenu> {
     let sel = app.selection_path();
     let view = app.level().view.clone();
     let page_path = match &view {
-        View::Why(b) | View::Needs(b) | View::Frees(b) => {
+        View::Why(b) | View::Needs(b) | View::NeedsAll(b) | View::Frees(b) => {
             app.data.as_ref().and_then(|d| d.snapshot.lookup(b))
         }
         _ => None,
@@ -1589,6 +1646,7 @@ pub fn command_menu(app: &mut App) -> Option<CommandMenu> {
                 );
             }
             add(&group, "needs", commands::references(&full));
+            add(&group, "all", commands::requisites(&full));
             add(&group, "size", commands::closure(sys, &full));
             add(&group, "roots", commands::roots_of(&full));
         }
@@ -1613,6 +1671,12 @@ pub fn command_menu(app: &mut App) -> Option<CommandMenu> {
             "roots".into(),
             "Every GC root with what it frees alone.",
         )),
+        View::NeedsAll(_) => page_path.map(|p| {
+            script(
+                format!("closure --all {}", s.full_path(p)),
+                "Everything it needs, at every level down, biggest first.",
+            )
+        }),
         View::Needs(_) => page_path.map(|p| {
             script(
                 format!("closure {}", s.full_path(p)),
@@ -1843,6 +1907,7 @@ fn draw_help(f: &mut Frame, app: &App, area: Rect) {
             "go up: why this is here (its roots, the route, its users)",
         ),
         key("f", "what removing this root would free"),
+        key("a", "on a needs page: direct needs, or all at every level"),
         key("/", "search the whole store by name"),
         key("esc ←  h", "back one step along the trail"),
         key("1  2  tab", "overview, roots"),

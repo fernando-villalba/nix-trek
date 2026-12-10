@@ -1188,6 +1188,15 @@ the screens.
   one profile listed four times.
 - Inspector labels share one column, so "↑ kept alive by" no longer runs
   into its value.
+- `a` on a needs page switches between *direct* (one level down, the
+  default) and *all*: the whole closure as one list, biggest first, the
+  path itself included so the rows add up to "with deps". It is never cut
+  short. A switch, not a page: same question, two depths, same place in
+  the trail. `nix-trek closure --all` prints it and `c` offers
+  `nix-store -qR`. This is what a path needs to *run*; what it took to
+  *build* will be its own view. Finding the recipe for that: use
+  `--valid-derivers`, because the recorded deriver (`-qd`) can name a
+  `.drv` that isn't here while another one that makes the same output is.
 - The key bar shows only the keys that work on the selected row: no `w`
   or `y` on a bucket or a group, no `f` on a path no root points at.
 - In the app: the why view (`w`), what-it-needs (Enter) with "only via"
