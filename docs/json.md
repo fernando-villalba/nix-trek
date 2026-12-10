@@ -160,10 +160,22 @@ argument can be a store path, a path inside one, a symlink into the store
   "frees_if_holders_removed_paths": 2582,
   "estimate": true,
   "commands": [
-    {"command": "nix-store --query --roots /nix/store/f5gq…", "note": "old CLI: the new `nix` command has no equivalent"}
+    {"command": "nix-store --query --roots /nix/store/f5gq…",
+     "note": "old CLI: the new `nix` command has no equivalent",
+     "what": "Lists the GC roots that keep this path alive, directly or through other paths.",
+     "parts": [{"part": "--query --roots", "meaning": "which roots reach this path through references"}],
+     "differs": "Without root, roots held by running programs show as `{censored}`.",
+     "changes": "deletes root links whose target no longer exists (a `result` you removed, say)",
+     "needs_root": false}
   ]
 }
 ```
+
+Each entry in `commands` is what the TUI's `c` dialog shows: `command`
+(null when Nix has nothing close), `note`, `what` (one sentence), `parts`
+(the pieces worth explaining), `differs` (where its answer differs from
+nix-trek's, or null), `changes` (what running it changes besides printing,
+or null when it only reads) and `needs_root`.
 
 `frees_if_holders_removed_*` is **GC impact only**: what gc could delete
 from the store as it is now. Removing a package from your configuration and

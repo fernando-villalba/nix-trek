@@ -32,10 +32,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         f.render_widget(msg, area);
         return;
     }
-    let [header, body, strip, keys] = Layout::vertical([
+    let [header, body, keys] = Layout::vertical([
         Constraint::Length(5),
         Constraint::Min(6),
-        Constraint::Length(1),
         Constraint::Length(1),
     ])
     .areas(area);
@@ -54,7 +53,6 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     if let Some(s) = side {
         draw_inspector(f, app, s);
     }
-    draw_strip(f, app, strip);
     draw_keys(f, app, keys);
 
     if let Some((msg, at)) = &app.toast
@@ -64,6 +62,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     }
     if app.help {
         draw_help(f, app, area);
+    }
+    if let Some(s) = &app.command {
+        draw_command(f, &app.theme, s, area);
     }
 }
 
@@ -1028,31 +1029,40 @@ fn path_card<'a>(t: &Theme, d: &Loaded, p: u32, imp: Option<&Impact>, w: usize) 
 
 // --- command strip, keys, overlays ----------------------------------------------
 
-fn shown_for(app: &App) -> Shown {
-    let Some(d) = &app.data else {
-        return Shown {
-            command: None,
-            note: None,
-        };
-    };
-    match app.selected_row() {
+/// The Nix command for what is selected, as the `c` dialog shows it.
+pub fn shown_for(app: &App) -> Option<Shown> {
+    let d = app.data.as_ref()?;
+    Some(match app.selected_row() {
         Some(Row::Bucket(Bucket::Dead)) => commands::dead(),
-        Some(Row::Bucket(_)) => commands::computed(),
+        Some(Row::Bucket(Bucket::Shared)) => commands::shared(),
+        Some(Row::Bucket(Bucket::Only(c))) => {
+            commands::category(&d.system, *c, profile_of(d, *c).as_deref())
+        }
         Some(Row::Holder(i)) => commands::closure(
             &d.system,
             &d.snapshot.full_path(d.analysis.holders[*i].target),
         ),
         Some(Row::Path(p)) => commands::roots_of(&d.snapshot.full_path(*p)),
         _ => match app.level().view {
-            View::AllRoots | View::Category(_) => commands::roots(),
+            View::Category(c) => commands::category(&d.system, c, profile_of(d, c).as_deref()),
+            View::AllRoots => commands::roots(),
             _ => commands::store_total(&d.system),
         },
-    }
+    })
 }
 
-/// The command `c` copies, if any.
-pub fn command_to_copy(app: &App) -> Option<String> {
-    shown_for(app).command
+/// The profile behind a kind of root (`/nix/var/nix/profiles/system` for
+/// `system-3-link`), preferring the current generation's.
+fn profile_of(d: &Loaded, c: Category) -> Option<String> {
+    let mut roots: Vec<&trek_core::roots::Root> =
+        d.roots.iter().filter(|r| r.kind.category() == c).collect();
+    roots.sort_by_key(|r| !r.current);
+    roots.iter().find_map(|r| {
+        let stem = r.link.strip_suffix("-link")?;
+        let (profile, n) = stem.rsplit_once('-')?;
+        n.parse::<u32>().ok()?;
+        Some(profile.to_string())
+    })
 }
 
 /// The path `y` copies, if any.
@@ -1065,36 +1075,13 @@ pub fn path_to_copy(app: &App) -> Option<String> {
     }
 }
 
-fn draw_strip(f: &mut Frame, app: &App, area: Rect) {
-    let t = &app.theme;
-    let s = shown_for(app);
-    let w = area.width as usize;
-    let mut spans = Vec::new();
-    match (&s.command, s.note) {
-        (Some(c), note) => {
-            let mut note = note.map(|n| format!("  {n}")).unwrap_or_default();
-            // The command matters more than the note: drop the note first.
-            if w < c.width() + note.width() + 4 && w < 60 + note.width() {
-                note.clear();
-            }
-            let room = w.saturating_sub(note.width() + 4);
-            spans.push(Span::styled(" $ ", t.accent()));
-            spans.push(Span::raw(ellipsize(c, room.max(20))));
-            spans.push(Span::styled(note, t.muted()));
-        }
-        (None, Some(n)) => spans.push(Span::styled(format!(" {n}"), t.muted())),
-        (None, None) => {}
-    }
-    f.render_widget(Paragraph::new(Line::from(spans)), area);
-}
-
 fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
     let t = &app.theme;
     let mut keys: Vec<(&str, &str)> = vec![("↑↓", "move"), ("⏎", "open")];
     if app.stack.len() > 1 {
         keys.push(("esc", "back"));
     }
-    keys.extend([("1 2", "tabs"), ("c", "copy cmd"), ("y", "copy path")]);
+    keys.extend([("1 2", "tabs"), ("c", "nix command"), ("y", "copy path")]);
     if app.data.as_ref().is_some_and(|d| d.hidden_roots() > 0) {
         keys.push(("s", "sudo roots"));
     }
@@ -1135,6 +1122,107 @@ fn draw_toast(f: &mut Frame, t: &Theme, msg: &str, body: Rect) {
     );
 }
 
+/// Rows `lines` take when wrapped to `w` columns (word wrapping can take a
+/// little more; the caller leaves a spare row).
+fn wrapped_rows(lines: &[Line], w: usize) -> usize {
+    lines
+        .iter()
+        .map(|l| l.width().max(1).div_ceil(w.max(1)))
+        .sum()
+}
+
+/// The `c` dialog: the command, what it does, its parts, what it changes,
+/// and how its answer differs from nix-trek's.
+fn draw_command(f: &mut Frame, t: &Theme, s: &Shown, area: Rect) {
+    let w = 78.min(area.width.saturating_sub(4));
+    let inner = w.saturating_sub(4) as usize;
+    let mut lines: Vec<Line> = Vec::new();
+    match &s.command {
+        Some(c) => lines.push(Line::from(vec![
+            Span::styled("$ ", t.accent()),
+            Span::styled(c.clone(), t.heading()),
+        ])),
+        None => lines.push(Line::from(Span::styled(
+            "no Nix command gives this",
+            t.heading(),
+        ))),
+    }
+    if let Some(n) = s.note {
+        lines.push(Line::from(Span::styled(n, t.muted())));
+    }
+    lines.push(Line::from(""));
+    lines.push(Line::from(s.what.clone()));
+    if !s.parts.is_empty() {
+        lines.push(Line::from(""));
+        let pw = s.parts.iter().map(|p| p.part.width()).max().unwrap_or(0);
+        let pw = pw.min(inner / 2);
+        for p in &s.parts {
+            lines.push(Line::from(vec![
+                Span::styled(format!("  {:<pw$}  ", ellipsize(&p.part, pw)), t.accent()),
+                Span::styled(p.meaning, t.muted()),
+            ]));
+        }
+    }
+    if s.command.is_some() {
+        lines.push(Line::from(""));
+        lines.push(match s.changes {
+            None => Line::from(vec![
+                Span::styled("✓ ", t.live()),
+                Span::raw("only reads; changes nothing"),
+            ]),
+            Some(c) => Line::from(vec![
+                Span::styled("! ", t.warn()),
+                Span::raw(format!("reads, and also {c}")),
+            ]),
+        });
+        if s.needs_root {
+            lines.push(Line::from(vec![
+                Span::styled("! ", t.warn()),
+                Span::raw("needs sudo for the full answer"),
+            ]));
+        }
+    }
+    if let Some(d) = &s.differs {
+        lines.push(Line::from(""));
+        lines.push(Line::from(Span::styled(
+            "compared with nix-trek",
+            t.heading(),
+        )));
+        lines.push(Line::from(Span::styled(d.clone(), t.muted())));
+    }
+    lines.push(Line::from(""));
+    lines.push(Line::from(if s.command.is_some() {
+        vec![
+            Span::styled("c", t.accent()),
+            Span::styled(" copy and close   ", t.muted()),
+            Span::styled("esc", t.accent()),
+            Span::styled(" close", t.muted()),
+        ]
+    } else {
+        vec![
+            Span::styled("esc", t.accent()),
+            Span::styled(" close", t.muted()),
+        ]
+    }));
+    let h = (wrapped_rows(&lines, inner) as u16 + 3).min(area.height.saturating_sub(2));
+    let popup = Rect {
+        x: area.x + (area.width - w) / 2,
+        y: area.y + (area.height - h) / 2,
+        width: w,
+        height: h,
+    };
+    f.render_widget(Clear, popup);
+    f.render_widget(
+        Paragraph::new(lines)
+            .wrap(Wrap { trim: false })
+            .block(block(
+                t,
+                Line::from(Span::styled(" the Nix command ", t.accent())),
+            )),
+        popup,
+    );
+}
+
 fn draw_help(f: &mut Frame, app: &App, area: Rect) {
     let t = &app.theme;
     let w = 72.min(area.width.saturating_sub(4));
@@ -1159,7 +1247,7 @@ fn draw_help(f: &mut Frame, app: &App, area: Rect) {
         key("⏎  →  l", "open: what a root frees, what uses a path"),
         key("esc ←  h", "back one step along the trail"),
         key("1  2  tab", "overview, roots"),
-        key("c", "copy the Nix command shown at the bottom"),
+        key("c", "the Nix command for this, explained; c again copies"),
         key("y", "copy the selected store path"),
         key("s", "read roots with sudo, to name running programs"),
         key("i", "show or hide the inspector"),
@@ -1170,6 +1258,14 @@ fn draw_help(f: &mut Frame, app: &App, area: Rect) {
         Line::from(vec![
             Span::styled("  ◆ ", t.live()),
             Span::raw("a GC root: something that keeps paths alive"),
+        ]),
+        Line::from(vec![
+            Span::styled("  ◆ ", t.current()),
+            Span::raw("the generation in use now (current)"),
+        ]),
+        Line::from(vec![
+            Span::styled("  ◆ ", t.muted()),
+            Span::raw("frees nothing alone: another root keeps the same thing"),
         ]),
         Line::from(vec![
             Span::styled("  ● ", t.live()),

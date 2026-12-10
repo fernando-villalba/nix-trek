@@ -111,6 +111,21 @@ fn on_key(app: &mut App, k: KeyEvent) {
         return;
     }
     let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+    if let Some(s) = &app.command {
+        match k.code {
+            KeyCode::Char('c') if ctrl => app.quit = true,
+            KeyCode::Char('c') | KeyCode::Enter => {
+                if let Some(c) = s.command.clone() {
+                    let via = clipboard::copy(&c);
+                    app.toast(format!("copied the command ({via})"));
+                }
+                app.command = None;
+            }
+            KeyCode::Esc | KeyCode::Char('q') => app.command = None,
+            _ => {}
+        }
+        return;
+    }
     match k.code {
         KeyCode::Char('c') if ctrl => app.quit = true,
         KeyCode::Char('q') => app.quit = true,
@@ -150,12 +165,9 @@ fn on_key(app: &mut App, k: KeyEvent) {
                 app.toast("no roots are hidden; nothing to gain from sudo".into());
             }
         }
-        KeyCode::Char('c') => match ui::command_to_copy(app) {
-            Some(c) => {
-                let via = clipboard::copy(&c);
-                app.toast(format!("copied the command ({via})"));
-            }
-            None => app.toast("no single Nix command answers this one".into()),
+        KeyCode::Char('c') => match ui::shown_for(app) {
+            Some(s) => app.command = Some(s),
+            None => app.toast("still reading the store".into()),
         },
         KeyCode::Char('y') => match ui::path_to_copy(app) {
             Some(p) => {
@@ -325,6 +337,39 @@ mod tests {
     }
 
     #[test]
+    fn c_explains_the_command_and_esc_closes_without_copying() {
+        let mut a = app();
+        // On "system generations": the closest command, and what Nix can't say.
+        press(&mut a, KeyCode::Char('c'));
+        let s = render(&mut a, 130, 40);
+        assert!(s.contains("the Nix command"), "{s}");
+        assert!(s.contains("compared with nix-trek"), "{s}");
+        assert!(s.contains("c copy and close"), "{s}");
+        // Keys go to the dialog while it is open: moving does nothing.
+        press(&mut a, KeyCode::Down);
+        assert!(a.command.is_some());
+        press(&mut a, KeyCode::Esc);
+        assert!(a.command.is_none());
+        assert_eq!(a.toast, None);
+        // A root: its closure size, and a note that it isn't "frees alone".
+        press(&mut a, KeyCode::Enter);
+        press(&mut a, KeyCode::Char('c'));
+        let s = render(&mut a, 130, 40);
+        assert!(s.contains("path-info -Sh"), "{s}");
+        assert!(s.contains("only reads; changes nothing"), "{s}");
+        // The dead row: Nix's own listing, which also prunes stale links.
+        press(&mut a, KeyCode::Esc);
+        press(&mut a, KeyCode::Esc);
+        a.move_to(usize::MAX);
+        press(&mut a, KeyCode::Char('c'));
+        let s = render(&mut a, 130, 40);
+        assert!(s.contains("nix-store --gc --print-dead"), "{s}");
+        assert!(s.contains("deletes root links"), "{s}");
+        // Small terminals still fit the dialog.
+        render(&mut a, 60, 16);
+    }
+
+    #[test]
     fn tabs_keep_their_own_trail() {
         let mut a = app();
         press(&mut a, KeyCode::Enter);
@@ -348,6 +393,8 @@ mod tests {
         let s = render(&mut a, 130, 32);
         assert!(s.contains("gcc-15.3.0"), "{s}");
         assert!(s.contains("dead: nothing keeps it"), "{s}");
+        press(&mut a, KeyCode::Char('c'));
+        let s = render(&mut a, 130, 40);
         assert!(s.contains("nix-store --query --roots"), "{s}");
     }
 }

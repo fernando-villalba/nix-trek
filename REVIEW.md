@@ -35,7 +35,7 @@ Things worth trying in the app:
 3. **⏎ on any path** in that list: what uses it directly. Keep going: the
    trail at the top is your trek. **esc** walks back.
 4. **2**: every root, sorted by what it frees alone.
-5. **c** copies the Nix command shown at the bottom; **y** copies a path.
+5. **c** shows the Nix command for what is selected, explained; **c** again copies it. **y** copies a path.
 6. **s** (VM): re-reads roots with sudo; "(in use)" becomes "(in use by
    bash)".
 7. Build something in another terminal (`nix build nixpkgs#hello -o
@@ -119,9 +119,9 @@ Disagreed, or only partly:
 - **"Don't build the TUI first."** Agreed on the principle, so the engine
   was verified against Nix before the screens were built. But you wanted to
   see how it looks, so a first TUI is in this round.
-- **An `e` key to explain each command.** Not yet: the strip already says
-  when a command is the old CLI, a pipeline, or missing. Worth doing when
-  the command list grows.
+- **An `e` key to explain each command.** Done differently since: `c`
+  opens a dialog that explains the command part by part, and `c` again
+  copies it.
 
 ## Found while building, and added to `wtf-nix.md`
 

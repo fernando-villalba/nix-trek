@@ -302,6 +302,13 @@ command named *print* changes the system, and a tool that only wants to
 read (an audit, a dashboard, nix-trek) cannot avoid it, because this is the
 only command that lists every root.
 
+It isn't only `--print-roots`. On the nix-trek VM (NixOS, Nix 2.31.5),
+after `nix build nixpkgs#hello -o /tmp/x && rm /tmp/x`, each of these
+printed `removing stale link` once: `nix-store --gc --print-dead` (whose
+flag says "print, don't delete"), `nix-store --query --roots <path>`, and
+`nix-store --gc --print-roots`. Any command that looks for roots tidies up
+as it goes.
+
 **In fairness:** the links were stale (their targets were gone), so removing
 them loses nothing, and the messages go to stderr. **Why it is still
 wrong:** read-only and side-effect-free should be the same thing, and the
@@ -348,6 +355,30 @@ dead paths, with nothing to tell them apart.
 delete" the list is right. **Why it is still wrong:** "dead store paths"
 and "junk in the store directory" are different things, and a count of
 "dead paths" includes both.
+
+---
+
+## Listing generations needs write access
+
+Found 2026-12-10 on the nix-trek VM (NixOS, Nix 2.31.5), as a normal user:
+
+```sh
+$ nix-env --list-generations --profile /nix/var/nix/profiles/system
+error: opening lock file '/nix/var/nix/profiles/system.lock': Permission denied
+```
+
+The same happens for root's channels profile, and on macOS for
+`/nix/var/nix/profiles/default`. Listing takes the profile's lock, and the
+lock file belongs to root, so a read needs `sudo`. Two other commands list
+the same generations without it: `nixos-rebuild list-generations` (NixOS
+only) and `nix profile history --profile …`. But `nix profile history`
+says "No changes." for every system generation, because a system isn't a
+`nix profile` manifest.
+
+**In fairness:** the lock stops a listing from seeing a half-written
+generation. **Why it is still wrong:** three commands answer "what
+generations do I have", one needs root to read, one only works on NixOS,
+and one answers with nothing useful for the profile people ask about most.
 
 ---
 

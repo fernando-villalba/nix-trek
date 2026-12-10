@@ -1,4 +1,4 @@
-//! The Nix command behind each answer, ready to copy.
+//! The Nix command behind each answer, with what it does, ready to copy.
 //!
 //! Rules (DESIGN.md, "Rules for the commands we show"):
 //! 1. New CLI first; the old one only when the new one cannot do the job,
@@ -7,17 +7,36 @@
 //!    `--extra-experimental-features nix-command`.
 //! 3. An equivalent, not what we ran: nix-trek reads the database.
 //! 4. A pipeline when no single command exists, said plainly.
+//! 5. When Nix can't give nix-trek's number, the closest command that helps,
+//!    and what it can't tell you.
 
 use serde::Serialize;
 
+use crate::roots::Category;
 use crate::system::System;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Shown {
-    /// The command line, or `None` when Nix has no way to answer this.
+    /// The command line, or `None` when Nix has nothing close.
     pub command: Option<String>,
     /// Said next to the command: why it is the old CLI, a pipeline, or absent.
     pub note: Option<&'static str>,
+    /// What running it does, in one plain sentence.
+    pub what: String,
+    /// The parts of the command that need explaining, in order.
+    pub parts: Vec<Part>,
+    /// Where its answer differs from the number nix-trek shows, if it does.
+    pub differs: Option<String>,
+    /// What running it changes, if anything. `None`: it only reads.
+    pub changes: Option<&'static str>,
+    /// True when it needs root to give the full answer.
+    pub needs_root: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Part {
+    pub part: String,
+    pub meaning: &'static str,
 }
 
 pub const NOTE_OLD_ONLY: &str = "old CLI: the new `nix` command has no equivalent";
@@ -25,11 +44,36 @@ pub const NOTE_PIPELINE: &str = "no single Nix command; this is the pipeline";
 pub const NOTE_NONE: &str =
     "no Nix command answers this; nix-trek works it out from the reference graph";
 
+const STALE_LINKS: &str =
+    "deletes root links whose target no longer exists (a `result` you removed, say)";
+
+const COMPUTED: &str = "Nix can list these, but not what only they keep alive: that needs every \
+root's closure at once, which nix-trek works out from the reference graph.";
+
 fn nix(sys: &System) -> &'static str {
     if sys.nix_command_enabled {
         "nix"
     } else {
         "nix --extra-experimental-features nix-command"
+    }
+}
+
+/// The explanation of the feature flag, when the command carries it.
+fn flag_part(sys: &System) -> Vec<Part> {
+    if sys.nix_command_enabled {
+        vec![]
+    } else {
+        vec![part(
+            "--extra-experimental-features nix-command",
+            "your Nix config hasn't turned on the new `nix` command; this turns it on for one run",
+        )]
+    }
+}
+
+fn part(p: &str, meaning: &'static str) -> Part {
+    Part {
+        part: p.to_string(),
+        meaning,
     }
 }
 
@@ -44,63 +88,239 @@ fn quote(path: &str) -> String {
     }
 }
 
-fn cmd(command: String, note: Option<&'static str>) -> Shown {
+fn shown(command: String, note: Option<&'static str>, what: &str, parts: Vec<Part>) -> Shown {
     Shown {
         command: Some(command),
         note,
+        what: what.to_string(),
+        parts,
+        differs: None,
+        changes: None,
+        needs_root: false,
+    }
+}
+
+impl Shown {
+    fn differs(mut self, s: &str) -> Shown {
+        self.differs = Some(s.to_string());
+        self
+    }
+
+    /// Nix's root search deletes links in `gcroots/auto` whose target is gone.
+    fn prunes_stale_links(mut self) -> Shown {
+        self.changes = Some(STALE_LINKS);
+        self
+    }
+
+    fn needs_root(mut self) -> Shown {
+        self.needs_root = true;
+        self
     }
 }
 
 /// The store's total size.
 pub fn store_total(sys: &System) -> Shown {
-    cmd(
+    let mut parts = flag_part(sys);
+    parts.extend([
+        part("path-info --all", "every path in the store"),
+        part("-s", "with each path's own size in bytes"),
+        part("awk '{s+=$2} …'", "adds up the second column"),
+    ]);
+    shown(
         format!(
             "{} path-info --all -s | awk '{{s+=$2}} END {{print s}}'",
             nix(sys)
         ),
         Some(NOTE_PIPELINE),
+        "Adds up the size of every path in the store, in bytes.",
+        parts,
     )
 }
 
 /// The paths gc would delete.
 pub fn dead() -> Shown {
-    cmd(
+    shown(
         "nix-store --gc --print-dead".into(),
         Some("old CLI: `nix store gc --dry-run` only prints a count"),
+        "Lists every path garbage collection would delete. Prints paths, not sizes.",
+        vec![
+            part("--gc", "garbage collection"),
+            part(
+                "--print-dead",
+                "list what gc would delete instead of collecting it",
+            ),
+        ],
+    )
+    .prunes_stale_links()
+    .differs(
+        "Nix also lists stray files in the store that aren't registered paths (such as \
+         `.lock` files); nix-trek counts only store paths.",
     )
 }
 
 /// Every GC root.
 pub fn roots() -> Shown {
-    cmd("nix-store --gc --print-roots".into(), Some(NOTE_OLD_ONLY))
+    shown(
+        "nix-store --gc --print-roots".into(),
+        Some(NOTE_OLD_ONLY),
+        "Lists every GC root: each link that keeps something in the store alive, and what it \
+         points at.",
+        vec![part(
+            "--gc --print-roots",
+            "print the roots garbage collection starts from",
+        )],
+    )
+    .prunes_stale_links()
+    .differs("Without root, roots held by running programs show as `{censored}`.")
 }
 
-/// A path's closure, with sizes.
+/// A path's closure size: the path and everything it needs.
 pub fn closure(sys: &System, path: &str) -> Shown {
-    cmd(format!("{} path-info -rSh {}", nix(sys), quote(path)), None)
+    let mut parts = flag_part(sys);
+    parts.extend([
+        part("path-info", "show information about store paths"),
+        part("-S", "closure size: this path plus everything it needs"),
+        part("-h", "sizes in KiB, MiB, GiB"),
+    ]);
+    shown(
+        format!("{} path-info -Sh {}", nix(sys), quote(path)),
+        None,
+        "Shows the size of this path together with everything it needs at run time.",
+        parts,
+    )
+    .differs(
+        "This is the \"with deps\" size. \"Frees alone\" is smaller: most of what a root needs \
+         is also needed by other roots, and gc keeps it for them.",
+    )
 }
 
 /// Which roots keep a path alive.
 pub fn roots_of(path: &str) -> Shown {
-    cmd(
+    shown(
         format!("nix-store --query --roots {}", quote(path)),
         Some(NOTE_OLD_ONLY),
+        "Lists the GC roots that keep this path alive, directly or through other paths.",
+        vec![part(
+            "--query --roots",
+            "which roots reach this path through references",
+        )],
     )
+    .prunes_stale_links()
+    .differs("Without root, roots held by running programs show as `{censored}`.")
 }
 
 /// The paths that refer to a path directly.
 pub fn referrers(path: &str) -> Shown {
-    cmd(
+    shown(
         format!("nix-store --query --referrers {}", quote(path)),
         Some(NOTE_OLD_ONLY),
+        "Lists the store paths that refer to this one directly.",
+        vec![part(
+            "--query --referrers",
+            "the paths whose contents mention this path",
+        )],
     )
 }
 
-/// Space held only by one kind of root, shared space, frees-alone.
-pub fn computed() -> Shown {
+/// The closest command for one kind of root. `profile` is the profile the
+/// roots belong to (`/nix/var/nix/profiles/system`), when nix-trek knows it.
+pub fn category(sys: &System, c: Category, profile: Option<&str>) -> Shown {
+    let history = |p: &str, what: &str| {
+        let mut parts = flag_part(sys);
+        parts.extend([
+            part(
+                "profile history",
+                "each generation of a profile, with what changed",
+            ),
+            part("--profile", "which profile; without it, your default one"),
+        ]);
+        shown(
+            format!("{} profile history --profile {}", nix(sys), quote(p)),
+            None,
+            what,
+            parts,
+        )
+        .differs(COMPUTED)
+    };
+    match c {
+        Category::SystemGenerations if sys.nixos => shown(
+            "nixos-rebuild list-generations".into(),
+            None,
+            "Lists the system generations, their dates and which one is current.",
+            vec![part("list-generations", "one line per generation")],
+        )
+        .differs(COMPUTED),
+        Category::SystemGenerations => history(
+            profile.unwrap_or("/nix/var/nix/profiles/system"),
+            "Lists the system generations and their dates.",
+        ),
+        Category::ProfileGenerations => match profile {
+            Some(p) => history(
+                p,
+                "Lists this profile's generations and what each one changed.",
+            ),
+            None => {
+                let mut parts = flag_part(sys);
+                parts.push(part(
+                    "profile history",
+                    "each generation of your default profile, with what changed",
+                ));
+                shown(
+                    format!("{} profile history", nix(sys)),
+                    None,
+                    "Lists your default profile's generations and what each one changed.",
+                    parts,
+                )
+                .differs(COMPUTED)
+            }
+        },
+        Category::Channels => history(
+            profile.unwrap_or("/nix/var/nix/profiles/per-user/root/channels"),
+            "Lists the channel generations: which nixpkgs each `nix-channel --update` fetched.",
+        ),
+        Category::RunningPrograms => shown(
+            "sudo nix-store --gc --print-roots | grep '^/proc'".into(),
+            Some(NOTE_PIPELINE),
+            "Lists the roots held by running programs, named by process.",
+            vec![
+                part("sudo", "without root, Nix hides these as `{censored}`"),
+                part("--gc --print-roots", "every GC root"),
+                part("grep '^/proc'", "keep the ones held by a running process"),
+            ],
+        )
+        .needs_root()
+        .prunes_stale_links()
+        .differs(COMPUTED),
+        Category::BuildResults | Category::DevShells | Category::Other => shown(
+            "nix-store --gc --print-roots".into(),
+            Some(NOTE_OLD_ONLY),
+            "Lists every GC root and what it points at. Nix doesn't sort them into kinds; \
+             nix-trek does.",
+            vec![part(
+                "--gc --print-roots",
+                "print the roots garbage collection starts from",
+            )],
+        )
+        .prunes_stale_links()
+        .differs(COMPUTED),
+    }
+}
+
+/// Space shared between kinds of root: nothing in Nix comes close.
+pub fn shared() -> Shown {
     Shown {
         command: None,
         note: Some(NOTE_NONE),
+        what: "Nix can tell you which roots keep one path alive (`nix-store --query --roots \
+               <path>`), but not which paths are kept by more than one kind of root."
+            .into(),
+        parts: vec![],
+        differs: Some(
+            "nix-trek finds them by walking the reference graph once from each kind of root."
+                .into(),
+        ),
+        changes: None,
+        needs_root: false,
     }
 }
 
@@ -129,11 +349,17 @@ mod tests {
         let p = "/nix/store/abc-hello";
         assert_eq!(
             closure(&sys(true), p).command.unwrap(),
-            "nix path-info -rSh /nix/store/abc-hello"
+            "nix path-info -Sh /nix/store/abc-hello"
         );
+        let off = closure(&sys(false), p);
         assert_eq!(
-            closure(&sys(false), p).command.unwrap(),
-            "nix --extra-experimental-features nix-command path-info -rSh /nix/store/abc-hello"
+            off.command.unwrap(),
+            "nix --extra-experimental-features nix-command path-info -Sh /nix/store/abc-hello"
+        );
+        assert!(
+            off.parts[0]
+                .part
+                .starts_with("--extra-experimental-features")
         );
     }
 
@@ -142,6 +368,38 @@ mod tests {
         assert_eq!(
             roots_of("/home/a b/result").command.unwrap(),
             "nix-store --query --roots '/home/a b/result'"
+        );
+    }
+
+    #[test]
+    fn every_kind_of_root_gets_a_command_and_says_what_nix_cannot() {
+        let mut s = sys(true);
+        for nixos in [true, false] {
+            s.nixos = nixos;
+            for c in Category::ALL {
+                let sh = category(&s, c, None);
+                assert!(sh.command.is_some(), "{c:?}");
+                assert!(!sh.what.is_empty(), "{c:?}");
+                assert!(sh.differs.is_some(), "{c:?}");
+            }
+        }
+        s.nixos = true;
+        assert_eq!(
+            category(&s, Category::SystemGenerations, None)
+                .command
+                .unwrap(),
+            "nixos-rebuild list-generations"
+        );
+        assert!(category(&s, Category::RunningPrograms, None).needs_root);
+        assert_eq!(
+            category(
+                &s,
+                Category::ProfileGenerations,
+                Some("/home/u/.local/state/nix/profiles/profile")
+            )
+            .command
+            .unwrap(),
+            "nix profile history --profile /home/u/.local/state/nix/profiles/profile"
         );
     }
 }

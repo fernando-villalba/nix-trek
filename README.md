@@ -5,29 +5,29 @@ free.
 
 ```
 ╭ nix-trek ──────────────────────────────────────────────────────────────────────── NixOS · Nix 2.31.5 ╮
-│ store 4.7 GiB  █████████████████████████▓▓▓▓▓▓░░░░░░░  kept 3.8 GiB (676 MiB shared) · dead 937 MiB  │
-│ 5,324 paths · 141 roots (124 hidden) · system generation 3 (booted 2) · just read · 1 limit (?)      │
-│ ⚠ gc would free 937 MiB · nothing in use would be lost · see dead                                    │
+│ store 4.7 GiB  █████████████████████████▓▓▓▓▓▓░░░░░░░  kept 3.8 GiB (677 MiB shared) · dead 940 MiB  │
+│ 6,977 paths · 143 roots (125 hidden) · system generation 6 (booted 2) · just read · 1 limit (?)      │
+│ ⚠ gc would free 940 MiB · nothing in use would be lost · see dead                                    │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭ ¹overview  ²roots ──────────────────────────────────────────────╮╭ inspector ────────────────────────╮
 │ overview                                                        ││ ◆ system generations              │
 │   WHERE THE SPACE IS                           share       size ││                                   │
-│                                                                 ││ size          859 MiB             │
-│   kept by one kind of root                                      ││ paths         2,592               │
-│     ◆ running programs                           48%    2.2 GiB ││ root links    7                   │
-│     ◆ system generations                         18%    859 MiB ││                                   │
+│                                                                 ││ size          867 MiB             │
+│   kept by one kind of root                                      ││ paths         4,245               │
+│     ◆ running programs                           47%    2.2 GiB ││ root links    8                   │
+│     ◆ system generations                         18%    867 MiB ││                                   │
 │     ◆ dev shells                                  1%   45.2 MiB ││ Space that system generations     │
 │     ◆ profile generations                        <1%    7.0 MiB ││ keep and nothing else does.       │
 │     ◆ build results                              <1%    6.0 MiB ││ Removing all of them would free   │
 │     ◆ other roots                                <1%   10.3 KiB ││ it.                               │
 │     ◆ channels (nixpkgs sources)                 <1%    1.7 KiB ││                                   │
-│   ▣ shared by 2+ kinds of root                   14%    676 MiB ││ biggest here (frees alone)        │
-│   ░ dead (gc would free)                         19%    937 MiB ││   2.0 MiB system, gen…2 (booted)  │
+│   ▣ shared by 2+ kinds of root                   14%    677 MiB ││ biggest here (frees alone)        │
+│   ░ dead (gc would free)                         19%    940 MiB ││   8.6 MiB system, gen… (current)  │
+│                                                                 ││   2.0 MiB system, gen…2 (booted)  │
 │                                                                 ││   945 KiB system, generation 1    │
 │                                  2/9 · rows add up to 4.7 GiB ✓ ││   199 KiB system, generation 4    │
 ╰─────────────────────────────────────────────────────────────────╯╰───────────────────────────────────╯
- no Nix command answers this; nix-trek works it out from the reference graph
- ↑↓ move  ⏎ open  1 2 tabs  c copy cmd  y copy path  s sudo roots  r refresh  ? help  q quit
+ ↑↓ move  ⏎ open  1 2 tabs  c nix command  y copy path  s sudo roots  r refresh  ? help  q quit
 ```
 
 Nix knows everything shown here, but spreads it across a dozen commands

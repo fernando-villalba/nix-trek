@@ -68,7 +68,9 @@ nobody does"):
    several (your `systemPackages`, a service's `package` option, a desktop
    module). File level first; line level only if a prototype shows it can
    be done. Incomplete attribution is shown as incomplete.
-7. **The command behind every view.** Always visible, one key to copy. The
+7. **The command behind every view.** `c` opens it in a dialog: what it
+   does, what each part means, whether it changes anything, and where its
+   answer differs from nix-trek's. `c` again copies it; Esc closes. The
    tool teaches Nix instead of hiding it.
 
 ### Closures and roots: what must be covered
@@ -144,7 +146,7 @@ in one look.
    shown with `--extra-experimental-features nix-command` added, and a one-line
    hint about how to enable it for good.
 3. **Honest about being an equivalent.** We read the store from SQLite, not
-   by running the command we show. So the strip says "same answer as" rather
+   by running the command we show. So the dialog says "same answer as" rather
    than implying we ran it. A test runs every shown command on the dev VM and
    checks it gives our answer.
 4. **A pipeline when no single command exists**, said plainly: *"no single
@@ -152,6 +154,19 @@ in one look.
    `nix path-info --all -s | awk …`).
 5. **Where the new CLI has no counterpart at all,** show the tool that owns
    the job: `nixos-rebuild`, `nix-collect-garbage -d` (old generations).
+6. **When Nix can't give our number, the closest command that helps**, and
+   what it can't tell you. "Only system generations keep 859 MiB" has no
+   Nix command, but `nixos-rebuild list-generations` lists them; the dialog
+   shows that and says the size is nix-trek's own calculation. "No command"
+   alone is true and useless.
+7. **Say what it changes.** Every command shown is marked "only reads" or
+   says what else it does. Nix's root search deletes root links whose
+   target is gone: `--print-roots`, `--print-dead` and `--query --roots` all
+   do it (checked on Nix 2.31), so those say so.
+8. **Commands that list generations without root.** `nix-env
+   --list-generations` takes the profile's lock and fails on root-owned
+   profiles, so system generations use `nixos-rebuild list-generations`
+   (NixOS) or `nix profile history --profile …`.
 
 ---
 
@@ -261,7 +276,7 @@ The UI ideas we're building on, and what each one becomes here.
 - **Calm by default, dense on demand.** First screen: under ten numbers. You
   drill in for the rest.
 - **One selection, many lenses.** Selecting something updates the Inspector,
-  the trail and the command strip together. Same idea as the notes' "selected
+  the trail and the command behind `c` together. Same idea as the notes' "selected
   item highlighted in all three columns".
 - **Colour encodes state, never decoration.** Live, shared, dead, current
   and at risk each get a fixed colour. Nothing else is coloured.
@@ -289,8 +304,7 @@ One frame, five zones. Every view fills the same frame.
 │   the view's rows; ▸ expands, ⏎ drills in               ││ tabs: why · roots │
 │                                                         ││ · closure · impact│
 ╰─────────────────────────────────────────────────────────╯╰───────────────────╯
- ⑤ $ nix path-info -rSh /nix/store/…-python3-3.12.8                 c copy  ? why
- ⏎ open  w why  r roots  d diff  / filter  : ask  x act  ? help           q quit
+ ⑤ ⏎ open  w why  r roots  c nix command  / filter  : ask  x act  ? help  q quit
 ```
 
 | Zone | Job | Rules |
@@ -299,7 +313,34 @@ One frame, five zones. Every view fills the same frame.
 | ② Trek trail | where you are and how you got here | Esc walks back one step; clicking a crumb jumps |
 | ③ Main list | the view's rows | every number labelled; bundles named "biggest + N paths" |
 | ④ Inspector | full card for the selection | same card layout everywhere; collapses under ~110 columns |
-| ⑤ Command strip + keys | the Nix command for this screen; the keys valid *here* | says "no single Nix command; this is the pipeline" when that's the truth |
+| ⑤ Keys | the keys valid *here* | sheds the least important keys when narrow; help and quit stay |
+
+**The command dialog (`c`).** Instead of a strip that shows a command cut
+off mid-path, `c` opens a dialog over the screen:
+
+```
+╭ the Nix command ─────────────────────────────────────────────╮
+│ $ nix path-info -Sh /nix/store/…-nixos-system-…              │
+│                                                              │
+│ Shows the size of this path together with everything it      │
+│ needs at run time.                                           │
+│                                                              │
+│   path-info  show information about store paths              │
+│   -S         closure size: this path plus everything it needs│
+│   -h         sizes in KiB, MiB, GiB                          │
+│                                                              │
+│ ✓ only reads; changes nothing                                │
+│                                                              │
+│ compared with nix-trek                                       │
+│ This is the "with deps" size. "Frees alone" is smaller: …    │
+│                                                              │
+│ c copy and close   esc close                                 │
+╰──────────────────────────────────────────────────────────────╯
+```
+
+The command is never cut off. The same dialog will be the confirmation
+step once nix-trek can run cleanups: the command, what it frees, and a
+separate key to run it.
 
 **Narrow terminals:** under ~110 columns the Inspector becomes a pane you
 toggle with `i`. Under ~70, the pulse bar shrinks to one line. It never
@@ -453,7 +494,7 @@ what keeps a path alive, its direct users, what removing its holders
 frees), and `config`. The rest follow their views.
 
 These match the TUI's views and Inspector tabs one to one, so the TUI's
-command strip can show **two** equivalents: the raw Nix pipeline (to learn
+command dialog can show **two** equivalents: the raw Nix pipeline (to learn
 Nix) and the `nix-trek` command (to script it).
 
 ### Three output modes, and no more
@@ -558,7 +599,7 @@ Plain Unicode only. Nerd Font icons are an optional theme, never required.
 | `live` | held by a root |
 | `shared` | held by 2+ roots; nobody alone frees it |
 | `dead` | gc would delete it |
-| `current` | the running generation / system |
+| `current` | the generation a profile points to now: the running system, your current profile (the help's legend says so) |
 | `risk` | an action would remove something in use |
 | `muted` | commands, hints, units |
 
@@ -1011,8 +1052,17 @@ the screens.
 | frees alone per holder (dominators), impact per path | ✓ tested against brute force |
 | `status`, `roots`, `impact`, `config`; text, plain, `--json`, `status --watch` | ✓ |
 | settings from flags, `NIX_TREK_*`, config file | ✓ |
-| TUI: pulse bar, overview, roots tab, trail with drill-down (what a root frees → what uses a path), inspector, command strip, help, copy, sudo, live refresh | ✓ |
+| TUI: pulse bar, overview, roots tab, trail with drill-down (what a root frees → what uses a path), inspector, command dialog, help, copy, sudo, live refresh | ✓ |
 | performance budgets | ✓ measured, section 11 |
+
+### Since iteration 1
+
+- The overview groups the kinds of root under one "kept by one kind of
+  root" heading instead of starting every row with "only".
+- `c` opens the command dialog (section 6) in place of the command strip;
+  category rows get their closest real command (rule 6).
+- The help legend explains every colour of `◆`: a root, the current
+  generation, and a root that frees nothing alone.
 
 ### Next, in order
 

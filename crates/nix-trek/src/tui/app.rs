@@ -124,6 +124,8 @@ pub struct App {
     /// None: automatic (shown when wide enough).
     pub inspector: Option<bool>,
     pub help: bool,
+    /// The command dialog (`c`), frozen at the moment it opened.
+    pub command: Option<trek_core::commands::Shown>,
     pub toast: Option<(String, Instant)>,
     pub spinner: usize,
     pub quit: bool,
@@ -158,6 +160,7 @@ impl App {
             parked: None,
             inspector: None,
             help: false,
+            command: None,
             toast: None,
             spinner: 0,
             quit: false,
@@ -193,6 +196,7 @@ impl App {
             parked: None,
             inspector: None,
             help: false,
+            command: None,
             toast: None,
             spinner: 0,
             quit: false,
