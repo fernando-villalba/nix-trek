@@ -24,7 +24,7 @@ pub struct Loaded {
     pub analysis: Analysis,
     pub ctx: Context,
     /// Set when the root list could not be read; the analysis then treats
-    /// everything as dead, which is wrong, so views must say so loudly.
+    /// everything as garbage, which is wrong, so views must say so loudly.
     pub roots_error: Option<String>,
     /// True when roots were read through sudo.
     pub roots_elevated: bool,

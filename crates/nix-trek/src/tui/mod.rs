@@ -427,7 +427,7 @@ mod tests {
         assert!(s.contains("WHERE THE SPACE IS"), "{s}");
         assert!(s.contains("rows add up to"), "{s}");
         assert!(!s.contains("reboot pending"), "{s}");
-        assert!(s.contains("dead (gc would free)"), "{s}");
+        assert!(s.contains("garbage"), "{s}");
         // One group heading instead of "only" on every row; the cursor
         // starts below it and the counter doesn't count it.
         assert!(s.contains("kept by one kind of root"), "{s}");
@@ -479,11 +479,11 @@ mod tests {
         let s = render(&mut a, 130, 40);
         assert!(s.contains("path-info -Sh"), "{s}");
         assert!(s.contains("only reads; changes nothing"), "{s}");
-        // The dead row: Nix's own listing, which also prunes stale links.
+        // The garbage row: Nix's own listing, which also prunes stale links.
         press(&mut a, KeyCode::Esc);
         press(&mut a, KeyCode::Esc);
-        let dead = app::Row::Bucket(app::Bucket::Dead);
-        a.move_to(a.level().rows.iter().position(|r| *r == dead).unwrap());
+        let garbage = app::Row::Bucket(app::Bucket::Garbage);
+        a.move_to(a.level().rows.iter().position(|r| *r == garbage).unwrap());
         press(&mut a, KeyCode::Char('c'));
         let s = render(&mut a, 130, 40);
         assert!(s.contains("nix-store --gc --print-dead"), "{s}");
@@ -642,19 +642,19 @@ mod tests {
     }
 
     #[test]
-    fn dead_paths_explain_themselves() {
+    fn garbage_paths_explain_themselves() {
         let mut a = app();
-        let dead_row = a
+        let garbage_row = a
             .level()
             .rows
             .iter()
-            .position(|r| *r == app::Row::Bucket(app::Bucket::Dead))
+            .position(|r| *r == app::Row::Bucket(app::Bucket::Garbage))
             .unwrap();
-        a.move_to(dead_row);
+        a.move_to(garbage_row);
         press(&mut a, KeyCode::Enter);
         let s = render(&mut a, 130, 32);
         assert!(s.contains("gcc-15.3.0"), "{s}");
-        assert!(s.contains("nothing: dead"), "{s}");
+        assert!(s.contains("nothing: garbage"), "{s}");
         assert!(s.contains("gc would delete it"), "{s}");
         press(&mut a, KeyCode::Char('c'));
         let s = render(&mut a, 130, 40);
@@ -863,7 +863,7 @@ mod tests {
         ] {
             let s = render(&mut a, w, h);
             assert!(s.contains("your Nix store"), "{s}");
-            assert!(s.contains("391 MiB can be cleaned up"), "{s}");
+            assert!(s.contains("391 MiB of garbage to clean up"), "{s}");
             assert!(!s.contains("inspector"), "{s}");
             // No dead space: what isn't text or a box is the gap between.
             let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
@@ -896,7 +896,7 @@ mod tests {
         assert!(s.contains("home › clean up"), "{s}");
         assert!(s.contains("everything that would go"), "{s}");
         // The headline is in the header everywhere else.
-        assert!(s.lines().next().unwrap().contains("391 MiB dead"), "{s}");
+        assert!(s.lines().next().unwrap().contains("391 MiB garbage"), "{s}");
     }
 
     #[test]

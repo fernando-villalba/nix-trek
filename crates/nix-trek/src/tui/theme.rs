@@ -1,5 +1,5 @@
 //! Semantic colour tokens. Colour encodes state, never decoration: kept,
-//! shared, dead, current and warning each have one colour; everything else
+//! shared, garbage, current and warning each have one colour; everything else
 //! is text, muted text, or a border.
 
 use ratatui::style::{Color, Modifier, Style};
@@ -9,7 +9,7 @@ pub struct Theme {
     pub color: bool,
     pub live: Color,
     pub shared: Color,
-    pub dead: Color,
+    pub garbage: Color,
     pub current: Color,
     pub warn: Color,
     pub muted: Color,
@@ -34,7 +34,7 @@ impl Theme {
             color,
             live: c(122, 200, 160, 115),
             shared: c(230, 180, 90, 179),
-            dead: c(220, 110, 110, 167),
+            garbage: c(220, 110, 110, 167),
             current: c(120, 170, 255, 111),
             warn: c(240, 190, 80, 221),
             muted: c(125, 130, 145, 245),
@@ -60,8 +60,8 @@ impl Theme {
     pub fn shared(&self) -> Style {
         self.fg(self.shared)
     }
-    pub fn dead(&self) -> Style {
-        self.fg(self.dead)
+    pub fn garbage(&self) -> Style {
+        self.fg(self.garbage)
     }
     pub fn current(&self) -> Style {
         self.fg(self.current).add_modifier(Modifier::BOLD)

@@ -65,7 +65,7 @@ pub struct Group {
 pub struct Sharing {
     /// Groups kept by two or more roots, biggest first.
     pub groups: Vec<Group>,
-    /// The group each path belongs to; `NONE` when dead or kept by one root.
+    /// The group each path belongs to; `NONE` when garbage or kept by one root.
     pub group_of: Vec<u32>,
     pub shared_bytes: u64,
     pub shared_paths: u32,
@@ -309,7 +309,7 @@ mod tests {
             .filter(|&v| a.mask[v] != 0 && s.group_of[v] == NONE)
             .map(|v| snap.nar_size[v])
             .sum();
-        assert_eq!(single + s.shared_bytes + a.dead_bytes, a.total_bytes);
+        assert_eq!(single + s.shared_bytes + a.garbage_bytes, a.total_bytes);
     }
 
     #[test]

@@ -324,7 +324,7 @@ fn plan_with(l: &Loaded, history: &[Profile], ticked: &[&Choice], menu: bool) ->
     };
     plan.steps.push(Step {
         kind: StepKind::Collect,
-        what: "delete everything nothing needs".into(),
+        what: "collect the garbage".into(),
         argv: collect.iter().map(|s| s.to_string()).collect(),
         sudo: false,
     });
@@ -550,8 +550,8 @@ mod tests {
         let h = history(&l);
         let c = choices(&l, &h);
         let none = plan_with(&l, &h, &[], true);
-        assert_eq!(none.bytes, l.analysis.dead_bytes);
-        assert_eq!(none.paths.len() as u32, l.analysis.dead_paths);
+        assert_eq!(none.bytes, l.analysis.garbage_bytes);
+        assert_eq!(none.paths.len() as u32, l.analysis.garbage_paths);
         // Nothing but the store changes, so there's no menu to refresh.
         let kinds = |p: &Plan| p.steps.iter().map(|s| s.kind).collect::<Vec<_>>();
         assert_eq!(kinds(&none), [StepKind::Collect]);

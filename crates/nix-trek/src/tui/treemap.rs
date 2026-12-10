@@ -18,7 +18,7 @@ use super::theme::Theme;
 #[derive(Debug, Clone, Default)]
 pub struct Group {
     pub title: String,
-    pub dead: bool,
+    pub garbage: bool,
     pub bytes: u64,
     pub paths: usize,
     /// Biggest first.
@@ -37,7 +37,7 @@ pub struct Highlight<'a> {
     pub gone: Option<&'a [bool]>,
 }
 
-pub fn group(d: &Loaded, title: &str, dead: bool, paths: impl Iterator<Item = u32>) -> Group {
+pub fn group(d: &Loaded, title: &str, garbage: bool, paths: impl Iterator<Item = u32>) -> Group {
     let size = |p: u32| d.snapshot.nar_size[p as usize];
     let mut top: Vec<u32> = paths.collect();
     let bytes = top.iter().map(|&p| size(p)).sum();
@@ -45,7 +45,7 @@ pub fn group(d: &Loaded, title: &str, dead: bool, paths: impl Iterator<Item = u3
     top.sort_unstable_by_key(|&p| (std::cmp::Reverse(size(p)), p));
     Group {
         title: title.into(),
-        dead,
+        garbage,
         bytes,
         paths: n,
         top,
@@ -59,13 +59,13 @@ impl Group {
     }
 }
 
-/// The whole store: what is dead and what is kept.
+/// The whole store: what is garbage and what is kept.
 pub fn whole_store(d: &Loaded) -> Vec<Group> {
     let all = || 0..d.snapshot.len() as u32;
-    let dead = |p: &u32| d.analysis.mask[*p as usize] == 0;
+    let garbage = |p: &u32| d.analysis.mask[*p as usize] == 0;
     let mut groups = vec![
-        group(d, "dead", true, all().filter(dead)),
-        group(d, "kept", false, all().filter(|p| !dead(p))),
+        group(d, "garbage", true, all().filter(garbage)),
+        group(d, "kept", false, all().filter(|p| !garbage(p))),
     ];
     groups.sort_by_key(|g| std::cmp::Reverse(g.bytes));
     groups
@@ -229,7 +229,7 @@ fn cells(b: Box2) -> Cells {
 enum State {
     Kept,
     Shared,
-    Dead,
+    Garbage,
 }
 
 /// From strong (`0`) to faint (`1`).
@@ -242,14 +242,14 @@ fn shade(t: &Theme, s: State, k: f64) -> Color {
         match s {
             State::Kept => lerp((64, 142, 108), (48, 92, 80)),
             State::Shared => lerp((190, 142, 58), (124, 98, 56)),
-            State::Dead => lerp((168, 76, 80), (96, 58, 66)),
+            State::Garbage => lerp((168, 76, 80), (96, 58, 66)),
         }
     } else {
         let pick = |a: u8, b: u8| Color::Indexed(if k < 0.5 { a } else { b });
         match s {
             State::Kept => pick(29, 23),
             State::Shared => pick(136, 94),
-            State::Dead => pick(131, 52),
+            State::Garbage => pick(131, 52),
         }
     }
 }
@@ -489,9 +489,9 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
                 continue;
             }
             let state = match p.map(|p| d.analysis.mask[p as usize]) {
-                None if g.dead => State::Dead,
+                None if g.garbage => State::Garbage,
                 None => State::Kept,
-                Some(0) => State::Dead,
+                Some(0) => State::Garbage,
                 Some(m) if m.count_ones() > 1 => State::Shared,
                 Some(_) => State::Kept,
             };
@@ -521,7 +521,7 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
                 fill: match state {
                     State::Kept => "▓",
                     State::Shared => "▒",
-                    State::Dead => "░",
+                    State::Garbage => "░",
                 },
                 names: match p {
                     Some(p) => names(d.snapshot.display_name(*p)),
@@ -624,7 +624,7 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
     }
     for (x, y, width, g) in titles {
         let s = format!("{} · {}", g.title, bytes(g.bytes));
-        let style = if g.dead { t.dead() } else { t.live() };
+        let style = if g.garbage { t.garbage() } else { t.live() };
         let style = style.add_modifier(Modifier::BOLD);
         buf.set_stringn(area.x + x as u16, area.y + y as u16, s, width, style);
     }

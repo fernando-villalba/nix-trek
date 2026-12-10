@@ -77,8 +77,8 @@ pub enum View {
     Category(Category),
     /// Biggest paths held by two or more kinds of root.
     Shared,
-    /// Biggest dead paths.
-    Dead,
+    /// Biggest garbage paths.
+    Garbage,
     /// Cleaning up: what would go, and what else you could let go.
     Cleanup,
     /// What one holder frees alone (base name of its target).
@@ -106,7 +106,7 @@ pub enum View {
 pub enum Bucket {
     Only(Category),
     Shared,
-    Dead,
+    Garbage,
 }
 
 /// Where a generation is in `App::history`, and what holds it.
@@ -627,7 +627,7 @@ impl App {
                             }
                             if self.data.is_some() {
                                 // A failed refresh must not replace good data
-                                // with "everything is dead".
+                                // with "everything is garbage".
                                 self.toast(format!(
                                     "could not re-read GC roots, keeping the last reading: {e}"
                                 ));
@@ -820,7 +820,7 @@ impl App {
             }
             Row::Bucket(Bucket::Only(c)) => View::Category(c),
             Row::Bucket(Bucket::Shared) => View::Shared,
-            Row::Bucket(Bucket::Dead) => View::Dead,
+            Row::Bucket(Bucket::Garbage) => View::Garbage,
             // Enter always goes *down*: what the selection needs, for a
             // root as for a path. What a root frees is `f`; why is `w`.
             Row::Holder(h) | Row::Gen(GenRow { holder: h, .. }) => {
@@ -927,7 +927,7 @@ impl App {
                     self.store_map().to_vec(),
                 ),
                 View::Cleanup => one("everything that would go".into(), plan),
-                View::Dead => one("everything dead".into(), mask(&|m| m == 0)),
+                View::Garbage => one("all the garbage".into(), mask(&|m| m == 0)),
                 View::Shared => one("everything shared".into(), mask(&|m| m.count_ones() > 1)),
                 View::Category(c) => one(
                     format!("kept only by {}", c.label()),
@@ -1021,7 +1021,7 @@ impl App {
                     let on = |m: u8| match b {
                         Bucket::Only(c) => m == c.bit(),
                         Bucket::Shared => m.count_ones() > 1,
-                        Bucket::Dead => m == 0,
+                        Bucket::Garbage => m == 0,
                     };
                     Some(a.mask.iter().map(|&m| on(m)).collect())
                 }
@@ -1059,7 +1059,7 @@ impl App {
                     let on = |m: u8| match b {
                         Bucket::Only(c) => m == c.bit(),
                         Bucket::Shared => m.count_ones() > 1,
-                        Bucket::Dead => m == 0,
+                        Bucket::Garbage => m == 0,
                     };
                     let all = 0..s.len() as u32;
                     (
@@ -1120,7 +1120,7 @@ impl App {
     }
 
     /// Where the most telling route to `path` starts (a root's target), as
-    /// the why view would show it; `None` when it's dead or a root itself.
+    /// the why view would show it; `None` when it's garbage or a root itself.
     pub fn route_start(&mut self, path: u32) -> Option<u32> {
         let d = self.data.as_ref()?;
         let e = self
@@ -1356,7 +1356,7 @@ impl App {
                 View::AllRoots => "all roots".into(),
                 View::Category(c) => c.label().into(),
                 View::Shared => "shared".into(),
-                View::Dead => "dead".into(),
+                View::Garbage => "garbage".into(),
                 View::Cleanup => "clean up".into(),
                 View::Frees(b) => format!("{} frees", short(d, b)),
                 View::Why(b) => format!("why {}", short(d, b)),
@@ -1535,7 +1535,7 @@ pub fn rows_for(
             let mut rows = vec![Row::Section("kept by one kind of root".into())];
             rows.extend(cats.iter().map(|c| Row::Bucket(Bucket::Only(c.category))));
             rows.push(Row::Bucket(Bucket::Shared));
-            rows.push(Row::Bucket(Bucket::Dead));
+            rows.push(Row::Bucket(Bucket::Garbage));
             rows.push(Row::Note(String::new()));
             rows.push(Row::Section("look closer".into()));
             rows.push(Row::Link(Link::Cleanup));
@@ -1622,13 +1622,13 @@ pub fn rows_for(
             (rows, (total > a.biggest_shared.len()).then_some(total))
         }
         View::Cleanup => (super::cleanup::rows(d, history, facts.choices), None),
-        View::Dead => {
-            if a.biggest_dead.is_empty() {
-                return empty("nothing is dead: gc would free nothing");
+        View::Garbage => {
+            if a.biggest_garbage.is_empty() {
+                return empty("no garbage: a cleanup would free nothing");
             }
-            let total = a.dead_paths as usize;
-            let rows = a.biggest_dead.iter().map(|&p| Row::Path(p)).collect();
-            (rows, (total > a.biggest_dead.len()).then_some(total))
+            let total = a.garbage_paths as usize;
+            let rows = a.biggest_garbage.iter().map(|&p| Row::Path(p)).collect();
+            (rows, (total > a.biggest_garbage.len()).then_some(total))
         }
         View::Frees(base) => {
             let Some(t) = s.lookup(base) else {
@@ -1654,9 +1654,9 @@ pub fn rows_for(
             let e = ex.get_or_insert_with(|| Explorer::new(s));
             let w = e.why(s, a, &trek_core::report::current_holders(d), p);
             let mut rows = Vec::new();
-            if w.dead {
+            if w.garbage {
                 rows.push(Row::Note(
-                    "● dead: nothing keeps it; gc would delete it".into(),
+                    "● garbage: nothing keeps it; gc would delete it".into(),
                 ));
             } else {
                 // A root's own target is "kept" by that root; say so plainly

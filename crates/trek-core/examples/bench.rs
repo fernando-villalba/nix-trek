@@ -141,9 +141,9 @@ fn measure(n: usize, db: &std::path::Path) {
         snap.refs.edge_count()
     );
     println!(
-        "live {} · dead {} · holders {} · impact held_by {}",
+        "live {} · garbage {} · holders {} · impact held_by {}",
         a.live_paths,
-        a.dead_paths,
+        a.garbage_paths,
         a.holders.len(),
         i.held_by.len()
     );

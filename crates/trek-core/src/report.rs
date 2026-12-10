@@ -34,8 +34,8 @@ pub struct StoreTotals {
     pub live_paths: u32,
     pub live_bytes: u64,
     /// Nothing keeps it: `nix-store --gc` would delete it.
-    pub dead_paths: u32,
-    pub dead_bytes: u64,
+    pub garbage_paths: u32,
+    pub garbage_bytes: u64,
     /// Kept by two or more kinds of root.
     pub shared_paths: u32,
     pub shared_bytes: u64,
@@ -45,7 +45,7 @@ pub struct StoreTotals {
 /// `bytes` add up to `store.bytes`.
 #[derive(Debug, Serialize)]
 pub struct Bucket {
-    /// `only` (one kind of root), `shared` (two or more), or `dead`.
+    /// `only` (one kind of root), `shared` (two or more), or `garbage`.
     pub bucket: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub category: Option<Category>,
@@ -141,11 +141,11 @@ pub fn status(l: &Loaded) -> Status {
         roots: None,
     });
     breakdown.push(Bucket {
-        bucket: "dead",
+        bucket: "garbage",
         category: None,
-        label: "dead (gc would free)".into(),
-        bytes: a.dead_bytes,
-        paths: a.dead_paths,
+        label: "garbage".into(),
+        bytes: a.garbage_bytes,
+        paths: a.garbage_paths,
         roots: None,
     });
 
@@ -170,10 +170,10 @@ pub fn status(l: &Loaded) -> Status {
     let mut warnings = Vec::new();
     if let Some(e) = &l.roots_error {
         warnings.push(Warning::RootsUnavailable { error: e.clone() });
-    } else if a.dead_bytes > 0 {
+    } else if a.garbage_bytes > 0 {
         warnings.push(Warning::GcAvailable {
-            bytes: a.dead_bytes,
-            paths: a.dead_paths,
+            bytes: a.garbage_bytes,
+            paths: a.garbage_paths,
         });
     }
     if let Some(g) = &system_generation
@@ -195,8 +195,8 @@ pub fn status(l: &Loaded) -> Status {
             bytes: a.total_bytes,
             live_paths: a.live_paths,
             live_bytes: a.live_bytes,
-            dead_paths: a.dead_paths,
-            dead_bytes: a.dead_bytes,
+            garbage_paths: a.garbage_paths,
+            garbage_bytes: a.garbage_bytes,
             shared_paths: a.shared_paths,
             shared_bytes: a.shared_bytes,
         },
@@ -247,7 +247,7 @@ pub fn limits(l: &Loaded) -> Vec<Limit> {
     }
     if !l.snapshot.has_drv_outputs && l.system.keep_outputs {
         out.push(Limit::NoDerivationOutputs {
-            detail: "keep-outputs is on but the nix command cannot list derivation outputs: dead space may be overstated",
+            detail: "keep-outputs is on but the nix command cannot list derivation outputs: garbage may be overstated",
         });
     }
     for n in &l.system.notes {
@@ -446,7 +446,7 @@ pub struct ImpactDoc {
     pub closure_bytes: u64,
     pub closure_paths: u32,
     /// Nothing keeps it; gc would delete it.
-    pub dead: bool,
+    pub garbage: bool,
     /// The roots keeping it alive.
     pub held_by: Vec<HolderDoc>,
     /// Live paths that refer to it directly.
@@ -472,7 +472,7 @@ pub fn impact_doc(l: &Loaded, path: u32) -> ImpactDoc {
         size_bytes: l.snapshot.nar_size[path as usize],
         closure_bytes: i.closure_bytes,
         closure_paths: i.closure_paths,
-        dead: i.dead,
+        garbage: i.garbage,
         held_by: i.held_by.iter().map(|&h| holder_doc(l, h)).collect(),
         direct_users: i
             .direct_users
@@ -505,7 +505,7 @@ pub struct WhyDoc {
     pub name: String,
     pub size_bytes: u64,
     /// Nothing keeps it; gc would delete it.
-    pub dead: bool,
+    pub garbage: bool,
     /// Every root whose closure contains the path, current generations first.
     pub kept_by: Vec<HolderDoc>,
     /// A root that points at the path itself, if any.
@@ -514,7 +514,7 @@ pub struct WhyDoc {
     /// the path, a running program only when nothing else does.
     pub route_from: Option<HolderDoc>,
     /// The shortest chain from that root's target to the path, both ends
-    /// included. Empty when dead.
+    /// included. Empty when garbage.
     pub shortest_route: Vec<PathRef>,
     /// Paths that refer to it directly, live ones first.
     pub direct_users: Vec<PathRef>,
@@ -592,7 +592,7 @@ pub fn why_doc(l: &Loaded, e: &mut Explorer, path: u32) -> WhyDoc {
         generated_at: now(),
         name: l.snapshot.display_name(path).to_string(),
         size_bytes: l.snapshot.nar_size[path as usize],
-        dead: w.dead,
+        garbage: w.garbage,
         kept_by: w.kept_by.iter().map(|&h| holder_doc(l, h)).collect(),
         held_directly_by: w.direct_holder.map(|h| holder_doc(l, h)),
         route_from: w.route_holder.map(|h| holder_doc(l, h)),

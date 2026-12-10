@@ -124,7 +124,7 @@ fn title_line(t: &Theme, title: &str, key: &str) -> Line<'static> {
     Line::from(v)
 }
 
-/// "■ kept  ■ shared  ■ dead"
+/// "■ kept  ■ shared  ■ garbage"
 fn legend(t: &Theme) -> Line<'static> {
     let key = |s: Style, v: &str| {
         [
@@ -136,8 +136,8 @@ fn legend(t: &Theme) -> Line<'static> {
     v.extend(key(t.live(), "kept"));
     v.extend(key(t.shared(), "shared"));
     v.extend([
-        Span::styled("■ ", t.dead()),
-        Span::styled("dead ", t.muted()),
+        Span::styled("■ ", t.garbage()),
+        Span::styled("garbage ", t.muted()),
     ]);
     Line::from(v).right_aligned()
 }
@@ -237,7 +237,7 @@ pub fn change_words(t: &Theme, g: &Generation, w: usize) -> Vec<Span<'static>> {
         items.push((format!("↑ {n} {old} → {new}"), t.current()));
     }
     items.extend(c.added.iter().map(|n| (format!("+ {n}"), t.live())));
-    items.extend(c.removed.iter().map(|n| (format!("− {n}"), t.dead())));
+    items.extend(c.removed.iter().map(|n| (format!("− {n}"), t.garbage())));
     let total = items.len();
     let mut out = Vec::new();
     let mut used = 0;
@@ -502,7 +502,7 @@ pub fn change_card(t: &Theme, g: &Generation, w: usize, room: usize) -> Vec<Line
         items.push((format!("↑ {n} {old} → {new}"), t.current()));
     }
     items.extend(c.added.iter().map(|n| (format!("+ {n}"), t.live())));
-    items.extend(c.removed.iter().map(|n| (format!("− {n}"), t.dead())));
+    items.extend(c.removed.iter().map(|n| (format!("− {n}"), t.garbage())));
     let room = room.saturating_sub(3).max(2);
     let shown = if items.len() <= room {
         items.len()
@@ -552,7 +552,7 @@ pub fn change_panel(f: &mut Frame, t: &Theme, name: &str, g: &Generation, area: 
                 .map(|(n, a, b)| format!("{n} {a} → {b}"))
                 .collect(),
         ),
-        ("removed", t.dead(), c.removed.clone()),
+        ("removed", t.garbage(), c.removed.clone()),
     ]
     .into_iter()
     .filter(|g| !g.2.is_empty())

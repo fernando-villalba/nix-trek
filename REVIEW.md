@@ -64,7 +64,7 @@ Read in this order; each file opens with what it does and why.
 
 | File | What it decides |
 |---|---|
-| `crates/trek-core/src/analysis.rs` | the accounting: dead / only / shared, frees alone, impact |
+| `crates/trek-core/src/analysis.rs` | the accounting: garbage / only / shared, frees alone, impact |
 | `crates/trek-core/src/graph.rs` | the graph and the dominator algorithm (tested against brute force) |
 | `crates/trek-core/src/store.rs` | reading the database read-only; the `nix path-info` fallback |
 | `crates/trek-core/src/roots.rs` | GC roots: parsing both Nix versions' formats, kinds, attribution |
@@ -74,7 +74,7 @@ Read in this order; each file opens with what it does and why.
 
 ## How correct is it?
 
-- **Dead paths match Nix exactly.** nix-trek's dead set equals `nix-store
+- **Garbage paths match Nix exactly.** nix-trek's garbage set equals `nix-store
   --gc --print-dead` path for path, on macOS (Nix 2.35) and NixOS (Nix
   2.31). That required modelling gc's `keep-derivations` and
   `keep-outputs` rules, not just references.
@@ -107,7 +107,7 @@ Agreed, and changed (design and code):
 | Define the accounting precisely | new DESIGN.md section 3: entities, three kinds of relationship, exact size definitions |
 | GC impact ≠ configuration impact | impact is always labelled *estimate, GC only*; config impact is a separate future number |
 | Hard links need three numbers | logical / allocated / reclaimable defined; only logical shown, with a limit when the store is optimised |
-| "BUILD minus RUN is garbage" is wrong | it was. Now "build-only: N still live, M dead" |
+| "BUILD minus RUN is garbage" is wrong | it was. Now "build-only: N still live, M garbage" |
 | Provenance is a set, with confidence | packages view redesigned around origins |
 | Root attribution: known / inferred / unknown | implemented (JSON `attribution`, and the inspector says "kind guessed from its name") |
 | Root snapshots go stale | every read is timestamped; the header says "read 2 minutes ago" |
@@ -163,9 +163,9 @@ All 16 are fixed, each with its reproduction re-run afterwards.
 
 | # | Severity | Problem | Fix |
 |---|---|---|---|
-| 1 | critical | with `keep-outputs` on, every root "freed" 0 B: an output and its `.drv` point at each other, and the check mistook that loop for another root | a root is free when every live referrer is reached *through* it (dominator check); unit test, and verified on the VM with the daemon's `keep-outputs` really on: dead set still equals Nix's, generations free their own share |
-| 2 | critical | if `--print-roots` failed, the CLI reported the whole store as dead | `roots` and `impact` now fail with `roots_unavailable`; `status` warns on stderr and in JSON, exit 1 |
-| 3 | important | when sudo expired in the app, the next refresh showed everything dead | a failed refresh keeps the last reading; sudo falls back to normal-user mode (tested with a fake sudo) |
+| 1 | critical | with `keep-outputs` on, every root "freed" 0 B: an output and its `.drv` point at each other, and the check mistook that loop for another root | a root is free when every live referrer is reached *through* it (dominator check); unit test, and verified on the VM with the daemon's `keep-outputs` really on: garbage set still equals Nix's, generations free their own share |
+| 2 | critical | if `--print-roots` failed, the CLI reported the whole store as garbage | `roots` and `impact` now fail with `roots_unavailable`; `status` warns on stderr and in JSON, exit 1 |
+| 3 | important | when sudo expired in the app, the next refresh showed everything garbage | a failed refresh keeps the last reading; sudo falls back to normal-user mode (tested with a fake sudo) |
 | 4 | important | gc settings were read from the user's config; the daemon's are what count | settings read with the user's config and `NIX_CONFIG` removed when gc runs in the daemon |
 | 5 | important | `nix-trek roots \| head` panicked on the closed pipe | default SIGPIPE behaviour, like any Unix tool |
 | 6 | important | "a reboot would change the kernel" fired after every switch | warns only when kernel, initrd or modules differ; otherwise "booted 2, no reboot needed" |

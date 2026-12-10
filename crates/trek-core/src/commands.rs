@@ -173,7 +173,7 @@ pub fn profile_packages(sys: &System) -> Shown {
 }
 
 /// The paths gc would delete.
-pub fn dead() -> Shown {
+pub fn garbage() -> Shown {
     shown(
         "nix-store --gc --print-dead".into(),
         Some("old CLI: `nix store gc --dry-run` only prints a count"),
@@ -521,7 +521,7 @@ pub fn cleanup(step: &crate::cleanup::Step) -> Shown {
                 step.command(),
                 Some("old CLI: the new `nix` can't delete generations by number"),
                 "Deletes generations of a profile. The store isn't touched yet: what they kept \
-                 becomes dead.",
+                 becomes garbage.",
                 vec![
                     part("-p", "which profile"),
                     part("--delete-generations", "which ones; never the one in use"),
@@ -542,7 +542,7 @@ pub fn cleanup(step: &crate::cleanup::Step) -> Shown {
             )
         },
         Collect => Shown {
-            changes: Some("deletes everything in the store that nothing needs"),
+            changes: Some("deletes the garbage: everything in the store that nothing needs"),
             ..shown(
                 step.command(),
                 None,

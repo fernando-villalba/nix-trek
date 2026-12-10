@@ -76,7 +76,7 @@ impl System {
 
     /// gc runs in the Nix daemon unless we own the store (root, or a
     /// single-user install). The daemon ignores the user's own nix.conf and
-    /// NIX_CONFIG, so its keep-* settings are what decide what is dead.
+    /// NIX_CONFIG, so its keep-* settings are what decide what is garbage.
     fn gc_runs_in_daemon(&self) -> bool {
         use std::os::unix::fs::MetadataExt;
         if self.is_root {

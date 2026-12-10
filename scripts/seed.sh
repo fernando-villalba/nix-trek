@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Give a fresh dev VM's store some realistic history to look at:
 # profile generations with a rollback, build results, a dev-shell root, and
-# dead paths. Run inside the VM (scripts/vm.sh --no-shell scripts/seed.sh).
+# garbage paths. Run inside the VM (scripts/vm.sh --no-shell scripts/seed.sh).
 #
 # Safe to re-run: it only adds. Never run it on a machine you care about.
 set -euo pipefail
@@ -28,7 +28,7 @@ nix build nixpkgs#figlet -o "$seed/projects/cowsay/result-figlet"
 echo "== a dev shell root, the way direnv keeps one"
 nix build nixpkgs#lolcat -o "$seed/projects/webapp/.direnv/flake-profile-a5d5b61a"
 
-echo "== dead paths: built, then nothing keeps them"
+echo "== garbage paths: built, then nothing keeps them"
 nix build nixpkgs#python3 --no-link
 nix build nixpkgs#tree --no-link
 

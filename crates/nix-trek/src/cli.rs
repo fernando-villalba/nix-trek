@@ -34,16 +34,16 @@ fn rpad(s: &str, width: usize) -> String {
     }
 }
 
-/// A one-line meter: kept by one kind of root, shared, dead.
-pub fn meter(p: &Painter, only: u64, shared: u64, dead: u64, width: usize) -> String {
-    let total = (only + shared + dead).max(1);
+/// A one-line meter: kept by one kind of root, shared, garbage.
+pub fn meter(p: &Painter, only: u64, shared: u64, garbage: u64, width: usize) -> String {
+    let total = (only + shared + garbage).max(1);
     let mut cells = [
         (only as u128 * width as u128 / total as u128) as usize,
         (shared as u128 * width as u128 / total as u128) as usize,
-        (dead as u128 * width as u128 / total as u128) as usize,
+        (garbage as u128 * width as u128 / total as u128) as usize,
     ];
     // Give every non-empty part at least one cell, then fix rounding.
-    for (i, v) in [only, shared, dead].iter().enumerate() {
+    for (i, v) in [only, shared, garbage].iter().enumerate() {
         if *v > 0 && cells[i] == 0 {
             cells[i] = 1;
         }
@@ -53,14 +53,14 @@ pub fn meter(p: &Painter, only: u64, shared: u64, dead: u64, width: usize) -> St
         cells[i] -= 1;
     }
     while cells.iter().sum::<usize>() < width {
-        let i = (0..3).max_by_key(|&i| [only, shared, dead][i]).unwrap();
+        let i = (0..3).max_by_key(|&i| [only, shared, garbage][i]).unwrap();
         cells[i] += 1;
     }
     format!(
         "{}{}{}",
         p.paint(Token::Live, "█".repeat(cells[0])),
         p.paint(Token::Shared, "▓".repeat(cells[1])),
-        p.paint(Token::Dead, "░".repeat(cells[2])),
+        p.paint(Token::Garbage, "░".repeat(cells[2])),
     )
 }
 
@@ -115,8 +115,8 @@ pub fn status(l: &Loaded, p: &Painter, plain: bool) -> String {
             ("store_bytes", s.bytes),
             ("live_bytes", s.live_bytes),
             ("shared_bytes", s.shared_bytes),
-            ("dead_bytes", s.dead_bytes),
-            ("dead_paths", s.dead_paths as u64),
+            ("garbage_bytes", s.garbage_bytes),
+            ("garbage_paths", s.garbage_paths as u64),
             ("roots", st.roots.total as u64),
             ("hidden_roots", st.roots.hidden as u64),
         ] {
@@ -160,10 +160,13 @@ pub fn status(l: &Loaded, p: &Painter, plain: bool) -> String {
     let _ = writeln!(
         o,
         "       {}  {} {} · {}",
-        meter(p, only, s.shared_bytes, s.dead_bytes, 32),
+        meter(p, only, s.shared_bytes, s.garbage_bytes, 32),
         p.paint(Token::Live, format!("kept {}", bytes(s.live_bytes))),
         p.paint(Token::Shared, format!("({} shared)", bytes(s.shared_bytes))),
-        p.paint(Token::Dead, format!("dead {}", bytes(s.dead_bytes))),
+        p.paint(
+            Token::Garbage,
+            format!("garbage {}", bytes(s.garbage_bytes))
+        ),
     );
     let _ = writeln!(o);
 
@@ -190,7 +193,7 @@ pub fn status(l: &Loaded, p: &Painter, plain: bool) -> String {
         let tok = match b.bucket {
             "only" => Token::Live,
             "shared" => Token::Shared,
-            _ => Token::Dead,
+            _ => Token::Garbage,
         };
         let extra = match b.roots {
             Some(r) => plural(r as u64, "root", "roots"),
@@ -257,7 +260,7 @@ pub fn status(l: &Loaded, p: &Painter, plain: bool) -> String {
                     bytes(*b),
                     plural(*paths as u64, "path", "paths")
                 );
-                let _ = writeln!(o, "  {}", shown(p, &commands::dead()));
+                let _ = writeln!(o, "  {}", shown(p, &commands::garbage()));
             }
             Warning::RebootPending { .. } => {
                 let _ = writeln!(
@@ -647,7 +650,7 @@ pub fn impact(l: &Loaded, id: u32, p: &Painter, plain: bool) -> String {
         let _ = writeln!(o, "path\t{}", d.path);
         let _ = writeln!(o, "size_bytes\t{}", d.size_bytes);
         let _ = writeln!(o, "closure_bytes\t{}", d.closure_bytes);
-        let _ = writeln!(o, "dead\t{}", d.dead);
+        let _ = writeln!(o, "garbage\t{}", d.garbage);
         let _ = writeln!(
             o,
             "frees_if_holders_removed_bytes\t{}",
@@ -675,11 +678,11 @@ pub fn impact(l: &Loaded, id: u32, p: &Painter, plain: bool) -> String {
         plural(d.closure_paths as u64, "path", "paths")
     );
     let _ = writeln!(o);
-    if d.dead {
+    if d.garbage {
         let _ = writeln!(
             o,
             "{} nothing keeps it: gc would delete it",
-            p.paint(Token::Dead, "● dead:")
+            p.paint(Token::Garbage, "● garbage:")
         );
     } else {
         let _ = writeln!(
@@ -773,7 +776,7 @@ pub fn why(
     let mut o = String::new();
     if plain {
         let _ = writeln!(o, "path\t{}", d.path);
-        let _ = writeln!(o, "dead\t{}", d.dead);
+        let _ = writeln!(o, "garbage\t{}", d.garbage);
         for h in &d.kept_by {
             let _ = writeln!(o, "kept_by\t{}\t{}", h.target, h.description);
         }
@@ -792,11 +795,11 @@ pub fn why(
         p.paint(Token::Muted, &d.path)
     );
     let _ = writeln!(o);
-    if d.dead {
+    if d.garbage {
         let _ = writeln!(
             o,
             "{} nothing keeps it: gc would delete it",
-            p.paint(Token::Dead, "● dead:")
+            p.paint(Token::Garbage, "● garbage:")
         );
     } else {
         let others: Vec<&report::HolderDoc> = d

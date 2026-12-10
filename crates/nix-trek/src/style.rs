@@ -8,7 +8,7 @@ pub enum Token {
     /// Held by two or more kinds of root.
     Shared,
     /// gc would delete it.
-    Dead,
+    Garbage,
     /// The running generation or system.
     Current,
     /// Something needs attention.
@@ -44,13 +44,13 @@ impl Painter {
             (Token::Heading, _) => "1",
             (Token::Live, true) => "38;2;122;200;160",
             (Token::Shared, true) => "38;2;230;180;90",
-            (Token::Dead, true) => "38;2;220;110;110",
+            (Token::Garbage, true) => "38;2;220;110;110",
             (Token::Current, true) => "38;2;120;170;255",
             (Token::Warn, true) => "38;2;240;190;80",
             (Token::Muted, true) => "38;2;125;130;145",
             (Token::Live, false) => "38;5;115",
             (Token::Shared, false) => "38;5;179",
-            (Token::Dead, false) => "38;5;167",
+            (Token::Garbage, false) => "38;5;167",
             (Token::Current, false) => "38;5;111",
             (Token::Warn, false) => "38;5;221",
             (Token::Muted, false) => "38;5;245",

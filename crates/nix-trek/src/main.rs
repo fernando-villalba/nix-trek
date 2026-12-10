@@ -29,7 +29,7 @@ nix-trek: what is on your Nix system, why it is there, and what removing it free
 
 USAGE
   nix-trek                      open the full-screen app
-  nix-trek status               the store at a glance: size, kept, shared, dead
+  nix-trek status               the store at a glance: size, kept, shared, garbage
   nix-trek installed            what is installed, and who asked for it (reads your NixOS config)
   nix-trek cleanup              what a cleanup would delete; asks before doing it
   nix-trek roots                every GC root, with what it frees alone
@@ -351,7 +351,7 @@ fn main() -> ExitCode {
             timings(&l);
             let code = if l.roots_error.is_some() { 1 } else { 0 };
             if let Some(e) = &l.roots_error {
-                // Without roots everything looks dead. `status` still prints
+                // Without roots everything looks garbage. `status` still prints
                 // (store size is right, and its warning says the rest is
                 // not); `roots` and `impact` have no honest answer at all.
                 let msg = format!(

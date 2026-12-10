@@ -61,7 +61,7 @@ fn database_and_nix_command_agree() {
 
 #[test]
 #[ignore]
-fn dead_paths_match_print_dead() {
+fn garbage_paths_match_print_garbage() {
     let loaded = load(
         &LoadOptions {
             source: SourceChoice::Database,
@@ -92,7 +92,7 @@ fn dead_paths_match_print_dead() {
     let only_theirs: Vec<_> = theirs.difference(&ours).take(10).collect();
     assert!(
         only_ours.is_empty() && only_theirs.is_empty(),
-        "dead sets differ: ours {} vs nix {}\nonly ours: {only_ours:?}\nonly nix: {only_theirs:?}",
+        "garbage sets differ: ours {} vs nix {}\nonly ours: {only_ours:?}\nonly nix: {only_theirs:?}",
         ours.len(),
         theirs.len()
     );
@@ -104,7 +104,7 @@ fn breakdown_adds_up_on_the_real_store() {
     let l = load(&LoadOptions::default(), Sudo::No).expect("load");
     let a = &l.analysis;
     let only: u64 = a.categories.iter().map(|c| c.only_bytes).sum();
-    assert_eq!(only + a.shared_bytes + a.dead_bytes, a.total_bytes);
+    assert_eq!(only + a.shared_bytes + a.garbage_bytes, a.total_bytes);
     assert_eq!(a.total_bytes, l.snapshot.total_bytes());
     // Every holder's frees-alone is within its closure.
     for h in &a.holders {

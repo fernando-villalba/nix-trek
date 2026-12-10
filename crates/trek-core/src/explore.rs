@@ -29,11 +29,11 @@ pub struct Dep {
 pub struct Why {
     pub path: u32,
     /// Nothing keeps it; gc would delete it.
-    pub dead: bool,
+    pub garbage: bool,
     /// Indices into `Analysis::holders` whose closure contains the path.
     pub kept_by: Vec<usize>,
     /// The shortest chain from a root's target to the path, both ends
-    /// included. Empty when the path is dead.
+    /// included. Empty when the path is garbage.
     pub route: Vec<u32>,
     /// The holder the route starts from.
     pub route_holder: Option<usize>,
@@ -239,7 +239,7 @@ impl Explorer {
         kept_by.sort_by_key(|&h| !current[h]);
         Why {
             path,
-            dead: i.dead,
+            garbage: i.garbage,
             direct_holder,
             kept_by,
             route_holder: found.map(|v| holder_of[v as usize] as usize),
@@ -412,7 +412,7 @@ mod tests {
         let mut e = Explorer::new(s);
         for v in 0..s.len() as u32 {
             let w = e.why(s, a, &current, v);
-            if w.dead {
+            if w.garbage {
                 assert!(w.route.is_empty());
                 continue;
             }

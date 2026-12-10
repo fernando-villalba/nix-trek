@@ -245,8 +245,8 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
     ];
     if app.level().view != View::Home {
         right.push(Span::styled(
-            format!("{} dead", bytes(a.dead_bytes)),
-            t.dead(),
+            format!("{} garbage", bytes(a.garbage_bytes)),
+            t.garbage(),
         ));
         right.push(Span::styled(bytes(a.total_bytes), t.heading()));
     }
@@ -359,14 +359,34 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
         head_area,
     );
 
+    // The cleanup page's button comes after its list, and never scrolls
+    // out of sight.
+    let rows = level.rows.len();
+    let button = match level.rows.last() {
+        Some(Row::Link(Link::CleanNow)) if list_area.height > 3 => 1,
+        _ => 0,
+    };
+    let (list_area, button_area) = if button == 1 {
+        let list = (rows as u16 - 1).min(list_area.height - 2);
+        let at = |y, height| Rect {
+            y: list_area.y + y,
+            height,
+            ..list_area
+        };
+        (at(0, list), Some(at(list + 1, 1)))
+    } else {
+        (list_area, None)
+    };
+
     // Scroll so the selection stays visible.
     let height = list_area.height as usize;
     app.page = height.max(1);
     let level = app.stack.last_mut().unwrap();
-    if level.selected < level.offset {
-        level.offset = level.selected;
-    } else if level.selected >= level.offset + height {
-        level.offset = level.selected + 1 - height;
+    let selected = level.selected.min(rows.saturating_sub(1 + button));
+    if selected < level.offset {
+        level.offset = selected;
+    } else if selected >= level.offset + height {
+        level.offset = selected + 1 - height;
     }
     let level = app.level();
     let sharing = app.sharing.as_ref();
@@ -386,22 +406,20 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
         },
         max: level.rows.iter().map(value).max().unwrap_or(0).max(1),
     };
-    let lines: Vec<Line> = level
-        .rows
-        .iter()
-        .enumerate()
-        .skip(level.offset)
-        .take(height)
-        .map(|(i, r)| {
-            let line = row_line(&t, d, &level.view, r, &ctx, w);
-            if i == level.selected {
-                line.patch_style(t.selected())
-            } else {
-                line
-            }
-        })
-        .collect();
+    let draw_row = |i: usize| {
+        let line = row_line(&t, d, &level.view, &level.rows[i], &ctx, w);
+        if i == level.selected {
+            line.patch_style(t.selected())
+        } else {
+            line
+        }
+    };
+    let shown = level.offset..rows.saturating_sub(button).min(level.offset + height);
+    let lines: Vec<Line> = shown.map(draw_row).collect();
     f.render_widget(Paragraph::new(lines), list_area);
+    if let Some(area) = button_area {
+        f.render_widget(Paragraph::new(draw_row(rows - 1)), area);
+    }
 
     // Footer: position, and whether the list was cut.
     let mut foot = vec![Span::styled(
@@ -435,7 +453,7 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
             .map(|c| c.only_bytes)
             .sum::<u64>()
             + d.analysis.shared_bytes
-            + d.analysis.dead_bytes;
+            + d.analysis.garbage_bytes;
         if sum == d.analysis.total_bytes {
             foot.push(Span::styled(
                 format!(" · rows add up to {} ✓", bytes(sum)),
@@ -540,17 +558,8 @@ fn view_heading<'a>(
             )
         }
         View::Shared => heading_cols(t, "SHARED PATH", size_kept(w), w),
-        View::Cleanup => heading_cols(
-            t,
-            if w < 46 {
-                "TICK MORE"
-            } else {
-                "TICK WHAT ELSE CAN GO"
-            },
-            clean_cols(w),
-            w,
-        ),
-        View::Dead => heading_cols(t, "DEAD PATH", &[("size", 9)], w),
+        View::Cleanup => heading_cols(t, "WHAT CAN GO", clean_cols(w), w),
+        View::Garbage => heading_cols(t, "GARBAGE", &[("size", 9)], w),
         View::Frees(b) => {
             let name = super::app::subject(d, b);
             heading_cols(
@@ -749,7 +758,7 @@ fn row_value(d: &Loaded, sharing: Option<&Sharing>, row: &Row) -> u64 {
             .find(|x| x.category == *c)
             .map_or(0, |x| x.only_bytes),
         Row::Bucket(Bucket::Shared) => a.shared_bytes,
-        Row::Bucket(Bucket::Dead) => a.dead_bytes,
+        Row::Bucket(Bucket::Garbage) => a.garbage_bytes,
         Row::Holder(h) => {
             let h = &a.holders[*h];
             h.closure_bytes.max(h.frees_alone_bytes)
@@ -806,7 +815,7 @@ fn clean_row<'a>(t: &Theme, d: &Loaded, g: &GenRow, cx: &RowCtx, w: usize) -> Li
     let going = cx.ticked.contains(&c.link);
     let (mark, style) = match (c.kept, going) {
         (Some(_), _) => ("   ", t.muted()),
-        (None, true) => ("[x]", t.dead()),
+        (None, true) => ("[x]", t.garbage()),
         (None, false) => ("[ ]", t.muted()),
     };
     let mut left = vec![
@@ -943,20 +952,24 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, cx: &RowCtx, w: u
             } else {
                 format!(" clean up: {what} ")
             };
-            columns(vec![Span::raw("  "), Span::styled(label, style)], vec![], w)
+            let mut spans = vec![Span::raw("  "), Span::styled(label, style)];
+            if !p.is_empty() {
+                spans.push(Span::styled("  x", t.accent()));
+            }
+            columns(spans, vec![], w)
         }
-        Row::Bucket(Bucket::Dead) if *view == View::Cleanup => {
+        Row::Bucket(Bucket::Garbage) if *view == View::Cleanup => {
             let note = match w {
                 0..52 => String::new(),
-                _ => format!("  {}", plural(a.dead_paths as u64, "path", "paths")),
+                _ => "  nothing needs it".into(),
             };
             columns(
                 vec![
-                    Span::styled("  ■ ", t.dead()),
-                    Span::raw("what nothing needs"),
+                    Span::styled("  ■ ", t.garbage()),
+                    Span::raw("garbage"),
                     Span::styled(note, t.muted()),
                 ],
-                vec![(Span::raw(bytes(a.dead_bytes)), 12)],
+                vec![(Span::raw(bytes(a.garbage_bytes)), 12)],
                 w,
             )
         }
@@ -1010,7 +1023,7 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, cx: &RowCtx, w: u
             let (name, n) = match link {
                 Link::ReadConfig if cx.failed => ("try again", String::new()),
                 Link::ReadConfig => ("see which of these you asked for", String::new()),
-                Link::Cleanup => ("clean up", format!("{} to free", bytes(a.dead_bytes))),
+                Link::Cleanup => ("clean up", format!("{} to free", bytes(a.garbage_bytes))),
                 Link::CleanNow => unreachable!("drawn above"),
                 Link::Roots => (
                     "every root, and what removing it frees",
@@ -1073,12 +1086,12 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, cx: &RowCtx, w: u
                     a.shared_bytes,
                     a.shared_paths,
                 ),
-                Bucket::Dead => (
+                Bucket::Garbage => (
                     "■",
-                    t.dead(),
-                    "dead (gc would free)".into(),
-                    a.dead_bytes,
-                    a.dead_paths,
+                    t.garbage(),
+                    "garbage".into(),
+                    a.garbage_bytes,
+                    a.garbage_paths,
                 ),
             };
             let share = size as f64 / a.total_bytes.max(1) as f64;
@@ -1155,7 +1168,7 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, cx: &RowCtx, w: u
                 View::Shared => right.push((Span::styled(kept_by(d, m), t.shared()), 22)),
                 View::Why(_) | View::Search(_) => {
                     let status = if m == 0 {
-                        "dead".to_string()
+                        "garbage".to_string()
                     } else {
                         kept_by(d, m)
                     };
@@ -1286,7 +1299,7 @@ fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: bool) {
             .unwrap_or_default(),
         Some(Row::Link(Link::Cleanup)) => vec![para(
             &t,
-            "Delete what nothing needs, and any older generations you choose. It shows you everything first.",
+            "Collect the garbage, and delete any older generations you choose. It shows you everything first.",
         )],
         Some(Row::Link(Link::Roots)) => vec![para(
             &t,
@@ -1352,7 +1365,7 @@ fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: bool) {
                         t.live(),
                     ),
                     None if app.ticked.contains(&c.link) => {
-                        ("ticked: it will be deleted".into(), t.dead())
+                        ("ticked: it will be deleted".into(), t.garbage())
                     }
                     None if !c.older => (
                         "newer than the one in use: you went back from it".into(),
@@ -1478,17 +1491,17 @@ fn bucket_card<'a>(t: &Theme, d: &Loaded, b: Bucket, w: usize) -> Vec<Line<'a>> 
             out.push(para(t, "Kept by more than one kind of root, so removing any one kind frees none of it. Typically glibc, bash and the other basics everything needs."));
             push_biggest(t, d, &mut out, &a.biggest_shared, w);
         }
-        Bucket::Dead => {
+        Bucket::Garbage => {
             out.push(Line::from(vec![
-                Span::styled("■ ", t.dead()),
-                Span::styled("dead", t.heading()),
+                Span::styled("■ ", t.garbage()),
+                Span::styled("garbage", t.heading()),
             ]));
             out.push(Line::from(""));
-            out.push(kv(t, "size", bytes(a.dead_bytes)));
-            out.push(kv(t, "paths", count(a.dead_paths as u64)));
+            out.push(kv(t, "size", bytes(a.garbage_bytes)));
+            out.push(kv(t, "paths", count(a.garbage_paths as u64)));
             out.push(Line::from(""));
             out.push(para(t, "Nothing points at these, so gc would delete them and nothing in use would be lost. Usually leftovers: build-time dependencies, removed generations, things built with --no-link."));
-            push_biggest(t, d, &mut out, &a.biggest_dead, w);
+            push_biggest(t, d, &mut out, &a.biggest_garbage, w);
         }
     }
     out
@@ -1774,11 +1787,11 @@ fn path_card<'a>(t: &Theme, d: &Loaded, p: u32, imp: Option<&Impact>, w: usize) 
         ])
     };
     out.push(Line::from(""));
-    out.push(if i.dead {
+    out.push(if i.garbage {
         Line::from(vec![
             Span::styled("↑ ", t.accent()),
             Span::styled(format!("{:<w$}", "kept alive by", w = LABEL - 2), t.muted()),
-            Span::styled("nothing: dead", t.dead()),
+            Span::styled("nothing: garbage", t.garbage()),
         ])
     } else {
         rel(
@@ -1804,7 +1817,7 @@ fn path_card<'a>(t: &Theme, d: &Loaded, p: u32, imp: Option<&Impact>, w: usize) 
         "⏎ open",
     ));
     out.push(Line::from(""));
-    if i.dead {
+    if i.garbage {
         out.push(para(t, "gc would delete it: nothing keeps it alive."));
         return out;
     }
@@ -1850,7 +1863,7 @@ fn path_card<'a>(t: &Theme, d: &Loaded, p: u32, imp: Option<&Impact>, w: usize) 
 pub fn shown_for(app: &App) -> Option<Shown> {
     let d = app.data.as_ref()?;
     Some(match app.selected_row() {
-        Some(Row::Bucket(Bucket::Dead)) => commands::dead(),
+        Some(Row::Bucket(Bucket::Garbage)) => commands::garbage(),
         Some(Row::Bucket(Bucket::Shared)) => commands::shared(),
         Some(Row::Bucket(Bucket::Only(c))) => {
             commands::category(&d.system, *c, profile_of(d, *c).as_deref())
@@ -1950,7 +1963,7 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
     }
     match app.level().view {
         View::Cleanup => keys.extend([("a", "all older"), ("d", "by date"), ("x", "clean up")]),
-        View::Home | View::Space | View::Dead | View::Generations => {
+        View::Home | View::Space | View::Garbage | View::Generations => {
             keys.push(("x", "clean up"));
         }
         View::Needs(_) => keys.push(("a", "show all")),
@@ -2053,7 +2066,7 @@ fn page_shown(d: &Loaded, view: &View, route: Option<u32>) -> Option<Shown> {
         View::AllRoots => commands::roots(),
         View::Category(c) => commands::category(&d.system, *c, profile_of(d, *c).as_deref()),
         View::Shared => commands::shared(),
-        View::Dead => commands::dead(),
+        View::Garbage => commands::garbage(),
         // Every step of it: `command_menu` lists them.
         View::Cleanup => return None,
         View::Frees(_) => return None,
@@ -2114,7 +2127,7 @@ pub fn command_menu(app: &mut App) -> Option<CommandMenu> {
     let sel_name = match &row {
         Some(Row::Bucket(Bucket::Only(c))) => Some(c.label().to_string()),
         Some(Row::Bucket(Bucket::Shared)) => Some("shared paths".into()),
-        Some(Row::Bucket(Bucket::Dead)) => Some("dead paths".into()),
+        Some(Row::Bucket(Bucket::Garbage)) => Some("garbage".into()),
         Some(Row::Holder(h) | Row::Gen(GenRow { holder: h, .. })) => {
             Some(report::describe_holder(d, *h))
         }
@@ -2193,9 +2206,9 @@ pub fn command_menu(app: &mut App) -> Option<CommandMenu> {
     // The same answers from nix-trek.
     let group = "the same answer from nix-trek";
     let page_script = match &view {
-        View::Home | View::Space | View::Shared | View::Dead => Some(script(
+        View::Home | View::Space | View::Shared | View::Garbage => Some(script(
             "status".into(),
-            "The overview as text: store size, what is kept, shared and dead.",
+            "The overview as text: store size, what is kept, shared and garbage.",
         )),
         View::Installed => Some(script(
             "installed".into(),
@@ -2428,10 +2441,10 @@ fn draw_command(f: &mut Frame, t: &Theme, m: &CommandMenu, area: Rect) {
     );
 }
 
-/// The colour for a path's state: dead, shared between kinds, or kept by one.
+/// The colour for a path's state: garbage, shared between kinds, or kept by one.
 pub fn state_style(t: &Theme, mask: u8) -> Style {
     if mask == 0 {
-        t.dead()
+        t.garbage()
     } else if mask.count_ones() > 1 {
         t.shared()
     } else {

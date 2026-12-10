@@ -1,5 +1,5 @@
 //! A small, made-up store for tests and demos: two system generations, a
-//! profile, a build result, a running program and some dead paths.
+//! profile, a build result, a running program and some garbage paths.
 
 use crate::load::Loaded;
 use crate::roots::{Context, Root, classify};

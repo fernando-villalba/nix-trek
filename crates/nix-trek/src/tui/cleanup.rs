@@ -84,7 +84,6 @@ impl App {
             all
         };
         self.plan = None;
-        self.say_ticked(None);
     }
 
     /// `d`: the ones older than a number of days, fewer days each time.
@@ -265,18 +264,22 @@ pub fn choice<'a>(choices: &'a [Choice], g: &GenRow) -> Option<&'a Choice> {
         .find(|c| (c.profile, c.index) == (g.profile, g.index))
 }
 
-/// The page's rows: what goes by itself, then every profile with something
-/// that could.
+/// The page's rows: what goes by itself, every profile with something that
+/// could, and the button, which the page keeps in view.
 pub fn rows(d: &Loaded, history: &[trek_core::history::Profile], choices: &[Choice]) -> Vec<Row> {
     if d.roots_error.is_some() {
         return vec![Row::Note(
             "can't clean up: nix-trek couldn't read what Nix is keeping".into(),
         )];
     }
-    let mut rows = vec![
-        Row::Link(Link::CleanNow),
-        Row::Bucket(super::app::Bucket::Dead),
-    ];
+    // Read downwards: what goes, what else could, and the button.
+    let mut rows = vec![Row::Bucket(super::app::Bucket::Garbage)];
+    if choices.iter().any(|c| c.may_go()) {
+        rows.push(Row::Note(String::new()));
+        rows.push(Row::Note(
+            "tick any old generations you can do without".into(),
+        ));
+    }
     for (profile, p) in history.iter().enumerate() {
         let here = || choices.iter().filter(move |c| c.profile == profile);
         if !here().any(|c| c.may_go()) {
@@ -292,6 +295,7 @@ pub fn rows(d: &Loaded, history: &[trek_core::history::Profile], choices: &[Choi
             })
         }));
     }
+    rows.push(Row::Link(Link::CleanNow));
     rows
 }
 
@@ -338,7 +342,7 @@ pub fn card(t: &Theme, p: &Plan, w: usize) -> Vec<Line<'static>> {
         plural(p.paths.len() as u64, "path", "paths")
     ));
     if p.generations == 0 {
-        say("To free more, tick older generations below. You see every command before it runs.");
+        say("To free more, tick some older generations. You see every command before it runs.");
         return out;
     }
     out.push(Line::from(""));
@@ -633,7 +637,7 @@ fn running(
             let name = base.get(33..).unwrap_or(base);
             let style = if i == 0 { Style::new() } else { t.muted() };
             out.push(Line::from(vec![
-                Span::styled("− ", t.dead()),
+                Span::styled("− ", t.garbage()),
                 Span::styled(ellipsize(name, w.saturating_sub(2)), style),
             ]));
         }

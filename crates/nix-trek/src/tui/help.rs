@@ -145,9 +145,9 @@ fn page(view: &View) -> (&'static str, &'static str, Keys) {
                 ("x", "clean up (it asks first)"),
             ],
         ),
-        View::Dead => (
-            "dead",
-            "Things nothing needs any more. A cleanup would delete them.",
+        View::Garbage => (
+            "garbage",
+            "What nothing needs any more. A cleanup deletes it.",
             &[DOWN, WHY, BACK],
         ),
         View::Frees(_) => (
@@ -233,15 +233,15 @@ fn root(d: &Loaded) -> Topic {
     text("What's a root?", p)
 }
 
-fn dead(d: &Loaded) -> Topic {
+fn garbage(d: &Loaded) -> Topic {
     text(
-        "What does \"dead\" mean?",
+        "What counts as garbage?",
         vec![
             "No root needs it, so a cleanup can delete it. Everything you have installed \
              keeps working, and you can still go back to older generations. The one cost: \
              if you want it again, Nix has to download or build it again."
                 .into(),
-            format!("Right now that's {}.", bytes(d.analysis.dead_bytes)),
+            format!("Right now that's {}.", bytes(d.analysis.garbage_bytes)),
         ],
     )
 }
@@ -493,7 +493,10 @@ fn symbols(t: &Theme) -> Topic {
             Body::Text("The colour says how it's doing, on any shape:".into()),
             swatch(t.live(), "kept by one kind of root"),
             swatch(t.shared(), "shared: kept by two or more kinds"),
-            swatch(t.dead(), "dead: a cleanup would delete it"),
+            swatch(
+                t.garbage(),
+                "garbage: nothing needs it, so a cleanup deletes it",
+            ),
             swatch(t.current(), "current: the generation in use now"),
             swatch(t.muted(), "a root that frees nothing by itself"),
         ],
@@ -533,26 +536,26 @@ fn topics(t: &Theme, d: Option<&Loaded>, hist: &[Profile], view: &View) -> Vec<T
     let mut v = match d {
         None => vec![],
         Some(d) => match view {
-            View::Home => vec![store(d), generation(hist), root(d), dead(d)],
+            View::Home => vec![store(d), generation(hist), root(d), garbage(d)],
             View::Installed => vec![who_asked(), add_remove(d), not_all(d), profile()],
-            View::Space => vec![root(d), dead(d), frees(d), store(d)],
+            View::Space => vec![root(d), garbage(d), frees(d), store(d)],
             View::Generations => vec![generation(hist), profile(), going_back(d), frees(d)],
             View::AllRoots | View::Category(_) => vec![root(d), frees(d), generation(hist)],
-            View::Group(..) | View::Shared | View::Frees(_) => vec![frees(d), root(d), dead(d)],
+            View::Group(..) | View::Shared | View::Frees(_) => vec![frees(d), root(d), garbage(d)],
             View::Cleanup => vec![
-                dead(d),
+                garbage(d),
                 what_stays(d),
                 boot_menu(d),
                 frees(d),
                 generation(hist),
             ],
-            View::Dead => vec![dead(d), root(d)],
+            View::Garbage => vec![garbage(d), root(d)],
             View::Why(_) => vec![kept_or_used(), root(d)],
             View::Needs(_) | View::NeedsAll(_) => {
                 vec![closure(), only_via(), run_or_build(), recipe()]
             }
             View::Build(..) => vec![recipe(), run_or_build()],
-            View::Search(_) => vec![store(d), recipe(), dead(d)],
+            View::Search(_) => vec![store(d), recipe(), garbage(d)],
         },
     };
     v.push(symbols(t));

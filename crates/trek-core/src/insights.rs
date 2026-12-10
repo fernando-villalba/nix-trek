@@ -80,7 +80,7 @@ pub fn insights(l: &Loaded, history: &[Profile]) -> Vec<Insight> {
         add(
             Level::Warn,
             "nix-trek couldn't read what Nix is keeping".into(),
-            format!("Every \"kept\" and \"dead\" number here is wrong until it can: {e}"),
+            format!("Every \"kept\" and \"garbage\" number here is wrong until it can: {e}"),
             Goto::Space,
         );
         return out;
@@ -93,15 +93,15 @@ pub fn insights(l: &Loaded, history: &[Profile]) -> Vec<Insight> {
             Goto::Generations,
         );
     }
-    if a.dead_bytes > 0 {
-        let biggest = a.biggest_dead.first().map(|&p| {
+    if a.garbage_bytes > 0 {
+        let biggest = a.biggest_garbage.first().map(|&p| {
             let size = l.snapshot.nar_size[p as usize];
             let (name, _) = package(l.snapshot.display_name(p));
             format!(" The biggest piece is {name}, {}.", bytes(size))
         });
         add(
             Level::Warn,
-            format!("{} can be cleaned up", bytes(a.dead_bytes)),
+            format!("{} of garbage to clean up", bytes(a.garbage_bytes)),
             format!(
                 "Nothing you're keeping needs it.{}",
                 biggest.unwrap_or_default()

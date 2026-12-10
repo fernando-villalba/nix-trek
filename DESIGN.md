@@ -147,7 +147,7 @@ in one look.
 | trees that repeat paths and show self-references | each path once; repeats say "shown above" |
 | one shape meaning "root" or "package" depending on a flag | one glyph per kind, in every mode |
 | group labels that "may or may not have a meaning" | bundles named biggest member + count |
-| 41.7 GB of dead paths never shown | dead space is the headline when there is any |
+| 41.7 GB of garbage paths never shown | garbage is the headline when there is any |
 | a 506 MB shared system shown as 19 B, 18 B, 35 B… | "frees 52 MB alone; 506 MB shared with /run/current-system" |
 | `{filtered out}`, `{transient}` unexplained | thresholds adapt; running programs named |
 | `1m ago` meaning one month | plain ages: `1 month` |
@@ -224,13 +224,13 @@ one from passing for another.
 |---|---|---|
 | **alone** | the path's own `narSize` | `4 MiB alone` |
 | **with deps** (closure) | the path plus every path it references, transitively, each counted once | `38 MiB with everything it needs` |
-| **dead** | not reachable from any root through gc's graph: references, plus `.drv` of live outputs (`keep-derivations`) and outputs of live `.drv`s (`keep-outputs`) | `dead (gc would free)` |
+| **garbage** | not reachable from any root through gc's graph: references, plus `.drv` of live outputs (`keep-derivations`) and outputs of live `.drv`s (`keep-outputs`) | `garbage (gc would free)` |
 | **kept by one kind** | live, and reachable from roots of exactly one kind | `system generations`, under a "kept by one kind of root" heading |
 | **shared** | live, and reachable from roots of two or more kinds | `shared by 2+ kinds of root` |
-| **frees alone** (of a holder) | paths that become dead if **all** of the holder's links go and nothing else changes: exactly the paths the holder's target dominates, from a virtual node pointing at every holder | `frees alone 131 MiB` |
-| **frees if holders removed** (of a path) | paths that become dead if every holder that reaches the path goes | impact query, always labelled *estimate* |
+| **frees alone** (of a holder) | paths that become garbage if **all** of the holder's links go and nothing else changes: exactly the paths the holder's target dominates, from a virtual node pointing at every holder | `frees alone 131 MiB` |
+| **frees if holders removed** (of a path) | paths that become garbage if every holder that reaches the path goes | impact query, always labelled *estimate* |
 
-`only` + `shared` + `dead` partition the store, so they add up to its total
+`only` + `shared` + `garbage` partition the store, so they add up to its total
 by construction (a test checks it on real stores). Two links to one path
 are one holder: removing one of them frees nothing, and the screen says so.
 
@@ -288,7 +288,7 @@ The UI ideas we're building on, and what each one becomes here.
 |---|---|
 | one big detail pane beside the list; every action one key, listed at the bottom | the **Inspector**: whatever is selected, anywhere, gets a full card on the right |
 | `:` to jump anywhere; `/` to filter any list; Enter drills down, Esc goes back; breadcrumbs | `:` is a **palette for questions** (`:which pg_isready`, `:why zlib`); the breadcrumb becomes the **trek trail** |
-| dense but calm screens; rounded boxes with titles in the border; gradient meters; braille graphs; themes; mouse support | the **pulse bar**: one meter for the whole store (live / shared / dead), used as a headline, not as decoration |
+| dense but calm screens; rounded boxes with titles in the border; gradient meters; braille graphs; themes; mouse support | the **pulse bar**: one meter for the whole store (live / shared / garbage), used as a headline, not as decoration |
 | personality; one hero element; animation that *means* something; theming as a feature | boxes leave the map as Nix deletes them: animation only while something is happening, and it shows progress |
 
 ### Principles
@@ -298,7 +298,7 @@ The UI ideas we're building on, and what each one becomes here.
 - **One selection, many lenses.** Selecting something updates the Inspector,
   the trail and the command behind `c` together. Same idea as the notes' "selected
   item highlighted in all three columns".
-- **Colour encodes state, never decoration.** Live, shared, dead, current
+- **Colour encodes state, never decoration.** Live, shared, garbage, current
   and at risk each get a fixed colour. Nothing else is coloured.
 - **A shape never changes meaning** (rule from the notes). One glyph per
   kind, in every view.
@@ -312,10 +312,10 @@ The UI ideas we're building on, and what each one becomes here.
 ## 6. Layout
 
 ```
- ① nix-trek  [1 home]  2 installed  3 generations  4 space    4.8 GiB · 3.1 GiB dead · NixOS
+ ① nix-trek  [1 home]  2 installed  3 generations  4 space    4.8 GiB · 3.1 GiB garbage · NixOS
 ╭ ② space › system generations ────────╮╭ ⑥ MAP ───────────────────────────────╮
 │ ③ LIST  ■ system generations 864 MiB ││ ███████████████ ████████ █████ ███    │
-│         ■ dead               3.1 GiB ││ ███████████████ ▓▓▓▓▓▓▓▓ ████ ▓▓▓    │
+│         ■ garbage            3.1 GiB ││ ███████████████ ▓▓▓▓▓▓▓▓ ████ ▓▓▓    │
 │                                      │╰───────────────────────────────────────╯
 │                                      │╭ ④ inspector ─────────────────────────╮
 │                                      ││ everything about the selection        │
@@ -380,7 +380,7 @@ under the cursor. Drawn in half-rows.
 
 | Zone | Job | Rules |
 |---|---|---|
-| ① Header | the pages, and the headline: how big, how much dead | one line; the headline is left out on home, which says it better; what doesn't fit goes, least important first; unreadable roots always show |
+| ① Header | the pages, and the headline: how big, how much garbage | one line; the headline is left out on home, which says it better; what doesn't fit goes, least important first; unreadable roots always show |
 | ② Trek trail | where you are and how you got here | Esc walks back one step; clicking a crumb jumps |
 | ③ Main list | the view's rows | every number labelled; bundles named "biggest + N paths" |
 | ④ Inspector | full card for the selection | same card layout everywhere; hidden under 96 columns, `i` shows it |
@@ -501,7 +501,7 @@ definition of `environment.systemPackages`, the file it is in.
 
 | What | How |
 |---|---|
-| what nothing needs | always goes |
+| the garbage: what nothing needs | always goes |
 | an older generation | goes if you tick it: one by one, `a` all older, `d` by date |
 | a generation newer than the one in use (you went back) | only by hand, one by one |
 | the one in use, the one running, the one booted | never; Nix itself only protects the first |
@@ -528,9 +528,12 @@ definition of `environment.systemPackages`, the file it is in.
 - **Progress is real**: Nix prints each path as it goes, and nix-trek knows
   its size. Boxes leave the map as their paths do, over a progress bar that
   names what just went. Esc stops it.
-- **To think about:** the page takes a newcomer a few seconds to read (said
-  2026-12-10). The button sits above the list that changes it, under a
-  heading about ticking.
+- **It reads downwards**: the garbage, the old generations you could tick,
+  and the button with the total, which stays in view however long the list
+  is. (It first had the button on top, before anything said what it did.)
+- **"Garbage"**, one word everywhere, JSON included: it's what Nix people
+  call it. "Unused" would be wrong, since old generations are unused and
+  not garbage.
 - Not offered: deleting `result` links and dev shells. They are your files.
 
 **Help (`?`)** belongs to the page: what it shows, the keys that matter on
@@ -548,12 +551,12 @@ already cover it, and it is not part of the one question.
 
 ```
 ╭─ nix-trek ───────────────────────────────────────────── macOS · Nix 2.35.4 ─╮
-│ store 43.8 GiB  ▕██▓▓░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░▏  dead 41.7 GiB    │
-│                  live 1.4 · shared 0.7 · dead 41.7       gc frees it, safe │
+│ store 43.8 GiB  ▕██▓▓░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░▏  garbage 41.7 GiB │
+│                  live 1.4 · shared 0.7 · garbage 41.7    gc frees it, safe │
 ╰─────────────────────────────────────────────────────────────────────────────╯
 ╭ ¹overview ──────────────────────────────────────╮╭ inspector ──────────────╮
-│ WHERE THE SPACE IS                    adds up ✓ ││ ◆ dead paths            │
-│  ░ dead (gc would free)    41.7 GiB  8,107 paths││   41.7 GiB · 8,107      │
+│ WHERE THE SPACE IS                    adds up ✓ ││ ◆ garbage paths         │
+│  ░ garbage (gc would free) 41.7 GiB  8,107 paths││   41.7 GiB · 8,107      │
 │  ◆ only profile gens 1–13   612 MiB             ││                         │
 │  ◆ system gen 42            488 MiB             ││ nothing points at them. │
 │  ▣ shared by 2+ roots       701 MiB  glibc + 311││ mostly build-time deps  │
@@ -604,7 +607,7 @@ closures:
    RUN    5 paths    47 MiB   hello, glibc, libgcc, libidn2, libunistring
    BUILD  350 paths           gcc-15.3.0, bash, coreutils, … bootstrap-tools
           cached ✓  one download, nothing below it gets built
-   BUILD-ONLY  345 paths: 312 still live (used elsewhere) · 33 dead
+   BUILD-ONLY  345 paths: 312 still live (used elsewhere) · 33 garbage
 ```
 
 **Built so far (browsing down):** Enter on any root or path opens *what it
@@ -705,7 +708,7 @@ from rotting: it isn't a side feature someone has to remember to update. It
 
 ```
 nix-trek                         the full-screen app
-nix-trek status                  the pulse bar: store size, live/shared/dead, current gen, warnings
+nix-trek status                  the pulse bar: store size, live/shared/garbage, current gen, warnings
 nix-trek roots                   every GC root, with its cause and what it frees alone
 nix-trek shared                  shared space, grouped by the exact roots that keep it
 nix-trek gens [profile]          generations, with what each frees alone
@@ -778,8 +781,8 @@ built for the line-by-line case:
 
 ```
 $ nix-trek status --json --watch
-{"schema":1,"store_bytes":47029522432,"dead_bytes":44775096320,"live_bytes":1503238553,"shared_bytes":751619276,"current_generation":7,"warning":{"kind":"gc_available","bytes":44775096320}}
-{"schema":1,"store_bytes":2254426112,"dead_bytes":0, … }      ← printed only after a gc
+{"schema":1,"store_bytes":47029522432,"garbage_bytes":44775096320,"live_bytes":1503238553,"shared_bytes":751619276,"current_generation":7,"warning":{"kind":"gc_available","bytes":44775096320}}
+{"schema":1,"store_bytes":2254426112,"garbage_bytes":0, … }      ← printed only after a gc
 ```
 
 The plugin starts one long-running process and gets a new line only when
@@ -848,7 +851,7 @@ Plain Unicode only. Nerd Font icons are an optional theme, never required.
 |---|---|
 | `live` | held by a root |
 | `shared` | held by 2+ roots; nobody alone frees it |
-| `dead` | gc would delete it |
+| `garbage` | gc would delete it |
 | `current` | the generation its profile points to now. Every profile has one, so the label says whose: "(current system)", "(current profile)", "(current channels)" |
 | `risk` | an action would remove something in use |
 | `muted` | commands, hints, units |
@@ -1054,7 +1057,7 @@ of cells, and these characters split each cell into finer pieces:
 |---|---|---|---|
 | box drawing | `╭─╮ │ ╰─╯ ├ ┬` | — | panels with rounded corners |
 | block eighths | `▏▎▍▌▋▊▉█` and `▁▂▃▄▅▆▇█` | 8 steps | meters that move smoothly, not in jumps |
-| shades | `░▒▓█` | 4 levels | the live / shared / dead bar |
+| shades | `░▒▓█` | 4 levels | the live / shared / garbage bar |
 | **braille** | `⠁⠃⠇⡇⣇⣧⣷⣿` | **2×4 dots** | line graphs, sparklines |
 | **half blocks** | `▀` with different fg and bg colour | **1×2 pixels, full colour** | the map's edges, at half a row |
 | truecolor | `ESC[38;2;r;g;bm` | 16M colours | gradients across a meter |
@@ -1092,7 +1095,7 @@ check.
 - **Toolchain from a flake dev shell** (`nix develop`) in this repo, so the
   same toolchain works in the VM and on the Mac.
 - **A seed script** (`scripts/seed.sh`) builds a realistic store in the dev
-  VM: profile generations, rollbacks, stray `result` links, dead paths, a
+  VM: profile generations, rollbacks, stray `result` links, garbage paths, a
   dev shell root. A fresh VM's store is boring; a scripted one is
   reproducible, and gives tests known answers ("generation 3 frees 52 MiB
   alone").
@@ -1137,7 +1140,7 @@ normal user).
 Built in iteration 1: hidden roots are marked (CLI, JSON, TUI); `s` / `--sudo`
 elevates only `nix-store --gc --print-roots`; the header shows "running as
 root" and a count of limits; a failed refresh keeps the last good reading
-instead of showing everything as dead.
+instead of showing everything as garbage.
 
 ### If you run the whole app with sudo
 
@@ -1196,7 +1199,7 @@ versions are in the names.
   in configured caches* (probably built locally), *not checked*. Only Nix's
   actual build confirms a local build.
 - **Cleanup.** The preview's downloads are labelled as nix-trek's own in the
-  dead-space breakdown, with a one-key way to show the gc command that
+  garbage breakdown, with a one-key way to show the gc command that
   removes them.
 - Evaluation warnings and errors come along for free.
 
@@ -1219,10 +1222,10 @@ applied".
 
 Step 2 puts things in the store: the new nixpkgs source (187 MiB) and the
 evaluation's `.drv` files (thousands of small files). Nothing roots them,
-so they are **dead space**, and the next gc deletes them. That's harmless,
-but in a tool whose headline is "how much is dead", unexplained new garbage
+so they are **garbage**, and the next gc deletes them. That's harmless,
+but in a tool whose headline is "how much is garbage", unexplained new garbage
 would be confusing. So nix-trek records what it created and labels it in
-the dead-space breakdown: *"187 MiB from nix-trek's update preview,
+the garbage breakdown: *"187 MiB from nix-trek's update preview,
 2026-12-09. Kept until gc. If you do update, Nix reuses it instead of
 downloading again."*
 
@@ -1291,7 +1294,7 @@ the screens.
 |---|---|
 | store snapshot from the database, with `nix path-info` fallback (three JSON shapes) | ✓ tested: both backends agree path for path |
 | GC roots with kind, attribution, read time; hidden roots marked | ✓ |
-| dead / only / shared breakdown that adds up | ✓ tested: dead set equals `nix-store --gc --print-dead` on Mac and NixOS |
+| garbage / only / shared breakdown that adds up | ✓ tested: garbage set equals `nix-store --gc --print-dead` on Mac and NixOS |
 | frees alone per holder (dominators), impact per path | ✓ tested against brute force |
 | `status`, `roots`, `impact`, `config`; text, plain, `--json`, `status --watch` | ✓ |
 | settings from flags, `NIX_TREK_*`, config file | ✓ |

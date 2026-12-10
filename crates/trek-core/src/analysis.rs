@@ -3,7 +3,7 @@
 //! Two questions, two techniques:
 //!
 //! - **Which kinds of root hold each path?** One reachability pass per
-//!   category gives every path a bitmask. Mask 0 is dead; one bit is "only
+//!   category gives every path a bitmask. Mask 0 is garbage; one bit is "only
 //!   held by that kind"; two or more is shared. The buckets partition the
 //!   store, so they add up to its total by construction.
 //! - **What does removing one root free?** A virtual node points at every
@@ -56,8 +56,8 @@ pub struct Analysis {
     pub total_paths: u32,
     pub live_bytes: u64,
     pub live_paths: u32,
-    pub dead_bytes: u64,
-    pub dead_paths: u32,
+    pub garbage_bytes: u64,
+    pub garbage_paths: u32,
     /// Held by two or more kinds of root.
     pub shared_bytes: u64,
     pub shared_paths: u32,
@@ -65,12 +65,12 @@ pub struct Analysis {
     pub categories: Vec<CategoryStat>,
     /// Sorted by frees-alone, biggest first.
     pub holders: Vec<Holder>,
-    /// Per store path: which categories hold it. 0 means dead.
+    /// Per store path: which categories hold it. 0 means garbage.
     pub mask: Vec<u8>,
     /// Roots whose target is not a valid store path.
     pub unresolved_roots: Vec<usize>,
-    /// Dead paths, biggest first (at most 200).
-    pub biggest_dead: Vec<u32>,
+    /// Garbage paths, biggest first (at most 200).
+    pub biggest_garbage: Vec<u32>,
     /// Shared paths, biggest first (at most 200).
     pub biggest_shared: Vec<u32>,
     /// Per store path: the holder target that frees it alone, or `NONE`.
@@ -173,30 +173,30 @@ pub fn analyse(snap: &Snapshot, roots: &[Root], sys: &System) -> Analysis {
         total_paths: n as u32,
         live_bytes: 0,
         live_paths: 0,
-        dead_bytes: 0,
-        dead_paths: 0,
+        garbage_bytes: 0,
+        garbage_paths: 0,
         shared_bytes: 0,
         shared_paths: 0,
         categories,
         holders: Vec::new(),
         mask: Vec::new(),
         unresolved_roots,
-        biggest_dead: Vec::new(),
+        biggest_garbage: Vec::new(),
         biggest_shared: Vec::new(),
         owner: Vec::new(),
         gc: Csr::default(),
         gc_preds: Csr::default(),
     };
-    let mut dead = Vec::new();
+    let mut garbage = Vec::new();
     let mut shared = Vec::new();
     for v in 0..n {
         let size = snap.nar_size[v];
         a.total_bytes += size;
         let m = mask[v];
         if m == 0 {
-            a.dead_bytes += size;
-            a.dead_paths += 1;
-            dead.push(v as u32);
+            a.garbage_bytes += size;
+            a.garbage_paths += 1;
+            garbage.push(v as u32);
             continue;
         }
         a.live_bytes += size;
@@ -215,7 +215,7 @@ pub fn analyse(snap: &Snapshot, roots: &[Root], sys: &System) -> Analysis {
         v.truncate(200);
         v
     };
-    a.biggest_dead = biggest(dead);
+    a.biggest_garbage = biggest(garbage);
     a.biggest_shared = biggest(shared);
 
     // Frees alone: dominators from a virtual root over every holder target.
@@ -300,7 +300,7 @@ pub fn analyse(snap: &Snapshot, roots: &[Root], sys: &System) -> Analysis {
 pub struct Impact {
     pub path: u32,
     /// Nothing keeps it; gc would delete it.
-    pub dead: bool,
+    pub garbage: bool,
     /// Indices into `Analysis::holders` whose closure contains the path.
     pub held_by: Vec<usize>,
     /// Live paths that refer to it directly (its direct users).
@@ -361,7 +361,7 @@ pub fn impact(snap: &Snapshot, a: &Analysis, path: u32) -> Impact {
     });
     Impact {
         path,
-        dead: a.mask[path as usize] == 0,
+        garbage: a.mask[path as usize] == 0,
         held_by,
         direct_users,
         frees_bytes,
@@ -416,7 +416,7 @@ mod tests {
     }
 
     /// Two system generations share glibc; one profile also uses glibc; one
-    /// path is dead.
+    /// path is garbage.
     fn fixture() -> (Snapshot, Vec<Root>) {
         let snap = Snapshot::from_raw(
             vec![
@@ -427,7 +427,7 @@ mod tests {
                 path('g', "glibc", 1000, &[]),
                 path('p', "profile", 5, &[('g', "glibc"), ('r', "ripgrep")]),
                 path('r', "ripgrep", 50, &[]),
-                path('d', "dead-thing", 7000, &[]),
+                path('d', "garbage-thing", 7000, &[]),
             ],
             &[],
         );
@@ -449,12 +449,12 @@ mod tests {
         let (snap, roots) = fixture();
         let a = analyse(&snap, &roots, &sys());
         assert_eq!(a.total_bytes, 8375);
-        assert_eq!(a.dead_bytes, 7000);
-        assert_eq!(a.dead_paths, 1);
+        assert_eq!(a.garbage_bytes, 7000);
+        assert_eq!(a.garbage_paths, 1);
         // glibc is held by both system generations and the profile.
         assert_eq!(a.shared_bytes, 1000);
         let only: u64 = a.categories.iter().map(|c| c.only_bytes).sum();
-        assert_eq!(only + a.shared_bytes + a.dead_bytes, a.total_bytes);
+        assert_eq!(only + a.shared_bytes + a.garbage_bytes, a.total_bytes);
         let sys_only = a
             .categories
             .iter()
@@ -513,9 +513,9 @@ mod tests {
         let snap = Snapshot::from_raw(raw, &[]);
         let roots = vec![root("/home/u/result", 'h', "hello")];
         let mut s = sys();
-        assert_eq!(analyse(&snap, &roots, &s).dead_bytes, 0);
+        assert_eq!(analyse(&snap, &roots, &s).garbage_bytes, 0);
         s.keep_derivations = false;
-        assert_eq!(analyse(&snap, &roots, &s).dead_bytes, 3);
+        assert_eq!(analyse(&snap, &roots, &s).garbage_bytes, 3);
     }
 
     #[test]
@@ -524,7 +524,7 @@ mod tests {
         let a = analyse(&snap, &roots, &sys());
         let glibc = snap.lookup(&name('g', "glibc")).unwrap();
         let i = impact(&snap, &a, glibc);
-        assert!(!i.dead);
+        assert!(!i.garbage);
         // Held by both system generations and the profile.
         assert_eq!(i.held_by.len(), 3);
         // Removing all three frees everything live.
@@ -546,9 +546,9 @@ mod tests {
         assert_eq!(i.held_by.len(), 1);
         // Removing the profile frees the profile and ripgrep; glibc stays.
         assert_eq!(i.frees_bytes, 55);
-        let dead = snap.lookup(&name('d', "dead-thing")).unwrap();
-        let d = impact(&snap, &a, dead);
-        assert!(d.dead);
+        let garbage = snap.lookup(&name('d', "garbage-thing")).unwrap();
+        let d = impact(&snap, &a, garbage);
+        assert!(d.garbage);
         assert!(d.held_by.is_empty());
         assert_eq!(d.frees_bytes, 0);
     }
@@ -559,9 +559,9 @@ mod tests {
         let snap = Snapshot::from_raw(raw, &[(name('x', "hello.drv"), name('h', "hello"))]);
         let roots = vec![root("/home/u/drv-result", 'x', "hello.drv")];
         let mut s = sys();
-        assert_eq!(analyse(&snap, &roots, &s).dead_bytes, 10);
+        assert_eq!(analyse(&snap, &roots, &s).garbage_bytes, 10);
         s.keep_outputs = true;
-        assert_eq!(analyse(&snap, &roots, &s).dead_bytes, 0);
+        assert_eq!(analyse(&snap, &roots, &s).garbage_bytes, 0);
     }
 
     #[test]

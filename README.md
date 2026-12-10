@@ -9,7 +9,7 @@ Nix knows everything shown here, but spreads it across a dozen commands
 with different vocabularies. nix-trek puts it in one place:
 
 - **Sizes that add up.** Every path in the store is in exactly one row:
-  kept by one kind of root, shared, or dead. The rows sum to the store.
+  kept by one kind of root, shared, or garbage. The rows sum to the store.
 - **What a root frees alone.** Removing system generation 2 frees 2 MiB,
   not the 998 MiB its closure weighs, because generation 3 shares the rest.
 - **What you asked for.** Which packages your config lists, which a setting
@@ -39,7 +39,7 @@ nix run github:fernando-villalba/nix-trek -- status  # one screen of text
 | Command | Answers |
 |---|---|
 | `nix-trek` | the full-screen app |
-| `nix-trek status` | how big is the store, what is dead, is a reboot pending |
+| `nix-trek status` | how big is the store, what is garbage, is a reboot pending |
 | `nix-trek installed` | what is installed, and who asked for it: you, or NixOS by itself |
 | `nix-trek cleanup` | what a cleanup would delete; it asks before doing it (`--older-than 30d`: old generations too) |
 | `nix-trek roots` | every GC root and what it frees alone |
@@ -89,7 +89,7 @@ Precedence: flag, then variable, then `$XDG_CONFIG_HOME/nix-trek/config.toml`
 - **GC roots** come from `nix-store --gc --print-roots`, exactly the set
   gc uses.
 - **Liveness follows gc's rules**, including `keep-derivations` and
-  `keep-outputs`. A test checks that nix-trek's dead set matches `nix-store
+  `keep-outputs`. A test checks that nix-trek's garbage set matches `nix-store
   --gc --print-dead` exactly.
 - **"Frees alone"** is a dominator tree: a path is freed by removing a
   root exactly when every route to it passes through that root.
@@ -114,7 +114,7 @@ scripts/check.sh            # format, lints, all tests, on the Mac and the dev V
 | `crates/trek-core/tests/live_store.rs` | checks against the real store: nix-trek must agree with Nix |
 | `crates/trek-core/examples/bench.rs` | `cargo run --release -p trek-core --example bench -- 100000` |
 | `scripts/vm.sh` | run a command in the dev VM |
-| `scripts/seed.sh` | give a fresh dev VM some history: generations, results, dead paths |
+| `scripts/seed.sh` | give a fresh dev VM some history: generations, results, garbage paths |
 | `DESIGN.md` | the product design |
 
 `NIX_TREK_SNAPSHOT=120x40 NIX_TREK_KEYS="enter,down,print" nix-trek`
