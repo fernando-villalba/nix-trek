@@ -790,13 +790,6 @@ impl App {
                 (View::AllRoots | View::Category(_), Some(Row::Holder(h))) => {
                     Some(keeps(a.holders[*h].target))
                 }
-                // Everything the selection needs in turn.
-                (View::NeedsAll(_), Some(Row::Path(p))) => {
-                    let mut v = vec![false; s.len()];
-                    trek_core::graph::Marks::new(s.len())
-                        .reach(&s.refs, &[*p], |p| v[p as usize] = true);
-                    Some(v)
-                }
                 (View::AllRoots, Some(Row::Group(g))) => self
                     .sharing
                     .as_ref()

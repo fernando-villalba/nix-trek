@@ -345,11 +345,16 @@ its state. Good for "what dominates", poor for exact comparison, so the
 boxes carry sizes and the lists keep the ranking. On a needs or build
 page it follows direct / all; *direct* draws each thing at its own size,
 since "with deps" sizes overlap (3.5 GiB of boxes for a 1.1 GiB system)
-and "only via" leaves half of them out. On *all*, the selection lights up
-what it needs in turn. A selected box too small to carry its name and size
+and "only via" leaves half of them out. One thing selected, one thing
+highlighted (lighting up what it needs too was tried, and read as a bug);
+only where a row is a group, on Space and the roots list, does the whole
+group light up. A box with no room for its size and a readable name (all
+of it, or eight letters) goes into the one grey "N smaller" box; several arrangements (box
+shapes, places for the grey box) are tried and the one that names the most
+wins. A selected box too small to carry its name and size
 gets a floating label with a lens (⌕): the map never moves or rescales
 under the cursor. Drawn in half-rows. What
-is too small to see is one grey box, last, with the count.
+is too small to label is one grey box, last, with the count.
 
 | Zone | Job | Rules |
 |---|---|---|

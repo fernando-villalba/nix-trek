@@ -134,6 +134,119 @@ fn squarify(sizes: &[f64], area: Box2) -> Vec<Box2> {
     out
 }
 
+/// The same, with boxes `wide` times wider than tall: words are, so more
+/// of them fit their name than in squares.
+fn squarify_wide(sizes: &[f64], area: Box2, wide: f64) -> Vec<Box2> {
+    let narrow = Box2 {
+        x: area.x / wide,
+        w: area.w / wide,
+        ..area
+    };
+    let mut out = squarify(sizes, narrow);
+    for b in &mut out {
+        b.x *= wide;
+        b.w *= wide;
+    }
+    out
+}
+
+/// Where the box of everything too small goes.
+#[derive(Debug, Clone, Copy)]
+enum Rest {
+    /// Last in the layout: the bottom right corner.
+    Corner,
+    /// A column of its own.
+    Right,
+    /// A row of its own.
+    Bottom,
+}
+
+/// Boxes for `named` (biggest first), then one for `rest` if there is any.
+fn arrange(named: &[f64], rest: f64, area: Box2, wide: f64, at: Rest) -> Vec<Box2> {
+    if rest <= 0.0 {
+        return squarify_wide(named, area, wide);
+    }
+    let share = rest / (rest + named.iter().sum::<f64>());
+    let (a, b) = match at {
+        Rest::Corner => {
+            let all: Vec<f64> = named.iter().copied().chain([rest]).collect();
+            return squarify_wide(&all, area, wide);
+        }
+        Rest::Right => {
+            let w = area.w * (1.0 - share);
+            (
+                Box2 { w, ..area },
+                Box2 {
+                    x: area.x + w,
+                    w: area.w - w,
+                    ..area
+                },
+            )
+        }
+        Rest::Bottom => {
+            let h = area.h * (1.0 - share);
+            (
+                Box2 { h, ..area },
+                Box2 {
+                    y: area.y + h,
+                    h: area.h - h,
+                    ..area
+                },
+            )
+        }
+    };
+    let mut out = squarify_wide(named, a, wide);
+    out.push(b);
+    out
+}
+
+/// The arrangement that names the most: how many of `sizes` (biggest
+/// first, at most `max`) get a box of their own, and the boxes. `ok` says
+/// whether one can be read.
+fn best_arrangement(
+    sizes: &[f64],
+    max: usize,
+    total: f64,
+    area: Box2,
+    ok: impl Fn(usize, Box2) -> bool,
+) -> (usize, Vec<Box2>) {
+    let left = |n: usize| {
+        if n == sizes.len() {
+            0.0
+        } else {
+            total - sizes[..n].iter().sum::<f64>()
+        }
+    };
+    let attempt = |n: usize| {
+        for wide in [1.4, 1.9, 2.5, 3.3, 1.0] {
+            for at in [Rest::Corner, Rest::Right, Rest::Bottom] {
+                let boxes = arrange(&sizes[..n], left(n), area, wide, at);
+                // The smallest is the likeliest to fail.
+                if boxes.len() >= n && (0..n).rev().all(|i| ok(i, boxes[i])) {
+                    return Some(boxes);
+                }
+            }
+        }
+        None
+    };
+    // Down in growing steps to a count that works, then back up.
+    let mut n = max;
+    while n > 0 {
+        if let Some(mut boxes) = attempt(n) {
+            let mut best = n;
+            for m in n + 1..(n + n / 8 + 3).min(max + 1) {
+                if let Some(b) = attempt(m) {
+                    (best, boxes) = (m, b);
+                }
+            }
+            return (best, boxes);
+        }
+        n -= (n / 10).max(1);
+    }
+    // Not even the biggest: one box for everything.
+    (0, vec![area])
+}
+
 /// Whole columns and half-rows, with a gap after each box.
 #[derive(Debug, Clone, Copy)]
 struct Cells {
@@ -218,6 +331,28 @@ impl Painted {
     }
 }
 
+/// A path's name and shorter ones, for a box it may not fit.
+fn names(full: &str) -> Vec<String> {
+    let (name, version) = package(full);
+    let mut v = vec![full.to_string(), format!("{name} {version}"), name];
+    // A long hash-like version is no use in a box.
+    if full.width() > 26 {
+        v.remove(0);
+    }
+    v
+}
+
+/// Whether a box has room for its size and enough of its name: all of it,
+/// or eight letters. (All of it would hide a big thing with a long name
+/// and leave a smaller one with a short name.)
+fn readable(full: &str, size: &str, at: Cells) -> bool {
+    let w = at.x1.saturating_sub(at.x0).saturating_sub(2);
+    let rows = (at.y1 / 2).saturating_sub(at.y0.div_ceil(2));
+    let short = names(full).iter().map(|n| n.width()).min().unwrap_or(0);
+    let name = short <= w || w >= 9;
+    name && (rows >= 2 && size.width() <= w || rows == 1 && short + 1 + size.width() <= w)
+}
+
 pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], hi: Highlight) {
     let (w, h) = (area.width as usize, area.height as usize);
     if w < 4 || h < 1 {
@@ -255,23 +390,34 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
             w: (x1 - x0) as f64 + 1.0,
             h: ((y1 - top) * 2) as f64 + 1.0,
         };
-        // As many boxes as are still visible at this size.
-        let per = inner.w * inner.h / g.bytes as f64;
+        // As many boxes as can say what they are; the rest go together in
+        // one, last, in the corner, however big it is.
         let size = |p: u32| d.snapshot.nar_size[p as usize];
-        let n = g.top.partition_point(|&p| size(p) as f64 * per >= 6.0);
-        let shown: u64 = g.top[..n].iter().map(|&p| size(p)).sum();
-        let mut tiles: Vec<(u64, Option<u32>)> =
-            g.top[..n].iter().map(|&p| (size(p), Some(p))).collect();
-        // The rest goes last, in the corner, however big it is.
-        if g.bytes > shown {
-            tiles.push((g.bytes - shown, None));
-        }
-        let sizes: Vec<f64> = tiles.iter().map(|t| t.0 as f64).collect();
-        let biggest = tiles.first().map_or(1, |t| t.0).max(1) as f64;
-        for ((b, p), at) in tiles.iter().zip(squarify(&sizes, inner)) {
-            let mut at = cells(at);
+        let place = |b: Box2| {
+            let mut at = cells(b);
             at.x1 = at.x1.min(x1);
             at.y1 = at.y1.min(y1 * 2);
+            at
+        };
+        let per = inner.w * inner.h / g.bytes as f64;
+        let max = g.top.partition_point(|&p| size(p) as f64 * per >= 24.0);
+        let sizes: Vec<f64> = g.top.iter().map(|&p| size(p) as f64).collect();
+        let (n, boxes) = best_arrangement(&sizes, max, g.bytes as f64, inner, |i, b| {
+            let p = g.top[i];
+            readable(d.snapshot.display_name(p), &bytes(size(p)), place(b))
+        });
+        let mut tiles: Vec<(u64, Option<u32>)> =
+            g.top[..n].iter().map(|&p| (size(p), Some(p))).collect();
+        let named: u64 = tiles.iter().map(|t| t.0).sum();
+        if g.bytes > named {
+            tiles.push((g.bytes - named, None));
+        }
+        let rest_lit = hi
+            .set
+            .is_some_and(|set| g.top[n..].iter().any(|&p| set[p as usize]));
+        let biggest = tiles.first().map_or(1, |t| t.0).max(1) as f64;
+        for ((b, p), at) in tiles.iter().zip(boxes) {
+            let at = place(at);
             // The highlighted path: here, or among the small ones here?
             let within = match (*p, hi.path) {
                 (None, Some(want)) => g.top[n..].contains(&want),
@@ -308,6 +454,7 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
             let k = 1.0 - (*b as f64 / biggest).sqrt();
             let mut color = match p {
                 Some(_) => shade(t, state, k),
+                None if n == 0 => shade(t, state, 0.5),
                 // A mix of everything small: no colour of its own.
                 None if matches!(t.live, Color::Rgb(..)) => Color::Rgb(66, 72, 88),
                 None => Color::Indexed(239),
@@ -322,7 +469,7 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
                     _ => Color::Indexed(60),
                 };
             } else if let Some(set) = hi.set
-                && !p.is_some_and(|p| set[p as usize])
+                && !p.map_or(rest_lit, |p| set[p as usize])
             {
                 (color, ink) = faded(t, color);
             }
@@ -336,19 +483,14 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
                     State::Dead => "░",
                 },
                 names: match p {
-                    Some(p) => {
-                        let full = d.snapshot.display_name(*p);
-                        let (name, version) = package(full);
-                        let mut v = vec![full.to_string(), format!("{name} {version}"), name];
-                        // A long hash-like version is no use in a box.
-                        if full.width() > 26 {
-                            v.remove(0);
-                        }
-                        v
-                    }
+                    Some(p) => names(d.snapshot.display_name(*p)),
                     None => {
                         let n = count((g.paths - n) as u64);
-                        vec![format!("{n} smaller"), format!("{n} more"), "more".into()]
+                        if tiles.len() == 1 {
+                            vec![format!("{n} things"), n]
+                        } else {
+                            vec![format!("{n} smaller"), format!("{n} more"), "more".into()]
+                        }
                     }
                 },
                 size: bytes(*b),
@@ -488,6 +630,29 @@ fn label(f: &mut Frame, t: &Theme, area: Rect, at: Cells, name: &str, size: &str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_arrangement_leaves_nothing_unreadable() {
+        let area = Box2 {
+            x: 0.0,
+            y: 0.0,
+            w: 130.0,
+            h: 32.0,
+        };
+        let sizes: Vec<f64> = (1..200).map(|i| 1000.0 / i as f64).collect();
+        let total: f64 = sizes.iter().sum();
+        let ok = |_: usize, b: Box2| b.w >= 12.0 && b.h >= 5.0;
+        let (n, boxes) = best_arrangement(&sizes, 199, total, area, ok);
+        assert!(n >= 8, "only {n} named");
+        assert_eq!(boxes.len(), n + 1);
+        assert!(boxes[..n].iter().all(|&b| ok(0, b)));
+        // Still to scale, the box of the rest included.
+        let scale = area.w * area.h / total;
+        let rest = total - sizes[..n].iter().sum::<f64>();
+        for (b, s) in boxes.iter().zip(sizes[..n].iter().chain([&rest])) {
+            assert!((b.w * b.h - s * scale).abs() < 1e-6, "{b:?}");
+        }
+    }
 
     #[test]
     fn boxes_fill_the_area_in_proportion() {
