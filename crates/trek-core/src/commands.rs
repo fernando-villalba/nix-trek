@@ -280,6 +280,64 @@ pub fn requisites(path: &str) -> Shown {
     )
 }
 
+/// What a recipe (`.drv`) uses: directly, or at every level.
+pub fn build_inputs(drv: &str, all: bool) -> Shown {
+    let (command, note, what, p) = if all {
+        (
+            format!("nix-store -qR {}", quote(drv)),
+            None,
+            "Lists every recipe and file this build could need, all the way down to the first \
+             compiler.",
+            part("-qR", "query, following references all the way down"),
+        )
+    } else {
+        (
+            format!("nix-store --query --references {}", quote(drv)),
+            Some(NOTE_OLD_ONLY),
+            "Lists the recipes and files this build uses directly.",
+            part("--query --references", "the paths the recipe mentions"),
+        )
+    };
+    shown(
+        command,
+        note,
+        what,
+        vec![
+            p,
+            part(
+                ".drv",
+                "the recipe: asking about the package itself gives what it needs to run",
+            ),
+        ],
+    )
+    .differs("Nix prints paths only; nix-trek says which results are already on this machine.")
+}
+
+/// The recipe itself, readable.
+pub fn show_recipe(sys: &System, drv: &str) -> Shown {
+    let mut parts = flag_part(sys);
+    parts.push(part("derivation show", "a recipe's contents, as JSON"));
+    shown(
+        format!("{} derivation show {}", nix(sys), quote(drv)),
+        None,
+        "Shows the recipe: the program that runs, its settings, its inputs and what it makes.",
+        parts,
+    )
+}
+
+/// Which recipe here makes a path.
+pub fn find_recipe(path: &str) -> Shown {
+    shown(
+        format!("nix-store --query --valid-derivers {}", quote(path)),
+        Some(NOTE_OLD_ONLY),
+        "Finds the recipes on this machine that make this path.",
+        vec![part(
+            "--valid-derivers",
+            "only recipes that are here; --deriver can name one that isn't",
+        )],
+    )
+}
+
 /// Finding store paths by name.
 pub fn search(sys: &System, query: &str) -> Shown {
     let mut parts = flag_part(sys);

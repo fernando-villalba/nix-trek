@@ -571,7 +571,7 @@ nix-trek shared                  shared space, grouped by the exact roots that k
 nix-trek gens [profile]          generations, with what each frees alone
 nix-trek why <path|pkg>          direct users, as a tree
 nix-trek impact <path|pkg|gen>   removal estimate: frees alone, shared with whom, held by what
-nix-trek needs <path|pkg>        what it needs directly, one level down
+nix-trek needs <x> [--build]     what it needs directly to run (or build), one level down
 nix-trek closure <x> [--build]   everything it needs to run (or build), each path once
 nix-trek which <program>         program → package
 nix-trek explain                 the plain-language story of the store (first milestone)
@@ -1197,10 +1197,17 @@ the screens.
   the trail. `nix-trek closure` prints it (`nix-trek needs` prints
   the direct level: in Nix a closure is always everything, at every
   level, so the two have separate names) and `c` offers
-  `nix-store -qR`. This is what a path needs to *run*; what it took to
-  *build* will be its own view. Finding the recipe for that: use
-  `--valid-derivers`, because the recorded deriver (`-qd`) can name a
-  `.drv` that isn't here while another one that makes the same output is.
+  `nix-store -qR`. This is what a path needs to *run*.
+- `b` on a root or a path opens what it takes to *build* it: the recipes
+  and plain files its own recipe (`.drv`) uses, and how much of what they
+  make is on disk (— when it isn't here). `a` switches direct / all here
+  too. A page about one package, not a tab. Enter on any `.drv` opens the
+  same page, since what a recipe needs is what its build uses. The key
+  bar offers `b` only when the recipe is here. `nix-trek needs --build`
+  and `closure --build` print it. Finding the recipe: the recorded deriver
+  can name a `.drv` that isn't here while another that makes the same
+  output is, so nix-trek looks through every recipe's outputs (Nix:
+  `--valid-derivers`).
 - The key bar shows only the keys that work on the selected row: no `w`
   or `y` on a bucket or a group, no `f` on a path no root points at.
 - In the app: the why view (`w`), what-it-needs (Enter) with "only via"

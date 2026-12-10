@@ -242,6 +242,28 @@ needs at any depth, biggest first, each as `{"path", "name",
 "size_bytes"}`. Piped as text, `closure` prints `closure`, size and path
 lines in place of the `dep` lines.
 
+### With `--build`
+
+What it takes to build the path, rather than run it: the inputs of the
+recipe (`.drv`) that makes it, one level (`needs`) or all (`closure`).
+
+```json
+{
+  "schema": 1, "nix_trek_version": "0.1.0", "generated_at": 1796899696,
+  "path": "/nix/store/rc2f…-hello-2.12.2", "name": "hello-2.12.2",
+  "recipe": "/nix/store/lagm…-hello-2.12.2.drv", "all": false,
+  "inputs": [
+    {"kind": "recipe", "path": "/nix/store/…-bash-5.3.drv", "name": "bash-5.3.drv", "on_disk_bytes": 4000000},
+    {"kind": "file", "path": "/nix/store/…-fix.patch", "name": "fix.patch", "on_disk_bytes": 912}
+  ],
+  "commands": []
+}
+```
+
+`on_disk_bytes` is a file's size, or the size of what a recipe made; `null`
+when none of that is on this machine. With no recipe here the error is
+`no_recipe`. Piped as text: `recipe` or `file`, bytes (`-` for none), path.
+
 ## `nix-trek shared --json`
 
 The sharing map: shared space grouped by exactly which roots keep it.

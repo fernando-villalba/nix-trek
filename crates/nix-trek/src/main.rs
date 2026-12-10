@@ -40,6 +40,7 @@ USAGE
 
 OPTIONS
   --json            print JSON (schema 1) instead of text
+  --build           needs and closure only: what it takes to build it, not to run it
   --watch           status only: print again whenever the store, roots or profiles change
   --sudo            read GC roots with sudo, to name the running programs Nix hides
   --color <when>    auto, always or never                 [NIX_TREK_COLOR]
@@ -73,6 +74,7 @@ struct Args {
     cmd: Cmd,
     json: bool,
     watch: bool,
+    build: bool,
     sudo: bool,
     flags: HashMap<&'static str, String>,
 }
@@ -84,6 +86,7 @@ fn parse_args() -> Result<Args, String> {
         cmd: Cmd::Tui,
         json: false,
         watch: false,
+        build: false,
         sudo: false,
         flags: HashMap::new(),
     };
@@ -94,6 +97,7 @@ fn parse_args() -> Result<Args, String> {
             Short('V') | Long("version") => a.cmd = Cmd::Version,
             Long("json") => a.json = true,
             Long("watch") => a.watch = true,
+            Long("build") => a.build = true,
             Long("sudo") => a.sudo = true,
             Long(name) if SETTINGS.iter().any(|s| s.key == name) => {
                 let key = SETTINGS.iter().find(|s| s.key == name).unwrap().key;
@@ -133,6 +137,9 @@ fn parse_args() -> Result<Args, String> {
     }
     if a.watch && a.cmd != Cmd::Status {
         return Err("--watch works with `status` only".into());
+    }
+    if a.build && !matches!(a.cmd, Cmd::Needs(_) | Cmd::Closure(_)) {
+        return Err("--build works with `needs` and `closure` only".into());
     }
     Ok(a)
 }
@@ -348,6 +355,25 @@ fn main() -> ExitCode {
                         Resolved::Found(id) => {
                             let mut e = trek_core::explore::Explorer::new(&l.snapshot);
                             let all = matches!(cmd, Cmd::Closure(_));
+                            if args.build {
+                                let Some(doc) = report::build_doc(&l, &mut e, id, all) else {
+                                    return fail(
+                                        args.json,
+                                        "no_recipe",
+                                        &format!(
+                                            "no recipe (.drv) on this machine makes {}",
+                                            l.snapshot.full_path(id)
+                                        ),
+                                        1,
+                                    );
+                                };
+                                if args.json {
+                                    print_json(&doc, true);
+                                } else {
+                                    print!("{}", cli::build(&doc, &painter, plain));
+                                }
+                                return ExitCode::from(code);
+                            }
                             match (&cmd, args.json) {
                                 (Cmd::Impact(_), true) => {
                                     print_json(&report::impact_doc(&l, id), true)

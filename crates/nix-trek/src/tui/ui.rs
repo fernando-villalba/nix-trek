@@ -297,6 +297,10 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
     // How many paths a needs page has in all (cached, with the impact).
     let all = match &app.level().view {
         View::Needs(b) | View::NeedsAll(b) => app.data.as_ref().and_then(|d| d.snapshot.lookup(b)),
+        View::Build(b, _) => app.data.as_ref().and_then(|d| {
+            let s = &d.snapshot;
+            trek_core::build::recipe(s, s.lookup(b)?)
+        }),
         _ => None,
     }
     .and_then(|p| app.impact_of(p))
@@ -517,7 +521,9 @@ fn view_heading<'a>(
             let name = super::app::subject(d, b);
             heading_cols(t, &format!("WHY IS {} HERE", ellipsize(&name, 40)), &[], w)
         }
-        View::Needs(b) | View::NeedsAll(b) => needs_heading(t, d, view, b, all, w),
+        View::Needs(b) | View::NeedsAll(b) | View::Build(b, _) => {
+            needs_heading(t, d, view, b, all, w)
+        }
         View::Search(q) => {
             let cursor = if typing { "█" } else { "" };
             heading_cols(
@@ -539,24 +545,45 @@ fn needs_heading<'a>(
     all: u32,
     w: usize,
 ) -> Line<'a> {
-    let direct = d.snapshot.lookup(base).map_or(0, |p| {
+    let build = matches!(view, View::Build(..));
+    let page = d.snapshot.lookup(base).and_then(|p| {
+        if build {
+            trek_core::build::recipe(&d.snapshot, p)
+        } else {
+            Some(p)
+        }
+    });
+    // A build page leaves the recipe itself out of its list.
+    let all = if build { all.saturating_sub(1) } else { all };
+    let direct = page.map_or(0, |p| {
         let refs = d.snapshot.refs.succ(p);
         refs.iter().filter(|&&c| c != p).count()
     });
-    let whole = matches!(view, View::NeedsAll(_));
+    let whole = matches!(view, View::NeedsAll(_) | View::Build(_, true));
     let mode = |on: bool| if on { t.heading() } else { t.muted() };
-    let cols: &[(&str, usize)] = if whole {
+    let cols: &[(&str, usize)] = if build {
+        &[("on disk", 9)]
+    } else if whole {
         &[("size", 9)]
     } else {
         &[("only via", 9), ("with deps", 9)]
     };
     let (direct, all) = (format!("direct {direct}"), format!("all {all}"));
     let right: usize = cols.iter().map(|(_, cw)| cw + 2).sum();
-    let fixed = "  WHAT  NEEDS    · ".width() + direct.width() + all.width() + right;
+    let fixed = "  BUILDING  NEEDS    · ".width() + direct.width() + all.width() + right;
     let room = w.saturating_sub(fixed).clamp(8, 36);
-    let name = ellipsize(&super::app::subject(d, base), room);
+    let name = super::app::subject(d, base);
+    let verb = if build { "BUILDING" } else { "WHAT" };
+    let name = ellipsize(
+        if build {
+            name.trim_end_matches(".drv")
+        } else {
+            &name
+        },
+        room,
+    );
     let mut spans = vec![
-        Span::styled(format!("  WHAT {name} NEEDS   "), t.muted()),
+        Span::styled(format!("  {verb} {name} NEEDS   "), t.muted()),
         Span::styled(direct, mode(!whole)),
         Span::styled(" · ", t.muted()),
         Span::styled(all, mode(whole)),
@@ -832,6 +859,22 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, cx: &RowCtx, w: u
             columns(
                 left,
                 vec![(Span::raw(bytes(s.nar_size[*p as usize])), 9)],
+                w,
+            )
+        }
+        Row::Recipe(p, result) => {
+            let name = s.display_name(*p);
+            let size = match result {
+                Some(b) => Span::raw(bytes(*b)),
+                None => Span::styled("—", t.muted()),
+            };
+            columns(
+                vec![
+                    Span::styled("  ● ", state_style(t, a.mask[*p as usize])),
+                    Span::raw(name.trim_end_matches(".drv").to_string()),
+                    Span::styled(".drv", t.muted()),
+                ],
+                vec![(size, 9)],
                 w,
             )
         }
@@ -1408,6 +1451,7 @@ pub fn shown_for(app: &App) -> Option<Shown> {
             &d.snapshot.full_path(*from),
             &d.snapshot.full_path(*p),
         ),
+        Some(Row::Recipe(p, _)) => commands::show_recipe(&d.system, &d.snapshot.full_path(*p)),
         Some(Row::Path(p) | Row::Step(p, _)) => commands::roots_of(&d.snapshot.full_path(*p)),
         // Every path in a group has the same roots: its biggest path's.
         Some(Row::Group(g)) => match &app.sharing {
@@ -1476,9 +1520,13 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
     if app.can_free() {
         keys.push(("f", "frees"));
     }
+    if app.can_build() {
+        keys.push(("b", "build needs"));
+    }
     match app.level().view {
         View::Needs(_) => keys.push(("a", "show all")),
-        View::NeedsAll(_) => keys.push(("a", "direct only")),
+        View::Build(_, false) => keys.push(("a", "show all")),
+        View::NeedsAll(_) | View::Build(_, true) => keys.push(("a", "direct only")),
         _ => {}
     }
     keys.extend([("/", "search"), ("1 2", "tabs"), ("c", "nix commands")]);
@@ -1496,7 +1544,7 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
             .sum::<usize>()
             + 1
     };
-    for drop in ["y", "r", "1 2", "s", "/", "f", "c", "w", "a"] {
+    for drop in ["y", "r", "1 2", "s", "/", "b", "f", "c", "w", "a"] {
         if width(&keys) <= area.width as usize {
             break;
         }
@@ -1574,6 +1622,10 @@ fn page_shown(d: &Loaded, view: &View, route: Option<u32>) -> Option<Shown> {
         },
         View::Needs(b) => commands::references(&path(b)?),
         View::NeedsAll(b) => commands::requisites(&path(b)?),
+        View::Build(b, all) => {
+            let drv = trek_core::build::recipe(s, s.lookup(b)?)?;
+            commands::build_inputs(&s.full_path(drv), *all)
+        }
         View::Search(q) if !q.trim().is_empty() => commands::search(&d.system, q),
         View::Search(_) => return None,
         View::Group(..) => commands::shared_groups(),
@@ -1587,7 +1639,7 @@ pub fn command_menu(app: &mut App) -> Option<CommandMenu> {
     let sel = app.selection_path();
     let view = app.level().view.clone();
     let page_path = match &view {
-        View::Why(b) | View::Needs(b) | View::NeedsAll(b) | View::Frees(b) => {
+        View::Why(b) | View::Needs(b) | View::NeedsAll(b) | View::Build(b, _) | View::Frees(b) => {
             app.data.as_ref().and_then(|d| d.snapshot.lookup(b))
         }
         _ => None,
@@ -1632,6 +1684,7 @@ pub fn command_menu(app: &mut App) -> Option<CommandMenu> {
         let label = match &row {
             Some(Row::Holder(_) | Row::Dep(_)) => "size",
             Some(Row::Step(p, from)) if p != from => "why",
+            Some(Row::Recipe(..)) => "recipe",
             Some(Row::Path(_) | Row::Step(..) | Row::Group(_)) => "roots",
             _ => "list",
         };
@@ -1649,12 +1702,32 @@ pub fn command_menu(app: &mut App) -> Option<CommandMenu> {
             add(&group, "all", commands::requisites(&full));
             add(&group, "size", commands::closure(sys, &full));
             add(&group, "roots", commands::roots_of(&full));
+            if let Some(drv) = trek_core::build::recipe(s, p) {
+                add(
+                    &group,
+                    "build",
+                    commands::build_inputs(&s.full_path(drv), true),
+                );
+            }
         }
     }
 
     // The page.
     if let Some(page) = page_shown(d, &view, page_route) {
         add("for this page", "page", page);
+    }
+    if let (View::Build(..), Some(p)) = (&view, page_path)
+        && let Some(drv) = trek_core::build::recipe(s, p)
+    {
+        let shown = commands::show_recipe(sys, &s.full_path(drv));
+        add("for this page", "recipe", shown);
+        if drv != p {
+            add(
+                "for this page",
+                "find",
+                commands::find_recipe(&s.full_path(p)),
+            );
+        }
     }
     if matches!(view, View::AllRoots) {
         add("for this page", "shared", commands::shared_groups());
@@ -1671,6 +1744,13 @@ pub fn command_menu(app: &mut App) -> Option<CommandMenu> {
             "roots".into(),
             "Every GC root with what it frees alone.",
         )),
+        View::Build(_, all) => page_path.map(|p| {
+            let cmd = if *all { "closure" } else { "needs" };
+            script(
+                format!("{cmd} --build {}", s.full_path(p)),
+                "What building it takes, and which parts are already here.",
+            )
+        }),
         View::NeedsAll(_) => page_path.map(|p| {
             script(
                 format!("closure {}", s.full_path(p)),
@@ -1911,6 +1991,7 @@ fn draw_help(f: &mut Frame, app: &App, area: Rect) {
             "a",
             "on a needs page: direct needs, or all (the \"closure\")",
         ),
+        key("b", "what it takes to build this (its recipe, the .drv)"),
         key("/", "search the whole store by name"),
         key("esc ←  h", "back one step along the trail"),
         key("1  2  tab", "overview, roots"),

@@ -744,6 +744,63 @@ pub fn why(
     o
 }
 
+/// `needs --build` and `closure --build`.
+pub fn build(d: &report::BuildDoc, p: &Painter, plain: bool) -> String {
+    let mut o = String::new();
+    let size = |x: &report::InputDoc| x.on_disk_bytes.map_or("—".into(), bytes);
+    if plain {
+        let _ = writeln!(o, "path\t{}", d.path);
+        let _ = writeln!(o, "recipe\t{}", d.recipe);
+        for x in &d.inputs {
+            let n = x.on_disk_bytes.map_or("-".into(), |b| b.to_string());
+            let _ = writeln!(o, "{}\t{n}\t{}", x.kind, x.path);
+        }
+        return o;
+    }
+    let _ = writeln!(
+        o,
+        "{}  {}",
+        p.paint(
+            Token::Heading,
+            format!("BUILDING {} NEEDS", d.name.trim_end_matches(".drv"))
+        ),
+        p.paint(Token::Muted, &d.recipe)
+    );
+    for (kind, title) in [("recipe", "OTHER RECIPES"), ("file", "PLAIN FILES")] {
+        let xs: Vec<_> = d.inputs.iter().filter(|x| x.kind == kind).collect();
+        if xs.is_empty() {
+            continue;
+        }
+        let _ = writeln!(o);
+        let _ = writeln!(
+            o,
+            "{}  {}",
+            p.paint(Token::Muted, rpad("on disk", 10)),
+            p.paint(Token::Heading, format!("{title} ({})", xs.len()))
+        );
+        for x in xs {
+            let _ = writeln!(o, "{}  {}", rpad(&size(x), 10), x.name);
+        }
+    }
+    let _ = writeln!(o);
+    let _ = writeln!(
+        o,
+        "{}",
+        p.paint(
+            Token::Muted,
+            if d.all {
+                "on disk: the size of what a recipe made; — means it isn't here"
+            } else {
+                "on disk: the size of what a recipe made; — means it isn't here. One level only; closure --build lists them all"
+            }
+        )
+    );
+    for c in &d.commands {
+        let _ = writeln!(o, "{}", shown(p, c));
+    }
+    o
+}
+
 /// `needs` (the first level) and `closure` (`all`: every level).
 pub fn closure(
     l: &Loaded,

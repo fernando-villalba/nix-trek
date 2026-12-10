@@ -60,6 +60,7 @@ nix run github:fernando-villalba/nix-trek -- status  # one screen of text
 | `nix-trek why <path or name>` | why it's here: every root that keeps it, the shortest route from one, what uses it |
 | `nix-trek needs <path or name>` | what it needs directly, and what only each dependency brings in |
 | `nix-trek closure <path or name>` | everything it needs, at every level |
+| `nix-trek needs --build <path or name>` | what it takes to *build* it, rather than run it (also `closure --build`) |
 | `nix-trek impact <path or name>` | what keeps this alive, and what would removing that free |
 | `nix-trek config` | the effective settings and where each came from |
 

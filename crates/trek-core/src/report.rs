@@ -606,6 +606,74 @@ pub fn closure_doc(l: &Loaded, e: &mut Explorer, path: u32, all: bool) -> Closur
     }
 }
 
+/// `nix-trek needs --build` and `closure --build`: what building takes.
+#[derive(Debug, Serialize)]
+pub struct BuildDoc {
+    pub schema: u32,
+    pub nix_trek_version: &'static str,
+    pub generated_at: u64,
+    pub path: String,
+    pub name: String,
+    /// The `.drv` that makes it.
+    pub recipe: String,
+    /// True when `inputs` goes all the way down, not just one level.
+    pub all: bool,
+    pub inputs: Vec<InputDoc>,
+    pub commands: Vec<Shown>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct InputDoc {
+    /// "recipe" (another `.drv`) or "file" (source code, a patch…).
+    pub kind: &'static str,
+    pub path: String,
+    pub name: String,
+    /// A file's size, or the size of what a recipe made; null when none of
+    /// what it makes is on this machine.
+    pub on_disk_bytes: Option<u64>,
+}
+
+/// `None` when the recipe isn't on this machine.
+pub fn build_doc(l: &Loaded, e: &mut Explorer, path: u32, all: bool) -> Option<BuildDoc> {
+    use crate::build::{Input, inputs, recipe};
+    let s = &l.snapshot;
+    let drv = recipe(s, path)?;
+    let full = s.full_path(path);
+    let recipe = s.full_path(drv);
+    let mut commands = vec![
+        commands::build_inputs(&recipe, all),
+        commands::show_recipe(&l.system, &recipe),
+    ];
+    if drv != path {
+        commands.push(commands::find_recipe(&full));
+    }
+    Some(BuildDoc {
+        schema: SCHEMA,
+        nix_trek_version: VERSION,
+        generated_at: now(),
+        name: s.display_name(path).to_string(),
+        path: full,
+        recipe,
+        all,
+        inputs: inputs(s, e, drv, all)
+            .into_iter()
+            .map(|i| {
+                let (kind, p, on_disk_bytes) = match i {
+                    Input::Recipe { path, result } => ("recipe", path, result),
+                    Input::File { path } => ("file", path, Some(s.nar_size[path as usize])),
+                };
+                InputDoc {
+                    kind,
+                    path: s.full_path(p),
+                    name: s.display_name(p).to_string(),
+                    on_disk_bytes,
+                }
+            })
+            .collect(),
+        commands,
+    })
+}
+
 // --- resolving what the user typed -------------------------------------------
 
 /// What a name the user typed could mean.

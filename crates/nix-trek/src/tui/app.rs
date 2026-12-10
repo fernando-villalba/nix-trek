@@ -10,6 +10,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 use trek_core::analysis::{Impact, impact};
+use trek_core::build;
 use trek_core::explore::{Dep, Explorer, search};
 use trek_core::format::{count, plural};
 use trek_core::graph::NONE;
@@ -50,6 +51,9 @@ pub enum View {
     /// Everything a path needs, at any depth, itself included (`a` on the
     /// needs page switches between the two).
     NeedsAll(String),
+    /// What it takes to build a path: what its recipe uses, directly or
+    /// (true) at every level.
+    Build(String, bool),
     /// Store paths whose name contains the text.
     Search(String),
     /// One sharing group: the roots that keep it and its paths. Named by
@@ -75,6 +79,9 @@ pub enum Row {
     /// One step of a route from a root: the path, and where the route
     /// starts (a root's target).
     Step(u32, u32),
+    /// A recipe a build uses, and the size of what it makes when that is
+    /// on this machine.
+    Recipe(u32, Option<u64>),
     /// A direct dependency, with its sizes.
     Dep(Dep),
     /// Text with nothing to select, e.g. "nothing here".
@@ -96,7 +103,7 @@ impl Row {
     /// The store path a row stands for, if it is one.
     pub fn path(&self) -> Option<u32> {
         match self {
-            Row::Path(p) | Row::Step(p, _) => Some(*p),
+            Row::Path(p) | Row::Step(p, _) | Row::Recipe(p, _) => Some(*p),
             Row::Dep(d) => Some(d.path),
             _ => None,
         }
@@ -410,9 +417,11 @@ impl App {
         let mut keep = self.stack.len();
         for (i, lvl) in self.stack.iter().enumerate() {
             let gone = match &lvl.view {
-                View::Frees(b) | View::Why(b) | View::Needs(b) | View::NeedsAll(b) => {
-                    d.snapshot.lookup(b).is_none()
-                }
+                View::Frees(b)
+                | View::Why(b)
+                | View::Needs(b)
+                | View::NeedsAll(b)
+                | View::Build(b, _) => d.snapshot.lookup(b).is_none(),
                 _ => false,
             };
             if gone {
@@ -468,10 +477,10 @@ impl App {
             // root as for a path. What a root frees is `f`; why is `w`.
             Row::Holder(h) => {
                 let t = d.analysis.holders[h].target;
-                View::Needs(d.snapshot.base_name(t).to_string())
+                down(d, t)
             }
-            Row::Dep(dep) => View::Needs(d.snapshot.base_name(dep.path).to_string()),
-            Row::Path(p) | Row::Step(p, _) => View::Needs(d.snapshot.base_name(p).to_string()),
+            Row::Dep(dep) => down(d, dep.path),
+            Row::Path(p) | Row::Step(p, _) | Row::Recipe(p, _) => down(d, p),
             Row::Group(g) => {
                 let Some(sh) = &self.sharing else { return };
                 group_view(d, sh, g as usize)
@@ -558,6 +567,30 @@ impl App {
         self.frees_target().is_some()
     }
 
+    /// Whether `b` has somewhere new to go: the selection's recipe is here,
+    /// and Enter wouldn't open the same page.
+    pub fn can_build(&self) -> bool {
+        match (&self.data, self.selected_path()) {
+            (Some(d), Some(p)) => {
+                !build::is_recipe(&d.snapshot, p) && build::recipe(&d.snapshot, p).is_some()
+            }
+            _ => false,
+        }
+    }
+
+    /// `b`: what it takes to build the selection.
+    pub fn open_build(&mut self) {
+        let (Some(d), Some(p)) = (&self.data, self.selected_path()) else {
+            self.toast("select a root or a path to see what building it takes".into());
+            return;
+        };
+        if build::recipe(&d.snapshot, p).is_none() {
+            self.toast("no recipe (.drv) on this machine makes this path".into());
+            return;
+        }
+        self.push(View::Build(d.snapshot.base_name(p).to_string(), false));
+    }
+
     /// `a`: on a needs page, switch between the first level down and
     /// everything. Same place in the trail, so esc still goes back from
     /// either; the cursor stays on the same path when both list it.
@@ -566,8 +599,9 @@ impl App {
         let view = match &self.level().view {
             View::Needs(b) => View::NeedsAll(b.clone()),
             View::NeedsAll(b) => View::Needs(b.clone()),
+            View::Build(b, all) => View::Build(b.clone(), !all),
             _ => {
-                self.toast("a works on a needs page: ⏎ on a root or a path opens it".into());
+                self.toast("a works on a needs or build page: ⏎ or b on a root or a path".into());
                 return;
             }
         };
@@ -701,10 +735,22 @@ impl App {
                 View::Why(b) => format!("why {}", short(d, b)),
                 View::Needs(b) => format!("{} needs", short(d, b)),
                 View::NeedsAll(b) => format!("all {} needs", short(d, b)),
+                View::Build(b, _) => format!("building {}", short(d, b)),
                 View::Search(q) => format!("search \"{}\"", trek_core::format::ellipsize(q, 24)),
                 View::Group(..) => "shared group".into(),
             })
             .collect()
+    }
+}
+
+/// Where Enter on a path goes: down to what it needs. For a recipe that is
+/// what the build uses.
+fn down(d: &Loaded, p: u32) -> View {
+    let base = d.snapshot.base_name(p).to_string();
+    if build::is_recipe(&d.snapshot, p) {
+        View::Build(base, false)
+    } else {
+        View::Needs(base)
     }
 }
 
@@ -979,6 +1025,42 @@ pub fn rows_for(
             } else {
                 cap(deps.into_iter().map(Row::Dep).collect())
             }
+        }
+        View::Build(base, all) => {
+            let Some(p) = s.lookup(base) else {
+                return empty("this path is no longer in the store");
+            };
+            let Some(drv) = build::recipe(s, p) else {
+                return empty("no recipe (.drv) on this machine makes this path");
+            };
+            let e = ex.get_or_insert_with(|| Explorer::new(s));
+            let (mut recipes, mut files) = (Vec::new(), Vec::new());
+            for i in build::inputs(s, e, drv, *all) {
+                match i {
+                    build::Input::Recipe { path, result } => {
+                        recipes.push(Row::Recipe(path, result));
+                    }
+                    build::Input::File { path } => files.push(Row::Path(path)),
+                }
+            }
+            if recipes.is_empty() && files.is_empty() {
+                return empty("the recipe uses nothing else");
+            }
+            let mut rows = Vec::new();
+            for (title, group) in [("other recipes", recipes), ("plain files", files)] {
+                if group.is_empty() {
+                    continue;
+                }
+                if !rows.is_empty() {
+                    rows.push(Row::Note(String::new()));
+                }
+                rows.push(Row::Section(format!(
+                    "{title} ({})",
+                    count(group.len() as u64)
+                )));
+                rows.extend(group);
+            }
+            (rows, None)
         }
         View::NeedsAll(base) => {
             let Some(p) = s.lookup(base) else {

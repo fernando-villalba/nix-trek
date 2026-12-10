@@ -166,6 +166,7 @@ fn on_key(app: &mut App, k: KeyEvent) {
         KeyCode::Char('w') => app.open_why(),
         KeyCode::Char('f') => app.open_frees(),
         KeyCode::Char('a') => app.toggle_all(),
+        KeyCode::Char('b') => app.open_build(),
         KeyCode::Char('/') => app.start_search(),
         KeyCode::Char('i') => {
             let auto = ratatui::crossterm::terminal::size()
@@ -667,5 +668,81 @@ mod tests {
         assert_eq!(app.level().rows.len(), 2);
         press(&mut app, KeyCode::Esc);
         assert_eq!(app.stack.len(), depth - 1);
+    }
+
+    #[test]
+    fn b_opens_what_building_takes() {
+        use trek_core::store::{RawPath, Snapshot};
+        let name = |c: char, n: &str| format!("{}-{n}", c.to_string().repeat(32));
+        let raw = |c: char, n: &str, refs: Vec<String>| RawPath {
+            name: name(c, n),
+            nar_size: 2048,
+            registration_time: 0,
+            deriver: None,
+            references: refs,
+        };
+        let snap = Snapshot::from_raw(
+            vec![
+                raw('a', "moo-1", vec![]),
+                raw(
+                    'b',
+                    "moo-1.drv",
+                    vec![name('c', "gcc.drv"), name('f', "moo.patch")],
+                ),
+                raw('c', "gcc.drv", vec![name('d', "bash.drv")]),
+                raw('d', "bash.drv", vec![]),
+                raw('f', "moo.patch", vec![]),
+            ],
+            &[(name('b', "moo-1.drv"), name('a', "moo-1"))],
+        );
+        let d = trek_core::load::Loaded::from_parts(snap, vec![], trek_core::fixture::system());
+        let mut app = App::new_with(d, Theme::new(true, true));
+        app.rebuild_rows();
+        press(&mut app, KeyCode::Char('/'));
+        for c in "moo-1".chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+        press(&mut app, KeyCode::Enter);
+        let is = |app: &App, n: &str| {
+            let d = app.data.as_ref().unwrap();
+            app.selection_path()
+                .is_some_and(|p| d.snapshot.display_name(p) == n)
+        };
+        while !is(&app, "moo-1") {
+            press(&mut app, KeyCode::Down);
+        }
+        assert!(app.can_build());
+        press(&mut app, KeyCode::Char('b'));
+        let out = render(&mut app, 160, 40);
+        assert!(
+            out.contains("BUILDING moo-1 NEEDS   direct 2 · all 3"),
+            "{out}"
+        );
+        assert!(
+            out.contains("other recipes (1)") && out.contains("plain files (1)"),
+            "{out}"
+        );
+        assert!(!out.contains("bash"), "{out}");
+        press(&mut app, KeyCode::Char('a'));
+        let out = render(&mut app, 160, 40);
+        assert!(out.contains("bash.drv"), "{out}");
+        press(&mut app, KeyCode::Char('c'));
+        let menu = render(&mut app, 160, 50);
+        assert!(menu.contains("derivation show"), "{menu}");
+        assert!(menu.contains("--valid-derivers"), "{menu}");
+        assert!(menu.contains("nix-trek closure --build"), "{menu}");
+        press(&mut app, KeyCode::Esc);
+        // Enter on a recipe goes down into that build; no `b` on a recipe.
+        assert!(is(&app, "bash.drv") || is(&app, "gcc.drv"));
+        assert!(!app.can_build());
+        while !is(&app, "gcc.drv") {
+            press(&mut app, KeyCode::Down);
+        }
+        press(&mut app, KeyCode::Enter);
+        let out = render(&mut app, 160, 40);
+        assert!(
+            out.contains("BUILDING gcc NEEDS   direct 1 · all 1"),
+            "{out}"
+        );
     }
 }

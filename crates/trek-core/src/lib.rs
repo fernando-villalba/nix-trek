@@ -8,6 +8,7 @@
 #![allow(clippy::needless_range_loop)]
 
 pub mod analysis;
+pub mod build;
 pub mod commands;
 pub mod explore;
 pub mod fixture;
