@@ -50,6 +50,13 @@ pub fn group(d: &Loaded, title: &str, dead: bool, paths: impl Iterator<Item = u3
     }
 }
 
+impl Group {
+    /// Its paths, biggest first.
+    pub fn biggest(&self) -> &[u32] {
+        &self.top
+    }
+}
+
 /// The whole store: what is dead and what is kept.
 pub fn whole_store(d: &Loaded) -> Vec<Group> {
     let all = || 0..d.snapshot.len() as u32;
@@ -285,7 +292,7 @@ struct Strip {
     /// The row.
     y: usize,
     /// What it says, and shorter.
-    texts: [String; 2],
+    texts: [String; 3],
     /// The highlighted path, when it is one of them.
     within: Option<String>,
     /// The cursor is about other things.
@@ -425,7 +432,11 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
                 texts: {
                     let n = count((g.paths - n) as u64);
                     let left = bytes(g.bytes - named);
-                    [format!("+ {n} smaller · {left}"), format!("+ {n} · {left}")]
+                    [
+                        format!("+ {n} smaller · {left}"),
+                        format!("+ {n} · {left}"),
+                        format!("+ {n}"),
+                    ]
                 },
                 within: within
                     .map(|p| format!("⌕ {}  {}", d.snapshot.display_name(p), bytes(size(p)))),

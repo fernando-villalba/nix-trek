@@ -1,5 +1,5 @@
-//! Home: one screen that says how this machine is doing. The map takes
-//! whatever room the words leave, so no size has empty space.
+//! Home: one screen that says how this machine is doing, in the same panes
+//! as every page: what to choose from on the left, the map on the right.
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -16,103 +16,78 @@ use super::app::{App, GenRow, Row};
 use super::help::wrap;
 use super::theme::Theme;
 use super::treemap::{self, Highlight};
-use super::ui::{block, state_style};
+use super::ui::{block, panes, state_style};
 
 pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
     let Some(d) = app.data.clone() else { return };
     let t = app.theme;
-    let selected = app.selected_row().cloned();
-    let on_history = matches!(selected, Some(Row::Gen(_)));
-    let (w, h) = (area.width, area.height);
+    let on_history = matches!(app.selected_row(), Some(Row::Gen(_)));
+    let p = panes(area, app.inspector);
+    if let Some(map) = p.map.or(p.about) {
+        map_panel(f, &t, app, &d, map);
+    }
 
-    if w >= 180 && h >= 44 {
-        // Everything: the map and lists on the left, words on the right.
-        let side = (w * 3 / 10).clamp(56, 90);
-        let know = knowing(&t, app, side as usize - 4, usize::MAX);
-        let kh = know.0.len() as u16 + 2;
-        let hist = history(&t, app, &d, (w - side) as usize / 2 - 4, 1);
-        let spaced = history(&t, app, &d, (w - side) as usize / 2 - 4, 2);
-        // Room to breathe: two lines a generation.
-        let hist = if spaced.0.len() as u16 + 2 <= h * 2 / 5 {
+    let (list, w) = (p.list, p.list.width as usize - 4);
+    let know = knowing(&t, app, w, if list.height < 12 { 1 } else { usize::MAX });
+    let hist = history(&t, app, &d, w, 1);
+    let spaced = history(&t, app, &d, w, 2);
+    let room = list.height as usize;
+    let mut installed = false;
+    if know.0.len() + hist.0.len() + 4 > room {
+        // Not enough room for both: one after the other, scrolling.
+        let (mut lines, mut sel) = know;
+        lines.push(Line::from(""));
+        sel = sel.or(hist.1.map(|(a, b)| (a + lines.len(), b + lines.len())));
+        lines.extend(hist.0);
+        words(f, &t, list, "home", "", (lines, sel), true);
+    } else {
+        // Two lines a generation if there's room to breathe.
+        let hist = if know.0.len() + spaced.0.len() + 4 <= room {
             spaced
         } else {
             hist
         };
-        let hh = (hist.0.len() as u16 + 2).clamp(10, h * 2 / 5);
-        let [left, right] =
-            Layout::horizontal([Constraint::Fill(1), Constraint::Length(side)]).areas(area);
-        let [map, low] =
-            Layout::vertical([Constraint::Fill(1), Constraint::Length(hh)]).areas(left);
-        let [a, b] = Layout::horizontal([Constraint::Fill(1), Constraint::Fill(1)]).areas(low);
-        let [k, big, arrive] = Layout::vertical([
-            Constraint::Length(kh),
-            Constraint::Fill(1),
-            Constraint::Length(13),
-        ])
-        .areas(right);
-        map_panel(f, &t, app, &d, map);
-        words(f, &t, a, "generations", "2", hist, on_history);
-        installed_panel(f, &t, &d, b);
-        words(f, &t, k, "worth knowing", "", know, !on_history);
-        biggest_panel(f, &t, &d, big);
-        arrivals_panel(f, &t, &d, arrive);
-    } else if w >= 96 && h >= 22 {
-        // The map above; what happened and what matters below.
-        let side = (w * 2 / 5).clamp(40, 64);
-        let know = knowing(&t, app, side as usize - 4, usize::MAX);
-        let hist = history(&t, app, &d, (w - side) as usize - 4, 1);
-        let need = know.0.len().max(hist.0.len()) as u16 + 2;
-        let low = need.clamp(9, h * 11 / 20);
-        let [map, low] =
-            Layout::vertical([Constraint::Fill(1), Constraint::Length(low)]).areas(area);
-        let [a, b] = Layout::horizontal([Constraint::Fill(1), Constraint::Length(side)]).areas(low);
-        map_panel(f, &t, app, &d, map);
-        // A short history leaves room for what's installed.
-        let hh = hist.0.len() as u16 + 2;
-        if a.height >= hh + 5 {
-            let [x, y] = Layout::vertical([Constraint::Length(hh), Constraint::Fill(1)]).areas(a);
-            words(f, &t, x, "generations", "2", hist, on_history);
-            installed_panel(f, &t, &d, y);
-        } else {
-            words(f, &t, a, "generations", "2", hist, on_history);
-        }
-        words(f, &t, b, "worth knowing", "", know, !on_history);
-    } else {
-        // Small: the map, then the words; a tall one fits the history too.
-        let tw = w as usize - 4;
-        let know = knowing(&t, app, tw, if h < 20 { 1 } else { usize::MAX });
-        let hist = history(&t, app, &d, tw, 1);
         let kh = know.0.len() as u16 + 2;
-        if h >= 30 {
-            let kh = kh.min(h / 3);
-            let hh = (hist.0.len() as u16 + 2).min(h / 3);
-            let [map, k, g] = Layout::vertical([
-                Constraint::Fill(1),
-                Constraint::Length(kh),
-                Constraint::Length(hh),
-            ])
-            .areas(area);
-            map_panel(f, &t, app, &d, map);
-            words(f, &t, k, "worth knowing", "", know, !on_history);
+        let [k, g] = Layout::vertical([Constraint::Length(kh), Constraint::Fill(1)]).areas(list);
+        words(f, &t, k, "worth knowing", "", know, !on_history);
+        let hh = hist.0.len() as u16 + 2;
+        installed = g.height >= hh + 8;
+        if installed {
+            let [g, i] = Layout::vertical([Constraint::Length(hh), Constraint::Fill(1)]).areas(g);
             words(f, &t, g, "generations", "2", hist, on_history);
+            installed_panel(f, &t, &d, i);
         } else {
-            // One list at a time: the cursor decides which.
-            let low = if on_history {
-                hist.0.len() as u16 + 2
-            } else {
-                kh
-            };
-            let low = low.clamp(5, (h * 11 / 20).max(6));
-            let [map, k] =
-                Layout::vertical([Constraint::Fill(1), Constraint::Length(low)]).areas(area);
-            map_panel(f, &t, app, &d, map);
-            if on_history {
-                words(f, &t, k, "generations", "2", hist, true);
-            } else {
-                words(f, &t, k, "worth knowing", "", know, true);
-            }
+            words(f, &t, g, "generations", "2", hist, on_history);
         }
     }
+
+    let (Some(about), Some(_)) = (p.about, p.map) else {
+        return;
+    };
+    let mut big = |f: &mut Frame, area| {
+        let all = biggest_paths(app.store_map(), &d);
+        biggest_panel(f, &t, &d, "biggest things", &all, area);
+    };
+    if installed {
+        big(f, about);
+    } else if about.width >= 100 {
+        let [a, b] = Layout::horizontal([Constraint::Fill(1), Constraint::Fill(1)]).areas(about);
+        installed_panel(f, &t, &d, a);
+        big(f, b);
+    } else {
+        installed_panel(f, &t, &d, about);
+    }
+}
+
+/// The whole store's biggest paths, biggest first.
+fn biggest_paths(groups: &[treemap::Group], d: &Loaded) -> Vec<u32> {
+    let s = &d.snapshot;
+    let mut v: Vec<u32> = groups
+        .iter()
+        .flat_map(|g| g.biggest().iter().take(200).copied())
+        .collect();
+    v.sort_unstable_by_key(|&p| (std::cmp::Reverse(s.nar_size[p as usize]), p));
+    v
 }
 
 /// Lines, and the first and last line of the selected item.
@@ -461,117 +436,42 @@ pub fn bar(t: &Theme, parts: &[(f64, Style)], w: usize) -> Vec<Span<'static>> {
     out
 }
 
-fn biggest_panel(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect) {
-    let b = block(t, title_line(t, "biggest things", ""));
+/// The first of `ids` (biggest first), with bars, in as many columns as fit.
+pub fn biggest_panel(f: &mut Frame, t: &Theme, d: &Loaded, title: &str, ids: &[u32], area: Rect) {
+    let b = block(t, title_line(t, title, ""));
     let inner = b.inner(area);
     f.render_widget(b, area);
-    let w = inner.width as usize;
     let s = &d.snapshot;
-    let n = (inner.height as usize).min(s.len());
-    let mut ids: Vec<u32> = (0..s.len() as u32).collect();
-    if n == 0 {
-        return;
+    let Some(&first) = ids.first() else {
+        let none = Span::styled("nothing else", t.muted());
+        return f.render_widget(Paragraph::new(none), inner);
+    };
+    let max = s.nar_size[first as usize].max(1) as f64;
+    let rows = (inner.height as usize).max(1);
+    let fit = (inner.width as usize / 70).max(1);
+    let cols = ids.len().div_ceil(rows).clamp(1, fit);
+    let areas = Layout::horizontal(vec![Constraint::Fill(1); cols])
+        .spacing(3)
+        .split(inner);
+    for (ids, at) in ids.chunks(rows).zip(areas.iter()) {
+        let w = at.width as usize;
+        let name_w = (w * 2 / 5).clamp(12, 34);
+        let bar_w = w.saturating_sub(name_w + 12);
+        let lines: Vec<Line> = ids
+            .iter()
+            .map(|&p| {
+                let size = s.nar_size[p as usize];
+                let style = state_style(t, d.analysis.mask[p as usize]);
+                let (name, version) = package(s.display_name(p));
+                let label = ellipsize(&format!("{name} {version}"), name_w);
+                let mut v = vec![Span::raw(format!("{label:<name_w$} "))];
+                v.extend(bar(t, &[(size as f64 / max, style)], bar_w));
+                v.push(Span::raw(format!(" {:>9}", bytes(size))));
+                Line::from(v)
+            })
+            .collect();
+        f.render_widget(Paragraph::new(lines), *at);
     }
-    let key = |&p: &u32| (std::cmp::Reverse(s.nar_size[p as usize]), p);
-    if n < ids.len() {
-        ids.select_nth_unstable_by_key(n - 1, key);
-        ids.truncate(n);
-    }
-    ids.sort_unstable_by_key(key);
-    let max = s.nar_size[ids[0] as usize].max(1) as f64;
-    let name_w = (w * 2 / 5).clamp(12, 30);
-    let bar_w = w.saturating_sub(name_w + 12);
-    let lines: Vec<Line> = ids
-        .iter()
-        .map(|&p| {
-            let size = s.nar_size[p as usize];
-            let style = state_style(t, d.analysis.mask[p as usize]);
-            let (name, version) = package(s.display_name(p));
-            let label = ellipsize(&format!("{name} {version}"), name_w);
-            let mut v = vec![Span::raw(format!("{label:<name_w$} "))];
-            v.extend(bar(t, &[(size as f64 / max, style)], bar_w));
-            v.push(Span::raw(format!(" {:>9}", bytes(size))));
-            Line::from(v)
-        })
-        .collect();
-    f.render_widget(Paragraph::new(lines), inner);
-}
-
-/// When what's in the store got there: one column per slice of time.
-fn arrivals_panel(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect) {
-    let b = block(t, title_line(t, "when it arrived", ""));
-    let inner = b.inner(area);
-    f.render_widget(b, area);
-    let (w, h) = (inner.width as usize, inner.height as usize);
-    if w < 10 || h < 4 {
-        return;
-    }
-    let times = &d.snapshot.registration_time;
-    let end = now() as i64;
-    let start = times
-        .iter()
-        .copied()
-        .filter(|&x| x > 0)
-        .min()
-        .unwrap_or(end);
-    let span = (end - start).max(1);
-    // Columns two wide with a gap read as bars.
-    let n = w / 3;
-    let mut bins = vec![[0u64; 3]; n];
-    for (p, &at) in times.iter().enumerate() {
-        let i = (((at - start).max(0) as i128 * n as i128 / span as i128) as usize).min(n - 1);
-        let m = d.analysis.mask[p];
-        let k = match m.count_ones() {
-            0 => 2,
-            1 => 0,
-            _ => 1,
-        };
-        bins[i][k] += d.snapshot.nar_size[p];
-    }
-    let total = |b: &[u64; 3]| b.iter().sum::<u64>();
-    let max = bins.iter().map(total).max().unwrap_or(1).max(1);
-    let rows = h - 1;
-    let styles = [t.live(), t.shared(), t.dead()];
-    const EIGHTHS: [&str; 9] = [" ", "▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"];
-    let mut lines: Vec<Line> = Vec::new();
-    for r in 0..rows {
-        // This row covers these eighths, counting up from the bottom.
-        let low = (rows - 1 - r) * 8;
-        let mut line = Vec::new();
-        for b in &bins {
-            let scale = |v: u64| (v as f64 / max as f64 * (rows * 8) as f64).round() as usize;
-            let mut top = scale(total(b));
-            if total(b) > 0 {
-                top = top.max(1);
-            }
-            let fill = top.saturating_sub(low).min(8);
-            // The colour of the part in the middle of this stretch.
-            let mid = (low + fill.div_ceil(2)).min(top);
-            let (a, s) = (scale(b[0]), scale(b[0] + b[1]));
-            let k = if mid <= a {
-                0
-            } else if mid <= s {
-                1
-            } else {
-                2
-            };
-            line.push(Span::styled(EIGHTHS[fill].repeat(2), styles[k]));
-            line.push(Span::raw(" "));
-        }
-        lines.push(Line::from(line));
-    }
-    let from = format!("{} ago", age(span as u64));
-    let peak = format!("tallest: {}", bytes(max));
-    let pad = w.saturating_sub(from.width() + peak.width() + 3) / 2;
-    lines.push(Line::from(Span::styled(
-        format!(
-            "{from}{}{peak}{}now",
-            " ".repeat(pad),
-            " ".repeat(w.saturating_sub(from.width() + pad + peak.width() + 3))
-        ),
-        t.muted(),
-    )));
-    f.render_widget(Paragraph::new(lines), inner);
 }
 
 /// What a generation changed, for the inspector: at most `room` lines.

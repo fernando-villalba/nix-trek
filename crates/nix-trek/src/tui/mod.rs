@@ -401,7 +401,7 @@ mod tests {
         assert!(s.contains("space › system generations"), "{s}");
         assert!(s.contains("system, generation 2 (current system)"), "{s}");
         press(&mut a, KeyCode::Char('f'));
-        let s = render(&mut a, 130, 32);
+        let s = render(&mut a, 200, 32);
         assert!(
             s.contains("REMOVING system, generation 2 (current system) WOULD FREE"),
             "{s}"
@@ -492,7 +492,7 @@ mod tests {
         assert!(s.contains("firefox-146.0"), "{s}");
         press(&mut a, KeyCode::Enter);
         let s = render(&mut a, 130, 32);
-        assert!(s.contains("WHAT firefox-146.0 NEEDS"), "{s}");
+        assert!(s.contains("› firefox-146.0 needs"), "{s}");
         render(&mut a, 60, 16);
     }
 
@@ -589,13 +589,11 @@ mod tests {
         assert!(render(&mut a, 130, 32).contains("space › system generations"));
         press(&mut a, KeyCode::Char('2'));
         assert!(render(&mut a, 130, 32).contains("generations › system"));
-        // Esc walks back, and from a tab's start goes home.
-        press(&mut a, KeyCode::Esc);
-        assert_eq!(a.tab, Tab::Generations);
-        press(&mut a, KeyCode::Esc);
-        assert_eq!(a.tab, Tab::Home);
-        press(&mut a, KeyCode::Esc);
-        assert_eq!(a.tab, Tab::Home);
+        // Esc walks back, and never out of the tab.
+        for _ in 0..3 {
+            press(&mut a, KeyCode::Esc);
+            assert_eq!((a.tab, a.stack.len()), (Tab::Generations, 1));
+        }
     }
 
     #[test]
@@ -624,7 +622,7 @@ mod tests {
         to_roots(&mut app);
         let out = render(&mut app, 140, 40);
         assert!(out.contains(app::SHARED_SECTION), "{out}");
-        assert!(out.contains("system gens 1, 2"), "{out}");
+        assert!(render(&mut app, 220, 40).contains("system gens 1, 2"));
         // The cursor on a root marks the groups it shares in.
         assert!(out.contains("▸ shared with the selected root"), "{out}");
         assert!(out.contains("▸ ■"), "{out}");
@@ -840,12 +838,17 @@ mod tests {
         for (w, h) in [(60, 16), (80, 24), (137, 41), (320, 75)] {
             assert!(render(&mut a, w, h).contains("first one kept"));
         }
-        // Enter on what's worth knowing shows more of it.
+        // Enter on what's worth knowing shows more of it, in this tab, and
+        // one esc is back where it was.
         press(&mut a, KeyCode::Home);
         press(&mut a, KeyCode::Enter);
-        assert_eq!(a.tab, Tab::Space);
+        press(&mut a, KeyCode::Esc);
+        assert_eq!((a.tab, a.stack.len()), (Tab::Home, 1));
+        assert!(matches!(a.selected_row(), Some(app::Row::Insight(0))));
+        press(&mut a, KeyCode::Enter);
+        assert_eq!(a.tab, Tab::Home);
         let s = render(&mut a, 130, 40);
-        assert!(s.contains("space › dead"), "{s}");
+        assert!(s.contains("home › dead"), "{s}");
         assert!(s.contains("everything dead"), "{s}");
         // The headline is in the header everywhere else.
         assert!(s.lines().next().unwrap().contains("391 MiB dead"), "{s}");
@@ -882,6 +885,32 @@ mod tests {
                 ] {
                     render(&mut a, w, h);
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn the_panes_stay_put_from_page_to_page() {
+        for (w, h) in [(80, 24), (97, 30), (137, 41), (320, 75)] {
+            let mut a = app();
+            let mut seen = None;
+            // Home, then a page from each tab, and deeper.
+            for keys in ["1", "\n", "2", "\n", "a", "3", "\n", "\n", "w"] {
+                for c in keys.chars() {
+                    let k = if c == '\n' {
+                        KeyCode::Enter
+                    } else {
+                        KeyCode::Char(c)
+                    };
+                    press(&mut a, k);
+                }
+                // Where the list ends and where the map does.
+                let s = render(&mut a, w, h);
+                let edge: Vec<char> = s.lines().nth(1).unwrap().chars().collect();
+                let across = edge.iter().position(|&c| c == '╮');
+                let down = s.lines().position(|l| l.ends_with('╯'));
+                let now = (across, down);
+                assert_eq!(*seen.get_or_insert(now), now, "after {keys:?}:\n{s}");
             }
         }
     }

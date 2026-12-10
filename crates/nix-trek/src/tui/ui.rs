@@ -63,64 +63,80 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     }
 }
 
-/// A list page: the list and the inspector, and under them a map of what
-/// the page is about. The map gets what the list doesn't need, and on a
-/// tall screen a share in any case.
-fn draw_page(f: &mut Frame, app: &mut App, area: Rect) {
-    let show_inspector = app.inspector.unwrap_or(area.width >= INSPECTOR_MIN_WIDTH);
-    let need = (app.level().rows.len() as u16)
-        .saturating_add(3)
-        .max(if show_inspector { 21 } else { 0 });
-    let left = area.height.saturating_sub(need);
-    let lower = if app.data.is_none() || app.page_map().is_none() {
-        0
-    } else if left >= 8 {
-        left
-    } else if area.height >= 34 {
-        area.height * 7 / 20
-    } else {
-        0
-    };
-    let [top, low] = Layout::vertical([Constraint::Fill(1), Constraint::Length(lower)]).areas(area);
-    if show_inspector {
-        let side_w = (area.width * 9 / 25).clamp(38, 60);
-        let [m, s] =
-            Layout::horizontal([Constraint::Min(40), Constraint::Length(side_w)]).areas(top);
-        draw_main(f, app, m);
-        draw_inspector(f, app, s);
-    } else {
-        draw_main(f, app, top);
+/// Where things are, the same on every page, so moving around changes what
+/// the panes say and never where they are: the list you move in on the
+/// left, what it means on the right (the map, and the details under it).
+/// Narrow: the map above the list, and `i` swaps it for the details.
+pub struct Panes {
+    pub list: Rect,
+    pub map: Option<Rect>,
+    pub about: Option<Rect>,
+}
+
+pub fn panes(area: Rect, inspector: Option<bool>) -> Panes {
+    if area.width < INSPECTOR_MIN_WIDTH {
+        let top = (area.height * 2 / 5).max(5);
+        let [top, list] =
+            Layout::vertical([Constraint::Length(top), Constraint::Fill(1)]).areas(area);
+        let details = inspector == Some(true);
+        return Panes {
+            list,
+            map: (!details).then_some(top),
+            about: details.then_some(top),
+        };
     }
-    if lower > 0 {
-        draw_lower(f, app, low);
+    let w = (area.width * 12 / 25).clamp(50, 112);
+    let [list, right] =
+        Layout::horizontal([Constraint::Length(w), Constraint::Fill(1)]).areas(area);
+    if inspector == Some(false) {
+        return Panes {
+            list,
+            map: Some(right),
+            about: None,
+        };
+    }
+    let h = (area.height / 2).clamp(8, 24);
+    let [map, about] = Layout::vertical([Constraint::Fill(1), Constraint::Length(h)]).areas(right);
+    Panes {
+        list,
+        map: Some(map),
+        about: Some(about),
     }
 }
 
-fn draw_lower(f: &mut Frame, app: &mut App, area: Rect) {
+/// A list page.
+fn draw_page(f: &mut Frame, app: &mut App, area: Rect) {
+    let p = panes(area, app.inspector);
+    draw_main(f, app, p.list);
+    if let Some(area) = p.map {
+        draw_map(f, app, area);
+    }
+    let Some(about) = p.about else { return };
+    // Wide: what's inside the selection, beside its details.
+    if about.width < 110 || !app.can_peek() {
+        return draw_inspector(f, app, about, true);
+    }
+    let side = (about.width * 2 / 5).clamp(54, 70);
+    let [card, inside] =
+        Layout::horizontal([Constraint::Length(side), Constraint::Fill(1)]).areas(about);
+    draw_inspector(f, app, card, false);
     let t = app.theme;
+    if let Some((name, g)) = app.selected_generation() {
+        return super::home::change_panel(f, &t, name, g, inside);
+    }
     let Some(d) = app.data.clone() else { return };
-    let mut map_area = area;
-    // A generation says what it changed: in the inspector, or here when
-    // that is hidden.
-    let inspector = app.inspector.unwrap_or(area.width >= INSPECTOR_MIN_WIDTH);
-    if !inspector
-        && app.level().view == View::Generations
-        && let Some((name, g)) = app.selected_generation()
-    {
-        let change = if area.width >= 110 {
-            let [l, r] = Layout::horizontal([Constraint::Fill(1), Constraint::Fill(1)]).areas(area);
-            map_area = r;
-            l
-        } else {
-            map_area.height = 0;
-            area
-        };
-        super::home::change_panel(f, &t, name, g, change);
+    if let Some(p) = app.peek() {
+        super::home::biggest_panel(f, &t, &d, &p.title, &p.paths, inside);
     }
-    if map_area.height < 3 {
-        return;
-    }
-    let Some(m) = app.page_map() else { return };
+}
+
+fn draw_map(f: &mut Frame, app: &mut App, area: Rect) {
+    let t = app.theme;
+    let data = app.data.clone();
+    let (Some(d), Some(m)) = (data, app.page_map()) else {
+        // The pane stays, so nothing jumps when there is a map again.
+        return f.render_widget(block(&t, Line::default()), area);
+    };
     let bytes_in: u64 = m.groups.iter().map(|g| g.bytes).sum();
     let mut title = vec![Span::styled(format!(" {} ", m.title), t.heading())];
     if m.groups.len() == 1 {
@@ -130,9 +146,9 @@ fn draw_lower(f: &mut Frame, app: &mut App, area: Rect) {
         };
         title.push(Span::styled(format!("{} {of}", bytes(bytes_in)), t.muted()));
     }
-    let b = super::home::with_legend(&t, title, map_area.width);
-    let inner = b.inner(map_area);
-    f.render_widget(b, map_area);
+    let b = super::home::with_legend(&t, title, area.width);
+    let inner = b.inner(area);
+    f.render_widget(b, area);
     let hi = Highlight {
         path: m.path,
         set: m.set.as_deref(),
@@ -298,7 +314,7 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
     let mut trail = app.trail();
     let mut dropped = false;
     while trail.len() > 1
-        && trail.iter().map(|c| c.width() + 3).sum::<usize>() + 8 > area.width as usize
+        && trail.iter().map(|c| c.width() + 3).sum::<usize>() + 2 > area.width as usize
     {
         trail.remove(0);
         dropped = true;
@@ -424,6 +440,21 @@ fn heading_cols<'a>(t: &Theme, left: &str, cols: &[(&str, usize)], w: usize) -> 
     Line::from(Span::styled(s, t.muted()))
 }
 
+/// Whether a root's size with all it needs fits beside its name.
+fn with_deps(w: usize) -> bool {
+    w >= 66
+}
+
+/// Whether "kept by" fits beside a path's name and size.
+fn kept_by_fits(w: usize) -> bool {
+    w >= 66
+}
+
+fn size_kept(w: usize) -> &'static [(&'static str, usize)] {
+    let cols = &[("size", 9), ("kept by", 22)];
+    if kept_by_fits(w) { cols } else { &cols[..1] }
+}
+
 /// Whether the path count fits next to the space page's other columns.
 fn overview_paths(w: usize) -> bool {
     w >= 66
@@ -450,7 +481,10 @@ fn view_heading<'a>(
         }
         View::Home => Line::default(),
         View::AllRoots | View::Category(_) | View::Generations => {
-            let mut cols = vec![("frees alone", 11), ("with deps", 9)];
+            let mut cols = vec![("frees alone", 11)];
+            if with_deps(w) {
+                cols.push(("with deps", 9));
+            }
             if matches!(view, View::Generations) && w >= GEN_AGE_WIDTH {
                 cols.insert(0, ("made", 14));
             }
@@ -464,25 +498,39 @@ fn view_heading<'a>(
             let who = super::app::find_group_label(d, names, *running);
             heading_cols(
                 t,
-                &format!("SHARED BY {}", ellipsize(&who, 56)),
+                &format!(
+                    "SHARED BY {}",
+                    ellipsize(&who, w.saturating_sub(24).clamp(12, 56))
+                ),
                 &[("size", 9)],
                 w,
             )
         }
-        View::Shared => heading_cols(t, "SHARED PATH", &[("size", 9), ("kept by", 22)], w),
+        View::Shared => heading_cols(t, "SHARED PATH", size_kept(w), w),
         View::Dead => heading_cols(t, "DEAD PATH", &[("size", 9)], w),
         View::Frees(b) => {
             let name = super::app::subject(d, b);
             heading_cols(
                 t,
-                &format!("REMOVING {} WOULD FREE", ellipsize(&name, 48)),
+                &format!(
+                    "REMOVING {} WOULD FREE",
+                    ellipsize(&name, w.saturating_sub(36).clamp(12, 48))
+                ),
                 &[("size", 9)],
                 w,
             )
         }
         View::Why(b) => {
             let name = super::app::subject(d, b);
-            heading_cols(t, &format!("WHY IS {} HERE", ellipsize(&name, 40)), &[], w)
+            heading_cols(
+                t,
+                &format!(
+                    "WHY IS {} HERE",
+                    ellipsize(&name, w.saturating_sub(14).clamp(12, 40))
+                ),
+                &[],
+                w,
+            )
         }
         View::Needs(b) | View::NeedsAll(b) | View::Build(b, _) => {
             needs_heading(t, d, view, b, all, w)
@@ -492,7 +540,7 @@ fn view_heading<'a>(
             heading_cols(
                 t,
                 &format!("SEARCH  {}{cursor}", ellipsize(q, 40)),
-                &[("size", 9), ("kept by", 22)],
+                size_kept(w),
                 w,
             )
         }
@@ -545,8 +593,14 @@ fn needs_heading<'a>(
         },
         room,
     );
+    // The trail above says whose needs these are, if there's no room to.
+    let what = if fixed + 20 <= w {
+        format!("  {verb} {name} NEEDS   ")
+    } else {
+        "  NEEDS   ".into()
+    };
     let mut spans = vec![
-        Span::styled(format!("  {verb} {name} NEEDS   "), t.muted()),
+        Span::styled(what, t.muted()),
         Span::styled(direct, mode(!whole)),
         Span::styled(" · ", t.muted()),
         Span::styled(all, mode(whole)),
@@ -663,7 +717,7 @@ fn columns_bar<'a>(
     let avail = w.saturating_sub(right_w + 1);
     let name_w = (avail * 9 / 20).clamp(36, 64);
     let bar_w = avail.saturating_sub(name_w);
-    if bar_w < 10 {
+    if bar_w < 16 {
         return columns(left, right, w);
     }
     let mut spans = columns(left, vec![], name_w).spans;
@@ -699,8 +753,10 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, cx: &RowCtx, w: u
             }
             let used: usize = spans.iter().map(|s| s.content.width()).sum();
             let cols = format!("{:>9}  {:<kw$}", "size", "kept by");
-            spans.push(Span::raw(" ".repeat(w.saturating_sub(used + cols.width()))));
-            spans.push(Span::styled(cols, t.muted()));
+            if used + cols.width() <= w {
+                spans.push(Span::raw(" ".repeat(w - used - cols.width())));
+                spans.push(Span::styled(cols, t.muted()));
+            }
             Line::from(spans)
         }
         Row::Group(g) => {
@@ -748,10 +804,10 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, cx: &RowCtx, w: u
             } else {
                 ("○", t.muted())
             };
-            let mut right = vec![
-                (Span::raw(bytes(h.frees_alone_bytes)), 11),
-                (Span::styled(bytes(h.closure_bytes), t.muted()), 9),
-            ];
+            let mut right = vec![(Span::raw(bytes(h.frees_alone_bytes)), 11)];
+            if with_deps(w) {
+                right.push((Span::styled(bytes(h.closure_bytes), t.muted()), 9));
+            }
             if w >= GEN_AGE_WIDTH {
                 let when = it
                     .created
@@ -876,7 +932,7 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, cx: &RowCtx, w: u
                     16,
                 )]
             } else {
-                vec![
+                let mut v = vec![
                     (
                         Span::styled(
                             bytes(h.frees_alone_bytes),
@@ -889,7 +945,9 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, cx: &RowCtx, w: u
                         11,
                     ),
                     (Span::styled(bytes(h.closure_bytes), t.muted()), 9),
-                ]
+                ];
+                v.truncate(if with_deps(w) { 2 } else { 1 });
+                v
             };
             let left = vec![Span::styled("  ◆ ", style), Span::raw(desc)];
             if matches!(view, View::Why(_)) {
@@ -908,6 +966,7 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, cx: &RowCtx, w: u
             let (glyph, style) = ("●", state_style(t, m));
             let mut right = vec![(Span::raw(bytes(s.nar_size[*p as usize])), 9)];
             match view {
+                _ if !kept_by_fits(w) => {}
                 View::Shared => right.push((Span::styled(kept_by(d, m), t.shared()), 22)),
                 View::Why(_) | View::Search(_) => {
                     let status = if m == 0 {
@@ -1020,7 +1079,8 @@ fn kv<'a>(t: &Theme, k: &str, v: String) -> Line<'a> {
     ])
 }
 
-fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect) {
+/// `changes`: what a generation changed too.
+fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: bool) {
     let t = app.theme;
     let b = block(&t, Line::from(Span::styled(" inspector ", t.muted())));
     let inner = b.inner(area);
@@ -1064,12 +1124,17 @@ fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect) {
                         kv(
                             &t,
                             "shared in",
-                            format!("{} (marked ▸ below)", plural(n as u64, "group", "groups")),
+                            format!(
+                                "{} (marked ▸ in the list)",
+                                plural(n as u64, "group", "groups")
+                            ),
                         ),
                     );
                 }
             }
-            if let Some((_, g)) = app.selected_generation() {
+            if let Some((_, g)) = app.selected_generation()
+                && changes
+            {
                 let at = card
                     .iter()
                     .position(|l| {
@@ -1605,8 +1670,6 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
     }
     if app.stack.len() > 1 {
         keys.push(("esc", "back"));
-    } else if app.tab != Tab::Home {
-        keys.push(("esc", "home"));
     }
     if app.can_why() {
         keys.push(("w", "why"));

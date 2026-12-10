@@ -260,6 +260,13 @@ pub struct PageMap {
     pub path: Option<u32>,
 }
 
+/// What opening the selection would show, biggest first.
+pub struct Peek {
+    key: (u64, Row),
+    pub title: String,
+    pub paths: Vec<u32>,
+}
+
 pub enum Msg {
     /// A reading of the store, numbered by `reload`.
     Loaded(u64, Box<Result<Reading, String>>),
@@ -281,6 +288,7 @@ pub struct App {
     /// The whole store's map, for home and space.
     store_map: Option<Vec<treemap::Group>>,
     page_map: Option<PageMap>,
+    peek: Option<Peek>,
     /// Which reading `data` is.
     data_seq: u64,
     load_seq: u64,
@@ -331,6 +339,7 @@ impl App {
             insights: Vec::new(),
             store_map: None,
             page_map: None,
+            peek: None,
             sharing: None,
             data_seq: 0,
             load_seq: 0,
@@ -377,6 +386,7 @@ impl App {
             insights,
             store_map: None,
             page_map: None,
+            peek: None,
             watcher: Watcher::new(&opts.db_path),
             opts,
             theme,
@@ -618,21 +628,17 @@ impl App {
         let Some(goto) = self.insights.get(insight).map(|i| i.goto) else {
             return;
         };
-        let (tab, view) = match (goto, &self.data) {
-            (Goto::Generations, _) => (Tab::Generations, None),
-            (Goto::Dead, _) => (Tab::Space, Some(View::Dead)),
+        // In the same tab, so esc comes straight back.
+        let view = match (goto, &self.data) {
+            (Goto::Generations, _) => View::Generations,
+            (Goto::Dead, _) => View::Dead,
             (Goto::Frees(h), Some(d)) => {
                 let t = d.analysis.holders[h].target;
-                let base = d.snapshot.base_name(t).to_string();
-                (Tab::Space, Some(View::Frees(base)))
+                View::Frees(d.snapshot.base_name(t).to_string())
             }
-            _ => (Tab::Space, None),
+            _ => View::Space,
         };
-        self.switch_tab(tab);
-        self.stack.truncate(1);
-        if let Some(v) = view {
-            self.push(v);
-        }
+        self.push(view);
     }
 
     /// The selected generation, and its profile's name.
@@ -798,10 +804,58 @@ impl App {
             };
             m.set_key = row;
         }
-        // Nothing to draw: the list can have the room.
         self.page_map
             .as_ref()
             .filter(|m| m.groups.iter().any(|g| g.bytes > 0))
+    }
+
+    /// Whether there is anything inside the selection to show.
+    pub fn can_peek(&self) -> bool {
+        self.selected_path().is_some()
+            || matches!(self.selected_row(), Some(Row::Bucket(_) | Row::Group(_)))
+    }
+
+    /// What is inside the selection, or what it needs.
+    pub fn peek(&mut self) -> Option<&Peek> {
+        let d = self.data.clone()?;
+        let row = self.selected_row()?.clone();
+        let key = (self.data_seq, row);
+        if self.peek.as_ref().is_none_or(|p| p.key != key) {
+            let (a, s) = (&d.analysis, &d.snapshot);
+            let (title, mut paths) = match &key.1 {
+                Row::Bucket(b) => {
+                    let on = |m: u8| match b {
+                        Bucket::Only(c) => m == c.bit(),
+                        Bucket::Shared => m.count_ones() > 1,
+                        Bucket::Dead => m == 0,
+                    };
+                    let all = 0..s.len() as u32;
+                    (
+                        "the biggest things here".to_string(),
+                        all.filter(|&p| on(a.mask[p as usize])).collect(),
+                    )
+                }
+                Row::Group(g) => (
+                    "the biggest things here".to_string(),
+                    self.sharing.as_ref()?.paths(s, *g as usize),
+                ),
+                _ => {
+                    let p = self.selected_path()?;
+                    let mut v = Vec::new();
+                    trek_core::graph::Marks::new(s.len()).reach(&s.refs, &[p], |q| {
+                        if q != p {
+                            v.push(q);
+                        }
+                    });
+                    let name = short(Some(&d), s.base_name(p));
+                    (format!("the biggest things {name} needs"), v)
+                }
+            };
+            paths.sort_unstable_by_key(|&p| (std::cmp::Reverse(s.nar_size[p as usize]), p));
+            paths.truncate(200);
+            self.peek = Some(Peek { key, title, paths });
+        }
+        self.peek.as_ref()
     }
 
     fn push(&mut self, view: View) {
@@ -1019,12 +1073,11 @@ impl App {
         }
     }
 
-    /// Esc: one step back along the trail; from a tab's start, home.
+    /// Esc: one step back along the trail. It never leaves the tab: only
+    /// the tab keys do.
     pub fn back(&mut self) {
         if self.stack.len() > 1 {
             self.stack.pop();
-        } else if self.tab != Tab::Home {
-            self.switch_tab(Tab::Home);
         }
     }
 

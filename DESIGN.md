@@ -313,15 +313,32 @@ The UI ideas we're building on, and what each one becomes here.
 
 ```
  ① nix-trek  [1 home]  2 generations  3 space        4.8 GiB · 3.1 GiB dead · NixOS
-╭ ② space › system generations ───────────────────────────╮╭ inspector ─────────╮
-│ ③ LIST     ■ system generations ━━━━─────────   864 MiB ││ ④ everything about │
-│            ■ dead               ━━━━━━━━━━━━━   3.1 GiB ││ the selection      │
-╰─────────────────────────────────────────────────────────╯╰────────────────────╯
-╭ ⑥ MAP ────────────────────────────────────────────────────────────────────────╮
-│ ███████████████ ████████ █████ ███ ▓▓▓▓▓▓▓ ████ ▓▓▓ ▓▓ ██                       │
-╰───────────────────────────────────────────────────────────────────────────────╯
+╭ ② space › system generations ────────╮╭ ⑥ MAP ───────────────────────────────╮
+│ ③ LIST  ■ system generations 864 MiB ││ ███████████████ ████████ █████ ███    │
+│         ■ dead               3.1 GiB ││ ███████████████ ▓▓▓▓▓▓▓▓ ████ ▓▓▓    │
+│                                      │╰───────────────────────────────────────╯
+│                                      │╭ ④ inspector ─────────────────────────╮
+│                                      ││ everything about the selection        │
+╰──────────────────────────────────────╯╰───────────────────────────────────────╯
  ⑤ ↑↓ move  ⏎ open  w why  f frees  / search  c nix commands  ? help  q quit
 ```
+
+**Nothing moves (decided 2026-12-10).** The panes are in the same place on
+every page, home included, and their sizes depend only on the terminal's:
+the list you move in on the left, what it means on the right. Before, home
+had its map on top and every other page at the bottom, panes resized to
+their rows, and Enter on home jumped to another tab; it felt jarring. So:
+
+- Going in and out changes what the panes say, never where they are. A
+  test walks through the pages and checks the edges.
+- Enter or → goes in, Esc or ← comes back, in the same tab, to the row you
+  left. Only `1 2 3` and Tab change tabs; Esc never does.
+- Under 96 columns the map is above the list, on every page, and `i` swaps
+  it for the inspector.
+- On a wide screen what's inside the selection sits beside the inspector:
+  the biggest things it needs, or what a generation changed.
+- Where lists used to fill the screen, a short one now leaves room under
+  it. That is the price.
 
 **No dead space, at any size (decided 2026-12-10).** Home's first version
 was a text card per page: nine lines on a 320×75 screen. The rules since:
@@ -329,11 +346,13 @@ was a text card per page: nine lines on a 320×75 screen. The rules since:
 - **Show, then say.** The first thing on home is a picture of the store.
 - **A bigger screen shows more, not wider.** Words take the room they
   need; the map takes the rest, with as many boxes as are still visible
-  at that size. 60×16 gets the map and one list; 96×22 adds the history;
-  180×44 adds what's installed, the biggest things and when it all arrived.
+  at that size. Home always has the map and one list; from 96 columns also what's
+  installed, and on the biggest screens the biggest things. (A chart of
+  when things arrived was tried and dropped: one big install flattened
+  the rest, and it answered no question.)
 - **Bars fill the gap between a name and its number,** so the eye has
-  something to follow and the size shows before it is read.
-- **Every page gets a map of what it is about** when there's room: the
+  something to follow, where there's room; names come first.
+- **Every page gets a map of what it is about:** the
   store (space, roots), what a path needs, what removing a root frees,
   what's already here for a build. The cursor lights up its part.
 - **Looked at, in colour, before it's called done:** `scripts/shot.py`
@@ -364,7 +383,7 @@ under the cursor. Drawn in half-rows.
 | ① Header | the pages, and the headline: how big, how much dead | one line; the headline is left out on home, which says it better; what doesn't fit goes, least important first; unreadable roots always show |
 | ② Trek trail | where you are and how you got here | Esc walks back one step; clicking a crumb jumps |
 | ③ Main list | the view's rows | every number labelled; bundles named "biggest + N paths" |
-| ④ Inspector | full card for the selection | same card layout everywhere; collapses under ~110 columns |
+| ④ Inspector | full card for the selection | same card layout everywhere; hidden under 96 columns, `i` shows it |
 | ⑤ Keys | the keys valid *here*: only those that work on the selected row (no `w` on a bucket, no `f` on a path no root points at) | sheds the least important keys when narrow; help and quit stay |
 
 **The command menu (`c`).** Instead of a strip that shows one command cut
@@ -411,8 +430,8 @@ The command is never cut off in the details. The same menu will be the
 confirmation step once nix-trek can run cleanups: the command, what it
 frees, and a separate key to run it.
 
-**Narrow terminals:** under ~110 columns the Inspector becomes a pane you
-toggle with `i`. Under ~70, the pulse bar shrinks to one line. It never
+**Narrow terminals:** under 96 columns the Inspector takes the map's place
+when you press `i`. Under ~70, the pulse bar shrinks to one line. It never
 truncates numbers, only names (from the middle: `python3-…-3.12.8`).
 
 ---
@@ -436,7 +455,7 @@ about *one thing*, so they are keys that work everywhere, not pages. Roots
 aren't a page either: nobody new asks "what are my roots?". They are the
 explanation of why something is kept, so Space leads to them.
 
-**Esc** from a page's start goes home.
+**Esc** goes back inside a page and stops at its start.
 
 **Help (`?`)** belongs to the page: what it shows, the keys that matter on
 it, then questions a newcomer would have ("What's a root?"), closed until
