@@ -155,7 +155,7 @@ fn page(view: &View) -> (&'static str, &'static str, Keys) {
             "What this needs in order to run.",
             &[
                 ("⏎", "go down a level"),
-                ("a", "direct needs, or all of them"),
+                ("a", "switch between direct and all needs"),
                 ("b", "what building it takes"),
                 WHY,
             ],
@@ -355,11 +355,15 @@ fn going_back(d: &Loaded) -> Topic {
 
 fn closure() -> Topic {
     text(
-        "What's a closure?",
+        "Direct or all: what's the difference?",
         vec![
-            "Everything something needs to run: what it needs, what those need, and so on \
-             all the way down. Put all of it on a similar machine and it will run there. \
-             On this page, `a` lists it."
+            "Say an app uses curl, and curl uses openssl. The app's needs are:".into(),
+            "direct: only what the app itself uses. That's curl.".into(),
+            "all: those, plus what they need, and so on all the way down. That's curl, \
+             openssl and whatever openssl uses, plus the app itself."
+                .into(),
+            "Nix calls \"all\" the closure. Put a whole closure on a similar machine and \
+             the program will run there. `a` switches between the two."
                 .into(),
         ],
     )
@@ -459,7 +463,7 @@ fn all_keys(t: &Theme) -> Topic {
         ("1-4  tab", "home, installed, generations, space"),
         ("w", "why this is here"),
         ("f", "what removing this root would free"),
-        ("a", "direct needs, or all of them"),
+        ("a", "switch between direct and all needs"),
         ("b", "what building this takes"),
         ("/", "search the whole store by name"),
         ("c", "the Nix commands for here"),
