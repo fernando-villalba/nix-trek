@@ -32,7 +32,7 @@ Things worth trying in the app:
 2. **⏎ on "system generations"**, then ⏎ on a generation: the list of
    exactly what removing it would free. Generation 2 on the VM frees 2 MiB
    of its 998 MiB closure; the inspector says why.
-3. **⏎ on any path** in that list: why it is here. Keep going: the
+3. **⏎ on any path** in that list: what it needs; **w**: why it is here. The
    trail at the top is your trek. **esc** walks back.
 4. **2**: every root, sorted by what it frees alone.
 5. **w** on anything: why it's here (its roots, the shortest route, its

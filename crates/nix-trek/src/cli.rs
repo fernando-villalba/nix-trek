@@ -572,28 +572,45 @@ pub fn why(
             p.paint(Token::Dead, "░ dead:")
         );
     } else {
-        let _ = writeln!(
-            o,
-            "{}",
-            p.paint(
-                Token::Heading,
-                format!(
-                    "KEPT ALIVE BY {}",
-                    plural(d.kept_by.len() as u64, "ROOT", "ROOTS")
-                )
-            )
-        );
-        capped(&mut o, p, &d.kept_by, 8, |h| {
-            format!("  {} {}", p.paint(Token::Live, "◆"), h.description)
-        });
+        let others: Vec<&report::HolderDoc> = d
+            .kept_by
+            .iter()
+            .filter(|h| {
+                d.held_directly_by
+                    .as_ref()
+                    .is_none_or(|x| x.target != h.target)
+            })
+            .collect();
         if let Some(h) = &d.held_directly_by {
+            let _ = writeln!(o, "{}", p.paint(Token::Heading, "IT IS A GC ROOT ITSELF"));
+            let _ = writeln!(o, "  {} {}", p.paint(Token::Live, "◆"), h.description);
             let _ = writeln!(o);
+        }
+        if others.is_empty() {
+            if d.held_directly_by.is_some() {
+                let _ = writeln!(o, "{}", p.paint(Token::Muted, "no other root needs it"));
+            }
+        } else {
             let _ = writeln!(
                 o,
-                "{} {}",
-                p.paint(Token::Heading, "HELD DIRECTLY BY"),
-                h.description
+                "{}  {}",
+                p.paint(
+                    Token::Heading,
+                    format!(
+                        "{} {}",
+                        if d.held_directly_by.is_some() {
+                            "ALSO NEEDED BY"
+                        } else {
+                            "KEPT ALIVE BY"
+                        },
+                        plural(others.len() as u64, "ROOT", "ROOTS")
+                    )
+                ),
+                p.paint(Token::Muted, "directly or through other paths")
             );
+            capped(&mut o, p, &others, 8, |h| {
+                format!("  {} {}", p.paint(Token::Live, "◆"), h.description)
+            });
         }
         // Held directly with no longer route: the line above says it all.
         if d.shortest_route.len() > 1 {

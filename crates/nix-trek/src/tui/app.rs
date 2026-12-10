@@ -387,18 +387,14 @@ impl App {
             Row::Bucket(Bucket::Only(c)) => View::Category(c),
             Row::Bucket(Bucket::Shared) => View::Shared,
             Row::Bucket(Bucket::Dead) => View::Dead,
+            // Enter always goes *into* the selection: a root opens what it
+            // frees, a path opens what it needs. Asking why is `w`.
             Row::Holder(h) => {
                 let t = d.analysis.holders[h].target;
-                if d.analysis.holders[h].frees_alone_paths == 0 {
-                    // Nothing to list; say why it's here instead.
-                    View::Why(d.snapshot.base_name(t).to_string())
-                } else {
-                    View::Frees(d.snapshot.base_name(t).to_string())
-                }
+                View::Frees(d.snapshot.base_name(t).to_string())
             }
-            // Down a dependency keeps going down; anything else asks why.
             Row::Dep(dep) => View::Needs(d.snapshot.base_name(dep.path).to_string()),
-            Row::Path(p) | Row::Step(p, _) => View::Why(d.snapshot.base_name(p).to_string()),
+            Row::Path(p) | Row::Step(p, _) => View::Needs(d.snapshot.base_name(p).to_string()),
             Row::Note(_) | Row::Section(_) => return,
         };
         self.push(view);
@@ -622,7 +618,10 @@ pub fn rows_for(d: &Loaded, ex: &mut Option<Explorer>, view: &View) -> (Vec<Row>
                 .collect();
             owned.sort_by_key(|&v| std::cmp::Reverse(s.nar_size[v as usize]));
             if owned.is_empty() {
-                empty("removing this root frees nothing")
+                empty(
+                    "removing this root frees nothing: other roots keep everything in it.  \
+                     d: what it needs · w: why it's here",
+                )
             } else {
                 cap(owned.into_iter().map(Row::Path).collect())
             }
@@ -639,23 +638,41 @@ pub fn rows_for(d: &Loaded, ex: &mut Option<Explorer>, view: &View) -> (Vec<Row>
                     "░ dead: nothing keeps it; gc would delete it".into(),
                 ));
             } else {
-                rows.push(Row::Section(format!(
-                    "kept alive by {}",
-                    plural(w.kept_by.len() as u64, "root", "roots")
-                )));
-                const SHOWN: usize = 6;
-                rows.extend(w.kept_by.iter().take(SHOWN).map(|&h| Row::Holder(h)));
-                if w.kept_by.len() > SHOWN {
-                    rows.push(Row::Note(format!(
-                        "  … and {} more (nix-trek why prints them all)",
-                        w.kept_by.len() - SHOWN
-                    )));
-                }
+                // A root's own target is "kept" by that root; say so plainly
+                // and list the *other* roots whose closure contains it.
+                let others: Vec<usize> = w
+                    .kept_by
+                    .iter()
+                    .copied()
+                    .filter(|&h| Some(h) != w.direct_holder)
+                    .collect();
                 if let Some(h) = w.direct_holder {
-                    rows.push(Row::Note(format!(
-                        "  a root points at it directly: {}",
-                        trek_core::report::describe_holder(d, h)
+                    rows.push(Row::Section("it is a GC root itself".into()));
+                    rows.push(Row::Holder(h));
+                    rows.push(Row::Note(String::new()));
+                }
+                if others.is_empty() {
+                    if w.direct_holder.is_some() {
+                        rows.push(Row::Note("  no other root needs it".into()));
+                    }
+                } else {
+                    rows.push(Row::Section(format!(
+                        "{} {}, directly or through other paths",
+                        if w.direct_holder.is_some() {
+                            "also needed by"
+                        } else {
+                            "kept alive by"
+                        },
+                        plural(others.len() as u64, "root", "roots")
                     )));
+                    const SHOWN: usize = 6;
+                    rows.extend(others.iter().take(SHOWN).map(|&h| Row::Holder(h)));
+                    if others.len() > SHOWN {
+                        rows.push(Row::Note(format!(
+                            "  … and {} more (nix-trek why prints them all)",
+                            others.len() - SHOWN
+                        )));
+                    }
                 }
                 if w.route.len() > 1 {
                     rows.push(Row::Note(String::new()));

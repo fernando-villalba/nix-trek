@@ -1092,7 +1092,7 @@ fn path_card<'a>(t: &Theme, d: &Loaded, p: u32, imp: Option<&Impact>, w: usize) 
     out.push(para(
         t,
         &format!(
-            "used directly by {} · w: why it's here · d: what it needs",
+            "used directly by {} · ⏎ what it needs · w why it's here",
             plural(i.direct_users.len() as u64, "live path", "live paths")
         ),
     ));
@@ -1341,9 +1341,12 @@ fn draw_help(f: &mut Frame, app: &App, area: Rect) {
         Line::from(Span::styled("keys", t.heading())),
         key("↑ ↓  j k", "move"),
         key("PgUp PgDn", "move a page (g / G: top / bottom)"),
-        key("⏎  →  l", "open: what a root frees; why a path is here"),
+        key(
+            "⏎  →  l",
+            "go into it: what a root frees, what a path needs",
+        ),
         key("w", "why is this here: its roots, the route, its users"),
-        key("d", "what this needs, one level down (⏎ keeps going)"),
+        key("d", "what this needs (also for a root)"),
         key("/", "search the whole store by name"),
         key("esc ←  h", "back one step along the trail"),
         key("1  2  tab", "overview, roots"),

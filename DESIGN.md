@@ -443,13 +443,22 @@ page rather than an Inspector tab:
    ▣ systemd-258.7                        69.4 MiB       system + running
 ```
 
-Every line is selectable: Enter on a root lists what it frees, Enter on
-a route step or a user asks why *that* is here, so you walk up the graph
-one decision at a time. `c` on a route step gives `nix why-depends` from
-the route's root to that step.
+**Enter goes in, `w` goes up.** Enter (or →) always goes *into* the
+selection: a root opens what it frees, a path opens what it needs. Only
+`w` asks why. So in the why view, `w` on a route step or a user asks why
+*that* is here, walking up the graph one decision at a time, and Enter on
+it looks inside. `c` on a route step gives `nix why-depends` from the
+route's root to that step.
+
+**A root's own target is not "kept alive by 1 root".** That's true and
+useless: every root keeps its own target. The why view says "it is a GC
+root itself", then lists the *other* roots that need it ("also needed by
+N roots, directly or through other paths"), or "no other root needs it".
+"Kept alive by" always means every root whose closure contains the path,
+not its immediate parents; those are "used directly by".
 
 **Search (`/`)** filters the whole store by name as you type, live paths
-first, biggest first; Enter finishes typing, Enter again asks why.
+first, biggest first; Enter finishes typing, then `w` or Enter as anywhere.
 
 The original sketch of the why tab, from the notes' mockup, which the
 view above grew from:

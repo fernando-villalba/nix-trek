@@ -409,13 +409,14 @@ mod tests {
         let s = render(&mut a, 130, 32);
         assert!(s.contains("SEARCH  GLIBC█"), "{s}");
         assert!(s.contains("glibc-2.40"), "{s}");
-        // Enter finishes typing, Enter again asks why.
+        // Enter finishes typing; w asks why (Enter would go into it).
         press(&mut a, KeyCode::Enter);
         assert!(!a.typing);
-        press(&mut a, KeyCode::Enter);
+        press(&mut a, KeyCode::Char('w'));
         let s = render(&mut a, 130, 40);
         assert!(s.contains("WHY IS"), "{s}");
-        assert!(s.contains("kept alive by"), "{s}");
+        assert!(s.contains("it is a GC root itself"), "{s}");
+        assert!(s.contains("also needed by 4 roots"), "{s}");
         assert!(s.contains("shortest route from a root"), "{s}");
         assert!(s.contains("used directly by"), "{s}");
         render(&mut a, 60, 16);
@@ -433,6 +434,20 @@ mod tests {
         let s = render(&mut a, 130, 32);
         assert!(s.contains("WHAT firefox-146.0 NEEDS"), "{s}");
         render(&mut a, 60, 16);
+    }
+
+    #[test]
+    fn enter_goes_into_a_root_and_w_explains_it() {
+        let mut a = app();
+        press(&mut a, KeyCode::Enter); // system generations
+        press(&mut a, KeyCode::Right); // a generation: what it frees
+        assert!(render(&mut a, 130, 32).contains("WOULD FREE"));
+        press(&mut a, KeyCode::Esc);
+        press(&mut a, KeyCode::Char('w'));
+        let s = render(&mut a, 130, 40);
+        // A root's target: it is a root itself, not "kept alive by 1 root".
+        assert!(s.contains("it is a GC root itself"), "{s}");
+        assert!(!s.contains("kept alive by 1 root"), "{s}");
     }
 
     #[test]
