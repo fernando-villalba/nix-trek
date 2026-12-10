@@ -386,8 +386,13 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
     let mut foot = vec![Span::styled(
         format!(
             "{}/{}",
-            (level.selected + 1).min(level.rows.len()),
-            level.rows.len()
+            level
+                .rows
+                .iter()
+                .take(level.selected + 1)
+                .filter(|r| r.selectable())
+                .count(),
+            level.rows.iter().filter(|r| r.selectable()).count()
         ),
         t.muted(),
     )];
@@ -433,9 +438,9 @@ fn heading_cols<'a>(t: &Theme, left: &str, cols: &[(&str, usize)], w: usize) -> 
 }
 
 /// Which optional overview columns fit: the share bar, the path count.
-/// The label ("only channels (nixpkgs sources)") always gets its room first.
+/// The label ("channels (nixpkgs sources)") always gets its room first.
 fn overview_columns(w: usize) -> (bool, bool) {
-    const LABEL: usize = 37;
+    const LABEL: usize = 34;
     let base = LABEL + 7 + 11; // label, share %, size
     (w >= base + 14 + 12, w >= base + 14)
 }
@@ -541,14 +546,20 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, w: usize) -> Line
     let s = &d.snapshot;
     match row {
         Row::Note(n) => Line::from(Span::styled(format!("  {n}"), t.muted())),
+        Row::Section(s) => Line::from(Span::styled(format!("  {s}"), t.muted())),
         Row::Bucket(b) => {
+            let indent = if matches!(b, Bucket::Only(_)) {
+                "    "
+            } else {
+                "  "
+            };
             let (glyph, style, label, size, paths) = match b {
                 Bucket::Only(c) => {
                     let st = a.categories.iter().find(|x| x.category == *c).unwrap();
                     (
                         "◆",
                         t.live(),
-                        format!("only {}", c.label()),
+                        c.label().to_string(),
                         st.only_bytes,
                         st.only_paths,
                     )
@@ -594,7 +605,10 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, w: usize) -> Line
                 ));
             }
             columns(
-                vec![Span::styled(format!("  {glyph} "), style), Span::raw(label)],
+                vec![
+                    Span::styled(format!("{indent}{glyph} "), style),
+                    Span::raw(label),
+                ],
                 right,
                 w,
             )
@@ -681,7 +695,7 @@ fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect) {
     let w = inner.width as usize;
     let lines = match &row {
         None => vec![Line::from(Span::styled("nothing selected", t.muted()))],
-        Some(Row::Note(_)) => vec![],
+        Some(Row::Note(_) | Row::Section(_)) => vec![],
         Some(Row::Bucket(b)) => bucket_card(&t, d, *b, w),
         Some(Row::Holder(i)) => holder_card(&t, d, *i, w),
         Some(Row::Path(p)) => path_card(&t, d, *p, impact.as_ref(), w),
@@ -701,7 +715,7 @@ fn bucket_card<'a>(t: &Theme, d: &Loaded, b: Bucket, w: usize) -> Vec<Line<'a>> 
             let st = a.categories.iter().find(|x| x.category == c).unwrap();
             out.push(Line::from(vec![
                 Span::styled("◆ ", t.live()),
-                Span::styled(format!("only {}", c.label()), t.heading()),
+                Span::styled(c.label(), t.heading()),
             ]));
             out.push(Line::from(""));
             out.push(kv(t, "size", bytes(st.only_bytes)));

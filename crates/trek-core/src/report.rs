@@ -125,7 +125,7 @@ pub fn status(l: &Loaded) -> Status {
         .map(|c| Bucket {
             bucket: "only",
             category: Some(c.category),
-            label: format!("only {}", c.category.label()),
+            label: c.category.label().to_string(),
             bytes: c.only_bytes,
             paths: c.only_paths,
             roots: Some(c.roots),

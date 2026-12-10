@@ -57,7 +57,7 @@ add up to `store.bytes`.
     "shared_paths": 981, "shared_bytes": 698817776
   },
   "breakdown": [
-    {"bucket": "only", "category": "system_generations", "label": "only system generations",
+    {"bucket": "only", "category": "system_generations", "label": "system generations",
      "bytes": 910201376, "paths": 2582, "roots": 5},
     {"bucket": "shared", "label": "shared by 2+ kinds of root", "bytes": 698817776, "paths": 981},
     {"bucket": "dead", "label": "dead (gc would free)", "bytes": 980651872, "paths": 870}

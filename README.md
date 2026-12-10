@@ -5,24 +5,24 @@ free.
 
 ```
 ╭ nix-trek ──────────────────────────────────────────────────────────────────────── NixOS · Nix 2.31.5 ╮
-│ store 4.7 GiB  █████████████████████████▓▓▓▓▓▓░░░░░░░  kept 3.8 GiB (666 MiB shared) · dead 937 MiB  │
-│ 5,317 paths · 135 roots (118 hidden) · system generation 3 (booted 2) · just read · 1 limit (?)      │
+│ store 4.7 GiB  █████████████████████████▓▓▓▓▓▓░░░░░░░  kept 3.8 GiB (676 MiB shared) · dead 937 MiB  │
+│ 5,324 paths · 141 roots (124 hidden) · system generation 3 (booted 2) · just read · 1 limit (?)      │
 │ ⚠ gc would free 937 MiB · nothing in use would be lost · see dead                                    │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭ ¹overview  ²roots ──────────────────────────────────────────────╮╭ inspector ────────────────────────╮
-│ overview                                                        ││ ◆ only system generations         │
+│ overview                                                        ││ ◆ system generations              │
 │   WHERE THE SPACE IS                           share       size ││                                   │
-│                                                                 ││ size          868 MiB             │
-│   ◆ only running programs                        47%    2.2 GiB ││ paths         2,594               │
-│   ◆ only system generations                      18%    868 MiB ││ root links    7                   │
-│   ◆ only dev shells                               1%   45.2 MiB ││                                   │
-│   ◆ only profile generations                     <1%    7.0 MiB ││ Space that system generations     │
-│   ◆ only build results                           <1%    6.0 MiB ││ keep and nothing else does.       │
-│   ◆ only other roots                             <1%   10.3 KiB ││ Removing all of them would free   │
-│   ◆ only channels (nixpkgs sources)              <1%    1.7 KiB ││ it.                               │
-│   ▣ shared by 2+ kinds of root                   14%    666 MiB ││                                   │
-│   ░ dead (gc would free)                         19%    937 MiB ││ biggest here (frees alone)        │
-│                                                                 ││   2.0 MiB system, gen…2 (booted)  │
+│                                                                 ││ size          859 MiB             │
+│   kept by one kind of root                                      ││ paths         2,592               │
+│     ◆ running programs                           48%    2.2 GiB ││ root links    7                   │
+│     ◆ system generations                         18%    859 MiB ││                                   │
+│     ◆ dev shells                                  1%   45.2 MiB ││ Space that system generations     │
+│     ◆ profile generations                        <1%    7.0 MiB ││ keep and nothing else does.       │
+│     ◆ build results                              <1%    6.0 MiB ││ Removing all of them would free   │
+│     ◆ other roots                                <1%   10.3 KiB ││ it.                               │
+│     ◆ channels (nixpkgs sources)                 <1%    1.7 KiB ││                                   │
+│   ▣ shared by 2+ kinds of root                   14%    676 MiB ││ biggest here (frees alone)        │
+│   ░ dead (gc would free)                         19%    937 MiB ││   2.0 MiB system, gen…2 (booted)  │
 │                                                                 ││   945 KiB system, generation 1    │
 │                                  2/9 · rows add up to 4.7 GiB ✓ ││   199 KiB system, generation 4    │
 ╰─────────────────────────────────────────────────────────────────╯╰───────────────────────────────────╯

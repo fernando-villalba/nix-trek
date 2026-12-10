@@ -29,7 +29,7 @@ nix develop --command cargo run --release -- roots --sudo   # names running prog
 Things worth trying in the app:
 
 1. **Overview**: the rows add up to the store total (footer says so).
-2. **⏎ on "only system generations"**, then ⏎ on a generation: the list of
+2. **⏎ on "system generations"**, then ⏎ on a generation: the list of
    exactly what removing it would free. Generation 2 on the VM frees 2 MiB
    of its 998 MiB closure; the inspector says why.
 3. **⏎ on any path** in that list: what uses it directly. Keep going: the

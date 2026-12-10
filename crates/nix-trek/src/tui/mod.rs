@@ -294,6 +294,13 @@ mod tests {
         assert!(!s.contains("reboot pending"), "{s}");
         assert!(s.contains("gc would free"), "{s}");
         assert!(s.contains("dead (gc would free)"), "{s}");
+        // One group heading instead of "only" on every row; the cursor
+        // starts below it and the counter doesn't count it.
+        assert!(s.contains("kept by one kind of root"), "{s}");
+        assert!(!s.contains("only system"), "{s}");
+        assert!(s.contains("1/6 ·"), "{s}");
+        press(&mut a, KeyCode::Up);
+        assert!(matches!(a.selected_row(), Some(app::Row::Bucket(_))));
     }
 
     #[test]

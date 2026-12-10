@@ -178,11 +178,17 @@ pub fn status(l: &Loaded, p: &Painter, plain: bool) -> String {
     let label_w = st
         .breakdown
         .iter()
-        .map(|b| b.label.width())
+        .map(|b| b.label.width() + if b.bucket == "only" { 2 } else { 0 })
         .max()
         .unwrap_or(10)
         + 2;
+    let _ = writeln!(o, "  {}", p.paint(Token::Muted, "kept by one kind of root"));
     for b in &st.breakdown {
+        let (indent, label_w) = if b.bucket == "only" {
+            ("  ", label_w - 2)
+        } else {
+            ("", label_w)
+        };
         let tok = match b.bucket {
             "only" => Token::Live,
             "shared" => Token::Shared,
@@ -193,7 +199,7 @@ pub fn status(l: &Loaded, p: &Painter, plain: bool) -> String {
             None => String::new(),
         };
         let line = format!(
-            "  {} {}{}  {}  {}",
+            "  {indent}{} {}{}  {}  {}",
             p.paint(tok, glyph(b.bucket)),
             pad(&b.label, label_w),
             rpad(&bytes(b.bytes), 9),

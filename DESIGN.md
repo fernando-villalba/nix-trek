@@ -190,7 +190,7 @@ one from passing for another.
 | **alone** | the path's own `narSize` | `4 MiB alone` |
 | **with deps** (closure) | the path plus every path it references, transitively, each counted once | `38 MiB with everything it needs` |
 | **dead** | not reachable from any root through gc's graph: references, plus `.drv` of live outputs (`keep-derivations`) and outputs of live `.drv`s (`keep-outputs`) | `dead (gc would free)` |
-| **only <kind>** | live, and reachable from roots of exactly one kind | `only system generations` |
+| **kept by one kind** | live, and reachable from roots of exactly one kind | `system generations`, under a "kept by one kind of root" heading |
 | **shared** | live, and reachable from roots of two or more kinds | `shared by 2+ kinds of root` |
 | **frees alone** (of a holder) | paths that become dead if **all** of the holder's links go and nothing else changes: exactly the paths the holder's target dominates, from a virtual node pointing at every holder | `frees alone 131 MiB` |
 | **frees if holders removed** (of a path) | paths that become dead if every holder that reaches the path goes | impact query, always labelled *estimate* |
@@ -323,7 +323,7 @@ already cover it, and it is not part of the one question.
 │ WHERE THE SPACE IS                    adds up ✓ ││ ◆ dead paths            │
 │  ░ dead (gc would free)    41.7 GiB  8,107 paths││   41.7 GiB · 8,107      │
 │  ◆ only profile gens 1–13   612 MiB             ││                         │
-│  ◆ only system gen 42       488 MiB             ││ nothing points at them. │
+│  ◆ system gen 42            488 MiB             ││ nothing points at them. │
 │  ▣ shared by 2+ roots       701 MiB  glibc + 311││ mostly build-time deps  │
 │  ◆ only build results        92 MiB  2 roots    ││ (BUILD minus RUN).      │
 │  ◆ only running programs     18 MiB  nix-daemon ││                         │

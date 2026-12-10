@@ -79,7 +79,7 @@ impl Category {
         1 << (self as u8)
     }
 
-    /// Plural label, as the overview uses it: "only <label>".
+    /// Plural label, as the overview uses it: "system generations".
     pub fn label(self) -> &'static str {
         match self {
             Category::SystemGenerations => "system generations",

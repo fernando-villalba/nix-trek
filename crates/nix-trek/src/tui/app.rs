@@ -58,6 +58,29 @@ pub enum Row {
     Path(u32),
     /// Text with nothing to select, e.g. "nothing here".
     Note(String),
+    /// A group heading inside a list; the cursor skips it.
+    Section(&'static str),
+}
+
+impl Row {
+    pub fn selectable(&self) -> bool {
+        !matches!(self, Row::Note(_) | Row::Section(_))
+    }
+}
+
+/// The nearest selectable row from `i`, looking in direction `dir` first.
+fn snap(rows: &[Row], i: usize, dir: isize) -> usize {
+    let ok = |j: isize| j >= 0 && (j as usize) < rows.len() && rows[j as usize].selectable();
+    for d in [dir, -dir] {
+        let mut j = i as isize;
+        while j >= 0 && (j as usize) < rows.len() {
+            if ok(j) {
+                return j as usize;
+            }
+            j += d;
+        }
+    }
+    i
 }
 
 pub struct Level {
@@ -268,9 +291,7 @@ impl App {
 
     pub fn selected_row(&self) -> Option<&Row> {
         let l = self.level();
-        l.rows
-            .get(l.selected)
-            .filter(|r| !matches!(r, Row::Note(_)))
+        l.rows.get(l.selected).filter(|r| r.selectable())
     }
 
     // --- rows ---------------------------------------------------------------
@@ -295,7 +316,8 @@ impl App {
         for (lvl, (rows, truncated)) in self.stack.iter_mut().zip(rows) {
             lvl.rows = rows;
             lvl.truncated = truncated;
-            lvl.selected = lvl.selected.min(lvl.rows.len().saturating_sub(1));
+            let i = lvl.selected.min(lvl.rows.len().saturating_sub(1));
+            lvl.selected = snap(&lvl.rows, i, 1);
         }
     }
 
@@ -307,12 +329,14 @@ impl App {
             return;
         }
         let max = l.rows.len() as isize - 1;
-        l.selected = (l.selected as isize + delta).clamp(0, max) as usize;
+        let i = (l.selected as isize + delta).clamp(0, max) as usize;
+        l.selected = snap(&l.rows, i, delta.signum());
     }
 
     pub fn move_to(&mut self, index: usize) {
         let l = self.level_mut();
-        l.selected = index.min(l.rows.len().saturating_sub(1));
+        let i = index.min(l.rows.len().saturating_sub(1));
+        l.selected = snap(&l.rows, i, if index == usize::MAX { -1 } else { 1 });
     }
 
     /// Enter: drill into the selected row.
@@ -335,12 +359,12 @@ impl App {
                 }
             }
             Row::Path(p) => View::UsedBy(d.snapshot.base_name(p).to_string()),
-            Row::Note(_) => return,
+            Row::Note(_) | Row::Section(_) => return,
         };
         let (rows, truncated) = rows_for(d, &view);
         self.stack.push(Level {
             view,
-            selected: 0,
+            selected: snap(&rows, 0, 1),
             offset: 0,
             rows,
             truncated,
@@ -439,10 +463,8 @@ pub fn rows_for(d: &Loaded, view: &View) -> (Vec<Row>, Option<usize>) {
         View::Overview => {
             let mut cats = a.categories.clone();
             cats.sort_by_key(|c| std::cmp::Reverse(c.only_bytes));
-            let mut rows: Vec<Row> = cats
-                .iter()
-                .map(|c| Row::Bucket(Bucket::Only(c.category)))
-                .collect();
+            let mut rows = vec![Row::Section("kept by one kind of root")];
+            rows.extend(cats.iter().map(|c| Row::Bucket(Bucket::Only(c.category))));
             rows.push(Row::Bucket(Bucket::Shared));
             rows.push(Row::Bucket(Bucket::Dead));
             (rows, None)
