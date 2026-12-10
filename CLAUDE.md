@@ -23,7 +23,7 @@ A query engine for Nix systems with two faces: a TUI and a CLI (`--json`,
 | `nix-tutorial` VM | the learner's course machine | **read-only; never gc, delete generations or install anything** |
 
 - The `nix-trek` VM's `/etc/nixos/configuration.nix` was edited for
-  development (flakes, git, sqlite); the original is `configuration.nix.orig`.
+  development (flakes, git, sqlite, Ghostty terminfo so `less` works); the original is `configuration.nix.orig`.
 - `nixos-rebuild switch` there exits 4 because `sys-kernel-debug.mount`
   can't mount in a container. Harmless; the switch still applies.
 
