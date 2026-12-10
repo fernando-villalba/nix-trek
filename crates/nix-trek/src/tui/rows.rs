@@ -422,7 +422,7 @@ fn clean_row<'a>(cx: &RowCtx<'a>, g: &GenRow) -> Line<'a> {
 
 /// The width of the "kept by" column of sharing groups.
 pub(super) fn kept_width(w: usize) -> usize {
-    (w / 2).clamp(16, 52)
+    (w * 3 / 8).clamp(16, 52)
 }
 
 /// One row of a list.
@@ -508,21 +508,29 @@ fn group_row<'a>(cx: &RowCtx<'a>, g: &u32) -> Line<'a> {
         _ => "  ",
     };
     let kw = kept_width(w);
-    let who = report::describe_group(d, sh, g);
+    // Cut at the end: the roots that matter most come first.
+    let who = super::find::cut(&report::describe_group(d, sh, g), kw);
+    // "systemd-258.7 + 133 paths": the count whole, the name as it fits.
+    let name = report::group_name(d, gr);
+    let room = w.saturating_sub(kw + 20);
+    let name = match name.split_once(" + ") {
+        Some((n, more)) => {
+            let n = ellipsize(n, room.saturating_sub(more.width() + 3).max(8));
+            format!("{n} + {more}")
+        }
+        None => name,
+    };
     columns_bar(
         t,
         vec![
             Span::styled(mark.to_string(), t.accent()),
             Span::styled("■ ", t.shared()),
-            Span::raw(report::group_name(d, gr)),
+            Span::raw(name),
         ],
         &[(cx.frac(gr.bytes), t.shared())],
         vec![
             (Span::raw(bytes(gr.bytes)), 9),
-            (
-                Span::styled(format!("{:<kw$}", ellipsize(&who, kw)), t.shared()),
-                kw,
-            ),
+            (Span::styled(format!("{who:<kw$}"), t.shared()), kw),
         ],
         w,
     )

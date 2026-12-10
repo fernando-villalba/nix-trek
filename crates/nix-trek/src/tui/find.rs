@@ -286,7 +286,7 @@ pub fn row(t: &Theme, l: &Packages, i: usize, why: &Why, here: bool, w: usize) -
 }
 
 /// The start of a sentence, ending in "…" if there was more.
-fn cut(s: &str, w: usize) -> String {
+pub fn cut(s: &str, w: usize) -> String {
     if s.width() <= w {
         return s.to_string();
     }
