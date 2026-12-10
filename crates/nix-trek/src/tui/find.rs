@@ -1,0 +1,486 @@
+//! Finding packages: what is in the store, then all of nixpkgs, in one
+//! search. The list of nixpkgs is downloaded only when asked for
+//! (`trek_core::nixpkgs`).
+
+use std::sync::Arc;
+
+use ratatui::Frame;
+use ratatui::layout::Rect;
+use ratatui::style::Style;
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Clear, Paragraph};
+use trek_core::commands::{self, Way};
+use trek_core::explore::search;
+use trek_core::format::{age, count, ellipsize, plural};
+use trek_core::load::{Loaded, now};
+use trek_core::nixpkgs::{DOWNLOAD, Fetch, Packages, Why};
+use trek_core::report::{Have, is_here};
+use unicode_width::UnicodeWidthStr;
+
+use super::app::{App, CommandMenu, Link, MenuItem, Msg, ROW_LIMIT, Row, View};
+use super::help::wrap;
+use super::theme::Theme;
+use super::ui::block;
+
+/// The list of nixpkgs: where it's at.
+#[derive(Default)]
+pub enum List {
+    /// Not looked for yet.
+    #[default]
+    Unknown,
+    /// Being read from the cache.
+    Reading,
+    /// There is none.
+    Missing,
+    Ready(Arc<Packages>),
+}
+
+/// Store results before "and 40 more", so nixpkgs' are in sight.
+const FEW: usize = 8;
+/// Nixpkgs results.
+const MANY: usize = 100;
+
+impl App {
+    /// On the search page: reads the list, if an earlier run left one.
+    pub fn want_list(&mut self) {
+        if !matches!(self.list, List::Unknown) || self.pretend && cfg!(test) {
+            return;
+        }
+        if !Packages::here() {
+            self.list = List::Missing;
+            return;
+        }
+        self.list = List::Reading;
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let l = Packages::load().ok_or_else(String::new);
+            let _ = tx.send(Msg::List(l.map(Box::new)));
+        });
+    }
+
+    /// Downloads the list, or a newer one.
+    pub fn get_list(&mut self) {
+        // Nothing is downloaded for a picture.
+        if self.fetching.is_some() || self.pretend {
+            return;
+        }
+        let Some(d) = &self.data else { return };
+        let (nixos, root) = (d.system.nixos, d.system.is_root);
+        let f = Arc::new(Fetch::default());
+        self.fetching = Some(f.clone());
+        self.list_error = None;
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(Msg::List(f.run(nixos, root).map(Box::new)));
+        });
+        self.rebuild_rows();
+    }
+
+    pub fn got_list(&mut self, r: Result<Box<Packages>, String>) {
+        let asked = self.fetching.take().is_some();
+        match r {
+            Ok(l) => {
+                if asked {
+                    let n = count(l.len() as u64);
+                    self.toast(format!("{n} packages to search"));
+                }
+                self.list = List::Ready(Arc::from(l));
+            }
+            Err(e) => {
+                if asked {
+                    self.list_error = Some(e);
+                }
+                if !matches!(self.list, List::Ready(_)) {
+                    self.list = List::Missing;
+                }
+            }
+        }
+        self.rebuild_rows();
+    }
+
+    pub fn packages(&self) -> Option<&Arc<Packages>> {
+        match &self.list {
+            List::Ready(l) => Some(l),
+            _ => None,
+        }
+    }
+
+    /// What is here, by name: worked out once for each reading.
+    pub fn have(&mut self) -> Option<Arc<Have>> {
+        if self.have.is_none() {
+            let d = self.data.as_ref()?;
+            self.have = Some(Arc::new(trek_core::report::have(d)));
+        }
+        self.have.clone()
+    }
+
+    /// The package of nixpkgs the cursor is on.
+    pub fn found(&self) -> Option<(usize, &Why)> {
+        match self.selected_row() {
+            Some(Row::Found(i, why)) => Some((*i, why)),
+            _ => None,
+        }
+    }
+
+    /// The ways to get it.
+    pub fn ways(&self) -> Vec<Way> {
+        let (Some((i, why)), Some(d), Some(l)) = (self.found(), &self.data, self.packages()) else {
+            return vec![];
+        };
+        let command = match why {
+            Why::Command(c) => Some(c.as_str()),
+            _ => None,
+        };
+        commands::ways(&d.system, &l.get(i), command)
+    }
+
+    /// ⏎ or `c` on it: pick a command to copy.
+    pub fn ways_menu(&self) -> Option<CommandMenu> {
+        let items: Vec<MenuItem> = self
+            .ways()
+            .into_iter()
+            .map(|w| MenuItem {
+                group: w.group.into(),
+                label: w.label,
+                shown: w.shown,
+            })
+            .collect();
+        (!items.is_empty()).then_some(CommandMenu { items, selected: 0 })
+    }
+}
+
+/// A heading and what goes beside it, as one row.
+fn heading(title: &str, note: &str) -> Row {
+    Row::Section(format!("{title}\t{note}"))
+}
+
+/// What the search page is made of, beyond the store.
+pub struct Facts<'a> {
+    pub list: &'a List,
+    pub fetching: bool,
+    pub error: Option<&'a str>,
+    /// Every store result, rather than a few.
+    pub all: bool,
+}
+
+pub fn rows(d: &Loaded, f: &Facts, q: &str) -> (Vec<Row>, Option<usize>) {
+    let mut rows = Vec::new();
+    let asked = !q.trim().is_empty();
+    if asked {
+        let (hits, total) = search(&d.snapshot, &d.analysis, q, ROW_LIMIT);
+        let n = plural(total as u64, "result", "results");
+        rows.push(heading("in your store", &n));
+        // One over the limit would only swap a row for a row.
+        let few = if f.all || hits.len() <= FEW + 1 {
+            hits.len()
+        } else {
+            FEW
+        };
+        rows.extend(hits[..few].iter().map(|&p| Row::Path(p)));
+        if hits.len() > few {
+            rows.push(Row::Link(Link::AllFound(total)));
+        } else if total > hits.len() {
+            let more = count((total - hits.len()) as u64);
+            rows.push(Row::Note(format!("… and {more} more")));
+        } else if total == 0 {
+            rows.push(Row::Note("nothing with that name".into()));
+        }
+    } else {
+        rows.push(Row::Note("a name:     firefox".into()));
+        rows.push(Row::Note("a command:  pg_isready".into()));
+        rows.push(Row::Note("a purpose:  image viewer".into()));
+    }
+    rows.push(Row::Note(String::new()));
+
+    let get = |rows: &mut Vec<Row>| {
+        if let Some(e) = f.error {
+            rows.push(Row::Note(e.into()));
+        }
+        rows.push(Row::Link(Link::GetList));
+    };
+    match f.list {
+        List::Unknown | List::Reading => {
+            rows.push(heading("all of nixpkgs", "reading the list…"));
+        }
+        List::Missing => {
+            rows.push(heading("all of nixpkgs", ""));
+            get(&mut rows);
+        }
+        List::Ready(l) => {
+            let (hits, total) = l.search(q, MANY);
+            let when = match l.age_days() {
+                0 => "today's list".to_string(),
+                _ => format!("list from {} ago", age(now().saturating_sub(l.checked))),
+            };
+            let note = match asked {
+                true => format!("{} · {when}", plural(total as u64, "result", "results")),
+                false => format!("{} packages · {when}", count(l.len() as u64)),
+            };
+            rows.push(heading("all of nixpkgs", &note));
+            if l.stale() || f.fetching || f.error.is_some() {
+                get(&mut rows);
+            }
+            let shown = hits.len();
+            rows.extend(hits.into_iter().map(|h| Row::Found(h.index, h.why)));
+            if total > shown {
+                let more = count((total - shown) as u64);
+                rows.push(Row::Note(format!(
+                    "… and {more} more: another word would narrow it down"
+                )));
+            } else if asked && total == 0 {
+                rows.push(Row::Note("nothing like that".into()));
+            }
+        }
+    }
+    (rows, None)
+}
+
+/// What the row that downloads says.
+pub fn get_label(app_list: &List, fetching: Option<&Fetch>) -> String {
+    match (fetching.map(Fetch::progress), app_list) {
+        (Some(k), _) if k >= 1.0 => "unpacking the list…".into(),
+        (Some(k), _) => format!("downloading the list… {:.0}%", k * 100.0),
+        (None, List::Ready(_)) => "get the latest list".into(),
+        (None, _) => format!("search all of nixpkgs too: downloads {DOWNLOAD}, once"),
+    }
+}
+
+/// "○ postgresql_17 17.12   has the command pg_isready"
+pub fn row(t: &Theme, l: &Packages, i: usize, why: &Why, here: bool, w: usize) -> Line<'static> {
+    let p = l.get(i);
+    let (dot, style) = if here {
+        ("●", t.live())
+    } else {
+        ("○", t.muted())
+    };
+    let tag = if here { "you have it" } else { "" };
+    let room = w.saturating_sub(4 + if here { tag.width() + 2 } else { 0 });
+    // Names line up what's said about them, unless they're long.
+    let col = (room * 2 / 5).clamp(18, 44);
+    let attr = ellipsize(p.attr, room);
+    let mut left = attr.width();
+    let mut spans = vec![Span::styled(format!("  {dot} "), style), Span::raw(attr)];
+    if !p.version.is_empty() && left + 1 + p.version.width() <= col {
+        spans.push(Span::styled(format!(" {}", p.version), t.muted()));
+        left += 1 + p.version.width();
+    }
+    let gap = col.saturating_sub(left).max(1) + 1;
+    let said = room.saturating_sub(left + gap);
+    if said >= 12 {
+        let (s, style) = match why {
+            Why::Command(c) => (format!("has the command {c}"), t.accent()),
+            _ => (p.about.to_string(), t.muted()),
+        };
+        // To the last whole word: the rest is in the details.
+        let s = cut(&s, said);
+        left += gap + s.width();
+        spans.push(Span::raw(" ".repeat(gap)));
+        spans.push(Span::styled(s, style));
+    }
+    // To the edge, for the highlight.
+    let used = 4 + left + tag.width();
+    spans.push(Span::raw(" ".repeat(w.saturating_sub(used))));
+    spans.push(Span::styled(tag, t.live()));
+    Line::from(spans)
+}
+
+/// The start of a sentence, ending in "…" if there was more.
+fn cut(s: &str, w: usize) -> String {
+    if s.width() <= w {
+        return s.to_string();
+    }
+    let first = wrap(s, w.saturating_sub(1)).into_iter().next();
+    format!("{}…", first.unwrap_or_default())
+}
+
+/// The details of a package.
+pub fn card(
+    t: &Theme,
+    l: &Packages,
+    i: usize,
+    why: &Why,
+    here: bool,
+    w: usize,
+) -> Vec<Line<'static>> {
+    let p = l.get(i);
+    let mut out = vec![
+        Line::from(vec![
+            Span::styled(p.attr.to_string(), t.heading()),
+            Span::styled(format!(" {}", p.version), t.muted()),
+        ]),
+        Line::from(""),
+    ];
+    let mut say = |s: &str, style: Style| {
+        out.extend(
+            wrap(s, w)
+                .into_iter()
+                .map(|s| Line::from(Span::styled(s, style))),
+        );
+    };
+    if !p.about.is_empty() {
+        say(&format!("{}.", p.about.trim_end_matches('.')), Style::new());
+    }
+    for (is, what) in [
+        (p.elsewhere(), "Not made for this kind of machine."),
+        (p.broken(), "Marked broken: it probably won't build."),
+        (
+            p.insecure(),
+            "Nix refuses it by default: it has known security holes.",
+        ),
+        (p.unfree(), "Not free software: Nix asks you to allow that."),
+    ] {
+        if is {
+            say(&format!("▲ {what}"), t.warn());
+        }
+    }
+    out.push(Line::from(""));
+    out.push(match here {
+        true => Line::from(vec![
+            Span::styled("● ", t.live()),
+            Span::raw("you have this version"),
+        ]),
+        false => Line::from(vec![
+            Span::styled("○ ", t.muted()),
+            Span::styled("not on this machine", t.muted()),
+        ]),
+    });
+    let mut all: Vec<&str> = p.commands().collect();
+    if let Why::Command(c) = why
+        && let Some(at) = all.iter().position(|x| x == c)
+    {
+        let c = all.remove(at);
+        all.insert(0, c);
+    }
+    if !all.is_empty() {
+        out.push(Line::from(""));
+        let n = plural(all.len() as u64, "command", "commands");
+        out.push(Line::from(Span::styled(n, t.heading())));
+        const SHOWN: usize = 24;
+        let mut s = all[..all.len().min(SHOWN)].join("  ");
+        if all.len() > SHOWN {
+            s.push_str(&format!("  … and {} more", all.len() - SHOWN));
+        }
+        for (n, line) in wrap(&s, w).into_iter().enumerate() {
+            // The one you were looking for stands out.
+            let first = all[0];
+            let matched = matches!(why, Why::Command(_));
+            let line = match line.strip_prefix(first).filter(|_| n == 0 && matched) {
+                Some(rest) => Line::from(vec![
+                    Span::styled(first.to_string(), t.accent()),
+                    Span::styled(rest.to_string(), t.muted()),
+                ]),
+                None => Line::from(Span::styled(line, t.muted())),
+            };
+            out.push(line);
+        }
+    }
+    out
+}
+
+/// What downloading would get, for the row that does it.
+pub fn list_card(t: &Theme, l: Option<&Packages>, w: usize) -> Vec<Line<'static>> {
+    let mut out = Vec::new();
+    let mut say = |s: &str| {
+        out.extend(
+            wrap(s, w)
+                .into_iter()
+                .map(|s| Line::from(Span::styled(s, t.muted()))),
+        );
+        out.push(Line::from(""));
+    };
+    match l {
+        None => say(&format!(
+            "Nothing on this machine knows every package there is, or the commands in them. \
+             This downloads two lists that do ({DOWNLOAD}). After that, searching is instant \
+             and works offline.",
+        )),
+        Some(l) => say(&format!(
+            "The list here describes {}, as it was {} ago. Packages may have newer versions \
+             since. If nothing has changed, nothing is downloaded.",
+            l.channel,
+            age(now().saturating_sub(l.checked))
+        )),
+    }
+    say(
+        "From channels.nixos.org, the packages. From github.com, the commands: nix-index-database, made by people in the Nix community.",
+    );
+    say("Kept in nix-trek's own cache, not in the Nix store.");
+    out
+}
+
+/// The map's place, when the cursor is on a package that isn't here: what
+/// to type to get it.
+pub fn ways_panel(f: &mut Frame, app: &App, area: Rect) {
+    let t = &app.theme;
+    let (Some((i, _)), Some(l)) = (app.found(), app.packages()) else {
+        return;
+    };
+    let title = Line::from(vec![
+        Span::styled(" how to get ", t.muted()),
+        Span::styled(format!("{} ", l.get(i).attr), t.heading()),
+    ]);
+    let foot = Line::from(vec![
+        Span::raw(" "),
+        Span::styled("⏎", t.accent()),
+        Span::styled(" copy one of these ", t.muted()),
+    ]);
+    let b = block(t, title).title_bottom(foot);
+    let inner = b.inner(area);
+    let (w, room) = (inner.width as usize, inner.height as usize);
+    f.render_widget(Clear, area);
+    f.render_widget(b, area);
+    let ways = app.ways();
+    let groups = |ways: &[Way]| {
+        let mut g: Vec<&str> = ways.iter().map(|w| w.group).collect();
+        g.dedup();
+        g.len()
+    };
+    let command = |w: &Way, width: usize| {
+        let c = w.shown.command.clone().unwrap_or_default();
+        wrap(&c, width)
+    };
+    // As much as fits: air, then the headings, then the last ways go.
+    let lines: usize = ways.iter().map(|x| command(x, w - 2).len()).sum();
+    let headed = room >= lines + groups(&ways);
+    let airy = room >= lines + groups(&ways) * 2 - 1;
+    let what = |x: &Way| wrap(&x.shown.what, w - 2);
+    let said: usize = ways.iter().map(|x| what(x).len() + 1).sum();
+    let explained = room >= lines + groups(&ways) * 2 + said;
+    let mut out: Vec<Line> = Vec::new();
+    let mut last = "";
+    for way in &ways {
+        if headed && way.group != last {
+            if airy && !explained && !last.is_empty() {
+                out.push(Line::from(""));
+            }
+            out.push(Line::from(Span::styled(way.group, t.muted())));
+            last = way.group;
+        }
+        let width = if headed { w - 2 } else { w };
+        for c in command(way, width) {
+            let pad = if headed { "  " } else { "" };
+            out.push(Line::from(vec![
+                Span::raw(pad),
+                Span::styled(c, t.heading()),
+            ]));
+        }
+        if explained {
+            for s in what(way) {
+                out.push(Line::from(Span::styled(format!("  {s}"), t.muted())));
+            }
+            out.push(Line::from(""));
+        }
+    }
+    f.render_widget(Paragraph::new(out), inner);
+}
+
+/// Whether this page has something to update.
+pub fn can_update(app: &App) -> bool {
+    matches!(app.level().view, View::Search(_))
+        && app.packages().is_some()
+        && app.fetching.is_none()
+}
+
+pub fn here(have: Option<&Arc<Have>>, l: &Packages, i: usize) -> bool {
+    have.is_some_and(|h| is_here(h, &l.get(i)))
+}

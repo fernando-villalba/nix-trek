@@ -3,6 +3,7 @@
 mod app;
 mod cleanup;
 mod clipboard;
+mod find;
 mod help;
 mod home;
 mod theme;
@@ -87,6 +88,7 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<
         // Wake often only while something moves (spinner, toast).
         let animating = app.loading
             || app.is_cleaning()
+            || app.fetching.is_some()
             || app.asked == app::Asked::Reading
             || app.toast.is_some();
         let timeout = if animating {
@@ -211,6 +213,7 @@ fn on_key(app: &mut App, k: KeyEvent) {
         KeyCode::Char('a') => app.toggle_all(),
         KeyCode::Char('b') => app.open_build(),
         KeyCode::Char('x') => app.clean_up(),
+        KeyCode::Char('u') if find::can_update(app) => app.get_list(),
         KeyCode::Char(' ') if app.level().view == app::View::Cleanup => app.open(),
         KeyCode::Char('d') if app.level().view == app::View::Cleanup => app.tick_by_date(),
         KeyCode::Char('/') => app.start_search(),
@@ -241,7 +244,7 @@ fn on_key(app: &mut App, k: KeyEvent) {
         KeyCode::Char('y') => match ui::path_to_copy(app) {
             Some(p) => {
                 let via = clipboard::copy(&p);
-                app.toast(format!("copied the path ({via})"));
+                app.toast(format!("copied {p} ({via})"));
             }
             None => app.toast("select a root or a path to copy it".into()),
         },
@@ -318,10 +321,10 @@ pub fn snapshot(opts: LoadOptions, size: &str, keys: &str, flake: &str) -> Resul
         };
         on_key(&mut app, KeyEvent::new(code, KeyModifiers::NONE));
         // The frame after a key that has the config read shows the result.
-        while app.asked == app::Asked::Reading {
+        while app.asked == app::Asked::Reading || matches!(app.list, find::List::Reading) {
             match app.rx.recv_timeout(Duration::from_secs(120)) {
                 Ok(m) => app.on_msg(m),
-                Err(_) => return Err("timed out reading the config".into()),
+                Err(_) => return Err("timed out reading".into()),
             }
         }
     }
@@ -505,14 +508,14 @@ mod tests {
         press(&mut a, KeyCode::Char('/'));
         typed(&mut a, "qglibc");
         assert!(!a.quit);
-        assert!(render(&mut a, 130, 32).contains("nothing in the store matches"));
+        assert!(render(&mut a, 130, 32).contains("nothing with that name"));
         press(&mut a, KeyCode::Home);
         for _ in 0..6 {
             press(&mut a, KeyCode::Backspace);
         }
         typed(&mut a, "GLIBC");
         let s = render(&mut a, 130, 32);
-        assert!(s.contains("SEARCH  GLIBC█"), "{s}");
+        assert!(s.contains("/ GLIBC█"), "{s}");
         assert!(s.contains("glibc-2.40"), "{s}");
         // Enter finishes typing; w asks why (Enter would go into it).
         press(&mut a, KeyCode::Enter);
@@ -933,6 +936,91 @@ mod tests {
                 }
             }
         }
+    }
+
+    fn search_for(q: &str) -> App {
+        let mut a = app();
+        let l = trek_core::nixpkgs::Packages::sample();
+        a.list = find::List::Ready(std::sync::Arc::new(l));
+        press(&mut a, KeyCode::Char('/'));
+        q.chars().for_each(|c| press(&mut a, KeyCode::Char(c)));
+        press(&mut a, KeyCode::Enter);
+        a
+    }
+
+    #[test]
+    fn search_finds_a_command_in_nixpkgs_and_how_to_get_it() {
+        let mut a = search_for("pg_isready");
+        let s = render(&mut a, 137, 41);
+        for want in [
+            "in your store  0 results",
+            "all of nixpkgs  2 results · today's list",
+            "○ postgresql 18.7",
+            "has the command pg_isready",
+            "how to get postgresql",
+            "nix shell nixpkgs#postgresql --command pg_isready",
+            "environment.systemPackages = [ pkgs.postgresql ];",
+            "not on this machine",
+        ] {
+            assert!(s.contains(want), "{want}:\n{s}");
+        }
+        // Enter and c both offer the commands, to copy.
+        for k in [KeyCode::Enter, KeyCode::Char('c')] {
+            press(&mut a, k);
+            let m = a.command.as_ref().unwrap();
+            let labels: Vec<_> = m.items.iter().map(|i| i.label).collect();
+            assert_eq!(labels, ["run", "shell", "profile", "config", "config"]);
+            let s = render(&mut a, 137, 41);
+            assert!(s.contains("the Nix commands"), "{s}");
+            press(&mut a, KeyCode::Esc);
+        }
+        // Keys for store paths have nothing to say about it.
+        for k in ['w', 'f', 'b'] {
+            press(&mut a, KeyCode::Char(k));
+        }
+        for (w, h) in [(60, 16), (80, 24), (320, 75)] {
+            let s = render(&mut a, w, h);
+            assert!(s.contains("nixpkgs#postgresql"), "{w}x{h}:\n{s}");
+        }
+    }
+
+    #[test]
+    fn search_shows_both_and_says_what_you_have() {
+        // ripgrep 14 is in the fixture's store; the list has 15.
+        let mut a = search_for("ripgrep");
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("● ripgrep-14.1.1"), "{s}");
+        assert!(s.contains("○ ripgrep 15.1.0"), "{s}");
+        assert!(!s.contains("you have it"), "{s}");
+        assert!(matches!(a.selected_row(), Some(app::Row::Path(_))));
+    }
+
+    #[test]
+    fn without_a_list_search_offers_one() {
+        let mut a = search_for("ripgrep");
+        a.list = find::List::Missing;
+        a.rebuild_rows();
+        press(&mut a, KeyCode::Char('G'));
+        let s = render(&mut a, 137, 41);
+        assert!(
+            s.contains("→ search all of nixpkgs too: downloads 12 MB, once"),
+            "{s}"
+        );
+        assert!(s.contains("From channels.nixos.org"), "{s}");
+        // It failed: say why, and leave the way to try again.
+        a.list_error = Some("couldn't download: no network".into());
+        a.rebuild_rows();
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("no network"), "{s}");
+        assert!(s.contains("→ search all of nixpkgs too"), "{s}");
+        // An old one says so.
+        let mut l = trek_core::nixpkgs::Packages::sample();
+        l.checked -= 9 * 86_400;
+        a.list_error = None;
+        a.on_msg(app::Msg::List(Ok(Box::new(l))));
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("list from 9 days ago"), "{s}");
+        assert!(s.contains("→ get the latest list"), "{s}");
     }
 
     /// The cleanup page of a store with one old generation.

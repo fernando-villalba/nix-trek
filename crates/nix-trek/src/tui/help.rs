@@ -183,8 +183,14 @@ fn page(view: &View) -> (&'static str, &'static str, Keys) {
         ),
         View::Search(_) => (
             "search",
-            "Everything in the store whose name matches, whatever is still needed first.",
-            &[DOWN, WHY, ("/", "change the search"), BACK],
+            "By name, by command, or by what something is for. First what you have, then all \
+             of nixpkgs: the packages Nix can install.",
+            &[
+                ("⏎", "what it needs, or how to get it"),
+                ("/", "change the search"),
+                ("u", "get the latest list of nixpkgs"),
+                BACK,
+            ],
         ),
     }
 }
@@ -244,6 +250,37 @@ fn garbage(d: &Loaded) -> Topic {
             format!("Right now that's {}.", bytes(d.analysis.garbage_bytes)),
         ],
     )
+}
+
+fn nixpkgs() -> Topic {
+    text(
+        "What's nixpkgs?",
+        vec![
+            "The collection of everything Nix can install: over 100,000 packages, each with \
+             a recipe that says how to build it. Most are built already, so installing is \
+             only a download."
+                .into(),
+            "To search it, nix-trek downloads a list of what's in it, once you say so. After \
+             a week it offers a newer one; u gets it sooner."
+                .into(),
+        ],
+    )
+}
+
+fn getting(d: &Loaded) -> Topic {
+    let mut p = vec![
+        "To try something: a shell that has it, gone when you leave. Nothing to undo.".into(),
+        "To keep it just for you: your profile. Quick, but only this machine knows about it."
+            .into(),
+    ];
+    if d.system.nixos {
+        p.push(
+            "To keep it for good: your NixOS config. It's written down, so you can see why \
+             it's there, and have it on another machine too."
+                .into(),
+        );
+    }
+    text("Which way should I install something?", p)
 }
 
 fn what_stays(d: &Loaded) -> Topic {
@@ -515,7 +552,7 @@ fn all_keys(t: &Theme) -> Topic {
         ("a", "switch between direct and all needs"),
         ("x", "clean up"),
         ("b", "what building this takes"),
-        ("/", "search the whole store by name"),
+        ("/", "search your store, and all of nixpkgs"),
         ("c", "the Nix commands for here"),
         ("y", "copy the selected store path"),
         ("s", "name running programs, with sudo"),
@@ -555,7 +592,7 @@ fn topics(t: &Theme, d: Option<&Loaded>, hist: &[Profile], view: &View) -> Vec<T
                 vec![closure(), only_via(), run_or_build(), recipe()]
             }
             View::Build(..) => vec![recipe(), run_or_build()],
-            View::Search(_) => vec![store(d), recipe(), garbage(d)],
+            View::Search(_) => vec![nixpkgs(), getting(d), store(d), recipe()],
         },
     };
     v.push(symbols(t));

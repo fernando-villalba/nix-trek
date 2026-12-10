@@ -1004,6 +1004,134 @@ mod shared_tests {
     }
 }
 
+// --- find -----------------------------------------------------------------------
+
+#[derive(Debug, Serialize)]
+pub struct FindDoc {
+    pub schema: u32,
+    pub query: String,
+    /// Store paths whose name matches, and how many in all.
+    pub store: Vec<PathRef>,
+    pub store_total: usize,
+    /// The list of nixpkgs that was searched; `null`: none is downloaded.
+    pub list: Option<FindList>,
+    pub packages: Vec<FindPackage>,
+    pub packages_total: usize,
+}
+
+#[derive(Debug, Serialize)]
+pub struct FindList {
+    pub channel: String,
+    /// When it was last known to be the latest (Unix seconds).
+    pub checked_at: u64,
+    pub packages: usize,
+    /// Whether it knows packages' commands.
+    pub knows_commands: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct FindPackage {
+    pub attr: String,
+    pub name: String,
+    pub version: String,
+    pub description: String,
+    /// The command that matched, if that's why it is here.
+    pub command: Option<String>,
+    pub commands: Vec<String>,
+    /// This very version is in the store and something keeps it.
+    pub here: bool,
+    pub unfree: bool,
+    pub broken: bool,
+    pub insecure: bool,
+    /// Made for other kinds of machine.
+    pub unsupported: bool,
+    pub install: Vec<FindInstall>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct FindInstall {
+    /// `run`, `shell`, `profile` or `config`.
+    pub kind: &'static str,
+    pub how: String,
+    pub command: String,
+}
+
+/// The kept packages' versions, by name.
+pub type Have = std::collections::HashMap<String, std::collections::BTreeSet<String>>;
+
+/// The versions of everything here that something keeps, by name.
+pub fn have(l: &Loaded) -> Have {
+    let mut out = Have::new();
+    for p in 0..l.snapshot.len() as u32 {
+        let base = l.snapshot.display_name(p);
+        let file = [
+            ".drv", ".patch", ".gz", ".xz", ".bz2", ".zip", ".tgz", ".zst",
+        ];
+        if l.analysis.mask[p as usize] == 0 || file.iter().any(|e| base.ends_with(e)) {
+            continue;
+        }
+        let (name, version) = crate::history::package(base);
+        out.entry(name).or_default().insert(version);
+    }
+    out
+}
+
+/// Whether this very package and version is here.
+pub fn is_here(have: &Have, p: &crate::nixpkgs::Package) -> bool {
+    have.get(p.name).is_some_and(|v| v.contains(p.version))
+}
+
+pub fn find_doc(l: &Loaded, list: Option<&crate::nixpkgs::Packages>, query: &str) -> FindDoc {
+    use crate::nixpkgs::Why;
+    let (store, store_total) = crate::explore::search(&l.snapshot, &l.analysis, query, 50);
+    let (hits, packages_total) = list.map(|n| n.search(query, 50)).unwrap_or_default();
+    let have = have(l);
+    let packages = hits.iter().filter_map(|h| {
+        let p = list?.get(h.index);
+        let command = match &h.why {
+            Why::Command(c) => Some(c.clone()),
+            _ => None,
+        };
+        Some(FindPackage {
+            attr: p.attr.into(),
+            name: p.name.into(),
+            version: p.version.into(),
+            description: p.about.into(),
+            commands: p.commands().map(String::from).collect(),
+            here: is_here(&have, &p),
+            unfree: p.unfree(),
+            broken: p.broken(),
+            insecure: p.insecure(),
+            unsupported: p.elsewhere(),
+            install: crate::commands::ways(&l.system, &p, command.as_deref())
+                .into_iter()
+                .filter_map(|w| {
+                    Some(FindInstall {
+                        kind: w.label,
+                        how: w.group.into(),
+                        command: w.shown.command?,
+                    })
+                })
+                .collect(),
+            command,
+        })
+    });
+    FindDoc {
+        schema: SCHEMA,
+        query: query.into(),
+        store: store.into_iter().map(|v| path_ref(l, v)).collect(),
+        store_total,
+        packages: packages.collect(),
+        packages_total,
+        list: list.map(|n| FindList {
+            channel: n.channel.clone(),
+            checked_at: n.checked,
+            packages: n.len(),
+            knows_commands: n.commands,
+        }),
+    }
+}
+
 // --- cleanup --------------------------------------------------------------------
 
 #[derive(Debug, Serialize)]

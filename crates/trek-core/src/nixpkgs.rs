@@ -1,0 +1,842 @@
+//! Everything in nixpkgs, to search: each package's name, what it's for and
+//! the commands it brings.
+//!
+//! None of that is on a machine. The recipes may be, but reading them all
+//! takes most of a minute, and no recipe says which commands come out. So
+//! two ready-made lists are downloaded, when asked to:
+//!
+//! - `packages.json`, nixpkgs' own list of what is in a channel;
+//! - the small index of nix-index-database, which says what is in every
+//!   package's `bin` folder.
+//!
+//! Together they unpack to some 430 MB, so what a search needs is kept as
+//! one file, a line per package, in nix-trek's own cache. `curl` downloads:
+//! nix-trek has no network code.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fs::File;
+use std::io::{BufReader, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use serde::Deserialize;
+use serde::de::{MapAccess, Visitor};
+
+use crate::load::now;
+
+/// About how much a download is, to say before starting one.
+pub const DOWNLOAD: &str = "12 MB";
+/// When a list is worth getting again.
+pub const STALE_DAYS: u64 = 7;
+const MAGIC: &str = "nix-trek packages 1";
+
+/// The list, as read from the cache.
+pub struct Packages {
+    text: String,
+    /// Where each package's line starts.
+    starts: Vec<u32>,
+    /// Which nixpkgs it describes: "nixos-25.11".
+    pub channel: String,
+    /// When it was last known to be the latest (Unix seconds).
+    pub checked: u64,
+    /// Whether it knows packages' commands.
+    pub commands: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Package<'a> {
+    /// What to call it in a command: `postgresql_17`,
+    /// `python313Packages.requests`.
+    pub attr: &'a str,
+    /// Its own name, which several can share: `postgresql`.
+    pub name: &'a str,
+    pub version: &'a str,
+    /// The command that is the point of it, or empty.
+    pub main: &'a str,
+    /// The others, with spaces between.
+    commands: &'a str,
+    flags: &'a str,
+    pub about: &'a str,
+}
+
+impl<'a> Package<'a> {
+    fn parse(line: &'a str) -> Package<'a> {
+        let mut f = line.split('\t');
+        let mut next = || f.next().unwrap_or("");
+        Package {
+            attr: next(),
+            name: next(),
+            version: next(),
+            main: next(),
+            commands: next(),
+            flags: next(),
+            about: next(),
+        }
+    }
+
+    /// All its commands, the main one first.
+    pub fn commands(&self) -> impl Iterator<Item = &'a str> {
+        let main = Some(self.main).filter(|m| !m.is_empty());
+        main.into_iter().chain(self.commands.split_whitespace())
+    }
+
+    /// Nix refuses it unless told that non-free software is fine.
+    pub fn unfree(&self) -> bool {
+        self.flags.contains('u')
+    }
+
+    pub fn broken(&self) -> bool {
+        self.flags.contains('b')
+    }
+
+    /// Nix refuses it: known holes.
+    pub fn insecure(&self) -> bool {
+        self.flags.contains('i')
+    }
+
+    /// Not made for this kind of machine.
+    pub fn elsewhere(&self) -> bool {
+        self.flags.contains('p')
+    }
+}
+
+/// Why a package came up.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Why {
+    Name,
+    /// It has this command.
+    Command(String),
+    /// It says so in what it's for.
+    About,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Hit {
+    pub index: usize,
+    pub why: Why,
+}
+
+impl Packages {
+    fn new(text: String) -> Option<Packages> {
+        let (head, _) = text.split_once('\n')?;
+        let mut h = head.split('\t');
+        if h.next()? != MAGIC {
+            return None;
+        }
+        let channel = h.next()?.to_string();
+        let checked = h.next()?.parse().ok()?;
+        let commands = h.next()? == "commands";
+        let mut starts = Vec::new();
+        let mut at = head.len() + 1;
+        for line in text[at..].split_inclusive('\n') {
+            starts.push(u32::try_from(at).ok()?);
+            at += line.len();
+        }
+        Some(Packages {
+            channel,
+            checked,
+            commands,
+            starts,
+            text,
+        })
+    }
+
+    /// The list an earlier download left.
+    pub fn load() -> Option<Packages> {
+        Packages::new(std::fs::read_to_string(file()?).ok()?)
+    }
+
+    /// Whether there is one to load.
+    pub fn here() -> bool {
+        file().is_some_and(|f| f.exists())
+    }
+
+    pub fn len(&self) -> usize {
+        self.starts.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.starts.is_empty()
+    }
+
+    fn line(&self, i: usize) -> &str {
+        let end = match self.starts.get(i + 1) {
+            Some(&e) => e as usize,
+            None => self.text.len(),
+        };
+        self.text[self.starts[i] as usize..end].trim_end_matches('\n')
+    }
+
+    pub fn get(&self, i: usize) -> Package<'_> {
+        Package::parse(self.line(i))
+    }
+
+    pub fn age_days(&self) -> u64 {
+        now().saturating_sub(self.checked) / 86_400
+    }
+
+    pub fn stale(&self) -> bool {
+        self.age_days() >= STALE_DAYS
+    }
+
+    /// The packages that fit every word, the likeliest first, and how many
+    /// there are in all.
+    pub fn search(&self, query: &str, limit: usize) -> (Vec<Hit>, usize) {
+        let q = query.trim().to_lowercase();
+        let words: Vec<&str> = q.split_whitespace().collect();
+        if words.is_empty() {
+            return (vec![], 0);
+        }
+        let mut found: Vec<(u32, usize, Why)> = Vec::new();
+        let mut low = String::new();
+        for i in 0..self.len() {
+            low.clear();
+            low.push_str(self.line(i));
+            low.make_ascii_lowercase();
+            if words.iter().all(|w| low.contains(w))
+                && let Some((rank, why)) = rank(&Package::parse(&low), &q, &words)
+            {
+                // As it's written, not as it was compared.
+                let why = match why {
+                    Why::Command(c) => {
+                        let is = |x: &&str| x.eq_ignore_ascii_case(&c);
+                        let c = self.get(i).commands().find(is).map_or(c, String::from);
+                        Why::Command(c)
+                    }
+                    w => w,
+                };
+                found.push((rank, i, why));
+            }
+        }
+        let total = found.len();
+        // Of several alike, the plainest: one that says what it is, and has
+        // the shortest name.
+        let key = |f: &(u32, usize, Why)| {
+            let p = self.get(f.1);
+            (f.0, p.about.is_empty(), p.attr.len(), f.1)
+        };
+        if total > limit {
+            found.select_nth_unstable_by_key(limit, key);
+            found.truncate(limit);
+        }
+        found.sort_by_key(key);
+        let hits = found
+            .into_iter()
+            .map(|(_, index, why)| Hit { index, why })
+            .collect();
+        (hits, total)
+    }
+}
+
+/// How well a package (in lower case) fits, 0 the best. `None` when the
+/// words are only in its version.
+fn rank(p: &Package, q: &str, words: &[&str]) -> Option<(u32, Why)> {
+    let last = p.attr.rsplit('.').next().unwrap_or(p.attr);
+    // A Python library called `requests` is not what `requests` gives you
+    // first, unless it's all there is.
+    let mut nested = if p.attr.contains('.') { 25 } else { 0 };
+    if p.elsewhere() {
+        nested += 45;
+    }
+    let command = |f: &dyn Fn(&str) -> bool| p.commands().find(|c| f(c)).map(String::from);
+    if p.attr == q {
+        return Some((0, Why::Name));
+    }
+    if p.main == q {
+        // What it's called says it already, sometimes.
+        let why = match p.name == q {
+            true => Why::Name,
+            false => Why::Command(q.into()),
+        };
+        return Some((10 + nested, why));
+    }
+    if p.name == q || last == q {
+        return Some((20 + nested, Why::Name));
+    }
+    if let Some(c) = command(&|c| c == q) {
+        return Some((30 + nested, Why::Command(c)));
+    }
+    if last.starts_with(q) {
+        return Some((40 + nested, Why::Name));
+    }
+    if let Some(c) = command(&|c| c.starts_with(q)) {
+        return Some((50 + nested, Why::Command(c)));
+    }
+    if words.iter().all(|w| p.attr.contains(w)) {
+        return Some((60 + nested, Why::Name));
+    }
+    if words.iter().all(|w| p.name.contains(w)) {
+        return Some((65 + nested, Why::Name));
+    }
+    if let Some(c) = command(&|c| c.contains(q)) {
+        return Some((70 + nested, Why::Command(c)));
+    }
+    let said = |w: &&str| p.attr.contains(*w) || p.about.contains(*w);
+    if words.iter().all(said) {
+        // Whole words first: "git" is not in "digital".
+        let all: Vec<&str> = p.about.split(|c: char| !c.is_alphanumeric()).collect();
+        let whole = words.iter().all(|w| all.contains(w));
+        return Some((80 + nested + if whole { 0 } else { 10 }, Why::About));
+    }
+    None
+}
+
+// --- getting it ---------------------------------------------------------------------
+
+fn file() -> Option<PathBuf> {
+    Some(crate::installed::cache_dir()?.join("packages-1.tsv"))
+}
+
+/// A download under way. Share it between the thread that runs it and the
+/// one that shows it.
+#[derive(Default)]
+pub struct Fetch {
+    total: AtomicU64,
+    parts: std::sync::Mutex<Vec<PathBuf>>,
+}
+
+impl Fetch {
+    /// How much has arrived, 0 to 1. At 1 it is being unpacked.
+    pub fn progress(&self) -> f64 {
+        let total = self.total.load(Ordering::Relaxed);
+        if total == 0 {
+            return 0.0;
+        }
+        let parts = self.parts.lock().unwrap();
+        let size = |p: &PathBuf| std::fs::metadata(p).map_or(0, |m| m.len());
+        let got: u64 = parts.iter().map(size).sum();
+        (got as f64 / total as f64).min(1.0)
+    }
+
+    /// Gets the latest list, if the one here isn't it.
+    pub fn run(&self, nixos: bool, is_root: bool) -> Result<Packages, String> {
+        if is_root {
+            return Err("as root, nix-trek saves no files: run it as yourself".into());
+        }
+        let file = file().ok_or("there is no home folder to keep the list in")?;
+        let dir = file.parent().ok_or("no cache folder")?;
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+
+        let mut found = None;
+        for channel in channels(nixos) {
+            let url = format!("https://channels.nixos.org/{channel}/packages.json.br");
+            match look(&url)? {
+                Some(there) => {
+                    found = Some((channel, url, there));
+                    break;
+                }
+                None => continue,
+            }
+        }
+        let (channel, url, there) =
+            found.ok_or("channels.nixos.org has no list for this version of NixOS")?;
+        // Without the commands it's still worth having.
+        let index_url = index_url();
+        let index = look(&index_url).ok().flatten();
+        let stamp = format!(
+            "{} {}",
+            there.when,
+            index.as_ref().map_or("", |i| i.when.as_str())
+        );
+
+        // Is that the one we have?
+        let old = std::fs::read_to_string(&file).ok();
+        if let Some((head, rest)) = old.as_deref().and_then(|o| o.split_once('\n')) {
+            let mut h = head.split('\t');
+            let same = h.next() == Some(MAGIC)
+                && h.next() == Some(&channel)
+                && h.nth(2) == Some(stamp.as_str());
+            if same {
+                let commands = head.split('\t').nth(3) == Some("commands");
+                let text = format!("{}\n{rest}", head_line(&channel, commands, &stamp));
+                return save(&file, text);
+            }
+        }
+
+        self.total.store(
+            there.bytes + index.as_ref().map_or(0, |i| i.bytes),
+            Ordering::Relaxed,
+        );
+        let part = |n: &str| dir.join(format!("{n}.{}.part", std::process::id()));
+        let (json, idx) = (part("packages"), part("commands"));
+        *self.parts.lock().unwrap() = vec![json.clone(), idx.clone()];
+        let made = (|| {
+            get(&url, &json)?;
+            let commands = match index.is_some() && get(&index_url, &idx).is_ok() {
+                true => File::open(&idx).ok().and_then(|f| read_index(f).ok()),
+                false => None,
+            };
+            let packed = File::open(&json).map_err(|e| e.to_string())?;
+            let lines = read_packages(packed, commands.as_ref())?;
+            if lines.is_empty() {
+                return Err("the list came back empty".to_string());
+            }
+            let mut text = head_line(&channel, commands.is_some(), &stamp);
+            text.push('\n');
+            for l in &lines {
+                text.push_str(l);
+                text.push('\n');
+            }
+            save(&file, text)
+        })();
+        for p in [&json, &idx] {
+            let _ = std::fs::remove_file(p);
+        }
+        made
+    }
+}
+
+fn head_line(channel: &str, commands: bool, stamp: &str) -> String {
+    let commands = if commands { "commands" } else { "" };
+    format!("{MAGIC}\t{channel}\t{}\t{commands}\t{stamp}", now())
+}
+
+/// Whole or not at all.
+fn save(file: &Path, text: String) -> Result<Packages, String> {
+    let part = file.with_extension(format!("{}.part", std::process::id()));
+    let put = || -> std::io::Result<()> {
+        File::create(&part)?.write_all(text.as_bytes())?;
+        std::fs::rename(&part, file)
+    };
+    put().map_err(|e| {
+        let _ = std::fs::remove_file(&part);
+        format!("couldn't save the list: {e}")
+    })?;
+    Packages::new(text).ok_or_else(|| "the list made no sense".into())
+}
+
+/// The nixpkgs this machine's commands mean by "nixpkgs", best guess first.
+fn channels(nixos: bool) -> Vec<String> {
+    let release = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
+    let version = release.lines().find_map(|l| l.strip_prefix("VERSION_ID="));
+    match version.map(|v| v.trim_matches('"')) {
+        // A version still in the making has no channel of its own.
+        Some(v) if nixos => vec![format!("nixos-{v}"), "nixos-unstable".into()],
+        _ => vec!["nixpkgs-unstable".into()],
+    }
+}
+
+/// "aarch64-linux", as Nix calls this kind of machine.
+fn platform() -> String {
+    let os = match std::env::consts::OS {
+        "macos" => "darwin",
+        os => os,
+    };
+    format!("{}-{os}", std::env::consts::ARCH)
+}
+
+fn index_url() -> String {
+    format!(
+        "https://github.com/nix-community/nix-index-database/releases/latest/download/index-{}-small",
+        platform()
+    )
+}
+
+struct There {
+    bytes: u64,
+    /// When it was made, in the server's words.
+    when: String,
+}
+
+fn curl(args: &[&str]) -> Result<Vec<u8>, String> {
+    let out = Command::new("curl")
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => "downloading takes curl, which isn't installed".into(),
+            _ => format!("cannot run curl: {e}"),
+        })?;
+    if out.status.success() {
+        return Ok(out.stdout);
+    }
+    let said = String::from_utf8_lossy(&out.stderr);
+    let said = crate::roots::printable(said.trim().trim_start_matches("curl: "));
+    Err(format!("couldn't download: {said}"))
+}
+
+/// Asks about a file without getting it. `None`: it isn't there.
+fn look(url: &str) -> Result<Option<There>, String> {
+    let out = curl(&["-sSIL", "--proto", "=https", "--max-time", "20", url])?;
+    Ok(headers(&String::from_utf8_lossy(&out)))
+}
+
+fn headers(text: &str) -> Option<There> {
+    // After redirects: the last answer.
+    let mut there = None;
+    for line in text.lines() {
+        if line.starts_with("HTTP/") {
+            let ok = line.split_whitespace().nth(1) == Some("200");
+            there = ok.then(|| There {
+                bytes: 0,
+                when: String::new(),
+            });
+        }
+        if let (Some(t), Some((k, v))) = (there.as_mut(), line.split_once(':')) {
+            match k.to_ascii_lowercase().as_str() {
+                "content-length" => t.bytes = v.trim().parse().unwrap_or(0),
+                "last-modified" => t.when = v.trim().to_string(),
+                _ => {}
+            }
+        }
+    }
+    there
+}
+
+fn get(url: &str, to: &Path) -> Result<(), String> {
+    let to = to.to_str().ok_or("the cache folder's name isn't text")?;
+    // Gives up when nothing comes for half a minute, however slow the rest.
+    curl(&[
+        "-sSfL",
+        "--proto",
+        "=https",
+        "--connect-timeout",
+        "20",
+        "--speed-limit",
+        "100",
+        "--speed-time",
+        "30",
+        "-o",
+        to,
+        url,
+    ])
+    .map(|_| ())
+}
+
+// --- reading what came ----------------------------------------------------------------
+
+type Commands = HashMap<String, Vec<String>>;
+
+#[derive(Deserialize)]
+struct Entry {
+    #[serde(default)]
+    pname: String,
+    #[serde(default)]
+    version: String,
+    #[serde(default)]
+    meta: Meta,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct Meta {
+    description: serde_json::Value,
+    main_program: serde_json::Value,
+    platforms: serde_json::Value,
+    broken: serde_json::Value,
+    insecure: serde_json::Value,
+    unfree: serde_json::Value,
+}
+
+/// The 400 MB of `packages.json`, read as it unpacks and never held whole.
+fn read_packages(packed: impl Read, commands: Option<&Commands>) -> Result<Vec<String>, String> {
+    struct List<'c>(&'c Option<&'c Commands>);
+    impl<'de> serde::de::DeserializeSeed<'de> for List<'_> {
+        type Value = Vec<String>;
+        fn deserialize<D: serde::Deserializer<'de>>(self, d: D) -> Result<Vec<String>, D::Error> {
+            d.deserialize_map(self)
+        }
+    }
+    impl<'de> Visitor<'de> for List<'_> {
+        type Value = Vec<String>;
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("packages")
+        }
+        fn visit_map<M: MapAccess<'de>>(self, mut m: M) -> Result<Vec<String>, M::Error> {
+            let platform = platform();
+            let mut out = Vec::new();
+            while let Some((attr, e)) = m.next_entry::<String, Entry>()? {
+                let has = self.0.and_then(|c| c.get(&attr));
+                out.push(line(&attr, &e, has, &platform));
+            }
+            Ok(out)
+        }
+    }
+    struct Top<'c>(Option<&'c Commands>);
+    impl<'de> Visitor<'de> for Top<'_> {
+        type Value = Vec<String>;
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("a list of packages")
+        }
+        fn visit_map<M: MapAccess<'de>>(self, mut m: M) -> Result<Vec<String>, M::Error> {
+            let mut out = Vec::new();
+            while let Some(key) = m.next_key::<String>()? {
+                if key == "packages" {
+                    out = m.next_value_seed(List(&self.0))?;
+                } else {
+                    m.next_value::<serde::de::IgnoredAny>()?;
+                }
+            }
+            Ok(out)
+        }
+    }
+    let open = brotli_decompressor::Decompressor::new(BufReader::new(packed), 64 * 1024);
+    let mut json = serde_json::Deserializer::from_reader(BufReader::with_capacity(1 << 20, open));
+    serde::Deserializer::deserialize_map(&mut json, Top(commands))
+        .map_err(|e| format!("couldn't read the list: {e}"))
+}
+
+/// One package, as the cache keeps it.
+fn line(attr: &str, e: &Entry, commands: Option<&Vec<String>>, platform: &str) -> String {
+    // Tabs and lines are what holds the file together.
+    let clean = |s: &str| {
+        let words: Vec<&str> = s.split_whitespace().collect();
+        crate::roots::printable(&words.join(" "))
+    };
+    let main = e.meta.main_program.as_str().unwrap_or("");
+    let others: Vec<&str> = commands
+        .into_iter()
+        .flatten()
+        .map(|c| c.as_str())
+        .filter(|c| *c != main && !c.contains(char::is_whitespace))
+        .collect();
+    let mut flags = String::new();
+    let is = |v: &serde_json::Value| v.as_bool() == Some(true);
+    for (v, f) in [
+        (&e.meta.unfree, 'u'),
+        (&e.meta.broken, 'b'),
+        (&e.meta.insecure, 'i'),
+    ] {
+        if is(v) {
+            flags.push(f);
+        }
+    }
+    let made_for = e.meta.platforms.as_array();
+    if made_for.is_some_and(|all| {
+        // Some are named in a way only Nix can tell.
+        all.iter().all(|p| p.is_string()) && !all.iter().any(|p| p.as_str() == Some(platform))
+    }) {
+        flags.push('p');
+    }
+    [
+        clean(attr),
+        clean(&e.pname),
+        clean(&e.version),
+        clean(main),
+        others.join(" "),
+        flags,
+        clean(e.meta.description.as_str().unwrap_or("")),
+    ]
+    .join("\t")
+}
+
+/// nix-index's file: zstd over entries like `31120x NUL n /bin/psql LF`,
+/// where `n` changes how much of the path before is shared, and one `p`
+/// entry after each package's files saying which package that was.
+fn read_index(mut f: impl Read) -> Result<Commands, String> {
+    let bad = |s: &str| format!("couldn't read the list of commands: {s}");
+    let mut head = [0; 12];
+    f.read_exact(&mut head).map_err(|e| bad(&e.to_string()))?;
+    if &head[..4] != b"NIXI" || head[4..] != 1u64.to_le_bytes() {
+        return Err(bad("it's a newer kind"));
+    }
+    let open = ruzstd::decoding::StreamingDecoder::new(BufReader::new(f))
+        .map_err(|e| bad(&e.to_string()))?;
+    let mut data = Vec::new();
+    // A hundred times what it is today is surely wrong.
+    open.take(1 << 30)
+        .read_to_end(&mut data)
+        .map_err(|e| bad(&e.to_string()))?;
+    entries(&data).ok_or_else(|| bad("it's damaged"))
+}
+
+fn entries(data: &[u8]) -> Option<Commands> {
+    #[derive(Deserialize)]
+    struct StorePath {
+        origin: Origin,
+    }
+    #[derive(Deserialize)]
+    struct Origin {
+        attr: String,
+        #[serde(default)]
+        toplevel: bool,
+    }
+    let mut out: BTreeMap<String, HashSet<String>> = BTreeMap::new();
+    let mut here: Vec<String> = Vec::new();
+    let (mut last, mut shared): (Vec<u8>, isize) = (Vec::new(), 0);
+    let mut rest = data;
+    while !rest.is_empty() {
+        let nul = rest.iter().position(|&b| b == 0)?;
+        let what = &rest[..nul];
+        rest = &rest[nul + 1..];
+        let (&b, r) = rest.split_first()?;
+        rest = r;
+        shared += if b == 0x80 {
+            let (two, r) = rest.split_at_checked(2)?;
+            rest = r;
+            i16::from_be_bytes([two[0], two[1]]) as isize
+        } else {
+            (b as i8) as isize
+        };
+        let end = rest.iter().position(|&b| b == b'\n')?;
+        let keep = usize::try_from(shared).ok().filter(|&n| n <= last.len())?;
+        last.truncate(keep);
+        last.extend_from_slice(&rest[..end]);
+        rest = &rest[end + 1..];
+        if what == b"p" {
+            let files = std::mem::take(&mut here);
+            let p: StorePath = serde_json::from_slice(&last).ok()?;
+            if p.origin.toplevel {
+                out.entry(p.origin.attr).or_default().extend(files);
+            }
+        } else if matches!(what.last(), Some(b'x' | b's'))
+            && let Some(name) = last.strip_prefix(b"/bin/")
+            && let Ok(name) = std::str::from_utf8(name)
+            // Wrapped programs leave `.foo-wrapped` behind.
+            && !name.starts_with('.')
+            && !name.contains('/')
+        {
+            here.push(name.to_string());
+        }
+    }
+    let sorted = |s: HashSet<String>| {
+        let mut v: Vec<String> = s.into_iter().collect();
+        v.sort_unstable();
+        v
+    };
+    Some(out.into_iter().map(|(k, v)| (k, sorted(v))).collect())
+}
+
+impl Packages {
+    /// A handful of packages, for tests.
+    pub fn sample() -> Packages {
+        let text = [
+            head_line("nixos-25.11", true, ""),
+            "postgresql\tpostgresql\t18.7\tpsql\tpg_dump pg_isready\t\tPowerful, open source object-relational database system".into(),
+            "postgresql_17\tpostgresql\t17.12\tpsql\tpg_dump pg_isready\t\tPowerful, open source object-relational database system".into(),
+            "python3Packages.requests\trequests\t2.32.5\t\t\t\tHTTP library for Python".into(),
+            "ripgrep\tripgrep\t15.1.0\trg\t\t\tUtility that combines the usability of The Silver Searcher with the raw speed of grep, to search recursively".into(),
+            "vscode\tvscode\t1.107.0\tcode\t\tu\tCode editor developed by Microsoft".into(),
+            "xnest\txnest\t1.0\t\t\tp\tOnly for other machines".into(),
+        ];
+        let text = text.join("\n") + "\n";
+        Packages::new(text).expect("well formed")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn list() -> Packages {
+        Packages::sample()
+    }
+
+    fn found(q: &str) -> Vec<(String, Why)> {
+        let l = list();
+        let (hits, _) = l.search(q, 10);
+        hits.into_iter()
+            .map(|h| (l.get(h.index).attr.to_string(), h.why))
+            .collect()
+    }
+
+    fn names(q: &str) -> Vec<String> {
+        found(q).into_iter().map(|f| f.0).collect()
+    }
+
+    #[test]
+    fn the_likeliest_comes_first() {
+        // The plain name before a version of it, and a library last.
+        assert_eq!(names("postgresql")[..2], ["postgresql", "postgresql_17"]);
+        assert_eq!(names("requests"), ["python3Packages.requests"]);
+        // By command: the main one, or any.
+        let c = |s: &str| Why::Command(s.into());
+        assert_eq!(found("rg")[0], ("ripgrep".into(), c("rg")));
+        assert_eq!(
+            found("pg_isready")[0],
+            ("postgresql".into(), c("pg_isready"))
+        );
+        assert_eq!(found("PG_ISREADY")[0].0, "postgresql");
+        // By what it's for, every word of it.
+        assert_eq!(
+            found("search recursively"),
+            [("ripgrep".into(), Why::About)]
+        );
+        assert!(names("zzz").is_empty());
+        assert!(names(" ").is_empty());
+        // A version is not a name.
+        assert!(names("17.12").is_empty());
+    }
+
+    #[test]
+    fn limits_keep_the_best() {
+        let l = list();
+        let (hits, total) = l.search("p", 1);
+        assert!(total > 1);
+        assert_eq!(hits.len(), 1);
+    }
+
+    #[test]
+    fn packages_json_becomes_lines() {
+        let json = r#"{"version": 2, "packages": {
+            "vscode": {"pname": "vscode", "version": "1.1", "name": "x", "system": "y",
+              "meta": {"description": "Code\teditor\nby M", "mainProgram": "code",
+                       "unfree": true, "platforms": ["z80-cpm"], "maintainers": [{"a": 1}]}},
+            "odd": {"meta": {"description": null, "platforms": [{"k": 1}]}}
+        }}"#;
+        // brotli has no compressor here: read the JSON through the same door.
+        let mut d = serde_json::Deserializer::from_str(json);
+        let v = serde_json::Value::deserialize(&mut d).unwrap();
+        let entry =
+            |a: &str| -> Entry { serde_json::from_value(v["packages"][a].clone()).unwrap() };
+        let commands = vec!["code".to_string(), "code-tunnel".to_string()];
+        let l = line("vscode", &entry("vscode"), Some(&commands), "aarch64-linux");
+        let p = Package::parse(&l);
+        assert_eq!(p.about, "Code editor by M");
+        assert_eq!(p.commands().collect::<Vec<_>>(), ["code", "code-tunnel"]);
+        assert!(p.unfree() && p.elsewhere() && !p.broken());
+        let l = line("odd", &entry("odd"), None, "aarch64-linux");
+        assert!(!Package::parse(&l).elsewhere());
+    }
+
+    #[test]
+    fn index_entries_unfold() {
+        let mut d: Vec<u8> = Vec::new();
+        let mut put = |what: &str, diff: &[u8], tail: &str| {
+            d.extend(what.as_bytes());
+            d.push(0);
+            d.extend(diff);
+            d.extend(tail.as_bytes());
+            d.push(b'\n');
+        };
+        put("10x", &[0], "/bin/psql");
+        // Shares "/bin/p": six more than before.
+        put("11x", &[6], "g_isready");
+        put("5r", &[0xff], "README");
+        put(
+            "p",
+            &[0x80, 0xff, 0xfb],
+            r#"{"origin":{"attr":"postgresql","toplevel":true}}"#,
+        );
+        put("1x", &[0], "/bin/inner");
+        put(
+            "p",
+            &[0],
+            r#"{"origin":{"attr":"hidden","toplevel":false}}"#,
+        );
+        let e = entries(&d).unwrap();
+        assert_eq!(e.len(), 1);
+        assert_eq!(e["postgresql"], ["pg_isready", "psql"]);
+        // Cut short, or pointing before the start: no, rather than a guess.
+        assert!(entries(&d[..d.len() - 3]).is_none());
+        assert!(entries(b"1x\0\x05/bin/a\n").is_none());
+    }
+
+    #[test]
+    fn headers_are_the_last_answers() {
+        let t = "HTTP/2 302\r\ncontent-length: 5\r\n\r\nHTTP/2 200\r\nContent-Length: 42\r\nlast-modified: Wed\r\n";
+        let h = headers(t).unwrap();
+        assert_eq!((h.bytes, h.when.as_str()), (42, "Wed"));
+        assert!(headers("HTTP/2 404\r\ncontent-length: 5\r\n").is_none());
+    }
+
+    #[test]
+    fn an_old_list_says_so() {
+        let mut l = list();
+        assert!(!l.stale());
+        l.checked = now() - 8 * 86_400;
+        assert!(l.stale());
+        assert!(Packages::new("something else\n".into()).is_none());
+    }
+}

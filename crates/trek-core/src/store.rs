@@ -80,6 +80,8 @@ pub struct Snapshot {
     /// False when the source could not say what `.drv` files build
     /// (the nix command fallback cannot).
     pub has_drv_outputs: bool,
+    /// Better names for paths Nix named badly.
+    labels: HashMap<u32, Box<str>>,
 }
 
 /// A raw path record before ids are assigned.
@@ -126,8 +128,41 @@ impl Snapshot {
 
     /// The part after the hash: `hello-2.12.3`.
     pub fn display_name(&self, id: u32) -> &str {
+        if let Some(l) = self.labels.get(&id) {
+            return l;
+        }
         let b = self.base_name(id);
         b.get(33..).unwrap_or(b)
+    }
+
+    /// Copies of nixpkgs go by "source" or "nixos-25.11…": says what they
+    /// are. Looks in the folders themselves.
+    pub fn name_nixpkgs(&mut self) {
+        for id in 0..self.len() as u32 {
+            let name = self.display_name(id);
+            let channel = name.starts_with("nixos-") || name.starts_with("nixpkgs-");
+            if name != "source" && name != "nixos" && !channel || self.is_derivation(id) {
+                continue;
+            }
+            let dir = std::path::PathBuf::from(self.full_path(id));
+            let mut roots = [dir.clone(), dir.join("nixos"), dir.join("nixpkgs")].into_iter();
+            let is = |d: &std::path::PathBuf| d.join("pkgs/top-level/all-packages.nix").exists();
+            let Some(root) = roots.find(is) else {
+                continue;
+            };
+            let version = match name.split_once('-').filter(|_| channel) {
+                Some((_, v)) => v.to_string(),
+                None => std::fs::read_to_string(root.join("lib/.version"))
+                    .map(|v| v.trim().to_string())
+                    .unwrap_or_default(),
+            };
+            let label = match version.is_empty() {
+                true => "nixpkgs".to_string(),
+                false => format!("nixpkgs-{version}"),
+            };
+            self.labels
+                .insert(id, crate::roots::printable(&label).into());
+        }
     }
 
     pub fn full_path(&self, id: u32) -> String {
@@ -216,6 +251,7 @@ impl Snapshot {
             deriver: vec![NONE; n],
             by_hash: HashMap::with_capacity(n),
             has_drv_outputs: true,
+            labels: HashMap::new(),
             ..Default::default()
         };
         for (i, p) in raw.iter().enumerate() {
@@ -283,6 +319,7 @@ fn read_database(conn: &rusqlite::Connection) -> rusqlite::Result<Snapshot> {
         by_hash: HashMap::with_capacity(cap),
         source: Some(Source::Database),
         has_drv_outputs: true,
+        labels: HashMap::new(),
         ..Default::default()
     };
     // Derivers are resolved after every path is known: only their hashes

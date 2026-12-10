@@ -17,6 +17,9 @@ with different vocabularies. nix-trek puts it in one place:
   you changed in your config but haven't applied yet.
 - **Why something is kept.** Select any path to see the roots holding it
   and what uses it directly, one level at a time.
+- **Search everything.** `/` looks in your store and in all of nixpkgs: by
+  name, by command (`pg_isready` is in `postgresql`) or by purpose. Then
+  it gives you the command to try it, install it or add it to your config.
 - **The Nix command behind every view**, one key away (`c`). Where Nix has no command for it, nix-trek says so.
 
 - **Safe cleanup.** Tick the old generations you can do without and see
@@ -41,6 +44,7 @@ nix run github:fernando-villalba/nix-trek -- status  # one screen of text
 | `nix-trek` | the full-screen app |
 | `nix-trek status` | how big is the store, what is garbage, is a reboot pending |
 | `nix-trek installed` | what is installed, and who asked for it: you, or NixOS by itself |
+| `nix-trek find <words>` | which package is it, and how do I get it? (`--update` gets the latest list of nixpkgs) |
 | `nix-trek cleanup` | what a cleanup would delete; it asks before doing it (`--older-than 30d`: old generations too) |
 | `nix-trek roots` | every GC root and what it frees alone |
 | `nix-trek shared` | shared space, grouped by exactly which roots keep it |
@@ -57,7 +61,7 @@ whenever the store changes, for desktop widgets. Piped output is plain
 tab-separated text.
 
 In the app: Enter shows what the selection needs (keep going down), `w`
-asks why it's here, `x` cleans up, `f` lists what removing a root would free, `/` searches the whole store by name, and `c`
+asks why it's here, `x` cleans up, `f` lists what removing a root would free, `/` searches your store and nixpkgs, and `c`
 lists the Nix commands for what you're looking at, each explained, ready to copy.
 Space leads to every root, and to the sharing map: shared space grouped by
 exactly which roots keep it. `?` explains the page you are on, and Nix
@@ -67,6 +71,10 @@ selected row.
 Nix hides from normal users which running program holds a path. Pass
 `--sudo` (or press `s` in the app) to name them: only `nix-store --gc
 --print-roots` runs elevated, never nix-trek itself.
+
+Searching nixpkgs takes a list of what is in it, which nix-trek downloads
+(12 MB, with `curl`) when you ask it to, and offers again after a week.
+It is the only thing it ever downloads.
 
 ### Settings
 

@@ -14,3 +14,8 @@ codegen-units = 1
 strip = true
 panic = "abort"
 opt-level = 3
+
+# Unpacking and reading the list of nixpkgs (`nixpkgs.rs`) is unbearable
+# without.
+[profile.dev.package."*"]
+opt-level = 2

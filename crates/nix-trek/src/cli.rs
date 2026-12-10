@@ -7,7 +7,7 @@
 use std::fmt::Write as _;
 
 use trek_core::commands::{self, Shown};
-use trek_core::format::{bytes, count, ellipsize, plural};
+use trek_core::format::{age, bytes, count, ellipsize, plural};
 use trek_core::load::Loaded;
 use trek_core::report::{self, Limit, Warning};
 use trek_core::roots::Category;
@@ -411,6 +411,100 @@ pub fn roots(l: &Loaded, p: &Painter, plain: bool) -> String {
     let _ = writeln!(o);
     let _ = writeln!(o, "{}", p.paint(Token::Muted, "frees alone: what gc could delete if that root's links were removed. Shared space is credited to no single root."));
     let _ = writeln!(o, "{}", shown(p, &commands::roots()));
+    o
+}
+
+/// What matches: in the store, and in nixpkgs.
+pub fn find(doc: &report::FindDoc, p: &Painter, plain: bool) -> String {
+    let mut o = String::new();
+    if plain {
+        for s in &doc.store {
+            let _ = writeln!(o, "store\t{}\t{}", s.name, s.path);
+        }
+        for f in &doc.packages {
+            let _ = writeln!(
+                o,
+                "nixpkgs\t{}\t{}\t{}\t{}",
+                f.attr,
+                f.version,
+                f.command.as_deref().unwrap_or_default(),
+                f.description
+            );
+        }
+        return o;
+    }
+    let head = |o: &mut String, title: &str, n: usize, more: &str| {
+        let n = plural(n as u64, "result", "results");
+        let _ = writeln!(
+            o,
+            "{}  {}",
+            p.paint(Token::Heading, title),
+            p.paint(Token::Muted, format!("{n}{more}"))
+        );
+    };
+    let more = |o: &mut String, shown: usize, total: usize| {
+        if total > shown {
+            let s = format!("  … and {} more", count((total - shown) as u64));
+            let _ = writeln!(o, "{}", p.paint(Token::Muted, s));
+        }
+    };
+    head(&mut o, "in your store", doc.store_total, "");
+    for s in doc.store.iter().take(8) {
+        let _ = writeln!(o, "  {}  {}", rpad(&bytes(s.size_bytes), 9), s.name);
+    }
+    more(&mut o, doc.store.len().min(8), doc.store_total);
+    o.push('\n');
+    let Some(list) = &doc.list else {
+        let _ = writeln!(o, "{}", p.paint(Token::Heading, "all of nixpkgs"));
+        let _ = writeln!(
+            o,
+            "  not downloaded yet: nix-trek find --update gets the list ({})",
+            trek_core::nixpkgs::DOWNLOAD
+        );
+        return o;
+    };
+    let when = age(trek_core::load::now().saturating_sub(list.checked_at));
+    let when = match when.as_str() {
+        "just now" => when,
+        _ => format!("{when} ago"),
+    };
+    let from = format!(", {} as of {when}", list.channel);
+    head(&mut o, "all of nixpkgs", doc.packages_total, &from);
+    let shown = doc.packages.iter().take(12);
+    let label = |f: &report::FindPackage| format!("{} {}", f.attr, f.version);
+    let w = shown.clone().map(|f| label(f).width()).max().unwrap_or(0);
+    for f in shown {
+        let why = match &f.command {
+            Some(c) => format!("has the command {c}"),
+            None => f.description.clone(),
+        };
+        let here = if f.here { "  (you have it)" } else { "" };
+        let _ = writeln!(
+            o,
+            "  {}  {}{}",
+            pad(&label(f), w),
+            p.paint(Token::Muted, ellipsize(&why, 70)),
+            p.paint(Token::Live, here)
+        );
+    }
+    more(&mut o, doc.packages.len().min(12), doc.packages_total);
+    if let Some(f) = doc.packages.first() {
+        let _ = writeln!(
+            o,
+            "\n{}",
+            p.paint(Token::Heading, format!("to get {}", f.attr))
+        );
+        for i in &f.install {
+            let _ = writeln!(o, "  {}", p.paint(Token::Muted, &i.how));
+            let _ = writeln!(o, "    {}", i.command);
+        }
+    }
+    if trek_core::load::now().saturating_sub(list.checked_at)
+        >= trek_core::nixpkgs::STALE_DAYS * 86_400
+    {
+        let s = "\nThis list is getting old: nix-trek find --update";
+        let _ = writeln!(o, "{}", p.paint(Token::Warn, s));
+    }
     o
 }
 

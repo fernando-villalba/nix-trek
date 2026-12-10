@@ -536,6 +536,40 @@ definition of `environment.systemPackages`, the file it is in.
   not garbage.
 - Not offered: deleting `result` links and dev shells. They are your files.
 
+### Finding packages (built 2026-12-10)
+
+`/` is one search over two places: what is in the store, then all of
+nixpkgs. You shouldn't have to know whether you have something before you
+can look for it.
+
+- **A list is downloaded, once you say so.** Nothing on a machine can
+  answer "which package has `pg_isready`?": the recipes (nixpkgs' source)
+  may be there, but reading them all took 43 s, and no recipe says which
+  commands come out. So: `packages.json.br` of the channel (names, what
+  they're for; 9–11 MB) and nix-index-database's small index (commands;
+  2 MB). Fetched with `curl`, so nix-trek has no network code.
+- **Boiled down**: 422 MB unpacked becomes a 13 MB file in
+  `~/.cache/nix-trek`, a line per package. Getting it took 5.4 s in all,
+  with a peak of 113 MB while unpacking; a search takes 0.1 s and never
+  more than 30 MB (Mac, 152,677 packages).
+- **Which nixpkgs**: `nixos-<version>` on NixOS, else `nixpkgs-unstable`,
+  so versions match what `nixpkgs#…` means there.
+- **Staying fresh**: the search says how old its list is. After a week it
+  offers a newer one; `u` gets it any time. The server is asked when its
+  lists changed first, so nothing is downloaded twice. Never by itself.
+- **Ranking**: its name, its main command, any command, a prefix, part of
+  a name, then what it's for. Libraries inside sets (`python3Packages.…`)
+  and packages for other machines come later.
+- **nix-trek doesn't install.** Enter or `c` on a package lists the ways,
+  ready to copy: run it once, a shell, your profile, a line for NixOS,
+  nix-darwin or Home Manager. They suit the machine: older commands
+  without flakes, the extra words for non-free software.
+- **Limits**: the index leaves out packages Nix's public server doesn't
+  have, mostly non-free ones (their names are still found), and describes
+  unstable, so on a stable NixOS a few commands may be missing or extra.
+- Copies of nixpkgs in the store are named `nixpkgs-25.11` rather than
+  Nix's `source` or `nixos-25.11…`; the inspector gives the real name.
+
 **Help (`?`)** belongs to the page: what it shows, the keys that matter on
 it, then questions a newcomer would have ("What's a root?"), closed until
 opened. Answers use this machine's own numbers ("You have 118"). Symbols,
@@ -1269,8 +1303,6 @@ downloading again."*
 ### Open
 
 - **Declared at, line level:** feasible at all for `systemPackages`?
-- **Program → package without `nix-index`:** is local-store-only search
-  useful, or misleading?
 - **Assertion tool:** `nix-trek check`, or a separate binary? With a shared
   query layer, merging is cheap; keeping it separate keeps each tool to one
   question. Decide when we start it.
@@ -1382,8 +1414,8 @@ the screens.
    Done: `definitionsWithLocations` tells them apart (section 7).
 4. ~~**Cleanup**, inside Space: preview, then gc; chosen
    generations too; the boot menu.~~ Done (section 7).
-5. **Find anything**: search that also answers "which package gives me
-   `pg_isready`?".
+5. ~~**Find anything**: search that also answers "which package gives me
+   `pg_isready`?".~~ Done (section 7).
 6. **Update preview** (section 15). Can wait until after going public.
 7. **Go public**: review, docs, a fresh repo.
 

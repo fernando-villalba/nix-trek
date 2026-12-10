@@ -19,6 +19,7 @@ pub mod history;
 pub mod insights;
 pub mod installed;
 pub mod load;
+pub mod nixpkgs;
 pub mod report;
 pub mod roots;
 pub mod sharing;

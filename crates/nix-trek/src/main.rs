@@ -31,6 +31,7 @@ USAGE
   nix-trek                      open the full-screen app
   nix-trek status               the store at a glance: size, kept, shared, garbage
   nix-trek installed            what is installed, and who asked for it (reads your NixOS config)
+  nix-trek find <words>         search your store and all of nixpkgs: by name, command or purpose
   nix-trek cleanup              what a cleanup would delete; asks before doing it
   nix-trek roots                every GC root, with what it frees alone
   nix-trek shared               shared space, grouped by the exact roots that share it
@@ -46,6 +47,7 @@ OPTIONS
   --no-config       installed only: don't read the config, so it can't say who asked
   --older-than <n>d cleanup only: also delete generations made over n days ago
   --yes             cleanup only: don't ask
+  --update          find only: get the latest list of nixpkgs first (12 MB)
   --watch           status only: print again whenever the store, roots or profiles change
   --sudo            read GC roots with sudo, to name the running programs Nix hides
   --color <when>    auto, always or never                 [NIX_TREK_COLOR]
@@ -68,6 +70,8 @@ enum Cmd {
     Status,
     Installed,
     Cleanup,
+    /// What for. Empty: only to update the list.
+    Find(String),
     Roots,
     Shared,
     Impact(String),
@@ -88,6 +92,7 @@ struct Args {
     /// Days.
     older_than: Option<u64>,
     yes: bool,
+    update: bool,
     sudo: bool,
     flags: HashMap<&'static str, String>,
 }
@@ -103,6 +108,7 @@ fn parse_args() -> Result<Args, String> {
         no_config: false,
         older_than: None,
         yes: false,
+        update: false,
         sudo: false,
         flags: HashMap::new(),
     };
@@ -116,6 +122,7 @@ fn parse_args() -> Result<Args, String> {
             Long("build") => a.build = true,
             Long("no-config") => a.no_config = true,
             Long("yes") => a.yes = true,
+            Long("update") => a.update = true,
             Long("older-than") => {
                 let v = p.value().and_then(|v| v.string());
                 let v = v.map_err(|e| e.to_string())?;
@@ -143,6 +150,13 @@ fn parse_args() -> Result<Args, String> {
         Some("status") => Cmd::Status,
         Some("installed") => Cmd::Installed,
         Some("cleanup") => Cmd::Cleanup,
+        Some("find") => {
+            let words: Vec<String> = pos.by_ref().collect();
+            if words.is_empty() && !a.update {
+                return Err("find needs something to look for: nix-trek find pg_isready".into());
+            }
+            Cmd::Find(words.join(" "))
+        }
         Some("roots") => Cmd::Roots,
         Some("shared") => Cmd::Shared,
         Some("config") => Cmd::Config,
@@ -171,6 +185,9 @@ fn parse_args() -> Result<Args, String> {
     }
     if (a.older_than.is_some() || a.yes) && a.cmd != Cmd::Cleanup {
         return Err("--older-than and --yes work with `cleanup` only".into());
+    }
+    if a.update && !matches!(a.cmd, Cmd::Find(_)) {
+        return Err("--update works with `find` only".into());
     }
     if a.yes && a.json {
         return Err("--json only shows what a cleanup would do; leave out --yes".into());
@@ -342,6 +359,15 @@ fn main() -> ExitCode {
                 Err(e) => fail(false, "tui", &e, 1),
             }
         }
+        Cmd::Find(ref q) if args.update => match update_list(args.json) {
+            Err(e) => fail(args.json, "download", &e, 1),
+            Ok(_) if q.is_empty() => ExitCode::SUCCESS,
+            Ok(list) => run_find(&args, q, Some(list), &opts, &painter, plain),
+        },
+        Cmd::Find(ref q) => {
+            let list = trek_core::nixpkgs::Packages::load();
+            run_find(&args, q, list, &opts, &painter, plain)
+        }
         Cmd::Status if args.watch => watch_status(&opts, &painter, plain, args.json, args.sudo),
         cmd => {
             let l = match load(&opts, if args.sudo { Sudo::Ask } else { Sudo::No }) {
@@ -504,6 +530,61 @@ fn main() -> ExitCode {
             ExitCode::from(code)
         }
     }
+}
+
+fn run_find(
+    args: &Args,
+    q: &str,
+    list: Option<trek_core::nixpkgs::Packages>,
+    opts: &LoadOptions,
+    painter: &Painter,
+    plain: bool,
+) -> ExitCode {
+    let l = match load(opts, if args.sudo { Sudo::Ask } else { Sudo::No }) {
+        Ok(l) => l,
+        Err(e) => return fail(args.json, "load", &e, 1),
+    };
+    let doc = report::find_doc(&l, list.as_ref(), q);
+    if args.json {
+        print_json(&doc, true);
+    } else {
+        print!("{}", cli::find(&doc, painter, plain));
+        if plain && list.is_none() {
+            eprintln!("nix-trek: only the store was searched; --update gets the list of nixpkgs");
+        }
+    }
+    ExitCode::SUCCESS
+}
+
+/// Gets the list of nixpkgs, saying so on stderr.
+fn update_list(quiet: bool) -> Result<trek_core::nixpkgs::Packages, String> {
+    let nixos = std::path::Path::new("/etc/NIXOS").exists();
+    let fetch = trek_core::nixpkgs::Fetch::default();
+    let tty = !quiet && std::io::stderr().is_terminal();
+    let r = std::thread::scope(|s| {
+        let run = s.spawn(|| fetch.run(nixos, trek_core::system::is_root()));
+        while tty && !run.is_finished() {
+            match fetch.progress() {
+                k if k < 1.0 => {
+                    eprint!("\r\x1b[Kdownloading the list of nixpkgs… {:.0}%", k * 100.0)
+                }
+                _ => eprint!("\r\x1b[Kunpacking it…"),
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        run.join().expect("the download thread panicked")
+    });
+    if tty {
+        eprint!("\r\x1b[K");
+    }
+    if let (Ok(l), false) = (&r, quiet) {
+        eprintln!(
+            "{}: {} packages",
+            l.channel,
+            trek_core::format::count(l.len() as u64)
+        );
+    }
+    r
 }
 
 /// Asks on the terminal. Without one there's nobody to ask: no.

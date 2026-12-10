@@ -302,6 +302,39 @@ has Nix evaluate your config (a few seconds, nothing is built);
 
 Use `kind`, not `title`: titles may be reworded.
 
+## `nix-trek find <words> --json`
+
+What matches in the store and in nixpkgs, at most 50 of each.
+
+```json
+{
+  "schema": 1,
+  "query": "pg_isready",
+  "store": [], "store_total": 0,
+  "list": {"channel": "nixos-25.11", "checked_at": 1796939220, "packages": 132579, "knows_commands": true},
+  "packages": [
+    {
+      "attr": "postgresql", "name": "postgresql", "version": "17.10",
+      "description": "Powerful, open source object-relational database system",
+      "command": "pg_isready", "commands": ["psql", "pg_dump", "pg_isready"],
+      "here": false, "unfree": false, "broken": false, "insecure": false, "unsupported": false,
+      "install": [
+        {"kind": "shell", "how": "try it, without installing", "command": "nix shell nixpkgs#postgresql"}
+      ]
+    }
+  ],
+  "packages_total": 7
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `list` | the list of nixpkgs that was searched; `null` when none is downloaded (`--update` does) |
+| `packages[].command` | the command that matched, if that's why it's here |
+| `packages[].here` | this very version is in the store, and kept |
+| `packages[].unsupported` | made for other kinds of machine |
+| `install[].kind` | `run`, `shell`, `profile` or `config` |
+
 ## `nix-trek cleanup --json`
 
 What a cleanup would do. It never does it: with `--json` nothing is deleted.
@@ -377,6 +410,9 @@ Fields: frees-alone bytes, closure bytes, category, target, description.
 
 `nix-trek installed` piped: group kind, name, version, bytes, where it
 comes from, path.
+
+`nix-trek find` piped: `store`, name, path; or `nixpkgs`, name to install
+it by, version, the command that matched, description.
 
 `nix-trek cleanup` piped: lines that start with `frees` (bytes, paths),
 `step` (what, command) or `generation` (profile, number, `goes`, `could_go`

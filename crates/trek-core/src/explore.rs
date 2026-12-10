@@ -257,12 +257,20 @@ pub fn search(snap: &Snapshot, a: &Analysis, query: &str, limit: usize) -> (Vec<
         return (vec![], 0);
     }
     let mut hits: Vec<u32> = (0..snap.len() as u32)
-        .filter(|&v| snap.display_name(v).to_lowercase().contains(&q))
+        .filter(|&v| {
+            let real = snap.base_name(v);
+            let real = real.get(33..).unwrap_or(real);
+            let named = snap.display_name(v);
+            named.to_lowercase().contains(&q) || real.to_lowercase().contains(&q)
+        })
         .collect();
     let total = hits.len();
     hits.sort_by_key(|&v| {
         (
             a.mask[v as usize] == 0,
+            // What a search is after, before the recipes for it.
+            snap.is_derivation(v),
+            !snap.display_name(v).to_lowercase().starts_with(&q),
             std::cmp::Reverse(snap.nar_size[v as usize]),
         )
     });

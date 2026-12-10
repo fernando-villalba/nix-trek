@@ -308,12 +308,17 @@ impl Origins {
 
 // --- remembering it ---------------------------------------------------------
 
-fn cache_file() -> Option<PathBuf> {
+/// Where nix-trek keeps what it works out.
+pub(crate) fn cache_dir() -> Option<PathBuf> {
     let dir = std::env::var_os("XDG_CACHE_HOME")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
         .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".cache")))?;
-    Some(dir.join("nix-trek").join("origins-1.json"))
+    Some(dir.join("nix-trek"))
+}
+
+fn cache_file() -> Option<PathBuf> {
+    Some(cache_dir()?.join("origins-1.json"))
 }
 
 /// What an earlier run found out about the system running now. A store

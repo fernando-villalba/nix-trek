@@ -77,7 +77,7 @@ fn part(p: &str, meaning: &'static str) -> Part {
     }
 }
 
-pub(crate) fn quote(path: &str) -> String {
+pub fn quote(path: &str) -> String {
     if path
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || "/._-+=:@".contains(c))
@@ -511,6 +511,164 @@ pub fn shared_groups() -> Shown {
     }
 }
 
+/// One way to get a package that isn't here.
+pub struct Way {
+    /// What kind of way: "try it", "keep it", "in your config".
+    pub group: &'static str,
+    pub label: &'static str,
+    pub shown: Shown,
+}
+
+/// Every way to get a package, the least lasting first. `command`: the one
+/// you were looking for.
+pub fn ways(sys: &System, p: &crate::nixpkgs::Package, command: Option<&str>) -> Vec<Way> {
+    const STORE: &str = "downloads it into the store; once nothing needs it, a cleanup takes it \
+                         away again";
+    const KEEP: &str = "adds it to your profile, as a new generation";
+    const CONFIG: &str =
+        "nothing yet: it's a line for your config, and the next rebuild installs it";
+    let (attr, flakes) = (p.attr, sys.nix_command_enabled && sys.flakes_enabled);
+    // "Yes, non-free software too", for one command.
+    let (allow, impure) = match p.unfree() {
+        true => ("NIXPKGS_ALLOW_UNFREE=1 ", " --impure"),
+        false => ("", ""),
+    };
+    let from = format!("nixpkgs#{}", quote(attr));
+    let mut out = Vec::new();
+    let mut add = |group, label, changes, shown: Shown| {
+        let mut shown = Shown {
+            changes: Some(changes),
+            ..shown
+        };
+        if p.unfree() && changes != CONFIG {
+            shown.parts.push(part(
+                "NIXPKGS_ALLOW_UNFREE=1",
+                "it isn't free software, and Nix wants to hear that you know",
+            ));
+            if flakes {
+                shown
+                    .parts
+                    .push(part("--impure", "lets Nix see that setting"));
+            }
+        }
+        out.push(Way {
+            group,
+            label,
+            shown,
+        });
+    };
+    let old = Some("your Nix config hasn't turned on flakes, so these are the older commands");
+    let run = command
+        .or(Some(p.main))
+        .filter(|c| !c.is_empty())
+        .or_else(|| p.commands().next());
+
+    const TRY: &str = "try it, without installing";
+    if let Some(run) = run {
+        let just = "Runs it, and leaves nothing installed.";
+        let shown = if !flakes {
+            let c = format!("{allow}nix-shell -p {attr} --run {}", quote(run));
+            shown(c, old, just, vec![part("-p", "a shell with this package")])
+        } else if run == p.main {
+            let c = format!("{allow}nix run{impure} {from}");
+            let parts = vec![part("run", "runs a package's main command")];
+            shown(c, None, just, parts)
+        } else {
+            let c = format!("{allow}nix shell{impure} {from} --command {}", quote(run));
+            let parts = vec![part(
+                "--command",
+                "which command: without it, you get a shell",
+            )];
+            shown(c, None, just, parts)
+        };
+        add(TRY, "run", STORE, shown);
+    }
+    let shell = "Opens a shell that has it. Leave the shell and it's gone.";
+    add(TRY, "shell", STORE, {
+        match flakes {
+            true => shown(
+                format!("{allow}nix shell{impure} {from}"),
+                None,
+                shell,
+                vec![],
+            ),
+            false => shown(format!("{allow}nix-shell -p {attr}"), old, shell, vec![]),
+        }
+    });
+
+    let keep = "Installs it for you, until you remove it.";
+    add("install it, just for you", "profile", KEEP, {
+        if flakes {
+            // Renamed in 2.30; Lix, whose versions start at 2.90, kept it.
+            let v = sys.nix_version.as_deref().unwrap_or("");
+            let mut v = v.split('.').map(|n| n.parse::<u32>().unwrap_or(0));
+            let v = (v.next().unwrap_or(0), v.next().unwrap_or(0));
+            let add = match ((2, 30)..(2, 90)).contains(&v) {
+                true => "add",
+                false => "install",
+            };
+            let c = format!("{allow}nix profile {add}{impure} {from}");
+            let parts = vec![part("profile", "your own set of packages")];
+            shown(c, None, keep, parts)
+        } else {
+            let channel = if sys.nixos { "nixos" } else { "nixpkgs" };
+            let c = format!("{allow}nix-env -iA {channel}.{attr}");
+            let parts = vec![part("-iA", "install, by its name in nixpkgs")];
+            shown(c, old, keep, parts)
+        }
+    });
+
+    // Names that aren't plain words take quotes in Nix code.
+    let plain = |s: &str| {
+        s.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "_-'".contains(c))
+    };
+    let words = attr.split('.').map(|w| match plain(w) {
+        true => w.to_string(),
+        false => format!("\"{}\"", w.trim_matches('"')),
+    });
+    let pkgs = format!("pkgs.{}", words.collect::<Vec<_>>().join("."));
+    let mut config = |group, option: &str, what: &str, file: &'static str| {
+        let mut parts = vec![part(option, file)];
+        if p.unfree() {
+            parts.push(part(
+                "nixpkgs.config.allowUnfree = true;",
+                "add this line too: it isn't free software",
+            ));
+        }
+        let line = format!("{option} = [ {pkgs} ];");
+        add(group, "config", CONFIG, shown(line, None, what, parts));
+    };
+    const LIST: &str = "the packages you have asked for. If your config has this list already, \
+                        put only the name in it: Nix refuses a second one in the same file";
+    if sys.nixos || sys.os == "macos" {
+        let (group, what) = match sys.nixos {
+            true => (
+                "in your NixOS config, for everyone",
+                "Put this in configuration.nix, then: sudo nixos-rebuild switch",
+            ),
+            false => (
+                "in your nix-darwin config, if you use that",
+                "Put this in configuration.nix, then: sudo darwin-rebuild switch",
+            ),
+        };
+        config(group, "environment.systemPackages", what, LIST);
+    }
+    config(
+        "in your Home Manager config, if you use that",
+        "home.packages",
+        "Put this in home.nix, then: home-manager switch",
+        LIST,
+    );
+    out
+}
+
+/// Whether a "command" is really a line for a config.
+pub fn is_config(s: &Shown) -> bool {
+    s.command.as_ref().is_some_and(|c| c.ends_with("];"))
+}
+
 /// One step of a cleanup.
 pub fn cleanup(step: &crate::cleanup::Step) -> Shown {
     use crate::cleanup::StepKind::*;
@@ -565,6 +723,7 @@ mod tests {
             nixos: false,
             nix_version: None,
             nix_command_enabled: enabled,
+            flakes_enabled: enabled,
             keep_derivations: true,
             keep_outputs: false,
             auto_optimise_store: false,
@@ -599,6 +758,55 @@ mod tests {
         assert_eq!(
             roots_of("/home/a b/result").command.unwrap(),
             "nix-store --query --roots '/home/a b/result'"
+        );
+    }
+
+    #[test]
+    fn ways_to_get_a_package() {
+        let l = crate::nixpkgs::Packages::sample();
+        let get = |q: &str| l.get(l.search(q, 1).0[0].index);
+        let all = |s: &System, q: &str, c: Option<&str>| -> Vec<String> {
+            let ways = ways(s, &get(q), c);
+            ways.into_iter().filter_map(|w| w.shown.command).collect()
+        };
+        let mut s = sys(true);
+        (s.nixos, s.nix_version) = (true, Some("2.31.5".into()));
+        assert_eq!(
+            all(&s, "ripgrep", Some("rg")),
+            [
+                "nix run nixpkgs#ripgrep",
+                "nix shell nixpkgs#ripgrep",
+                "nix profile add nixpkgs#ripgrep",
+                "environment.systemPackages = [ pkgs.ripgrep ];",
+                "home.packages = [ pkgs.ripgrep ];",
+            ]
+        );
+        // Not the main command: name it.
+        assert_eq!(
+            all(&s, "postgresql", Some("pg_isready"))[0],
+            "nix shell nixpkgs#postgresql --command pg_isready"
+        );
+        // A library has nothing to run.
+        assert!(all(&s, "requests", None)[0].starts_with("nix shell"));
+        let free = all(&s, "vscode", None);
+        assert_eq!(
+            free[0],
+            "NIXPKGS_ALLOW_UNFREE=1 nix run --impure nixpkgs#vscode"
+        );
+        // An older Nix, and one without flakes.
+        s.nix_version = Some("2.24.1".into());
+        assert_eq!(
+            all(&s, "rg", None)[2],
+            "nix profile install nixpkgs#ripgrep"
+        );
+        s.flakes_enabled = false;
+        assert_eq!(
+            all(&s, "rg", None)[..3],
+            [
+                "nix-shell -p ripgrep --run rg",
+                "nix-shell -p ripgrep",
+                "nix-env -iA nixos.ripgrep",
+            ]
         );
     }
 

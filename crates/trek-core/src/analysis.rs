@@ -397,6 +397,7 @@ mod tests {
             nixos: true,
             nix_version: None,
             nix_command_enabled: true,
+            flakes_enabled: true,
             keep_derivations: true,
             keep_outputs: false,
             auto_optimise_store: false,

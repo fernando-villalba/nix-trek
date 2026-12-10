@@ -77,7 +77,10 @@ pub fn load(opts: &LoadOptions, sudo_roots: Sudo) -> Result<Loaded, String> {
         });
         let t = Instant::now();
         let at = now();
-        let snap = Snapshot::load(opts);
+        let snap = Snapshot::load(opts).map(|mut s| {
+            s.name_nixpkgs();
+            s
+        });
         let snap_time = t.elapsed();
         (
             (snap, snap_time, at),

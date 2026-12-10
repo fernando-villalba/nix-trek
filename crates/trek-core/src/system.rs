@@ -15,6 +15,8 @@ pub struct System {
     /// Whether the user's own config enables the new CLI. When false, every
     /// `nix …` command we show must carry `--extra-experimental-features`.
     pub nix_command_enabled: bool,
+    /// Whether it also enables flakes: without, `nixpkgs#hello` is refused.
+    pub flakes_enabled: bool,
     /// gc keeps the `.drv` of every live output (Nix default: true).
     pub keep_derivations: bool,
     /// gc keeps the outputs of every live `.drv` (Nix default: false).
@@ -38,6 +40,7 @@ impl System {
             nixos: Path::new("/etc/NIXOS").exists(),
             nix_version: nix_version(),
             nix_command_enabled: true,
+            flakes_enabled: true,
             keep_derivations: true,
             keep_outputs: false,
             auto_optimise_store: false,
@@ -168,6 +171,10 @@ impl System {
                 .push("could not parse Nix settings; assuming defaults".into());
             return;
         };
+        let features = v.get("experimental-features");
+        if let Some(f) = features.and_then(|f| f.get("value")?.as_array()) {
+            self.flakes_enabled = f.iter().any(|f| f.as_str() == Some("flakes"));
+        }
         let get_bool = |k: &str| {
             v.get(k)
                 .and_then(|s| s.get("value"))
@@ -203,7 +210,7 @@ pub(crate) fn effective_uid() -> u32 {
     unsafe { libc_geteuid() }
 }
 
-fn is_root() -> bool {
+pub fn is_root() -> bool {
     effective_uid() == 0
 }
 

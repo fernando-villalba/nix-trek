@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use trek_core::analysis::{Impact, impact};
 use trek_core::build;
 use trek_core::cleanup::{self, Choice, Failure, Plan, Progress};
-use trek_core::explore::{Dep, Explorer, search};
+use trek_core::explore::{Dep, Explorer};
 use trek_core::format::{count, plural};
 use trek_core::graph::NONE;
 use trek_core::history::{Generation, Profile};
@@ -25,6 +25,7 @@ use trek_core::store::LoadOptions;
 use trek_core::watch::{Fingerprint, Watcher};
 
 use super::cleanup::Cleaning;
+use super::find::{self, List};
 use super::help::Help;
 use super::theme::Theme;
 use super::treemap;
@@ -119,6 +120,10 @@ pub struct GenRow {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Link {
+    /// All of this many store paths a search found.
+    AllFound(usize),
+    /// Download the list of nixpkgs.
+    GetList,
     /// The cleanup page.
     Cleanup,
     /// The button on it.
@@ -158,6 +163,7 @@ pub struct Facts<'a> {
     /// There is a config, and it takes a key press to read it.
     pub ask: bool,
     pub asked: &'a Asked,
+    pub find: find::Facts<'a>,
 }
 
 /// `Facts` from an app's fields, leaving the others free to change.
@@ -170,6 +176,12 @@ macro_rules! facts {
             places: &$app.places,
             ask: $app.config.is_some() && $app.asked == Asked::No,
             asked: &$app.asked,
+            find: find::Facts {
+                list: &$app.list,
+                fetching: $app.fetching.is_some(),
+                error: $app.list_error.as_deref(),
+                all: $app.all_found,
+            },
         }
     };
 }
@@ -198,6 +210,8 @@ pub enum Row {
     Recipe(u32, Option<u64>),
     /// A direct dependency, with its sizes.
     Dep(Dep),
+    /// A package of nixpkgs a search found, and why it did.
+    Found(usize, trek_core::nixpkgs::Why),
     /// Text with nothing to select, e.g. "nothing here".
     Note(String),
     /// A group heading inside a list; the cursor skips it.
@@ -346,6 +360,8 @@ pub enum Msg {
     Config(Result<Origins, String>),
     /// How a cleanup ended.
     Cleaned(Box<Result<Progress, Failure>>),
+    /// The list of nixpkgs, read or downloaded.
+    List(Result<Box<trek_core::nixpkgs::Packages>, String>),
 }
 
 pub struct App {
@@ -379,6 +395,13 @@ pub struct App {
     pub asked: Asked,
     /// The `flake` setting.
     flake: String,
+    /// The list of nixpkgs, and a download of it under way.
+    pub list: List,
+    pub fetching: Option<Arc<trek_core::nixpkgs::Fetch>>,
+    pub list_error: Option<String>,
+    /// The search page shows every store path it found.
+    pub all_found: bool,
+    pub(super) have: Option<Arc<trek_core::report::Have>>,
     /// The whole store's map, for home and space.
     store_map: Option<Vec<treemap::Group>>,
     page_map: Option<PageMap>,
@@ -434,6 +457,11 @@ impl App {
             ticked: BTreeSet::new(),
             plan: None,
             cleaning: None,
+            list: List::default(),
+            fetching: None,
+            list_error: None,
+            all_found: false,
+            have: None,
             want_sudo_cleanup: false,
             pretend: false,
             insights: Vec::new(),
@@ -494,6 +522,11 @@ impl App {
             ticked: BTreeSet::new(),
             plan: None,
             cleaning: None,
+            list: List::default(),
+            fetching: None,
+            list_error: None,
+            all_found: false,
+            have: None,
             want_sudo_cleanup: false,
             pretend: true,
             insights,
@@ -570,6 +603,7 @@ impl App {
                     self.rebuild_rows();
                 }
             }
+            Msg::List(r) => self.got_list(r),
             Msg::Cleaned(r) => self.cleaned(*r),
             Msg::Config(r) => {
                 let Some(d) = self.data.clone() else { return };
@@ -659,6 +693,7 @@ impl App {
                         self.origins = self.origins.take().or(origins);
                         self.places = Arc::new(installed::places(&l, self.origins.as_ref()));
                         self.store_map = None;
+                        self.have = None;
                         self.page_map = None;
                         self.data_seq = seq;
                         self.sharing = None;
@@ -807,6 +842,15 @@ impl App {
             Row::Link(Link::CleanNow) => return self.ask_cleanup(),
             Row::Gen(_) if here => return self.tick_selected(),
             Row::Link(Link::Cleanup) => View::Cleanup,
+            Row::Link(Link::GetList) => return self.get_list(),
+            Row::Link(Link::AllFound(_)) => {
+                self.all_found = true;
+                return self.rebuild_rows();
+            }
+            Row::Found(..) => {
+                self.command = self.ways_menu();
+                return;
+            }
             Row::Insight(i) => return self.follow(i),
             Row::Link(Link::ReadConfig) => return self.read_config(),
             Row::Link(link) => {
@@ -982,6 +1026,9 @@ impl App {
                         "already here, of what the build uses directly"
                     };
                     one(what.into(), here)
+                }
+                View::Search(_) if sel.is_none() => {
+                    ("your Nix store".into(), self.store_map().to_vec())
                 }
                 View::Generations | View::Why(_) | View::Search(_) => needs(sel?),
             };
@@ -1271,6 +1318,7 @@ impl App {
             return;
         }
         if !matches!(self.level().view, View::Search(_)) {
+            self.want_list();
             self.push(View::Search(String::new()));
         }
         self.typing = true;
@@ -1286,6 +1334,7 @@ impl App {
             return;
         };
         edit(q);
+        self.all_found = false;
         let (rows, truncated) = rows_for(
             d,
             &mut self.explorer,
@@ -1363,6 +1412,7 @@ impl App {
                 View::Needs(b) => format!("{} needs", short(d, b)),
                 View::NeedsAll(b) => format!("all {} needs", short(d, b)),
                 View::Build(b, _) => format!("building {}", short(d, b)),
+                View::Search(q) if q.is_empty() => "search".into(),
                 View::Search(q) => format!("search \"{}\"", trek_core::format::ellipsize(q, 24)),
                 View::Group(..) => "shared group".into(),
             })
@@ -1768,19 +1818,6 @@ pub fn rows_for(
             let all = e.closure_list(s, p);
             (all.into_iter().map(Row::Path).collect(), None)
         }
-        View::Search(q) => {
-            if q.trim().is_empty() {
-                return empty("type part of a name: zlib, python, firefox…");
-            }
-            let (hits, total) = search(s, a, q, ROW_LIMIT);
-            if hits.is_empty() {
-                empty("nothing in the store matches")
-            } else {
-                (
-                    hits.into_iter().map(Row::Path).collect(),
-                    (total > ROW_LIMIT).then_some(total),
-                )
-            }
-        }
+        View::Search(q) => find::rows(d, &facts.find, q),
     }
 }

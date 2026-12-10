@@ -34,6 +34,7 @@ pub fn system() -> System {
         nixos: true,
         nix_version: Some("2.31.5".into()),
         nix_command_enabled: true,
+        flakes_enabled: true,
         keep_derivations: true,
         keep_outputs: false,
         auto_optimise_store: false,

@@ -111,7 +111,10 @@ fn draw_page(f: &mut Frame, app: &mut App, area: Rect) {
     let p = panes(area, app.inspector);
     draw_main(f, app, p.list);
     if let Some(area) = p.map {
-        draw_map(f, app, area);
+        match app.found() {
+            Some(_) => super::find::ways_panel(f, app, area),
+            None => draw_map(f, app, area),
+        }
     }
     let Some(about) = p.about else { return };
     // Wide: what's inside the selection, beside its details.
@@ -302,6 +305,10 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
     if app.level().view == View::Cleanup {
         app.plan();
     }
+    let have = match app.level().view {
+        View::Search(_) => app.have(),
+        _ => None,
+    };
     let Some(d) = &app.data else {
         let b = block(&t, Line::default());
         let inner = b.inner(area);
@@ -398,6 +405,8 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
         choices: &app.choices,
         ticked: &app.ticked,
         plan: app.planned(),
+        app,
+        have: have.as_ref(),
         reading: app.asked == Asked::Reading,
         failed: matches!(app.asked, Asked::Failed(_)),
         focus: match app.selected_row() {
@@ -408,7 +417,7 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
     };
     let draw_row = |i: usize| {
         let line = row_line(&t, d, &level.view, &level.rows[i], &ctx, w);
-        if i == level.selected {
+        if i == level.selected && level.rows[i].selectable() {
             line.patch_style(t.selected())
         } else {
             line
@@ -589,12 +598,13 @@ fn view_heading<'a>(
         }
         View::Search(q) => {
             let cursor = if typing { "█" } else { "" };
-            heading_cols(
-                t,
-                &format!("SEARCH  {}{cursor}", ellipsize(q, 40)),
-                size_kept(w),
-                w,
-            )
+            Line::from(vec![
+                Span::styled("  / ", t.accent()),
+                Span::styled(
+                    format!("{}{cursor}", ellipsize(q, w.saturating_sub(8))),
+                    t.heading(),
+                ),
+            ])
         }
     }
 }
@@ -738,6 +748,8 @@ struct RowCtx<'s> {
     choices: &'s [trek_core::cleanup::Choice],
     ticked: &'s std::collections::BTreeSet<String>,
     plan: Option<&'s trek_core::cleanup::Plan>,
+    app: &'s App,
+    have: Option<&'s std::sync::Arc<report::Have>>,
     reading: bool,
     failed: bool,
     focus: Option<usize>,
@@ -904,6 +916,14 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, cx: &RowCtx, w: u
             )
         }
         Row::Insight(_) => Line::default(),
+        Row::Found(i, why) => match cx.app.packages() {
+            Some(l) => super::find::row(t, l, *i, why, super::find::here(cx.have, l, *i), w),
+            None => Line::default(),
+        },
+        Row::Section(sec) if matches!(view, View::Search(_)) => {
+            let (title, note) = sec.split_once('\t').unwrap_or((sec, ""));
+            super::home::section(t, &format!("  {title}"), note, w)
+        }
         Row::Place(i) => {
             let Some(p) = cx.places.get(*i) else {
                 return Line::default();
@@ -1023,6 +1043,15 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, cx: &RowCtx, w: u
             let (name, n) = match link {
                 Link::ReadConfig if cx.failed => ("try again", String::new()),
                 Link::ReadConfig => ("see which of these you asked for", String::new()),
+                Link::AllFound(n) => ("show them all", count(*n as u64)),
+                Link::GetList => {
+                    let label = super::find::get_label(&cx.app.list, cx.app.fetching.as_deref());
+                    return columns(
+                        vec![Span::styled(format!("  → {label}"), t.accent())],
+                        vec![],
+                        w,
+                    );
+                }
                 Link::Cleanup => ("clean up", format!("{} to free", bytes(a.garbage_bytes))),
                 Link::CleanNow => unreachable!("drawn above"),
                 Link::Roots => (
@@ -1288,11 +1317,24 @@ fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: bool) {
         Some(ref r) if r.path().is_some() => app.impact_of(r.path().unwrap()).cloned(),
         _ => None,
     };
+    let have = match row {
+        Some(Row::Found(..)) => app.have(),
+        _ => None,
+    };
     let Some(d) = &app.data else { return };
     let w = inner.width as usize;
     let lines = match &row {
         None => vec![Line::from(Span::styled("nothing selected", t.muted()))],
         Some(Row::Note(_) | Row::Section(_) | Row::Place(_)) => vec![],
+        Some(Row::Found(i, why)) => match app.packages() {
+            Some(l) => {
+                super::find::card(&t, l, *i, why, super::find::here(have.as_ref(), l, *i), w)
+            }
+            None => vec![],
+        },
+        Some(Row::Link(Link::GetList)) => {
+            super::find::list_card(&t, app.packages().map(|l| &**l), w)
+        }
         Some(Row::Link(Link::CleanNow)) => app
             .planned()
             .map(|p| super::cleanup::card(&t, p, w))
@@ -1739,6 +1781,12 @@ fn path_card<'a>(t: &Theme, d: &Loaded, p: u32, imp: Option<&Impact>, w: usize) 
         Line::from(""),
         kv(t, "alone", bytes(s.nar_size[p as usize])),
     ];
+    let real = s.base_name(p);
+    let real = real.get(33..).unwrap_or(real);
+    if real != s.display_name(p) {
+        out.push(kv(t, "Nix calls it", real.to_string()));
+        out.push(kv(t, "what it is", "the recipes for every package".into()));
+    }
     let Some(i) = imp else { return out };
     out.push(kv(
         t,
@@ -1922,6 +1970,7 @@ pub fn path_to_copy(app: &App) -> Option<String> {
         Row::Holder(i) | Row::Gen(GenRow { holder: i, .. }) => {
             Some(d.snapshot.full_path(d.analysis.holders[*i].target))
         }
+        Row::Found(i, _) => Some(app.packages()?.get(*i).attr.to_string()),
         r => r.path().map(|p| d.snapshot.full_path(p)),
     }
 }
@@ -1929,7 +1978,7 @@ pub fn path_to_copy(app: &App) -> Option<String> {
 fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
     let t = &app.theme;
     if app.typing {
-        let mut spans = vec![Span::styled(" type to search by name   ", t.muted())];
+        let mut spans = vec![Span::styled(" type to search   ", t.muted())];
         for (k, v) in [("↑↓", "move"), ("⏎", "done"), ("esc", "cancel")] {
             spans.push(Span::styled(k, t.accent()));
             spans.push(Span::styled(format!(" {v}  "), t.muted()));
@@ -1941,10 +1990,13 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
     // say "select a root" is left out.
     let mut keys: Vec<(&str, &str)> = vec![("↑↓", "move")];
     let cleanup = app.level().view == View::Cleanup;
+    let found = app.found().is_some();
     if app.can_open() {
         let does = match app.selected_row() {
             Some(Row::Gen(_)) if cleanup => "tick",
             Some(Row::Link(Link::CleanNow)) => "clean up",
+            Some(Row::Found(..)) => "how to get it",
+            Some(Row::Link(Link::GetList)) => "download",
             _ => "open",
         };
         keys.push(("⏎", does));
@@ -1975,6 +2027,12 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
     if app.can_why() {
         keys.push(("y", "copy path"));
     }
+    if found {
+        keys.push(("y", "copy name"));
+    }
+    if super::find::can_update(app) {
+        keys.push(("u", "update list"));
+    }
     if app.data.as_ref().is_some_and(|d| d.hidden_roots() > 0) {
         keys.push(("s", "sudo roots"));
     }
@@ -1986,7 +2044,7 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
             .sum::<usize>()
             + 1
     };
-    for drop in ["y", "r", "1-4", "s", "/", "b", "f", "c", "w", "a", "d"] {
+    for drop in ["u", "y", "r", "1-4", "s", "/", "b", "f", "c", "w", "a", "d"] {
         if width(&keys) <= area.width as usize {
             break;
         }
@@ -2090,6 +2148,9 @@ fn page_shown(d: &Loaded, view: &View, route: Option<u32>) -> Option<Shown> {
 /// page's command, and the same answers from nix-trek. The first is what
 /// `c` copied before the menu existed, so `c c` still copies it.
 pub fn command_menu(app: &mut App) -> Option<CommandMenu> {
+    if app.found().is_some() {
+        return app.ways_menu();
+    }
     let sel = app.selection_path();
     let view = app.level().view.clone();
     if view == View::Cleanup {
@@ -2256,6 +2317,10 @@ pub fn command_menu(app: &mut App) -> Option<CommandMenu> {
                 "What keeps it alive, and what removing those roots frees.",
             )
         }),
+        View::Search(q) if !q.trim().is_empty() => Some(script(
+            format!("find {}", commands::quote(q.trim())),
+            "The same search: your store, then all of nixpkgs.",
+        )),
         View::Search(_) => None,
         View::Group(..) => Some(shared_script()),
     };
@@ -2309,7 +2374,7 @@ fn command_details<'a>(t: &Theme, s: &'a Shown, inner: usize) -> Vec<Line<'a>> {
     let mut lines: Vec<Line> = Vec::new();
     match &s.command {
         Some(c) => lines.push(Line::from(vec![
-            Span::styled("$ ", t.accent()),
+            Span::styled(if commands::is_config(s) { "" } else { "$ " }, t.accent()),
             Span::styled(c.clone(), t.heading()),
         ])),
         None => lines.push(Line::from(Span::styled(
