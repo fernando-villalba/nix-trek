@@ -213,7 +213,7 @@ generation, then any root except a running program, then a running
 program; the route is the shortest from that kind of root. It follows gc's
 graph, so with `keep-derivations` a route can pass through a `.drv`.
 
-## `nix-trek closure <path|name> --json`
+## `nix-trek needs <path|name> --json`, `nix-trek closure <path|name> --json`
 
 What a path needs: its closure size and each direct dependency.
 
@@ -234,12 +234,13 @@ What a path needs: its closure size and each direct dependency.
 `only_via_*` is what the path would stop needing without that
 dependency: the part of its closure reached only through it. It is 0 when
 another dependency brings it in too. The answer depends only on the store,
-not on GC roots, so `closure` works even when roots can't be read.
+not on GC roots, so both commands work even when roots can't be read.
 
-With `--all` there is also `closure`: the path itself and everything it
+`needs` prints the document above. `closure` adds a `closure` list (and
+its first command is `nix-store -qR`): the path itself and everything it
 needs at any depth, biggest first, each as `{"path", "name",
-"size_bytes"}`. Piped as text, `--all` prints `needs`, size and path lines
-in place of the `dep` lines.
+"size_bytes"}`. Piped as text, `closure` prints `closure`, size and path
+lines in place of the `dep` lines.
 
 ## `nix-trek shared --json`
 

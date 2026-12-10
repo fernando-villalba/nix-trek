@@ -1,4 +1,4 @@
-//! Text output for `status`, `roots`, `impact`, `why` and `closure`.
+//! Text output for `status`, `roots`, `impact`, `why`, `needs` and `closure`.
 //!
 //! Two modes: **pretty** for a terminal (aligned, coloured, human sizes) and
 //! **plain** when piped (tab-separated, raw bytes, one record per line, for
@@ -744,6 +744,7 @@ pub fn why(
     o
 }
 
+/// `needs` (the first level) and `closure` (`all`: every level).
 pub fn closure(
     l: &Loaded,
     e: &mut trek_core::explore::Explorer,
@@ -760,7 +761,7 @@ pub fn closure(
         let _ = writeln!(o, "closure_paths\t{}", d.closure_paths);
         if let Some(all) = &d.closure {
             for x in all {
-                let _ = writeln!(o, "needs\t{}\t{}", x.size_bytes, x.path);
+                let _ = writeln!(o, "closure\t{}\t{}", x.size_bytes, x.path);
             }
             return o;
         }
@@ -793,7 +794,10 @@ pub fn closure(
             "{}",
             p.paint(
                 Token::Heading,
-                format!("ALL {} PATHS, ITSELF INCLUDED", all.len())
+                format!(
+                    "ITS CLOSURE: {}, ITSELF INCLUDED",
+                    plural(all.len() as u64, "PATH", "PATHS")
+                )
             )
         );
         for x in all {
@@ -841,7 +845,7 @@ pub fn closure(
             "{}",
             p.paint(
                 Token::Muted,
-                "only the first level down; --all lists everything, at every level"
+                "only the first level down; nix-trek closure lists every level"
             )
         );
     }

@@ -479,7 +479,7 @@ mod tests {
             "for this page",
             "the same answer from nix-trek",
             "nix-trek why",
-            "nix-trek closure",
+            "nix-trek needs",
         ] {
             assert!(s.contains(want), "missing {want}:\n{s}");
         }
@@ -659,7 +659,7 @@ mod tests {
         press(&mut app, KeyCode::Char('c'));
         let menu = render(&mut app, 160, 50);
         assert!(menu.contains("nix-store -qR"), "{menu}");
-        assert!(menu.contains("nix-trek closure --all"), "{menu}");
+        assert!(menu.contains("nix-trek closure"), "{menu}");
         press(&mut app, KeyCode::Esc);
         // Narrow still shows both modes.
         assert!(render(&mut app, 80, 30).contains("all 3"));

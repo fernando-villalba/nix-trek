@@ -1673,13 +1673,13 @@ pub fn command_menu(app: &mut App) -> Option<CommandMenu> {
         )),
         View::NeedsAll(_) => page_path.map(|p| {
             script(
-                format!("closure --all {}", s.full_path(p)),
+                format!("closure {}", s.full_path(p)),
                 "Everything it needs, at every level down, biggest first.",
             )
         }),
         View::Needs(_) => page_path.map(|p| {
             script(
-                format!("closure {}", s.full_path(p)),
+                format!("needs {}", s.full_path(p)),
                 "What it needs: each direct dependency with \"only via\" and \"with deps\".",
             )
         }),
@@ -1907,7 +1907,10 @@ fn draw_help(f: &mut Frame, app: &App, area: Rect) {
             "go up: why this is here (its roots, the route, its users)",
         ),
         key("f", "what removing this root would free"),
-        key("a", "on a needs page: direct needs, or all at every level"),
+        key(
+            "a",
+            "on a needs page: direct needs, or all (the \"closure\")",
+        ),
         key("/", "search the whole store by name"),
         key("esc ←  h", "back one step along the trail"),
         key("1  2  tab", "overview, roots"),

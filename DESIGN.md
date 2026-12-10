@@ -352,7 +352,7 @@ in three groups, with the highlighted one explained underneath:
 │                                                                       │
 │ the same answer from nix-trek                                         │
 │   script  nix-trek why /nix/store/sfg6…-lolcat-100.0.1                │
-│   script  nix-trek closure /nix/store/c1fb…-lolcat-100.0.1            │
+│   script  nix-trek needs /nix/store/c1fb…-lolcat-100.0.1              │
 │ ───────────────────────────────────────────────────────────────────── │
 │ $ nix path-info -Sh /nix/store/sfg6xslixkmn30vw4208diw39jm1h6si-lol…  │
 │ Shows the size of this path together with everything it needs …       │
@@ -571,7 +571,8 @@ nix-trek shared                  shared space, grouped by the exact roots that k
 nix-trek gens [profile]          generations, with what each frees alone
 nix-trek why <path|pkg>          direct users, as a tree
 nix-trek impact <path|pkg|gen>   removal estimate: frees alone, shared with whom, held by what
-nix-trek closure <x> [--build]   what it needs to run (or build), each path once
+nix-trek needs <path|pkg>        what it needs directly, one level down
+nix-trek closure <x> [--build]   everything it needs to run (or build), each path once
 nix-trek which <program>         program → package
 nix-trek explain                 the plain-language story of the store (first milestone)
 ```
@@ -579,8 +580,8 @@ nix-trek explain                 the plain-language story of the store (first mi
 **Built:** `status` (which also does the job planned for `explain`),
 `roots`, `shared` (the sharing map), `impact` (what keeps a path alive and what removing its holders
 frees), `why` (every root that keeps it, the shortest route from the most
-telling one, its direct users), `closure` (each direct dependency, with
-what only it brings in) and `config`. The rest follow their views.
+telling one, its direct users), `needs` (each direct dependency, with
+what only it brings in), `closure` (everything, every level) and `config`. The rest follow their views.
 
 **How `why` picks its route.** The shortest route from *any* root is often
 useless: a running program that maps glibc "keeps" glibc in one step. So
@@ -1172,7 +1173,8 @@ the screens.
   category rows get their closest real command (rule 6).
 - The help legend explains every colour of `◆`: a root, the current
   generation, and a root that frees nothing alone.
-- `nix-trek why` and `nix-trek closure` (section 8), with `--json`.
+- `nix-trek why`, `nix-trek needs` and `nix-trek closure` (section 8),
+  with `--json`.
 - The inspector shows where a path sits, each line with its direction:
   `↑ kept alive by` N roots at any depth, `↑ used by` N paths directly
   (its parents), `↓ needs` N paths directly (its children). Three
@@ -1192,7 +1194,9 @@ the screens.
   default) and *all*: the whole closure as one list, biggest first, the
   path itself included so the rows add up to "with deps". It is never cut
   short. A switch, not a page: same question, two depths, same place in
-  the trail. `nix-trek closure --all` prints it and `c` offers
+  the trail. `nix-trek closure` prints it (`nix-trek needs` prints
+  the direct level: in Nix a closure is always everything, at every
+  level, so the two have separate names) and `c` offers
   `nix-store -qR`. This is what a path needs to *run*; what it took to
   *build* will be its own view. Finding the recipe for that: use
   `--valid-derivers`, because the recorded deriver (`-qd`) can name a

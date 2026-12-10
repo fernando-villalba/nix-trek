@@ -480,7 +480,8 @@ pub struct WhyDoc {
     pub commands: Vec<Shown>,
 }
 
-/// `nix-trek closure <path>`: what a path needs.
+/// `nix-trek needs <path>` and `nix-trek closure <path>`: what a path needs,
+/// directly or at every level.
 #[derive(Debug, Serialize)]
 pub struct ClosureDoc {
     pub schema: u32,
@@ -494,7 +495,7 @@ pub struct ClosureDoc {
     pub closure_paths: u32,
     /// Its direct dependencies, biggest `only_via_bytes` first.
     pub dependencies: Vec<DepDoc>,
-    /// With `--all`: the path and everything it needs, biggest first.
+    /// From `closure` only: the path and everything it needs, biggest first.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub closure: Option<Vec<PathRef>>,
     pub commands: Vec<Shown>,
