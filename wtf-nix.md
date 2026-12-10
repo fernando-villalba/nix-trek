@@ -285,6 +285,72 @@ narrowest word for the broadest thing.
 
 ---
 
+## `--print-roots` is a query that deletes things
+
+Found 2026-12-10 while building nix-trek, Nix 2.35.4 on macOS, as a normal
+user:
+
+```sh
+$ nix-store --gc --print-roots
+removing stale link from '/nix/var/nix/gcroots/auto/…' to '…/result'
+removing stale temporary roots file '/nix/var/nix/temproots/…'
+…
+```
+
+A second run prints none of those lines: the first one deleted them. A
+command named *print* changes the system, and a tool that only wants to
+read (an audit, a dashboard, nix-trek) cannot avoid it, because this is the
+only command that lists every root.
+
+**In fairness:** the links were stale (their targets were gone), so removing
+them loses nothing, and the messages go to stderr. **Why it is still
+wrong:** read-only and side-effect-free should be the same thing, and the
+name promises both.
+
+---
+
+## `nix path-info --json` has had three shapes
+
+Found 2026-12-10, writing nix-trek's fallback parser:
+
+| Nix | shape |
+|---|---|
+| before 2.19 | an array of objects, each with a `path` |
+| 2.19 – 2.34 | an object keyed by full store path; invalid paths are `null` |
+| 2.35, `--json-format 2` | `{"info": {<base name>: {…}}, "storeDir": …}`, references as base names |
+
+2.35 also warns that `--json` without `--json-format` *"will become an
+error in a future release"*. Every script parsing it has broken once and
+will break again; `nix-tree` and nix-trek both carry code for each shape.
+
+**In fairness:** format 2 is better (versioned, no repeated store dir), and
+a version field is the right fix. **Why it is still wrong:** the first two
+changes came with no version field at all, so consumers had to guess the
+shape from the data.
+
+---
+
+## `--print-dead` lists things that are not store paths
+
+Found 2026-12-10, checking nix-trek's dead set against Nix's on macOS. Nix
+listed two extra entries:
+
+```
+/nix/store/niqq855i14i27h1jq2l1q51hlwyvz2fm-fleet-uname.lock
+/nix/store/x7vjchkjr9qb394di4rd19qhd91md9x4-fleet-uname-1.lock
+```
+
+They are files in `/nix/store` that were never registered: no entry in the
+database, no size, no references. `--print-dead` mixes them in with real
+dead paths, with nothing to tell them apart.
+
+**In fairness:** gc does delete them, so as an answer to "what would gc
+delete" the list is right. **Why it is still wrong:** "dead store paths"
+and "junk in the store directory" are different things, and a count of
+"dead paths" includes both.
+
+---
+
 # What would actually fix this
 
 The entries above are complaints. This is what they add up to.
