@@ -856,6 +856,9 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, cx: &RowCtx, w: u
             )
         }
         Row::Note(n) => Line::from(Span::styled(format!("  {n}"), t.muted())),
+        Row::Section(sec) if *view == View::Generations => {
+            super::home::section(t, &format!("  {sec}"), "", w)
+        }
         Row::Section(sec) => Line::from(Span::styled(
             format!("  {sec}"),
             if matches!(view, View::Space) {

@@ -58,8 +58,14 @@ impl Profile {
 
     /// How many there are to go back to.
     pub fn older(&self) -> usize {
-        let now = self.current().map_or(u32::MAX, |g| g.number);
-        self.generations.iter().filter(|g| g.number < now).count()
+        match self.current() {
+            Some(now) => {
+                let older = |g: &&Generation| g.number < now.number;
+                self.generations.iter().filter(older).count()
+            }
+            // Not known which is in use, but one is.
+            None => self.generations.len().saturating_sub(1),
+        }
     }
 }
 
@@ -229,31 +235,78 @@ pub fn history(l: &Loaded) -> Vec<Profile> {
     sets.into_iter().map(|(_, p)| p).collect()
 }
 
-/// What is in use now: your profile first, then the system, then the
-/// rest. Each is a name and the store path its current generation is.
-pub fn history_current(l: &Loaded) -> Vec<(String, u32)> {
-    let mut v: Vec<(u8, String, u32)> = Vec::new();
+/// What is installed in one place now.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Installed {
+    /// "your profile", "the system", "bob's profile".
+    pub name: String,
+    /// The store path its current generation is.
+    pub target: u32,
+    /// Another user's home hides which generation is current: this is the
+    /// newest one.
+    pub newest: bool,
+}
+
+/// What is in use now: your profile first, then the system, then the rest.
+pub fn history_current(l: &Loaded) -> Vec<Installed> {
+    let mut v: Vec<(u8, Installed)> = Vec::new();
+    // Per profile, what's current, or else the newest: (number, target, link).
+    type Found<'a> = (u8, Option<u32>, (u32, u32, &'a str));
+    let mut profiles: BTreeMap<String, Found> = BTreeMap::new();
     for h in &l.analysis.holders {
         for &r in &h.roots {
             let root = &l.roots[r];
-            let item = match (&root.kind, generation_of(&root.kind)) {
-                (RootKind::CurrentSystem, _) => (1, "the system".to_string(), h.target),
-                (RootKind::ProfileGeneration { profile, .. }, Some((name, _))) if root.current => {
-                    let rank = if profile.starts_with("your ") { 0 } else { 3 };
-                    (rank, name, h.target)
+            let rank = match &root.kind {
+                RootKind::CurrentSystem => {
+                    let name = "the system".to_string();
+                    let (target, newest) = (h.target, false);
+                    v.push((
+                        1,
+                        Installed {
+                            name,
+                            target,
+                            newest,
+                        },
+                    ));
+                    continue;
                 }
-                (RootKind::HomeManagerGeneration { .. }, Some((name, _))) if root.current => {
-                    (2, name, h.target)
-                }
+                RootKind::HomeManagerGeneration { .. } => 2,
+                RootKind::ProfileGeneration { profile, .. } if profile.starts_with("your ") => 0,
+                RootKind::ProfileGeneration { .. } => 3,
                 _ => continue,
             };
-            if !v.contains(&item) {
-                v.push(item);
+            let Some((name, number)) = generation_of(&root.kind) else {
+                continue;
+            };
+            let this = (number, h.target, root.link.as_str());
+            let e = profiles.entry(name).or_insert((rank, None, this));
+            if root.current {
+                e.1 = Some(h.target);
+            }
+            if number > e.2.0 {
+                e.2 = this;
             }
         }
     }
+    for (name, (rank, current, (_, newest, link))) in profiles {
+        let (target, guess) = match current {
+            Some(t) => (t, false),
+            None if crate::roots::private(link) => (newest, true),
+            // Readable, and no generation is in use.
+            None => continue,
+        };
+        v.push((
+            rank,
+            Installed {
+                name,
+                target,
+                newest: guess,
+            },
+        ));
+    }
     v.sort();
-    v.into_iter().map(|(_, n, t)| (n, t)).collect()
+    v.dedup();
+    v.into_iter().map(|(_, i)| i).collect()
 }
 
 #[cfg(test)]

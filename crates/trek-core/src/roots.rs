@@ -296,7 +296,7 @@ pub fn classify(link: &str, target: String, ctx: &Context) -> Root {
                 profile: profile_label(dir, profile, ctx),
                 generation,
             }
-        } else if profile == "home-manager" {
+        } else if profile == "home-manager" && whose(dir, ctx).is_none_or(|w| w == "your") {
             RootKind::HomeManagerGeneration { generation }
         } else {
             RootKind::ProfileGeneration {
@@ -337,24 +337,47 @@ fn generation_link(file: &str) -> Option<(&str, u32)> {
 /// "alice's channels", or the path.
 fn profile_label(dir: &Path, profile: &str, ctx: &Context) -> String {
     let dir_s = dir.to_string_lossy();
-    if let Some(user) = dir_s.strip_prefix("/nix/var/nix/profiles/per-user/") {
-        let me = std::env::var("USER").unwrap_or_default();
-        let who = if user == me {
-            "your".to_string()
-        } else {
-            format!("{user}'s")
-        };
+    if let Some(who) = whose(dir, ctx) {
         return format!("{who} {profile}");
-    }
-    if let Some(home) = &ctx.home
-        && dir.starts_with(home.join(".local/state/nix/profiles"))
-    {
-        return format!("your {profile}");
     }
     if dir_s == "/nix/var/nix/profiles" {
         return format!("{profile} (system-wide)");
     }
     tilde(&dir.join(profile).to_string_lossy(), ctx)
+}
+
+/// Whose profiles a folder holds: "your", "bob's".
+fn whose(dir: &Path, ctx: &Context) -> Option<String> {
+    const HOME: &str = ".local/state/nix/profiles";
+    if ctx
+        .home
+        .as_ref()
+        .is_some_and(|h| dir.starts_with(h.join(HOME)))
+    {
+        return Some("your".into());
+    }
+    let dir = dir.to_string_lossy();
+    let user = match dir.strip_prefix("/nix/var/nix/profiles/per-user/") {
+        Some(user) => {
+            if std::env::var("USER").is_ok_and(|me| me == user) {
+                return Some("your".into());
+            }
+            user
+        }
+        // Somebody else's home.
+        None => dir
+            .strip_suffix(HOME)?
+            .trim_end_matches('/')
+            .rsplit('/')
+            .next()?,
+    };
+    (!user.is_empty()).then(|| format!("{}'s", printable(user)))
+}
+
+/// Whether a root's link is somewhere this user can't look, like another
+/// user's home: Nix lists it, but not which generation is in use.
+pub fn private(link: &str) -> bool {
+    std::fs::read_link(link).is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied)
 }
 
 /// Makes a string safe to print on a terminal: control characters (escape
@@ -469,6 +492,34 @@ removing stale link from '/nix/var/nix/gcroots/auto/x' to '/tmp/result'
                 profile: "your profile".into(),
                 generation: 7
             }
+        );
+        // Other users' are named after them.
+        for (link, name) in [
+            (
+                "/home/bob/.local/state/nix/profiles/profile-2-link",
+                "bob's profile",
+            ),
+            (
+                "/home/bob/.local/state/nix/profiles/home-manager-2-link",
+                "bob's home-manager",
+            ),
+        ] {
+            assert_eq!(
+                classify(link, t(), &c).kind,
+                RootKind::ProfileGeneration {
+                    profile: name.into(),
+                    generation: 2
+                }
+            );
+        }
+        assert_eq!(
+            classify(
+                "/home/alice/.local/state/nix/profiles/home-manager-2-link",
+                t(),
+                &c
+            )
+            .kind,
+            RootKind::HomeManagerGeneration { generation: 2 }
         );
         assert_eq!(
             classify(

@@ -44,7 +44,11 @@ pub fn old_generations(l: &Loaded) -> (u64, usize) {
         let mut stays = false;
         for &r in &h.roots {
             let root = &l.roots[r];
-            if generation_of(&root.kind).is_some() && !root.current {
+            // Another user's may be the one they use: no knowing.
+            if generation_of(&root.kind).is_some()
+                && !root.current
+                && !crate::roots::private(&root.link)
+            {
                 old += 1;
             } else {
                 stays = true;

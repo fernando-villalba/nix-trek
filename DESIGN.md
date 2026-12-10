@@ -1299,6 +1299,13 @@ the screens.
 - Generations with identical contents share one store path and so one row;
   it names them all ("system, generations 3, 5"). It used to name only
   one, so the other looked missing.
+- **Other users' profiles** show without sudo, named after them ("bob's
+  profile"), on home and Generations: Nix lists every user's roots and the
+  store is readable by all. Only which generation they use is private
+  (it's a link in their home), so their newest stands in and says so, and
+  theirs don't count as "older generations". Tested with a second user.
+- Lists that hold several profiles divide them with a purple heading and
+  a line across; bold text alone disappeared among the packages.
 - The key bar shows only the keys that work on the selected row: no `w`
   or `y` on a bucket or a group, no `f` on a path no root points at.
 - In the app: the why view (`w`), what-it-needs (Enter) with "only via"

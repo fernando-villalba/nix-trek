@@ -268,19 +268,11 @@ fn history(t: &Theme, app: &App, d: &Loaded, w: usize, rows: usize) -> Words {
         if p > 0 {
             lines.push(Line::from(""));
         }
-        lines.push(Line::from(vec![
-            Span::styled(profile.name.clone(), t.heading()),
-            Span::styled(
-                match profile.older() {
-                    0 => String::new(),
-                    n => format!(
-                        "  {} to go back to",
-                        plural(n as u64, "version", "versions")
-                    ),
-                },
-                t.muted(),
-            ),
-        ]));
+        let older = match profile.older() {
+            0 => String::new(),
+            n => format!("{} to go back to", plural(n as u64, "version", "versions")),
+        };
+        lines.push(section(t, &profile.name, &older, w));
         let last = profile.generations.len() - 1;
         for (i, g) in profile.generations.iter().enumerate() {
             let on = selected
@@ -343,45 +335,63 @@ fn history(t: &Theme, app: &App, d: &Loaded, w: usize, rows: usize) -> Words {
     (lines, sel)
 }
 
-/// What is installed: yours, then the system's, in as many columns as fit.
+/// A divider that names what's under it: "your profile  5 packages ────".
+pub fn section(t: &Theme, name: &str, note: &str, w: usize) -> Line<'static> {
+    let mut v = vec![Span::styled(format!("{name} "), t.accent())];
+    if !note.is_empty() {
+        v.push(Span::styled(format!(" {note} "), t.muted()));
+    }
+    let used: usize = v.iter().map(|s| s.content.width()).sum();
+    v.push(Span::styled("─".repeat(w.saturating_sub(used)), t.border()));
+    Line::from(v)
+}
+
+/// What is installed: yours, the system's, then everyone else's, in as
+/// many columns as fit. Each gets a fair share of the rows; what a short
+/// one leaves goes to the next.
 fn installed_panel(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect) {
+    const INDENT: usize = 2;
     let b = block(t, title_line(t, "installed", ""));
     let inner = b.inner(area);
     f.render_widget(b, area);
-    let w = inner.width as usize;
+    let w = (inner.width as usize).saturating_sub(INDENT);
     let cols = (w / 26).max(1);
     let cw = w / cols;
     let mut lines: Vec<Line> = Vec::new();
-    let gens = trek_core::history::history_current(d);
-    let mut rows_left = inner.height as usize;
-    let n = gens.len();
-    for (i, (name, target)) in gens.into_iter().enumerate() {
-        if rows_left < 2 {
+    let places = trek_core::history::history_current(d);
+    let room = inner.height as usize;
+    let n = places.len();
+    let all: Vec<_> = places
+        .iter()
+        .map(|p| packages(&d.snapshot, p.target))
+        .collect();
+    let all_rows: Vec<usize> = all.iter().map(|a| a.len().div_ceil(cols)).collect();
+    for (i, (place, all)) in places.iter().zip(&all).enumerate() {
+        // A gap, the heading, and a row, with a line to spare for the
+        // ones that don't fit.
+        let left = room.saturating_sub(lines.len());
+        let last = i + 1 == n;
+        if left < 2 + usize::from(i > 0) + usize::from(!last) {
+            let more = plural((n - i) as u64, "more profile", "more profiles");
+            lines.push(Line::from(Span::styled(format!("… {more}"), t.muted())));
             break;
         }
-        let all = packages(&d.snapshot, target);
         if i > 0 {
             lines.push(Line::from(""));
-            rows_left -= 1;
         }
-        lines.push(Line::from(vec![
-            Span::styled(name, t.heading()),
-            Span::styled(
-                format!("  {}", plural(all.len() as u64, "package", "packages")),
-                t.muted(),
-            ),
-        ]));
-        rows_left = rows_left.saturating_sub(1);
-        // Leave the next group a fair share.
-        let share = if i + 1 < n {
-            (rows_left / 2).max(1)
-        } else {
-            rows_left
-        };
+        let mut note = plural(all.len() as u64, "package", "packages");
+        if place.newest {
+            note.push_str(", the newest");
+        }
+        lines.push(section(t, &place.name, &note, inner.width as usize));
+        let left = room.saturating_sub(lines.len());
+        // What the later ones don't need, or an equal share if that's more.
+        let later: usize = all_rows[i + 1..].iter().map(|r| r + 2).sum();
+        let share = left.saturating_sub(later).max(left / (n - i)).max(1);
         let rows = all.len().div_ceil(cols).min(share);
         let items: Vec<_> = all.iter().collect();
         for r in 0..rows {
-            let mut line = Vec::new();
+            let mut line = vec![Span::raw(" ".repeat(INDENT))];
             for c in 0..cols {
                 // Down, then across, like a directory listing.
                 let Some((name, (versions, _))) = items.get(c * rows + r) else {
@@ -408,7 +418,6 @@ fn installed_panel(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect) {
             }
             lines.push(Line::from(line));
         }
-        rows_left = rows_left.saturating_sub(rows);
     }
     if lines.is_empty() {
         lines.push(Line::from(Span::styled("no profiles found", t.muted())));
