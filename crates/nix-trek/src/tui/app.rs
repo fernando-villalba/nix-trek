@@ -251,6 +251,8 @@ pub struct PageMap {
     key: String,
     pub title: String,
     pub groups: Vec<treemap::Group>,
+    /// The size of the whole this is only part of.
+    pub of: Option<u64>,
     /// The selection: paths to bring out, the rest faded.
     set_key: Option<Row>,
     pub set: Option<Vec<bool>>,
@@ -677,6 +679,7 @@ impl App {
             let mask = |f: &dyn Fn(u8) -> bool| -> Vec<u32> {
                 all().filter(|&p| f(a.mask[p as usize])).collect()
             };
+            let mut of = None;
             let (title, groups) = match &view {
                 View::Home => return None,
                 View::Space | View::AllRoots => (
@@ -702,13 +705,28 @@ impl App {
                     let g = find_group(&d, sh, names, *running)?;
                     one("everything in this group".into(), sh.paths(s, g))
                 }
-                View::Needs(b) | View::NeedsAll(b) => needs(s.lookup(b)?),
-                View::Build(b, _) => {
+                View::NeedsAll(b) => needs(s.lookup(b)?),
+                View::Needs(b) => {
+                    // Each at its own size: with deps they would overlap,
+                    // and only-via leaves most of them out.
+                    let p = s.lookup(b)?;
+                    let direct: Vec<u32> =
+                        s.refs.succ(p).iter().copied().filter(|&c| c != p).collect();
+                    of = Some(closure(p).iter().map(|&c| s.nar_size[c as usize]).sum());
+                    let n = direct.len() as u64;
+                    one(plural(n, "direct need", "direct needs"), direct)
+                }
+                View::Build(b, deep) => {
                     // What the recipes made that is here: the compilers
                     // and libraries, rather than the tiny recipes.
                     let drv = build::recipe(s, s.lookup(b)?)?;
                     let mut uses = vec![false; s.len()];
-                    for p in closure(drv) {
+                    let inputs = if *deep {
+                        closure(drv)
+                    } else {
+                        s.refs.succ(drv).to_vec()
+                    };
+                    for p in inputs {
                         uses[p as usize] = p != drv;
                     }
                     let mut here: Vec<u32> = s
@@ -720,15 +738,18 @@ impl App {
                         .collect();
                     here.sort_unstable();
                     here.dedup();
-                    if here.is_empty() {
-                        return None;
-                    }
-                    one("already here for this build".into(), here)
+                    let what = if *deep {
+                        "already here, of everything the build uses"
+                    } else {
+                        "already here, of what the build uses directly"
+                    };
+                    one(what.into(), here)
                 }
                 View::Generations | View::Why(_) | View::Search(_) => needs(sel?),
             };
             self.page_map = Some(PageMap {
                 key,
+                of,
                 title,
                 groups,
                 set_key: None,
@@ -738,7 +759,18 @@ impl App {
         }
         // What the cursor is on.
         let m = self.page_map.as_mut()?;
-        m.path = if follows { None } else { sel };
+        m.path = match (&view, sel) {
+            _ if follows => None,
+            (View::Space | View::AllRoots | View::Category(_), _) => None,
+            // A recipe stands for what it made.
+            (View::Build(..), Some(p)) if build::is_recipe(s, p) => s
+                .drv_outputs
+                .iter()
+                .filter(|&&(r, _)| r == p)
+                .map(|&(_, o)| o)
+                .max_by_key(|&o| s.nar_size[o as usize]),
+            (_, sel) => sel,
+        };
         if m.set_key != row {
             // Everything a root keeps, shared or not.
             let keeps = |t: u32| -> Vec<bool> {
@@ -758,6 +790,13 @@ impl App {
                 (View::AllRoots | View::Category(_), Some(Row::Holder(h))) => {
                     Some(keeps(a.holders[*h].target))
                 }
+                // Everything the selection needs in turn.
+                (View::NeedsAll(_), Some(Row::Path(p))) => {
+                    let mut v = vec![false; s.len()];
+                    trek_core::graph::Marks::new(s.len())
+                        .reach(&s.refs, &[*p], |p| v[p as usize] = true);
+                    Some(v)
+                }
                 (View::AllRoots, Some(Row::Group(g))) => self
                     .sharing
                     .as_ref()
@@ -766,7 +805,10 @@ impl App {
             };
             m.set_key = row;
         }
-        self.page_map.as_ref()
+        // Nothing to draw: the list can have the room.
+        self.page_map
+            .as_ref()
+            .filter(|m| m.groups.iter().any(|g| g.bytes > 0))
     }
 
     fn push(&mut self, view: View) {

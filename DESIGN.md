@@ -342,7 +342,13 @@ was a text card per page: nine lines on a 320×75 screen. The rules since:
 
 **The map** is a squarified treemap: a box's area is its size, its colour
 its state. Good for "what dominates", poor for exact comparison, so the
-boxes carry sizes and the lists keep the ranking. Drawn in half-rows. What
+boxes carry sizes and the lists keep the ranking. On a needs or build
+page it follows direct / all; *direct* draws each thing at its own size,
+since "with deps" sizes overlap (3.5 GiB of boxes for a 1.1 GiB system)
+and "only via" leaves half of them out. On *all*, the selection lights up
+what it needs in turn. A selected box too small to carry its name and size
+gets a floating label with a lens (⌕): the map never moves or rescales
+under the cursor. Drawn in half-rows. What
 is too small to see is one grey box, last, with the count.
 
 | Zone | Job | Rules |

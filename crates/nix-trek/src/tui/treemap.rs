@@ -5,15 +5,14 @@
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
-use trek_core::format::{bytes, count};
+use ratatui::text::Line;
+use ratatui::widgets::{Clear, Paragraph};
+use trek_core::format::{bytes, count, ellipsize};
 use trek_core::history::package;
 use trek_core::load::Loaded;
 use unicode_width::UnicodeWidthStr;
 
 use super::theme::Theme;
-
-/// Paths kept per group: more than any screen can show as boxes.
-const KEEP: usize = 1500;
 
 /// Paths to draw together, under one heading.
 #[derive(Debug, Clone, Default)]
@@ -22,18 +21,18 @@ pub struct Group {
     pub dead: bool,
     pub bytes: u64,
     pub paths: usize,
-    /// The biggest, biggest first.
+    /// Biggest first.
     top: Vec<u32>,
 }
 
 /// What to bring out on the map.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Highlight<'a> {
-    None,
-    /// One box, in the accent colour.
-    Path(u32),
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Highlight<'a> {
+    /// One box, in the accent colour; with a label when it is too small to
+    /// carry its own name and size.
+    pub path: Option<u32>,
     /// These paths; the rest fade.
-    Set(&'a [bool]),
+    pub set: Option<&'a [bool]>,
 }
 
 pub fn group(d: &Loaded, title: &str, dead: bool, paths: impl Iterator<Item = u32>) -> Group {
@@ -42,7 +41,6 @@ pub fn group(d: &Loaded, title: &str, dead: bool, paths: impl Iterator<Item = u3
     let bytes = top.iter().map(|&p| size(p)).sum();
     let n = top.len();
     top.sort_unstable_by_key(|&p| (std::cmp::Reverse(size(p)), p));
-    top.truncate(KEEP);
     Group {
         title: title.into(),
         dead,
@@ -234,6 +232,8 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
         h: (h * 2) as f64,
     };
     let mut painted: Vec<Painted> = Vec::new();
+    // The label for the highlighted path: its box, and the two lines.
+    let mut callout: Option<(Cells, String, String)> = None;
     let mut titles: Vec<(usize, usize, usize, &Group)> = Vec::new();
     for (g, b) in groups.iter().zip(squarify(&sizes, whole)) {
         // On whole rows, so a heading has a line to itself.
@@ -272,6 +272,28 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
             let mut at = cells(at);
             at.x1 = at.x1.min(x1);
             at.y1 = at.y1.min(y1 * 2);
+            // The highlighted path: here, or among the small ones here?
+            let within = match (*p, hi.path) {
+                (None, Some(want)) => g.top[n..].contains(&want),
+                _ => false,
+            };
+            let is = p.is_some() && *p == hi.path;
+            if let (true, Some(want)) = (is || within, hi.path) {
+                let name = d.snapshot.display_name(want);
+                let (w, rows) = (
+                    at.x1.saturating_sub(at.x0 + 2),
+                    (at.y1 / 2).saturating_sub(at.y0.div_ceil(2)),
+                );
+                let line = bytes(size(want));
+                let carries =
+                    w >= name.width() && rows >= 2 || w > name.width() + line.width() && rows >= 1;
+                if within {
+                    let k = count((g.paths - n) as u64);
+                    callout = Some((at, name.into(), format!("{line}, one of the {k} smaller")));
+                } else if !carries {
+                    callout = Some((at, name.into(), line));
+                }
+            }
             // Too thin for a gap: left out, or it would run into the next.
             if at.x1.saturating_sub(at.x0) < 1 || at.y1.saturating_sub(at.y0) < 1 {
                 continue;
@@ -291,14 +313,18 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
                 None => Color::Indexed(239),
             };
             let mut ink = Color::Indexed(255);
-            match hi {
-                Highlight::Path(want) if *p == Some(want) => {
-                    (color, ink) = (t.accent, Color::Indexed(235));
-                }
-                Highlight::Set(set) if !p.is_some_and(|p| set[p as usize]) => {
-                    (color, ink) = faded(t, color);
-                }
-                _ => {}
+            if is {
+                (color, ink) = (t.accent, t.on_accent);
+            } else if within {
+                // Not its own box, but the one it is in.
+                color = match t.accent {
+                    Color::Rgb(r, g, b) => Color::Rgb(r / 2, g / 2, b / 2 + 10),
+                    _ => Color::Indexed(60),
+                };
+            } else if let Some(set) = hi.set
+                && !p.is_some_and(|p| set[p as usize])
+            {
+                (color, ink) = faded(t, color);
             }
             painted.push(Painted {
                 at,
@@ -416,6 +442,47 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
         let style = style.add_modifier(Modifier::BOLD);
         buf.set_stringn(area.x + x as u16, area.y + y as u16, s, width, style);
     }
+    if let Some((at, name, size)) = callout {
+        label(f, t, area, at, &name, &size);
+    }
+}
+
+/// The highlighted path's name and size, on top of the map and next to its
+/// box, so nothing has to move or grow. The lens says the label's size
+/// means nothing.
+fn label(f: &mut Frame, t: &Theme, area: Rect, at: Cells, name: &str, size: &str) {
+    let name = format!("⌕ {name}");
+    let size = format!("  {size}");
+    let room = area.width.saturating_sub(4) as usize;
+    let (name, size) = (ellipsize(&name, room), ellipsize(&size, room));
+    let w = (name.width().max(size.width()) + 4) as u16;
+    let h = 4;
+    if area.height < h || area.width < w {
+        return;
+    }
+    // Below its box, else above, else beside; never off the map.
+    let (top, bottom) = ((at.y0 / 2) as u16, at.y1.div_ceil(2) as u16);
+    let x = (at.x0 as u16).min(area.width - w);
+    let (x, y) = if bottom + h <= area.height {
+        (x, bottom)
+    } else if top >= h {
+        (x, top - h)
+    } else if at.x1 as u16 + 1 + w <= area.width {
+        (at.x1 as u16 + 1, top.min(area.height - h))
+    } else {
+        (
+            (at.x0 as u16).saturating_sub(w + 1),
+            top.min(area.height - h),
+        )
+    };
+    let spot = Rect::new(area.x + x, area.y + y, w, h);
+    f.render_widget(Clear, spot);
+    let lines = vec![
+        Line::styled(name, t.accent()),
+        Line::styled(size, t.heading()),
+    ];
+    let frame = super::ui::block(t, Line::default()).border_style(t.accent());
+    f.render_widget(Paragraph::new(lines).block(frame), spot);
 }
 
 #[cfg(test)]

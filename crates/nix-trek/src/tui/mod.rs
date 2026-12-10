@@ -946,4 +946,29 @@ mod tests {
         assert!(s.contains("help: generations"), "{s}");
         assert!(s.contains("How do I go back?"), "{s}");
     }
+
+    #[test]
+    fn the_map_follows_direct_and_all_and_labels_the_small() {
+        let mut a = app();
+        press(&mut a, KeyCode::Char('2'));
+        press(&mut a, KeyCode::Enter);
+        // The current system: firefox and glibc directly, itself in all.
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("2 direct needs"), "{s}");
+        assert!(s.contains("it needs in all"), "{s}");
+        press(&mut a, KeyCode::Char('a'));
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("everything system"), "{s}");
+        // Its own 10 KB are lost among 290 MB: the label finds them.
+        press(&mut a, KeyCode::End);
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("⌕ nixos-system-2"), "{s}");
+        // A big box needs no label.
+        press(&mut a, KeyCode::Home);
+        let s = render(&mut a, 137, 41);
+        assert!(!s.contains("⌕"), "{s}");
+        for (w, h) in [(60, 16), (80, 34), (97, 36), (320, 75)] {
+            render(&mut a, w, h);
+        }
+    }
 }

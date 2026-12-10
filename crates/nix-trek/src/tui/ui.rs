@@ -124,15 +124,18 @@ fn draw_lower(f: &mut Frame, app: &mut App, area: Rect) {
     let bytes_in: u64 = m.groups.iter().map(|g| g.bytes).sum();
     let mut title = vec![Span::styled(format!(" {} ", m.title), t.heading())];
     if m.groups.len() == 1 {
-        title.push(Span::styled(format!("{} ", bytes(bytes_in)), t.muted()));
+        let of = match m.of {
+            Some(all) => format!("of the {} it needs in all ", bytes(all)),
+            None => String::new(),
+        };
+        title.push(Span::styled(format!("{} {of}", bytes(bytes_in)), t.muted()));
     }
     let b = super::home::with_legend(&t, title, map_area.width);
     let inner = b.inner(map_area);
     f.render_widget(b, map_area);
-    let hi = match (&m.set, m.path) {
-        (Some(s), _) => Highlight::Set(s),
-        (None, Some(p)) => Highlight::Path(p),
-        _ => Highlight::None,
+    let hi = Highlight {
+        path: m.path,
+        set: m.set.as_deref(),
     };
     super::treemap::draw(f, &t, &d, inner, &m.groups, hi);
 }

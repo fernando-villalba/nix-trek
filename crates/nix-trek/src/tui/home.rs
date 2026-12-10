@@ -196,7 +196,7 @@ fn map_panel(f: &mut Frame, t: &Theme, app: &mut App, d: &Loaded, area: Rect) {
     let b = with_legend(t, title, area.width);
     let inner = b.inner(area);
     f.render_widget(b, area);
-    treemap::draw(f, t, d, inner, app.store_map(), Highlight::None);
+    treemap::draw(f, t, d, inner, app.store_map(), Highlight::default());
 }
 
 fn knowing(t: &Theme, app: &App, w: usize, details: usize) -> Words {
