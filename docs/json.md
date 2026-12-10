@@ -1,0 +1,182 @@
+# JSON output
+
+Every command takes `--json`. The documents are a public contract for
+scripts, agents and desktop widgets.
+
+## The rules
+
+- **Every document has `"schema": 1`.** New fields may appear at any time.
+  Renaming or removing a field means `schema: 2`.
+- **Raw numbers.** Sizes in bytes, times in Unix seconds. Format them
+  yourself; nix-trek never sends `"1.2 GiB"`.
+- **The same words as the screen.** `frees_alone_bytes`, `dead_bytes`,
+  `held_elsewhere`.
+- **Uncertainty is data.** `"estimate": true`, `"attribution": "inferred"`,
+  `limits` explaining what nix-trek could not see.
+- **Errors are JSON too** when `--json` is set:
+  `{"schema": 1, "error": {"kind": "not_found", "message": "…"}}`.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | answered |
+| 1 | could not answer (store unreadable, root list unreadable, path not found or ambiguous) |
+| 2 | usage error (unknown command, bad setting) |
+
+## `nix-trek status --json`
+
+The store at a glance. `breakdown` partitions the store: its `bytes` always
+add up to `store.bytes`.
+
+```json
+{
+  "schema": 1,
+  "nix_trek_version": "0.1.0",
+  "generated_at": 1796863211,
+  "system": {
+    "os": "linux", "nixos": true, "nix_version": "2.31.5",
+    "nix_command_enabled": true,
+    "keep_derivations": true, "keep_outputs": false, "auto_optimise_store": false,
+    "is_root": false,
+    "current_system": "/nix/store/w27g…-nixos-system-nix-trek-…",
+    "booted_system": "/nix/store/sd5q…-nixos-system-nix-trek-…"
+  },
+  "provenance": {
+    "store_source": "database", "fallback_reason": null,
+    "store_read_at": 1796863211, "roots_read_at": 1796863211,
+    "roots_elevated": false
+  },
+  "store": {
+    "paths": 5301, "bytes": 5050053016,
+    "live_paths": 4431, "live_bytes": 4069401144,
+    "dead_paths": 870, "dead_bytes": 980651872,
+    "shared_paths": 981, "shared_bytes": 698817776
+  },
+  "breakdown": [
+    {"bucket": "only", "category": "system_generations", "label": "only system generations",
+     "bytes": 910201376, "paths": 2582, "roots": 5},
+    {"bucket": "shared", "label": "shared by 2+ kinds of root", "bytes": 698817776, "paths": 981},
+    {"bucket": "dead", "label": "dead (gc would free)", "bytes": 980651872, "paths": 870}
+  ],
+  "system_generation": {"current": 3, "booted": 2, "reboot_pending": true},
+  "roots": {"total": 133, "hidden": 118, "unresolved": 0},
+  "warnings": [
+    {"kind": "gc_available", "bytes": 980651872, "paths": 870},
+    {"kind": "reboot_pending", "current": 3, "booted": 2}
+  ],
+  "limits": [
+    {"kind": "hidden_roots", "count": 118,
+     "fix": "run with sudo to name the programs (nix-trek asks for sudo for this one query only)"}
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `store.live_*` | kept alive by at least one GC root |
+| `store.dead_*` | nothing keeps it: `nix-store --gc` would delete it. Follows gc's own rules, including `keep-derivations` and `keep-outputs` |
+| `store.shared_*` | kept by two or more *kinds* of root (say, a system generation and a profile) |
+| `breakdown[].bucket` | `only` (one kind of root; see `category`), `shared`, or `dead` |
+| `breakdown[].category` | `system_generations`, `profile_generations`, `channels`, `build_results`, `dev_shells`, `running_programs`, `other` |
+| `system_generation` | NixOS only: generation numbers of `/run/current-system` and `/run/booted-system` |
+| `roots.hidden` | roots held by running programs that Nix hides from normal users (`{censored}`). They still count; `--sudo` names them |
+| `provenance.*_read_at` | when each source was read. Sources are read in parallel, not atomically; running-program roots go stale fastest |
+| `warnings[].kind` | `roots_unavailable` (every number is unreliable), `gc_available`, `reboot_pending` |
+| `limits[].kind` | `hidden_roots`, `slow_mode` (database unusable, read through `nix`), `nix_command_disabled`, `hard_links` (sizes overstate disk use), `no_derivation_outputs`, `settings_unread` |
+
+**Sizes are Nix's own** (`narSize`): the size of each path's contents. With
+`auto-optimise-store` on, identical files are hard-linked between paths, so
+real disk use is lower; a `hard_links` limit says so.
+
+### `--watch`
+
+`nix-trek status --json --watch` prints one document per line (NDJSON): one
+now, then another whenever the store, the GC roots or a profile changes.
+Nothing is printed while nothing changes. Made for desktop widgets: run it
+once, read lines as they come.
+
+## `nix-trek roots --json`
+
+Every GC root, grouped by the store path it keeps alive.
+
+```json
+{
+  "schema": 1,
+  "holders": [
+    {
+      "target": "/nix/store/w27g…-nixos-system-nix-trek-…",
+      "name": "nixos-system-nix-trek-lxc-25.11.12484.b6018f87da91",
+      "category": "system_generations",
+      "description": "system, generation 3 (current)",
+      "frees_alone_bytes": 137363456, "frees_alone_paths": 67,
+      "closure_bytes": 1181116006, "closure_paths": 555,
+      "held_elsewhere": false,
+      "links": [
+        {"link": "/nix/var/nix/profiles/system-3-link", "target": "/nix/store/w27g…",
+         "kind": "system_generation", "generation": 3,
+         "attribution": "known", "current": true, "hidden": false},
+        {"link": "/run/current-system", "target": "/nix/store/w27g…",
+         "kind": "current_system", "attribution": "known", "current": true, "hidden": false}
+      ]
+    }
+  ],
+  "unresolved": [],
+  "limits": []
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `frees_alone_*` | what gc could delete if **every** link in `links` were removed. Removing only some of them frees nothing |
+| `closure_*` | the target plus everything it refers to |
+| `held_elsewhere` | another root also keeps the target, so these links free nothing |
+| `links[].kind` | `system_generation`, `current_system`, `booted_system`, `profile_generation`, `channels_generation`, `home_manager_generation`, `build_result`, `dev_shell`, `running_program`, `nix_cache`, `other` |
+| `links[].attribution` | `known` (Nix's naming says so), `inferred` (guessed from the name: `result`, `.direnv`), `unknown` |
+| `links[].process` | for running programs, when it can be read (Linux, `--sudo`) |
+
+`holders` is sorted by `frees_alone_bytes`, biggest first.
+
+## `nix-trek impact <path|name> --json`
+
+What keeps one store path alive, and what removing that would free. The
+argument can be a store path, a path inside one, a symlink into the store
+(`./result`, `/run/current-system`) or a package name (`python3`,
+`python3-3.13.12`).
+
+```json
+{
+  "schema": 1,
+  "path": "/nix/store/f5gq…-python3-3.13.12",
+  "name": "python3-3.13.12",
+  "size_bytes": 115343360,
+  "closure_bytes": 199229440, "closure_paths": 22,
+  "dead": false,
+  "held_by": [ { "description": "system, generation 3 (current)", "…": "a holder, as in roots" } ],
+  "direct_users": [ {"path": "/nix/store/…-git-2.51.2", "name": "git-2.51.2", "size_bytes": 56540160} ],
+  "frees_if_holders_removed_bytes": 910201376,
+  "frees_if_holders_removed_paths": 2582,
+  "estimate": true,
+  "commands": [
+    {"command": "nix-store --query --roots /nix/store/f5gq…", "note": "old CLI: the new `nix` command has no equivalent"}
+  ]
+}
+```
+
+`frees_if_holders_removed_*` is **GC impact only**: what gc could delete
+from the store as it is now. Removing a package from your configuration and
+rebuilding can differ, because something else in the new system may still
+use it. That's why `estimate` is `true`.
+
+A name that matches several paths, none of them uniquely alive, is an
+error of kind `ambiguous` listing the candidates.
+
+## Plain text (piped)
+
+Without `--json`, output piped to another program is plain: tab-separated,
+raw bytes, one record per line.
+
+```
+$ nix-trek roots | sort -n | tail -3
+137363456	1181116006	system_generations	/nix/store/w27g…	system, generation 3 (current)
+```
+
+Fields: frees-alone bytes, closure bytes, category, target, description.

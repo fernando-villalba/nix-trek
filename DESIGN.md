@@ -21,13 +21,13 @@ editing modules) is out of scope. The outside review warned against building
 **It is a query engine with several faces, not a TUI with a `--json`
 flag.** The full-screen app is the face most people will see, but every
 answer it shows is also available as a command, in text or JSON, for
-scripts, agents and desktop widgets (section 7).
+scripts, agents and desktop widgets (section 8).
 
 The second tool from the notes, the **assertion tool** for agents and CI,
 asks a different question (*does this built config contain what I
 intended?*). It stays separate for now, but it will use the same query
 layer. Whether it becomes `nix-trek check` or its own binary is an open
-question (section 15).
+question (section 16).
 
 ### Who it is for
 
@@ -54,13 +54,20 @@ nobody does"):
    never get a wall of repeated full routes.
 3. **What if I remove it?** An *impact estimate*: what it frees on its own,
    what it shares and with whom, and what holds it. It is labelled an
-   estimate.
+   estimate, and it is **GC impact** (what gc could delete), never passed
+   off as configuration impact (what a rebuild without it would drop).
 4. **GC roots attributed to a cause.** *"`~/repos/x/result`: your build
-   output, pins 300 MiB"*, with `/proc` noise grouped away.
+   output, pins 300 MiB"*, with `/proc` noise grouped away. Each
+   attribution says how sure it is: **known** (Nix's own naming),
+   **inferred** (guessed from a name like `result` or `.direnv`), or
+   **unknown**.
 5. **Typed store entries.** Package, systemd unit, data, profile, or
    unknown, each with a confidence level.
-6. **Declared at.** A package maps back to the module file that added it
-   (file level now, line level later, maybe).
+6. **Declared at.** A package maps back to the module files that added it,
+   as a *set* of origins, each with a confidence. One package can have
+   several (your `systemPackages`, a service's `package` option, a desktop
+   module). File level first; line level only if a prototype shows it can
+   be done. Incomplete attribution is shown as incomplete.
 7. **The command behind every view.** Always visible, one key to copy. The
    tool teaches Nix instead of hiding it.
 
@@ -74,12 +81,12 @@ doing these jobs are the acceptance tests.
 
 | Capability | Where |
 |---|---|
-| browse any closure; hjkl navigation; search, sort, yank a path | store view (section 6) |
+| browse any closure; hjkl navigation; search, sort, yank a path | store view (section 7) |
 | why does X depend on Y, from the selection | why tree: direct users first, collapsed |
 | three sizes, labelled: alone; with everything it needs; **frees alone** (the cost of this path on top of everything else, from the dominator tree) | every card and list |
 | build-time graph as well as run-time | BUILD and RUN on the package card |
 | **anything, even unbuilt** (`nixpkgs#hello`) | the CLI backend: evaluate, then query the closure (the DB only knows what's on disk) |
-| **remote stores** ("how big is this before I download it?") | the CLI backend with `--store https://cache.nixos.org` |
+| **remote stores** ("how big is this before I download it?") | a separate **closure inspection** mode through the CLI backend with `--store https://cache.nixos.org`: paths, references, sizes, availability. Not a degraded local mode: roots, generations and garbage don't exist there, so those views don't appear |
 | which roots hold the space, sized, adding up to the total | roots view |
 | start from one path instead of all roots; size thresholds | closure query; thresholds that adapt and never hide everything |
 | **real disk use with an optimised store** (identical files hard-linked, so summed sizes overstate disk use) | detect `auto-optimise-store`; show "Nix size" and "on disk", labelled |
@@ -148,12 +155,80 @@ in one look.
 
 ---
 
-## 3. Name
+## 3. Data model and accounting
+
+The product joins three worlds that Nix keeps apart. A store path can be
+referenced by another path, kept by a GC root, and introduced by a NixOS
+module, and **those are three different relationships**. Naming them stops
+one from passing for another.
+
+### Entities
+
+| Entity | What it is | Key relationships | In iteration 1 |
+|---|---|---|---|
+| **Store path** | one entry in `/nix/store`, with a size (`narSize`) | references (run-time deps), deriver (`.drv`) | ✓ |
+| **GC root** | a link Nix treats as "keep this" | target path, kind, attribution, link location | ✓ |
+| **Holder** | every root link pointing at the same path, as one unit | target, links; the unit "frees alone" is computed for | ✓ |
+| **Generation** | a numbered link of a profile | profile, root, store path | as roots |
+| **Process** | a running program holding paths | GC roots (`/proc/<pid>/…`) | as roots, named with `--sudo` |
+| **Package** | what people mean by "firefox": one or more store paths | store paths, **origins**, dependencies | later |
+| **Origin** | why a package is in a configuration | option, module file, confidence | later |
+| **Snapshot** | one reading of all of the above | read time per source, backend, completeness (`limits`) | ✓ |
+
+### Three kinds of relationship
+
+| Kind | Examples | Source of truth |
+|---|---|---|
+| **Nix** | path references path; output built by `.drv` | the store database |
+| **System** | root keeps path; profile has generation; process holds path | `--print-roots`, profile links, `/proc` |
+| **Configuration** | module declares package; option set in file | evaluation (`definitionsWithLocations`) |
+
+### Sizes: exact definitions
+
+| Measure | Definition | Shown as |
+|---|---|---|
+| **alone** | the path's own `narSize` | `4 MiB alone` |
+| **with deps** (closure) | the path plus every path it references, transitively, each counted once | `38 MiB with everything it needs` |
+| **dead** | not reachable from any root through gc's graph: references, plus `.drv` of live outputs (`keep-derivations`) and outputs of live `.drv`s (`keep-outputs`) | `dead (gc would free)` |
+| **only <kind>** | live, and reachable from roots of exactly one kind | `only system generations` |
+| **shared** | live, and reachable from roots of two or more kinds | `shared by 2+ kinds of root` |
+| **frees alone** (of a holder) | paths that become dead if **all** of the holder's links go and nothing else changes: exactly the paths the holder's target dominates, from a virtual node pointing at every holder | `frees alone 131 MiB` |
+| **frees if holders removed** (of a path) | paths that become dead if every holder that reaches the path goes | impact query, always labelled *estimate* |
+
+`only` + `shared` + `dead` partition the store, so they add up to its total
+by construction (a test checks it on real stores). Two links to one path
+are one holder: removing one of them frees nothing, and the screen says so.
+
+### Two kinds of impact, never confused
+
+- **GC impact**: what gc could delete if a root disappeared. Computed
+  exactly from the store as it is. This is what iteration 1 shows.
+- **Configuration impact**: what would go if you removed a declaration and
+  rebuilt. Much harder: another module or service may still use the
+  package. Not computed yet; when it is, it will be its own number with
+  its own label.
+
+### Disk use: three different numbers
+
+1. **Logical size**: the sum of `narSize`. What Nix reports; what
+   nix-trek shows today.
+2. **Allocated size**: unique filesystem blocks. Lower than (1) when
+   `auto-optimise-store` hard-links identical files between paths.
+3. **Reclaimable by removing a root**: a share of (2). When files are
+   hard-linked across paths, attributing blocks to one root is an
+   estimate, so it is labelled as one.
+
+Iteration 1 shows (1) and raises a `hard_links` limit when the store is
+optimised. (2) and (3) come later.
+
+---
+
+## 4. Name
 
 **`nix-trek`, kept for now.** It's free on GitHub and it fits the core
 interaction: you *trek* through the graph (store → package → who uses it →
 which root holds that), and the breadcrumb trail at the top of the screen is
-literally your trek. The trail is an important UI element (section 5), so
+literally your trek. The trail is an important UI element (section 6), so
 the name has earned its place.
 
 Other candidates if it stops fitting:
@@ -170,7 +245,7 @@ what people say when they first see it.
 
 ---
 
-## 4. Interaction ideas
+## 5. Interaction ideas
 
 The UI ideas we're building on, and what each one becomes here.
 
@@ -199,7 +274,7 @@ The UI ideas we're building on, and what each one becomes here.
 
 ---
 
-## 5. Layout
+## 6. Layout
 
 One frame, five zones. Every view fills the same frame.
 
@@ -232,7 +307,7 @@ truncates numbers, only names (from the middle: `python3-…-3.12.8`).
 
 ---
 
-## 6. Views
+## 7. Views
 
 Five views for the MVP. Rebuild (view 6 in the notes) waits: `nh` and `nom`
 already cover it, and it is not part of the one question.
@@ -281,7 +356,7 @@ columns light up.
 | column | example |
 |---|---|
 | name, version | `nautilus 47.2` |
-| how it got here | **direct** (you asked) · **pulled in** by 3 |
+| how it got here | its **origins**, a set: `environment.systemPackages` in `modules/desktop.nix`, `services.x.package` in `modules/services.nix`; or **dependency** of 3 |
 | size | `38 MiB with everything it needs` · `4 MiB alone` |
 | declared at | `modules/desktop.nix` (file level; NixOS only) |
 | profile entry | asked `flake:nixpkgs`, got `nixpkgs@a1b2c3` (24.11) |
@@ -297,7 +372,7 @@ closures:
    RUN    5 paths    47 MiB   hello, glibc, libgcc, libidn2, libunistring
    BUILD  350 paths           gcc-15.3.0, bash, coreutils, … bootstrap-tools
           cached ✓  one download, nothing below it gets built
-          after a build, BUILD minus RUN is garbage
+   BUILD-ONLY  345 paths: 312 still live (used elsewhere) · 33 dead
 ```
 
 The **why** tab (`w`) in the Inspector, from the notes' mockup:
@@ -333,7 +408,7 @@ The **why** tab (`w`) in the Inspector, from the notes' mockup:
 
 The critter stays from the notes, but only during GC. Whether Nix emits
 progress during gc (`--log-format internal-json`) is an open question
-(section 15).
+(section 16).
 
 ### The palette (`:`): ask a question from anywhere
 
@@ -350,7 +425,7 @@ search of the local store only, and it says which it used.
 
 ---
 
-## 7. Commands and data output
+## 8. Commands and data output
 
 Everything the app shows is a **query**, and every query is also a command.
 The TUI is one client of the query layer; the CLI is another. They call the
@@ -371,6 +446,11 @@ nix-trek closure <x> [--build]   what it needs to run (or build), each path once
 nix-trek which <program>         program → package
 nix-trek explain                 the plain-language story of the store (first milestone)
 ```
+
+**Built in iteration 1:** `status` (which also does the job planned for
+`explain`), `roots`, `impact` (the planned `why` and `impact` in one:
+what keeps a path alive, its direct users, what removing its holders
+frees), and `config`. The rest follow their views.
 
 These match the TUI's views and Inspector tabs one to one, so the TUI's
 command strip can show **two** equivalents: the raw Nix pipeline (to learn
@@ -455,7 +535,7 @@ Settings so far: `update_check`, `flake` (where your config lives), `theme`,
 
 ---
 
-## 8. Visual language
+## 9. Visual language
 
 ### Glyphs: one per kind, everywhere
 
@@ -496,7 +576,7 @@ meters, with degradation to 256 and 16 colours.
 
 ---
 
-## 9. Architecture and language
+## 10. Architecture and language
 
 ### Recommendation: Rust. Agreed, but for different reasons than speed.
 
@@ -582,10 +662,20 @@ through the CLI, and still well under a second through SQLite.
 - **Check the schema before trusting it.** `/nix/var/nix/db/schema` must say
   `10` and the tables must look right. Otherwise, fall back to the CLI and
   show a small "slow mode: unknown Nix DB schema" note.
-- **Refresh on change.** Watch `db.sqlite-wal` for writes (a build or gc
-  just happened) and re-snapshot. No polling.
-- **Fall back automatically** for non-local stores (`--store`), unreadable
-  DBs or unknown schemas.
+- **Refresh on change.** The database is not the only thing that changes:
+  a rollback moves a profile link without touching it, and `nix build -o
+  result` of an existing path only adds a root. So nix-trek fingerprints
+  the database, its write-ahead log, `/nix/var/nix/gcroots` (and `auto/`),
+  the profile folders and `/run/current-system`: a few `stat` calls every
+  two seconds, nothing measurable. Running programs leave no trace there,
+  so every view shows when its roots were read.
+- **Fall back automatically** for unreadable DBs or unknown schemas.
+  The rest of the engine sees one normalised snapshot (paths, sizes,
+  references, derivers, derivation outputs) and never knows which backend
+  filled it.
+- **Store location:** `/nix/var/nix/db/db.sqlite` is the default, not an
+  assumption: `--db` / `NIX_TREK_DB` points elsewhere. A non-default
+  `/nix/store` directory is not supported yet.
 - **Prove it in tests.** One test runs both backends on the VM and checks
   that they agree, so a schema change shows up as a red test, not a wrong
   number on screen.
@@ -616,10 +706,27 @@ A view never shows an empty NixOS-only panel on a Mac. It just isn't there.
 
 ---
 
-## 10. Performance
+## 11. Performance
 
-Fast and lean from the first commit. These are budgets, checked in CI, not
-hopes:
+Fast and lean from the first commit. These are budgets, measured, not
+hopes. Measured 2026-12-10 on a synthetic 100,000-path, 900,000-reference
+store built with Nix's schema (`cargo run --release -p trek-core --example
+bench -- 100000`), and on the real Mac and VM stores:
+
+| Budget | Target | Measured |
+|---|---|---|
+| engine at 100k paths | < 300 ms | database read 87 ms + analysis 68 ms |
+| memory at 100k paths | < 50 MiB | 37 MiB peak |
+| first frame | < 100 ms | immediate; data fills in when Nix lists roots (40 ms on the VM, ~300 ms on the Mac, Nix's own time) |
+| idle CPU | 0% | 0.12 s CPU over 15 s, almost all of it the initial load |
+| binary | < 5 MiB | 1.4 MiB (Linux) |
+
+The budgets stay even though an outside review called them premature: the
+user asked for a fast, lean tool, and measuring them was cheap. Meeting the
+memory budget took one round of work (no copies of the edge list; the
+dominator pass reuses the reverse graph), not architectural contortions.
+
+The original targets:
 
 | Budget | Target |
 |---|---|
@@ -646,7 +753,7 @@ How:
 
 ---
 
-## 11. How we draw: it isn't ASCII
+## 12. How we draw: it isn't ASCII
 
 The good-looking terminal apps aren't drawing ASCII art. They use **Unicode
 characters that act as pixels**, plus 24-bit colour. The terminal is a grid
@@ -680,7 +787,7 @@ Falls back to the small text panda `(•ᴥ•)` when the terminal is too small.
 
 ---
 
-## 12. Development setup
+## 13. Development setup
 
 A dedicated VM for development, and the course VM as a read-only reality
 check.
@@ -709,7 +816,7 @@ check.
 
 ---
 
-## 13. Permissions and limits
+## 14. Permissions and limits
 
 The rule from `wtf-nix.md` applies to the tool itself: **never fail
 silently.** If nix-trek can't see or do something, it says what, why, and
@@ -731,8 +838,11 @@ normal user).
 
 ### Elevate one query, not the app
 
-- **Reads:** run only the query that needs root, `sudo nix-trek roots
-  --json`, and merge the result in. The CLI face makes this almost free.
+- **Reads:** run only the command that needs root, `sudo nix-store --gc
+  --print-roots`, and use its output. Not even nix-trek runs elevated: the
+  only thing with root is Nix's own command. The TUI asks `sudo -v` on the
+  plain terminal first, then reads with `sudo -n` so nothing can prompt
+  while the screen is drawn.
 - **Changes** (deleting system generations): one `sudo` command, shown in
   full before it runs.
 - For either, the TUI suspends its screen so `sudo` can ask for the
@@ -755,7 +865,7 @@ details one key away: hidden data, slow mode (unknown DB schema),
 
 ---
 
-## 14. After the MVP: update preview
+## 15. After the MVP: update preview
 
 > *"When nixpkgs moves, what will change on my system?"*
 
@@ -783,15 +893,20 @@ versions are in the names.
    neovim        0.11.4 → 0.11.5
  NIXOS DEFAULTS   12 of 61 change     (folded)
  PULLED IN       214 paths change     (folded)
- download ≈ 410 MiB from cache · 3 packages will be built locally
+ download ≈ 410 MiB from cache · 3 not found in configured caches
  ⚠ your modules/desktop.nix: option services.foo.bar was renamed
 ```
 
 - **Three tiers**, from declared at: packages your own files add, packages
   NixOS adds by default, and everything pulled in.
-- **Built locally** is the line that matters most: a path missing from the
-  cache means compiling on your machine, which can take hours or fail
-  midway.
+- **Substitution status, not a promise.** A path not found in a cache
+  does not prove a local build: the cache may be down, private, or not
+  serve that platform. So: *available from cache* (confirmed), *not found
+  in configured caches* (probably built locally), *not checked*. Only Nix's
+  actual build confirms a local build.
+- **Cleanup.** The preview's downloads are labelled as nix-trek's own in the
+  dead-space breakdown, with a one-key way to show the gc command that
+  removes them.
 - Evaluation warnings and errors come along for free.
 
 ### Finding the config
@@ -825,13 +940,13 @@ downloading again."*
 - Step 1 is the only automatic network call. The status bar shows when it
   last ran.
 - Off with `--no-update-check`, `NIX_TREK_UPDATE_CHECK=false`, or
-  `update_check = false` in the config file (section 7). Also off when
+  `update_check = false` in the config file (section 8). Also off when
   offline, with the limits note saying so.
 - Steps 2 and 3 only ever run on a keypress.
 
 ---
 
-## 15. Decisions
+## 16. Decisions
 
 ### Made
 
@@ -840,25 +955,25 @@ downloading again."*
 | Scope | the one question; a query engine with a TUI and a CLI as equal faces; assertion tool later, same core |
 | Language | Rust, ratatui, cargo workspace with a core crate |
 | Data output | text (tty), plain text (pipe), `--json`, `--json --watch` (NDJSON); versioned schema; nothing else |
-| Closures and roots | full coverage incl. unbuilt installables, remote stores, hard-link-aware sizes, sharing map; logged confusions as acceptance tests |
+| Closures and roots | full coverage incl. unbuilt installables, hard-link-aware sizes, sharing map; remote stores as a separate closure-inspection mode; logged confusions as acceptance tests |
+| Accounting | exact definitions in section 3; GC impact and configuration impact never mixed; logical size now, allocated size later |
+| Provenance | a set of origins per package, each with a confidence; file level first |
 | Name | `nix-trek` (provisional) |
 | Views (MVP) | overview, generations, packages, store, roots & garbage |
 | Rebuild view | not in MVP (`nh` + `nom` cover it) |
 | Safety | read-only by default; every destructive action previews its effect and shows its command |
 | Platforms | NixOS first; Mac (plain Nix) works for everything not NixOS-specific |
 | Data | store graph from SQLite, read-only; roots, eval and every write through `nix`; automatic CLI fallback |
-| Performance | budgets in section 10, checked in CI |
+| Performance | budgets in section 11, measured on a synthetic 100k-path store; all met |
 | Drawing | Unicode blocks, braille and half-blocks with truecolor, via ratatui |
-| Critter | panda (half-block pixel art; text fallback) |
-| Permissions | never fail silently; mark hidden data; elevate one query or command, not the app; running as root allowed, flagged, no files written |
+| Critter | panda (half-block pixel art; text fallback), after the views that matter |
+| Permissions | never fail silently; mark hidden data; elevate Nix's one command (`sudo nix-store --gc --print-roots`), never nix-trek; running as root allowed, flagged, no files written |
 | Configuration | flags > environment (`NIX_TREK_*`) > optional config file > defaults; one table generates all three; `nix-trek config` shows where each value came from |
 | Update preview | first feature after the MVP: check on open (switchable off), evaluate on keypress, declared first |
 | Dev setup | dedicated `nix-trek` VM for building and destructive tests, seeded by script; Mac and `nix-tutorial` read-only |
 
 ### Open
 
-- **Big-store check:** confirm the speed budgets on a 50k+ path store (the
-  VM's store is small).
 - **GC progress:** does `--log-format internal-json` report it, or do we
   poll the DB as paths disappear?
 - **Declared at, line level:** feasible at all for `systemPackages`?
@@ -867,25 +982,56 @@ downloading again."*
 - **Assertion tool:** `nix-trek check`, or a separate binary? With a shared
   query layer, merging is cheap; keeping it separate keeps each tool to one
   question. Decide when we start it.
-- **Mouse:** support clicks and scroll from day one (cheap in ratatui), or
-  keyboard only?
+- **Mouse:** iteration 1 is keyboard only. Mouse capture stops the
+  terminal's own text selection, which matters for copying store paths;
+  decide with that trade-off in view.
+- **Allocated disk size:** walk the store's inodes (slow on big stores), or
+  only on request?
 
 ---
 
-## 16. First steps
+## 17. Status and next steps
 
-Following the notes' "cheap first step that tests the idea":
+### Iteration 1 (2026-12-10): done
 
-1. **`trek-core` + the first queries as commands:** `status`, `roots`,
-   `explain`, each in text and `--json`. This is the notes' cheap first
-   step ("explain my store"), and it builds the CLI face before the TUI, so
-   the JSON contract exists from day one. If `explain` alone makes the model
-   click, build the TUI.
-2. **TUI shell:** frame, pulse bar, trail, inspector, command strip, with
-   the overview view on real data.
-3. **Why tree + impact estimate:** the store view and its Inspector tabs.
-4. **Roots & garbage**, including GC with progress.
-5. **Generations**, then **packages** (declared at last; it's the hardest).
+The engine, the CLI and a first full-screen app. Built in the order the
+outside review argued for: the answers first, checked against Nix, then
+the screens.
+
+| Piece | State |
+|---|---|
+| store snapshot from the database, with `nix path-info` fallback (three JSON shapes) | ✓ tested: both backends agree path for path |
+| GC roots with kind, attribution, read time; hidden roots marked | ✓ |
+| dead / only / shared breakdown that adds up | ✓ tested: dead set equals `nix-store --gc --print-dead` on Mac and NixOS |
+| frees alone per holder (dominators), impact per path | ✓ tested against brute force |
+| `status`, `roots`, `impact`, `config`; text, plain, `--json`, `status --watch` | ✓ |
+| settings from flags, `NIX_TREK_*`, config file | ✓ |
+| TUI: pulse bar, overview, roots tab, trail with drill-down (what a root frees → what uses a path), inspector, command strip, help, copy, sudo, live refresh | ✓ |
+| performance budgets | ✓ measured, section 11 |
+
+### Next, in order
+
+1. **Your review.** What reads wrong, what's missing, what's ugly.
+2. **Store view**: browse any closure, each path once; RUN vs BUILD on the
+   package card; search (`/`).
+3. **Generations view**: the three-layer picture, frees-alone per
+   generation, diff any two.
+4. **The `:` palette**, grown into global, context-aware search: packages,
+   store paths, programs (`:which pg_isready`), roots.
+5. **Packages with origins**: prototype what `definitionsWithLocations`
+   can really attribute before promising it in the UI.
+
+### Later (ideas worth keeping)
+
+- **Configured vs current vs booted**: three states, not two. *Configured*
+  needs an evaluation; current vs booted is already shown.
+- **A package's history across generations**: added, updated, removed,
+  per generation.
+- **Why is something missing?** The inverse of "why is this here", and the
+  bridge to the assertion tool.
+- **Compare any two closures**: generations, a flake change, two hosts.
+- **Allocated disk size** with hard links counted once.
+- **Update preview** (section 15), **GC with progress**, the panda.
 
 Test corpus: every confusion logged in `wtf-nix.md`. Each one should be
 answerable from a single screen.

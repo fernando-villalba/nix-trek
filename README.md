@@ -1,0 +1,121 @@
+# nix-trek
+
+See what is on your Nix system, why it is there, and what removing it would
+free.
+
+```
+╭ nix-trek ──────────────────────────────────────────────────────────────────────── NixOS · Nix 2.31.5 ╮
+│ store 4.7 GiB  █████████████████████████▓▓▓▓▓▓░░░░░░░  kept 3.8 GiB (666 MiB shared) · dead 936 MiB  │
+│ 5,302 paths · 133 roots (118 hidden) · system generation 3 (booted 2) · read just now                │
+│ ⚠ the running system is not the one you booted: a reboot would change the kernel or boot setup       │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭ ¹overview  ²roots ──────────────────────────────────────────────╮╭ inspector ────────────────────────╮
+│ overview                                                        ││ ◆ only system generations         │
+│   WHERE THE SPACE IS                           share       size ││                                   │
+│                                                                 ││ size          868 MiB             │
+│   ◆ only running programs                        48%    2.2 GiB ││ paths         2,582               │
+│   ◆ only system generations                      18%    868 MiB ││ root links    5                   │
+│   ◆ only dev shells                               1%   45.2 MiB ││                                   │
+│   ◆ only profile generations                     <1%    7.0 MiB ││ Space that system generations     │
+│   ◆ only build results                           <1%    6.0 MiB ││ keep and nothing else does.       │
+│   ◆ only other roots                             <1%   10.3 KiB ││ Removing all of them would free   │
+│   ◆ only channels (nixpkgs sources)              <1%    1.7 KiB ││ it.                               │
+│   ▣ shared by 2+ kinds of root                   14%    666 MiB ││                                   │
+│   ░ dead (gc would free)                         19%    936 MiB ││ biggest here (frees alone)        │
+│                                                                 ││   131 MiB system, gen… (current)  │
+│                                                                 ││   2.0 MiB system, gen…2 (booted)  │
+│                                  2/9 · rows add up to 4.7 GiB ✓ ││   945 KiB system, generation 1    │
+╰─────────────────────────────────────────────────────────────────╯╰───────────────────────────────────╯
+ no Nix command answers this; nix-trek works it out from the reference graph
+ ↑↓ move  ⏎ open  1 2 tabs  c copy cmd  y copy path  s sudo roots  r refresh  ? help  q quit
+```
+
+Nix knows everything shown here, but spreads it across a dozen commands
+with different vocabularies. nix-trek puts it in one place:
+
+- **Sizes that add up.** Every path in the store is in exactly one row:
+  kept by one kind of root, shared, or dead. The rows sum to the store.
+- **What a root frees alone.** Removing system generation 2 frees 2 MiB,
+  not the 998 MiB its closure weighs, because generation 3 shares the rest.
+- **Why something is kept.** Select any path to see the roots holding it
+  and what uses it directly, one level at a time.
+- **The Nix command behind every view**, shown at the bottom, one key to
+  copy. Where Nix has no command for it, nix-trek says so.
+
+nix-trek only reads. It never changes the store or its database.
+
+## Use it
+
+```sh
+nix run github:fernando-villalba/nix-trek            # the full-screen app
+nix run github:fernando-villalba/nix-trek -- status  # one screen of text
+```
+
+| Command | Answers |
+|---|---|
+| `nix-trek` | the full-screen app |
+| `nix-trek status` | how big is the store, what is dead, is a reboot pending |
+| `nix-trek roots` | every GC root and what it frees alone |
+| `nix-trek impact <path or name>` | what keeps this alive, and what would removing that free |
+| `nix-trek config` | the effective settings and where each came from |
+
+Every command takes `--json` (a stable, versioned format; see
+[docs/json.md](docs/json.md)). `status --json --watch` prints a new line
+whenever the store changes, for desktop widgets. Piped output is plain
+tab-separated text.
+
+Nix hides from normal users which running program holds a path. Pass
+`--sudo` (or press `s` in the app) to name them: only `nix-store --gc
+--print-roots` runs elevated, never nix-trek itself.
+
+### Settings
+
+| Setting | Flag | Variable | Values |
+|---|---|---|---|
+| colour | `--color` | `NIX_TREK_COLOR` | `auto`, `always`, `never` |
+| store source | `--source` | `NIX_TREK_SOURCE` | `auto`, `database`, `nix` |
+| database | `--db` | `NIX_TREK_DB` | a path |
+
+Precedence: flag, then variable, then `$XDG_CONFIG_HOME/nix-trek/config.toml`
+(`key = value` lines, optional), then default. `NO_COLOR` is respected.
+
+## How it works
+
+- **The store graph** comes from Nix's own SQLite database, opened
+  read-only: the whole store in milliseconds. If the database is missing,
+  unreadable or has an unknown schema, nix-trek falls back to `nix
+  path-info --all --json` and says it is in slow mode.
+- **GC roots** come from `nix-store --gc --print-roots`, exactly the set
+  gc uses.
+- **Liveness follows gc's rules**, including `keep-derivations` and
+  `keep-outputs`. A test checks that nix-trek's dead set matches `nix-store
+  --gc --print-dead` exactly.
+- **"Frees alone"** is a dominator tree: a path is freed by removing a
+  root exactly when every route to it passes through that root.
+
+Measured on a synthetic 100,000-path store: database read 87 ms, analysis
+68 ms, 37 MiB peak memory. Listing GC roots is Nix's part and takes
+40–300 ms depending on the platform; the app draws before it finishes.
+
+## Develop
+
+```sh
+nix develop                 # Rust toolchain
+cargo run                   # the app
+cargo run -- status         # the CLI
+scripts/check.sh            # format, lints, all tests, on the Mac and the dev VM
+```
+
+| Path | What |
+|---|---|
+| `crates/trek-core` | the query engine: store snapshot, roots, analysis, JSON documents |
+| `crates/nix-trek` | the binary: CLI text output, settings, the TUI |
+| `crates/trek-core/tests/live_store.rs` | checks against the real store: nix-trek must agree with Nix |
+| `crates/trek-core/examples/bench.rs` | `cargo run --release -p trek-core --example bench -- 100000` |
+| `scripts/vm.sh` | run a command in the dev VM |
+| `scripts/seed.sh` | give a fresh dev VM some history: generations, results, dead paths |
+| `DESIGN.md` | the product design |
+
+`NIX_TREK_SNAPSHOT=120x40 NIX_TREK_KEYS="enter,down,print" nix-trek`
+renders the app as text without a terminal, for reviews and tests.
+`NIX_TREK_TIMINGS=1` prints how long each phase took.

@@ -1,5 +1,5 @@
 //! Drawing. One frame, five zones: pulse bar, trail + list, inspector,
-//! command strip, keys. See DESIGN.md section 5.
+//! command strip, keys. See DESIGN.md section 6.
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -43,7 +43,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
 
     let show_inspector = app.inspector.unwrap_or(area.width >= INSPECTOR_MIN_WIDTH);
     let (main, side) = if show_inspector {
-        let side_w = (area.width * 2 / 5).clamp(36, 64);
+        let side_w = (area.width * 9 / 25).clamp(34, 60);
         let [m, s] =
             Layout::horizontal([Constraint::Min(40), Constraint::Length(side_w)]).areas(body);
         (m, Some(s))
@@ -410,7 +410,7 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
 fn heading_cols<'a>(t: &Theme, left: &str, cols: &[(&str, usize)], w: usize) -> Line<'a> {
     let right: usize = cols.iter().map(|(_, cw)| cw + 2).sum();
     let mut s = format!("  {}", left);
-    let pad = w.saturating_sub(s.width() + right + 1);
+    let pad = w.saturating_sub(s.width() + right);
     s.push_str(&" ".repeat(pad));
     for (c, cw) in cols {
         s.push_str("  ");
@@ -419,14 +419,29 @@ fn heading_cols<'a>(t: &Theme, left: &str, cols: &[(&str, usize)], w: usize) -> 
     Line::from(Span::styled(s, t.muted()))
 }
 
+/// Which optional overview columns fit: the share bar, the path count.
+/// The label ("only channels (nixpkgs sources)") always gets its room first.
+fn overview_columns(w: usize) -> (bool, bool) {
+    const LABEL: usize = 37;
+    let base = LABEL + 7 + 11; // label, share %, size
+    (w >= base + 14 + 12, w >= base + 14)
+}
+
 fn view_heading<'a>(t: &Theme, d: &Loaded, view: &View, w: usize) -> Line<'a> {
     match view {
-        View::Overview => heading_cols(
-            t,
-            "WHERE THE SPACE IS",
-            &[("share", 12), ("size", 9), ("paths", 12)],
-            w,
-        ),
+        View::Overview => {
+            let (bar, paths) = overview_columns(w);
+            let mut cols: Vec<(&str, usize)> = Vec::new();
+            if bar {
+                cols.push(("", 10));
+            }
+            cols.push(("share", 5));
+            cols.push(("size", 9));
+            if paths {
+                cols.push(("paths", 12));
+            }
+            heading_cols(t, "WHERE THE SPACE IS", &cols, w)
+        }
         View::AllRoots | View::Category(_) => {
             heading_cols(t, "ROOT", &[("frees alone", 11), ("with deps", 9)], w)
         }
@@ -552,19 +567,17 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, w: usize) -> Line
             } else {
                 format!("{:>3.0}%", share * 100.0)
             };
-            columns(
-                vec![Span::styled(format!("  {glyph} "), style), Span::raw(label)],
-                vec![
-                    (Span::styled(bar.to_string(), style), 10),
-                    (Span::styled(pct, t.muted()), 4),
-                    (Span::raw(bytes(size)), 9),
-                    (
-                        Span::styled(plural(paths as u64, "path", "paths"), t.muted()),
-                        12,
-                    ),
-                ],
-                w,
-            )
+            let (show_bar, show_paths) = overview_columns(w);
+            let mut right = Vec::new();
+            if show_bar {
+                right.push((Span::styled(bar, style), 10));
+            }
+            right.push((Span::styled(pct, t.muted()), 5));
+            right.push((Span::raw(bytes(size)), 9));
+            if show_paths {
+                right.push((Span::styled(plural(paths as u64, "path", "paths"), t.muted()), 12));
+            }
+            columns(vec![Span::styled(format!("  {glyph} "), style), Span::raw(label)], right, w)
         }
         Row::Holder(i) => {
             let h = &a.holders[*i];
