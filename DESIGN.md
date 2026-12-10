@@ -426,9 +426,8 @@ in three groups, with the highlighted one explained underneath:
 - Each command appears once. In the list, store hashes shrink to four
   characters so names tell paths apart; the details show it in full.
 
-The command is never cut off in the details. The same menu will be the
-confirmation step once nix-trek can run cleanups: the command, what it
-frees, and a separate key to run it.
+The command is never cut off in the details. On the cleanup page it lists every
+step's command.
 
 **Narrow terminals:** under 96 columns the Inspector takes the map's place
 when you press `i`. Under ~70, the pulse bar shrinks to one line. It never
@@ -448,7 +447,7 @@ Each page answers a question a newcomer would ask out loud:
 | **Home** | how is my system doing? | built: the map, every generation with what it changed, and its "status" in plain sentences. An aggregate, not a menu of the other pages |
 | **Installed** | what do I have, and did I ask for it? | built: your system config, your profile, what came with NixOS, other users (see below) |
 | **Generations** | what can I go back to, and what changed? | built: each generation says what it changed from the one before, in packages. Comparing any two is still to come |
-| **Space** | what's taking up room, and what can go? | built: the breakdown, with the roots and the sharing map one step in; cleanup is step 4 |
+| **Space** | what's taking up room, and what can go? | built: the breakdown, with cleaning up, the roots and the sharing map one step in |
 
 What a path needs, what building it takes and why it's here are questions
 about *one thing*, so they are keys that work everywhere, not pages. Roots
@@ -495,6 +494,39 @@ definition of `environment.systemPackages`, the file it is in.
   when it isn't in /etc/nixos.
 - Not yet: nix-darwin and standalone Home Manager configs (their packages
   show, not who asked), and the line in the file.
+
+### Cleaning up (built 2026-12-10)
+
+`x` anywhere, or from home's status and Space. Enter or space ticks.
+
+| What | How |
+|---|---|
+| what nothing needs | always goes |
+| an older generation | goes if you tick it: one by one, `a` all older, `d` by date |
+| a generation newer than the one in use (you went back) | only by hand, one by one |
+| the one in use, the one running, the one booted | never; Nix itself only protects the first |
+| other people's profiles, or any whose current generation can't be seen | not listed |
+
+- **Nothing is deleted before you have seen it**: the map shows what would
+  go, and the question shows every command. `y` is yes; Enter isn't, since
+  Enter opened it.
+- **The steps**, each one command: `nix-env --delete-generations` per
+  profile, then on NixOS the boot menu, then `nix store gc`. Never `-d`,
+  which deletes all but the current one, newer ones included.
+- **The boot menu.** Nix doesn't touch it, so a deleted generation stays
+  listed until the next rebuild and wouldn't boot (the NixOS manual,
+  "NixOS Boot Entries"; `systemd-boot-builder.py` and `install-grub.pl`
+  write the menu from the generations there are). So:
+  `/nix/var/nix/profiles/system/bin/switch-to-configuration boot`, which
+  doesn't rebuild, so it can't apply half-finished edits to your config.
+  Skipped in a container, which has no menu.
+- **Any failure stops it.** The menu comes before the store, so if it
+  can't be written, what it lists still boots.
+- **sudo** only for the steps that need it; the app asks on the plain
+  terminal first.
+- **Progress is real**: Nix prints each path as it goes, and nix-trek knows
+  its size. The panda eats a bamboo as long as what's left. Esc stops it.
+- Not offered: deleting `result` links and dev shells. They are your files.
 
 **Help (`?`)** belongs to the page: what it shows, the keys that matter on
 it, then questions a newcomer would have ("What's a root?"), closed until
@@ -651,9 +683,8 @@ view above grew from:
 ╰ $ nix-store --gc ─────────────────────────────────── esc: background ╯
 ```
 
-The critter stays from the notes, but only during GC. Whether Nix emits
-progress during gc (`--log-format internal-json`) is an open question
-(section 16).
+The critter stays from the notes, but only during a cleanup. How it was
+built: "Cleaning up", above.
 
 ### The palette (`:`): ask a question from anywhere
 
@@ -1247,8 +1278,6 @@ downloading again."*
 
 ### Open
 
-- **GC progress:** does `--log-format internal-json` report it, or do we
-  poll the DB as paths disappear?
 - **Declared at, line level:** feasible at all for `systemPackages`?
 - **Program → package without `nix-index`:** is local-store-only search
   useful, or misleading?
@@ -1361,8 +1390,8 @@ the screens.
    generation before; comparing *any* two is still to come.
 3. ~~**Installed**: what you declared, your profiles, what came with NixOS.~~
    Done: `definitionsWithLocations` tells them apart (section 7).
-4. **Cleanup**, inside Space: preview, then plain gc, with the panda.
-   Proposed, not yet agreed: also deleting chosen generations, never `-d`.
+4. ~~**Cleanup**, inside Space: preview, then gc, with the panda; chosen
+   generations too; the boot menu.~~ Done (section 7).
 5. **Find anything**: search that also answers "which package gives me
    `pg_isready`?".
 6. **Update preview** (section 15). Can wait until after going public.
@@ -1381,7 +1410,7 @@ the screens.
   bridge to the assertion tool.
 - **Compare any two closures**: generations, a flake change, two hosts.
 - **Allocated disk size** with hard links counted once.
-- **Update preview** (section 15), **GC with progress**, the panda.
+- **Update preview** (section 15).
 
 Test corpus: every confusion logged in `wtf-nix.md`. Each one should be
 answerable from a single screen.

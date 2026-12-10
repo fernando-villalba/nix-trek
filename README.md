@@ -19,7 +19,15 @@ with different vocabularies. nix-trek puts it in one place:
   and what uses it directly, one level at a time.
 - **The Nix command behind every view**, one key away (`c`). Where Nix has no command for it, nix-trek says so.
 
-nix-trek only reads. It never changes the store or its database.
+- **Safe cleanup.** Tick the old generations you can do without and see
+  exactly what would go, and how much space that frees, before anything is
+  deleted. The system you are running, and the one you booted, can't be
+  ticked. On NixOS it also refreshes the boot menu, so it never offers a
+  system that is gone.
+
+Apart from a cleanup, nix-trek only reads. A cleanup runs Nix's own
+commands, which it shows you first; nix-trek never writes to the store or
+its database itself.
 
 ## Use it
 
@@ -33,6 +41,7 @@ nix run github:fernando-villalba/nix-trek -- status  # one screen of text
 | `nix-trek` | the full-screen app |
 | `nix-trek status` | how big is the store, what is dead, is a reboot pending |
 | `nix-trek installed` | what is installed, and who asked for it: you, or NixOS by itself |
+| `nix-trek cleanup` | what a cleanup would delete; it asks before doing it (`--older-than 30d`: old generations too) |
 | `nix-trek roots` | every GC root and what it frees alone |
 | `nix-trek shared` | shared space, grouped by exactly which roots keep it |
 | `nix-trek why <path or name>` | why it's here: every root that keeps it, the shortest route from one, what uses it |
@@ -48,7 +57,7 @@ whenever the store changes, for desktop widgets. Piped output is plain
 tab-separated text.
 
 In the app: Enter shows what the selection needs (keep going down), `w`
-asks why it's here, `f` lists what removing a root would free, `/` searches the whole store by name, and `c`
+asks why it's here, `x` cleans up, `f` lists what removing a root would free, `/` searches the whole store by name, and `c`
 lists the Nix commands for what you're looking at, each explained, ready to copy.
 Space leads to every root, and to the sharing map: shared space grouped by
 exactly which roots keep it. `?` explains the page you are on, and Nix

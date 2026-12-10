@@ -9,6 +9,7 @@
 
 pub mod analysis;
 pub mod build;
+pub mod cleanup;
 pub mod commands;
 pub mod explore;
 pub mod fixture;

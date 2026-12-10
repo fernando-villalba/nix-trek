@@ -411,6 +411,88 @@ pub fn roots(l: &Loaded, p: &Painter, plain: bool) -> String {
     o
 }
 
+/// What a cleanup would do.
+pub fn cleanup(doc: &report::CleanupDoc, p: &Painter, plain: bool) -> String {
+    let mut o = String::new();
+    if plain {
+        let _ = writeln!(o, "frees\t{}\t{}", doc.frees_bytes, doc.frees_paths);
+        for s in &doc.steps {
+            let _ = writeln!(o, "step\t{}\t{}", s.what, s.command);
+        }
+        for g in &doc.generations {
+            let state = match (g.kept, g.selected) {
+                (Some(_), _) => "stays",
+                (None, true) => "goes",
+                (None, false) => "could_go",
+            };
+            let _ = writeln!(
+                o,
+                "generation\t{}\t{}\t{state}\t{}\t{}",
+                g.profile,
+                g.generation,
+                g.created.map(|c| c.to_string()).unwrap_or_default(),
+                g.frees_alone_bytes
+            );
+        }
+        return o;
+    }
+    let going = doc.generations.iter().filter(|g| g.selected).count();
+    if doc.frees_paths == 0 && going == 0 {
+        let _ = writeln!(
+            o,
+            "{}",
+            p.paint(Token::Heading, "Nothing to clean up: everything is needed.")
+        );
+    } else {
+        let _ = writeln!(
+            o,
+            "{}  {}",
+            p.paint(
+                Token::Heading,
+                format!("A cleanup would free {}", bytes(doc.frees_bytes))
+            ),
+            p.paint(
+                Token::Muted,
+                plural(doc.frees_paths as u64, "path", "paths")
+            )
+        );
+        for (i, s) in doc.steps.iter().enumerate() {
+            let _ = writeln!(o, "\n  {}  {}", i + 1, s.what);
+            let _ = writeln!(
+                o,
+                "     {}",
+                p.paint(Token::Muted, format!("$ {}", s.command))
+            );
+        }
+        if going > 0 {
+            let _ = writeln!(
+                o,
+                "\n{}",
+                p.paint(
+                    Token::Warn,
+                    "You can't go back to those generations afterwards."
+                )
+            );
+        }
+    }
+    let free = |g: &&report::CleanupGeneration| g.kept.is_none() && !g.selected;
+    let more = doc.generations.iter().filter(free).count();
+    if more > 0 {
+        let _ = writeln!(
+            o,
+            "\n{}",
+            p.paint(
+                Token::Muted,
+                format!(
+                    "{} could go too: add --older-than 30d (or 0d for every older one).",
+                    plural(more as u64, "generation", "generations")
+                )
+            )
+        );
+    }
+    o
+}
+
 pub fn installed(doc: &report::InstalledDoc, p: &Painter, plain: bool) -> String {
     let mut o = String::new();
     let asked = |i: &report::InstalledPackage| i.origin.as_ref().map(|o| o.short());

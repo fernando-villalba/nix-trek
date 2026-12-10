@@ -22,6 +22,8 @@ pub struct Generation {
     pub number: u32,
     /// Index into `analysis.holders`.
     pub holder: usize,
+    /// Index into `roots`: its link.
+    pub root: usize,
     /// When its link was made (Unix seconds).
     pub created: Option<u64>,
     pub current: bool,
@@ -191,6 +193,7 @@ pub fn history(l: &Loaded) -> Vec<Profile> {
             let g = Generation {
                 number,
                 holder,
+                root: r,
                 created,
                 current: root.current,
                 booted: system && has(&RootKind::BootedSystem),

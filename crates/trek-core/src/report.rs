@@ -781,7 +781,7 @@ pub fn resolve(l: &Loaded, query: &str) -> Resolved {
 // --- shared -----------------------------------------------------------------
 
 /// Generation numbers as runs: [1,2,3,5] → "1–3, 5".
-fn runs(mut gens: Vec<u32>) -> String {
+pub(crate) fn runs(mut gens: Vec<u32>) -> String {
     gens.sort_unstable();
     gens.dedup();
     let mut out: Vec<String> = Vec::new();
@@ -1002,6 +1002,85 @@ mod shared_tests {
             "{names:?}"
         );
     }
+}
+
+// --- cleanup --------------------------------------------------------------------
+
+#[derive(Debug, Serialize)]
+pub struct CleanupDoc {
+    pub schema: u32,
+    /// What would leave the store, the selected generations' share included.
+    pub frees_bytes: u64,
+    pub frees_paths: usize,
+    /// The commands, in the order they would run.
+    pub steps: Vec<CleanupStep>,
+    /// The generations that could go too.
+    pub generations: Vec<CleanupGeneration>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CleanupStep {
+    pub kind: crate::cleanup::StepKind,
+    pub what: String,
+    pub command: String,
+    pub needs_sudo: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CleanupGeneration {
+    pub profile: String,
+    pub generation: u32,
+    /// Unix seconds.
+    pub created: Option<u64>,
+    pub frees_alone_bytes: u64,
+    pub needs_sudo: bool,
+    /// Whether this cleanup deletes it.
+    pub selected: bool,
+    /// Why it's never deleted; `null` when it may be.
+    pub kept: Option<crate::cleanup::Kept>,
+}
+
+/// A cleanup that also deletes the older generations made at least this
+/// many days ago, if given; and what it would do.
+pub fn cleanup_doc(l: &Loaded, older_than: Option<u64>) -> (crate::cleanup::Plan, CleanupDoc) {
+    use crate::cleanup::{choices, frees_alone, plan};
+    let history = crate::history::history(l);
+    let all = choices(l, &history);
+    let picked = |c: &crate::cleanup::Choice| older_than.is_some_and(|d| c.older_than(d));
+    let ticked: Vec<_> = all.iter().filter(|c| picked(c)).collect();
+    let plan = plan(l, &history, &ticked);
+    let doc = CleanupDoc {
+        schema: SCHEMA,
+        frees_bytes: plan.bytes,
+        frees_paths: plan.paths.len(),
+        steps: plan
+            .steps
+            .iter()
+            .map(|s| CleanupStep {
+                kind: s.kind,
+                what: s.what.clone(),
+                command: s.command(),
+                needs_sudo: s.sudo,
+            })
+            .collect(),
+        generations: all
+            .iter()
+            .map(|c| CleanupGeneration {
+                profile: history[c.profile].name.clone(),
+                generation: c.number,
+                created: c.created,
+                frees_alone_bytes: if c.may_go() {
+                    frees_alone(l, &history, c)
+                } else {
+                    0
+                },
+                needs_sudo: c.sudo,
+                selected: picked(c),
+                kept: c.kept,
+            })
+            .collect(),
+    };
+    (plan, doc)
 }
 
 // --- installed ----------------------------------------------------------------

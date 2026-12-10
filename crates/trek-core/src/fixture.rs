@@ -45,6 +45,23 @@ pub fn system() -> System {
 }
 
 pub fn loaded() -> Loaded {
+    with_roots(vec![])
+}
+
+/// The same, with one more system generation: the oldest, and the only
+/// thing that keeps python.
+pub fn with_old_generation() -> Loaded {
+    let link = "/nix/var/nix/profiles/system-0-link";
+    with_roots(vec![root(link, 'd', "python3-3.13.12")])
+}
+
+/// The same, with the oldest system generation twice.
+pub fn with_twins() -> Loaded {
+    let link = "/nix/var/nix/profiles/system-0-link";
+    with_roots(vec![root(link, 'a', "nixos-system-1")])
+}
+
+fn with_roots(more: Vec<Root>) -> Loaded {
     let snap = Snapshot::from_raw(
         vec![
             path(
@@ -75,7 +92,7 @@ pub fn loaded() -> Loaded {
         ],
         &[],
     );
-    let roots = vec![
+    let mut roots = vec![
         root("/nix/var/nix/profiles/system-1-link", 'a', "nixos-system-1"),
         root("/nix/var/nix/profiles/system-2-link", 'b', "nixos-system-2"),
         root("/run/current-system", 'b', "nixos-system-2"),
@@ -88,5 +105,6 @@ pub fn loaded() -> Loaded {
         root("/home/alice/src/moo/result", 'c', "cowsay-3.8.4"),
         root("{censored}", 'g', "glibc-2.40"),
     ];
+    roots.extend(more);
     Loaded::from_parts(snap, roots, system())
 }

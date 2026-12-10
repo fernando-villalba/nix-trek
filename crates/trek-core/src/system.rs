@@ -198,7 +198,7 @@ fn resolve(link: &str) -> Option<String> {
         .map(|p| p.to_string_lossy().into_owned())
 }
 
-fn effective_uid() -> u32 {
+pub(crate) fn effective_uid() -> u32 {
     // SAFETY: geteuid has no preconditions and cannot fail.
     unsafe { libc_geteuid() }
 }

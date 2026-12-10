@@ -44,7 +44,7 @@ pub const NOTE_PIPELINE: &str = "no single Nix command; this is the pipeline";
 pub const NOTE_NONE: &str =
     "no Nix command answers this; nix-trek works it out from the reference graph";
 
-const STALE_LINKS: &str =
+pub const STALE_LINKS: &str =
     "deletes root links whose target no longer exists (a `result` you removed, say)";
 
 const COMPUTED: &str = "Nix can list these, but not what only they keep alive: that needs every \
@@ -77,7 +77,7 @@ fn part(p: &str, meaning: &'static str) -> Part {
     }
 }
 
-fn quote(path: &str) -> String {
+pub(crate) fn quote(path: &str) -> String {
     if path
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || "/._-+=:@".contains(c))
@@ -509,6 +509,50 @@ pub fn shared_groups() -> Shown {
         changes: None,
         needs_root: false,
     }
+}
+
+/// One step of a cleanup.
+pub fn cleanup(step: &crate::cleanup::Step) -> Shown {
+    use crate::cleanup::StepKind::*;
+    let mut s = match step.kind {
+        DeleteGenerations => Shown {
+            changes: Some("deletes these generations: you can't go back to them"),
+            ..shown(
+                step.command(),
+                Some("old CLI: the new `nix` can't delete generations by number"),
+                "Deletes generations of a profile. The store isn't touched yet: what they kept \
+                 becomes dead.",
+                vec![
+                    part("-p", "which profile"),
+                    part("--delete-generations", "which ones; never the one in use"),
+                ],
+            )
+        },
+        BootMenu => Shown {
+            changes: Some("writes the boot menu again"),
+            ..shown(
+                step.command(),
+                Some("NixOS's own command, not Nix's"),
+                "Writes the boot menu again, from the generations there are now. Nix leaves the \
+                 menu alone when it deletes one, so it would still list a system that's gone.",
+                vec![part(
+                    "boot",
+                    "only the menu: nothing running is changed or restarted",
+                )],
+            )
+        },
+        Collect => Shown {
+            changes: Some("deletes everything in the store that nothing needs"),
+            ..shown(
+                step.command(),
+                None,
+                "Deletes every store path that no root needs. Nix calls this garbage collection.",
+                vec![],
+            )
+        },
+    };
+    s.needs_root = step.sudo;
+    s
 }
 
 #[cfg(test)]

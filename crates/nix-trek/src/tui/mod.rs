@@ -1,6 +1,7 @@
 //! The full-screen app.
 
 mod app;
+mod cleanup;
 mod clipboard;
 mod help;
 mod home;
@@ -65,8 +66,29 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<
             dirty = true;
             continue;
         }
+        if app.want_sudo_cleanup {
+            app.want_sudo_cleanup = false;
+            ratatui::restore();
+            println!("nix-trek: part of the cleanup needs sudo. Only this runs elevated:\n");
+            for c in app.sudo_commands() {
+                println!("  {c}");
+            }
+            println!();
+            let ok = sudo_validate();
+            *terminal = ratatui::init();
+            if ok {
+                app.start_cleanup();
+            } else {
+                app.toast("sudo did not succeed; nothing was deleted".into());
+            }
+            dirty = true;
+            continue;
+        }
         // Wake often only while something moves (spinner, toast).
-        let animating = app.loading || app.asked == app::Asked::Reading || app.toast.is_some();
+        let animating = app.loading
+            || app.is_cleaning()
+            || app.asked == app::Asked::Reading
+            || app.toast.is_some();
         let timeout = if animating {
             Duration::from_millis(90)
         } else {
@@ -105,6 +127,9 @@ fn sudo_validate() -> bool {
 
 fn on_key(app: &mut App, k: KeyEvent) {
     let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+    if app.cleaning.is_some() {
+        return app.cleaning_key(k.code, k.modifiers);
+    }
     if let Some(help) = &mut app.help {
         match k.code {
             KeyCode::Char('c') if ctrl => app.quit = true,
@@ -178,6 +203,9 @@ fn on_key(app: &mut App, k: KeyEvent) {
         KeyCode::Char('f') => app.open_frees(),
         KeyCode::Char('a') => app.toggle_all(),
         KeyCode::Char('b') => app.open_build(),
+        KeyCode::Char('x') => app.clean_up(),
+        KeyCode::Char(' ') if app.level().view == app::View::Cleanup => app.open(),
+        KeyCode::Char('d') if app.level().view == app::View::Cleanup => app.tick_by_date(),
         KeyCode::Char('/') => app.start_search(),
         KeyCode::Char('i') => {
             let auto = ratatui::crossterm::terminal::size()
@@ -229,6 +257,8 @@ pub fn snapshot(opts: LoadOptions, size: &str, keys: &str, flake: &str) -> Resul
     // `NIX_TREK_SNAPSHOT_COLOR=1`: with colours, as escape codes.
     let color = std::env::var_os("NIX_TREK_SNAPSHOT_COLOR").is_some();
     let mut app = App::new(opts, Theme::new(color, color), false, flake);
+    // Pictures only, whatever keys it's given.
+    app.pretend = true;
     // Wait for the background load, then for the sharing map that follows.
     match app.rx.recv_timeout(Duration::from_secs(120)) {
         Ok(m) => app.on_msg(m),
@@ -275,6 +305,7 @@ pub fn snapshot(opts: LoadOptions, size: &str, keys: &str, flake: &str) -> Resul
             "down" => KeyCode::Down,
             "up" => KeyCode::Up,
             "tab" => KeyCode::Tab,
+            "space" => KeyCode::Char(' '),
             c if c.chars().count() == 1 => KeyCode::Char(c.chars().next().unwrap()),
             other => return Err(format!("unknown key `{other}`")),
         };
@@ -394,7 +425,7 @@ mod tests {
         // starts below it and the counter doesn't count it.
         assert!(s.contains("kept by one kind of root"), "{s}");
         assert!(!s.contains("only system"), "{s}");
-        assert!(s.contains("1/8 ·"), "{s}");
+        assert!(s.contains("1/9 ·"), "{s}");
         press(&mut a, KeyCode::Up);
         assert!(matches!(a.selected_row(), Some(app::Row::Bucket(_))));
     }
@@ -855,8 +886,8 @@ mod tests {
         press(&mut a, KeyCode::Enter);
         assert_eq!(a.tab, Tab::Home);
         let s = render(&mut a, 130, 40);
-        assert!(s.contains("home › dead"), "{s}");
-        assert!(s.contains("everything dead"), "{s}");
+        assert!(s.contains("home › clean up"), "{s}");
+        assert!(s.contains("everything that would go"), "{s}");
         // The headline is in the header everywhere else.
         assert!(s.lines().next().unwrap().contains("391 MiB dead"), "{s}");
     }
@@ -895,6 +926,129 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The cleanup page of a store with one old generation.
+    fn cleanup_app() -> App {
+        let l = trek_core::fixture::with_old_generation();
+        let mut a = App::new_with(l, Theme::new(true, true));
+        a.rebuild_rows();
+        press(&mut a, KeyCode::Char('x'));
+        a
+    }
+
+    #[test]
+    fn cleanup_ticks_only_what_may_go() {
+        let mut a = cleanup_app();
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("clean up: free 286 MiB"), "{s}");
+        assert!(s.contains("stays, in use"), "{s}");
+        assert!(s.contains("stays, booted"), "{s}");
+        let to = |a: &mut App, n: u32| {
+            let links: Vec<_> = a.choices.iter().map(|c| c.number).collect();
+            let i = links.iter().position(|&x| x == n).unwrap();
+            let gens = |r: &app::Row| matches!(r, app::Row::Gen(_));
+            let first = a.level().rows.iter().position(gens).unwrap();
+            a.move_to(first + i);
+        };
+        // The one in use, and the one booted: no.
+        for n in [2, 1] {
+            to(&mut a, n);
+            press(&mut a, KeyCode::Enter);
+            assert!(a.ticked.is_empty());
+            assert!(a.toast.as_ref().unwrap().0.contains("stays"));
+        }
+        to(&mut a, 0);
+        press(&mut a, KeyCode::Char(' '));
+        assert_eq!(a.ticked.len(), 1);
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("[x] 0"), "{s}");
+        assert!(s.contains("clean up: free 391 MiB"), "{s}");
+        press(&mut a, KeyCode::Enter);
+        assert!(a.ticked.is_empty());
+        // All of them, by date, and none.
+        for k in ['a', 'd'] {
+            press(&mut a, KeyCode::Char(k));
+            assert_eq!(a.ticked.len(), 1);
+            press(&mut a, KeyCode::Char(k));
+            assert!(a.ticked.is_empty());
+        }
+    }
+
+    #[test]
+    fn cleanup_asks_and_enter_is_not_yes() {
+        let mut a = cleanup_app();
+        press(&mut a, KeyCode::Char('a'));
+        press(&mut a, KeyCode::Char('x'));
+        let s = render(&mut a, 137, 41);
+        for want in [
+            "clean up?",
+            "$ sudo nix-env -p /nix/var/nix/profiles/system --delete-generations 0",
+            "You can't go back",
+            "nix store gc",
+        ] {
+            assert!(s.contains(want), "{want}:\n{s}");
+        }
+        press(&mut a, KeyCode::Enter);
+        press(&mut a, KeyCode::Char('x'));
+        assert!(!a.is_cleaning());
+        press(&mut a, KeyCode::Esc);
+        assert!(a.cleaning.is_none());
+        // Yes: in tests it only draws it.
+        press(&mut a, KeyCode::Char('x'));
+        press(&mut a, KeyCode::Char('y'));
+        assert!(a.is_cleaning());
+        for (w, h) in [(60, 16), (80, 24), (137, 41), (320, 75)] {
+            let s = render(&mut a, w, h);
+            assert!(s.contains("freed   40%"), "{w}x{h}:\n{s}");
+            assert!(s.contains("esc stop"), "{w}x{h}:\n{s}");
+        }
+        // `q` can't quit from under it.
+        press(&mut a, KeyCode::Char('q'));
+        assert!(!a.quit);
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("1 generation and 2 paths deleted"), "{s}");
+        press(&mut a, KeyCode::Enter);
+        assert!(a.cleaning.is_none());
+    }
+
+    #[test]
+    fn cleanup_says_what_went_wrong() {
+        let mut a = cleanup_app();
+        press(&mut a, KeyCode::Char('a'));
+        press(&mut a, KeyCode::Char('x'));
+        press(&mut a, KeyCode::Char('y'));
+        a.on_msg(app::Msg::Cleaned(Box::new(Err(
+            trek_core::cleanup::Failure {
+                step: 0,
+                stopped: false,
+                message: "permission denied".into(),
+            },
+        ))));
+        let s = render(&mut a, 80, 24);
+        assert!(
+            s.contains("It couldn't delete generation 0 of the system"),
+            "{s}"
+        );
+        assert!(s.contains("permission denied"), "{s}");
+        assert!(s.contains("Nothing was deleted from the store"), "{s}");
+    }
+
+    #[test]
+    fn x_on_a_generation_ticks_it() {
+        let mut a = App::new_with(
+            trek_core::fixture::with_old_generation(),
+            Theme::new(true, true),
+        );
+        a.rebuild_rows();
+        press(&mut a, KeyCode::Char('3'));
+        a.move_to(usize::MAX);
+        while !matches!(a.selected_generation(), Some(("system", g)) if g.number == 0) {
+            press(&mut a, KeyCode::Up);
+        }
+        press(&mut a, KeyCode::Char('x'));
+        assert_eq!(a.ticked.len(), 1);
+        assert_eq!(a.selected_generation().unwrap().1.number, 0);
     }
 
     #[test]

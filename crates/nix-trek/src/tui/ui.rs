@@ -59,6 +59,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     if app.help.is_some() {
         super::help::draw(f, app, area);
     }
+    super::cleanup::draw(f, app, area);
     if let Some(m) = &app.command {
         draw_command(f, &app.theme, m, area);
     }
@@ -290,6 +291,9 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
     }
     .and_then(|p| app.impact_of(p))
     .map_or(0, |i| i.closure_paths);
+    if app.level().view == View::Cleanup {
+        app.plan();
+    }
     let Some(d) = &app.data else {
         let b = block(&t, Line::default());
         let inner = b.inner(area);
@@ -363,6 +367,9 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
         sharing,
         history: &app.history,
         places: &app.places,
+        choices: &app.choices,
+        ticked: &app.ticked,
+        plan: app.planned(),
         reading: app.asked == Asked::Reading,
         failed: matches!(app.asked, Asked::Failed(_)),
         focus: match app.selected_row() {
@@ -525,6 +532,16 @@ fn view_heading<'a>(
             )
         }
         View::Shared => heading_cols(t, "SHARED PATH", size_kept(w), w),
+        View::Cleanup => heading_cols(
+            t,
+            if w < 46 {
+                "TICK MORE"
+            } else {
+                "TICK WHAT ELSE CAN GO"
+            },
+            clean_cols(w),
+            w,
+        ),
         View::Dead => heading_cols(t, "DEAD PATH", &[("size", 9)], w),
         View::Frees(b) => {
             let name = super::app::subject(d, b);
@@ -701,6 +718,9 @@ struct RowCtx<'s> {
     sharing: Option<&'s Sharing>,
     history: &'s [trek_core::history::Profile],
     places: &'s [trek_core::installed::Place],
+    choices: &'s [trek_core::cleanup::Choice],
+    ticked: &'s std::collections::BTreeSet<String>,
+    plan: Option<&'s trek_core::cleanup::Plan>,
     reading: bool,
     failed: bool,
     focus: Option<usize>,
@@ -758,6 +778,53 @@ fn columns_bar<'a>(
         spans.push(Span::styled(format!("  {c:>cw$}"), s.style));
     }
     Line::from(spans)
+}
+
+/// The columns of the cleanup page.
+fn clean_cols(w: usize) -> &'static [(&'static str, usize)] {
+    let cols = &[("made", 14), ("frees alone", 11)];
+    if w >= 58 { cols } else { &cols[1..] }
+}
+
+/// A generation that could go, with its tick.
+fn clean_row<'a>(t: &Theme, d: &Loaded, g: &GenRow, cx: &RowCtx, w: usize) -> Line<'a> {
+    let it = cx
+        .history
+        .get(g.profile)
+        .and_then(|p| p.generations.get(g.index));
+    let (Some(it), Some(c)) = (it, super::cleanup::choice(cx.choices, g)) else {
+        return Line::default();
+    };
+    let going = cx.ticked.contains(&c.link);
+    let (mark, style) = match (c.kept, going) {
+        (Some(_), _) => (" ✓ ", t.live()),
+        (None, true) => ("[x]", t.dead()),
+        (None, false) => ("[ ]", t.muted()),
+    };
+    let mut left = vec![
+        Span::styled(format!("  {mark} "), style),
+        Span::styled(
+            format!("{:<5}", it.number),
+            if it.current { t.current() } else { t.heading() },
+        ),
+    ];
+    let cols = clean_cols(w);
+    let frees = if c.kept.is_some() {
+        Span::raw("")
+    } else {
+        Span::raw(bytes(trek_core::cleanup::frees_alone(d, cx.history, c)))
+    };
+    let mut right = vec![(frees, 11)];
+    if cols.len() > 1 {
+        let when = super::cleanup::made(it.created);
+        right.insert(0, (Span::styled(when, t.muted()), 14));
+    }
+    let used: usize = right.iter().map(|(_, cw)| cw + 2).sum::<usize>() + 12;
+    match c.kept {
+        Some(k) => left.push(Span::styled(format!("stays, {}", k.why()), t.muted())),
+        None => left.extend(super::home::change_words(t, it, w.saturating_sub(used))),
+    }
+    columns(left, right, w)
 }
 
 /// The width of the "kept by" column of sharing groups.
@@ -856,6 +923,35 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, cx: &RowCtx, w: u
             }
             columns(left, right, w)
         }
+        Row::Gen(g) if *view == View::Cleanup => clean_row(t, d, g, cx, w),
+        Row::Link(Link::CleanNow) => {
+            let Some(p) = cx.plan else {
+                return Line::default();
+            };
+            let style = if p.is_empty() { t.muted() } else { t.pill() };
+            let what = super::cleanup::offer(p);
+            let label = if p.is_empty() {
+                what
+            } else {
+                format!(" clean up: {what} ")
+            };
+            columns(vec![Span::raw("  "), Span::styled(label, style)], vec![], w)
+        }
+        Row::Bucket(Bucket::Dead) if *view == View::Cleanup => {
+            let note = match w {
+                0..52 => String::new(),
+                _ => format!("  {}", plural(a.dead_paths as u64, "path", "paths")),
+            };
+            columns(
+                vec![
+                    Span::styled("  ■ ", t.dead()),
+                    Span::raw("what nothing needs"),
+                    Span::styled(note, t.muted()),
+                ],
+                vec![(Span::raw(bytes(a.dead_bytes)), 11)],
+                w,
+            )
+        }
         Row::Gen(g) => {
             let Some(it) = cx
                 .history
@@ -906,6 +1002,8 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, cx: &RowCtx, w: u
             let (name, n) = match link {
                 Link::ReadConfig if cx.failed => ("try again", String::new()),
                 Link::ReadConfig => ("see which of these you asked for", String::new()),
+                Link::Cleanup => ("clean up", format!("{} to free", bytes(a.dead_bytes))),
+                Link::CleanNow => unreachable!("drawn above"),
                 Link::Roots => (
                     "every root, and what removing it frees",
                     plural(a.holders.len() as u64, "root", "roots"),
@@ -919,11 +1017,19 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, cx: &RowCtx, w: u
             };
             columns(
                 vec![Span::raw(format!("  → {name}"))],
-                vec![(Span::styled(n, t.muted()), 12)],
+                vec![(Span::styled(n, t.muted()), 16)],
                 w,
             )
         }
         Row::Note(n) => Line::from(Span::styled(format!("  {n}"), t.muted())),
+        Row::Section(sec) if *view == View::Cleanup => {
+            let sudo = cx
+                .choices
+                .iter()
+                .any(|c| c.sudo && cx.history[c.profile].name == *sec);
+            let note = if sudo { "asks for sudo" } else { "" };
+            super::home::section(t, &format!("  {sec}"), note, w)
+        }
         Row::Section(sec) if *view == View::Generations => {
             super::home::section(t, &format!("  {sec}"), "", w)
         }
@@ -1166,6 +1272,14 @@ fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: bool) {
     let lines = match &row {
         None => vec![Line::from(Span::styled("nothing selected", t.muted()))],
         Some(Row::Note(_) | Row::Section(_) | Row::Place(_)) => vec![],
+        Some(Row::Link(Link::CleanNow)) => app
+            .planned()
+            .map(|p| super::cleanup::card(&t, p, w))
+            .unwrap_or_default(),
+        Some(Row::Link(Link::Cleanup)) => vec![para(
+            &t,
+            "Delete what nothing needs, and any older generations you choose. It shows you everything first.",
+        )],
         Some(Row::Link(Link::Roots)) => vec![para(
             &t,
             "A root tells Nix to keep something. This lists them all, with what you would get back by removing each.",
@@ -1220,6 +1334,27 @@ fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: bool) {
         Some(Row::Bucket(b)) => bucket_card(&t, d, *b, w),
         Some(Row::Holder(i) | Row::Gen(GenRow { holder: i, .. })) => {
             let mut card = holder_card(&t, d, *i, w);
+            if app.level().view == View::Cleanup
+                && let Some(Row::Gen(g)) = &row
+                && let Some(c) = app.choice(g)
+            {
+                let (s, style) = match c.kept {
+                    Some(k) => (format!("stays: {}", k.why()), t.live()),
+                    None if app.ticked.contains(&c.link) => {
+                        ("ticked: it will be deleted".into(), t.dead())
+                    }
+                    None if !c.older => (
+                        "newer than the one in use: you went back from it".into(),
+                        t.muted(),
+                    ),
+                    None => ("⏎ ticks it".into(), t.muted()),
+                };
+                card.insert(1, Line::from(Span::styled(s, style)));
+                // Not what the keys do here.
+                if card.last().is_some_and(|l| l.to_string().starts_with('⏎')) {
+                    card.pop();
+                }
+            }
             if let Some(sh) = &app.sharing {
                 let n = (0..sh.groups.len())
                     .filter(|&g| sh.holders(g).contains(*i) || sh.running(g).contains(*i))
@@ -1436,32 +1571,30 @@ fn verdict(d: &Loaded, i: usize) -> String {
             if current {
                 "The running system. It can't go until you switch to another generation.".into()
             } else if roots.iter().any(|r| r.kind == RootKind::BootedSystem) {
-                "The system you booted. Its /run link goes at the next reboot; old generations go with `sudo nix-collect-garbage --delete-older-than 30d`.".into()
+                "The system this machine booted. It stays until you boot another.".into()
             } else {
-                "An old system generation. `sudo nix-collect-garbage --delete-older-than 30d` removes old ones.".into()
+                "An old system generation, kept so you can go back. x adds it to a cleanup.".into()
             }
         }
         RootKind::ProfileGeneration { profile, .. } => {
             if current {
                 "This profile as it is now: what is installed.".into()
             } else {
-                let dir = std::path::Path::new(&best.link)
-                    .parent()
-                    .map(|p| p.to_path_buf());
-                let name = std::path::Path::new(&best.link)
-                    .file_name()
-                    .and_then(|f| f.to_str())
-                    .and_then(|f| f.strip_suffix("-link"))
-                    .and_then(|f| f.rsplit_once('-').map(|(n, _)| n.to_string()));
-                let path = match (dir, name) {
-                    (Some(dir), Some(n)) => tilde(&dir.join(n).to_string_lossy(), &d.ctx),
-                    _ => tilde(&best.link, &d.ctx),
-                };
                 if profile.starts_with("your ") {
-                    format!(
-                        "An old generation, kept so you can roll back. `nix profile wipe-history --profile {path}` removes old ones."
-                    )
+                    "An old generation, kept so you can go back. x adds it to a cleanup.".into()
                 } else {
+                    let dir = std::path::Path::new(&best.link)
+                        .parent()
+                        .map(|p| p.to_path_buf());
+                    let name = std::path::Path::new(&best.link)
+                        .file_name()
+                        .and_then(|f| f.to_str())
+                        .and_then(|f| f.strip_suffix("-link"))
+                        .and_then(|f| f.rsplit_once('-').map(|(n, _)| n.to_string()));
+                    let path = match (dir, name) {
+                        (Some(dir), Some(n)) => tilde(&dir.join(n).to_string_lossy(), &d.ctx),
+                        _ => tilde(&best.link, &d.ctx),
+                    };
                     format!(
                         "An old generation of a profile you don't own. Its owner (or root) can remove old ones: `nix profile wipe-history --profile {path}`."
                     )
@@ -1472,7 +1605,8 @@ fn verdict(d: &Loaded, i: usize) -> String {
             if current {
                 "Home Manager as it is now.".into()
             } else {
-                "An old Home Manager generation. `home-manager expire-generations '-30 days'` removes old ones.".into()
+                "An old Home Manager generation, kept so you can go back. x adds it to a cleanup."
+                    .into()
             }
         }
         RootKind::ChannelsGeneration { .. } => {
@@ -1782,8 +1916,14 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
     // Only the keys that work on the selected row: a key that would just
     // say "select a root" is left out.
     let mut keys: Vec<(&str, &str)> = vec![("↑↓", "move")];
+    let cleanup = app.level().view == View::Cleanup;
     if app.can_open() {
-        keys.push(("⏎", "open"));
+        let does = match app.selected_row() {
+            Some(Row::Gen(_)) if cleanup => "tick",
+            Some(Row::Link(Link::CleanNow)) => "clean up",
+            _ => "open",
+        };
+        keys.push(("⏎", does));
     }
     if app.stack.len() > 1 {
         keys.push(("esc", "back"));
@@ -1794,10 +1934,14 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
     if app.can_free() {
         keys.push(("f", "frees"));
     }
-    if app.can_build() {
+    if app.can_build() && !cleanup {
         keys.push(("b", "build needs"));
     }
     match app.level().view {
+        View::Cleanup => keys.extend([("a", "all older"), ("d", "by date"), ("x", "clean up")]),
+        View::Home | View::Space | View::Dead | View::Generations => {
+            keys.push(("x", "clean up"));
+        }
         View::Needs(_) => keys.push(("a", "show all")),
         View::Build(_, false) => keys.push(("a", "show all")),
         View::NeedsAll(_) | View::Build(_, true) => keys.push(("a", "direct only")),
@@ -1818,7 +1962,7 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
             .sum::<usize>()
             + 1
     };
-    for drop in ["y", "r", "1-4", "s", "/", "b", "f", "c", "w", "a"] {
+    for drop in ["y", "r", "1-4", "s", "/", "b", "f", "c", "w", "a", "d"] {
         if width(&keys) <= area.width as usize {
             break;
         }
@@ -1899,6 +2043,8 @@ fn page_shown(d: &Loaded, view: &View, route: Option<u32>) -> Option<Shown> {
         View::Category(c) => commands::category(&d.system, *c, profile_of(d, *c).as_deref()),
         View::Shared => commands::shared(),
         View::Dead => commands::dead(),
+        // Every step of it: `command_menu` lists them.
+        View::Cleanup => return None,
         View::Frees(_) => return None,
         View::Why(b) => match route {
             Some(r) => commands::why_depends(&d.system, &s.full_path(r), &path(b)?),
@@ -1922,6 +2068,9 @@ fn page_shown(d: &Loaded, view: &View, route: Option<u32>) -> Option<Shown> {
 pub fn command_menu(app: &mut App) -> Option<CommandMenu> {
     let sel = app.selection_path();
     let view = app.level().view.clone();
+    if view == View::Cleanup {
+        app.plan();
+    }
     let page_path = match &view {
         View::Why(b) | View::Needs(b) | View::NeedsAll(b) | View::Build(b, _) | View::Frees(b) => {
             app.data.as_ref().and_then(|d| d.snapshot.lookup(b))
@@ -2015,6 +2164,13 @@ pub fn command_menu(app: &mut App) -> Option<CommandMenu> {
             );
         }
     }
+    if view == View::Cleanup
+        && let Some(p) = app.planned()
+    {
+        for (label, shown) in super::cleanup::shown(p) {
+            add("for this page: what a cleanup runs", label, shown);
+        }
+    }
     if view == View::Installed {
         let yours = commands::profile_packages(sys);
         add("for this page", "yours", yours);
@@ -2034,6 +2190,13 @@ pub fn command_menu(app: &mut App) -> Option<CommandMenu> {
             "installed".into(),
             "Everything installed, and who asked for it.",
         )),
+        View::Cleanup => Some(Shown {
+            changes: Some("deletes all that, once you say yes"),
+            ..script(
+                "cleanup".into(),
+                "Shows what a cleanup would delete, then asks. --older-than 30d: old generations too.",
+            )
+        }),
         View::AllRoots | View::Category(_) | View::Generations => Some(script(
             "roots".into(),
             "Every GC root with what it frees alone.",
@@ -2155,13 +2318,21 @@ fn command_details<'a>(t: &Theme, s: &'a Shown, inner: usize) -> Vec<Line<'a>> {
             ]),
             Some(c) => Line::from(vec![
                 Span::styled("! ", t.warn()),
-                Span::raw(format!("reads, and also {c}")),
+                Span::raw(if c.starts_with(commands::STALE_LINKS) {
+                    format!("reads, and also {c}")
+                } else {
+                    c.to_string()
+                }),
             ]),
         });
         if s.needs_root {
             lines.push(Line::from(vec![
                 Span::styled("! ", t.warn()),
-                Span::raw("needs sudo for the full answer"),
+                Span::raw(if s.changes.is_some_and(|c| c != commands::STALE_LINKS) {
+                    "needs sudo"
+                } else {
+                    "needs sudo for the full answer"
+                }),
             ]));
         }
     }

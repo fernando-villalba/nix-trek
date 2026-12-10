@@ -302,6 +302,38 @@ has Nix evaluate your config (a few seconds, nothing is built);
 
 Use `kind`, not `title`: titles may be reworded.
 
+## `nix-trek cleanup --json`
+
+What a cleanup would do. It never does it: with `--json` nothing is deleted.
+`--older-than 30d` also selects the older generations made at least that
+many days ago.
+
+```json
+{
+  "schema": 1,
+  "frees_bytes": 3402708664, "frees_paths": 775,
+  "steps": [
+    {"kind": "delete_generations", "what": "delete generations 3, 4 of the system",
+     "command": "sudo nix-env -p /nix/var/nix/profiles/system --delete-generations 3 4",
+     "needs_sudo": true}
+  ],
+  "generations": [
+    {"profile": "system", "generation": 4, "created": 1796864341,
+     "frees_alone_bytes": 204184, "needs_sudo": true, "selected": true, "kept": null}
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `frees_bytes` | what would leave the store: everything dead, and what only the selected generations keep |
+| `steps[].kind` | `delete_generations`, `boot_menu` or `collect`, in the order they would run; use it rather than `what` |
+| `generations[].kept` | why it is never deleted: `in_use`, `running` or `booted`; `null` when it may be |
+| `generations[].selected` | whether this cleanup would delete it |
+
+Other people's profiles, and any whose generation in use isn't known, are
+left out.
+
 ## `nix-trek shared --json`
 
 The sharing map: shared space grouped by exactly which roots keep it.
@@ -345,6 +377,10 @@ Fields: frees-alone bytes, closure bytes, category, target, description.
 
 `nix-trek installed` piped: group kind, name, version, bytes, where it
 comes from, path.
+
+`nix-trek cleanup` piped: lines that start with `frees` (bytes, paths),
+`step` (what, command) or `generation` (profile, number, `goes`, `could_go`
+or `stays`, created, frees-alone bytes).
 
 `nix-trek shared` piped: group bytes, path count, biggest path, kept-by
 summary.

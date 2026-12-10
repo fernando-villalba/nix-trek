@@ -19,7 +19,7 @@ pub enum Level {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Goto {
     Space,
-    Dead,
+    Cleanup,
     Generations,
     /// What removing this holder frees.
     Frees(usize),
@@ -106,7 +106,7 @@ pub fn insights(l: &Loaded, history: &[Profile]) -> Vec<Insight> {
                 "Nothing you're keeping needs it.{}",
                 biggest.unwrap_or_default()
             ),
-            Goto::Dead,
+            Goto::Cleanup,
         );
     } else {
         add(
@@ -184,7 +184,7 @@ mod tests {
         let l = crate::fixture::loaded();
         let h = crate::history::history(&l);
         let all = insights(&l, &h);
-        assert_eq!(all[0].goto, Goto::Dead);
+        assert_eq!(all[0].goto, Goto::Cleanup);
         assert!(all[0].detail.contains("gcc"), "{all:?}");
         assert!(
             all.iter()

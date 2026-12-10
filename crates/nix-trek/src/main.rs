@@ -31,6 +31,7 @@ USAGE
   nix-trek                      open the full-screen app
   nix-trek status               the store at a glance: size, kept, shared, dead
   nix-trek installed            what is installed, and who asked for it (reads your NixOS config)
+  nix-trek cleanup              what a cleanup would delete; asks before doing it
   nix-trek roots                every GC root, with what it frees alone
   nix-trek shared               shared space, grouped by the exact roots that share it
   nix-trek why <path|name>      why it is here: the roots that keep it, the shortest route, its users
@@ -43,6 +44,8 @@ OPTIONS
   --json            print JSON (schema 1) instead of text
   --build           needs and closure only: what it takes to build it, not to run it
   --no-config       installed only: don't read the config, so it can't say who asked
+  --older-than <n>d cleanup only: also delete generations made over n days ago
+  --yes             cleanup only: don't ask
   --watch           status only: print again whenever the store, roots or profiles change
   --sudo            read GC roots with sudo, to name the running programs Nix hides
   --color <when>    auto, always or never                 [NIX_TREK_COLOR]
@@ -56,13 +59,15 @@ Every setting can also come from $XDG_CONFIG_HOME/nix-trek/config.toml (`key = v
 Precedence: flag, then environment variable, then config file, then default.
 Output is coloured on a terminal and plain (tab-separated, raw bytes) when piped.
 
-nix-trek only reads. It never writes to the store or its database.";
+nix-trek only reads, except for `cleanup` (and `x` in the app), which shows the Nix commands
+it will run and asks first. It never writes to the store or its database itself.";
 
 #[derive(Debug, PartialEq)]
 enum Cmd {
     Tui,
     Status,
     Installed,
+    Cleanup,
     Roots,
     Shared,
     Impact(String),
@@ -80,6 +85,9 @@ struct Args {
     watch: bool,
     build: bool,
     no_config: bool,
+    /// Days.
+    older_than: Option<u64>,
+    yes: bool,
     sudo: bool,
     flags: HashMap<&'static str, String>,
 }
@@ -93,6 +101,8 @@ fn parse_args() -> Result<Args, String> {
         watch: false,
         build: false,
         no_config: false,
+        older_than: None,
+        yes: false,
         sudo: false,
         flags: HashMap::new(),
     };
@@ -105,6 +115,15 @@ fn parse_args() -> Result<Args, String> {
             Long("watch") => a.watch = true,
             Long("build") => a.build = true,
             Long("no-config") => a.no_config = true,
+            Long("yes") => a.yes = true,
+            Long("older-than") => {
+                let v = p.value().and_then(|v| v.string());
+                let v = v.map_err(|e| e.to_string())?;
+                let days = v.strip_suffix('d').unwrap_or(&v).parse();
+                a.older_than = Some(
+                    days.map_err(|_| format!("--older-than takes days, like 30d, not `{v}`"))?,
+                );
+            }
             Long("sudo") => a.sudo = true,
             Long(name) if SETTINGS.iter().any(|s| s.key == name) => {
                 let key = SETTINGS.iter().find(|s| s.key == name).unwrap().key;
@@ -123,6 +142,7 @@ fn parse_args() -> Result<Args, String> {
         None | Some("tui") => Cmd::Tui,
         Some("status") => Cmd::Status,
         Some("installed") => Cmd::Installed,
+        Some("cleanup") => Cmd::Cleanup,
         Some("roots") => Cmd::Roots,
         Some("shared") => Cmd::Shared,
         Some("config") => Cmd::Config,
@@ -148,6 +168,12 @@ fn parse_args() -> Result<Args, String> {
     }
     if a.no_config && a.cmd != Cmd::Installed {
         return Err("--no-config works with `installed` only".into());
+    }
+    if (a.older_than.is_some() || a.yes) && a.cmd != Cmd::Cleanup {
+        return Err("--older-than and --yes work with `cleanup` only".into());
+    }
+    if a.yes && a.json {
+        return Err("--json only shows what a cleanup would do; leave out --yes".into());
     }
     if a.build && !matches!(a.cmd, Cmd::Needs(_) | Cmd::Closure(_)) {
         return Err("--build works with `needs` and `closure` only".into());
@@ -353,6 +379,18 @@ fn main() -> ExitCode {
                         print!("{}", cli::roots(&l, &painter, plain));
                     }
                 }
+                Cmd::Cleanup => {
+                    let (plan, doc) = report::cleanup_doc(&l, args.older_than);
+                    if args.json {
+                        print_json(&doc, true);
+                        return ExitCode::SUCCESS;
+                    }
+                    print!("{}", cli::cleanup(&doc, &painter, plain));
+                    if plan.is_empty() || !(args.yes || agreed()) {
+                        return ExitCode::SUCCESS;
+                    }
+                    return run_cleanup(&plan);
+                }
                 Cmd::Installed => {
                     use trek_core::installed;
                     let config = if args.no_config {
@@ -464,6 +502,71 @@ fn main() -> ExitCode {
                 _ => unreachable!(),
             }
             ExitCode::from(code)
+        }
+    }
+}
+
+/// Asks on the terminal. Without one there's nobody to ask: no.
+fn agreed() -> bool {
+    if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+        return false;
+    }
+    print!("\nClean up now? [y/N] ");
+    let _ = std::io::stdout().flush();
+    let mut s = String::new();
+    let _ = std::io::stdin().read_line(&mut s);
+    matches!(s.trim().to_lowercase().as_str(), "y" | "yes")
+}
+
+fn run_cleanup(plan: &trek_core::cleanup::Plan) -> ExitCode {
+    use trek_core::format::{bytes, plural};
+    let job = trek_core::cleanup::Job::default();
+    let tty = std::io::stderr().is_terminal();
+    let r = std::thread::scope(|s| {
+        let run = s.spawn(|| job.run(plan, Sudo::Ask));
+        // sudo may be asking for a password on the last line: leave it be
+        // until something has been deleted.
+        while tty && !run.is_finished() {
+            let p = job.progress();
+            if p.paths > 0 {
+                eprint!(
+                    "\r\x1b[K{} of {} freed, {} of {}",
+                    bytes(p.bytes),
+                    bytes(plan.bytes),
+                    p.paths,
+                    plural(plan.paths.len() as u64, "path", "paths")
+                );
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        run.join().expect("the cleanup thread panicked")
+    });
+    if tty {
+        eprint!("\r\x1b[K");
+    }
+    match r {
+        Ok(p) => {
+            println!(
+                "Freed {}: deleted {}.",
+                bytes(p.bytes),
+                plural(p.paths as u64, "path", "paths")
+            );
+            ExitCode::SUCCESS
+        }
+        Err(f) => {
+            let step = &plan.steps[f.step];
+            eprintln!("nix-trek: it couldn't {}:\n{}", step.what, f.message);
+            for s in &plan.steps[..f.step] {
+                eprintln!("done before that: {}", s.what);
+            }
+            if step.kind == trek_core::cleanup::StepKind::BootMenu {
+                eprintln!(
+                    "Nothing was deleted from the store, so every entry in the boot menu still \
+                     works. Refresh the menu before cleaning up again:\n  {}",
+                    step.command()
+                );
+            }
+            ExitCode::from(1)
         }
     }
 }

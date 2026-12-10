@@ -134,6 +134,17 @@ fn page(view: &View) -> (&'static str, &'static str, Keys) {
             "Things more than one kind of root keeps, so removing one kind frees none of it.",
             &[DOWN, WHY, BACK],
         ),
+        View::Cleanup => (
+            "clean up",
+            "What a cleanup would delete, and what else you could let go. Nothing happens \
+             until you have seen every command and said yes.",
+            &[
+                ("⏎", "tick a generation, or not"),
+                ("a", "tick every older generation"),
+                ("d", "tick by date: press again for newer ones"),
+                ("x", "clean up (it asks first)"),
+            ],
+        ),
         View::Dead => (
             "dead",
             "Things nothing needs any more. A cleanup would delete them.",
@@ -231,6 +242,41 @@ fn dead(d: &Loaded) -> Topic {
              if you want it again, Nix has to download or build it again."
                 .into(),
             format!("Right now that's {}.", bytes(d.analysis.dead_bytes)),
+        ],
+    )
+}
+
+fn what_stays(d: &Loaded) -> Topic {
+    let mut p = vec![
+        "Everything you have installed, everything running, and whatever a `result` link or \
+         a development shell keeps. The generation in use never goes, nor the one this \
+         machine booted."
+            .into(),
+        "Older generations stay too, unless you tick them.".into(),
+    ];
+    if !d.system.is_root {
+        p.push("Other people's profiles aren't listed: those are for them to tidy.".into());
+    }
+    text("What is never deleted?", p)
+}
+
+fn boot_menu(d: &Loaded) -> Topic {
+    if !d.system.nixos {
+        return text(
+            "Can I get a generation back?",
+            vec!["No. Once it's deleted you can't go back to it.".into()],
+        );
+    }
+    text(
+        "What about the boot menu?",
+        vec![
+            "It lists your system's generations, but Nix doesn't update it when it deletes \
+             one, so it would still offer a system that is gone. After deleting any, \
+             nix-trek has NixOS write the menu again."
+                .into(),
+            "If that fails, the cleanup stops there, before anything leaves the store: \
+             everything in the menu still works."
+                .into(),
         ],
     )
 }
@@ -464,6 +510,7 @@ fn all_keys(t: &Theme) -> Topic {
         ("w", "why this is here"),
         ("f", "what removing this root would free"),
         ("a", "switch between direct and all needs"),
+        ("x", "clean up"),
         ("b", "what building this takes"),
         ("/", "search the whole store by name"),
         ("c", "the Nix commands for here"),
@@ -492,6 +539,13 @@ fn topics(t: &Theme, d: Option<&Loaded>, hist: &[Profile], view: &View) -> Vec<T
             View::Generations => vec![generation(hist), profile(), going_back(d), frees(d)],
             View::AllRoots | View::Category(_) => vec![root(d), frees(d), generation(hist)],
             View::Group(..) | View::Shared | View::Frees(_) => vec![frees(d), root(d), dead(d)],
+            View::Cleanup => vec![
+                dead(d),
+                what_stays(d),
+                boot_menu(d),
+                frees(d),
+                generation(hist),
+            ],
             View::Dead => vec![dead(d), root(d)],
             View::Why(_) => vec![kept_or_used(), root(d)],
             View::Needs(_) | View::NeedsAll(_) => {

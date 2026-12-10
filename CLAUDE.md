@@ -40,6 +40,7 @@ A query engine for Nix systems with two faces: a TUI and a CLI (`--json`,
 - See the app without a terminal: `NIX_TREK_SNAPSHOT=120x40
   NIX_TREK_KEYS="down,enter,print" nix-trek` prints frames as text.
   `NIX_TREK_TIMINGS=1` prints phase timings. Add `NIX_TREK_SNAPSHOT_COLOR=1`
+  (`y` on the cleanup question only draws it there: nothing is deleted)
   and pipe to `scripts/shot.py out.png` to see it in colour; look at any
   layout change at 60x16, 80x24, 100x30, 137x41 and 320x75.
 - Benchmark: `cargo run --release -p trek-core --example bench -- 100000`.
@@ -52,5 +53,6 @@ A query engine for Nix systems with two faces: a TUI and a CLI (`--json`,
 ## Rules
 
 - The tool never writes to the Nix store or its database. Reads come from
-  SQLite read-only; every change goes through `nix` commands.
+  SQLite read-only; every change goes through `nix` commands (and NixOS's
+  `switch-to-configuration boot` for the boot menu).
 - Performance budgets in `DESIGN.md` are requirements, not goals.

@@ -4,13 +4,14 @@
 //! Views reference store paths by base name, not by id, so the trail
 //! survives a reload (ids are reassigned every time the store is read).
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 use trek_core::analysis::{Impact, impact};
 use trek_core::build;
+use trek_core::cleanup::{self, Choice, Failure, Plan, Progress};
 use trek_core::explore::{Dep, Explorer, search};
 use trek_core::format::{count, plural};
 use trek_core::graph::NONE;
@@ -23,6 +24,7 @@ use trek_core::sharing::{Sharing, sharing};
 use trek_core::store::LoadOptions;
 use trek_core::watch::{Fingerprint, Watcher};
 
+use super::cleanup::Cleaning;
 use super::help::Help;
 use super::theme::Theme;
 use super::treemap;
@@ -77,6 +79,8 @@ pub enum View {
     Shared,
     /// Biggest dead paths.
     Dead,
+    /// Cleaning up: what would go, and what else you could let go.
+    Cleanup,
     /// What one holder frees alone (base name of its target).
     Frees(String),
     /// Why a path is here: the roots that keep it, the shortest route from
@@ -115,6 +119,10 @@ pub struct GenRow {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Link {
+    /// The cleanup page.
+    Cleanup,
+    /// The button on it.
+    CleanNow,
     /// Every root, biggest frees-alone first.
     Roots,
     /// The sharing map, below the roots.
@@ -144,6 +152,7 @@ pub enum Asked {
 /// What lists are made of, beyond the store.
 pub struct Facts<'a> {
     pub history: &'a [Profile],
+    pub choices: &'a [Choice],
     pub insights: &'a [Insight],
     pub places: &'a [Place],
     /// There is a config, and it takes a key press to read it.
@@ -156,6 +165,7 @@ macro_rules! facts {
     ($app:expr) => {
         Facts {
             history: &$app.history,
+            choices: &$app.choices,
             insights: &$app.insights,
             places: &$app.places,
             ask: $app.config.is_some() && $app.asked == Asked::No,
@@ -284,6 +294,7 @@ impl Level {
 pub struct Reading {
     data: Loaded,
     history: Vec<Profile>,
+    choices: Vec<Choice>,
     insights: Vec<Insight>,
     /// Who asked for what is installed, if an earlier run found out.
     origins: Option<Origins>,
@@ -295,6 +306,7 @@ impl Reading {
         let history = trek_core::history::history(&data);
         Reading {
             insights: trek_core::insights::insights(&data, &history),
+            choices: cleanup::choices(&data, &history),
             history,
             data,
             origins: None,
@@ -332,6 +344,8 @@ pub enum Msg {
     Sharing(u64, Box<Sharing>),
     /// What reading the system config gave.
     Config(Result<Origins, String>),
+    /// How a cleanup ended.
+    Cleaned(Box<Result<Progress, Failure>>),
 }
 
 pub struct App {
@@ -343,6 +357,17 @@ pub struct App {
     pub sharing: Option<Sharing>,
     /// The generations of every profile, and what each changed.
     pub history: Vec<Profile>,
+    /// The generations a cleanup could delete, and the ones ticked (by
+    /// link, which no reload changes).
+    pub choices: Vec<Choice>,
+    pub ticked: BTreeSet<String>,
+    pub(super) plan: Option<Plan>,
+    /// The cleanup dialog.
+    pub cleaning: Option<Cleaning>,
+    /// Set when a cleanup needs sudo; the run loop suspends the screen.
+    pub want_sudo_cleanup: bool,
+    /// Only drawing pictures: a cleanup deletes nothing.
+    pub pretend: bool,
     /// Home's status lines, most important first.
     pub insights: Vec<Insight>,
     /// What is installed.
@@ -387,7 +412,7 @@ pub struct App {
     explorer: Option<Explorer>,
     /// True while typing a search (`/`): keys edit the query.
     pub typing: bool,
-    tx: Sender<Msg>,
+    pub(super) tx: Sender<Msg>,
     pub rx: Receiver<Msg>,
     watcher: Watcher,
     last_fp: Option<Fingerprint>,
@@ -405,6 +430,12 @@ impl App {
             theme,
             data: None,
             history: Vec::new(),
+            choices: Vec::new(),
+            ticked: BTreeSet::new(),
+            plan: None,
+            cleaning: None,
+            want_sudo_cleanup: false,
+            pretend: false,
             insights: Vec::new(),
             store_map: None,
             page_map: None,
@@ -453,11 +484,18 @@ impl App {
         let Reading {
             data,
             history,
+            choices,
             insights,
             ..
         } = Reading::new(data);
         App {
             history,
+            choices,
+            ticked: BTreeSet::new(),
+            plan: None,
+            cleaning: None,
+            want_sudo_cleanup: false,
+            pretend: true,
             insights,
             store_map: None,
             page_map: None,
@@ -532,6 +570,7 @@ impl App {
                     self.rebuild_rows();
                 }
             }
+            Msg::Cleaned(r) => self.cleaned(*r),
             Msg::Config(r) => {
                 let Some(d) = self.data.clone() else { return };
                 match r {
@@ -568,6 +607,7 @@ impl App {
                     Ok(Reading {
                         data: l,
                         history,
+                        choices,
                         insights,
                         origins,
                         config,
@@ -601,6 +641,10 @@ impl App {
                             .and_then(|d| d.system.current_system.clone());
                         self.data = Some(l.clone());
                         self.history = history;
+                        self.ticked
+                            .retain(|l| choices.iter().any(|c| c.link == *l && c.may_go()));
+                        self.choices = choices;
+                        self.plan = None;
                         self.insights = insights;
                         self.config = config;
                         // What the config said is about the system that was
@@ -628,7 +672,7 @@ impl App {
                         self.explorer = None;
                         self.rebuild_rows();
                         self.want_config();
-                        if !first {
+                        if !first && self.cleaning.is_none() {
                             self.toast("refreshed".into());
                         }
                     }
@@ -640,7 +684,9 @@ impl App {
 
     /// Called every couple of seconds: reload when anything changed.
     pub fn tick(&mut self) {
-        if self.loading || self.last_check.elapsed() < Duration::from_secs(2) {
+        // Everything changes while it's being cleaned: read it after.
+        if self.loading || self.is_cleaning() || self.last_check.elapsed() < Duration::from_secs(2)
+        {
             return;
         }
         self.last_check = Instant::now();
@@ -756,7 +802,11 @@ impl App {
         let Some(row) = self.selected_row().cloned() else {
             return;
         };
+        let here = self.level().view == View::Cleanup;
         let view = match row {
+            Row::Link(Link::CleanNow) => return self.ask_cleanup(),
+            Row::Gen(_) if here => return self.tick_selected(),
+            Row::Link(Link::Cleanup) => View::Cleanup,
             Row::Insight(i) => return self.follow(i),
             Row::Link(Link::ReadConfig) => return self.read_config(),
             Row::Link(link) => {
@@ -800,7 +850,7 @@ impl App {
         // In the same tab, so esc comes straight back.
         let view = match (goto, &self.data) {
             (Goto::Generations, _) => View::Generations,
-            (Goto::Dead, _) => View::Dead,
+            (Goto::Cleanup, _) => View::Cleanup,
             (Goto::Frees(h), Some(d)) => {
                 let t = d.analysis.holders[h].target;
                 View::Frees(d.snapshot.base_name(t).to_string())
@@ -836,7 +886,12 @@ impl App {
         let all = || 0..s.len() as u32;
         let sel = self.selected_path();
         let follows = matches!(view, View::Generations | View::Why(_) | View::Search(_));
-        let key = format!("{} {view:?} {:?}", self.data_seq, sel.filter(|_| follows));
+        let mut key = format!("{} {view:?} {:?}", self.data_seq, sel.filter(|_| follows));
+        let mut plan = Vec::new();
+        if view == View::Cleanup {
+            key.push_str(&format!(" {:?}", self.ticked));
+            plan = self.plan().map(|p| p.paths.clone()).unwrap_or_default();
+        }
         if self.page_map.as_ref().is_none_or(|m| m.key != key) {
             let closure = |p: u32| {
                 let mut list = Vec::new();
@@ -871,6 +926,7 @@ impl App {
                     ),
                     self.store_map().to_vec(),
                 ),
+                View::Cleanup => one("everything that would go".into(), plan),
                 View::Dead => one("everything dead".into(), mask(&|m| m == 0)),
                 View::Shared => one("everything shared".into(), mask(&|m| m.count_ones() > 1)),
                 View::Category(c) => one(
@@ -943,7 +999,7 @@ impl App {
         let m = self.page_map.as_mut()?;
         m.path = match (&view, sel) {
             _ if follows => None,
-            (View::Space | View::AllRoots | View::Category(_), _) => None,
+            (View::Space | View::AllRoots | View::Category(_) | View::Cleanup, _) => None,
             // A recipe stands for what it made.
             (View::Build(..), Some(p)) if build::is_recipe(s, p) => s
                 .drv_outputs
@@ -1034,7 +1090,7 @@ impl App {
         self.peek.as_ref()
     }
 
-    fn push(&mut self, view: View) {
+    pub(super) fn push(&mut self, view: View) {
         let Some(d) = &self.data else { return };
         let (rows, truncated) = rows_for(
             d,
@@ -1155,6 +1211,7 @@ impl App {
             View::Needs(b) => View::NeedsAll(b.clone()),
             View::NeedsAll(b) => View::Needs(b.clone()),
             View::Build(b, all) => View::Build(b.clone(), !all),
+            View::Cleanup => return self.tick_all(),
             _ => {
                 self.toast("a works on a needs or build page: ⏎ or b on a root or a path".into());
                 return;
@@ -1300,6 +1357,7 @@ impl App {
                 View::Category(c) => c.label().into(),
                 View::Shared => "shared".into(),
                 View::Dead => "dead".into(),
+                View::Cleanup => "clean up".into(),
                 View::Frees(b) => format!("{} frees", short(d, b)),
                 View::Why(b) => format!("why {}", short(d, b)),
                 View::Needs(b) => format!("{} needs", short(d, b)),
@@ -1480,6 +1538,7 @@ pub fn rows_for(
             rows.push(Row::Bucket(Bucket::Dead));
             rows.push(Row::Note(String::new()));
             rows.push(Row::Section("look closer".into()));
+            rows.push(Row::Link(Link::Cleanup));
             rows.push(Row::Link(Link::Roots));
             rows.push(Row::Link(Link::Sharing));
             (rows, None)
@@ -1562,6 +1621,7 @@ pub fn rows_for(
             let rows = a.biggest_shared.iter().map(|&p| Row::Path(p)).collect();
             (rows, (total > a.biggest_shared.len()).then_some(total))
         }
+        View::Cleanup => (super::cleanup::rows(d, history, facts.choices), None),
         View::Dead => {
             if a.biggest_dead.is_empty() {
                 return empty("nothing is dead: gc would free nothing");
