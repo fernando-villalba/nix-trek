@@ -110,13 +110,22 @@ fn page(view: &View) -> (&'static str, &'static str, Keys) {
             "space",
             "What is taking up room, and what could go. Each row is space kept for one \
              reason, and together they add up to the whole store.",
-            &[("⏎", "open a row"), ("c", "the Nix command for it")],
+            &[
+                ("⏎", "open a row"),
+                ("x", "clean up"),
+                ("c", "the Nix command for it"),
+            ],
         ),
         View::Generations => (
             "generations",
             "The saved versions of your system and profiles, newest first. These are what \
-             you can go back to.",
-            &[DOWN, ("f", "what removing it would free"), WHY],
+             you can go back to. \"Next\" is the one an update would make.",
+            &[
+                DOWN,
+                ("f", "what removing it would free"),
+                ("x", "tick it for a cleanup"),
+                WHY,
+            ],
         ),
         View::AllRoots | View::Category(_) => (
             "roots",

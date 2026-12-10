@@ -56,6 +56,18 @@ pub fn age(seconds: u64) -> String {
     }
 }
 
+/// A name in `w` columns. What's in brackets at its end goes first: it's
+/// said elsewhere too, and the rest is what tells it apart.
+pub fn brief(name: &str, w: usize) -> String {
+    if name.chars().count() <= w {
+        return name.to_string();
+    }
+    match name.strip_suffix(')').and_then(|n| n.rsplit_once(" (")) {
+        Some((n, _)) => ellipsize(n, w),
+        None => ellipsize(name, w),
+    }
+}
+
 /// "1 path" / "3 paths".
 pub fn plural(n: u64, one: &str, many: &str) -> String {
     if n == 1 {

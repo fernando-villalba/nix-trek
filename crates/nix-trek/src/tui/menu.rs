@@ -266,7 +266,7 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
     {
         let (check, target) = (app.update.check.as_ref(), app.update.target());
         let have = check.and_then(|c| c.as_ref().ok()).map(|c| &c.have);
-        for (group, label, shown) in commands::update(config, have, target) {
+        for (group, label, shown) in commands::update(config, have, target, app.update.machine()) {
             add(group, label, shown);
         }
     }

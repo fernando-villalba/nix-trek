@@ -543,7 +543,10 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
         p.paint(Token::Heading, "your nixpkgs"),
         have.join(" · ")
     );
-    if doc.check.latest == Some(true) {
+    if doc.check.ended {
+        let s = "▲ that release gets no more updates";
+        let _ = writeln!(o, "{}", p.paint(Token::Warn, s));
+    } else if doc.check.latest == Some(true) {
         let _ = writeln!(o, "{}", p.paint(Token::Live, "✓ that's the latest"));
     }
     let waiting = doc.check.targets.iter().find(|t| t.release);
@@ -594,7 +597,7 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
         }
     }
     if let Some((old, new)) = &preview.kernel {
-        let s = format!("a new kernel, {old} → {new}: it takes a restart");
+        let s = format!("needs a restart: kernel {old} → {new}");
         let _ = writeln!(o, "{}", p.paint(Token::Warn, s));
     }
     for s in &preview.warnings {

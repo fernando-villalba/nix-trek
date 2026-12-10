@@ -623,7 +623,13 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
         s.draw(t, buf, area);
     }
     for (x, y, width, g) in titles {
+        // All of the size, or none.
         let s = format!("{} · {}", g.title, bytes(g.bytes));
+        let s = if s.width() <= width {
+            s
+        } else {
+            g.title.clone()
+        };
         let style = if g.garbage { t.garbage() } else { t.live() };
         let style = style.add_modifier(Modifier::BOLD);
         buf.set_stringn(area.x + x as u16, area.y + y as u16, s, width, style);

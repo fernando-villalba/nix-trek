@@ -879,6 +879,8 @@ impl App {
                     let l = self.level_mut();
                     let group = l.rows.iter().position(|r| matches!(r, Row::Group(_)));
                     self.move_to(group.unwrap_or(usize::MAX));
+                    let l = self.level_mut();
+                    l.offset = group.unwrap_or(0).saturating_sub(1);
                 }
                 return;
             }

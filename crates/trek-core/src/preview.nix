@@ -10,8 +10,10 @@ let
     in
     if r.success then r.value else default;
   look =
+    machine:
     { config, ... }:
     {
+      inherit machine;
       version = config.system.nixos.version;
       # A container runs its host's kernel.
       kernel = attempt null (
@@ -30,13 +32,13 @@ let
       names = builtins.attrNames machines;
     in
     if machines ? ${host} then
-      machines.${host}
+      look host machines.${host}
     else if builtins.length names == 1 then
-      machines.${builtins.head names}
+      look (builtins.head names) machines.${builtins.head names}
     else
       throw "flake.nix has no configuration called `${host}' (it has: ${toString names})";
 in
 if builtins.getEnv "NIX_TREK_CONFIG_DIR" == "" then
-  look (import <nixpkgs/nixos> { })
+  look null (import <nixpkgs/nixos> { })
 else
-  machines: look (pick machines)
+  pick

@@ -224,6 +224,8 @@ fn on_key(app: &mut App, k: KeyEvent) {
         KeyCode::Char(' ') if app.level().view == app::View::Cleanup => app.open(),
         KeyCode::Char('d') if app.level().view == app::View::Cleanup => app.tick_by_date(),
         KeyCode::Char('/') => app.start_search(),
+        // Home has neither a map to swap nor an inspector to hide.
+        KeyCode::Char('i') if app.level().view == app::View::Home => {}
         KeyCode::Char('i') => {
             let auto = ratatui::crossterm::terminal::size()
                 .map(|(w, _)| w >= ui::INSPECTOR_MIN_WIDTH)
@@ -1082,6 +1084,7 @@ mod tests {
             old: old.map(String::from),
             new: new.map(String::from),
             yours,
+            origin: None,
         };
         let p = Preview {
             changes: vec![
@@ -1099,11 +1102,11 @@ mod tests {
         answer(&mut a, done);
         let s = render(&mut a, 137, 41);
         for want in [
-            "a new kernel, 6.12 → 6.18: it takes a restart",
-            "your system config  1 of 2 packages would change",
+            "needs a restart: kernel 6.12 → 6.18",
+            "your system config  1 of 2 would change",
             "↑ firefox",
             "146.0 → 147.0  major",
-            "came with NixOS  2 of 6 packages would change",
+            "came with NixOS  2 of 6 would change",
             "+ dbus-broker",
             "new, 37",
             "8.7, gone",

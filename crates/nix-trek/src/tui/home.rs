@@ -322,7 +322,10 @@ fn history(t: &Theme, app: &App, d: &Loaded, w: usize, rows: usize) -> Words {
             } else {
                 line
             });
-            if rows > 1 && i < last {
+            if rows > 1 && i < last && g.current {
+                // It can't go, so what that would free is no use.
+                lines.push(Line::from(Span::styled("│", t.border())));
+            } else if rows > 1 && i < last {
                 let h = &d.analysis.holders[g.holder];
                 let cost = format!("removing it frees {}", bytes(h.frees_alone_bytes));
                 lines.push(Line::from(vec![
@@ -374,7 +377,7 @@ fn installed_panel(f: &mut Frame, t: &Theme, places: &[Place], area: Rect) {
         let left = room.saturating_sub(lines.len());
         let last = i + 1 == n;
         if left < 2 + usize::from(i > 0) + usize::from(!last) {
-            let more = plural((n - i) as u64, "more profile", "more profiles");
+            let more = plural((n - i) as u64, "more group", "more groups");
             lines.push(Line::from(Span::styled(format!("… {more}"), t.muted())));
             break;
         }

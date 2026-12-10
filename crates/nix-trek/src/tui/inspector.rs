@@ -115,6 +115,12 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
                     Line::from(""),
                 ],
             };
+            // The list counts all its parts; this card is one of them.
+            if i.paths.len() > 1 {
+                let n = plural(i.paths.len() as u64, "path", "paths");
+                let line = kv(&t, "all its parts", format!("{} ({n})", bytes(i.bytes)));
+                card.insert(card.len().min(2), line);
+            }
             if let Some(o) = &i.origin {
                 // First: it's what the page is about.
                 let at = if r.path.is_some() { 2 } else { card.len() };
@@ -229,8 +235,17 @@ pub(super) fn bucket_card<'a>(t: &Theme, d: &Loaded, b: Bucket, w: usize) -> Vec
             out.push(para(
                 t,
                 &format!(
-                    "Space that {} keep and nothing else does. Removing all of them would free it.",
-                    c.label()
+                    "Space that {} keep and nothing else does. {}",
+                    c.label(),
+                    match c {
+                        trek_core::roots::Category::SystemGenerations => {
+                            "Most of it belongs to the one you're running, which has to stay. x shows what could go."
+                        }
+                        trek_core::roots::Category::ProfileGenerations => {
+                            "That includes the ones in use. x shows what could go."
+                        }
+                        _ => "Removing all of them would free it.",
+                    }
                 ),
             ));
             let top: Vec<usize> = (0..a.holders.len())
@@ -441,6 +456,23 @@ pub(super) fn verdict(d: &Loaded, i: usize) -> String {
     }
 }
 
+/// "8.5 MiB (36 paths, 1,601 recipes)". The recipes for what a root keeps
+/// go with it, so it can free more paths than it needs.
+fn frees_alone(d: &Loaded, h: &trek_core::analysis::Holder) -> String {
+    let all = 0..d.snapshot.len() as u32;
+    let recipes = all
+        .filter(|&p| d.analysis.owner[p as usize] == h.target && d.snapshot.is_derivation(p))
+        .count() as u32;
+    let mut what = plural((h.frees_alone_paths - recipes) as u64, "path", "paths");
+    if recipes > 0 {
+        what.push_str(&format!(
+            ", {}",
+            plural(recipes as u64, "recipe", "recipes")
+        ));
+    }
+    format!("{} ({what})", bytes(h.frees_alone_bytes))
+}
+
 pub(super) fn holder_card<'a>(t: &Theme, d: &Loaded, i: usize, w: usize) -> Vec<Line<'a>> {
     let h = &d.analysis.holders[i];
     let desc = report::describe_holder(d, i);
@@ -454,15 +486,7 @@ pub(super) fn holder_card<'a>(t: &Theme, d: &Loaded, i: usize, w: usize) -> Vec<
     }
     out.extend([
         Line::from(""),
-        kv(
-            t,
-            "frees alone",
-            format!(
-                "{} ({})",
-                bytes(h.frees_alone_bytes),
-                plural(h.frees_alone_paths as u64, "path", "paths")
-            ),
-        ),
+        kv(t, "frees alone", frees_alone(d, h)),
         kv(
             t,
             "with deps",
@@ -491,10 +515,11 @@ pub(super) fn holder_card<'a>(t: &Theme, d: &Loaded, i: usize, w: usize) -> Vec<
     ]);
     for &r in h.roots.iter().take(6) {
         let root = &d.roots[r];
-        let mut spans = vec![Span::raw(ellipsize(
-            &tilde(&root.link, &d.ctx),
-            w.saturating_sub(2),
-        ))];
+        let link = match root.hidden {
+            true => "a running program (s names it, with sudo)".into(),
+            false => tilde(&root.link, &d.ctx),
+        };
+        let mut spans = vec![Span::raw(ellipsize(&link, w.saturating_sub(2)))];
         if root.attribution == trek_core::roots::Attribution::Inferred {
             spans.push(Span::styled(" (kind guessed from its name)", t.muted()));
         }

@@ -4,7 +4,7 @@
 use ratatui::text::{Line, Span};
 use trek_core::format::{age, ellipsize, plural};
 use trek_core::history::package;
-use trek_core::installed::Place;
+use trek_core::installed::{Origin, Place};
 use trek_core::load::now;
 use trek_core::update::{self, Change, Check, Preview, Target};
 use unicode_width::UnicodeWidthStr;
@@ -53,6 +53,11 @@ impl Update {
 
     fn preview(&self) -> Option<&Preview> {
         self.result(self.shown.as_ref()?)?.as_ref().ok()
+    }
+
+    /// Which of a flake's machines the one on screen is about.
+    pub fn machine(&self) -> Option<&str> {
+        self.preview()?.machine.as_deref()
     }
 
     pub fn change(&self, i: usize) -> Option<&Change> {
@@ -193,13 +198,13 @@ pub fn rows(u: &Update, places: &[Place]) -> Vec<Row> {
         (None, None) => "not one nix-trek knows the name of".into(),
     });
     have.extend(h.revision.as_ref().map(|r| r.chars().take(12).collect()));
-    have.extend(
-        h.date
-            .map(|d| format!("from {}", ago(now().saturating_sub(d)))),
-    );
+    have.extend(h.date.map(|d| ago(now().saturating_sub(d))));
     rows.push(Row::Note(have.join(" · ")));
     if check.latest == Some(true) {
-        rows.push(Row::Note("✓ that's the latest".into()));
+        rows.push(Row::Note(match check.ended {
+            true => "▲ that release gets no more updates".into(),
+            false => "✓ that's the latest".into(),
+        }));
     }
     rows.push(Row::Note(String::new()));
     if check.targets.is_empty() {
@@ -233,7 +238,7 @@ fn changes(p: &Preview, places: &[Place]) -> Vec<Row> {
     if let Some((old, new)) = &p.kernel {
         rows.push(Row::Note(String::new()));
         rows.push(Row::Note(format!(
-            "▲ a new kernel, {old} → {new}: it takes a restart"
+            "▲ needs a restart: kernel {old} → {new}"
         )));
     }
     for (yours, title) in [
@@ -241,9 +246,16 @@ fn changes(p: &Preview, places: &[Place]) -> Vec<Row> {
         (Some(false), "came with NixOS"),
         (None, "packages"),
     ] {
-        let changed: Vec<usize> = (0..p.changes.len())
+        let mut changed: Vec<usize> = (0..p.changes.len())
             .filter(|&i| p.changes[i].yours == yours)
             .collect();
+        // The ones you would look for first: those you named, and those
+        // with the most to change.
+        changed.sort_by_key(|&i| {
+            let c = &p.changes[i];
+            let named = matches!(c.origin, Some(Origin::Listed { .. }));
+            (!named, !c.major())
+        });
         let same = match yours {
             Some(true) => p.yours_same,
             // All of them, when nobody knows which are yours.
@@ -254,9 +266,9 @@ fn changes(p: &Preview, places: &[Place]) -> Vec<Row> {
         if changed.is_empty() && (same == 0 || !asked) {
             continue;
         }
-        let all = plural((changed.len() + same) as u64, "package", "packages");
+        let all = changed.len() + same;
         let note = match changed.len() {
-            0 => format!("{all}, none would change"),
+            0 => format!("none of {all} would change"),
             n => format!("{n} of {all} would change"),
         };
         rows.push(Row::Note(String::new()));
@@ -338,7 +350,7 @@ pub fn change_row(t: &Theme, c: &Change, w: usize) -> Line<'static> {
         (_, None) => ("−", t.garbage()),
         _ => ("↑", t.current()),
     };
-    let col = (w * 2 / 5).clamp(14, 30);
+    let col = (w * 3 / 8).clamp(14, 30);
     let name = ellipsize(&c.name, col);
     let gap = col + 2 - name.width();
     let mut spans = vec![
@@ -397,9 +409,13 @@ pub fn change_card(t: &Theme, c: &Change, w: usize) -> Vec<Line<'static>> {
         _ => {}
     }
     match c.yours {
-        Some(true) => say("Your config asks for it."),
-        Some(false) => say("NixOS adds it, rather than your config."),
-        None => {}
+        Some(true) if c.origin.is_none() => say("Your config asks for it."),
+        Some(false) if c.origin.is_none() => say("NixOS adds it, rather than your config."),
+        _ => {}
+    }
+    if let Some(o) = &c.origin {
+        let why = o.long().into_iter();
+        out.extend(why.map(|(k, v)| super::inspector::kv(t, k, v)));
     }
     out
 }
@@ -469,7 +485,7 @@ pub fn target_card(app: &App, i: usize, w: usize) -> Vec<Line<'static>> {
         t,
         &[
             "Downloads that nixpkgs, about 40 MB, unless it's here already. Then Nix reads your config against it. It can take a minute.",
-            "Nothing is built or installed, and none of your files are changed. The copy of nixpkgs it leaves in the store is garbage, so the next cleanup takes it.",
+            "Nothing is built or installed, and none of your files are changed. It leaves a copy of nixpkgs in the store, about 200 MiB, which the next cleanup takes.",
         ],
         w,
     ));

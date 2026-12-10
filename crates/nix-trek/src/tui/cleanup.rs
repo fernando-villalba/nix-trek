@@ -295,17 +295,20 @@ pub fn rows(d: &Loaded, history: &[trek_core::history::Profile], choices: &[Choi
     // Read downwards: what goes, what else could, and the button.
     let mut rows = vec![Row::Bucket(super::app::Bucket::Garbage)];
     if choices.iter().any(|c| c.may_go()) {
-        rows.push(Row::Note(String::new()));
         rows.push(Row::Note(
             "tick any old generations you can do without".into(),
         ));
     }
+    let mut first = true;
     for (profile, p) in history.iter().enumerate() {
         let here = || choices.iter().filter(move |c| c.profile == profile);
         if !here().any(|c| c.may_go()) {
             continue;
         }
-        rows.push(Row::Note(String::new()));
+        if !first {
+            rows.push(Row::Note(String::new()));
+        }
+        first = false;
         rows.push(Row::Section(p.name.clone()));
         rows.extend(here().map(|c| {
             Row::Gen(GenRow {

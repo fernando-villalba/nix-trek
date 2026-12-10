@@ -78,8 +78,9 @@ Nix hides from normal users which running program holds a path. Pass
 
 Searching nixpkgs takes a list of what is in it, which nix-trek downloads
 (12 MB, with `curl`) when you ask it to, and offers again after a week.
-Previewing an update downloads a nixpkgs, through Nix. Nothing else goes
-over the network, and neither happens by itself.
+Opening "next" asks channels.nixos.org what the latest nixpkgs is, and a
+preview has Nix download it. Nothing else goes over the network, and none
+of it happens by itself.
 
 ### Settings
 

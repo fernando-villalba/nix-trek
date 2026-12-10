@@ -170,11 +170,17 @@ pub fn rows(d: &Loaded, f: &Facts, q: &str) -> (Vec<Row>, Option<usize>) {
         let (hits, total) = search(&d.snapshot, &d.analysis, q, ROW_LIMIT);
         let n = plural(total as u64, "result", "results");
         rows.push(heading("in your store", &n));
-        // One over the limit would only swap a row for a row.
-        let few = if f.all || hits.len() <= FEW + 1 {
-            hits.len()
-        } else {
-            FEW
+        // Recipes come last: they're worth a row only when there is
+        // nothing else. One over the limit would only swap a row for a row.
+        let packages = hits.iter().filter(|&&p| !d.snapshot.is_derivation(p));
+        let worth = match packages.count() {
+            0 => hits.len(),
+            n => n,
+        };
+        let few = match worth {
+            _ if f.all => hits.len(),
+            n if n <= FEW + 1 => n,
+            _ => FEW,
         };
         rows.extend(hits[..few].iter().map(|&p| Row::Path(p)));
         if hits.len() > few {

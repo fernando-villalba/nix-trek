@@ -267,9 +267,9 @@ pub fn search(snap: &Snapshot, a: &Analysis, query: &str, limit: usize) -> (Vec<
     let total = hits.len();
     hits.sort_by_key(|&v| {
         (
-            a.mask[v as usize] == 0,
             // What a search is after, before the recipes for it.
             snap.is_derivation(v),
+            a.mask[v as usize] == 0,
             !snap.display_name(v).to_lowercase().starts_with(&q),
             std::cmp::Reverse(snap.nar_size[v as usize]),
         )

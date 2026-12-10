@@ -53,7 +53,7 @@ pub(super) fn short(d: Option<&Loaded>, base: &str) -> String {
     let name = d
         .map(|d| subject(d, base))
         .unwrap_or_else(|| base.to_string());
-    trek_core::format::ellipsize(&name, 32)
+    trek_core::format::brief(&name, 36)
 }
 
 /// The view that opens sharing group `g`.

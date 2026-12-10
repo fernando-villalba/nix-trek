@@ -686,6 +686,7 @@ pub fn update(
     config: &crate::installed::Config,
     have: Option<&crate::update::Source>,
     target: Option<&crate::update::Target>,
+    machine: Option<&str>,
 ) -> Vec<(&'static str, &'static str, Shown)> {
     use crate::installed::Config;
     const LOOK: &str = "to look";
@@ -725,6 +726,7 @@ pub fn update(
             )
         }
         Config::Flake { dir, name } => {
+            let name = machine.unwrap_or(name);
             let with = target.and_then(|t| {
                 let i = have?.input.as_ref()?;
                 Some(format!(
@@ -779,6 +781,7 @@ pub fn update(
             );
         }
         Config::Flake { dir, name } => {
+            let name = machine.unwrap_or(name);
             let at = quote(dir);
             if let (true, Some(t), Some(old)) =
                 (release, target, have.and_then(|h| h.channel.as_ref()))

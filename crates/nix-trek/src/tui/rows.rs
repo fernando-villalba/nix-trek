@@ -3,7 +3,7 @@
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use trek_core::analysis::Holder;
-use trek_core::format::{age, bytes, count, ellipsize, plural};
+use trek_core::format::{age, brief, bytes, count, ellipsize, plural};
 use trek_core::load::{Loaded, now};
 use trek_core::report;
 use trek_core::roots::Category;
@@ -121,7 +121,7 @@ pub(super) fn view_heading<'a>(
                 t,
                 &format!(
                     "REMOVING {} WOULD FREE",
-                    ellipsize(&name, w.saturating_sub(36).clamp(12, 48))
+                    brief(&name, w.saturating_sub(36).clamp(12, 48))
                 ),
                 &[("size", 9)],
                 w,
@@ -133,7 +133,7 @@ pub(super) fn view_heading<'a>(
                 t,
                 &format!(
                     "WHY IS {} HERE",
-                    ellipsize(&name, w.saturating_sub(14).clamp(12, 40))
+                    brief(&name, w.saturating_sub(14).clamp(12, 40))
                 ),
                 &[],
                 w,
@@ -188,12 +188,14 @@ pub(super) fn needs_heading<'a>(
         &[("only via", 9), ("with deps", 9)]
     };
     let (direct, all) = (format!("direct {direct}"), format!("all {all}"));
+    // "NEEDS" goes before a number does.
+    let tight = w < "  NEEDS    · ".width() + direct.width() + all.width() + 22;
     let right: usize = cols.iter().map(|(_, cw)| cw + 2).sum();
     let fixed = "  BUILDING  NEEDS    · ".width() + direct.width() + all.width() + right;
     let room = w.saturating_sub(fixed).clamp(8, 36);
     let name = super::lists::subject(d, base);
     let verb = if build { "BUILDING" } else { "WHAT" };
-    let name = ellipsize(
+    let name = brief(
         if build {
             name.trim_end_matches(".drv")
         } else {
@@ -204,6 +206,8 @@ pub(super) fn needs_heading<'a>(
     // The trail above says whose needs these are, if there's no room to.
     let what = if fixed + 20 <= w {
         format!("  {verb} {name} NEEDS   ")
+    } else if tight {
+        "  ".into()
     } else {
         "  NEEDS   ".into()
     };
@@ -231,14 +235,15 @@ pub(super) fn columns<'a>(
     let avail = w.saturating_sub(right_w + 1);
     let mut spans = Vec::new();
     let mut used = 0;
-    for s in left {
+    for (i, s) in left.into_iter().enumerate() {
         let sw = s.content.width();
         if used + sw <= avail {
             used += sw;
             spans.push(s);
         } else {
             let room = avail.saturating_sub(used);
-            if room > 0 {
+            // The name, as much as fits. What follows it, if it can be read.
+            if room > 0 && (i < 2 || room >= 12) {
                 spans.push(Span::styled(ellipsize(&s.content, room), s.style));
                 used += room;
             }
@@ -663,7 +668,7 @@ fn generation_row<'a>(cx: &RowCtx<'a>, g: &GenRow) -> Line<'a> {
     if it.current {
         tags.push(Span::styled("current  ", t.current()));
     }
-    if it.booted {
+    if it.booted && room >= 30 {
         tags.push(Span::styled("booted here  ", t.muted()));
     }
     let tag_w: usize = tags.iter().map(|s| s.content.width()).sum();
@@ -777,7 +782,11 @@ fn holder_row<'a>(cx: &RowCtx<'a>, i: &usize) -> Line<'a> {
     let a = &d.analysis;
     let h = &a.holders[*i];
     let style = holder_style(t, d, h);
-    let desc = report::describe_holder(d, *i);
+    // Room for the numbers, and a bar if there can be one.
+    let desc = brief(
+        &report::describe_holder(d, *i),
+        if w < 66 { w.saturating_sub(18) } else { 32 },
+    );
     let right = if matches!(view, View::Why(_)) {
         vec![(
             Span::styled(format!("frees {}", bytes(h.frees_alone_bytes)), t.muted()),

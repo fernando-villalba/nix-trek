@@ -16,7 +16,7 @@ use std::process::Command;
 use serde::{Deserialize, Serialize};
 
 use crate::history::{Profile, package};
-use crate::installed::{Config, Origins};
+use crate::installed::{Config, Origin, Origins};
 use crate::load::Loaded;
 use crate::nixpkgs::curl;
 use crate::roots::printable;
@@ -68,6 +68,8 @@ pub struct Check {
     pub have: Source,
     /// The one you have is the latest. `None`: can't tell.
     pub latest: Option<bool>,
+    /// Two newer releases are out: this one gets no more fixes.
+    pub ended: bool,
     /// What there is to preview.
     pub targets: Vec<Target>,
 }
@@ -81,6 +83,8 @@ pub struct Change {
     pub new: Option<String>,
     /// Your config asks for it; `None` when that isn't known.
     pub yours: Option<bool>,
+    /// What asks for it, when that's known.
+    pub origin: Option<Origin>,
 }
 
 impl Change {
@@ -97,6 +101,8 @@ impl Change {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Preview {
     /// NixOS's versions.
+    /// Which of the flake's machines it is about.
+    pub machine: Option<String>,
     pub old_version: String,
     pub new_version: String,
     pub changes: Vec<Change>,
@@ -120,6 +126,7 @@ impl Check {
                 input: None,
             },
             latest: Some(false),
+            ended: false,
             targets: ["nixos-25.11", "nixos-26.11"]
                 .map(|c| Target {
                     name: c.into(),
@@ -138,6 +145,7 @@ impl Check {
 pub fn check(config: &Config) -> Result<Check, String> {
     let have = source(config)?;
     let mut targets = Vec::new();
+    let mut ended = false;
     let latest = match &have.channel {
         Some(c) => revision(c)?,
         None => None,
@@ -168,15 +176,20 @@ pub fn check(config: &Config) -> Result<Check, String> {
     }
     if let Some(have_channel) = &have.channel {
         let mut newest = None;
+        let mut newer = 0;
         for c in releases_after(have_channel) {
             match revision(&c) {
-                Ok(Some(r)) => newest = Some((c, r)),
+                Ok(Some(r)) => {
+                    newest = Some((c, r));
+                    newer += 1;
+                }
                 // The next one isn't out, nor any after it.
                 Ok(None) => break,
                 // The rest of the answer is still good.
                 Err(_) => break,
             }
         }
+        ended = newer >= 2;
         if let Some((c, r)) = newest {
             let url = match &have.input {
                 Some(i) if i.url.contains(have_channel.as_str()) => {
@@ -198,6 +211,7 @@ pub fn check(config: &Config) -> Result<Check, String> {
     Ok(Check {
         have,
         latest: same,
+        ended,
         targets,
     })
 }
@@ -415,6 +429,7 @@ fn from_lock(text: &str) -> Result<Source, String> {
 /// What `preview.nix` prints.
 #[derive(Debug, Deserialize)]
 struct Look {
+    machine: Option<String>,
     version: String,
     kernel: Option<String>,
     packages: Vec<String>,
@@ -516,14 +531,14 @@ fn compare(now: &Look, next: &Look, warnings: Vec<String>, origins: Option<&Orig
     };
     let yours = |name: &str| {
         let o = origins?;
-        use crate::installed::Origin::*;
         // Not asked for by anything yet: NixOS's idea.
         Some(matches!(
             o.by.get(name),
-            Some(Listed { .. } | Switch { .. } | Module { .. })
+            Some(Origin::Listed { .. } | Origin::Switch { .. } | Origin::Module { .. })
         ))
     };
     let mut p = Preview {
+        machine: next.machine.clone(),
         old_version: now.version.clone(),
         new_version: next.version.clone(),
         kernel: match (&now.kernel, &next.kernel) {
@@ -547,6 +562,7 @@ fn compare(now: &Look, next: &Look, warnings: Vec<String>, origins: Option<&Orig
             old: text(a),
             new: text(b),
             yours,
+            origin: origins.and_then(|o| o.by.get(name)).cloned(),
         });
     }
     p
@@ -595,7 +611,6 @@ fn days_from(s: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::installed::Origin;
 
     #[test]
     fn versions_say_which_channel() {
@@ -671,6 +686,7 @@ mod tests {
 
     fn look(kernel: &str, packages: &[&str]) -> Look {
         Look {
+            machine: None,
             version: "1".into(),
             kernel: Some(kernel.into()),
             packages: packages.iter().map(|p| p.to_string()).collect(),

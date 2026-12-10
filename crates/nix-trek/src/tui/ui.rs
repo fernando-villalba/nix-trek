@@ -5,7 +5,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Padding, Paragraph, Wrap};
-use trek_core::format::{age, bytes, count};
+use trek_core::format::{age, bytes, count, ellipsize};
 use trek_core::load::{Loaded, now};
 use unicode_width::UnicodeWidthStr;
 
@@ -138,20 +138,29 @@ fn draw_map(f: &mut Frame, app: &mut App, area: Rect) {
         return f.render_widget(block(&t, Line::default()), area);
     };
     let mut bytes_in: u64 = m.groups.iter().map(|g| g.bytes).sum();
-    let mut title = vec![Span::styled(format!(" {} ", m.title), t.heading())];
+    let mut name = m.title.as_str();
     if let Some(gone) = &gone {
         let paths = m.groups.iter().flat_map(|g| g.biggest());
         let left = paths.filter(|&&p| !gone[p as usize]);
         bytes_in = left.map(|&p| d.snapshot.nar_size[p as usize]).sum();
-        title = vec![Span::styled(" left to delete ", t.heading())];
+        name = "left to delete";
     }
+    // The numbers whole, then as much of the name as fits.
+    let width = area.width as usize;
+    let mut size = String::new();
     if m.groups.len() == 1 {
-        let of = match m.of {
-            Some(all) => format!("of the {} it needs in all ", bytes(all)),
-            None => String::new(),
-        };
-        title.push(Span::styled(format!("{} {of}", bytes(bytes_in)), t.muted()));
+        size = format!("{} ", bytes(bytes_in));
+        let of =
+            m.of.map(|all| format!("of the {} it needs in all ", bytes(all)));
+        if let Some(of) = of.filter(|o| name.width() + size.width() + o.width() + 6 <= width) {
+            size.push_str(&of);
+        }
     }
+    let room = width.saturating_sub(size.width() + 6);
+    let title = vec![
+        Span::styled(format!(" {} ", ellipsize(name, room)), t.heading()),
+        Span::styled(size, t.muted()),
+    ];
     let b = super::home::with_legend(&t, title, area.width);
     let inner = b.inner(area);
     f.render_widget(b, area);
@@ -384,6 +393,7 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
     app.page = height.max(1);
     let level = app.stack.last_mut().unwrap();
     let selected = level.selected.min(rows.saturating_sub(1 + button));
+    // No further than the end, unless it's to bring something to the top.
     if selected < level.offset {
         level.offset = selected;
     } else if selected >= level.offset + height {
@@ -424,9 +434,11 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
     }
 
     // Footer: position, and whether the list was cut.
+    let more = level.offset + height < rows - button;
     let mut foot = vec![Span::styled(
         format!(
-            " {}/{}",
+            " {}{}/{}",
+            if more { "↓ " } else { "" },
             level
                 .rows
                 .iter()
@@ -471,6 +483,10 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
 
 fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
     let t = &app.theme;
+    // What's on top has keys of its own, and says which.
+    if app.cleaning.is_some() || app.help.is_some() || app.command.is_some() {
+        return;
+    }
     if app.typing {
         let mut spans = vec![Span::styled(" type to search   ", t.muted())];
         for (k, v) in [("↑↓", "move"), ("⏎", "done"), ("esc", "cancel")] {
@@ -528,6 +544,10 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
     if super::find::can_update(app) {
         keys.push(("u", "update list"));
     }
+    if area.width < INSPECTOR_MIN_WIDTH && app.level().view != View::Home {
+        let details = app.inspector == Some(true);
+        keys.push(("i", if details { "map" } else { "details" }));
+    }
     if app.data.as_ref().is_some_and(|d| d.hidden_roots() > 0) {
         keys.push(("s", "sudo roots"));
     }
@@ -539,7 +559,9 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
             .sum::<usize>()
             + 1
     };
-    for drop in ["u", "y", "r", "1-4", "s", "/", "b", "f", "c", "w", "a", "d"] {
+    for drop in [
+        "u", "y", "r", "1-4", "s", "i", "/", "b", "f", "c", "w", "a", "d",
+    ] {
         if width(&keys) <= area.width as usize {
             break;
         }
