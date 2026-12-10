@@ -1223,8 +1223,9 @@ An update is **your next generation**, so that's where it is: the row
   changes). It has to follow the *branch*: asking for commits by hash
   leaves Git no branch to compare with, and it downloads everything again.
 - **What it shows:** packages, yours first; a new kernel, since that takes a
-  restart; what Nix warns about, such as renamed options. If the config
-  doesn't work with the newer one, that, in Nix's words.
+  restart; what NixOS would newly warn about, such as renamed options; and
+  what would stop it from building (`config.warnings`, `config.assertions`),
+  in NixOS's words. Only what the update changes: not old news.
 - **What it doesn't:** what packages need in turn, settings, download size,
   your own profile. Each needs much more of Nix.
 - **It doesn't update.** `c` has the commands, for channels or a flake.

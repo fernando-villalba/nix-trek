@@ -556,9 +556,8 @@ pub(super) fn path_card<'a>(
         Line::from(""),
         kv(t, "alone", bytes(s.nar_size[p as usize])),
     ];
-    let real = s.base_name(p);
-    let real = real.get(33..).unwrap_or(real);
-    if real != s.display_name(p) {
+    if s.renamed(p) {
+        let real = trek_core::store::name_of(s.base_name(p));
         out.push(kv(t, "Nix calls it", real.to_string()));
         out.push(kv(t, "what it is", "the recipes for every package".into()));
     }

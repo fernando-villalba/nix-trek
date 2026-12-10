@@ -188,50 +188,58 @@ impl Packages {
         if words.is_empty() {
             return (vec![], 0);
         }
-        let mut found: Vec<(u32, usize, Why)> = Vec::new();
+        let mut found: Vec<(u32, bool, usize, usize)> = Vec::new();
         let mut low = String::new();
         for i in 0..self.len() {
             low.clear();
             low.push_str(self.line(i));
             low.make_ascii_lowercase();
-            if words.iter().all(|w| low.contains(w))
-                && let Some((rank, why)) = rank(&Package::parse(&low), &q, &words)
-            {
-                // As it's written, not as it was compared.
-                let why = match why {
-                    Why::Command(c) => {
-                        let is = |x: &&str| x.eq_ignore_ascii_case(&c);
-                        let c = self.get(i).commands().find(is).map_or(c, String::from);
-                        Why::Command(c)
-                    }
-                    w => w,
-                };
-                found.push((rank, i, why));
+            if !words.iter().all(|w| low.contains(w)) {
+                continue;
+            }
+            let p = Package::parse(&low);
+            if let Some((rank, _)) = rank(&p, &q, &words) {
+                // Of several alike, the plainest: one that says what it is,
+                // and has the shortest name.
+                found.push((rank, p.about.is_empty(), p.attr.len(), i));
             }
         }
         let total = found.len();
-        // Of several alike, the plainest: one that says what it is, and has
-        // the shortest name.
-        let key = |f: &(u32, usize, Why)| {
-            let p = self.get(f.1);
-            (f.0, p.about.is_empty(), p.attr.len(), f.1)
-        };
         if total > limit {
-            found.select_nth_unstable_by_key(limit, key);
+            found.select_nth_unstable(limit);
             found.truncate(limit);
         }
-        found.sort_by_key(key);
-        let hits = found
-            .into_iter()
-            .map(|(_, index, why)| Hit { index, why })
-            .collect();
+        found.sort_unstable();
+        let hits = found.into_iter().filter_map(|(_, _, _, index)| {
+            let low = self.line(index).to_ascii_lowercase();
+            let (_, fit) = rank(&Package::parse(&low), &q, &words)?;
+            let why = match fit {
+                Fit::Name => Why::Name,
+                Fit::About => Why::About,
+                // As it's written, not as it was compared.
+                Fit::Command(c) => {
+                    let is = |x: &&str| x.eq_ignore_ascii_case(c);
+                    let c = self.get(index).commands().find(is).unwrap_or(c);
+                    Why::Command(c.to_string())
+                }
+            };
+            Some(Hit { index, why })
+        });
+        let hits = hits.collect();
         (hits, total)
     }
 }
 
+/// `Why`, before there is a point in copying it.
+enum Fit<'a> {
+    Name,
+    Command(&'a str),
+    About,
+}
+
 /// How well a package (in lower case) fits, 0 the best. `None` when the
 /// words are only in its version.
-fn rank(p: &Package, q: &str, words: &[&str]) -> Option<(u32, Why)> {
+fn rank<'a>(p: &Package<'a>, q: &str, words: &[&str]) -> Option<(u32, Fit<'a>)> {
     let parts = attr_parts(p.attr);
     let last = parts.last().map_or(p.attr, |l| l.trim_matches('"'));
     // A Python library called `requests` is not what `requests` gives you
@@ -240,45 +248,45 @@ fn rank(p: &Package, q: &str, words: &[&str]) -> Option<(u32, Why)> {
     if p.elsewhere() {
         nested += 45;
     }
-    let command = |f: &dyn Fn(&str) -> bool| p.commands().find(|c| f(c)).map(String::from);
+    let command = |f: &dyn Fn(&str) -> bool| p.commands().find(|c| f(c));
     if p.attr == q {
-        return Some((0, Why::Name));
+        return Some((0, Fit::Name));
     }
     if p.main == q {
         // What it's called says it already, sometimes.
         let why = match p.name == q {
-            true => Why::Name,
-            false => Why::Command(q.into()),
+            true => Fit::Name,
+            false => Fit::Command(p.main),
         };
         return Some((10 + nested, why));
     }
     if p.name == q || last == q {
-        return Some((20 + nested, Why::Name));
+        return Some((20 + nested, Fit::Name));
     }
     if let Some(c) = command(&|c| c == q) {
-        return Some((30 + nested, Why::Command(c)));
+        return Some((30 + nested, Fit::Command(c)));
     }
     if last.starts_with(q) {
-        return Some((40 + nested, Why::Name));
+        return Some((40 + nested, Fit::Name));
     }
     if let Some(c) = command(&|c| c.starts_with(q)) {
-        return Some((50 + nested, Why::Command(c)));
+        return Some((50 + nested, Fit::Command(c)));
     }
     if words.iter().all(|w| p.attr.contains(w)) {
-        return Some((60 + nested, Why::Name));
+        return Some((60 + nested, Fit::Name));
     }
     if words.iter().all(|w| p.name.contains(w)) {
-        return Some((65 + nested, Why::Name));
+        return Some((65 + nested, Fit::Name));
     }
     if let Some(c) = command(&|c| c.contains(q)) {
-        return Some((70 + nested, Why::Command(c)));
+        return Some((70 + nested, Fit::Command(c)));
     }
     let said = |w: &&str| p.attr.contains(*w) || p.about.contains(*w);
     if words.iter().all(said) {
         // Whole words first: "git" is not in "digital".
         let all: Vec<&str> = p.about.split(|c: char| !c.is_alphanumeric()).collect();
         let whole = words.iter().all(|w| all.contains(w));
-        return Some((80 + nested + if whole { 0 } else { 10 }, Why::About));
+        return Some((80 + nested + if whole { 0 } else { 10 }, Fit::About));
     }
     None
 }

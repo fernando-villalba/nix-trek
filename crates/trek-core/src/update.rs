@@ -111,11 +111,20 @@ pub struct Preview {
     pub yours_same: usize,
     /// The kernel's versions, when it changes: that takes a restart.
     pub kernel: Option<(String, String)>,
-    /// What Nix warned about, reading your config against the new one.
+    /// What NixOS would warn about, that it doesn't already.
     pub warnings: Vec<String>,
+    /// Why your config wouldn't build with it.
+    pub problems: Vec<String>,
 }
 
 impl Check {
+    /// Whether it follows a release, rather than something that just goes
+    /// on.
+    pub fn is_release(&self) -> bool {
+        let channel = self.have.channel.as_deref();
+        channel.is_some_and(|c| !releases_after(c).is_empty())
+    }
+
     /// A machine on 25.11 with 26.11 out, for tests.
     pub fn sample() -> Check {
         Check {
@@ -185,8 +194,7 @@ pub fn check(config: &Config) -> Result<Check, String> {
                 }
                 // The next one isn't out, nor any after it.
                 Ok(None) => break,
-                // The rest of the answer is still good.
-                Err(_) => break,
+                Err(e) => return Err(e),
             }
         }
         ended = newer >= 2;
@@ -433,6 +441,12 @@ struct Look {
     version: String,
     kernel: Option<String>,
     packages: Vec<String>,
+    #[serde(default)]
+    user_packages: Vec<String>,
+    #[serde(default)]
+    warnings: Vec<String>,
+    #[serde(default)]
+    problems: Vec<String>,
 }
 
 /// Evaluates the config as it is and with the target. Downloads nixpkgs;
@@ -443,18 +457,53 @@ pub fn preview(config: &Config, check: &Check, target: &Target) -> Result<Previe
         let origins = s.spawn(|| crate::installed::read_config(config).ok());
         let now = s.spawn(|| look(config, check, None));
         let next = look(config, check, Some(target));
-        let (now, _) = now
+        let now = now
             .join()
             .expect("the thread that reads the config panicked")
             .map_err(|e| format!("Nix can't read your config as it is now: {e}"))?;
-        let (next, said) =
-            next.map_err(|e| format!("your config doesn't work with it yet: {e}"))?;
+        let next = next.map_err(|e| match is_fetching(&e) {
+            true => format!("couldn't get that nixpkgs: {e}"),
+            false => format!("your config doesn't work with it yet: {e}"),
+        })?;
         let origins = origins.join().ok().flatten();
-        Ok(compare(&now, &next, warnings(&said), origins.as_ref()))
+        Ok(compare(&now, &next, origins.as_ref()))
     })
 }
 
-fn look(config: &Config, check: &Check, target: Option<&Target>) -> Result<(Look, String), String> {
+/// Whether Nix failed at getting something, rather than at reading it.
+fn is_fetching(error: &str) -> bool {
+    let e = error.to_lowercase();
+    let signs = [
+        "fetch",
+        "download",
+        "resolve host",
+        "connect to",
+        "http error",
+    ];
+    signs.iter().any(|s| e.contains(s))
+}
+
+/// The packages a config gives, and what NixOS has to say about it.
+fn look(config: &Config, check: &Check, target: Option<&Target>) -> Result<Look, String> {
+    let error = match evaluate(config, check, target, true) {
+        Ok(l) => return Ok(l),
+        Err(e) => e,
+    };
+    if is_fetching(&error) {
+        return Err(error);
+    }
+    // NixOS's own checks can be what fails. The rest is still worth knowing.
+    let mut l = evaluate(config, check, target, false).map_err(|_| error.clone())?;
+    l.problems.push(error);
+    Ok(l)
+}
+
+fn evaluate(
+    config: &Config,
+    check: &Check,
+    target: Option<&Target>,
+    checks: bool,
+) -> Result<Look, String> {
     let expr = include_str!("preview.nix");
     let mut cmd;
     match config {
@@ -482,37 +531,27 @@ fn look(config: &Config, check: &Check, target: Option<&Target>) -> Result<(Look
     }
     let out = cmd
         .args(["--option", "allow-import-from-derivation", "false"])
+        .args(["--option", "connect-timeout", "20"])
+        .env("NIX_TREK_CHECKS", if checks { "1" } else { "" })
         .stdin(std::process::Stdio::null())
         .output()
         .map_err(|e| format!("could not run Nix: {e}"))?;
-    let said = String::from_utf8_lossy(&out.stderr).into_owned();
     if !out.status.success() {
+        let said = String::from_utf8_lossy(&out.stderr);
         return Err(crate::installed::complaint(&said));
     }
-    let look = serde_json::from_slice(&out.stdout)
-        .map_err(|e| format!("did not understand Nix's answer: {e}"))?;
-    Ok((look, said))
+    serde_json::from_slice(&out.stdout).map_err(|e| format!("did not understand Nix's answer: {e}"))
 }
 
-/// What the config's author should know. Nix itself warns about other
-/// things too: an unsaved change in Git, the lock file it left alone.
-fn warnings(said: &str) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for l in said.lines() {
-        if let Some(w) = l.trim().strip_prefix("evaluation warning:") {
-            let w = printable(w.trim());
-            if !out.contains(&w) {
-                out.push(w);
-            }
-        }
-    }
-    out
+/// Safe to print, and one paragraph.
+fn one_line(s: &str) -> String {
+    printable(&s.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
-fn compare(now: &Look, next: &Look, warnings: Vec<String>, origins: Option<&Origins>) -> Preview {
+fn compare(now: &Look, next: &Look, origins: Option<&Origins>) -> Preview {
     let by_name = |l: &Look| {
         let mut m: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-        for p in &l.packages {
+        for p in l.packages.iter().chain(&l.user_packages) {
             let (name, version) = package(p);
             m.entry(name).or_default().insert(version);
         }
@@ -529,13 +568,26 @@ fn compare(now: &Look, next: &Look, warnings: Vec<String>, origins: Option<&Orig
             known.join(", ")
         })
     };
+    let users: BTreeSet<String> = [now, next]
+        .iter()
+        .flat_map(|l| &l.user_packages)
+        .map(|p| package(p).0)
+        .collect();
     let yours = |name: &str| {
-        let o = origins?;
-        // Not asked for by anything yet: NixOS's idea.
+        if users.contains(name) {
+            return Some(true);
+        }
+        // What the update brings isn't in the config as it is now.
+        let o = origins?.by.get(name)?;
         Some(matches!(
-            o.by.get(name),
-            Some(Origin::Listed { .. } | Origin::Switch { .. } | Origin::Module { .. })
+            o,
+            Origin::Listed { .. } | Origin::Switch { .. } | Origin::Module { .. }
         ))
+    };
+    // Only what the update changes.
+    let only_new = |new: &[String], old: &[String]| -> Vec<String> {
+        let fresh = new.iter().filter(|w| !old.contains(w));
+        fresh.map(|w| one_line(w)).collect()
     };
     let mut p = Preview {
         machine: next.machine.clone(),
@@ -545,7 +597,8 @@ fn compare(now: &Look, next: &Look, warnings: Vec<String>, origins: Option<&Orig
             (Some(a), Some(b)) if a != b => Some((a.clone(), b.clone())),
             _ => None,
         },
-        warnings,
+        warnings: only_new(&next.warnings, &now.warnings),
+        problems: only_new(&next.problems, &now.problems),
         ..Preview::default()
     };
     let names: BTreeSet<&String> = old.keys().chain(new.keys()).collect();
@@ -690,6 +743,9 @@ mod tests {
             version: "1".into(),
             kernel: Some(kernel.into()),
             packages: packages.iter().map(|p| p.to_string()).collect(),
+            user_packages: vec![],
+            warnings: vec![],
+            problems: vec![],
         }
     }
 
@@ -715,7 +771,7 @@ mod tests {
                 .map(|(n, f)| (n.to_string(), Origin::Listed { file: f.into() }))
                 .into(),
         };
-        let p = compare(&now, &next, vec![], Some(&o));
+        let p = compare(&now, &next, Some(&o));
         let c = |n: &str| p.changes.iter().find(|c| c.name == n).unwrap();
         assert_eq!(p.changes.len(), 3);
         let git = c("git");
@@ -723,18 +779,36 @@ mod tests {
         assert_eq!(git.new.as_deref(), Some("3.0.0"));
         assert!(git.major() && git.yours == Some(true));
         assert!(c("dbus-broker").old.is_none() && c("nano").new.is_none());
-        assert_eq!(c("nano").yours, Some(false));
+        // Not in the config now, so there is no telling.
+        assert_eq!(c("nano").yours, None);
         assert_eq!((p.same, p.yours_same), (2, 1));
         assert_eq!(p.kernel, Some(("6.18.66".into(), "6.18.67".into())));
         // Who asked isn't known, and nothing changed.
-        let p = compare(&now, &now, vec![], None);
+        let p = compare(&now, &now, None);
         assert!(p.changes.is_empty() && p.kernel.is_none());
     }
 
     #[test]
-    fn only_the_configs_warnings_count() {
-        let said = "warning: Git tree '/x' is dirty\nevaluation warning: 'foo' has been renamed\nevaluation warning: 'foo' has been renamed\nwarning: not writing modified lock file";
-        assert_eq!(warnings(said), ["'foo' has been renamed"]);
+    fn only_what_is_new_is_worth_saying() {
+        let mut now = look("1", &["git-1"]);
+        now.warnings = vec!["old news".into()];
+        let mut next = look("1", &["git-1"]);
+        next.warnings = vec!["old news".into(), "foo has\n  been renamed".into()];
+        next.problems = vec!["bar is gone".into()];
+        next.user_packages = vec!["jq-1.8".into()];
+        let p = compare(&now, &next, None);
+        assert_eq!(p.warnings, ["foo has been renamed"]);
+        assert_eq!(p.problems, ["bar is gone"]);
+        assert_eq!(p.changes[0].yours, Some(true));
+    }
+
+    #[test]
+    fn no_network_is_not_the_configs_fault() {
+        assert!(is_fetching("Failed to fetch git repository 'https://x'"));
+        assert!(is_fetching(
+            "unable to download 'https://x': Could not resolve host"
+        ));
+        assert!(!is_fetching("The option `foo' does not exist"));
     }
 
     #[test]

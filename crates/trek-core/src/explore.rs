@@ -256,26 +256,37 @@ pub fn search(snap: &Snapshot, a: &Analysis, query: &str, limit: usize) -> (Vec<
     if q.is_empty() {
         return (vec![], 0);
     }
-    let mut hits: Vec<u32> = (0..snap.len() as u32)
-        .filter(|&v| {
-            let real = snap.base_name(v);
-            let real = real.get(33..).unwrap_or(real);
-            let named = snap.display_name(v);
-            named.to_lowercase().contains(&q) || real.to_lowercase().contains(&q)
-        })
-        .collect();
+    let mut low = String::new();
+    let mut lower = |s: &str| -> (bool, bool) {
+        low.clear();
+        low.push_str(s);
+        low.make_ascii_lowercase();
+        (low.contains(&q), low.starts_with(&q))
+    };
+    let mut hits = Vec::new();
+    for v in 0..snap.len() as u32 {
+        let (mut has, starts) = lower(snap.display_name(v));
+        if !has && snap.renamed(v) {
+            has = lower(crate::store::name_of(snap.base_name(v))).0;
+        }
+        if has {
+            hits.push((
+                // What a search is after, before the recipes for it.
+                snap.is_derivation(v),
+                a.mask[v as usize] == 0,
+                !starts,
+                std::cmp::Reverse(snap.nar_size[v as usize]),
+                v,
+            ));
+        }
+    }
     let total = hits.len();
-    hits.sort_by_key(|&v| {
-        (
-            // What a search is after, before the recipes for it.
-            snap.is_derivation(v),
-            a.mask[v as usize] == 0,
-            !snap.display_name(v).to_lowercase().starts_with(&q),
-            std::cmp::Reverse(snap.nar_size[v as usize]),
-        )
-    });
-    hits.truncate(limit);
-    (hits, total)
+    if total > limit {
+        hits.select_nth_unstable(limit);
+        hits.truncate(limit);
+    }
+    hits.sort_unstable();
+    (hits.into_iter().map(|h| h.4).collect(), total)
 }
 
 #[cfg(test)]

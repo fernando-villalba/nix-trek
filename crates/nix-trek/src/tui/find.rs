@@ -11,7 +11,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Clear, Paragraph};
 use trek_core::commands::{self, Way};
 use trek_core::explore::search;
-use trek_core::format::{age, count, ellipsize, plural};
+use trek_core::format::{ago, count, ellipsize, plural};
 use trek_core::load::{Loaded, now};
 use trek_core::nixpkgs::{DOWNLOAD, Fetch, Packages, Why};
 use trek_core::report::{Have, is_here};
@@ -216,7 +216,7 @@ pub fn rows(d: &Loaded, f: &Facts, q: &str) -> (Vec<Row>, Option<usize>) {
             let (hits, total) = l.search(q, MANY);
             let when = match l.age_days() {
                 0 => "today's list".to_string(),
-                _ => format!("list from {} ago", age(now().saturating_sub(l.checked))),
+                _ => format!("list from {}", ago(now().saturating_sub(l.checked))),
             };
             let note = match asked {
                 true => format!("{} · {when}", plural(total as u64, "result", "results")),
@@ -401,10 +401,10 @@ pub fn list_card(t: &Theme, l: Option<&Packages>, w: usize) -> Vec<Line<'static>
              and works offline.",
         )),
         Some(l) => say(&format!(
-            "The list here describes {}, as it was {} ago. Packages may have newer versions \
+            "The list here describes {}, as it was {}. Packages may have newer versions \
              since. If nothing has changed, nothing is downloaded.",
             l.channel,
-            age(now().saturating_sub(l.checked))
+            ago(now().saturating_sub(l.checked))
         )),
     }
     say(

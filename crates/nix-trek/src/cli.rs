@@ -576,14 +576,15 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
     for (yours, title) in [
         (Some(true), "your system config"),
         (Some(false), "came with NixOS"),
-        (None, ""),
+        (None, "new, or not known to be yours"),
     ] {
         let mut all = preview
             .changes
             .iter()
             .filter(|c| c.yours == yours)
             .peekable();
-        if all.peek().is_some() && !title.is_empty() {
+        let known = preview.changes.iter().any(|c| c.yours.is_some());
+        if all.peek().is_some() && known {
             let _ = writeln!(o, "{}", p.paint(Token::Muted, title));
         }
         for c in all {
@@ -601,6 +602,14 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
         let _ = writeln!(o, "{}", p.paint(Token::Warn, s));
     }
     for s in &preview.warnings {
+        let _ = writeln!(
+            o,
+            "{}",
+            p.paint(Token::Warn, format!("NixOS would warn: {s}"))
+        );
+    }
+    for s in &preview.problems {
+        let s = format!("▲ your config wouldn't build with it yet: {s}");
         let _ = writeln!(o, "{}", p.paint(Token::Warn, s));
     }
     o

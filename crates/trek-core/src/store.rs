@@ -59,6 +59,11 @@ impl Default for LoadOptions {
     }
 }
 
+/// A store path's name without the hash: `abc…-hello-2.12` → `hello-2.12`.
+pub fn name_of(base: &str) -> &str {
+    base.get(33..).unwrap_or(base)
+}
+
 /// Every valid store path, as dense ids `0..len()`.
 #[derive(Debug, Default)]
 pub struct Snapshot {
@@ -131,8 +136,12 @@ impl Snapshot {
         if let Some(l) = self.labels.get(&id) {
             return l;
         }
-        let b = self.base_name(id);
-        b.get(33..).unwrap_or(b)
+        name_of(self.base_name(id))
+    }
+
+    /// Whether `display_name` isn't what Nix calls it.
+    pub fn renamed(&self, id: u32) -> bool {
+        self.labels.contains_key(&id)
     }
 
     /// Copies of nixpkgs go by "source" or "nixos-25.11…": says what they

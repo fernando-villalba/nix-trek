@@ -9,7 +9,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -214,6 +214,22 @@ pub struct Step {
 }
 
 impl Step {
+    /// Whether it deletes this profile's generations.
+    fn deletes_from(&self, profile: &str) -> bool {
+        self.kind == StepKind::DeleteGenerations && self.argv.get(2).is_some_and(|p| p == profile)
+    }
+
+    /// Whether the generations it deletes are all still there.
+    fn all_there(&self) -> bool {
+        let Some([profile, _, numbers @ ..]) = self.argv.get(2..) else {
+            return true;
+        };
+        let link = |n: &String| format!("{profile}-{n}-link");
+        numbers
+            .iter()
+            .all(|n| std::fs::symlink_metadata(link(n)).is_ok())
+    }
+
     /// The command as you would type it.
     pub fn command(&self) -> String {
         let words: Vec<String> = self
@@ -290,32 +306,41 @@ enum Menu {
 }
 
 /// Where that is remembered.
-fn menu_note() -> Option<std::path::PathBuf> {
+fn menu_note() -> Option<PathBuf> {
     Some(crate::installed::cache_dir()?.join("boot-menu-behind"))
 }
 
-fn menu_owed() -> bool {
-    let Some(note) = menu_note() else {
-        return false;
+/// Everywhere it could be: with sudo, also where the one who typed it would
+/// have it.
+fn menu_notes() -> Vec<PathBuf> {
+    let theirs = || {
+        let who = std::env::var("SUDO_USER").ok()?;
+        let users = std::fs::read_to_string("/etc/passwd").ok()?;
+        let line = users.lines().find(|l| l.split(':').next() == Some(&who))?;
+        let home = line.split(':').nth(5)?;
+        Some(Path::new(home).join(".cache/nix-trek/boot-menu-behind"))
     };
-    let when = |p: &Path| std::fs::symlink_metadata(p).and_then(|m| m.modified()).ok();
-    match (when(&note), when(Path::new(SYSTEM))) {
-        // A rebuild since has written the menu.
-        (Some(noted), Some(system)) => system <= noted,
-        (noted, _) => noted.is_some(),
-    }
+    menu_note().into_iter().chain(theirs()).collect()
+}
+
+/// Not cleared by a rebuild, which may have failed at the menu too: only by
+/// seeing the menu written.
+fn menu_owed() -> bool {
+    menu_notes().iter().any(|n| n.exists())
 }
 
 fn note_menu(behind: bool) {
-    let Some(note) = menu_note() else { return };
     if !behind {
-        let _ = std::fs::remove_file(note);
+        for note in menu_notes() {
+            let _ = std::fs::remove_file(note);
+        }
         return;
     }
     // Root's files have no place in somebody's home.
     use std::os::unix::fs::MetadataExt;
     let home = std::env::var_os("HOME").and_then(|h| std::fs::metadata(h).ok());
-    if home.is_some_and(|h| h.uid() == crate::system::effective_uid())
+    if let Some(note) = menu_note()
+        && home.is_some_and(|h| h.uid() == crate::system::effective_uid())
         && let Some(dir) = note.parent()
         && std::fs::create_dir_all(dir).is_ok()
     {
@@ -469,14 +494,23 @@ impl Job {
                 return Err(fail(true, String::new()));
             }
             let menu = plan.track_menu && plan.boot_menu();
-            if menu && step.kind == StepKind::DeleteGenerations {
+            let system = menu && step.deletes_from(SYSTEM);
+            let owed = system && menu_owed();
+            if system {
+                // Before rather than after, so that nothing can come
+                // between.
                 note_menu(true);
             }
-            self.run_step(plan, step, sudo).map_err(|e| {
+            if let Err(e) = self.run_step(plan, step, sudo) {
+                // Nothing went, so the menu isn't behind after all.
+                if system && !owed && step.all_there() {
+                    note_menu(false);
+                }
                 // Only the last step can be cut short; another that fails
                 // has really failed.
-                fail(self.stopping() && step.kind == StepKind::Collect, e)
-            })?;
+                let cut = self.stopping() && step.kind == StepKind::Collect;
+                return Err(fail(cut, e));
+            }
             if menu && step.kind == StepKind::BootMenu {
                 note_menu(false);
             }
@@ -785,6 +819,29 @@ mod tests {
         assert_eq!((f.step, f.stopped), (0, false));
         assert_eq!(f.message, "no space left on /boot");
         assert!(!dir.exists());
+    }
+
+    #[test]
+    fn a_step_knows_what_it_deletes() {
+        let dir = std::env::temp_dir().join(format!("trek-links-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let profile = dir.join("system").to_string_lossy().into_owned();
+        let step = Step {
+            kind: StepKind::DeleteGenerations,
+            what: String::new(),
+            argv: ["nix-env", "-p", &profile, "--delete-generations", "1", "2"]
+                .map(String::from)
+                .to_vec(),
+            sudo: false,
+        };
+        assert!(step.deletes_from(&profile) && !step.deletes_from(SYSTEM));
+        for n in [1, 2] {
+            std::os::unix::fs::symlink("/none", format!("{profile}-{n}-link")).unwrap();
+        }
+        assert!(step.all_there());
+        std::fs::remove_file(format!("{profile}-2-link")).unwrap();
+        assert!(!step.all_there());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

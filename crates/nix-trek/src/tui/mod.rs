@@ -92,13 +92,8 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<
             continue;
         }
         // Wake often only while something moves (spinner, toast).
-        let animating = app.loading
-            || app.is_cleaning()
-            || app.fetching.is_some()
-            || app.update.busy()
-            || app.asked == app::Asked::Reading
-            || app.toast.is_some();
-        let timeout = if animating {
+        let animating = app.busy() || app.toast.is_some();
+        let timeout = if animating || app.waiting() {
             Duration::from_millis(90)
         } else {
             Duration::from_secs(2)

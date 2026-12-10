@@ -155,7 +155,7 @@ fn base(path: &str) -> &str {
 /// The package a store path belongs to.
 fn package_of(path: &str) -> String {
     let b = base(path);
-    package(b.get(33..).unwrap_or(b)).0
+    package(crate::store::name_of(b)).0
 }
 
 impl Evaluated {
@@ -184,7 +184,7 @@ impl Evaluated {
         }
         match within("/nix/store") {
             Some(rest) => Origin::Module {
-                file: rest.get(33..).unwrap_or(&rest).into(),
+                file: crate::store::name_of(&rest).into(),
             },
             None => Origin::Listed {
                 file: within("/etc/nixos").unwrap_or_else(|| tilde(file, &Context::detect())),

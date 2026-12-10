@@ -783,13 +783,17 @@ pub fn update(
         Config::Flake { dir, name } => {
             let name = machine.unwrap_or(name);
             let at = quote(dir);
+            use std::os::unix::fs::MetadataExt;
+            let mine =
+                std::fs::metadata(dir).is_ok_and(|m| m.uid() == crate::system::effective_uid());
+            let sudo = if mine { "" } else { "sudo " };
             if let (true, Some(t), Some(old)) =
                 (release, target, have.and_then(|h| h.channel.as_ref()))
             {
                 step(
                     "1",
                     format!(
-                        "sed -i 's/{old}/{}/' {}",
+                        "{sudo}sed -i 's/{old}/{}/' {}",
                         t.name,
                         quote(&format!("{dir}/flake.nix"))
                     ),
@@ -802,7 +806,7 @@ pub fn update(
             let input = input.map_or("nixpkgs", |i| i.name.as_str());
             step(
                 if release { "2" } else { "1" },
-                format!("nix flake update {} --flake {at}", quote(input)),
+                format!("{sudo}nix flake update {} --flake {at}", quote(input)),
                 "Writes the latest nixpkgs into flake.lock.",
                 "changes your flake.lock",
             );

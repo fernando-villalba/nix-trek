@@ -428,7 +428,7 @@ impl Root {
             .strip_prefix("/nix/store/")
             .unwrap_or(&self.target);
         let base = base.split('/').next().unwrap_or(base);
-        base.get(33..).unwrap_or(base)
+        crate::store::name_of(base)
     }
 
     /// A short human description: "system, generation 3".

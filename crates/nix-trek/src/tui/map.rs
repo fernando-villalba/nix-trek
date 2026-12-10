@@ -3,7 +3,7 @@
 use trek_core::build;
 use trek_core::format::plural;
 
-use super::app::{App, Bucket, Row, View};
+use super::app::{App, Row, View};
 use super::lists::{find_group, short};
 use super::treemap;
 
@@ -191,12 +191,7 @@ impl App {
             };
             m.set = match (&view, &row) {
                 (View::Space, Some(Row::Bucket(b))) => {
-                    let on = |m: u8| match b {
-                        Bucket::Only(c) => m == c.bit(),
-                        Bucket::Shared => m.count_ones() > 1,
-                        Bucket::Garbage => m == 0,
-                    };
-                    Some(a.mask.iter().map(|&m| on(m)).collect())
+                    Some(a.mask.iter().map(|&m| b.holds(m)).collect())
                 }
                 (View::AllRoots | View::Category(_), Some(Row::Holder(h))) => {
                     Some(keeps(a.holders[*h].target))
@@ -229,15 +224,10 @@ impl App {
             let (a, s) = (&d.analysis, &d.snapshot);
             let (title, mut paths) = match &key.1 {
                 Row::Bucket(b) => {
-                    let on = |m: u8| match b {
-                        Bucket::Only(c) => m == c.bit(),
-                        Bucket::Shared => m.count_ones() > 1,
-                        Bucket::Garbage => m == 0,
-                    };
                     let all = 0..s.len() as u32;
                     (
                         "the biggest things here".to_string(),
-                        all.filter(|&p| on(a.mask[p as usize])).collect(),
+                        all.filter(|&p| b.holds(a.mask[p as usize])).collect(),
                     )
                 }
                 Row::Group(g) => (

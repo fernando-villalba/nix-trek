@@ -605,6 +605,9 @@ fn run_preview(args: &Args, settings: &Settings, painter: &Painter, plain: bool)
         eprintln!(
             "nix-trek: {}",
             match (args.release, check.latest) {
+                (true, _) if !check.is_release() => {
+                    "what you follow isn't a NixOS release, so there is no newer one"
+                }
                 (true, _) => "there is no newer release",
                 (_, Some(true)) => "you have the latest",
                 _ => "there is nothing to preview",
@@ -726,11 +729,12 @@ fn watch_status(opts: &LoadOptions, p: &Painter, plain: bool, json: bool, sudo: 
     let watcher = Watcher::new(&opts.db_path);
     let mut last = None;
     loop {
-        let fp = watcher.fingerprint();
+        let mut fp = watcher.fingerprint();
         if last.as_ref() != Some(&fp) {
             // Let a burst of writes (a build, a gc) settle before reading.
             if last.is_some() {
                 std::thread::sleep(std::time::Duration::from_millis(500));
+                fp = watcher.fingerprint();
             }
             match load(opts, if sudo { Sudo::Ask } else { Sudo::No }) {
                 Ok(l) => {
@@ -746,9 +750,8 @@ fn watch_status(opts: &LoadOptions, p: &Painter, plain: bool, json: bool, sudo: 
                 }
             }
             let _ = std::io::stdout().flush();
-            // Fingerprint after loading: listing roots makes Nix delete stale
-            // links, which would otherwise look like a change next time.
-            last = Some(watcher.fingerprint());
+            fp.forgive_tidying(watcher.fingerprint());
+            last = Some(fp);
         }
         std::thread::sleep(std::time::Duration::from_secs(2));
     }

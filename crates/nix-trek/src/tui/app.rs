@@ -113,6 +113,17 @@ pub enum Bucket {
     Garbage,
 }
 
+impl Bucket {
+    /// Whether a path that these kinds of root keep is in it.
+    pub fn holds(self, mask: u8) -> bool {
+        match self {
+            Bucket::Only(c) => mask == c.bit(),
+            Bucket::Shared => mask.count_ones() > 1,
+            Bucket::Garbage => mask == 0,
+        }
+    }
+}
+
 /// Where a generation is in `App::history`, and what holds it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GenRow {
@@ -621,9 +632,9 @@ impl App {
                         config,
                     }) => {
                         let first = self.data.is_none();
-                        // Fingerprint after the load: listing roots makes Nix
-                        // tidy stale links, which must not count as a change.
-                        self.last_fp = Some(self.watcher.fingerprint());
+                        if let Some(fp) = &mut self.last_fp {
+                            fp.forgive_tidying(self.watcher.fingerprint());
+                        }
                         if let Some(e) = &l.roots_error {
                             if self.sudo != Sudo::No {
                                 // sudo expired: keep what we had, read again as
@@ -734,7 +745,27 @@ impl App {
         if self.asked != Asked::Reading {
             self.asked = Asked::No;
         }
+        if self.level().view == View::Next {
+            self.look_for_update();
+        } else {
+            self.update.reset();
+        }
         self.reload();
+    }
+
+    /// Something is going on that shows a spinner.
+    pub fn busy(&self) -> bool {
+        self.loading
+            || self.is_cleaning()
+            || self.fetching.is_some()
+            || self.update.busy()
+            || self.asked == Asked::Reading
+    }
+
+    /// An answer is on its way, with nothing on screen to say so.
+    pub fn waiting(&self) -> bool {
+        let sharing = self.data.is_some() && self.sharing.is_none();
+        sharing || matches!(self.list, List::Reading)
     }
 
     pub fn toast(&mut self, s: String) {

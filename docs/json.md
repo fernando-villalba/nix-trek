@@ -352,7 +352,7 @@ instead.
   "preview": {
     "old_version": "25.11.12484.b6018f87da91", "new_version": "26.11.1731.4d32be5ef474",
     "changes": [{"name": "git", "old": "2.51.2", "new": "2.56.1", "yours": true}],
-    "same": 20, "yours_same": 0, "kernel": ["6.18.66", "6.18.67"], "warnings": []
+    "same": 20, "yours_same": 0, "kernel": ["6.18.66", "6.18.67"], "warnings": [], "problems": []
   }
 }
 ```
@@ -366,6 +366,8 @@ instead.
 | `changes[].old`, `.new` | `null`: not there before, or gone after |
 | `changes[].yours` | your config asks for it; `null` when that isn't known |
 | `same`, `yours_same` | packages that stay as they are |
+| `warnings` | what NixOS would warn about, that it doesn't already |
+| `problems` | why your config wouldn't build with it; empty when nothing says it wouldn't |
 | `kernel` | from and to, when it changes: that takes a restart |
 
 Only packages you can use directly are compared, not what they need in turn.

@@ -12,7 +12,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Clear, Paragraph};
 use trek_core::cleanup::{self, Choice, Failure, Job, Plan, Progress, StepKind};
 use trek_core::commands::Shown;
-use trek_core::format::{age, bytes, ellipsize, plural};
+use trek_core::format::{ago, bytes, ellipsize, plural};
 use trek_core::load::{Loaded, now};
 use trek_core::roots::Sudo;
 use unicode_width::UnicodeWidthStr;
@@ -336,11 +336,9 @@ pub fn offer(p: &Plan) -> String {
 
 /// How long ago, or nothing when it isn't known.
 pub fn made(created: Option<u64>) -> String {
-    match created.map(|c| age(now().saturating_sub(c))) {
-        Some(a) if a == "just now" => a,
-        Some(a) => format!("{a} ago"),
-        None => String::new(),
-    }
+    created
+        .map(|c| ago(now().saturating_sub(c)))
+        .unwrap_or_default()
 }
 
 /// The details of the button: what pressing it would do.
@@ -647,7 +645,7 @@ fn running(
             out.push(Line::from(Span::styled(s, t.muted())));
         }
         for (i, base) in now.gone.iter().rev().take(rest).enumerate() {
-            let name = base.get(33..).unwrap_or(base);
+            let name = trek_core::store::name_of(base);
             let style = if i == 0 { Style::new() } else { t.muted() };
             out.push(Line::from(vec![
                 Span::styled("− ", t.garbage()),

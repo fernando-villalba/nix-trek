@@ -2,7 +2,7 @@
 //! Working it out is `trek_core::update`'s job.
 
 use ratatui::text::{Line, Span};
-use trek_core::format::{age, ellipsize, plural};
+use trek_core::format::{ago, ellipsize, plural};
 use trek_core::history::package;
 use trek_core::installed::{Origin, Place};
 use trek_core::load::now;
@@ -143,7 +143,11 @@ impl App {
         if round != self.update.round {
             return;
         }
-        let on = self.selected_row().cloned();
+        // Stay on the same row; a first answer starts at the top.
+        let on = match a {
+            Answer::Check(_) => None,
+            Answer::Preview(..) => self.selected_row().cloned(),
+        };
         match a {
             Answer::Check(c) => {
                 self.update.checking = false;
@@ -155,15 +159,10 @@ impl App {
             }
         }
         self.rebuild_rows();
-        // Rows have come above the cursor.
-        if self.level().view == View::Next
-            && let Some(at) = self
-                .level()
-                .rows
-                .iter()
-                .position(|r| Some(r) == on.as_ref())
-        {
-            self.move_to(at);
+        if self.level().view == View::Next {
+            let mut rows = self.level().rows.iter();
+            let at = rows.position(|r| Some(r) == on.as_ref());
+            self.move_to(at.unwrap_or(0));
         }
     }
 }
@@ -211,11 +210,11 @@ pub fn rows(u: &Update, places: &[Place]) -> Vec<Row> {
         if check.latest != Some(true) {
             rows.push(Row::Note("no telling if there is a newer one".into()));
         }
-        rows.push(Row::Link(Link::LookForUpdate));
     } else {
         rows.push(heading("what you could update to", ""));
         rows.extend((0..check.targets.len()).map(|i| Row::Link(Link::Preview(i))));
     }
+    rows.push(Row::Link(Link::LookForUpdate));
 
     let Some(name) = &u.shown else { return rows };
     match u.result(name) {
@@ -235,6 +234,11 @@ fn changes(p: &Preview, places: &[Place]) -> Vec<Row> {
         let mut items = places.iter().flat_map(|p| &p.items);
         items.find(|i| i.name == name).and_then(|i| i.path)
     };
+    if !p.problems.is_empty() {
+        rows.push(Row::Note(String::new()));
+        rows.push(heading("your config wouldn't build with it yet", ""));
+        rows.extend(p.problems.iter().cloned().map(Row::Said));
+    }
     if let Some((old, new)) = &p.kernel {
         rows.push(Row::Note(String::new()));
         rows.push(Row::Note(format!(
@@ -244,7 +248,7 @@ fn changes(p: &Preview, places: &[Place]) -> Vec<Row> {
     for (yours, title) in [
         (Some(true), "your system config"),
         (Some(false), "came with NixOS"),
-        (None, "packages"),
+        (None, "new, or not known to be yours"),
     ] {
         let mut changed: Vec<usize> = (0..p.changes.len())
             .filter(|&i| p.changes[i].yours == yours)
@@ -262,8 +266,13 @@ fn changes(p: &Preview, places: &[Place]) -> Vec<Row> {
             _ => p.same - p.yours_same,
         };
         let known = p.changes.iter().any(|c| c.yours.is_some());
-        let asked = yours.is_some() == known;
-        if changed.is_empty() && (same == 0 || !asked) {
+        let title = match yours {
+            None if !known => "packages",
+            _ => title,
+        };
+        let counted = yours.is_some() == known;
+        let same = if counted { same } else { 0 };
+        if changed.is_empty() && same == 0 {
             continue;
         }
         let all = changed.len() + same;
@@ -281,17 +290,10 @@ fn changes(p: &Preview, places: &[Place]) -> Vec<Row> {
     }
     if !p.warnings.is_empty() {
         rows.push(Row::Note(String::new()));
-        rows.push(heading("Nix has something to say about your config", ""));
+        rows.push(heading("NixOS would warn you", ""));
         rows.extend(p.warnings.iter().cloned().map(Row::Said));
     }
     rows
-}
-
-fn ago(seconds: u64) -> String {
-    match age(seconds) {
-        a if a == "just now" => a,
-        a => format!("{a} ago"),
-    }
 }
 
 /// "nixos-26.11" → "NixOS 26.11".

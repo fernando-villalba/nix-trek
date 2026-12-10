@@ -68,6 +68,14 @@ pub fn brief(name: &str, w: usize) -> String {
     }
 }
 
+/// `age`, as a moment: "just now", "2 days ago".
+pub fn ago(seconds: u64) -> String {
+    match age(seconds) {
+        a if seconds < 60 => a,
+        a => format!("{a} ago"),
+    }
+}
+
 /// "1 path" / "3 paths".
 pub fn plural(n: u64, one: &str, many: &str) -> String {
     if n == 1 {
