@@ -57,10 +57,10 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     draw_strip(f, app, strip);
     draw_keys(f, app, keys);
 
-    if let Some((msg, at)) = &app.toast {
-        if at.elapsed().as_millis() < 2500 {
-            draw_toast(f, &app.theme, msg, body);
-        }
+    if let Some((msg, at)) = &app.toast
+        && at.elapsed().as_millis() < 2500
+    {
+        draw_toast(f, &app.theme, msg, body);
     }
     if app.help {
         draw_help(f, app, area);
@@ -555,7 +555,7 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, w: usize) -> Line
             columns(
                 vec![Span::styled(format!("  {glyph} "), style), Span::raw(label)],
                 vec![
-                    (Span::styled(format!("{bar}"), style), 10),
+                    (Span::styled(bar.to_string(), style), 10),
                     (Span::styled(pct, t.muted()), 4),
                     (Span::raw(bytes(size)), 9),
                     (

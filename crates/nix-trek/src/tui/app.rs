@@ -207,14 +207,14 @@ impl App {
                 match *r {
                     Ok(l) => {
                         let first = self.data.is_none();
-                        if let Some(e) = &l.roots_error {
-                            if self.sudo != Sudo::No {
-                                // sudo stopped working (timeout); fall back quietly.
-                                self.sudo = Sudo::No;
-                                self.toast(format!(
-                                    "sudo failed, showing what a normal user sees: {e}"
-                                ));
-                            }
+                        if let Some(e) = &l.roots_error
+                            && self.sudo != Sudo::No
+                        {
+                            // sudo stopped working (timeout); fall back quietly.
+                            self.sudo = Sudo::No;
+                            self.toast(format!(
+                                "sudo failed, showing what a normal user sees: {e}"
+                            ));
                         }
                         self.data = Some(l);
                         self.error = None;
@@ -366,10 +366,9 @@ impl App {
 
     pub fn impact_of(&mut self, path: u32) -> Option<&Impact> {
         let d = self.data.as_ref()?;
-        if !self.impact_cache.contains_key(&path) {
-            let i = impact(&d.snapshot, &d.analysis, path);
-            self.impact_cache.insert(path, i);
-        }
+        self.impact_cache
+            .entry(path)
+            .or_insert_with(|| impact(&d.snapshot, &d.analysis, path));
         self.impact_cache.get(&path)
     }
 

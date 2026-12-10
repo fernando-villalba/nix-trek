@@ -21,7 +21,11 @@ fn path(c: char, n: &str, size: u64, refs: &[(char, &str)]) -> RawPath {
 }
 
 fn root(link: &str, c: char, n: &str) -> Root {
-    classify(link, format!("/nix/store/{}", name(c, n)), &Context::default())
+    classify(
+        link,
+        format!("/nix/store/{}", name(c, n)),
+        &Context::default(),
+    )
 }
 
 pub fn system() -> System {
@@ -43,12 +47,27 @@ pub fn system() -> System {
 pub fn loaded() -> Loaded {
     let snap = Snapshot::from_raw(
         vec![
-            path('a', "nixos-system-1", 10_000, &[('g', "glibc-2.40"), ('o', "firefox-145.0")]),
-            path('b', "nixos-system-2", 10_000, &[('g', "glibc-2.40"), ('n', "firefox-146.0")]),
+            path(
+                'a',
+                "nixos-system-1",
+                10_000,
+                &[('g', "glibc-2.40"), ('o', "firefox-145.0")],
+            ),
+            path(
+                'b',
+                "nixos-system-2",
+                10_000,
+                &[('g', "glibc-2.40"), ('n', "firefox-146.0")],
+            ),
             path('o', "firefox-145.0", 250_000_000, &[('g', "glibc-2.40")]),
             path('n', "firefox-146.0", 260_000_000, &[('g', "glibc-2.40")]),
             path('g', "glibc-2.40", 30_000_000, &[]),
-            path('p', "user-environment", 5_000, &[('g', "glibc-2.40"), ('r', "ripgrep-14.1.1")]),
+            path(
+                'p',
+                "user-environment",
+                5_000,
+                &[('g', "glibc-2.40"), ('r', "ripgrep-14.1.1")],
+            ),
             path('r', "ripgrep-14.1.1", 6_000_000, &[]),
             path('c', "cowsay-3.8.4", 120_000, &[('g', "glibc-2.40")]),
             path('d', "python3-3.13.12", 110_000_000, &[]),
@@ -61,7 +80,11 @@ pub fn loaded() -> Loaded {
         root("/nix/var/nix/profiles/system-2-link", 'b', "nixos-system-2"),
         root("/run/current-system", 'b', "nixos-system-2"),
         root("/run/booted-system", 'a', "nixos-system-1"),
-        root("/home/alice/.local/state/nix/profiles/profile-7-link", 'p', "user-environment"),
+        root(
+            "/home/alice/.local/state/nix/profiles/profile-7-link",
+            'p',
+            "user-environment",
+        ),
         root("/home/alice/src/moo/result", 'c', "cowsay-3.8.4"),
         root("{censored}", 'g', "glibc-2.40"),
     ];

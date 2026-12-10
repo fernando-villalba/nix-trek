@@ -33,11 +33,11 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<
             app.on_msg(msg);
             dirty = true;
         }
-        if let Some((_, at)) = &app.toast {
-            if at.elapsed() > Duration::from_millis(2600) {
-                app.toast = None;
-                dirty = true;
-            }
+        if let Some((_, at)) = &app.toast
+            && at.elapsed() > Duration::from_millis(2600)
+        {
+            app.toast = None;
+            dirty = true;
         }
         if dirty {
             terminal
@@ -246,7 +246,12 @@ mod tests {
         term.draw(|f| ui::draw(f, app)).unwrap();
         let buf = term.backend().buffer().clone();
         (0..h)
-            .map(|y| (0..w).map(|x| buf[(x, y)].symbol().to_string()).collect::<String>() + "\n")
+            .map(|y| {
+                (0..w)
+                    .map(|x| buf[(x, y)].symbol().to_string())
+                    .collect::<String>()
+                    + "\n"
+            })
             .collect()
     }
 
@@ -263,7 +268,13 @@ mod tests {
             }
         }
         // And deep in the trail, with the help open.
-        for k in [KeyCode::Down, KeyCode::Enter, KeyCode::Enter, KeyCode::Enter, KeyCode::Char('?')] {
+        for k in [
+            KeyCode::Down,
+            KeyCode::Enter,
+            KeyCode::Enter,
+            KeyCode::Enter,
+            KeyCode::Char('?'),
+        ] {
             press(&mut a, k);
         }
         for w in (20..=220).step_by(11) {
@@ -291,7 +302,10 @@ mod tests {
         assert!(s.contains("system, generation 2 (current)"), "{s}");
         press(&mut a, KeyCode::Enter);
         let s = render(&mut a, 130, 32);
-        assert!(s.contains("REMOVING system, generation 2 (current) WOULD FREE"), "{s}");
+        assert!(
+            s.contains("REMOVING system, generation 2 (current) WOULD FREE"),
+            "{s}"
+        );
         assert!(s.contains("firefox-146.0"), "{s}");
         press(&mut a, KeyCode::Esc);
         press(&mut a, KeyCode::Esc);
@@ -312,7 +326,12 @@ mod tests {
     #[test]
     fn dead_paths_explain_themselves() {
         let mut a = app();
-        let dead_row = a.level().rows.iter().position(|r| *r == app::Row::Bucket(app::Bucket::Dead)).unwrap();
+        let dead_row = a
+            .level()
+            .rows
+            .iter()
+            .position(|r| *r == app::Row::Bucket(app::Bucket::Dead))
+            .unwrap();
         a.move_to(dead_row);
         press(&mut a, KeyCode::Enter);
         let s = render(&mut a, 130, 32);

@@ -256,16 +256,15 @@ pub fn classify(link: &str, target: String, ctx: &Context) -> Root {
     }
     if let Some(rest) = link.strip_prefix("/proc/") {
         root.kind = RootKind::RunningProgram;
-        if ctx.read_proc {
-            if let Some(pid) = rest
+        if ctx.read_proc
+            && let Some(pid) = rest
                 .split('/')
                 .next()
                 .filter(|p| p.chars().all(|c| c.is_ascii_digit()))
-            {
-                root.process = std::fs::read_to_string(format!("/proc/{pid}/comm"))
-                    .ok()
-                    .map(|s| s.trim().to_string());
-            }
+        {
+            root.process = std::fs::read_to_string(format!("/proc/{pid}/comm"))
+                .ok()
+                .map(|s| s.trim().to_string());
         }
         return root;
     }
@@ -347,10 +346,10 @@ fn profile_label(dir: &Path, profile: &str, ctx: &Context) -> String {
         };
         return format!("{who} {profile}");
     }
-    if let Some(home) = &ctx.home {
-        if dir.starts_with(home.join(".local/state/nix/profiles")) {
-            return format!("your {profile}");
-        }
+    if let Some(home) = &ctx.home
+        && dir.starts_with(home.join(".local/state/nix/profiles"))
+    {
+        return format!("your {profile}");
     }
     if dir_s == "/nix/var/nix/profiles" {
         return format!("{profile} (system-wide)");
@@ -360,12 +359,11 @@ fn profile_label(dir: &Path, profile: &str, ctx: &Context) -> String {
 
 /// Replaces the home folder with `~` for display.
 pub fn tilde(path: &str, ctx: &Context) -> String {
-    if let Some(home) = ctx.home.as_ref().and_then(|h| h.to_str()) {
-        if let Some(rest) = path.strip_prefix(home) {
-            if rest.is_empty() || rest.starts_with('/') {
-                return format!("~{rest}");
-            }
-        }
+    if let Some(home) = ctx.home.as_ref().and_then(|h| h.to_str())
+        && let Some(rest) = path.strip_prefix(home)
+        && (rest.is_empty() || rest.starts_with('/'))
+    {
+        return format!("~{rest}");
     }
     path.to_string()
 }

@@ -171,13 +171,13 @@ pub fn status(l: &Loaded) -> Status {
             paths: a.dead_paths,
         });
     }
-    if let Some(g) = &system_generation {
-        if g.reboot_pending {
-            warnings.push(Warning::RebootPending {
-                current: g.current,
-                booted: g.booted,
-            });
-        }
+    if let Some(g) = &system_generation
+        && g.reboot_pending
+    {
+        warnings.push(Warning::RebootPending {
+            current: g.current,
+            booted: g.booted,
+        });
     }
 
     Status {
@@ -452,10 +452,10 @@ pub fn resolve(l: &Loaded, query: &str) -> Resolved {
     if let Some(id) = s.lookup(query) {
         return Resolved::Found(id);
     }
-    if let Ok(real) = std::fs::canonicalize(query) {
-        if let Some(id) = s.lookup(&real.to_string_lossy()) {
-            return Resolved::Found(id);
-        }
+    if let Ok(real) = std::fs::canonicalize(query)
+        && let Some(id) = s.lookup(&real.to_string_lossy())
+    {
+        return Resolved::Found(id);
     }
     let mut exact = Vec::new();
     let mut versioned = Vec::new();
@@ -463,10 +463,10 @@ pub fn resolve(l: &Loaded, query: &str) -> Resolved {
         let name = s.display_name(id);
         if name == query {
             exact.push(id);
-        } else if let Some(rest) = name.strip_prefix(query).and_then(|r| r.strip_prefix('-')) {
-            if rest.starts_with(|c: char| c.is_ascii_digit()) {
-                versioned.push(id);
-            }
+        } else if let Some(rest) = name.strip_prefix(query).and_then(|r| r.strip_prefix('-'))
+            && rest.starts_with(|c: char| c.is_ascii_digit())
+        {
+            versioned.push(id);
         }
     }
     let mut hits = if exact.is_empty() { versioned } else { exact };

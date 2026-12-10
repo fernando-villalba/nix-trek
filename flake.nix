@@ -15,6 +15,9 @@
           version = "0.1.0";
           src = pkgs.lib.cleanSource ./.;
           cargoLock.lockFile = ./Cargo.lock;
+          # rusqlite bundles SQLite, but on some platforms the build links the
+          # system library anyway; provide it so the sandboxed build finds one.
+          buildInputs = [ pkgs.sqlite ];
           # Integration tests read the live Nix store; the build sandbox has none.
           doCheck = false;
           meta.mainProgram = "nix-trek";

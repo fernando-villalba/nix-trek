@@ -448,7 +448,7 @@ pub fn impact(l: &Loaded, id: u32, p: &Painter, plain: bool) -> String {
             "{}",
             p.paint(
                 Token::Heading,
-                &format!(
+                format!(
                     "KEPT ALIVE BY {}",
                     plural(d.held_by.len() as u64, "ROOT", "ROOTS")
                 )
@@ -473,7 +473,7 @@ pub fn impact(l: &Loaded, id: u32, p: &Painter, plain: bool) -> String {
             } else {
                 "all of them"
             },
-            p.paint(Token::Heading, &bytes(d.frees_if_holders_removed_bytes)),
+            p.paint(Token::Heading, bytes(d.frees_if_holders_removed_bytes)),
             plural(d.frees_if_holders_removed_paths as u64, "path", "paths"),
         );
         let _ = writeln!(o, "{}", p.paint(Token::Muted, "estimate of GC impact only: removing it from your configuration and rebuilding can differ"));
@@ -485,7 +485,7 @@ pub fn impact(l: &Loaded, id: u32, p: &Painter, plain: bool) -> String {
             "{}",
             p.paint(
                 Token::Heading,
-                &format!("USED DIRECTLY BY {}", count(d.direct_users.len() as u64))
+                format!("USED DIRECTLY BY {}", count(d.direct_users.len() as u64))
             )
         );
         for u in d.direct_users.iter().take(12) {
