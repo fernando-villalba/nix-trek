@@ -4,7 +4,7 @@
 use ratatui::text::{Line, Span};
 use trek_core::format::{age, ellipsize, plural};
 use trek_core::history::package;
-use trek_core::installed::{self, Place};
+use trek_core::installed::Place;
 use trek_core::load::now;
 use trek_core::update::{self, Change, Check, Preview, Target};
 use unicode_width::UnicodeWidthStr;
@@ -127,13 +127,9 @@ impl App {
         if cfg!(test) {
             return;
         }
-        let origins = self.origins.clone();
         let (tx, round) = (self.tx.clone(), self.update.round);
         std::thread::spawn(move || {
-            // Which packages you asked for, if the installed page hasn't
-            // found out yet.
-            let origins = origins.or_else(|| installed::read_config(&config).ok());
-            let r = update::preview(&config, &check, &target, origins.as_ref());
+            let r = update::preview(&config, &check, &target);
             let _ = tx.send(Msg::Update(round, Box::new(Answer::Preview(name, r))));
         });
     }

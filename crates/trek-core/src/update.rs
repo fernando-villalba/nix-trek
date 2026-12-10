@@ -420,18 +420,23 @@ struct Look {
     packages: Vec<String>,
 }
 
-/// Evaluates the config twice. Downloads nixpkgs; takes up to a minute.
-pub fn preview(
-    config: &Config,
-    check: &Check,
-    target: &Target,
-    origins: Option<&Origins>,
-) -> Result<Preview, String> {
-    let (now, _) = look(config, check, None)
-        .map_err(|e| format!("Nix can't read your config as it is now: {e}"))?;
-    let (next, said) = look(config, check, Some(target))
-        .map_err(|e| format!("your config doesn't work with it yet: {e}"))?;
-    Ok(compare(&now, &next, warnings(&said), origins))
+/// Evaluates the config as it is and with the target. Downloads nixpkgs;
+/// takes up to a minute.
+pub fn preview(config: &Config, check: &Check, target: &Target) -> Result<Preview, String> {
+    std::thread::scope(|s| {
+        // Which packages you ask for. Without knowing, it's still a preview.
+        let origins = s.spawn(|| crate::installed::read_config(config).ok());
+        let now = s.spawn(|| look(config, check, None));
+        let next = look(config, check, Some(target));
+        let (now, _) = now
+            .join()
+            .expect("the thread that reads the config panicked")
+            .map_err(|e| format!("Nix can't read your config as it is now: {e}"))?;
+        let (next, said) =
+            next.map_err(|e| format!("your config doesn't work with it yet: {e}"))?;
+        let origins = origins.join().ok().flatten();
+        Ok(compare(&now, &next, warnings(&said), origins.as_ref()))
+    })
 }
 
 fn look(config: &Config, check: &Check, target: Option<&Target>) -> Result<(Look, String), String> {

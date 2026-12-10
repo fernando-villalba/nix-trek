@@ -593,8 +593,7 @@ fn run_preview(args: &Args, settings: &Settings, painter: &Painter, plain: bool)
     let target = check.targets.iter().find(|t| t.release == args.release);
     let result = target.map(|t| {
         say("reading your config against it: this can take a minute…");
-        let origins = installed::read_config(&config).ok();
-        update::preview(&config, &check, t, origins.as_ref())
+        update::preview(&config, &check, t)
     });
     say("");
     let previewed = target.map(|t| t.name.clone());

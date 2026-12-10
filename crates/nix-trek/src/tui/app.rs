@@ -403,7 +403,7 @@ pub struct App {
     /// What is installed.
     pub places: Arc<Vec<Place>>,
     /// Who asked for it, once known.
-    pub(super) origins: Option<Origins>,
+    origins: Option<Origins>,
     /// The machine's config, and whether it has been read.
     pub config: Option<Config>,
     pub asked: Asked,
