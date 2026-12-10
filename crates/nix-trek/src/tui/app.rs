@@ -16,6 +16,7 @@ use trek_core::format::{count, plural};
 use trek_core::graph::NONE;
 use trek_core::history::{Generation, Profile};
 use trek_core::insights::{Goto, Insight};
+use trek_core::installed::{self, Config, Origins, Place};
 use trek_core::load::{Loaded, load};
 use trek_core::roots::{Category, Sudo};
 use trek_core::sharing::{Sharing, sharing};
@@ -29,17 +30,19 @@ use super::treemap;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Tab {
     Home,
+    Installed,
     Generations,
     Space,
 }
 
 impl Tab {
     /// In order: the first is key `1`.
-    pub const ALL: [Tab; 3] = [Tab::Home, Tab::Generations, Tab::Space];
+    pub const ALL: [Tab; 4] = [Tab::Home, Tab::Installed, Tab::Generations, Tab::Space];
 
     pub fn name(self) -> &'static str {
         match self {
             Tab::Home => "home",
+            Tab::Installed => "installed",
             Tab::Generations => "generations",
             Tab::Space => "space",
         }
@@ -48,6 +51,7 @@ impl Tab {
     fn start(self) -> View {
         match self {
             Tab::Home => View::Home,
+            Tab::Installed => View::Installed,
             Tab::Generations => View::Generations,
             Tab::Space => View::Space,
         }
@@ -59,6 +63,8 @@ impl Tab {
 pub enum View {
     /// One card per tab.
     Home,
+    /// What is installed, by who asked for it.
+    Installed,
     /// Generations of the system and every profile, newest first.
     Generations,
     /// Where the space is: one row per bucket.
@@ -113,6 +119,49 @@ pub enum Link {
     Roots,
     /// The sharing map, below the roots.
     Sharing,
+    /// Have Nix read the system config, to say who asked for what.
+    ReadConfig,
+}
+
+/// Where a package is in `App::places`, and its store path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PkgRow {
+    pub place: usize,
+    pub index: usize,
+    /// `None`: not installed yet.
+    pub path: Option<u32>,
+}
+
+/// Whether the system config has been read, this run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Asked {
+    No,
+    Reading,
+    Done,
+    Failed(String),
+}
+
+/// What lists are made of, beyond the store.
+pub struct Facts<'a> {
+    pub history: &'a [Profile],
+    pub insights: &'a [Insight],
+    pub places: &'a [Place],
+    /// There is a config, and it takes a key press to read it.
+    pub ask: bool,
+    pub asked: &'a Asked,
+}
+
+/// `Facts` from an app's fields, leaving the others free to change.
+macro_rules! facts {
+    ($app:expr) => {
+        Facts {
+            history: &$app.history,
+            insights: &$app.insights,
+            places: &$app.places,
+            ask: $app.config.is_some() && $app.asked == Asked::No,
+            asked: &$app.asked,
+        }
+    };
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -124,6 +173,9 @@ pub enum Row {
     /// A way into a closer look, at the end of the space page.
     Link(Link),
     Bucket(Bucket),
+    /// A heading: index into `App::places`.
+    Place(usize),
+    Package(PkgRow),
     /// Index into `analysis.holders`.
     Holder(usize),
     /// A store path id.
@@ -149,7 +201,7 @@ pub const SHARED_SECTION: &str = "shared, by who shares it";
 
 impl Row {
     pub fn selectable(&self) -> bool {
-        !matches!(self, Row::Note(_) | Row::Section(_))
+        !matches!(self, Row::Note(_) | Row::Section(_) | Row::Place(_))
     }
 
     /// The store path a row stands for, if it is one.
@@ -157,6 +209,7 @@ impl Row {
         match self {
             Row::Path(p) | Row::Step(p, _) | Row::Recipe(p, _) => Some(*p),
             Row::Dep(d) => Some(d.path),
+            Row::Package(p) => p.path,
             _ => None,
         }
     }
@@ -232,6 +285,9 @@ pub struct Reading {
     data: Loaded,
     history: Vec<Profile>,
     insights: Vec<Insight>,
+    /// Who asked for what is installed, if an earlier run found out.
+    origins: Option<Origins>,
+    config: Option<Config>,
 }
 
 impl Reading {
@@ -241,6 +297,8 @@ impl Reading {
             insights: trek_core::insights::insights(&data, &history),
             history,
             data,
+            origins: None,
+            config: None,
         }
     }
 }
@@ -272,6 +330,8 @@ pub enum Msg {
     Loaded(u64, Box<Result<Reading, String>>),
     /// The sharing map for reading `n`, worked out after it arrived.
     Sharing(u64, Box<Sharing>),
+    /// What reading the system config gave.
+    Config(Result<Origins, String>),
 }
 
 pub struct App {
@@ -285,6 +345,15 @@ pub struct App {
     pub history: Vec<Profile>,
     /// What's worth knowing, most important first.
     pub insights: Vec<Insight>,
+    /// What is installed.
+    pub places: Arc<Vec<Place>>,
+    /// Who asked for it, once known.
+    origins: Option<Origins>,
+    /// The machine's config, and whether it has been read.
+    pub config: Option<Config>,
+    pub asked: Asked,
+    /// The `flake` setting.
+    flake: String,
     /// The whole store's map, for home and space.
     store_map: Option<Vec<treemap::Group>>,
     page_map: Option<PageMap>,
@@ -328,7 +397,7 @@ pub struct App {
 pub const ROW_LIMIT: usize = 500;
 
 impl App {
-    pub fn new(opts: LoadOptions, theme: Theme, sudo: bool) -> App {
+    pub fn new(opts: LoadOptions, theme: Theme, sudo: bool, flake: &str) -> App {
         let (tx, rx) = channel();
         let watcher = Watcher::new(&opts.db_path);
         let mut app = App {
@@ -340,6 +409,11 @@ impl App {
             store_map: None,
             page_map: None,
             peek: None,
+            places: Arc::default(),
+            flake: flake.to_string(),
+            origins: None,
+            config: None,
+            asked: Asked::No,
             sharing: None,
             data_seq: 0,
             load_seq: 0,
@@ -380,6 +454,7 @@ impl App {
             data,
             history,
             insights,
+            ..
         } = Reading::new(data);
         App {
             history,
@@ -387,6 +462,11 @@ impl App {
             store_map: None,
             page_map: None,
             peek: None,
+            places: Arc::new(installed::places(&data, None)),
+            flake: String::new(),
+            origins: None,
+            config: None,
+            asked: Asked::No,
             watcher: Watcher::new(&opts.db_path),
             opts,
             theme,
@@ -432,8 +512,14 @@ impl App {
         let tx = self.tx.clone();
         let opts = self.opts.clone();
         let sudo = self.sudo;
+        let flake = self.flake.clone();
         std::thread::spawn(move || {
-            let r = load(&opts, sudo).map(Reading::new);
+            let r = load(&opts, sudo).map(|l| {
+                let mut r = Reading::new(l);
+                r.config = installed::find_config(&flake, r.data.system.nixos);
+                r.origins = installed::remembered(&r.data);
+                r
+            });
             let _ = tx.send(Msg::Loaded(seq, Box::new(r)));
         });
     }
@@ -446,6 +532,36 @@ impl App {
                     self.rebuild_rows();
                 }
             }
+            Msg::Config(r) => {
+                let Some(d) = self.data.clone() else { return };
+                match r {
+                    Ok(o) => {
+                        installed::remember(&o, &d);
+                        self.places = Arc::new(installed::places(&d, Some(&o)));
+                        self.origins = Some(o);
+                        self.asked = Asked::Done;
+                    }
+                    Err(e) => self.asked = Asked::Failed(e),
+                }
+                // The packages are in another order now: stay on the same
+                // one, unless the cursor hasn't moved yet.
+                let l = self.level();
+                let first = snap(&l.rows, 0, 1);
+                let on = (l.selected != first)
+                    .then(|| self.selected_path())
+                    .flatten();
+                let installed = l.view == View::Installed;
+                self.rebuild_rows();
+                if installed {
+                    let l = self.level_mut();
+                    let at = l
+                        .rows
+                        .iter()
+                        .position(|r| on.is_some() && r.path() == on)
+                        .unwrap_or(0);
+                    l.selected = snap(&l.rows, at, 1);
+                }
+            }
             Msg::Loaded(seq, r) => {
                 self.loading = false;
                 match *r {
@@ -453,6 +569,8 @@ impl App {
                         data: l,
                         history,
                         insights,
+                        origins,
+                        config,
                     }) => {
                         let first = self.data.is_none();
                         // Fingerprint after the load: listing roots makes Nix
@@ -477,9 +595,25 @@ impl App {
                             }
                         }
                         let l = Arc::new(l);
+                        let before = self
+                            .data
+                            .as_ref()
+                            .and_then(|d| d.system.current_system.clone());
                         self.data = Some(l.clone());
                         self.history = history;
                         self.insights = insights;
+                        self.config = config;
+                        // What the config said is about the system that was
+                        // running then.
+                        let system = |l: &Loaded| l.system.current_system.clone();
+                        if before != system(&l) {
+                            self.origins = None;
+                            if self.asked != Asked::Reading {
+                                self.asked = Asked::No;
+                            }
+                        }
+                        self.origins = self.origins.take().or(origins);
+                        self.places = Arc::new(installed::places(&l, self.origins.as_ref()));
                         self.store_map = None;
                         self.page_map = None;
                         self.data_seq = seq;
@@ -493,6 +627,7 @@ impl App {
                         self.impact_cache.clear();
                         self.explorer = None;
                         self.rebuild_rows();
+                        self.want_config();
                         if !first {
                             self.toast("refreshed".into());
                         }
@@ -513,6 +648,35 @@ impl App {
         if self.last_fp.as_ref() != Some(&fp) {
             self.reload();
         }
+    }
+
+    /// On the installed page: reads the config, unless that takes asking
+    /// first (reading a flake copies its files into the store).
+    fn want_config(&mut self) {
+        let free = matches!(self.config, Some(Config::File));
+        if self.tab == Tab::Installed && free && self.asked == Asked::No {
+            self.read_config();
+        }
+    }
+
+    fn read_config(&mut self) {
+        let Some(config) = self.config.clone() else {
+            return;
+        };
+        self.asked = Asked::Reading;
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(Msg::Config(installed::read_config(&config)));
+        });
+        self.rebuild_rows();
+    }
+
+    /// `r`: everything again, the config too.
+    pub fn refresh(&mut self) {
+        if self.asked != Asked::Reading {
+            self.asked = Asked::No;
+        }
+        self.reload();
     }
 
     pub fn toast(&mut self, s: String) {
@@ -558,7 +722,7 @@ impl App {
         let rows: Vec<(Vec<Row>, Option<usize>)> = self
             .stack
             .iter()
-            .map(|l| rows_for(d, ex, sh, (&self.history, &self.insights), &l.view))
+            .map(|l| rows_for(d, ex, sh, facts!(self), &l.view))
             .collect();
         for (lvl, (rows, truncated)) in self.stack.iter_mut().zip(rows) {
             lvl.rows = rows;
@@ -594,6 +758,7 @@ impl App {
         };
         let view = match row {
             Row::Insight(i) => return self.follow(i),
+            Row::Link(Link::ReadConfig) => return self.read_config(),
             Row::Link(link) => {
                 self.push(View::AllRoots);
                 if link == Link::Sharing {
@@ -618,7 +783,11 @@ impl App {
                 let Some(sh) = &self.sharing else { return };
                 group_view(d, sh, g as usize)
             }
-            Row::Note(_) | Row::Section(_) => return,
+            Row::Package(p) => match p.path {
+                Some(p) => down(d, p),
+                None => return,
+            },
+            Row::Note(_) | Row::Section(_) | Row::Place(_) => return,
         };
         self.push(view);
     }
@@ -688,6 +857,13 @@ impl App {
             let mut of = None;
             let (title, groups) = match &view {
                 View::Home => return None,
+                View::Installed => {
+                    let items = self.places.iter().flat_map(|p| &p.items);
+                    let mut paths: Vec<u32> = items.flat_map(|i| i.paths.iter().copied()).collect();
+                    paths.sort_unstable();
+                    paths.dedup();
+                    one("everything installed".into(), paths)
+                }
                 View::Space | View::AllRoots => (
                     format!(
                         "your Nix store  {}",
@@ -864,7 +1040,7 @@ impl App {
             d,
             &mut self.explorer,
             self.sharing.as_ref(),
-            (&self.history, &self.insights),
+            facts!(self),
             &view,
         );
         self.stack.push(Level {
@@ -932,6 +1108,7 @@ impl App {
     pub fn can_open(&self) -> bool {
         self.selected_row().is_some_and(|r| match r {
             Row::Group(_) => self.sharing.is_some(),
+            Row::Package(p) => p.path.is_some(),
             r => r.selectable(),
         })
     }
@@ -988,7 +1165,7 @@ impl App {
             d,
             &mut self.explorer,
             self.sharing.as_ref(),
-            (&self.history, &self.insights),
+            facts!(self),
             &view,
         );
         let at = rows
@@ -1013,7 +1190,7 @@ impl App {
                     self.push(v);
                 }
             }
-            _ => self.toast("f works on a GC root: select one (2: generations, 3: space)".into()),
+            _ => self.toast("f works on a GC root: select one (3: generations, 4: space)".into()),
         }
     }
 
@@ -1056,7 +1233,7 @@ impl App {
             d,
             &mut self.explorer,
             self.sharing.as_ref(),
-            (&self.history, &self.insights),
+            facts!(self),
             &lvl.view,
         );
         lvl.rows = rows;
@@ -1096,6 +1273,7 @@ impl App {
         self.stack = restored;
         self.tab = tab;
         self.rebuild_rows();
+        self.want_config();
     }
 
     // --- impact (cached: one graph walk per selected path) --------------------
@@ -1115,6 +1293,7 @@ impl App {
             .iter()
             .map(|l| match &l.view {
                 View::Home => "home".into(),
+                View::Installed => "installed".into(),
                 View::Generations => "generations".into(),
                 View::Space => "space".into(),
                 View::AllRoots => "all roots".into(),
@@ -1224,9 +1403,10 @@ pub fn rows_for(
     d: &Loaded,
     ex: &mut Option<Explorer>,
     sh: Option<&Sharing>,
-    (history, insights): (&[Profile], &[Insight]),
+    facts: Facts,
     view: &View,
 ) -> (Vec<Row>, Option<usize>) {
+    let (history, insights) = (facts.history, facts.insights);
     let a = &d.analysis;
     let s = &d.snapshot;
     let cap = |mut v: Vec<Row>| {
@@ -1246,6 +1426,35 @@ pub fn rows_for(
                 rows.extend(gen_rows(history, profile));
             }
             (rows, None)
+        }
+        View::Installed => {
+            let mut rows = Vec::new();
+            for (place, p) in facts.places.iter().enumerate() {
+                if place > 0 {
+                    rows.push(Row::Note(String::new()));
+                }
+                rows.push(Row::Place(place));
+                if p.kind == installed::Kind::System {
+                    if let Asked::Failed(e) = facts.asked {
+                        rows.push(Row::Note(format!("couldn't read your config: {e}")));
+                        rows.push(Row::Link(Link::ReadConfig));
+                    } else if facts.ask {
+                        rows.push(Row::Link(Link::ReadConfig));
+                    }
+                }
+                rows.extend(p.items.iter().enumerate().map(|(index, i)| {
+                    Row::Package(PkgRow {
+                        place,
+                        index,
+                        path: i.path,
+                    })
+                }));
+            }
+            if rows.is_empty() {
+                empty("nothing is installed: no profile or system was found")
+            } else {
+                (rows, None)
+            }
         }
         View::Generations => {
             let mut rows = Vec::new();

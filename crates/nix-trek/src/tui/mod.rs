@@ -17,12 +17,12 @@ use trek_core::store::LoadOptions;
 use app::{App, Tab};
 use theme::Theme;
 
-pub fn run(opts: LoadOptions, color: bool, sudo: bool) -> Result<(), String> {
+pub fn run(opts: LoadOptions, color: bool, sudo: bool, flake: &str) -> Result<(), String> {
     if sudo && !sudo_validate() {
         return Err("sudo did not succeed".into());
     }
     let theme = Theme::new(color, crate::style::truecolor());
-    let mut app = App::new(opts, theme, sudo);
+    let mut app = App::new(opts, theme, sudo, flake);
     let mut terminal = ratatui::init();
     let result = event_loop(&mut terminal, &mut app);
     ratatui::restore();
@@ -66,7 +66,7 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<
             continue;
         }
         // Wake often only while something moves (spinner, toast).
-        let animating = app.loading || app.toast.is_some();
+        let animating = app.loading || app.asked == app::Asked::Reading || app.toast.is_some();
         let timeout = if animating {
             Duration::from_millis(90)
         } else {
@@ -186,7 +186,7 @@ fn on_key(app: &mut App, k: KeyEvent) {
             app.inspector = Some(!app.inspector.unwrap_or(auto));
         }
         KeyCode::Char('r') => {
-            app.reload();
+            app.refresh();
             app.toast("refreshing…".into());
         }
         KeyCode::Char('s') => {
@@ -218,7 +218,7 @@ fn on_key(app: &mut App, k: KeyEvent) {
 /// without a terminal: `NIX_TREK_SNAPSHOT=120x40 NIX_TREK_KEYS="enter,down" nix-trek`.
 /// Each key in the comma-separated list is applied, and a frame printed
 /// after the last one (or after every key with a trailing `,print`).
-pub fn snapshot(opts: LoadOptions, size: &str, keys: &str) -> Result<String, String> {
+pub fn snapshot(opts: LoadOptions, size: &str, keys: &str, flake: &str) -> Result<String, String> {
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
     let (w, h) = size.split_once('x').ok_or("size must look like 120x40")?;
@@ -228,7 +228,7 @@ pub fn snapshot(opts: LoadOptions, size: &str, keys: &str) -> Result<String, Str
     );
     // `NIX_TREK_SNAPSHOT_COLOR=1`: with colours, as escape codes.
     let color = std::env::var_os("NIX_TREK_SNAPSHOT_COLOR").is_some();
-    let mut app = App::new(opts, Theme::new(color, color), false);
+    let mut app = App::new(opts, Theme::new(color, color), false, flake);
     // Wait for the background load, then for the sharing map that follows.
     match app.rx.recv_timeout(Duration::from_secs(120)) {
         Ok(m) => app.on_msg(m),
@@ -279,6 +279,13 @@ pub fn snapshot(opts: LoadOptions, size: &str, keys: &str) -> Result<String, Str
             other => return Err(format!("unknown key `{other}`")),
         };
         on_key(&mut app, KeyEvent::new(code, KeyModifiers::NONE));
+        // The frame after a key that has the config read shows the result.
+        while app.asked == app::Asked::Reading {
+            match app.rx.recv_timeout(Duration::from_secs(120)) {
+                Ok(m) => app.on_msg(m),
+                Err(_) => return Err("timed out reading the config".into()),
+            }
+        }
     }
     if keys.last() != Some(&"print") {
         frame(&mut app, &mut out)?;
@@ -483,7 +490,7 @@ mod tests {
 
         // Back to space, into system generations, then d: what the
         // current system needs, and Enter keeps going down.
-        press(&mut a, KeyCode::Char('3'));
+        press(&mut a, KeyCode::Char('4'));
         press(&mut a, KeyCode::Enter);
         press(&mut a, KeyCode::Enter);
         let s = render(&mut a, 130, 32);
@@ -582,12 +589,12 @@ mod tests {
     fn tabs_keep_their_own_trail() {
         let mut a = app();
         press(&mut a, KeyCode::Enter);
-        press(&mut a, KeyCode::Char('2'));
+        press(&mut a, KeyCode::Char('3'));
         assert!(render(&mut a, 130, 32).contains("system, generation 2"));
         press(&mut a, KeyCode::Enter);
-        press(&mut a, KeyCode::Char('3'));
+        press(&mut a, KeyCode::Char('4'));
         assert!(render(&mut a, 130, 32).contains("space › system generations"));
-        press(&mut a, KeyCode::Char('2'));
+        press(&mut a, KeyCode::Char('3'));
         assert!(render(&mut a, 130, 32).contains("generations › system"));
         // Esc walks back, and never out of the tab.
         for _ in 0..3 {
@@ -860,7 +867,8 @@ mod tests {
             let mut a = App::new_with(trek_core::fixture::loaded(), Theme::new(color, color));
             a.rebuild_rows();
             for keys in [
-                "", "2", "3", "1\n", "2\n", "2f", "2w", "3\n", "/fire\n", "/fire\nb",
+                "", "2", "3", "4", "1\n", "2\n", "2w", "3\n", "3f", "3w", "4\n", "/fire\n",
+                "/fire\nb",
             ] {
                 a.switch_tab(Tab::Space);
                 a.switch_tab(Tab::Home);
@@ -895,7 +903,7 @@ mod tests {
             let mut a = app();
             let mut seen = None;
             // Home, then a page from each tab, and deeper.
-            for keys in ["1", "\n", "2", "\n", "a", "3", "\n", "\n", "w"] {
+            for keys in ["1", "\n", "2", "\n", "3", "\n", "a", "4", "\n", "\n", "w"] {
                 for c in keys.chars() {
                     let k = if c == '\n' {
                         KeyCode::Enter
@@ -916,9 +924,54 @@ mod tests {
     }
 
     #[test]
-    fn a_generation_says_what_changed() {
+    fn installed_splits_once_the_config_is_read() {
+        use trek_core::installed::{Config, Origin, Origins};
         let mut a = app();
         press(&mut a, KeyCode::Char('2'));
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("the system  2 packages"), "{s}");
+        assert!(!s.contains("see which of these"), "{s}");
+        // A flake is only read when asked to.
+        a.config = Some(Config::Flake {
+            dir: "/none".into(),
+            name: "x".into(),
+        });
+        a.rebuild_rows();
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("→ see which of these you asked for"), "{s}");
+        // It can fail, and be tried again.
+        a.on_msg(app::Msg::Config(Err("undefined variable 'x'".into())));
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("config: undefined variable 'x'"), "{s}");
+        assert!(s.contains("→ try again"), "{s}");
+        // Read: the system's packages by who asked, and what isn't here yet.
+        let by = [
+            ("firefox", "configuration.nix"),
+            ("jq", "configuration.nix"),
+        ];
+        let by = by.map(|(n, f)| (n.to_string(), Origin::Listed { file: f.into() }));
+        a.on_msg(app::Msg::Config(Ok(Origins {
+            system_path: "other".into(),
+            by: by.into_iter().collect(),
+        })));
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("not applied yet"), "{s}");
+        assert!(!s.contains("try again"), "{s}");
+        // Not installed: nothing to open, and a word on why.
+        press(&mut a, KeyCode::Home);
+        assert!(s.contains("jq"), "{s}");
+        press(&mut a, KeyCode::Enter);
+        assert_eq!(a.stack.len(), 1);
+        assert!(render(&mut a, 137, 41).contains("nixos-rebuild switch"));
+        for (w, h) in [(60, 16), (80, 24), (100, 30), (320, 75)] {
+            render(&mut a, w, h);
+        }
+    }
+
+    #[test]
+    fn a_generation_says_what_changed() {
+        let mut a = app();
+        press(&mut a, KeyCode::Char('3'));
         let s = render(&mut a, 137, 41);
         assert!(s.contains("WHAT CHANGED"), "{s}");
         assert!(s.contains("firefox 145.0 → 146.0"), "{s}");
@@ -969,7 +1022,7 @@ mod tests {
         press(&mut a, KeyCode::Esc);
         assert!(a.help.is_none());
         // Another page, another help.
-        press(&mut a, KeyCode::Char('2'));
+        press(&mut a, KeyCode::Char('3'));
         press(&mut a, KeyCode::Char('?'));
         let s = render(&mut a, 130, 40);
         assert!(s.contains("help: generations"), "{s}");
@@ -979,7 +1032,7 @@ mod tests {
     #[test]
     fn the_map_follows_direct_and_all_and_labels_the_small() {
         let mut a = app();
-        press(&mut a, KeyCode::Char('2'));
+        press(&mut a, KeyCode::Char('3'));
         press(&mut a, KeyCode::Enter);
         // The current system: firefox and glibc directly, itself in all.
         let s = render(&mut a, 137, 41);

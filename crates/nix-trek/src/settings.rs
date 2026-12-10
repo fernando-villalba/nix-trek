@@ -35,6 +35,12 @@ pub const SETTINGS: &[Setting] = &[
         values: &[],
         help: "Path to Nix's database.",
     },
+    Setting {
+        key: "flake",
+        default: "",
+        values: &[],
+        help: "Your NixOS config's flake, as `folder` or `folder#name`. Empty: what `nixos-rebuild` uses, in /etc/nixos.",
+    },
 ];
 
 pub fn env_name(key: &str) -> String {

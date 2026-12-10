@@ -7,7 +7,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use trek_core::format::{age, bytes, count, ellipsize, plural};
-use trek_core::history::{Generation, package, packages};
+use trek_core::history::{Generation, package};
 use trek_core::insights::Level;
 use trek_core::load::{Loaded, now};
 use unicode_width::UnicodeWidthStr;
@@ -16,7 +16,8 @@ use super::app::{App, GenRow, Row};
 use super::help::wrap;
 use super::theme::Theme;
 use super::treemap::{self, Highlight};
-use super::ui::{block, panes, state_style};
+use super::ui::{block, panes, place_note, state_style};
+use trek_core::installed::Place;
 
 pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
     let Some(d) = app.data.clone() else { return };
@@ -33,6 +34,7 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
     let spaced = history(&t, app, &d, w, 2);
     let room = list.height as usize;
     let mut installed = false;
+    let places = app.places.clone();
     if know.0.len() + hist.0.len() + 4 > room {
         // Not enough room for both: one after the other, scrolling.
         let (mut lines, mut sel) = know;
@@ -54,10 +56,10 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
         installed = g.height >= hh + 8;
         if installed {
             let [g, i] = Layout::vertical([Constraint::Length(hh), Constraint::Fill(1)]).areas(g);
-            words(f, &t, g, "generations", "2", hist, on_history);
-            installed_panel(f, &t, &d, i);
+            words(f, &t, g, "generations", "3", hist, on_history);
+            installed_panel(f, &t, &places, i);
         } else {
-            words(f, &t, g, "generations", "2", hist, on_history);
+            words(f, &t, g, "generations", "3", hist, on_history);
         }
     }
 
@@ -72,10 +74,10 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
         big(f, about);
     } else if about.width >= 100 {
         let [a, b] = Layout::horizontal([Constraint::Fill(1), Constraint::Fill(1)]).areas(about);
-        installed_panel(f, &t, &d, a);
+        installed_panel(f, &t, &places, a);
         big(f, b);
     } else {
-        installed_panel(f, &t, &d, about);
+        installed_panel(f, &t, &places, about);
     }
 }
 
@@ -155,7 +157,7 @@ pub fn with_legend(
 
 fn map_panel(f: &mut Frame, t: &Theme, app: &mut App, d: &Loaded, area: Rect) {
     let mut title = vec![
-        Span::styled(" 3 ", t.accent()),
+        Span::styled(" 4 ", t.accent()),
         Span::styled("your Nix store ", t.heading()),
         Span::styled(format!("{} ", bytes(d.analysis.total_bytes)), t.heading()),
     ];
@@ -349,24 +351,23 @@ pub fn section(t: &Theme, name: &str, note: &str, w: usize) -> Line<'static> {
 /// What is installed: yours, the system's, then everyone else's, in as
 /// many columns as fit. Each gets a fair share of the rows; what a short
 /// one leaves goes to the next.
-fn installed_panel(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect) {
+fn installed_panel(f: &mut Frame, t: &Theme, places: &[Place], area: Rect) {
     const INDENT: usize = 2;
-    let b = block(t, title_line(t, "installed", ""));
+    let b = block(t, title_line(t, "installed", "2"));
     let inner = b.inner(area);
     f.render_widget(b, area);
     let w = (inner.width as usize).saturating_sub(INDENT);
     let cols = (w / 26).max(1);
     let cw = w / cols;
     let mut lines: Vec<Line> = Vec::new();
-    let places = trek_core::history::history_current(d);
     let room = inner.height as usize;
     let n = places.len();
-    let all: Vec<_> = places
+    let all_rows: Vec<usize> = places
         .iter()
-        .map(|p| packages(&d.snapshot, p.target))
+        .map(|p| p.items.len().div_ceil(cols))
         .collect();
-    let all_rows: Vec<usize> = all.iter().map(|a| a.len().div_ceil(cols)).collect();
-    for (i, (place, all)) in places.iter().zip(&all).enumerate() {
+    for (i, place) in places.iter().enumerate() {
+        let items = &place.items;
         // A gap, the heading, and a row, with a line to spare for the
         // ones that don't fit.
         let left = room.saturating_sub(lines.len());
@@ -379,22 +380,22 @@ fn installed_panel(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect) {
         if i > 0 {
             lines.push(Line::from(""));
         }
-        let mut note = plural(all.len() as u64, "package", "packages");
-        if place.newest {
-            note.push_str(", the newest");
-        }
-        lines.push(section(t, &place.name, &note, inner.width as usize));
+        lines.push(section(
+            t,
+            &place.title,
+            &place_note(place),
+            inner.width as usize,
+        ));
         let left = room.saturating_sub(lines.len());
         // What the later ones don't need, or an equal share if that's more.
         let later: usize = all_rows[i + 1..].iter().map(|r| r + 2).sum();
         let share = left.saturating_sub(later).max(left / (n - i)).max(1);
-        let rows = all.len().div_ceil(cols).min(share);
-        let items: Vec<_> = all.iter().collect();
+        let rows = items.len().div_ceil(cols).min(share);
         for r in 0..rows {
             let mut line = vec![Span::raw(" ".repeat(INDENT))];
             for c in 0..cols {
                 // Down, then across, like a directory listing.
-                let Some((name, (versions, _))) = items.get(c * rows + r) else {
+                let Some(item) = items.get(c * rows + r) else {
                     break;
                 };
                 let hidden = items.len() > rows * cols;
@@ -403,8 +404,8 @@ fn installed_panel(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect) {
                     line.push(Span::styled(format!("… {rest} more"), t.muted()));
                     break;
                 }
-                let name = ellipsize(name, cw - 2);
-                let version = versions.iter().next().cloned().unwrap_or_default();
+                let name = ellipsize(&item.name, cw - 2);
+                let version = item.version.clone();
                 let room = cw.saturating_sub(name.width() + 3);
                 let version = if version.width() <= room {
                     version

@@ -1,0 +1,754 @@
+//! What is installed, and who asked for it.
+//!
+//! What's installed is read from the store. Who asked is only in the
+//! config, so that part has Nix evaluate it, read-only (`origins.nix`):
+//! every definition of `environment.systemPackages` comes with the file it
+//! is in. A package a NixOS module adds because your config turned that
+//! module on (`programs.git.enable = true`) counts as yours.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use serde::{Deserialize, Serialize};
+
+use crate::history::{environment, history_current, is_package, package};
+use crate::load::Loaded;
+use crate::roots::{Context, printable, tilde};
+use crate::store::Snapshot;
+
+// --- who asked --------------------------------------------------------------
+
+/// Why a package is installed. In order: of several, the first says most.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Origin {
+    /// Listed in one of your config's files.
+    Listed { file: String },
+    /// Your config turned on the option that adds it.
+    Switch { option: String, file: String },
+    /// Installed in a profile, as this (`nixpkgs#jq`).
+    Profile { what: String },
+    /// A module you import adds it.
+    Module { file: String },
+    /// NixOS adds it by itself.
+    Nixos { module: String },
+}
+
+/// The part of NixOS that adds what every system has.
+const BASICS: &str = "config/system-path";
+
+impl Origin {
+    /// In a few words, for a column.
+    pub fn short(&self) -> String {
+        match self {
+            Origin::Listed { file } | Origin::Module { file } => file.clone(),
+            Origin::Switch { option, .. } => option.clone(),
+            Origin::Profile { what } => what.clone(),
+            Origin::Nixos { module } if module == BASICS => "NixOS basics".into(),
+            Origin::Nixos { module } => module.clone(),
+        }
+    }
+
+    /// In full: labels and values.
+    pub fn long(&self) -> Vec<(&'static str, String)> {
+        match self {
+            Origin::Listed { file } => vec![("listed in", file.clone())],
+            Origin::Switch { option, file } => {
+                vec![("turned on by", option.clone()), ("in", file.clone())]
+            }
+            Origin::Profile { what } => vec![("installed as", what.clone())],
+            Origin::Module { file } => vec![("added by", file.clone())],
+            Origin::Nixos { module } if module == BASICS => {
+                vec![("added by", "NixOS, on every system".into())]
+            }
+            Origin::Nixos { module } => vec![("added by", format!("NixOS ({module})"))],
+        }
+    }
+}
+
+/// Where this machine's config is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Config {
+    /// `configuration.nix` and channels.
+    File,
+    /// A flake's folder, and which of its machines. Reading one copies its
+    /// files into the store, as a rebuild does: ask first.
+    Flake { dir: String, name: String },
+}
+
+/// The config to read: the `flake` setting (`folder` or `folder#name`), or
+/// what `nixos-rebuild` would use. `None`: not a NixOS machine, or no config.
+pub fn find_config(flake: &str, nixos: bool) -> Option<Config> {
+    if !nixos {
+        return None;
+    }
+    let host = || {
+        std::fs::read_to_string("/proc/sys/kernel/hostname")
+            .unwrap_or_default()
+            .trim()
+            .to_string()
+    };
+    let at = |dir: &str, name: String| {
+        // `/etc/nixos` is often a link into someone's home.
+        let dir = match dir.strip_prefix("~/") {
+            Some(rest) => PathBuf::from(std::env::var_os("HOME")?).join(rest),
+            None => PathBuf::from(dir),
+        };
+        let dir = std::fs::canonicalize(&dir).unwrap_or(dir);
+        Some(Config::Flake {
+            dir: dir.to_string_lossy().into_owned(),
+            name,
+        })
+    };
+    if !flake.is_empty() {
+        return match flake.split_once('#') {
+            Some((dir, name)) => at(dir, name.to_string()),
+            None => at(flake, host()),
+        };
+    }
+    if Path::new("/etc/nixos/flake.nix").exists() {
+        return at("/etc/nixos", host());
+    }
+    let named = std::env::var_os("NIXOS_CONFIG").is_some();
+    (named || Path::new("/etc/nixos/configuration.nix").exists()).then_some(Config::File)
+}
+
+/// Who asked for each of the system's packages.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Origins {
+    /// The base name of the `system-path` the config gives. When that is
+    /// the running system's, this is about exactly what is running.
+    pub system_path: String,
+    /// By package name.
+    pub by: BTreeMap<String, Origin>,
+}
+
+/// What `origins.nix` prints.
+#[derive(Deserialize)]
+struct Evaluated {
+    system_path: String,
+    nixos_modules: String,
+    source: Option<String>,
+    packages: Vec<Defined>,
+    switches: Vec<Switched>,
+}
+
+#[derive(Deserialize)]
+struct Defined {
+    file: String,
+    paths: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct Switched {
+    option: String,
+    declared: Vec<String>,
+    files: Vec<String>,
+}
+
+fn base(path: &str) -> &str {
+    let p = path.strip_prefix("/nix/store/").unwrap_or(path);
+    p.split('/').next().unwrap_or(p)
+}
+
+/// The package a store path belongs to.
+fn package_of(path: &str) -> String {
+    let b = base(path);
+    package(b.get(33..).unwrap_or(b)).0
+}
+
+impl Evaluated {
+    /// Whose file it is: yours or not, and what to call it.
+    fn file(&self, file: &str) -> Origin {
+        if let Some(m) = file
+            .strip_prefix(&self.nixos_modules)
+            .and_then(|m| m.strip_prefix('/'))
+        {
+            let module = m.trim_end_matches(".nix").trim_end_matches("/default");
+            return Origin::Nixos {
+                module: module.into(),
+            };
+        }
+        // A module written straight into flake.nix has no file of its own;
+        // NixOS then names nixpkgs' flake.nix, where it was handed over.
+        let nixpkgs = self.nixos_modules.trim_end_matches("/nixos/modules");
+        if file == "<unknown-file>" || file.strip_prefix(nixpkgs) == Some("/flake.nix") {
+            return Origin::Listed {
+                file: "flake.nix".into(),
+            };
+        }
+        let within = |dir: &str| Some(file.strip_prefix(dir)?.strip_prefix('/')?.to_string());
+        if let Some(file) = self.source.as_deref().and_then(within) {
+            return Origin::Listed { file };
+        }
+        match within("/nix/store") {
+            Some(rest) => Origin::Module {
+                file: rest.get(33..).unwrap_or(&rest).into(),
+            },
+            None => Origin::Listed {
+                file: within("/etc/nixos").unwrap_or_else(|| tilde(file, &Context::detect())),
+            },
+        }
+    }
+
+    /// The switch in your config that turned a module on. A module can have
+    /// several; the one with the shortest name is the module's own.
+    fn switch(&self, module: &str) -> Option<Origin> {
+        let main = self
+            .switches
+            .iter()
+            .filter(|s| !s.files.is_empty() && s.declared.iter().any(|d| d == module))
+            .min_by_key(|s| s.option.matches('.').count())?;
+        main.files.iter().find_map(|f| match self.file(f) {
+            Origin::Listed { file } => Some(Origin::Switch {
+                option: main.option.clone(),
+                file,
+            }),
+            _ => None,
+        })
+    }
+
+    fn origins(&self) -> Origins {
+        let mut by: BTreeMap<String, Origin> = BTreeMap::new();
+        for d in &self.packages {
+            let mut origin = self.file(&d.file);
+            if !matches!(origin, Origin::Listed { .. })
+                && let Some(s) = self.switch(&d.file)
+            {
+                origin = s;
+            }
+            for p in &d.paths {
+                let e = by.entry(package_of(p)).or_insert_with(|| origin.clone());
+                if origin < *e {
+                    *e = origin.clone();
+                }
+            }
+        }
+        Origins {
+            system_path: base(&self.system_path).into(),
+            by,
+        }
+    }
+}
+
+/// Has Nix evaluate the config, read-only: nothing is built. Takes seconds.
+pub fn read_config(config: &Config) -> Result<Origins, String> {
+    // Looking for the switches walks every option, and a config can have
+    // one that breaks when looked at; the rest works without them.
+    evaluate(config, true).or_else(|_| evaluate(config, false))
+}
+
+fn evaluate(config: &Config, switches: bool) -> Result<Origins, String> {
+    let mut cmd = match config {
+        Config::File => {
+            let mut c = Command::new("nix-instantiate");
+            c.args(["--eval", "--strict", "--json", "--readonly-mode"])
+                .args(["--expr", include_str!("origins.nix")]);
+            c
+        }
+        Config::Flake { dir, name } => {
+            let mut c = Command::new("nix");
+            c.args(["--extra-experimental-features", "nix-command flakes"])
+                .args(["eval", "--json", "--impure", "--read-only", "--offline"])
+                .args([
+                    "--no-write-lock-file",
+                    "--expr",
+                    include_str!("origins.nix"),
+                ])
+                .env("NIX_TREK_CONFIG_DIR", dir)
+                .env("NIX_TREK_CONFIG_NAME", name);
+            c
+        }
+    };
+    if *config == Config::File {
+        cmd.env_remove("NIX_TREK_CONFIG_DIR");
+    }
+    cmd.args(["--option", "allow-import-from-derivation", "false"])
+        .args(["--option", "substitute", "false"])
+        .args(["--option", "tarball-ttl", "4294967295"])
+        .env("NIX_TREK_SWITCHES", if switches { "1" } else { "" })
+        .stdin(std::process::Stdio::null());
+    let out = cmd
+        .output()
+        .map_err(|e| format!("could not run Nix: {e}"))?;
+    if !out.status.success() {
+        return Err(complaint(&String::from_utf8_lossy(&out.stderr)));
+    }
+    let e: Evaluated = serde_json::from_slice(&out.stdout)
+        .map_err(|e| format!("did not understand Nix's answer: {e}"))?;
+    Ok(e.origins())
+}
+
+/// What Nix says went wrong, in one line: the last `error:` is the cause,
+/// the ones before it are where.
+fn complaint(stderr: &str) -> String {
+    let last = stderr
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("error:"))
+        .map(str::trim)
+        .rfind(|l| !l.is_empty());
+    printable(last.unwrap_or("Nix could not evaluate it"))
+}
+
+/// The `system-path` (all its packages) of the running system.
+pub fn system_path(l: &Loaded) -> Option<u32> {
+    let now = history_current(l);
+    let sys = now.iter().find(|i| i.name == SYSTEM)?;
+    let env = environment(&l.snapshot, sys.target);
+    (env != sys.target).then_some(env)
+}
+
+impl Origins {
+    /// Whether the config gives exactly what is running.
+    pub fn applied(&self, l: &Loaded) -> bool {
+        system_path(l).is_some_and(|p| l.snapshot.base_name(p) == self.system_path)
+    }
+}
+
+// --- remembering it ---------------------------------------------------------
+
+fn cache_file() -> Option<PathBuf> {
+    let dir = std::env::var_os("XDG_CACHE_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".cache")))?;
+    Some(dir.join("nix-trek").join("origins-1.json"))
+}
+
+/// What an earlier run found out about the system running now. A store
+/// path never changes, so it stays true.
+pub fn remembered(l: &Loaded) -> Option<Origins> {
+    let o: Origins = serde_json::from_slice(&std::fs::read(cache_file()?).ok()?).ok()?;
+    o.applied(l).then_some(o)
+}
+
+/// Keeps it for the next run. Only what is certain, and never as root.
+/// Failing to costs a few seconds next time, so it is not worth a word.
+pub fn remember(o: &Origins, l: &Loaded) {
+    if l.system.is_root || !o.applied(l) {
+        return;
+    }
+    let write = || -> Option<()> {
+        let file = cache_file()?;
+        std::fs::create_dir_all(file.parent()?).ok()?;
+        // Whole or not at all, if two run at once.
+        let part = file.with_extension(format!("{}.part", std::process::id()));
+        std::fs::write(&part, serde_json::to_vec(o).ok()?).ok()?;
+        std::fs::rename(&part, &file).ok()
+    };
+    let _ = write();
+}
+
+// --- what is installed ------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Item {
+    pub name: String,
+    /// Empty when it has none.
+    pub version: String,
+    /// The store path that stands for it: its biggest, manuals aside.
+    /// `None` when it isn't installed yet.
+    pub path: Option<u32>,
+    /// All of them: its manuals are paths of their own.
+    pub paths: Vec<u32>,
+    /// Their size.
+    pub bytes: u64,
+    pub origin: Option<Origin>,
+}
+
+/// Groups of packages, in the order they are shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    /// In your config, but the running system doesn't have it.
+    NotApplied,
+    /// You asked for it in your system config.
+    Config,
+    /// Your own profiles.
+    Yours,
+    /// What the system config gives a user.
+    User,
+    /// Modules you import bring it.
+    Modules,
+    /// Running, but your config no longer says so.
+    Gone,
+    /// NixOS brings it.
+    Nixos,
+    /// The system's, when it isn't known who asked.
+    System,
+    /// Somebody else's profiles.
+    Others,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Place {
+    pub kind: Kind,
+    pub title: String,
+    /// Said after the number of packages.
+    pub note: Option<&'static str>,
+    pub items: Vec<Item>,
+}
+
+/// What `history_current` calls the running system.
+const SYSTEM: &str = "the system";
+
+/// The packages of an environment, by name.
+fn items(s: &Snapshot, target: u32) -> Vec<Item> {
+    let env = environment(s, target);
+    let mut by: BTreeMap<String, (BTreeSet<String>, Vec<u32>)> = BTreeMap::new();
+    for &p in s.refs.succ(env).iter().filter(|&&p| is_package(s, env, p)) {
+        let (name, version) = package(s.display_name(p));
+        let e = by.entry(name).or_default();
+        if !version.is_empty() {
+            e.0.insert(version);
+        }
+        e.1.push(p);
+    }
+    let size = |p: u32| s.nar_size[p as usize];
+    let manual = |p: u32| {
+        let name = s.display_name(p);
+        ["-man", "-doc", "-info"].iter().any(|e| name.ends_with(e))
+    };
+    by.into_iter()
+        .map(|(name, (versions, paths))| Item {
+            name,
+            version: versions.into_iter().collect::<Vec<_>>().join(", "),
+            path: paths.iter().copied().max_by_key(|&p| (!manual(p), size(p))),
+            bytes: paths.iter().map(|&p| size(p)).sum(),
+            paths,
+            origin: None,
+        })
+        .collect()
+}
+
+/// Everything installed, in groups: what you asked for first.
+pub fn places(l: &Loaded, origins: Option<&Origins>) -> Vec<Place> {
+    let s = &l.snapshot;
+    let mut out = Vec::new();
+    let mut add = |kind, title: String, note, items: Vec<Item>| {
+        if !items.is_empty() {
+            out.push(Place {
+                kind,
+                title,
+                note,
+                items,
+            });
+        }
+    };
+    for place in history_current(l) {
+        let all = items(s, place.target);
+        if place.name == SYSTEM {
+            match origins {
+                None => add(Kind::System, SYSTEM.into(), None, all),
+                Some(o) => {
+                    for (kind, title, items) in split(all, o, o.applied(l)) {
+                        add(kind, title.into(), None, items);
+                    }
+                }
+            }
+            continue;
+        }
+        let yours = place.name.starts_with("your ") || place.name == "home-manager";
+        let kind = if yours { Kind::Yours } else { Kind::Others };
+        let note = place.newest.then_some("the newest");
+        let asked = manifest(&s.full_path(place.target));
+        let all = all
+            .into_iter()
+            .map(|i| Item {
+                origin: asked
+                    .get(&i.name)
+                    .map(|w| Origin::Profile { what: w.clone() }),
+                ..i
+            })
+            .collect();
+        add(kind, place.name, note, all);
+    }
+    for (user, target) in user_packages(l) {
+        let me = std::env::var("USER").is_ok_and(|u| u == user);
+        let title = if me {
+            "yours, from the system config".into()
+        } else {
+            format!("{user}'s, from the system config")
+        };
+        add(Kind::User, title, None, items(s, target));
+    }
+    out.sort_by(|a, b| (a.kind, &a.title).cmp(&(b.kind, &b.title)));
+    out
+}
+
+/// The system's packages by who asked for them.
+fn split(all: Vec<Item>, o: &Origins, applied: bool) -> Vec<(Kind, &'static str, Vec<Item>)> {
+    let mut by: BTreeMap<Kind, Vec<Item>> = BTreeMap::new();
+    if !applied {
+        let here: BTreeSet<&str> = all.iter().map(|i| i.name.as_str()).collect();
+        for (name, origin) in &o.by {
+            let yours = matches!(origin, Origin::Listed { .. } | Origin::Switch { .. });
+            if yours && !here.contains(name.as_str()) {
+                by.entry(Kind::NotApplied).or_default().push(Item {
+                    name: name.clone(),
+                    version: String::new(),
+                    path: None,
+                    paths: vec![],
+                    bytes: 0,
+                    origin: Some(origin.clone()),
+                });
+            }
+        }
+    }
+    for mut i in all {
+        i.origin = o.by.get(&i.name).cloned();
+        let kind = match &i.origin {
+            Some(Origin::Listed { .. } | Origin::Switch { .. }) => Kind::Config,
+            Some(Origin::Module { .. }) => Kind::Modules,
+            None if !applied => Kind::Gone,
+            // Brought along by one of the others.
+            Some(Origin::Nixos { .. } | Origin::Profile { .. }) | None => Kind::Nixos,
+        };
+        by.entry(kind).or_default().push(i);
+    }
+    by.into_iter()
+        .map(|(kind, items)| {
+            let title = match kind {
+                Kind::NotApplied => "in your config, not applied yet",
+                Kind::Config => "your system config",
+                Kind::Modules => "from modules you import",
+                Kind::Gone => "running, but not in your config now",
+                _ => "came with NixOS",
+            };
+            (kind, title, items)
+        })
+        .collect()
+}
+
+/// What the system config gives each user (`users.users.<name>.packages`,
+/// and Home Manager when it is part of the config).
+fn user_packages(l: &Loaded) -> Vec<(String, u32)> {
+    let Some(system) = &l.system.current_system else {
+        return vec![];
+    };
+    let dir = Path::new(system).join("etc/profiles/per-user");
+    let mut out: Vec<(String, u32)> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let user = printable(&e.file_name().to_string_lossy());
+            let target = std::fs::canonicalize(e.path()).ok()?;
+            let id = l.snapshot.lookup(base(target.to_str()?))?;
+            Some((user, id))
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+/// What each package of a profile was installed as, by package name.
+fn manifest(profile: &str) -> HashMap<String, String> {
+    std::fs::read_to_string(Path::new(profile).join("manifest.json"))
+        .map(|s| parse_manifest(&s))
+        .unwrap_or_default()
+}
+
+fn parse_manifest(json: &str) -> HashMap<String, String> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Element {
+        attr_path: Option<String>,
+        original_url: Option<String>,
+        #[serde(default)]
+        store_paths: Vec<String>,
+    }
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Elements {
+        List(Vec<Element>),
+        Named(HashMap<String, Element>),
+    }
+    #[derive(Deserialize)]
+    struct Manifest {
+        elements: Elements,
+    }
+    let Ok(m) = serde_json::from_str::<Manifest>(json) else {
+        return HashMap::new();
+    };
+    let elements = match m.elements {
+        Elements::List(v) => v,
+        Elements::Named(m) => m.into_values().collect(),
+    };
+    let mut out = HashMap::new();
+    for e in elements {
+        let what = match (&e.original_url, &e.attr_path) {
+            (Some(url), Some(attr)) => {
+                let url = url.strip_prefix("flake:").unwrap_or(url);
+                // `legacyPackages.x86_64-linux.jq`: the last part is what
+                // was typed.
+                let typed = ["legacyPackages.", "packages."]
+                    .iter()
+                    .find_map(|p| attr.strip_prefix(p))
+                    .and_then(|a| a.split_once('.'))
+                    .map_or(attr.as_str(), |(_, a)| a);
+                printable(&format!("{url}#{typed}"))
+            }
+            _ => "a store path".into(),
+        };
+        for p in &e.store_paths {
+            out.insert(package_of(p), what.clone());
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn p(n: &str) -> String {
+        format!("/nix/store/{}-{n}", "a".repeat(32))
+    }
+
+    fn evaluated() -> Evaluated {
+        let nixos = |f: &str| format!("{}/nixos/modules/{f}", p("nixpkgs"));
+        let def = |file: String, names: &[&str]| Defined {
+            file,
+            paths: names.iter().map(|n| p(n)).collect(),
+        };
+        let switch = |option: &str, declared: String, file: String| Switched {
+            option: option.into(),
+            declared: vec![declared],
+            files: vec![file],
+        };
+        Evaluated {
+            system_path: p("system-path"),
+            nixos_modules: nixos("").trim_end_matches('/').into(),
+            source: Some(p("source")),
+            packages: vec![
+                def(format!("{}/hosts/me.nix", p("source")), &["jq-1.8.1-bin"]),
+                // Looks like NixOS's folder, but it's in your flake.
+                def(
+                    format!("{}/nixos/modules/x.nix", p("source")),
+                    &["tree-2.2.1"],
+                ),
+                def("/etc/nixos/configuration.nix".into(), &["ripgrep-15.1.0"]),
+                def(format!("{}/flake.nix", p("nixpkgs")), &["inline-1.0"]),
+                def(nixos("programs/firefox.nix"), &["firefox-146.0"]),
+                def(nixos("programs/nano.nix"), &["nano-8.7"]),
+                def(nixos("misc/documentation.nix"), &["nixos-help"]),
+                def(
+                    nixos("config/system-path.nix"),
+                    &["jq-1.8.1", "coreutils-9.8"],
+                ),
+                def(format!("{}/mod.nix", p("other-source")), &["sops-1.0"]),
+            ],
+            switches: vec![
+                switch(
+                    "programs.firefox.enable",
+                    nixos("programs/firefox.nix"),
+                    format!("{}/hosts/me.nix", p("source")),
+                ),
+                // On, but by NixOS.
+                switch(
+                    "programs.nano.enable",
+                    nixos("programs/nano.nix"),
+                    nixos("programs/nano.nix"),
+                ),
+                // A detail of a module is yours; the module is not.
+                switch(
+                    "documentation.man.enable",
+                    nixos("misc/documentation.nix"),
+                    "/etc/nixos/configuration.nix".into(),
+                ),
+                switch(
+                    "documentation.enable",
+                    nixos("misc/documentation.nix"),
+                    nixos("x.nix"),
+                ),
+            ],
+        }
+    }
+
+    #[test]
+    fn every_package_is_traced_to_who_asked() {
+        let o = evaluated().origins();
+        let is = |name: &str, want: &str| {
+            let got = o.by.get(name).unwrap_or_else(|| panic!("no {name}"));
+            assert_eq!(got.short(), want, "{name}: {got:?}");
+        };
+        // Listed by you and by NixOS: yours says more.
+        is("jq", "hosts/me.nix");
+        is("tree", "nixos/modules/x.nix");
+        is("ripgrep", "configuration.nix");
+        is("inline", "flake.nix");
+        is("firefox", "programs.firefox.enable");
+        is("nano", "programs/nano");
+        is("nixos-help", "misc/documentation");
+        is("coreutils", "NixOS basics");
+        is("sops", "other-source/mod.nix");
+        assert!(matches!(o.by["sops"], Origin::Module { .. }));
+        assert!(matches!(o.by["nixos-help"], Origin::Nixos { .. }));
+    }
+
+    #[test]
+    fn the_system_splits_by_who_asked() {
+        let o = evaluated().origins();
+        let item = |name: &str| Item {
+            name: name.into(),
+            version: "1".into(),
+            path: Some(0),
+            paths: vec![0],
+            bytes: 1,
+            origin: None,
+        };
+        let here = || {
+            ["jq", "firefox", "nano", "sops", "stray"]
+                .map(item)
+                .to_vec()
+        };
+        let names = |v: &[(Kind, &str, Vec<Item>)], k: Kind| -> Vec<String> {
+            v.iter()
+                .filter(|g| g.0 == k)
+                .flat_map(|g| g.2.iter().map(|i| i.name.clone()))
+                .collect()
+        };
+        // Applied: what can't be traced came along with the rest.
+        let v = split(here(), &o, true);
+        assert_eq!(names(&v, Kind::Config), ["jq", "firefox"]);
+        assert_eq!(names(&v, Kind::Nixos), ["nano", "stray"]);
+        assert_eq!(names(&v, Kind::Modules), ["sops"]);
+        assert!(names(&v, Kind::NotApplied).is_empty());
+        // Not applied: what's missing, and what's left over.
+        let v = split(here(), &o, false);
+        assert_eq!(names(&v, Kind::NotApplied), ["inline", "ripgrep", "tree"]);
+        assert_eq!(names(&v, Kind::Gone), ["stray"]);
+        // Nothing is lost or counted twice.
+        let n: usize = v.iter().map(|g| g.2.len()).sum();
+        assert_eq!(n, 5 + 3);
+    }
+
+    #[test]
+    fn profiles_say_what_was_typed() {
+        let jq = p("jq-1.8.1-bin");
+        let v3 = format!(
+            r#"{{"elements":{{"jq":{{"attrPath":"legacyPackages.x86_64-linux.jq","originalUrl":"flake:nixpkgs","storePaths":["{jq}"]}}}},"version":3}}"#
+        );
+        assert_eq!(parse_manifest(&v3)["jq"], "nixpkgs#jq");
+        let v2 = format!(r#"{{"elements":[{{"storePaths":["{jq}"]}}],"version":2}}"#);
+        assert_eq!(parse_manifest(&v2)["jq"], "a store path");
+        assert!(parse_manifest("nonsense").is_empty());
+    }
+
+    #[test]
+    fn nix_errors_shrink_to_their_cause() {
+        let s = "error:\n  … while evaluating\n   at x.nix\n\n   error: undefined variable 'foo'\n   at y.nix:1:2";
+        assert_eq!(complaint(s), "undefined variable 'foo'");
+        assert_eq!(complaint(""), "Nix could not evaluate it");
+    }
+
+    #[test]
+    fn without_origins_the_system_is_one_group() {
+        let l = crate::fixture::loaded();
+        let v = places(&l, None);
+        assert!(v.iter().all(|p| p.kind != Kind::Config));
+        assert!(v.windows(2).all(|w| w[0].kind <= w[1].kind));
+    }
+}

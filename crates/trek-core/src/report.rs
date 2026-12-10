@@ -1003,3 +1003,76 @@ mod shared_tests {
         );
     }
 }
+
+// --- installed ----------------------------------------------------------------
+
+#[derive(Debug, Serialize)]
+pub struct InstalledDoc {
+    pub schema: u32,
+    pub config: ConfigRead,
+    pub groups: Vec<InstalledGroup>,
+}
+
+/// Whether the system config was read, to say who asked for what.
+#[derive(Debug, Serialize)]
+pub struct ConfigRead {
+    pub read: bool,
+    /// It gives exactly the packages that are running.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub applied: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct InstalledGroup {
+    pub kind: crate::installed::Kind,
+    pub title: String,
+    pub packages: Vec<InstalledPackage>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct InstalledPackage {
+    pub name: String,
+    pub version: String,
+    /// `null` when it isn't in the running system yet.
+    pub path: Option<String>,
+    /// All its store paths here, its manuals included; not what it needs.
+    pub bytes: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin: Option<crate::installed::Origin>,
+}
+
+/// `config`: what reading the config gave, if it was read.
+pub fn installed_doc(
+    l: &Loaded,
+    config: Option<&Result<crate::installed::Origins, String>>,
+) -> InstalledDoc {
+    let origins = config.and_then(|c| c.as_ref().ok());
+    InstalledDoc {
+        schema: SCHEMA,
+        config: ConfigRead {
+            read: origins.is_some(),
+            applied: origins.map(|o| o.applied(l)),
+            error: config.and_then(|c| c.as_ref().err()).cloned(),
+        },
+        groups: crate::installed::places(l, origins)
+            .into_iter()
+            .map(|p| InstalledGroup {
+                kind: p.kind,
+                title: p.title,
+                packages: p
+                    .items
+                    .into_iter()
+                    .map(|i| InstalledPackage {
+                        name: i.name,
+                        version: i.version,
+                        path: i.path.map(|p| l.snapshot.full_path(p)),
+                        bytes: i.bytes,
+                        origin: i.origin,
+                    })
+                    .collect(),
+            })
+            .collect(),
+    }
+}

@@ -411,6 +411,63 @@ pub fn roots(l: &Loaded, p: &Painter, plain: bool) -> String {
     o
 }
 
+pub fn installed(doc: &report::InstalledDoc, p: &Painter, plain: bool) -> String {
+    let mut o = String::new();
+    let asked = |i: &report::InstalledPackage| i.origin.as_ref().map(|o| o.short());
+    if plain {
+        for g in &doc.groups {
+            let kind = serde_json::to_value(g.kind).unwrap_or_default();
+            for i in &g.packages {
+                let _ = writeln!(
+                    o,
+                    "{}\t{}\t{}\t{}\t{}\t{}",
+                    kind.as_str().unwrap_or_default(),
+                    i.name,
+                    i.version,
+                    i.bytes,
+                    asked(i).unwrap_or_default(),
+                    i.path.as_deref().unwrap_or_default(),
+                );
+            }
+        }
+        return o;
+    }
+    let all = || doc.groups.iter().flat_map(|g| &g.packages);
+    let label = |i: &report::InstalledPackage| format!("{} {}", i.name, i.version);
+    let name_w = all().map(|i| label(i).width()).max().unwrap_or(0).min(38);
+    for (n, g) in doc.groups.iter().enumerate() {
+        if n > 0 {
+            o.push('\n');
+        }
+        let _ = writeln!(
+            o,
+            "{}  {}",
+            p.paint(Token::Heading, &g.title),
+            p.paint(
+                Token::Muted,
+                plural(g.packages.len() as u64, "package", "packages")
+            )
+        );
+        for i in &g.packages {
+            let size = match i.path {
+                Some(_) => bytes(i.bytes),
+                None => "—".into(),
+            };
+            let _ = writeln!(
+                o,
+                "  {}  {}  {}",
+                pad(&ellipsize(&label(i), name_w), name_w),
+                rpad(&size, 9),
+                p.paint(Token::Muted, asked(i).unwrap_or_default())
+            );
+        }
+    }
+    if doc.groups.is_empty() {
+        let _ = writeln!(o, "nothing is installed: no profile or system was found");
+    }
+    o
+}
+
 pub fn shared(l: &Loaded, sh: &Sharing, p: &Painter, plain: bool) -> String {
     let mut o = String::new();
     if plain {

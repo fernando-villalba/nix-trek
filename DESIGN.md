@@ -312,7 +312,7 @@ The UI ideas we're building on, and what each one becomes here.
 ## 6. Layout
 
 ```
- ① nix-trek  [1 home]  2 generations  3 space        4.8 GiB · 3.1 GiB dead · NixOS
+ ① nix-trek  [1 home]  2 installed  3 generations  4 space    4.8 GiB · 3.1 GiB dead · NixOS
 ╭ ② space › system generations ────────╮╭ ⑥ MAP ───────────────────────────────╮
 │ ③ LIST  ■ system generations 864 MiB ││ ███████████████ ████████ █████ ███    │
 │         ■ dead               3.1 GiB ││ ███████████████ ▓▓▓▓▓▓▓▓ ████ ▓▓▓    │
@@ -332,7 +332,7 @@ their rows, and Enter on home jumped to another tab; it felt jarring. So:
 - Going in and out changes what the panes say, never where they are. A
   test walks through the pages and checks the edges.
 - Enter or → goes in, Esc or ← comes back, in the same tab, to the row you
-  left. Only `1 2 3` and Tab change tabs; Esc never does.
+  left. Only `1`–`4` and Tab change tabs; Esc never does.
 - Under 96 columns the map is above the list, on every page, and `i` swaps
   it for the inspector.
 - On a wide screen what's inside the selection sits beside the inspector:
@@ -446,7 +446,7 @@ Each page answers a question a newcomer would ask out loud:
 | Page | Question | State |
 |---|---|---|
 | **Home** | how is my system doing? | built: the map, every generation with what it changed, and "worth knowing" in plain sentences. An aggregate, not a menu of the other pages |
-| **Installed** | what do I have? | step 3 |
+| **Installed** | what do I have, and did I ask for it? | built: your system config, your profile, what came with NixOS, other users (see below) |
 | **Generations** | what can I go back to, and what changed? | built: each generation says what it changed from the one before, in packages. Comparing any two is still to come |
 | **Space** | what's taking up room, and what can go? | built: the breakdown, with the roots and the sharing map one step in; cleanup is step 4 |
 
@@ -456,6 +456,45 @@ aren't a page either: nobody new asks "what are my roots?". They are the
 explanation of why something is kept, so Space leads to them.
 
 **Esc** goes back inside a page and stops at its start.
+
+### Installed: who asked for it (decided 2026-12-10)
+
+What is installed comes from the store. *Who asked* is only in the config,
+so Nix evaluates it (`trek-core/src/origins.nix`) and reports, for every
+definition of `environment.systemPackages`, the file it is in.
+
+| Group | What | "Comes from" |
+|---|---|---|
+| in your config, not applied yet | asked for, not in the running system | file or setting |
+| your system config | listed in your files, or brought by a setting you turned on | `configuration.nix` / `programs.firefox.enable` |
+| your profile | `nix profile` | what was typed: `nixpkgs#jq` |
+| yours, from the system config | `users.users.<you>.packages`; needs no evaluation | |
+| from modules you import | a module that is neither yours nor NixOS's | its file |
+| running, but not in your config now | taken out, not applied yet | |
+| came with NixOS | the rest | the part of NixOS that adds it |
+| other users' | last | |
+
+- **A setting you turned on counts as asking.** `programs.git.enable = true`
+  makes NixOS's own file add git. So for each module that adds packages we
+  look for its `enable` option (of several, the one with the shortest name)
+  and who set it.
+- **It proves itself.** The evaluation also gives the `system-path`; when
+  that is the running one, the answer is about exactly this system. Only
+  then is anything remembered (`~/.cache/nix-trek`, never as root), and a
+  store path never changes, so it stays true. When it isn't, the two
+  groups about unapplied changes appear.
+- **Read-only.** Nothing is built: `--readonly-mode`, no import from
+  derivation, no substitutes. An ordinary config is read when the page
+  opens (1.6 s on the dev VM). **A flake waits for Enter**, because Nix
+  copies its files into the store to read it (checked: one path, even with
+  `--read-only`); it runs offline.
+- **If it can't be read**, the system stays one group and Nix's error is on
+  the page. Never a guess.
+- Home's "installed" uses the same groups once they are known.
+- The `flake` setting (`--flake`, `NIX_TREK_FLAKE`) says where the config is
+  when it isn't in /etc/nixos.
+- Not yet: nix-darwin and standalone Home Manager configs (their packages
+  show, not who asked), and the line in the file.
 
 **Help (`?`)** belongs to the page: what it shows, the keys that matter on
 it, then questions a newcomer would have ("What's a root?"), closed until
@@ -1317,9 +1356,8 @@ the screens.
 1. ~~**New frame and help**: home, Space, `?` per page.~~ Done.
 2. ~~**Generations**: what changed, in plain words.~~ Done against the
    generation before; comparing *any* two is still to come.
-3. **Installed**: what you declared, your profiles, what came with NixOS.
-   First test whether `definitionsWithLocations` can reliably tell the
-   first from the last.
+3. ~~**Installed**: what you declared, your profiles, what came with NixOS.~~
+   Done: `definitionsWithLocations` tells them apart (section 7).
 4. **Cleanup**, inside Space: preview, then plain gc, with the panda.
    Proposed, not yet agreed: also deleting chosen generations, never `-d`.
 5. **Find anything**: search that also answers "which package gives me

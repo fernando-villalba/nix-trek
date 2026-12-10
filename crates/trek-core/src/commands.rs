@@ -137,6 +137,41 @@ pub fn store_total(sys: &System) -> Shown {
     )
 }
 
+/// The running system's packages.
+pub fn system_packages() -> Shown {
+    shown(
+        "nix-store --query --references /run/current-system/sw".into(),
+        Some(NOTE_OLD_ONLY),
+        "Lists the packages of the running system, as store paths.",
+        vec![
+            part(
+                "--query --references",
+                "what a store path points straight at",
+            ),
+            part("/run/current-system/sw", "the running system's packages"),
+        ],
+    )
+    .differs(
+        "It lists a package's manuals as paths of their own, and can't say who asked for what: \
+         for that, nix-trek has Nix read your config.",
+    )
+}
+
+/// What your profile holds.
+pub fn profile_packages(sys: &System) -> Shown {
+    let mut parts = flag_part(sys);
+    parts.push(part(
+        "profile list",
+        "what you installed with `nix profile`",
+    ));
+    shown(
+        format!("{} profile list", nix(sys)),
+        None,
+        "Lists what is installed in your own profile, and what it was installed as.",
+        parts,
+    )
+}
+
 /// The paths gc would delete.
 pub fn dead() -> Shown {
     shown(

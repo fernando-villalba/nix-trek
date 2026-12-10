@@ -107,26 +107,33 @@ pub fn package(name: &str) -> (String, String) {
     }
 }
 
+/// The path that holds a generation's packages: a system's (or Home
+/// Manager generation's) is one step in, a profile is its own.
+pub fn environment(snap: &Snapshot, target: u32) -> u32 {
+    let is = |&p: &u32| matches!(snap.display_name(p), "system-path" | "home-manager-path");
+    let mut refs = snap.refs.succ(target).iter().copied();
+    refs.find(is).unwrap_or(target)
+}
+
+/// Whether something an environment points at is a package.
+pub fn is_package(snap: &Snapshot, env: u32, p: u32) -> bool {
+    let name = snap.display_name(p);
+    let plain = [".nix", ".drv", ".sh", ".json", ".patch"];
+    p != env && !plain.iter().any(|e| name.ends_with(e))
+}
+
 /// What is installed in an environment (a profile or a whole system): each
 /// package's versions, and the biggest of its store paths.
 pub type Packages = BTreeMap<String, (BTreeSet<String>, u32)>;
 
 pub fn packages(snap: &Snapshot, target: u32) -> Packages {
-    // A system (or Home Manager generation) keeps its packages one step in.
-    let env = snap
-        .refs
-        .succ(target)
-        .iter()
-        .copied()
-        .find(|&p| matches!(snap.display_name(p), "system-path" | "home-manager-path"))
-        .unwrap_or(target);
+    let env = environment(snap, target);
     let mut out = Packages::new();
     for &p in snap.refs.succ(env) {
-        let name = snap.display_name(p);
-        let plain = [".nix", ".drv", ".sh", ".json", ".patch"];
-        if p == env || plain.iter().any(|e| name.ends_with(e)) {
+        if !is_package(snap, env, p) {
             continue;
         }
+        let name = snap.display_name(p);
         let (name, version) = package(name);
         let e = out.entry(name).or_insert_with(|| (BTreeSet::new(), p));
         e.0.insert(version);

@@ -30,6 +30,7 @@ nix-trek: what is on your Nix system, why it is there, and what removing it free
 USAGE
   nix-trek                      open the full-screen app
   nix-trek status               the store at a glance: size, kept, shared, dead
+  nix-trek installed            what is installed, and who asked for it (reads your NixOS config)
   nix-trek roots                every GC root, with what it frees alone
   nix-trek shared               shared space, grouped by the exact roots that share it
   nix-trek why <path|name>      why it is here: the roots that keep it, the shortest route, its users
@@ -41,11 +42,13 @@ USAGE
 OPTIONS
   --json            print JSON (schema 1) instead of text
   --build           needs and closure only: what it takes to build it, not to run it
+  --no-config       installed only: don't read the config, so it can't say who asked
   --watch           status only: print again whenever the store, roots or profiles change
   --sudo            read GC roots with sudo, to name the running programs Nix hides
   --color <when>    auto, always or never                 [NIX_TREK_COLOR]
   --source <from>   auto, database or nix                  [NIX_TREK_SOURCE]
   --db <path>       Nix's database                          [NIX_TREK_DB]
+  --flake <folder>  your NixOS config's flake              [NIX_TREK_FLAKE]
   -h, --help        this help
   -V, --version     the version
 
@@ -59,6 +62,7 @@ nix-trek only reads. It never writes to the store or its database.";
 enum Cmd {
     Tui,
     Status,
+    Installed,
     Roots,
     Shared,
     Impact(String),
@@ -75,6 +79,7 @@ struct Args {
     json: bool,
     watch: bool,
     build: bool,
+    no_config: bool,
     sudo: bool,
     flags: HashMap<&'static str, String>,
 }
@@ -87,6 +92,7 @@ fn parse_args() -> Result<Args, String> {
         json: false,
         watch: false,
         build: false,
+        no_config: false,
         sudo: false,
         flags: HashMap::new(),
     };
@@ -98,6 +104,7 @@ fn parse_args() -> Result<Args, String> {
             Long("json") => a.json = true,
             Long("watch") => a.watch = true,
             Long("build") => a.build = true,
+            Long("no-config") => a.no_config = true,
             Long("sudo") => a.sudo = true,
             Long(name) if SETTINGS.iter().any(|s| s.key == name) => {
                 let key = SETTINGS.iter().find(|s| s.key == name).unwrap().key;
@@ -115,6 +122,7 @@ fn parse_args() -> Result<Args, String> {
     a.cmd = match pos.next().as_deref() {
         None | Some("tui") => Cmd::Tui,
         Some("status") => Cmd::Status,
+        Some("installed") => Cmd::Installed,
         Some("roots") => Cmd::Roots,
         Some("shared") => Cmd::Shared,
         Some("config") => Cmd::Config,
@@ -137,6 +145,9 @@ fn parse_args() -> Result<Args, String> {
     }
     if a.watch && a.cmd != Cmd::Status {
         return Err("--watch works with `status` only".into());
+    }
+    if a.no_config && a.cmd != Cmd::Installed {
+        return Err("--no-config works with `installed` only".into());
     }
     if a.build && !matches!(a.cmd, Cmd::Needs(_) | Cmd::Closure(_)) {
         return Err("--build works with `needs` and `closure` only".into());
@@ -284,7 +295,7 @@ fn main() -> ExitCode {
         Cmd::Tui => {
             if let Ok(size) = std::env::var("NIX_TREK_SNAPSHOT") {
                 let keys = std::env::var("NIX_TREK_KEYS").unwrap_or_default();
-                return match tui::snapshot(opts, &size, &keys) {
+                return match tui::snapshot(opts, &size, &keys, settings.get("flake")) {
                     Ok(text) => {
                         print!("{text}");
                         ExitCode::SUCCESS
@@ -300,7 +311,7 @@ fn main() -> ExitCode {
                     2,
                 );
             }
-            match tui::run(opts, color, args.sudo) {
+            match tui::run(opts, color, args.sudo, settings.get("flake")) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(e) => fail(false, "tui", &e, 1),
             }
@@ -340,6 +351,29 @@ fn main() -> ExitCode {
                         print_json(&report::roots_doc(&l), true);
                     } else {
                         print!("{}", cli::roots(&l, &painter, plain));
+                    }
+                }
+                Cmd::Installed => {
+                    use trek_core::installed;
+                    let config = if args.no_config {
+                        None
+                    } else {
+                        installed::find_config(settings.get("flake"), l.system.nixos)
+                            .map(|c| installed::read_config(&c))
+                    };
+                    if let Some(Ok(o)) = &config {
+                        installed::remember(o, &l);
+                    }
+                    let doc = report::installed_doc(&l, config.as_ref());
+                    if args.json {
+                        print_json(&doc, true);
+                    } else {
+                        print!("{}", cli::installed(&doc, &painter, plain));
+                        if let Some(e) = &doc.config.error {
+                            eprintln!(
+                                "nix-trek: could not read your config, so this can't say who asked for what: {e}"
+                            );
+                        }
                     }
                 }
                 Cmd::Shared => {

@@ -92,8 +92,18 @@ fn page(view: &View) -> (&'static str, &'static str, Keys) {
             &[
                 ("↑↓", "choose something"),
                 ("⏎", "see more about it"),
-                ("1 2 3", "the pages"),
+                ("1-4", "the pages"),
                 ("/", "search"),
+            ],
+        ),
+        View::Installed => (
+            "installed",
+            "The packages on this machine, and who asked for each: you, or NixOS by itself.",
+            &[
+                DOWN,
+                WHY,
+                ("b", "what building it takes"),
+                ("r", "read your config again"),
             ],
         ),
         View::Space => (
@@ -283,6 +293,54 @@ fn profile() -> Topic {
     )
 }
 
+fn who_asked() -> Topic {
+    text(
+        "How does it know who asked for what?",
+        vec![
+            "NixOS keeps what you asked for and its own packages in one list. Your config \
+             says which is which, so nix-trek has Nix read it, without building anything."
+                .into(),
+            "A file name means that file lists the package. A name like \
+             programs.firefox.enable is a setting you turned on that brings the package \
+             with it. Something like programs/nano is a part of NixOS that adds it by \
+             itself."
+                .into(),
+            "If your config has changed since you last applied it, packages you added show \
+             as \"not applied yet\", and ones you took out as \"not in your config now\"."
+                .into(),
+        ],
+    )
+}
+
+fn add_remove(d: &Loaded) -> Topic {
+    let mut p = Vec::new();
+    if d.system.nixos {
+        p.push(
+            "For the whole system: edit environment.systemPackages in your config, then \
+             run: sudo nixos-rebuild switch"
+                .into(),
+        );
+    }
+    p.push("Just for you: nix profile add nixpkgs#NAME".into());
+    p.push("To take that out again: nix profile remove NAME".into());
+    p.push(
+        "Taking something out doesn't free its space yet: older generations still have it.".into(),
+    );
+    text("How do I add or remove a package?", p)
+}
+
+fn not_all(d: &Loaded) -> Topic {
+    text(
+        "Why is this so much shorter than the store?",
+        vec![format!(
+            "These are the packages you can use directly. Each needs others in order to \
+             run, and those aren't listed here: press ⏎ on one to see them. The whole \
+             store has {}.",
+            plural(d.analysis.total_paths as u64, "path", "paths")
+        )],
+    )
+}
+
 fn going_back(d: &Loaded) -> Topic {
     let mut p = vec!["nix-trek won't do it for you, but these go back one generation:".into()];
     if d.system.nixos {
@@ -397,8 +455,8 @@ fn all_keys(t: &Theme) -> Topic {
         ("↑ ↓  j k", "move"),
         ("PgUp PgDn", "move a page (g / G: top / bottom)"),
         ("⏎  →  l", "open, or go down to what this needs"),
-        ("esc ←  h", "back one step; from a page's start, home"),
-        ("1 2 3 tab", "home, generations, space"),
+        ("esc ←  h", "back one step"),
+        ("1-4  tab", "home, installed, generations, space"),
         ("w", "why this is here"),
         ("f", "what removing this root would free"),
         ("a", "direct needs, or all of them"),
@@ -425,6 +483,7 @@ fn topics(t: &Theme, d: Option<&Loaded>, hist: &[Profile], view: &View) -> Vec<T
         None => vec![],
         Some(d) => match view {
             View::Home => vec![store(d), generation(hist), root(d), dead(d)],
+            View::Installed => vec![who_asked(), add_remove(d), not_all(d), profile()],
             View::Space => vec![root(d), dead(d), frees(d), store(d)],
             View::Generations => vec![generation(hist), profile(), going_back(d), frees(d)],
             View::AllRoots | View::Category(_) => vec![root(d), frees(d), generation(hist)],

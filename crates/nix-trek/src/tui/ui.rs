@@ -16,10 +16,11 @@ use trek_core::sharing::Sharing;
 use unicode_width::UnicodeWidthStr;
 
 use super::app::{
-    App, Bucket, CommandMenu, GenRow, Link, MenuItem, Row, SHARED_SECTION, Tab, View,
+    App, Asked, Bucket, CommandMenu, GenRow, Link, MenuItem, Row, SHARED_SECTION, Tab, View,
 };
 use super::theme::Theme;
 use super::treemap::Highlight;
+use trek_core::installed::Config;
 
 const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 /// Below this width the inspector hides unless asked for with `i`.
@@ -361,6 +362,9 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
     let ctx = RowCtx {
         sharing,
         history: &app.history,
+        places: &app.places,
+        reading: app.asked == Asked::Reading,
+        failed: matches!(app.asked, Asked::Failed(_)),
         focus: match app.selected_row() {
             Some(Row::Holder(h)) => Some(*h),
             _ => None,
@@ -450,6 +454,11 @@ fn kept_by_fits(w: usize) -> bool {
     w >= 66
 }
 
+/// The width of the "comes from" column of the installed page.
+fn asked_width(w: usize) -> usize {
+    if w < 54 { 0 } else { (w * 3 / 8).min(40) }
+}
+
 fn size_kept(w: usize) -> &'static [(&'static str, usize)] {
     let cols = &[("size", 9), ("kept by", 22)];
     if kept_by_fits(w) { cols } else { &cols[..1] }
@@ -480,6 +489,15 @@ fn view_heading<'a>(
             heading_cols(t, "WHERE THE SPACE IS", &cols, w)
         }
         View::Home => Line::default(),
+        View::Installed => {
+            let aw = asked_width(w);
+            let mut cols = vec![("size", 9)];
+            let head = format!("{:<aw$}", "comes from");
+            if aw > 0 {
+                cols.insert(0, (head.as_str(), aw));
+            }
+            heading_cols(t, "PACKAGE", &cols, w)
+        }
         View::AllRoots | View::Category(_) | View::Generations => {
             let mut cols = vec![("frees alone", 11)];
             if with_deps(w) {
@@ -668,11 +686,23 @@ fn holder_style(t: &Theme, d: &Loaded, h: &Holder) -> Style {
     }
 }
 
+/// "65 packages", and what else there is to say.
+pub fn place_note(p: &trek_core::installed::Place) -> String {
+    let n = plural(p.items.len() as u64, "package", "packages");
+    match p.note {
+        Some(more) => format!("{n}, {more}"),
+        None => n,
+    }
+}
+
 /// What a row needs beyond the store: the sharing map, and the root the
 /// cursor is on (its groups are marked).
 struct RowCtx<'s> {
     sharing: Option<&'s Sharing>,
     history: &'s [trek_core::history::Profile],
+    places: &'s [trek_core::installed::Place],
+    reading: bool,
+    failed: bool,
     focus: Option<usize>,
     /// The biggest row's size: the length of a full bar.
     max: u64,
@@ -790,6 +820,42 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, cx: &RowCtx, w: u
             )
         }
         Row::Insight(_) => Line::default(),
+        Row::Place(i) => {
+            let Some(p) = cx.places.get(*i) else {
+                return Line::default();
+            };
+            let mut note = place_note(p);
+            if cx.reading && p.kind == trek_core::installed::Kind::System {
+                note.push_str(" · reading your config…");
+            }
+            super::home::section(t, &format!("  {}", p.title), &note, w)
+        }
+        Row::Package(r) => {
+            let Some(i) = cx.places.get(r.place).and_then(|p| p.items.get(r.index)) else {
+                return Line::default();
+            };
+            let (style, size) = match i.path {
+                Some(p) => (
+                    state_style(t, a.mask[p as usize]),
+                    Span::raw(bytes(i.bytes)),
+                ),
+                None => (t.muted(), Span::styled("—", t.muted())),
+            };
+            let mut right = vec![(size, 9)];
+            let aw = asked_width(w);
+            if aw > 0 {
+                let asked = i.origin.as_ref().map(|o| o.short()).unwrap_or_default();
+                let asked = format!("{:<aw$}", ellipsize(&asked, aw));
+                right.insert(0, (Span::styled(asked, t.muted()), aw));
+            }
+            let mut left = vec![Span::styled("  ● ", style), Span::raw(i.name.clone())];
+            // All of the version, or none: "2.…224" tells nobody anything.
+            let taken: usize = right.iter().map(|(_, cw)| cw + 2).sum::<usize>() + 5;
+            if taken + i.name.width() + 1 + i.version.width() <= w {
+                left.push(Span::styled(format!(" {}", i.version), t.muted()));
+            }
+            columns(left, right, w)
+        }
         Row::Gen(g) => {
             let Some(it) = cx
                 .history
@@ -838,6 +904,8 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, cx: &RowCtx, w: u
         }
         Row::Link(link) => {
             let (name, n) = match link {
+                Link::ReadConfig if cx.failed => ("try again", String::new()),
+                Link::ReadConfig => ("see which of these you asked for", String::new()),
                 Link::Roots => (
                     "every root, and what removing it frees",
                     plural(a.holders.len() as u64, "root", "roots"),
@@ -1097,7 +1165,7 @@ fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: bool) {
     let w = inner.width as usize;
     let lines = match &row {
         None => vec![Line::from(Span::styled("nothing selected", t.muted()))],
-        Some(Row::Note(_) | Row::Section(_)) => vec![],
+        Some(Row::Note(_) | Row::Section(_) | Row::Place(_)) => vec![],
         Some(Row::Link(Link::Roots)) => vec![para(
             &t,
             "A root tells Nix to keep something. This lists them all, with what you would get back by removing each.",
@@ -1106,6 +1174,49 @@ fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: bool) {
             &t,
             "Much of the store is needed by several roots at once. This shows which roots share what: none of it can go until all of them do.",
         )],
+        Some(Row::Link(Link::ReadConfig)) => vec![
+            para(
+                &t,
+                "NixOS puts what you asked for and its own packages in one list. Your config says which is which, so nix-trek has Nix read it.",
+            ),
+            Line::from(""),
+            para(
+                &t,
+                match app.config {
+                    Some(Config::Flake { .. }) => {
+                        "Your config is a flake, so Nix first copies its files into the store, as a rebuild does. Nothing is built."
+                    }
+                    _ => "Nothing is built or changed. It takes a few seconds.",
+                },
+            ),
+        ],
+        Some(Row::Package(r)) => {
+            let Some(i) = app.places.get(r.place).and_then(|p| p.items.get(r.index)) else {
+                return;
+            };
+            let mut card = match r.path {
+                Some(p) => path_card(&t, d, p, impact.as_ref(), w),
+                None => vec![
+                    Line::from(Span::styled(i.name.clone(), t.heading())),
+                    Line::from(""),
+                    para(
+                        &t,
+                        "Your config has it, but the running system doesn't. The next `sudo nixos-rebuild switch` installs it.",
+                    ),
+                    Line::from(""),
+                ],
+            };
+            if let Some(o) = &i.origin {
+                // First: it's what the page is about.
+                let at = if r.path.is_some() { 2 } else { card.len() };
+                let mut why: Vec<Line> = o.long().into_iter().map(|(k, v)| kv(&t, k, v)).collect();
+                if r.path.is_some() {
+                    why.push(Line::from(""));
+                }
+                card.splice(at..at, why);
+            }
+            card
+        }
         Some(Row::Bucket(b)) => bucket_card(&t, d, *b, w),
         Some(Row::Holder(i) | Row::Gen(GenRow { holder: i, .. })) => {
             let mut card = holder_card(&t, d, *i, w);
@@ -1611,6 +1722,9 @@ pub fn shown_for(app: &App) -> Option<Shown> {
         ),
         Some(Row::Recipe(p, _)) => commands::show_recipe(&d.system, &d.snapshot.full_path(*p)),
         Some(Row::Path(p) | Row::Step(p, _)) => commands::roots_of(&d.snapshot.full_path(*p)),
+        Some(Row::Package(r)) if r.path.is_some() => {
+            commands::roots_of(&d.snapshot.full_path(r.path?))
+        }
         // Every path in a group has the same roots: its biggest path's.
         Some(Row::Group(g)) => match &app.sharing {
             Some(sh) => commands::roots_of(&d.snapshot.full_path(sh.groups[*g as usize].biggest)),
@@ -1689,7 +1803,7 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
         View::NeedsAll(_) | View::Build(_, true) => keys.push(("a", "direct only")),
         _ => {}
     }
-    keys.extend([("/", "search"), ("1 2 3", "tabs"), ("c", "nix commands")]);
+    keys.extend([("/", "search"), ("1-4", "tabs"), ("c", "nix commands")]);
     if app.can_why() {
         keys.push(("y", "copy path"));
     }
@@ -1704,7 +1818,7 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
             .sum::<usize>()
             + 1
     };
-    for drop in ["y", "r", "1 2 3", "s", "/", "b", "f", "c", "w", "a"] {
+    for drop in ["y", "r", "1-4", "s", "/", "b", "f", "c", "w", "a"] {
         if width(&keys) <= area.width as usize {
             break;
         }
@@ -1771,6 +1885,8 @@ fn page_shown(d: &Loaded, view: &View, route: Option<u32>) -> Option<Shown> {
     let path = |b: &str| s.lookup(b).map(|p| s.full_path(p));
     Some(match view {
         View::Home | View::Space => commands::store_total(&d.system),
+        View::Installed if d.system.nixos => commands::system_packages(),
+        View::Installed => commands::profile_packages(&d.system),
         View::Generations => {
             let c = if d.system.nixos {
                 Category::SystemGenerations
@@ -1855,7 +1971,7 @@ pub fn command_menu(app: &mut App) -> Option<CommandMenu> {
             Some(Row::Holder(_) | Row::Gen(_) | Row::Dep(_)) => "size",
             Some(Row::Step(p, from)) if p != from => "why",
             Some(Row::Recipe(..)) => "recipe",
-            Some(Row::Path(_) | Row::Step(..) | Row::Group(_)) => "roots",
+            Some(Row::Path(_) | Row::Package(_) | Row::Step(..) | Row::Group(_)) => "roots",
             _ => "list",
         };
         add(&group, label, first);
@@ -1899,6 +2015,10 @@ pub fn command_menu(app: &mut App) -> Option<CommandMenu> {
             );
         }
     }
+    if view == View::Installed {
+        let yours = commands::profile_packages(sys);
+        add("for this page", "yours", yours);
+    }
     if matches!(view, View::AllRoots) {
         add("for this page", "shared", commands::shared_groups());
     }
@@ -1909,6 +2029,10 @@ pub fn command_menu(app: &mut App) -> Option<CommandMenu> {
         View::Home | View::Space | View::Shared | View::Dead => Some(script(
             "status".into(),
             "The overview as text: store size, what is kept, shared and dead.",
+        )),
+        View::Installed => Some(script(
+            "installed".into(),
+            "Everything installed, and who asked for it.",
         )),
         View::AllRoots | View::Category(_) | View::Generations => Some(script(
             "roots".into(),

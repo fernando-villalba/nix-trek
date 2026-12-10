@@ -12,6 +12,9 @@ with different vocabularies. nix-trek puts it in one place:
   kept by one kind of root, shared, or dead. The rows sum to the store.
 - **What a root frees alone.** Removing system generation 2 frees 2 MiB,
   not the 998 MiB its closure weighs, because generation 3 shares the rest.
+- **What you asked for.** Which packages your config lists, which a setting
+  like `programs.git.enable` brought, and which came with NixOS; and what
+  you changed in your config but haven't applied yet.
 - **Why something is kept.** Select any path to see the roots holding it
   and what uses it directly, one level at a time.
 - **The Nix command behind every view**, one key away (`c`). Where Nix has no command for it, nix-trek says so.
@@ -29,6 +32,7 @@ nix run github:fernando-villalba/nix-trek -- status  # one screen of text
 |---|---|
 | `nix-trek` | the full-screen app |
 | `nix-trek status` | how big is the store, what is dead, is a reboot pending |
+| `nix-trek installed` | what is installed, and who asked for it: you, or NixOS by itself |
 | `nix-trek roots` | every GC root and what it frees alone |
 | `nix-trek shared` | shared space, grouped by exactly which roots keep it |
 | `nix-trek why <path or name>` | why it's here: every root that keeps it, the shortest route from one, what uses it |
@@ -62,6 +66,7 @@ Nix hides from normal users which running program holds a path. Pass
 | colour | `--color` | `NIX_TREK_COLOR` | `auto`, `always`, `never` |
 | store source | `--source` | `NIX_TREK_SOURCE` | `auto`, `database`, `nix` |
 | database | `--db` | `NIX_TREK_DB` | a path |
+| your NixOS flake | `--flake` | `NIX_TREK_FLAKE` | `folder` or `folder#name`; empty: /etc/nixos |
 
 Precedence: flag, then variable, then `$XDG_CONFIG_HOME/nix-trek/config.toml`
 (`key = value` lines, optional), then default. `NO_COLOR` is respected.

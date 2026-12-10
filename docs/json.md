@@ -264,6 +264,44 @@ recipe (`.drv`) that makes it, one level (`needs`) or all (`closure`).
 when none of that is on this machine. With no recipe here the error is
 `no_recipe`. Piped as text: `recipe` or `file`, bytes (`-` for none), path.
 
+## `nix-trek installed --json`
+
+What is installed, in groups, and who asked for each package. On NixOS it
+has Nix evaluate your config (a few seconds, nothing is built);
+`--no-config` skips that.
+
+```json
+{
+  "schema": 1,
+  "config": {"read": true, "applied": true},
+  "groups": [
+    {
+      "kind": "config",
+      "title": "your system config",
+      "packages": [
+        {
+          "name": "git", "version": "2.51.2",
+          "path": "/nix/store/…-git-2.51.2", "bytes": 71768592,
+          "origin": {"kind": "switch", "option": "programs.git.enable", "file": "configuration.nix"}
+        }
+      ]
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `config.read` | whether the config was read; without it the system is one group |
+| `config.applied` | the config gives exactly the packages that are running; absent when not read |
+| `config.error` | why it couldn't be read, in Nix's words |
+| `groups[].kind` | `not_applied`, `config`, `yours`, `user`, `modules`, `gone`, `nixos`, `system` (who asked isn't known) or `others` |
+| `packages[].path` | the store path that stands for it; `null` when not installed yet |
+| `packages[].bytes` | all its own paths, manuals included; not what it needs |
+| `origin.kind` | `listed` (`file`), `switch` (`option`, `file`), `profile` (`what`), `module` (`file`) or `nixos` (`module`); absent when not known |
+
+Use `kind`, not `title`: titles may be reworded.
+
 ## `nix-trek shared --json`
 
 The sharing map: shared space grouped by exactly which roots keep it.
@@ -304,6 +342,9 @@ $ nix-trek roots | sort -n | tail -3
 ```
 
 Fields: frees-alone bytes, closure bytes, category, target, description.
+
+`nix-trek installed` piped: group kind, name, version, bytes, where it
+comes from, path.
 
 `nix-trek shared` piped: group bytes, path count, biggest path, kept-by
 summary.
