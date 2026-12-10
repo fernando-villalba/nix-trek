@@ -135,12 +135,19 @@ fn draw_page(f: &mut Frame, app: &mut App, area: Rect) {
 fn draw_map(f: &mut Frame, app: &mut App, area: Rect) {
     let t = app.theme;
     let data = app.data.clone();
+    let gone = app.gone();
     let (Some(d), Some(m)) = (data, app.page_map()) else {
         // The pane stays, so nothing jumps when there is a map again.
         return f.render_widget(block(&t, Line::default()), area);
     };
-    let bytes_in: u64 = m.groups.iter().map(|g| g.bytes).sum();
+    let mut bytes_in: u64 = m.groups.iter().map(|g| g.bytes).sum();
     let mut title = vec![Span::styled(format!(" {} ", m.title), t.heading())];
+    if let Some(gone) = &gone {
+        let paths = m.groups.iter().flat_map(|g| g.biggest());
+        let left = paths.filter(|&&p| !gone[p as usize]);
+        bytes_in = left.map(|&p| d.snapshot.nar_size[p as usize]).sum();
+        title = vec![Span::styled(" left to delete ", t.heading())];
+    }
     if m.groups.len() == 1 {
         let of = match m.of {
             Some(all) => format!("of the {} it needs in all ", bytes(all)),
@@ -154,6 +161,7 @@ fn draw_map(f: &mut Frame, app: &mut App, area: Rect) {
     let hi = Highlight {
         path: m.path,
         set: m.set.as_deref(),
+        gone: gone.as_deref(),
     };
     super::treemap::draw(f, &t, &d, inner, &m.groups, hi);
 }
@@ -782,7 +790,7 @@ fn columns_bar<'a>(
 
 /// The columns of the cleanup page.
 fn clean_cols(w: usize) -> &'static [(&'static str, usize)] {
-    let cols = &[("made", 14), ("frees alone", 11)];
+    let cols = &[("made", 14), ("frees alone", 12)];
     if w >= 58 { cols } else { &cols[1..] }
 }
 
@@ -797,7 +805,7 @@ fn clean_row<'a>(t: &Theme, d: &Loaded, g: &GenRow, cx: &RowCtx, w: usize) -> Li
     };
     let going = cx.ticked.contains(&c.link);
     let (mark, style) = match (c.kept, going) {
-        (Some(_), _) => (" ✓ ", t.live()),
+        (Some(_), _) => ("   ", t.muted()),
         (None, true) => ("[x]", t.dead()),
         (None, false) => ("[ ]", t.muted()),
     };
@@ -810,18 +818,18 @@ fn clean_row<'a>(t: &Theme, d: &Loaded, g: &GenRow, cx: &RowCtx, w: usize) -> Li
     ];
     let cols = clean_cols(w);
     let frees = if c.kept.is_some() {
-        Span::raw("")
+        Span::styled("can't delete", t.muted())
     } else {
         Span::raw(bytes(trek_core::cleanup::frees_alone(d, cx.history, c)))
     };
-    let mut right = vec![(frees, 11)];
+    let mut right = vec![(frees, 12)];
     if cols.len() > 1 {
         let when = super::cleanup::made(it.created);
         right.insert(0, (Span::styled(when, t.muted()), 14));
     }
     let used: usize = right.iter().map(|(_, cw)| cw + 2).sum::<usize>() + 12;
     match c.kept {
-        Some(k) => left.push(Span::styled(format!("stays, {}", k.why()), t.muted())),
+        Some(k) => left.push(Span::styled(k.why(), t.muted())),
         None => left.extend(super::home::change_words(t, it, w.saturating_sub(used))),
     }
     columns(left, right, w)
@@ -948,7 +956,7 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, cx: &RowCtx, w: u
                     Span::raw("what nothing needs"),
                     Span::styled(note, t.muted()),
                 ],
-                vec![(Span::raw(bytes(a.dead_bytes)), 11)],
+                vec![(Span::raw(bytes(a.dead_bytes)), 12)],
                 w,
             )
         }
@@ -1339,7 +1347,10 @@ fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: bool) {
                 && let Some(c) = app.choice(g)
             {
                 let (s, style) = match c.kept {
-                    Some(k) => (format!("stays: {}", k.why()), t.live()),
+                    Some(k) => (
+                        format!("the {} generation can't be deleted", k.why()),
+                        t.live(),
+                    ),
                     None if app.ticked.contains(&c.link) => {
                         ("ticked: it will be deleted".into(), t.dead())
                     }

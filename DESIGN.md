@@ -289,7 +289,7 @@ The UI ideas we're building on, and what each one becomes here.
 | one big detail pane beside the list; every action one key, listed at the bottom | the **Inspector**: whatever is selected, anywhere, gets a full card on the right |
 | `:` to jump anywhere; `/` to filter any list; Enter drills down, Esc goes back; breadcrumbs | `:` is a **palette for questions** (`:which pg_isready`, `:why zlib`); the breadcrumb becomes the **trek trail** |
 | dense but calm screens; rounded boxes with titles in the border; gradient meters; braille graphs; themes; mouse support | the **pulse bar**: one meter for the whole store (live / shared / dead), used as a headline, not as decoration |
-| personality; one hero element; animation that *means* something; theming as a feature | the **GC critter**: animation only while something is happening, and it shows progress |
+| personality; one hero element; animation that *means* something; theming as a feature | boxes leave the map as Nix deletes them: animation only while something is happening, and it shows progress |
 
 ### Principles
 
@@ -302,8 +302,8 @@ The UI ideas we're building on, and what each one becomes here.
   and at risk each get a fixed colour. Nothing else is coloured.
 - **A shape never changes meaning** (rule from the notes). One glyph per
   kind, in every view.
-- **Motion means work.** Spinners and the critter appear only while Nix is
-  doing something. Nothing moves when idle.
+- **Motion means work.** Spinners turn, and boxes leave the map, only while
+  Nix is doing something. Nothing moves when idle.
 - **Read-only until you press a key that says otherwise.** Destructive
   actions always show a preview of what gets freed, plus the exact command.
 
@@ -522,10 +522,15 @@ definition of `environment.systemPackages`, the file it is in.
   Skipped in a container, which has no menu.
 - **Any failure stops it.** The menu comes before the store, so if it
   can't be written, what it lists still boots.
-- **sudo** only for the steps that need it; the app asks on the plain
-  terminal first.
+- **sudo** only for the steps that need it. The app steps aside and sudo
+  itself asks on the plain terminal, so nix-trek never sees the password.
+  Wrong three times, or ctrl-c: back to the question, nothing deleted.
 - **Progress is real**: Nix prints each path as it goes, and nix-trek knows
-  its size. The panda eats a bamboo as long as what's left. Esc stops it.
+  its size. Boxes leave the map as their paths do, over a progress bar that
+  names what just went. Esc stops it.
+- **To think about:** the page takes a newcomer a few seconds to read (said
+  2026-12-10). The button sits above the list that changes it, under a
+  heading about ticking.
 - Not offered: deleting `result` links and dev shells. They are your files.
 
 **Help (`?`)** belongs to the page: what it shows, the keys that matter on
@@ -671,20 +676,7 @@ view above grew from:
   to process names.
 - The sharing map at the bottom (section 2): shared space grouped by
   exactly which roots keep it. Built.
-- `x` → GC, with live progress:
-
-```
-╭ collecting garbage ─────────────────────────────────────────────────╮
-│                                                                     │
-│      (•ᴥ•)      ▕████████████░░░░░░░░░░░░░░░░░▏  14.2 / 41.7 GiB     │
-│     /(  )\        3,021 of 8,107 paths   ·   ~2 min left            │
-│    ▁▁▁▁▁▁▁▁                                                         │
-│                                                                     │
-╰ $ nix-store --gc ─────────────────────────────────── esc: background ╯
-```
-
-The critter stays from the notes, but only during a cleanup. How it was
-built: "Cleaning up", above.
+- `x` cleans up: "Cleaning up", above.
 
 ### The palette (`:`): ask a question from anywhere
 
@@ -1064,7 +1056,7 @@ of cells, and these characters split each cell into finer pieces:
 | block eighths | `▏▎▍▌▋▊▉█` and `▁▂▃▄▅▆▇█` | 8 steps | meters that move smoothly, not in jumps |
 | shades | `░▒▓█` | 4 levels | the live / shared / dead bar |
 | **braille** | `⠁⠃⠇⡇⣇⣧⣷⣿` | **2×4 dots** | line graphs, sparklines |
-| **half blocks** | `▀` with different fg and bg colour | **1×2 pixels, full colour** | pixel art: the critter |
+| **half blocks** | `▀` with different fg and bg colour | **1×2 pixels, full colour** | the map's edges, at half a row |
 | truecolor | `ESC[38;2;r;g;bm` | 16M colours | gradients across a meter |
 
 `ratatui` has all of these built in (`Gauge`, `Sparkline`, `BarChart`, and a
@@ -1072,17 +1064,12 @@ of cells, and these characters split each cell into finer pieces:
 restraint: a small palette, gradients only on meters, and plenty of empty
 space.
 
-### The critter: panda
+### No critter
 
-Both animals are equally easy as half-block pixel art (~16×16 pixels, which
-is 16×8 cells). **Panda**, because:
-
-- It's black and white, so it still reads in 16-colour terminals and with
-  `NO_COLOR`. A penguin needs its orange beak and feet to read as a penguin.
-- A penguin means Linux (Tux), and this tool runs on the Mac too.
-
-Two or three frames, swapped about 4 times a second, only while gc runs.
-Falls back to the small text panda `(•ᴥ•)` when the terminal is too small.
+A pixel-art panda once ate a bamboo that stood for what was left. Tried
+2026-12-10 and dropped: it read as "swallowing something green" and sat on
+the map. The map itself is the animation: each box disappears as Nix
+deletes it.
 
 ---
 
@@ -1270,7 +1257,7 @@ downloading again."*
 | Data | store graph from SQLite, read-only; roots, eval and every write through `nix`; automatic CLI fallback |
 | Performance | budgets in section 11, measured on a synthetic 100k-path store; all met |
 | Drawing | Unicode blocks, braille and half-blocks with truecolor, via ratatui |
-| Critter | panda (half-block pixel art; text fallback), after the views that matter |
+| Critter | none: the panda was tried and dropped; boxes vanish from the map instead |
 | Permissions | never fail silently; mark hidden data; elevate Nix's one command (`sudo nix-store --gc --print-roots`), never nix-trek; running as root allowed, flagged, no files written |
 | Configuration | flags > environment (`NIX_TREK_*`) > optional config file > defaults; one table generates all three; `nix-trek config` shows where each value came from |
 | Update preview | first feature after the MVP: check on open (switchable off), evaluate on keypress, declared first |
@@ -1390,7 +1377,7 @@ the screens.
    generation before; comparing *any* two is still to come.
 3. ~~**Installed**: what you declared, your profiles, what came with NixOS.~~
    Done: `definitionsWithLocations` tells them apart (section 7).
-4. ~~**Cleanup**, inside Space: preview, then gc, with the panda; chosen
+4. ~~**Cleanup**, inside Space: preview, then gc; chosen
    generations too; the boot menu.~~ Done (section 7).
 5. **Find anything**: search that also answers "which package gives me
    `pg_isready`?".

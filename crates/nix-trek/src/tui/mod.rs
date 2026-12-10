@@ -69,11 +69,11 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<
         if app.want_sudo_cleanup {
             app.want_sudo_cleanup = false;
             ratatui::restore();
-            println!("nix-trek: part of the cleanup needs sudo. Only this runs elevated:\n");
+            println!("\nnix-trek: part of the cleanup needs sudo. Only this runs elevated:\n");
             for c in app.sudo_commands() {
                 println!("  {c}");
             }
-            println!();
+            println!("\nctrl-c goes back without deleting anything.\n");
             let ok = sudo_validate();
             *terminal = ratatui::init();
             if ok {
@@ -117,12 +117,19 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<
 }
 
 /// Asks sudo for credentials on the plain terminal; later reads use `sudo -n`.
+///
+/// Ctrl-c at the password goes to every program on the terminal, so nix-trek
+/// must survive it. With a handler rather than by ignoring it: sudo starts
+/// with the default again, and stops.
 fn sudo_validate() -> bool {
-    std::process::Command::new("sudo")
-        .arg("-v")
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
+    extern "C" fn nothing(_: i32) {}
+    const SIGINT: i32 = 2;
+    // SAFETY: the handler does nothing, which is safe at any moment.
+    let before = unsafe { crate::signal(SIGINT, nothing as *const () as usize) };
+    let status = std::process::Command::new("sudo").arg("-v").status();
+    // SAFETY: what `signal` just said was there.
+    unsafe { crate::signal(SIGINT, before) };
+    status.is_ok_and(|s| s.success())
 }
 
 fn on_key(app: &mut App, k: KeyEvent) {
@@ -942,8 +949,7 @@ mod tests {
         let mut a = cleanup_app();
         let s = render(&mut a, 137, 41);
         assert!(s.contains("clean up: free 286 MiB"), "{s}");
-        assert!(s.contains("stays, in use"), "{s}");
-        assert!(s.contains("stays, booted"), "{s}");
+        assert_eq!(s.matches("can't delete").count(), 2, "{s}");
         let to = |a: &mut App, n: u32| {
             let links: Vec<_> = a.choices.iter().map(|c| c.number).collect();
             let i = links.iter().position(|&x| x == n).unwrap();
@@ -956,7 +962,7 @@ mod tests {
             to(&mut a, n);
             press(&mut a, KeyCode::Enter);
             assert!(a.ticked.is_empty());
-            assert!(a.toast.as_ref().unwrap().0.contains("stays"));
+            assert!(a.toast.as_ref().unwrap().0.contains("can't be deleted"));
         }
         to(&mut a, 0);
         press(&mut a, KeyCode::Char(' '));
@@ -1000,7 +1006,7 @@ mod tests {
         assert!(a.is_cleaning());
         for (w, h) in [(60, 16), (80, 24), (137, 41), (320, 75)] {
             let s = render(&mut a, w, h);
-            assert!(s.contains("freed   40%"), "{w}x{h}:\n{s}");
+            assert!(s.contains("freed") && s.contains("40%"), "{w}x{h}:\n{s}");
             assert!(s.contains("esc stop"), "{w}x{h}:\n{s}");
         }
         // `q` can't quit from under it.

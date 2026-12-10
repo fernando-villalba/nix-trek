@@ -1,5 +1,5 @@
 //! Cleaning up, on screen: the page where you tick what else may go, the
-//! question before anything is deleted, and the panda who eats it. What
+//! question before anything is deleted, and how far it has got. What
 //! may go and what runs is decided in `trek_core::cleanup`.
 
 use std::sync::Arc;
@@ -7,7 +7,7 @@ use std::sync::Arc;
 use ratatui::Frame;
 use ratatui::crossterm::event::{KeyCode, KeyModifiers};
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Style};
+use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Clear, Paragraph};
 use trek_core::cleanup::{self, Choice, Failure, Job, Plan, Progress, StepKind};
@@ -26,7 +26,7 @@ use super::ui::block;
 pub enum Cleaning {
     Confirm(Plan),
     Running(Plan, Arc<Job>),
-    Over(Plan, Result<Progress, Failure>),
+    Over(Plan, Arc<Job>, Result<Progress, Failure>),
 }
 
 impl App {
@@ -62,8 +62,7 @@ impl App {
             return;
         };
         if let Some(k) = c.kept {
-            let what = format!("generation {} stays ({})", c.number, k.why());
-            return self.toast(what);
+            return self.toast(format!("the {} generation can't be deleted", k.why()));
         }
         if !self.ticked.remove(&c.link) {
             self.ticked.insert(c.link);
@@ -173,8 +172,8 @@ impl App {
     }
 
     pub fn cleaned(&mut self, r: Result<Progress, Failure>) {
-        if let Some(Cleaning::Running(plan, _)) = self.cleaning.take() {
-            self.cleaning = Some(Cleaning::Over(plan, r));
+        if let Some(Cleaning::Running(plan, job)) = self.cleaning.take() {
+            self.cleaning = Some(Cleaning::Over(plan, job, r));
         }
         if !self.pretend {
             self.reload();
@@ -231,6 +230,28 @@ impl App {
                 }
             }
         }
+    }
+
+    /// The paths a cleanup has deleted so far, by id: the map leaves them
+    /// out. None once the store has been read again.
+    pub fn gone(&self) -> Option<Vec<bool>> {
+        let d = self.data.as_ref()?;
+        let mut v = vec![false; d.snapshot.len()];
+        match &self.cleaning {
+            Some(Cleaning::Running(p, _)) if self.pretend => {
+                let some = p.paths.iter().enumerate().filter(|(i, _)| i % 5 > 2);
+                some.for_each(|(_, &p)| v[p as usize] = true);
+            }
+            Some(Cleaning::Running(_, job) | Cleaning::Over(_, job, _)) => {
+                for name in &job.progress().gone {
+                    if let Some(p) = d.snapshot.lookup(name) {
+                        v[p as usize] = true;
+                    }
+                }
+            }
+            _ => return None,
+        }
+        Some(v)
     }
 
     pub fn is_cleaning(&self) -> bool {
@@ -371,9 +392,25 @@ pub fn shown(p: &Plan) -> impl Iterator<Item = (&'static str, Shown)> + '_ {
 
 pub fn draw(f: &mut Frame, app: &App, area: Rect) {
     let t = &app.theme;
-    let w = 88.min(area.width.saturating_sub(4));
+    // The question is in the middle. Once it's answered, out of the way of
+    // the map, where things disappear.
+    let pane = {
+        let body = Rect {
+            y: area.y + 1,
+            height: area.height.saturating_sub(2),
+            ..area
+        };
+        let p = super::ui::panes(body, app.inspector);
+        p.about.filter(|_| p.map.is_some()).unwrap_or(p.list)
+    };
+    let asking = matches!(app.cleaning, Some(Cleaning::Confirm(_)));
+    let w = if asking {
+        88.min(area.width.saturating_sub(4))
+    } else {
+        pane.width
+    };
     let inner = w.saturating_sub(4) as usize;
-    let room = area.height.saturating_sub(4) as usize;
+    let room = if asking { area.height } else { pane.height }.saturating_sub(4) as usize;
     let (title, lines, keys): (_, _, &[(&str, &str)]) = match &app.cleaning {
         None => return,
         Some(Cleaning::Confirm(p)) => (
@@ -402,14 +439,10 @@ pub fn draw(f: &mut Frame, app: &App, area: Rect) {
                 keys,
             )
         }
-        Some(Cleaning::Over(p, r)) => {
+        Some(Cleaning::Over(p, _, r)) => {
             let left = app.data.as_ref().filter(|_| !app.loading);
             let left = left.map(|d| d.analysis.total_bytes);
-            (
-                "clean up",
-                over(t, p, r, left, inner, room),
-                &[("⏎", "done")],
-            )
+            ("clean up", over(t, p, r, left, inner), &[("⏎", "done")])
         }
     };
     let mut foot = vec![Span::raw(" ")];
@@ -417,12 +450,22 @@ pub fn draw(f: &mut Frame, app: &App, area: Rect) {
         foot.push(Span::styled(k.to_string(), t.accent()));
         foot.push(Span::styled(format!(" {v}  "), t.muted()));
     }
-    let h = (lines.len() as u16 + 4).min(area.height);
-    let at = Rect {
-        x: area.x + (area.width - w) / 2,
-        y: area.y + (area.height - h) / 2,
-        width: w,
-        height: h,
+    // What went wrong can take more than the pane has.
+    let h = lines.len() as u16 + 4;
+    let at = if !asking && h <= pane.height {
+        pane
+    } else {
+        let h = h.min(area.height);
+        Rect {
+            x: if asking {
+                area.x + (area.width - w) / 2
+            } else {
+                pane.x
+            },
+            y: area.y + (area.height - h) / 2,
+            width: w,
+            height: h,
+        }
     };
     f.render_widget(Clear, at);
     let b = block(
@@ -521,7 +564,7 @@ fn part_way(p: &Plan, k: f64) -> Progress {
         },
         bytes: (p.bytes as f64 * k) as u64,
         paths: (p.paths.len() as f64 * k) as usize,
-        last: "rustc-1.89.0".into(),
+        gone: vec![],
     }
 }
 
@@ -545,33 +588,27 @@ fn running(
         .steps
         .get(now.step)
         .is_none_or(|s| s.kind == StepKind::Collect);
-    let head = vec![
-        Span::styled(format!("{} ", bytes(now.bytes)), t.heading()),
-        Span::styled(
-            format!("of {} freed   {:.0}%", bytes(p.bytes), k * 100.0),
-            t.muted(),
-        ),
-    ];
+    let pct = format!("{:.0}%", k * 100.0);
+    let freed = format!("{} of {} freed", bytes(now.bytes), bytes(p.bytes));
+    let gap = w.saturating_sub(freed.width() + pct.width());
+    let full = (w as f64 * k).round() as usize;
     let count = format!(
         "{} of {}",
         now.paths,
         plural(p.paths.len() as u64, "path", "paths")
     );
-    let last = match (collecting, now.last.is_empty()) {
-        (false, _) => String::new(),
-        (true, true) => "asking Nix what's still needed…".into(),
-        (true, false) => now.last.clone(),
-    };
-    let eating = collecting && tick / 3 % 2 == 1;
-    let mut out = with_panda(
-        t,
-        Some((1.0 - k, eating)),
-        [head, vec![Span::styled(count, t.muted())]],
-        &last,
-        w,
-        room,
-        p.steps.len(),
-    );
+    let mut out = vec![
+        Line::from(vec![
+            Span::styled(freed, t.heading()),
+            Span::raw(" ".repeat(gap)),
+            Span::styled(pct, t.heading()),
+        ]),
+        Line::from(vec![
+            Span::styled("━".repeat(full), t.accent()),
+            Span::styled("─".repeat(w - full), t.border()),
+        ]),
+        Line::from(Span::styled(count, t.muted())),
+    ];
     if p.steps.len() > 1 {
         out.push(Line::from(""));
         for (i, s) in p.steps.iter().enumerate() {
@@ -584,6 +621,23 @@ fn running(
             out.extend(step_lines(t, mark, style, s, w));
         }
     }
+    // What's going, the latest first, in what room is left.
+    let rest = room.saturating_sub(out.len() + 1);
+    if collecting && rest > 0 {
+        out.push(Line::from(""));
+        if now.gone.is_empty() {
+            let s = "asking Nix what's still needed…";
+            out.push(Line::from(Span::styled(s, t.muted())));
+        }
+        for (i, base) in now.gone.iter().rev().take(rest).enumerate() {
+            let name = base.get(33..).unwrap_or(base);
+            let style = if i == 0 { Style::new() } else { t.muted() };
+            out.push(Line::from(vec![
+                Span::styled("− ", t.dead()),
+                Span::styled(ellipsize(name, w.saturating_sub(2)), style),
+            ]));
+        }
+    }
     out
 }
 
@@ -593,11 +647,9 @@ fn over(
     r: &Result<Progress, Failure>,
     store: Option<u64>,
     w: usize,
-    room: usize,
 ) -> Vec<Line<'static>> {
     let f = match r {
         Ok(done) => {
-            let head = Span::styled(format!("{} freed", bytes(done.bytes)), t.heading());
             let mut what = plural(done.paths as u64, "path", "paths");
             if p.generations > 0 {
                 let g = plural(p.generations as u64, "generation", "generations");
@@ -607,18 +659,15 @@ fn over(
                 Some(b) => format!("Your Nix store is {} now.", bytes(b)),
                 None => "Measuring your Nix store…".into(),
             };
-            return with_panda(
-                t,
-                None,
-                [
-                    vec![head],
-                    vec![Span::styled(format!("{what} deleted"), t.muted())],
-                ],
-                &now,
-                w,
-                room,
-                0,
-            );
+            return vec![
+                Line::from(vec![
+                    Span::styled("✓ ", t.live()),
+                    Span::styled(format!("{} freed", bytes(done.bytes)), t.heading()),
+                ]),
+                Line::from(""),
+                Line::from(format!("{what} deleted.")),
+                Line::from(now),
+            ];
         }
         Err(f) => f,
     };
@@ -657,143 +706,6 @@ fn over(
         out.extend(text(&format!("$ {}", step.command()), t.accent(), w));
     } else if step.kind != StepKind::Collect {
         out.extend(text("Nothing was deleted from the store.", Style::new(), w));
-    }
-    out
-}
-
-// --- the panda ------------------------------------------------------------------------
-
-/// Two pixels to a cell, one above the other. W is white fur, K dark fur,
-/// e an eye, n the nose, m the mouth.
-const PANDA: [&str; 18] = [
-    "...KK..........KK...",
-    "..KKKK........KKKK..",
-    "..KKKKWWWWWWWWKKKK..",
-    "...KKWWWWWWWWWWKK...",
-    "....WWWWWWWWWWWW....",
-    "...WWKKKWWWWKKKWW...",
-    "...WKKeKWWWWKeKKW...",
-    "...WKKKKWWWWKKKKW...",
-    "...WKKKWWnnWWKKKW...",
-    "...WWWWWWnnWWWWWW...",
-    "....WWWWWWWWWWWW....",
-    ".....WWWWmmWWWW.....",
-    "......WWWWWWWW......",
-    "...KKKKKKKKKKKKKK...",
-    "..KKKKWWWWWWWWKKKK..",
-    "..KKKWWWWWWWWWWKKK..",
-    "..KKKKWWWWWWWWKKKK..",
-    "...KKKKK....KKKKK...",
-];
-const PANDA_W: usize = 20;
-/// Where the bamboo goes in.
-const MOUTH: (usize, usize) = (11, 11);
-
-/// The panda on the left, what there is to say on the right. `bamboo`: how
-/// much is left to eat (1 is all of it), and whether the mouth is open.
-fn with_panda(
-    t: &Theme,
-    bamboo: Option<(f64, bool)>,
-    say: [Vec<Span<'static>>; 2],
-    last: &str,
-    w: usize,
-    room: usize,
-    more: usize,
-) -> Vec<Line<'static>> {
-    let h = PANDA.len() / 2;
-    let gap = 2;
-    let side = w.saturating_sub(PANDA_W + gap);
-    let left = bamboo.map_or(0.0, |(l, _)| l);
-    let [head, count] = say;
-    if !t.color || room < h + more + 1 || side < 24 {
-        // No room, or no colours, for a proper one.
-        let face = match bamboo {
-            Some((_, true)) => "(•o•) ",
-            Some(_) => "(•ᴥ•) ",
-            None => "(^ᴥ^) ",
-        };
-        let mut first = vec![Span::styled(face, t.heading())];
-        first.extend(head);
-        let mut out = vec![Line::from(first)];
-        if bamboo.is_some() {
-            let n = (w as f64 * (1.0 - left)).round() as usize;
-            out.push(Line::from(vec![
-                Span::styled("━".repeat(n), t.live()),
-                Span::styled("─".repeat(w - n.min(w)), t.border()),
-            ]));
-        }
-        let mut line = count;
-        line.push(Span::styled(
-            format!("   {}", ellipsize(last, w.saturating_sub(30))),
-            t.muted(),
-        ));
-        out.push(Line::from(line));
-        return out;
-    }
-    let true_color = matches!(t.text, Color::Rgb(..));
-    let c = |r, g, b, i| {
-        if true_color {
-            Color::Rgb(r, g, b)
-        } else {
-            Color::Indexed(i)
-        }
-    };
-    let fur = c(238, 238, 242, 255);
-    let dark = c(74, 78, 98, 239);
-    let ink = c(28, 30, 38, 234);
-    let pixel = |x: usize, y: usize| -> Option<Color> {
-        match PANDA[y].as_bytes()[x] {
-            b'W' => Some(fur),
-            b'K' => Some(dark),
-            // Asleep, or just very pleased.
-            b'e' if bamboo.is_none() => Some(dark),
-            b'e' => Some(fur),
-            b'n' => Some(ink),
-            b'm' => Some(match bamboo {
-                Some((_, true)) => ink,
-                _ => c(200, 150, 160, 174),
-            }),
-            _ => None,
-        }
-    };
-    // From the mouth to the edge.
-    let stalk = w.saturating_sub(MOUTH.0);
-    let uneaten = match bamboo {
-        Some((l, _)) if l > 0.0 => ((stalk as f64 * l).round() as usize).max(1),
-        _ => 0,
-    };
-    let stem = |x: usize| -> Option<Color> {
-        let i = x.checked_sub(MOUTH.0)?;
-        (i < uneaten).then(|| match i % 8 {
-            7 => c(190, 225, 140, 150),
-            _ => c(120, 185, 95, 107),
-        })
-    };
-    let mut out = Vec::new();
-    let mut say: Vec<Option<Vec<Span>>> = vec![None; h];
-    say[1] = Some(head);
-    say[2] = Some(count);
-    say[7] = Some(vec![Span::styled(ellipsize(last, side), t.muted())]);
-    for (row, words) in say.into_iter().enumerate() {
-        let mut spans = Vec::new();
-        let has_stem = row == MOUTH.1 / 2;
-        let width = if has_stem { w } else { PANDA_W };
-        for x in 0..width {
-            let at = |y| if x < PANDA_W { pixel(x, y) } else { None };
-            let stem = if has_stem { stem(x) } else { None };
-            let (top, bottom) = (at(row * 2), stem.or(at(row * 2 + 1)));
-            spans.push(match (top, bottom) {
-                (None, None) => Span::raw(" "),
-                (Some(a), None) => Span::styled("▀", Style::new().fg(a)),
-                (None, Some(b)) => Span::styled("▄", Style::new().fg(b)),
-                (Some(a), Some(b)) => Span::styled("▀", Style::new().fg(a).bg(b)),
-            });
-        }
-        if let Some(words) = words {
-            spans.push(Span::raw(" ".repeat(gap)));
-            spans.extend(words);
-        }
-        out.push(Line::from(spans));
     }
     out
 }

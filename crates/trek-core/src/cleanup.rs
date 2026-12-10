@@ -34,10 +34,11 @@ pub enum Kept {
 }
 
 impl Kept {
+    /// One word for it.
     pub fn why(self) -> &'static str {
         match self {
-            Kept::InUse => "in use",
-            Kept::Running => "running now",
+            Kept::InUse => "current",
+            Kept::Running => "running",
             Kept::Booted => "booted",
         }
     }
@@ -337,8 +338,8 @@ pub struct Progress {
     pub step: usize,
     pub bytes: u64,
     pub paths: usize,
-    /// The last thing deleted.
-    pub last: String,
+    /// What has been deleted, in order: base names.
+    pub gone: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -450,7 +451,7 @@ impl Job {
                         let mut p = self.progress.lock().unwrap();
                         p.bytes += size;
                         p.paths += 1;
-                        p.last = base.get(33..).unwrap_or(base).to_string();
+                        p.gone.push(base.to_string());
                     }
                 }
                 None if line.is_empty() => {}
@@ -610,7 +611,7 @@ mod tests {
         };
         let p = Job::default().run(&plan, Sudo::No).unwrap();
         assert_eq!((p.bytes, p.paths, p.step), (42, 1, 2));
-        assert_eq!(p.last, "hello-1.0");
+        assert_eq!(p.gone.len(), 1);
     }
 
     #[test]

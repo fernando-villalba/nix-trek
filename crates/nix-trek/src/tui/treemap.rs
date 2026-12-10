@@ -33,6 +33,8 @@ pub struct Highlight<'a> {
     pub path: Option<u32>,
     /// These paths; the rest fade.
     pub set: Option<&'a [bool]>,
+    /// These have been deleted: holes.
+    pub gone: Option<&'a [bool]>,
 }
 
 pub fn group(d: &Loaded, title: &str, dead: bool, paths: impl Iterator<Item = u32>) -> Group {
@@ -425,13 +427,19 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
             boxes.push(inner);
         } else if n < g.top.len() {
             let within = hi.path.filter(|p| g.top[n..].contains(p));
+            let gone = |&p: &u32| hi.gone.is_some_and(|g| g[p as usize]);
+            let rest = || g.top[n..].iter().filter(|p| !gone(p));
+            let (left, left_bytes) = match hi.gone {
+                Some(_) => (rest().count(), rest().map(|&p| size(p)).sum()),
+                None => (g.paths - n, g.bytes - named),
+            };
             strips.push(Strip {
                 x0,
                 x1,
                 y: y1 - 1,
                 texts: {
-                    let n = count((g.paths - n) as u64);
-                    let left = bytes(g.bytes - named);
+                    let n = count(left as u64);
+                    let left = bytes(left_bytes);
                     [
                         format!("+ {n} smaller · {left}"),
                         format!("+ {n} · {left}"),
@@ -456,6 +464,9 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
                 (None, Some(want)) => g.top[n..].contains(&want),
                 _ => false,
             };
+            if p.is_some_and(|p| hi.gone.is_some_and(|g| g[p as usize])) {
+                continue;
+            }
             let is = p.is_some() && *p == hi.path;
             if let (true, Some(want)) = (is || within, hi.path) {
                 let name = d.snapshot.display_name(want);
