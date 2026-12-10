@@ -15,6 +15,7 @@ use std::io::{IsTerminal, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use trek_core::explore::Explorer;
 use trek_core::load::{Loaded, load};
 use trek_core::report::{self, Resolved};
 use trek_core::roots::Sudo;
@@ -66,146 +67,171 @@ Output is coloured on a terminal and plain (tab-separated, raw bytes) when piped
 nix-trek only reads, except for `cleanup` (and `x` in the app), which shows the Nix commands
 it will run and asks first. It never writes to the store or its database itself.";
 
+/// What to do, with the options that only it has.
 #[derive(Debug, PartialEq)]
 enum Cmd {
     Tui,
-    Status,
-    Installed,
-    Cleanup,
-    Preview,
-    /// What for. Empty: only to update the list.
-    Find(String),
+    Status {
+        watch: bool,
+    },
+    /// `config`: read it, to say who asked for what.
+    Installed {
+        config: bool,
+    },
+    Find {
+        query: String,
+        update: bool,
+    },
+    Preview {
+        release: bool,
+    },
+    /// `older_than`: days.
+    Cleanup {
+        older_than: Option<u64>,
+        yes: bool,
+    },
     Roots,
     Shared,
-    Impact(String),
     Why(String),
-    Needs(String),
-    Closure(String),
+    /// What something needs: to run, or to build.
+    Needs {
+        what: String,
+        build: bool,
+    },
+    Closure {
+        what: String,
+        build: bool,
+    },
+    Impact(String),
     Config,
     Help,
     Version,
 }
 
+#[derive(Debug)]
 struct Args {
     cmd: Cmd,
     json: bool,
-    watch: bool,
-    build: bool,
-    no_config: bool,
-    /// Days.
-    older_than: Option<u64>,
-    yes: bool,
-    update: bool,
-    release: bool,
     sudo: bool,
+    /// Settings given as flags.
     flags: HashMap<&'static str, String>,
 }
 
-fn parse_args() -> Result<Args, String> {
+fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
     use lexopt::prelude::*;
-    let mut p = lexopt::Parser::from_env();
-    let mut a = Args {
-        cmd: Cmd::Tui,
-        json: false,
-        watch: false,
-        build: false,
-        no_config: false,
-        older_than: None,
-        yes: false,
-        update: false,
-        release: false,
-        sudo: false,
-        flags: HashMap::new(),
+    const OF_ONE_COMMAND: [&str; 6] = ["watch", "build", "no-config", "yes", "update", "release"];
+    let mut words: Vec<String> = Vec::new();
+    let mut switches: Vec<&'static str> = Vec::new();
+    let mut older_than = None;
+    let mut flags = HashMap::new();
+    let (mut json, mut sudo, mut about) = (false, false, None);
+    let text = |v: Result<std::ffi::OsString, lexopt::Error>| {
+        v.and_then(|v| v.string()).map_err(|e| e.to_string())
     };
-    let mut positional: Vec<String> = Vec::new();
     while let Some(arg) = p.next().map_err(|e| e.to_string())? {
         match arg {
-            Short('h') | Long("help") => a.cmd = Cmd::Help,
-            Short('V') | Long("version") => a.cmd = Cmd::Version,
-            Long("json") => a.json = true,
-            Long("watch") => a.watch = true,
-            Long("build") => a.build = true,
-            Long("no-config") => a.no_config = true,
-            Long("yes") => a.yes = true,
-            Long("release") => a.release = true,
-            Long("update") => a.update = true,
+            Short('h') | Long("help") => about = Some(Cmd::Help),
+            Short('V') | Long("version") => about = Some(Cmd::Version),
+            Long("json") => json = true,
+            Long("sudo") => sudo = true,
             Long("older-than") => {
-                let v = p.value().and_then(|v| v.string());
-                let v = v.map_err(|e| e.to_string())?;
+                let v = text(p.value())?;
                 let days = v.strip_suffix('d').unwrap_or(&v).parse();
-                a.older_than = Some(
+                older_than = Some(
                     days.map_err(|_| format!("--older-than takes days, like 30d, not `{v}`"))?,
                 );
             }
-            Long("sudo") => a.sudo = true,
-            Long(name) if SETTINGS.iter().any(|s| s.key == name) => {
-                let key = SETTINGS.iter().find(|s| s.key == name).unwrap().key;
-                let v = p.value().map_err(|e| e.to_string())?;
-                a.flags.insert(key, v.string().map_err(|e| e.to_string())?);
+            Long(name) => {
+                if let Some(s) = OF_ONE_COMMAND.iter().find(|s| **s == name) {
+                    switches.push(s);
+                } else if let Some(s) = SETTINGS.iter().find(|s| s.key == name) {
+                    flags.insert(s.key, text(p.value())?);
+                } else {
+                    return Err(Long(name).unexpected().to_string());
+                }
             }
-            Value(v) => positional.push(v.string().map_err(|e| e.to_string())?),
+            Value(v) => words.push(text(Ok(v))?),
             _ => return Err(arg.unexpected().to_string()),
         }
     }
-    if matches!(a.cmd, Cmd::Help | Cmd::Version) {
-        return Ok(a);
+    let mut args = Args {
+        cmd: Cmd::Help,
+        json,
+        sudo,
+        flags,
+    };
+    if let Some(cmd) = about {
+        args.cmd = cmd;
+        return Ok(args);
     }
-    let mut pos = positional.into_iter();
-    a.cmd = match pos.next().as_deref() {
-        None | Some("tui") => Cmd::Tui,
-        Some("status") => Cmd::Status,
-        Some("installed") => Cmd::Installed,
-        Some("preview") => Cmd::Preview,
-        Some("cleanup") => Cmd::Cleanup,
-        Some("find") => {
-            let words: Vec<String> = pos.by_ref().collect();
-            if words.is_empty() && !a.update {
+
+    let mut words = words.into_iter();
+    let name = words.next().unwrap_or("tui".into());
+    let mut given = |switch: &str| {
+        let at = switches.iter().position(|s| *s == switch);
+        at.map(|i| switches.remove(i)).is_some()
+    };
+    let mut what = || {
+        words
+            .next()
+            .ok_or_else(|| format!("{name} needs a store path or a name: nix-trek {name} hello"))
+    };
+    args.cmd = match name.as_str() {
+        "tui" => Cmd::Tui,
+        "status" => Cmd::Status {
+            watch: given("watch"),
+        },
+        "installed" => Cmd::Installed {
+            config: !given("no-config"),
+        },
+        "find" => {
+            let query = words.by_ref().collect::<Vec<_>>().join(" ");
+            let update = given("update");
+            if query.is_empty() && !update {
                 return Err("find needs something to look for: nix-trek find pg_isready".into());
             }
-            Cmd::Find(words.join(" "))
+            Cmd::Find { query, update }
         }
-        Some("roots") => Cmd::Roots,
-        Some("shared") => Cmd::Shared,
-        Some("config") => Cmd::Config,
-        Some("help") => Cmd::Help,
-        Some(c @ ("impact" | "why" | "needs" | "closure")) => {
-            let q = pos.next().ok_or(format!(
-                "{c} needs a store path or a name: nix-trek {c} hello"
-            ))?;
-            match c {
-                "impact" => Cmd::Impact(q),
-                "why" => Cmd::Why(q),
-                "needs" => Cmd::Needs(q),
-                _ => Cmd::Closure(q),
+        "preview" => Cmd::Preview {
+            release: given("release"),
+        },
+        "cleanup" => {
+            let yes = given("yes");
+            if yes && json {
+                return Err("--json only shows what a cleanup would do; leave out --yes".into());
+            }
+            Cmd::Cleanup {
+                older_than: older_than.take(),
+                yes,
             }
         }
-        Some(other) => return Err(format!("unknown command `{other}` (try --help)")),
+        "roots" => Cmd::Roots,
+        "shared" => Cmd::Shared,
+        "why" => Cmd::Why(what()?),
+        "impact" => Cmd::Impact(what()?),
+        "needs" => Cmd::Needs {
+            what: what()?,
+            build: given("build"),
+        },
+        "closure" => Cmd::Closure {
+            what: what()?,
+            build: given("build"),
+        },
+        "config" => Cmd::Config,
+        "help" => Cmd::Help,
+        other => return Err(format!("unknown command `{other}` (try --help)")),
     };
-    if let Some(extra) = pos.next() {
+    if let Some(extra) = words.next() {
         return Err(format!("unexpected argument `{extra}`"));
     }
-    if a.watch && a.cmd != Cmd::Status {
-        return Err("--watch works with `status` only".into());
+    let left = switches.first().copied();
+    if let Some(s) = left.or(older_than.map(|_| "older-than")) {
+        return Err(match name.as_str() {
+            "tui" => format!("--{s} needs a command to go with (try --help)"),
+            _ => format!("--{s} doesn't go with `{name}` (try --help)"),
+        });
     }
-    if a.no_config && a.cmd != Cmd::Installed {
-        return Err("--no-config works with `installed` only".into());
-    }
-    if (a.older_than.is_some() || a.yes) && a.cmd != Cmd::Cleanup {
-        return Err("--older-than and --yes work with `cleanup` only".into());
-    }
-    if a.update && !matches!(a.cmd, Cmd::Find(_)) {
-        return Err("--update works with `find` only".into());
-    }
-    if a.release && a.cmd != Cmd::Preview {
-        return Err("--release works with `preview` only".into());
-    }
-    if a.yes && a.json {
-        return Err("--json only shows what a cleanup would do; leave out --yes".into());
-    }
-    if a.build && !matches!(a.cmd, Cmd::Needs(_) | Cmd::Closure(_)) {
-        return Err("--build works with `needs` and `closure` only".into());
-    }
-    Ok(a)
+    Ok(args)
 }
 
 fn load_options(s: &Settings) -> LoadOptions {
@@ -262,15 +288,67 @@ unsafe extern "C" {
     fn signal(signum: i32, handler: usize) -> usize;
 }
 
-fn main() -> ExitCode {
-    // Rust ignores SIGPIPE, so printing into a closed pipe (`nix-trek roots
-    // | head`) would panic. Restore the default: end quietly, like any
-    // Unix tool. SIGPIPE is 13 and SIG_DFL is 0 on Linux and macOS.
-    // SAFETY: setting a signal disposition to the default is always sound.
-    unsafe {
-        signal(13, 0);
+/// How to answer: what every command needs to know.
+struct Run {
+    json: bool,
+    sudo: bool,
+    settings: Settings,
+    painter: Painter,
+    /// Piped: plain text, for other programs.
+    plain: bool,
+    opts: LoadOptions,
+}
+
+impl Run {
+    /// A document as JSON, or as text.
+    fn print<T: serde::Serialize>(&self, doc: &T, text: impl FnOnce() -> String) {
+        if self.json {
+            print_json(doc, true);
+        } else {
+            print!("{}", text());
+        }
     }
-    let args = match parse_args() {
+
+    fn fail(&self, kind: &str, message: &str) -> ExitCode {
+        fail(self.json, kind, message, 1)
+    }
+
+    fn load(&self) -> Result<Loaded, ExitCode> {
+        let sudo = if self.sudo { Sudo::Ask } else { Sudo::No };
+        let l = load(&self.opts, sudo).map_err(|e| self.fail("load", &e))?;
+        timings(&l);
+        Ok(l)
+    }
+
+    /// `load`, for what has no honest answer without the roots: everything
+    /// would look like garbage.
+    fn load_with_roots(&self) -> Result<Loaded, ExitCode> {
+        let l = self.load()?;
+        match &l.roots_error {
+            Some(e) => Err(self.fail("roots_unavailable", &no_roots(e))),
+            None => Ok(l),
+        }
+    }
+
+    /// `load`, for what is still true without them; and the exit code.
+    fn load_anyway(&self) -> Result<(Loaded, ExitCode), ExitCode> {
+        let l = self.load()?;
+        let Some(e) = &l.roots_error else {
+            return Ok((l, ExitCode::SUCCESS));
+        };
+        if !self.json {
+            eprintln!("nix-trek: {}", no_roots(e));
+        }
+        Ok((l, ExitCode::from(1)))
+    }
+}
+
+fn no_roots(e: &str) -> String {
+    format!("could not read GC roots, so nothing can be said about what is kept: {e}")
+}
+
+fn main() -> ExitCode {
+    let args = match parse_args(lexopt::Parser::from_env()) {
         Ok(a) => a,
         Err(e) => {
             // Usage errors are JSON too when --json was asked for.
@@ -278,17 +356,6 @@ fn main() -> ExitCode {
             return fail(json, "usage", &e, 2);
         }
     };
-    match args.cmd {
-        Cmd::Help => {
-            println!("{HELP}");
-            return ExitCode::SUCCESS;
-        }
-        Cmd::Version => {
-            println!("nix-trek {}", report::VERSION);
-            return ExitCode::SUCCESS;
-        }
-        _ => {}
-    }
     let settings = match Settings::resolve(&args.flags) {
         Ok(s) => s,
         Err(e) => return fail(args.json, "usage", &e, 2),
@@ -299,286 +366,258 @@ fn main() -> ExitCode {
         "never" => false,
         _ => stdout_tty && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty()),
     };
-    let painter = Painter {
-        color,
-        truecolor: style::truecolor(),
-    };
-    let plain = !stdout_tty;
-    let opts = load_options(&settings);
-
-    match args.cmd {
-        Cmd::Config => {
-            if args.json {
-                let v: Vec<_> = SETTINGS
-                    .iter()
-                    .map(|s| {
-                        let e = settings.entry(s.key);
-                        serde_json::json!({"key": s.key, "env": env_name(s.key), "value": e.value, "origin": e.origin.label()})
-                    })
-                    .collect();
-                print_json(
-                    &serde_json::json!({"schema": report::SCHEMA, "file": settings.file, "settings": v}),
-                    true,
-                );
-            } else {
-                let file = settings::config_file();
-                println!(
-                    "config file: {}",
-                    match (&settings.file, &file) {
-                        (Some(f), _) => format!("{} (in use)", f.display()),
-                        (None, Some(f)) => format!("{} (not present; that's fine)", f.display()),
-                        (None, None) => "none".into(),
-                    }
-                );
-                println!();
-                for s in SETTINGS {
-                    let e = settings.entry(s.key);
-                    println!(
-                        "{:<8} {:<28} from {:<12} [{}]",
-                        s.key,
-                        e.value,
-                        e.origin.label(),
-                        env_name(s.key)
-                    );
-                    println!("         {}", s.help);
-                }
-            }
-            ExitCode::SUCCESS
-        }
-        Cmd::Tui => {
-            if let Ok(size) = std::env::var("NIX_TREK_SNAPSHOT") {
-                let keys = std::env::var("NIX_TREK_KEYS").unwrap_or_default();
-                return match tui::snapshot(opts, &size, &keys, settings.get("flake")) {
-                    Ok(text) => {
-                        print!("{text}");
-                        ExitCode::SUCCESS
-                    }
-                    Err(e) => fail(false, "snapshot", &e, 1),
-                };
-            }
-            if !stdout_tty || !std::io::stdin().is_terminal() {
-                return fail(
-                    false,
-                    "usage",
-                    "the full-screen app needs a terminal; try `nix-trek status` (or --help)",
-                    2,
-                );
-            }
-            match tui::run(opts, color, args.sudo, settings.get("flake")) {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(e) => fail(false, "tui", &e, 1),
-            }
-        }
-        Cmd::Preview => run_preview(&args, &settings, &painter, plain),
-        Cmd::Find(ref q) if args.update => match update_list(args.json) {
-            Err(e) => fail(args.json, "download", &e, 1),
-            Ok(_) if q.is_empty() => ExitCode::SUCCESS,
-            Ok(list) => run_find(&args, q, Some(list), &opts, &painter, plain),
+    let run = Run {
+        json: args.json,
+        sudo: args.sudo,
+        painter: Painter {
+            color,
+            truecolor: style::truecolor(),
         },
-        Cmd::Find(ref q) => {
-            let list = trek_core::nixpkgs::Packages::load();
-            run_find(&args, q, list, &opts, &painter, plain)
-        }
-        Cmd::Status if args.watch => watch_status(&opts, &painter, plain, args.json, args.sudo),
-        cmd => {
-            let l = match load(&opts, if args.sudo { Sudo::Ask } else { Sudo::No }) {
-                Ok(l) => l,
-                Err(e) => return fail(args.json, "load", &e, 1),
-            };
-            timings(&l);
-            let code = if l.roots_error.is_some() { 1 } else { 0 };
-            if let Some(e) = &l.roots_error {
-                // Without roots everything looks garbage. `status` still prints
-                // (store size is right, and its warning says the rest is
-                // not); `roots` and `impact` have no honest answer at all.
-                let msg = format!(
-                    "could not read GC roots, so nothing can be said about what is kept: {e}"
-                );
-                if !matches!(cmd, Cmd::Status | Cmd::Needs(_) | Cmd::Closure(_)) {
-                    return fail(args.json, "roots_unavailable", &msg, 1);
-                }
-                if !args.json {
-                    eprintln!("nix-trek: {msg}");
-                }
-            }
-            match cmd {
-                Cmd::Status => {
-                    if args.json {
-                        print_json(&report::status(&l), true);
-                    } else {
-                        print!("{}", cli::status(&l, &painter, plain));
-                    }
-                }
-                Cmd::Roots => {
-                    if args.json {
-                        print_json(&report::roots_doc(&l), true);
-                    } else {
-                        print!("{}", cli::roots(&l, &painter, plain));
-                    }
-                }
-                Cmd::Cleanup => {
-                    let (plan, doc) = report::cleanup_doc(&l, args.older_than);
-                    if args.json {
-                        print_json(&doc, true);
-                        return ExitCode::SUCCESS;
-                    }
-                    print!("{}", cli::cleanup(&doc, &painter, plain));
-                    if plan.is_empty() || !(args.yes || agreed()) {
-                        return ExitCode::SUCCESS;
-                    }
-                    return run_cleanup(&plan);
-                }
-                Cmd::Installed => {
-                    use trek_core::installed;
-                    let config = if args.no_config {
-                        None
-                    } else {
-                        installed::find_config(settings.get("flake"), l.system.nixos)
-                            .map(|c| installed::read_config(&c))
-                    };
-                    if let Some(Ok(o)) = &config {
-                        installed::remember(o, &l);
-                    }
-                    let doc = report::installed_doc(&l, config.as_ref());
-                    if args.json {
-                        print_json(&doc, true);
-                    } else {
-                        print!("{}", cli::installed(&doc, &painter, plain));
-                        if let Some(e) = &doc.config.error {
-                            eprintln!(
-                                "nix-trek: could not read your config, so this can't say who asked for what: {e}"
-                            );
-                        }
-                    }
-                }
-                Cmd::Shared => {
-                    let sh = trek_core::sharing::sharing(&l.snapshot, &l.analysis);
-                    if args.json {
-                        print_json(&report::shared_doc(&l, &sh), true);
-                    } else {
-                        print!("{}", cli::shared(&l, &sh, &painter, plain));
-                    }
-                }
-                Cmd::Impact(ref q) | Cmd::Why(ref q) | Cmd::Needs(ref q) | Cmd::Closure(ref q) => {
-                    match report::resolve(&l, q) {
-                        Resolved::Found(id) => {
-                            let mut e = trek_core::explore::Explorer::new(&l.snapshot);
-                            let all = matches!(cmd, Cmd::Closure(_));
-                            if args.build {
-                                let Some(doc) = report::build_doc(&l, &mut e, id, all) else {
-                                    return fail(
-                                        args.json,
-                                        "no_recipe",
-                                        &format!(
-                                            "no recipe (.drv) on this machine makes {}",
-                                            l.snapshot.full_path(id)
-                                        ),
-                                        1,
-                                    );
-                                };
-                                if args.json {
-                                    print_json(&doc, true);
-                                } else {
-                                    print!("{}", cli::build(&doc, &painter, plain));
-                                }
-                                return ExitCode::from(code);
-                            }
-                            match (&cmd, args.json) {
-                                (Cmd::Impact(_), true) => {
-                                    print_json(&report::impact_doc(&l, id), true)
-                                }
-                                (Cmd::Impact(_), false) => {
-                                    print!("{}", cli::impact(&l, id, &painter, plain))
-                                }
-                                (Cmd::Why(_), true) => {
-                                    print_json(&report::why_doc(&l, &mut e, id), true)
-                                }
-                                (Cmd::Why(_), false) => {
-                                    print!("{}", cli::why(&l, &mut e, id, &painter, plain))
-                                }
-                                (_, true) => {
-                                    print_json(&report::closure_doc(&l, &mut e, id, all), true)
-                                }
-                                (_, false) => {
-                                    print!("{}", cli::closure(&l, &mut e, id, all, &painter, plain))
-                                }
-                            }
-                        }
-                        Resolved::NotFound => {
-                            return fail(
-                                args.json,
-                                "not_found",
-                                &format!("no store path matches `{q}`"),
-                                1,
-                            );
-                        }
-                        Resolved::Ambiguous(ids) => {
-                            let names: Vec<String> = ids
-                                .iter()
-                                .take(10)
-                                .map(|&i| l.snapshot.full_path(i))
-                                .collect();
-                            let more = if ids.len() > 10 {
-                                format!("\n  … and {} more", ids.len() - 10)
-                            } else {
-                                String::new()
-                            };
-                            return fail(
-                                args.json,
-                                "ambiguous",
-                                &format!(
-                                    "`{q}` matches {} store paths; give the full path:\n  {}{more}",
-                                    ids.len(),
-                                    names.join("\n  ")
-                                ),
-                                1,
-                            );
-                        }
-                    }
-                }
-                _ => unreachable!(),
-            }
-            ExitCode::from(code)
+        plain: !stdout_tty,
+        opts: load_options(&settings),
+        settings,
+    };
+    if args.cmd != Cmd::Tui {
+        // Rust ignores SIGPIPE, so printing into a closed pipe (`nix-trek
+        // roots | head`) would panic. Restore the default: end quietly, like
+        // any Unix tool. SIGPIPE is 13 and SIG_DFL is 0 on Linux and macOS.
+        // SAFETY: setting a signal disposition to the default is always
+        // sound.
+        unsafe {
+            signal(13, 0);
         }
     }
+    let done = match args.cmd {
+        Cmd::Help => {
+            println!("{HELP}");
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Version => {
+            println!("nix-trek {}", report::VERSION);
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Config => Ok(show_config(&run)),
+        Cmd::Tui => Ok(open_app(run)),
+        Cmd::Status { watch: true } => Ok(watch_status(&run)),
+        Cmd::Status { watch: false } => status(&run),
+        Cmd::Installed { config } => installed(&run, config),
+        Cmd::Find { query, update } => find(&run, &query, update),
+        Cmd::Preview { release } => Ok(preview(&run, release)),
+        Cmd::Cleanup { older_than, yes } => cleanup(&run, older_than, yes),
+        Cmd::Roots => run.load_with_roots().map(|l| {
+            run.print(&report::roots_doc(&l), || {
+                cli::roots(&l, &run.painter, run.plain)
+            });
+            ExitCode::SUCCESS
+        }),
+        Cmd::Shared => run.load_with_roots().map(|l| {
+            let sh = trek_core::sharing::sharing(&l.snapshot, &l.analysis);
+            run.print(&report::shared_doc(&l, &sh), || {
+                cli::shared(&l, &sh, &run.painter, run.plain)
+            });
+            ExitCode::SUCCESS
+        }),
+        Cmd::Why(q) => why(&run, &q),
+        Cmd::Impact(q) => impact(&run, &q),
+        Cmd::Needs { what, build } => needs(&run, &what, build, false),
+        Cmd::Closure { what, build } => needs(&run, &what, build, true),
+    };
+    done.unwrap_or_else(|failed| failed)
 }
 
-fn run_find(
-    args: &Args,
-    q: &str,
-    list: Option<trek_core::nixpkgs::Packages>,
-    opts: &LoadOptions,
-    painter: &Painter,
-    plain: bool,
-) -> ExitCode {
-    let l = match load(opts, if args.sudo { Sudo::Ask } else { Sudo::No }) {
-        Ok(l) => l,
-        Err(e) => return fail(args.json, "load", &e, 1),
-    };
-    let doc = report::find_doc(&l, list.as_ref(), q);
-    if args.json {
-        print_json(&doc, true);
-    } else {
-        print!("{}", cli::find(&doc, painter, plain));
-        if plain && list.is_none() {
-            eprintln!("nix-trek: only the store was searched; --update gets the list of nixpkgs");
+fn show_config(run: &Run) -> ExitCode {
+    let settings = &run.settings;
+    if run.json {
+        let v: Vec<_> = SETTINGS
+            .iter()
+            .map(|s| {
+                let e = settings.entry(s.key);
+                serde_json::json!({"key": s.key, "env": env_name(s.key), "value": e.value, "origin": e.origin.label()})
+            })
+            .collect();
+        print_json(
+            &serde_json::json!({"schema": report::SCHEMA, "file": settings.file, "settings": v}),
+            true,
+        );
+        return ExitCode::SUCCESS;
+    }
+    let file = settings::config_file();
+    println!(
+        "config file: {}",
+        match (&settings.file, &file) {
+            (Some(f), _) => format!("{} (in use)", f.display()),
+            (None, Some(f)) => format!("{} (not present; that's fine)", f.display()),
+            (None, None) => "none".into(),
         }
+    );
+    println!();
+    for s in SETTINGS {
+        let e = settings.entry(s.key);
+        println!(
+            "{:<8} {:<28} from {:<12} [{}]",
+            s.key,
+            e.value,
+            e.origin.label(),
+            env_name(s.key)
+        );
+        println!("         {}", s.help);
     }
     ExitCode::SUCCESS
 }
 
-fn run_preview(args: &Args, settings: &Settings, painter: &Painter, plain: bool) -> ExitCode {
+fn open_app(run: Run) -> ExitCode {
+    let flake = run.settings.get("flake");
+    if let Ok(size) = std::env::var("NIX_TREK_SNAPSHOT") {
+        let keys = std::env::var("NIX_TREK_KEYS").unwrap_or_default();
+        return match tui::snapshot(run.opts, &size, &keys, flake) {
+            Ok(text) => {
+                print!("{text}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(false, "snapshot", &e, 1),
+        };
+    }
+    if run.plain || !std::io::stdin().is_terminal() {
+        let why = "the full-screen app needs a terminal; try `nix-trek status` (or --help)";
+        return fail(false, "usage", why, 2);
+    }
+    match tui::run(run.opts, run.painter.color, run.sudo, flake) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => fail(false, "tui", &e, 1),
+    }
+}
+
+fn status(run: &Run) -> Result<ExitCode, ExitCode> {
+    let (l, code) = run.load_anyway()?;
+    run.print(&report::status(&l), || {
+        cli::status(&l, &run.painter, run.plain)
+    });
+    Ok(code)
+}
+
+fn installed(run: &Run, config: bool) -> Result<ExitCode, ExitCode> {
+    use trek_core::installed;
+    let l = run.load_with_roots()?;
+    let config = config
+        .then(|| installed::find_config(run.settings.get("flake"), l.system.nixos))
+        .flatten()
+        .map(|c| installed::read_config(&c));
+    if let Some(Ok(o)) = &config {
+        installed::remember(o, &l);
+    }
+    let doc = report::installed_doc(&l, config.as_ref());
+    run.print(&doc, || cli::installed(&doc, &run.painter, run.plain));
+    if let (Some(e), false) = (&doc.config.error, run.json) {
+        eprintln!(
+            "nix-trek: could not read your config, so this can't say who asked for what: {e}"
+        );
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn cleanup(run: &Run, older_than: Option<u64>, yes: bool) -> Result<ExitCode, ExitCode> {
+    let l = run.load_with_roots()?;
+    let (plan, doc) = report::cleanup_doc(&l, older_than);
+    run.print(&doc, || cli::cleanup(&doc, &run.painter, run.plain));
+    if run.json || plan.is_empty() || !(yes || agreed()) {
+        return Ok(ExitCode::SUCCESS);
+    }
+    Ok(run_cleanup(&plan))
+}
+
+/// The store path a query means.
+fn resolve(run: &Run, l: &Loaded, q: &str) -> Result<u32, ExitCode> {
+    match report::resolve(l, q) {
+        Resolved::Found(id) => Ok(id),
+        Resolved::NotFound => Err(run.fail("not_found", &format!("no store path matches `{q}`"))),
+        Resolved::Ambiguous(ids) => {
+            let names: Vec<String> = ids
+                .iter()
+                .take(10)
+                .map(|&i| l.snapshot.full_path(i))
+                .collect();
+            let more = match ids.len().saturating_sub(10) {
+                0 => String::new(),
+                n => format!("\n  … and {n} more"),
+            };
+            let message = format!(
+                "`{q}` matches {} store paths; give the full path:\n  {}{more}",
+                ids.len(),
+                names.join("\n  ")
+            );
+            Err(run.fail("ambiguous", &message))
+        }
+    }
+}
+
+fn why(run: &Run, q: &str) -> Result<ExitCode, ExitCode> {
+    let l = run.load_with_roots()?;
+    let id = resolve(run, &l, q)?;
+    let mut e = Explorer::new(&l.snapshot);
+    let doc = report::why_doc(&l, &mut e, id);
+    run.print(&doc, || cli::why(&l, &mut e, id, &run.painter, run.plain));
+    Ok(ExitCode::SUCCESS)
+}
+
+fn impact(run: &Run, q: &str) -> Result<ExitCode, ExitCode> {
+    let l = run.load_with_roots()?;
+    let id = resolve(run, &l, q)?;
+    run.print(&report::impact_doc(&l, id), || {
+        cli::impact(&l, id, &run.painter, run.plain)
+    });
+    Ok(ExitCode::SUCCESS)
+}
+
+/// What something needs, directly or (`all`) at every level.
+fn needs(run: &Run, q: &str, build: bool, all: bool) -> Result<ExitCode, ExitCode> {
+    let (l, code) = run.load_anyway()?;
+    let id = resolve(run, &l, q)?;
+    let mut e = Explorer::new(&l.snapshot);
+    if build {
+        let Some(doc) = report::build_doc(&l, &mut e, id, all) else {
+            let path = l.snapshot.full_path(id);
+            let message = format!("no recipe (.drv) on this machine makes {path}");
+            return Err(run.fail("no_recipe", &message));
+        };
+        run.print(&doc, || cli::build(&doc, &run.painter, run.plain));
+        return Ok(code);
+    }
+    let doc = report::closure_doc(&l, &mut e, id, all);
+    run.print(&doc, || {
+        cli::closure(&l, &mut e, id, all, &run.painter, run.plain)
+    });
+    Ok(code)
+}
+
+fn find(run: &Run, q: &str, update: bool) -> Result<ExitCode, ExitCode> {
+    let list = match update {
+        true => Some(update_list(run.json).map_err(|e| run.fail("download", &e))?),
+        false => trek_core::nixpkgs::Packages::load(),
+    };
+    if q.is_empty() {
+        return Ok(ExitCode::SUCCESS);
+    }
+    let l = run.load()?;
+    let doc = report::find_doc(&l, list.as_ref(), q);
+    run.print(&doc, || cli::find(&doc, &run.painter, run.plain));
+    if run.plain && !run.json && list.is_none() {
+        eprintln!("nix-trek: only the store was searched; --update gets the list of nixpkgs");
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn preview(run: &Run, release: bool) -> ExitCode {
     use trek_core::{installed, update};
     let nixos = std::path::Path::new("/etc/NIXOS").exists();
-    let Some(config) = installed::find_config(settings.get("flake"), nixos) else {
+    let Some(config) = installed::find_config(run.settings.get("flake"), nixos) else {
         let why = match nixos {
             true => "found no NixOS config: say where with --flake",
             false => "previewing an update works on NixOS only, for now",
         };
-        return fail(args.json, "no_config", why, 1);
+        return run.fail("no_config", why);
     };
     let say = |s: &str| {
-        if !args.json && std::io::stderr().is_terminal() {
+        if !run.json && std::io::stderr().is_terminal() {
             eprint!("\r\x1b[K{s}");
         }
     };
@@ -587,10 +626,10 @@ fn run_preview(args: &Args, settings: &Settings, painter: &Painter, plain: bool)
         Ok(c) => c,
         Err(e) => {
             say("");
-            return fail(args.json, "check", &e, 1);
+            return run.fail("check", &e);
         }
     };
-    let target = check.targets.iter().find(|t| t.release == args.release);
+    let target = check.targets.iter().find(|t| t.release == release);
     let result = target.map(|t| {
         say("reading your config against it: this can take a minute…");
         update::preview(&config, &check, t)
@@ -599,12 +638,12 @@ fn run_preview(args: &Args, settings: &Settings, painter: &Painter, plain: bool)
     let previewed = target.map(|t| t.name.clone());
     let preview = match result.transpose() {
         Ok(p) => p,
-        Err(e) => return fail(args.json, "preview", &e, 1),
+        Err(e) => return run.fail("preview", &e),
     };
-    if previewed.is_none() && (args.release || plain) && !args.json {
+    if previewed.is_none() && (release || run.plain) && !run.json {
         eprintln!(
             "nix-trek: {}",
-            match (args.release, check.latest) {
+            match (release, check.latest) {
                 (true, _) if !check.is_release() => {
                     "what you follow isn't a NixOS release, so there is no newer one"
                 }
@@ -620,11 +659,7 @@ fn run_preview(args: &Args, settings: &Settings, painter: &Painter, plain: bool)
         previewed,
         preview,
     };
-    if args.json {
-        print_json(&doc, true);
-    } else {
-        print!("{}", cli::preview(&doc, painter, plain));
-    }
+    run.print(&doc, || cli::preview(&doc, &run.painter, run.plain));
     ExitCode::SUCCESS
 }
 
@@ -725,8 +760,8 @@ fn run_cleanup(plan: &trek_core::cleanup::Plan) -> ExitCode {
 }
 
 /// `status --watch`: one document now, then another after each change.
-fn watch_status(opts: &LoadOptions, p: &Painter, plain: bool, json: bool, sudo: bool) -> ExitCode {
-    let watcher = Watcher::new(&opts.db_path);
+fn watch_status(run: &Run) -> ExitCode {
+    let watcher = Watcher::new(&run.opts.db_path);
     let mut last = None;
     loop {
         let mut fp = watcher.fingerprint();
@@ -736,17 +771,17 @@ fn watch_status(opts: &LoadOptions, p: &Painter, plain: bool, json: bool, sudo: 
                 std::thread::sleep(std::time::Duration::from_millis(500));
                 fp = watcher.fingerprint();
             }
-            match load(opts, if sudo { Sudo::Ask } else { Sudo::No }) {
+            match load(&run.opts, if run.sudo { Sudo::Ask } else { Sudo::No }) {
                 Ok(l) => {
-                    if json {
+                    if run.json {
                         print_json(&report::status(&l), false);
                     } else {
-                        print!("{}", cli::status(&l, p, plain));
+                        print!("{}", cli::status(&l, &run.painter, run.plain));
                         println!("{}", "─".repeat(40));
                     }
                 }
                 Err(e) => {
-                    let _ = fail(json, "load", &e, 1);
+                    let _ = run.fail("load", &e);
                 }
             }
             let _ = std::io::stdout().flush();
@@ -754,5 +789,79 @@ fn watch_status(opts: &LoadOptions, p: &Painter, plain: bool, json: bool, sudo: 
             last = Some(fp);
         }
         std::thread::sleep(std::time::Duration::from_secs(2));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(line: &str) -> Result<Args, String> {
+        parse_args(lexopt::Parser::from_args(line.split_whitespace()))
+    }
+
+    fn cmd(line: &str) -> Cmd {
+        parse(line).unwrap().cmd
+    }
+
+    #[test]
+    fn commands_and_their_options() {
+        assert_eq!(cmd(""), Cmd::Tui);
+        assert_eq!(cmd("status --watch"), Cmd::Status { watch: true });
+        assert_eq!(cmd("--watch status"), Cmd::Status { watch: true });
+        assert_eq!(
+            cmd("cleanup --older-than 30d --yes"),
+            Cmd::Cleanup {
+                older_than: Some(30),
+                yes: true
+            }
+        );
+        // Deleting has to be asked for.
+        assert_eq!(
+            cmd("cleanup"),
+            Cmd::Cleanup {
+                older_than: None,
+                yes: false
+            }
+        );
+        assert_eq!(
+            cmd("find image viewer"),
+            Cmd::Find {
+                query: "image viewer".into(),
+                update: false
+            }
+        );
+        assert_eq!(
+            cmd("installed --no-config"),
+            Cmd::Installed { config: false }
+        );
+        assert_eq!(
+            cmd("needs --build hello"),
+            Cmd::Needs {
+                what: "hello".into(),
+                build: true
+            }
+        );
+        assert_eq!(cmd("preview --release"), Cmd::Preview { release: true });
+        assert_eq!(cmd("cleanup --yes --help"), Cmd::Help);
+        let a = parse("roots --json --sudo --color never --flake ~/x#y").unwrap();
+        assert!(a.json && a.sudo);
+        assert_eq!(a.flags["color"], "never");
+        assert_eq!(a.flags["flake"], "~/x#y");
+    }
+
+    #[test]
+    fn what_makes_no_sense_is_refused() {
+        let err = |line: &str| parse(line).unwrap_err();
+        assert!(err("status --yes").contains("--yes doesn't go with `status`"));
+        assert!(err("--older-than 3d roots").contains("--older-than doesn't go with"));
+        assert!(err("--watch").contains("needs a command"));
+        assert!(err("cleanup --json --yes").contains("leave out --yes"));
+        assert!(err("cleanup --older-than soon").contains("takes days"));
+        assert!(err("why").contains("needs a store path"));
+        assert!(err("find").contains("something to look for"));
+        assert!(err("roots extra").contains("unexpected argument"));
+        assert!(err("frobnicate").contains("unknown command"));
+        assert!(err("--frobnicate").contains("frobnicate"));
     }
 }
