@@ -515,7 +515,12 @@ fn group_row<'a>(cx: &RowCtx<'a>, g: &u32) -> Line<'a> {
     let room = w.saturating_sub(kw + 20);
     let name = match name.split_once(" + ") {
         Some((n, more)) => {
-            let n = ellipsize(n, room.saturating_sub(more.width() + 3).max(8));
+            let room = room.saturating_sub(more.width() + 3).max(8);
+            // Its version goes first.
+            let n = match n.width() <= room {
+                true => n.to_string(),
+                false => super::find::cut(&trek_core::history::package(n).0, room),
+            };
             format!("{n} + {more}")
         }
         None => name,
