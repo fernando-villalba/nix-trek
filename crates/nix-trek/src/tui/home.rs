@@ -14,9 +14,10 @@ use unicode_width::UnicodeWidthStr;
 
 use super::app::{App, GenRow, Row};
 use super::help::wrap;
+use super::rows::{place_note, state_style};
 use super::theme::Theme;
 use super::treemap::{self, Highlight};
-use super::ui::{block, panes, place_note, state_style};
+use super::ui::{block, panes};
 use trek_core::installed::Place;
 
 pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {

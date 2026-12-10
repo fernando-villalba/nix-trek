@@ -1,0 +1,648 @@
+//! The inspector: everything about the selection.
+
+use ratatui::Frame;
+use ratatui::layout::Rect;
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Paragraph, Wrap};
+use trek_core::analysis::Impact;
+use trek_core::format::{age, bytes, count, ellipsize, plural};
+use trek_core::load::{Loaded, now};
+use trek_core::report;
+use trek_core::roots::{RootKind, tilde};
+use trek_core::sharing::Sharing;
+use unicode_width::UnicodeWidthStr;
+
+use super::app::{App, Bucket, GenRow, Link, Row, View};
+use super::theme::Theme;
+use trek_core::installed::Config;
+
+use super::rows::{holder_style, state_style};
+use super::ui::block;
+
+/// Inspector labels: values start this many columns in, under the
+/// arrowed lines ("↑ kept alive by") too.
+pub(super) const LABEL: usize = 16;
+
+pub(super) fn kv<'a>(t: &Theme, k: &str, v: String) -> Line<'a> {
+    Line::from(vec![
+        Span::styled(format!("{k:<LABEL$}"), t.muted()),
+        Span::raw(v),
+    ])
+}
+
+/// `changes`: what a generation changed too.
+pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: bool) {
+    let t = app.theme;
+    let b = block(&t, Line::from(Span::styled(" inspector ", t.muted())));
+    let inner = b.inner(area);
+    f.render_widget(b, area);
+    let row = app.selected_row().cloned();
+    let impact = match row {
+        Some(ref r) if r.path().is_some() => app.impact_of(r.path().unwrap()).cloned(),
+        _ => None,
+    };
+    let have = match row {
+        Some(Row::Found(..)) => app.have(),
+        _ => None,
+    };
+    let Some(d) = &app.data else { return };
+    let w = inner.width as usize;
+    let lines = match &row {
+        None => vec![Line::from(Span::styled("nothing selected", t.muted()))],
+        Some(Row::Note(_) | Row::Section(_) | Row::Place(_)) => vec![],
+        Some(Row::Found(i, why)) => match app.packages() {
+            Some(l) => {
+                super::find::card(&t, l, *i, why, super::find::here(have.as_ref(), l, *i), w)
+            }
+            None => vec![],
+        },
+        Some(Row::Link(Link::GetList)) => {
+            super::find::list_card(&t, app.packages().map(|l| &**l), w)
+        }
+        Some(Row::Link(Link::CleanNow)) => app
+            .planned()
+            .map(|p| super::cleanup::card(&t, p, w))
+            .unwrap_or_default(),
+        Some(Row::Link(Link::Cleanup)) => vec![para(
+            &t,
+            "Collect the garbage, and delete any older generations you choose. It shows you everything first.",
+        )],
+        Some(Row::Link(Link::Roots)) => vec![para(
+            &t,
+            "A root tells Nix to keep something. This lists them all, with what you would get back by removing each.",
+        )],
+        Some(Row::Link(Link::Sharing)) => vec![para(
+            &t,
+            "Much of the store is needed by several roots at once. This shows which roots share what: none of it can go until all of them do.",
+        )],
+        Some(Row::Link(Link::ReadConfig)) => vec![
+            para(
+                &t,
+                "NixOS puts what you asked for and its own packages in one list. Your config says which is which, so nix-trek has Nix read it.",
+            ),
+            Line::from(""),
+            para(
+                &t,
+                match app.config {
+                    Some(Config::Flake { .. }) => {
+                        "Your config is a flake, so Nix first copies its files into the store, as a rebuild does. Nothing is built."
+                    }
+                    _ => "Nothing is built or changed. It takes a few seconds.",
+                },
+            ),
+        ],
+        Some(Row::Package(r)) => {
+            let Some(i) = app.places.get(r.place).and_then(|p| p.items.get(r.index)) else {
+                return;
+            };
+            let mut card = match r.path {
+                Some(p) => path_card(&t, d, p, impact.as_ref(), w),
+                None => vec![
+                    Line::from(Span::styled(i.name.clone(), t.heading())),
+                    Line::from(""),
+                    para(
+                        &t,
+                        "Your config has it, but the running system doesn't. The next `sudo nixos-rebuild switch` installs it.",
+                    ),
+                    Line::from(""),
+                ],
+            };
+            if let Some(o) = &i.origin {
+                // First: it's what the page is about.
+                let at = if r.path.is_some() { 2 } else { card.len() };
+                let mut why: Vec<Line> = o.long().into_iter().map(|(k, v)| kv(&t, k, v)).collect();
+                if r.path.is_some() {
+                    why.push(Line::from(""));
+                }
+                card.splice(at..at, why);
+            }
+            card
+        }
+        Some(Row::Bucket(b)) => bucket_card(&t, d, *b, w),
+        Some(Row::Holder(i) | Row::Gen(GenRow { holder: i, .. })) => {
+            let mut card = holder_card(&t, d, *i, w);
+            if app.level().view == View::Cleanup
+                && let Some(Row::Gen(g)) = &row
+                && let Some(c) = app.choice(g)
+            {
+                let (s, style) = match c.kept {
+                    Some(k) => (
+                        format!("the {} generation can't be deleted", k.why()),
+                        t.live(),
+                    ),
+                    None if app.ticked.contains(&c.link) => {
+                        ("ticked: it will be deleted".into(), t.garbage())
+                    }
+                    None if !c.older => (
+                        "newer than the one in use: you went back from it".into(),
+                        t.muted(),
+                    ),
+                    None => ("⏎ ticks it".into(), t.muted()),
+                };
+                card.insert(1, Line::from(Span::styled(s, style)));
+                // Not what the keys do here.
+                if card.last().is_some_and(|l| l.to_string().starts_with('⏎')) {
+                    card.pop();
+                }
+            }
+            if let Some(sh) = &app.sharing {
+                let n = (0..sh.groups.len())
+                    .filter(|&g| sh.holders(g).contains(*i) || sh.running(g).contains(*i))
+                    .count();
+                if n > 0 && matches!(app.level().view, View::AllRoots) {
+                    let at = card
+                        .iter()
+                        .position(|l| {
+                            l.spans
+                                .first()
+                                .is_some_and(|s| s.content.starts_with("shares"))
+                        })
+                        .map_or(card.len(), |i| i + 1);
+                    card.insert(
+                        at,
+                        kv(
+                            &t,
+                            "shared in",
+                            format!(
+                                "{} (marked ▸ in the list)",
+                                plural(n as u64, "group", "groups")
+                            ),
+                        ),
+                    );
+                }
+            }
+            if let Some((_, g)) = app.selected_generation()
+                && changes
+            {
+                let at = card
+                    .iter()
+                    .position(|l| {
+                        l.spans
+                            .first()
+                            .is_some_and(|s| s.content.starts_with("shares"))
+                    })
+                    .map_or(card.len(), |i| i + 1);
+                let room = (inner.height as usize).saturating_sub(card.len() + 1);
+                card.splice(at..at, super::home::change_card(&t, g, w, room));
+            }
+            card
+        }
+        Some(Row::Group(g)) => match &app.sharing {
+            Some(sh) => group_card(&t, d, sh, *g as usize, w),
+            None => vec![],
+        },
+        Some(r) => match r.path() {
+            Some(p) => path_card(&t, d, p, impact.as_ref(), w),
+            None => vec![],
+        },
+    };
+    f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+}
+
+pub(super) fn para<'a>(t: &Theme, s: &str) -> Line<'a> {
+    Line::from(Span::styled(s.to_string(), t.muted()))
+}
+
+pub(super) fn bucket_card<'a>(t: &Theme, d: &Loaded, b: Bucket, w: usize) -> Vec<Line<'a>> {
+    let a = &d.analysis;
+    let mut out = Vec::new();
+    match b {
+        Bucket::Only(c) => {
+            let st = a.categories.iter().find(|x| x.category == c).unwrap();
+            out.push(Line::from(vec![
+                Span::styled("■ ", t.live()),
+                Span::styled(c.label(), t.heading()),
+            ]));
+            out.push(Line::from(""));
+            out.push(kv(t, "size", bytes(st.only_bytes)));
+            out.push(kv(t, "paths", count(st.only_paths as u64)));
+            out.push(kv(t, "root links", count(st.roots as u64)));
+            out.push(Line::from(""));
+            out.push(para(
+                t,
+                &format!(
+                    "Space that {} keep and nothing else does. Removing all of them would free it.",
+                    c.label()
+                ),
+            ));
+            let top: Vec<usize> = (0..a.holders.len())
+                .filter(|&i| a.holders[i].category == c)
+                .take(4)
+                .collect();
+            if !top.is_empty() {
+                out.push(Line::from(""));
+                out.push(Line::from(Span::styled(
+                    "biggest here (frees alone)",
+                    t.heading(),
+                )));
+                for i in top {
+                    let h = &a.holders[i];
+                    let label = ellipsize(&report::describe_holder(d, i), w.saturating_sub(11));
+                    out.push(Line::from(vec![
+                        Span::styled(format!("{:>9} ", bytes(h.frees_alone_bytes)), t.muted()),
+                        Span::raw(label),
+                    ]));
+                }
+            }
+        }
+        Bucket::Shared => {
+            out.push(Line::from(vec![
+                Span::styled("■ ", t.shared()),
+                Span::styled("shared by 2+ kinds of root", t.heading()),
+            ]));
+            out.push(Line::from(""));
+            out.push(kv(t, "size", bytes(a.shared_bytes)));
+            out.push(kv(t, "paths", count(a.shared_paths as u64)));
+            out.push(Line::from(""));
+            out.push(para(t, "Kept by more than one kind of root, so removing any one kind frees none of it. Typically glibc, bash and the other basics everything needs."));
+            push_biggest(t, d, &mut out, &a.biggest_shared, w);
+        }
+        Bucket::Garbage => {
+            out.push(Line::from(vec![
+                Span::styled("■ ", t.garbage()),
+                Span::styled("garbage", t.heading()),
+            ]));
+            out.push(Line::from(""));
+            out.push(kv(t, "size", bytes(a.garbage_bytes)));
+            out.push(kv(t, "paths", count(a.garbage_paths as u64)));
+            out.push(Line::from(""));
+            out.push(para(t, "Nothing points at these, so gc would delete them and nothing in use would be lost. Usually leftovers: build-time dependencies, removed generations, things built with --no-link."));
+            push_biggest(t, d, &mut out, &a.biggest_garbage, w);
+        }
+    }
+    out
+}
+
+pub(super) fn group_card<'a>(
+    t: &Theme,
+    d: &Loaded,
+    sh: &Sharing,
+    g: usize,
+    w: usize,
+) -> Vec<Line<'a>> {
+    let gr = &sh.groups[g];
+    let hs = sh.holders(g).to_vec();
+    let run = sh.running(g).to_vec();
+    let mut out = vec![
+        Line::from(vec![
+            Span::styled("■ ", t.shared()),
+            Span::styled(report::group_name(d, gr), t.heading()),
+        ]),
+        Line::from(""),
+        kv(t, "size", bytes(gr.bytes)),
+        kv(t, "paths", count(gr.paths as u64)),
+        kv(t, "kept by", plural(hs.len() as u64, "root", "roots")),
+    ];
+    if !run.is_empty() {
+        out.push(kv(
+            t,
+            "in use by",
+            plural(run.len() as u64, "running program", "running programs"),
+        ));
+    }
+    out.push(Line::from(""));
+    out.push(Line::from(if run.is_empty() {
+        "Exactly these roots keep it. Removing all of them, and nothing else, frees it; removing only some frees none of it.".to_string()
+    } else {
+        "Exactly these roots keep it, and running programs use it. Removing all the roots frees it once those programs exit.".to_string()
+    }));
+    out.push(Line::from(""));
+    out.push(Line::from(Span::styled("kept by", t.heading())));
+    const SHOWN: usize = 8;
+    for &h in hs.iter().take(SHOWN) {
+        out.push(Line::from(vec![
+            Span::styled("◆ ", holder_style(t, d, &d.analysis.holders[h])),
+            Span::raw(ellipsize(
+                &report::describe_holder(d, h),
+                w.saturating_sub(2),
+            )),
+        ]));
+    }
+    if hs.len() > SHOWN {
+        out.push(para(
+            t,
+            &format!("… and {} more (⏎ lists them)", hs.len() - SHOWN),
+        ));
+    }
+    push_biggest(
+        t,
+        d,
+        &mut out,
+        &sh.paths(&d.snapshot, g)[..gr.paths.min(5) as usize],
+        w,
+    );
+    out.push(Line::from(""));
+    out.push(para(t, "⏎ its roots and paths"));
+    out
+}
+
+pub(super) fn push_biggest<'a>(
+    t: &Theme,
+    d: &Loaded,
+    out: &mut Vec<Line<'a>>,
+    paths: &[u32],
+    w: usize,
+) {
+    if paths.is_empty() {
+        return;
+    }
+    out.push(Line::from(""));
+    out.push(Line::from(Span::styled("biggest", t.heading())));
+    for &p in paths.iter().take(5) {
+        out.push(Line::from(vec![
+            Span::styled(
+                format!("{:>9} ", bytes(d.snapshot.nar_size[p as usize])),
+                t.muted(),
+            ),
+            Span::raw(ellipsize(d.snapshot.display_name(p), w.saturating_sub(11))),
+        ]));
+    }
+}
+
+/// What a holder is, and what you could do about it (said, never done).
+pub(super) fn verdict(d: &Loaded, i: usize) -> String {
+    let h = &d.analysis.holders[i];
+    let roots: Vec<_> = h.roots.iter().map(|&r| &d.roots[r]).collect();
+    let current = roots.iter().any(|r| r.current);
+    if h.held_elsewhere {
+        return "Removing these links frees nothing: another root also keeps this path.".into();
+    }
+    let best = report::best_root(d, i);
+    match &best.kind {
+        RootKind::SystemGeneration { .. } | RootKind::CurrentSystem | RootKind::BootedSystem => {
+            if current {
+                "The running system. It can't go until you switch to another generation.".into()
+            } else if roots.iter().any(|r| r.kind == RootKind::BootedSystem) {
+                "The system this machine booted. It stays until you boot another.".into()
+            } else {
+                "An old system generation, kept so you can go back. x adds it to a cleanup.".into()
+            }
+        }
+        RootKind::ProfileGeneration { profile, .. } => {
+            if current {
+                "This profile as it is now: what is installed.".into()
+            } else {
+                if profile.starts_with("your ") {
+                    "An old generation, kept so you can go back. x adds it to a cleanup.".into()
+                } else {
+                    let dir = std::path::Path::new(&best.link)
+                        .parent()
+                        .map(|p| p.to_path_buf());
+                    let name = std::path::Path::new(&best.link)
+                        .file_name()
+                        .and_then(|f| f.to_str())
+                        .and_then(|f| f.strip_suffix("-link"))
+                        .and_then(|f| f.rsplit_once('-').map(|(n, _)| n.to_string()));
+                    let path = match (dir, name) {
+                        (Some(dir), Some(n)) => tilde(&dir.join(n).to_string_lossy(), &d.ctx),
+                        _ => tilde(&best.link, &d.ctx),
+                    };
+                    format!(
+                        "An old generation of a profile you don't own. Its owner (or root) can remove old ones: `nix profile wipe-history --profile {path}`."
+                    )
+                }
+            }
+        }
+        RootKind::HomeManagerGeneration { .. } => {
+            if current {
+                "Home Manager as it is now.".into()
+            } else {
+                "An old Home Manager generation, kept so you can go back. x adds it to a cleanup."
+                    .into()
+            }
+        }
+        RootKind::ChannelsGeneration { .. } => {
+            "The nixpkgs sources a channel provides (`<nixpkgs>`).".into()
+        }
+        RootKind::BuildResult => {
+            "A result link from a build. Delete the link and gc can free what it holds.".into()
+        }
+        RootKind::DevShell => {
+            "A dev shell kept by direnv. Deleting the project's .direnv folder releases it.".into()
+        }
+        RootKind::RunningProgram => {
+            if roots.iter().any(|r| r.hidden) {
+                "In use by a running program; freed once it exits. Press s to see which (sudo)."
+                    .into()
+            } else {
+                "In use by a running program; freed once it exits.".into()
+            }
+        }
+        RootKind::NixCache => "Nix's own cache. Nix recreates it when needed.".into(),
+        RootKind::Other => "nix-trek can't tell why this root exists.".into(),
+    }
+}
+
+pub(super) fn holder_card<'a>(t: &Theme, d: &Loaded, i: usize, w: usize) -> Vec<Line<'a>> {
+    let h = &d.analysis.holders[i];
+    let desc = report::describe_holder(d, i);
+    let name = d.snapshot.display_name(h.target);
+    let mut out = vec![Line::from(vec![
+        Span::styled("◆ ", holder_style(t, d, h)),
+        Span::styled(desc.clone(), t.heading()),
+    ])];
+    if !desc.contains(name) {
+        out.push(Line::from(Span::styled(ellipsize(name, w), t.muted())));
+    }
+    out.extend([
+        Line::from(""),
+        kv(
+            t,
+            "frees alone",
+            format!(
+                "{} ({})",
+                bytes(h.frees_alone_bytes),
+                plural(h.frees_alone_paths as u64, "path", "paths")
+            ),
+        ),
+        kv(
+            t,
+            "with deps",
+            format!(
+                "{} ({})",
+                bytes(h.closure_bytes),
+                plural(h.closure_paths as u64, "path", "paths")
+            ),
+        ),
+        kv(
+            t,
+            "shares",
+            bytes(h.closure_bytes.saturating_sub(h.frees_alone_bytes)),
+        ),
+        Line::from(""),
+        Line::from(verdict(d, i)),
+        Line::from(""),
+        Line::from(Span::styled(
+            if h.roots.len() == 1 {
+                "link".to_string()
+            } else {
+                format!("{} links (all must go to free it)", h.roots.len())
+            },
+            t.heading(),
+        )),
+    ]);
+    for &r in h.roots.iter().take(6) {
+        let root = &d.roots[r];
+        let mut spans = vec![Span::raw(ellipsize(
+            &tilde(&root.link, &d.ctx),
+            w.saturating_sub(2),
+        ))];
+        if root.attribution == trek_core::roots::Attribution::Inferred {
+            spans.push(Span::styled(" (kind guessed from its name)", t.muted()));
+        }
+        out.push(Line::from(spans));
+    }
+    if h.roots.len() > 6 {
+        out.push(para(t, &format!("… and {} more", h.roots.len() - 6)));
+    }
+    if h.frees_alone_paths > 0 {
+        out.push(Line::from(""));
+        out.push(para(
+            t,
+            "⏎ what it needs · f what removing it frees · w why",
+        ));
+    }
+    out
+}
+
+pub(super) fn path_card<'a>(
+    t: &Theme,
+    d: &Loaded,
+    p: u32,
+    imp: Option<&Impact>,
+    w: usize,
+) -> Vec<Line<'a>> {
+    let s = &d.snapshot;
+    let m = d.analysis.mask[p as usize];
+    let (glyph, style) = ("●", state_style(t, m));
+    let mut out = vec![
+        Line::from(vec![
+            Span::styled(format!("{glyph} "), style),
+            Span::styled(s.display_name(p).to_string(), t.heading()),
+        ]),
+        Line::from(""),
+        kv(t, "alone", bytes(s.nar_size[p as usize])),
+    ];
+    let real = s.base_name(p);
+    let real = real.get(33..).unwrap_or(real);
+    if real != s.display_name(p) {
+        out.push(kv(t, "Nix calls it", real.to_string()));
+        out.push(kv(t, "what it is", "the recipes for every package".into()));
+    }
+    let Some(i) = imp else { return out };
+    out.push(kv(
+        t,
+        "with deps",
+        format!(
+            "{} ({})",
+            bytes(i.closure_bytes),
+            plural(i.closure_paths as u64, "path", "paths")
+        ),
+    ));
+    let reg = s.registration_time[p as usize];
+    if reg > 0 {
+        out.push(kv(
+            t,
+            "added",
+            format!("{} ago", age(now().saturating_sub(reg as u64))),
+        ));
+    }
+    // Where it sits in the graph, each line with its direction: up to the
+    // roots (any depth), up one step to its parents, down one step to its
+    // children. These are three different counts; labelling the direction
+    // keeps "used by 4" from being read against a list of 2 children.
+    let parents = d
+        .analysis
+        .gc_preds
+        .succ(p)
+        .iter()
+        .filter(|&&u| u != p && s.refs.succ(u).binary_search(&p).is_ok())
+        .count();
+    let children = s.refs.succ(p).iter().filter(|&&c| c != p).count();
+    let rel = |arrow: &str, k: &str, v: String, hint: &str| {
+        let v_w = v.width();
+        Line::from(vec![
+            Span::styled(format!("{arrow} "), t.accent()),
+            Span::styled(format!("{k:<w$}", w = LABEL - 2), t.muted()),
+            Span::raw(v),
+            // Only beside its line, never wrapped under it.
+            Span::styled(
+                if LABEL + v_w + 2 + hint.width() <= w {
+                    format!("  {hint}")
+                } else {
+                    String::new()
+                },
+                t.muted(),
+            ),
+        ])
+    };
+    out.push(Line::from(""));
+    out.push(if i.garbage {
+        Line::from(vec![
+            Span::styled("↑ ", t.accent()),
+            Span::styled(format!("{:<w$}", "kept alive by", w = LABEL - 2), t.muted()),
+            Span::styled("nothing: garbage", t.garbage()),
+        ])
+    } else {
+        rel(
+            "↑",
+            "kept alive by",
+            format!(
+                "{}, at any depth",
+                plural(i.held_by.len() as u64, "root", "roots")
+            ),
+            "",
+        )
+    });
+    out.push(rel(
+        "↑",
+        "used by",
+        format!("{} directly", plural(parents as u64, "path", "paths")),
+        "w why",
+    ));
+    out.push(rel(
+        "↓",
+        "needs",
+        format!("{} directly", plural(children as u64, "path", "paths")),
+        "⏎ open",
+    ));
+    out.push(Line::from(""));
+    if i.garbage {
+        out.push(para(t, "gc would delete it: nothing keeps it alive."));
+        return out;
+    }
+    out.push(Line::from(Span::styled(
+        "the roots that keep it",
+        t.heading(),
+    )));
+    for &h in i.held_by.iter().take(5) {
+        let hs = holder_style(t, d, &d.analysis.holders[h]);
+        out.push(Line::from(vec![
+            Span::styled("◆ ", hs),
+            Span::raw(ellipsize(
+                &report::describe_holder(d, h),
+                w.saturating_sub(2),
+            )),
+        ]));
+    }
+    if i.held_by.len() > 5 {
+        out.push(para(
+            t,
+            &format!("… and {} more · w lists them", i.held_by.len() - 5),
+        ));
+    }
+    out.push(Line::from(""));
+    out.push(Line::from(vec![
+        Span::raw(if i.held_by.len() == 1 {
+            "removing that root frees "
+        } else {
+            "removing all of those roots frees "
+        }),
+        Span::styled(bytes(i.frees_bytes), t.heading()),
+    ]));
+    out.push(para(
+        t,
+        "estimate: what gc could delete. A rebuild without it may keep some.",
+    ));
+    out
+}

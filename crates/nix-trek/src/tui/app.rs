@@ -13,8 +13,6 @@ use trek_core::analysis::{Impact, impact};
 use trek_core::build;
 use trek_core::cleanup::{self, Choice, Failure, Plan, Progress};
 use trek_core::explore::{Dep, Explorer};
-use trek_core::format::{count, plural};
-use trek_core::graph::NONE;
 use trek_core::history::{Generation, Profile};
 use trek_core::insights::{Goto, Insight};
 use trek_core::installed::{self, Config, Origins, Place};
@@ -27,6 +25,8 @@ use trek_core::watch::{Fingerprint, Watcher};
 use super::cleanup::Cleaning;
 use super::find::{self, List};
 use super::help::Help;
+use super::lists::{down, group_view, rows_for, short};
+use super::map::{PageMap, Peek};
 use super::theme::Theme;
 use super::treemap;
 
@@ -329,28 +329,6 @@ impl Reading {
     }
 }
 
-/// What the map on a page shows.
-pub struct PageMap {
-    /// Which page (and which selection, when it follows the cursor).
-    key: String,
-    pub title: String,
-    pub groups: Vec<treemap::Group>,
-    /// The size of the whole this is only part of.
-    pub of: Option<u64>,
-    /// The selection: paths to bring out, the rest faded.
-    set_key: Option<Row>,
-    pub set: Option<Vec<bool>>,
-    /// Or one path.
-    pub path: Option<u32>,
-}
-
-/// What opening the selection would show, biggest first.
-pub struct Peek {
-    key: (u64, Row),
-    pub title: String,
-    pub paths: Vec<u32>,
-}
-
 pub enum Msg {
     /// A reading of the store, numbered by `reload`.
     Loaded(u64, Box<Result<Reading, String>>),
@@ -407,11 +385,11 @@ pub struct App {
     pub all_found: bool,
     pub(super) have: Option<Arc<trek_core::report::Have>>,
     /// The whole store's map, for home and space.
-    store_map: Option<Vec<treemap::Group>>,
-    page_map: Option<PageMap>,
-    peek: Option<Peek>,
+    pub(super) store_map: Option<Vec<treemap::Group>>,
+    pub(super) page_map: Option<PageMap>,
+    pub(super) peek: Option<Peek>,
     /// Which reading `data` is.
-    data_seq: u64,
+    pub(super) data_seq: u64,
     load_seq: u64,
     pub error: Option<String>,
     pub loading: bool,
@@ -450,9 +428,16 @@ pub const ROW_LIMIT: usize = 500;
 
 impl App {
     pub fn new(opts: LoadOptions, theme: Theme, sudo: bool, flake: &str) -> App {
+        let mut app = App::blank(opts, theme, sudo, flake);
+        app.reload();
+        app
+    }
+
+    /// An app with nothing read yet.
+    fn blank(opts: LoadOptions, theme: Theme, sudo: bool, flake: &str) -> App {
         let (tx, rx) = channel();
         let watcher = Watcher::new(&opts.db_path);
-        let mut app = App {
+        App {
             opts,
             theme,
             data: None,
@@ -505,76 +490,22 @@ impl App {
             watcher,
             last_fp: None,
             last_check: Instant::now(),
-        };
-        app.reload();
-        app
+        }
     }
 
     /// An app over data already loaded (tests).
     #[cfg(test)]
     pub fn new_with(data: Loaded, theme: Theme) -> App {
-        let (tx, rx) = channel();
-        let opts = LoadOptions::default();
-        let Reading {
-            data,
-            history,
-            choices,
-            insights,
-            ..
-        } = Reading::new(data);
+        let r = Reading::new(data);
         App {
-            history,
-            choices,
-            ticked: BTreeSet::new(),
-            plan: None,
-            cleaning: None,
-            list: List::default(),
-            fetching: None,
-            list_error: None,
-            all_found: false,
-            have: None,
-            want_sudo_cleanup: false,
-            question_seen: false,
-            leaving: false,
+            history: r.history,
+            choices: r.choices,
+            insights: r.insights,
+            places: Arc::new(installed::places(&r.data, None)),
+            sharing: Some(sharing(&r.data.snapshot, &r.data.analysis)),
+            data: Some(Arc::new(r.data)),
             pretend: true,
-            insights,
-            store_map: None,
-            page_map: None,
-            peek: None,
-            places: Arc::new(installed::places(&data, None)),
-            flake: String::new(),
-            origins: None,
-            config: None,
-            asked: Asked::No,
-            watcher: Watcher::new(&opts.db_path),
-            opts,
-            theme,
-            sharing: Some(sharing(&data.snapshot, &data.analysis)),
-            data: Some(Arc::new(data)),
-            data_seq: 0,
-            load_seq: 0,
-            error: None,
-            loading: false,
-            load_started: Instant::now(),
-            sudo: Sudo::No,
-            tab: Tab::Home,
-            stack: vec![Level::new(View::Home)],
-            parked: HashMap::new(),
-            inspector: None,
-            help: None,
-            command: None,
-            toast: None,
-            spinner: 0,
-            quit: false,
-            want_sudo: false,
-            page: 10,
-            impact_cache: HashMap::new(),
-            explorer: None,
-            typing: false,
-            tx,
-            rx,
-            last_fp: None,
-            last_check: Instant::now(),
+            ..App::blank(LoadOptions::default(), theme, false, "")
         }
     }
 
@@ -955,230 +886,6 @@ impl App {
         Some((&p.name, p.generations.get(g.index)?))
     }
 
-    pub fn store_map(&mut self) -> &[treemap::Group] {
-        if let (None, Some(d)) = (&self.store_map, &self.data) {
-            self.store_map = Some(treemap::whole_store(d));
-        }
-        self.store_map.as_deref().unwrap_or_default()
-    }
-
-    /// The map for the page on screen, if it has one: what the page is
-    /// about, or everything the selection needs.
-    pub fn page_map(&mut self) -> Option<&PageMap> {
-        let d = self.data.clone()?;
-        let view = self.level().view.clone();
-        let row = self.selected_row().cloned();
-        let (a, s) = (&d.analysis, &d.snapshot);
-        let all = || 0..s.len() as u32;
-        let sel = self.selected_path();
-        let follows = matches!(view, View::Generations | View::Why(_) | View::Search(_));
-        let mut key = format!("{} {view:?} {:?}", self.data_seq, sel.filter(|_| follows));
-        let mut plan = Vec::new();
-        if view == View::Cleanup {
-            key.push_str(&format!(" {:?}", self.ticked));
-            plan = self.plan().map(|p| p.paths.clone()).unwrap_or_default();
-        }
-        if self.page_map.as_ref().is_none_or(|m| m.key != key) {
-            let closure = |p: u32| {
-                let mut list = Vec::new();
-                trek_core::graph::Marks::new(s.len()).reach(&s.refs, &[p], |v| list.push(v));
-                list
-            };
-            let name = |p: u32| short(Some(&d), s.base_name(p));
-            let one = |title: String, paths: Vec<u32>| {
-                (
-                    title,
-                    vec![treemap::group(&d, "", false, paths.into_iter())],
-                )
-            };
-            let needs = |p: u32| one(format!("everything {} needs", name(p)), closure(p));
-            let mask = |f: &dyn Fn(u8) -> bool| -> Vec<u32> {
-                all().filter(|&p| f(a.mask[p as usize])).collect()
-            };
-            let mut of = None;
-            let (title, groups) = match &view {
-                View::Home => return None,
-                View::Installed => {
-                    let items = self.places.iter().flat_map(|p| &p.items);
-                    let mut paths: Vec<u32> = items.flat_map(|i| i.paths.iter().copied()).collect();
-                    paths.sort_unstable();
-                    paths.dedup();
-                    one("everything installed".into(), paths)
-                }
-                View::Space | View::AllRoots => (
-                    format!(
-                        "your Nix store  {}",
-                        trek_core::format::bytes(a.total_bytes)
-                    ),
-                    self.store_map().to_vec(),
-                ),
-                View::Cleanup => one("everything that would go".into(), plan),
-                View::Garbage => one("all the garbage".into(), mask(&|m| m == 0)),
-                View::Shared => one("everything shared".into(), mask(&|m| m.count_ones() > 1)),
-                View::Category(c) => one(
-                    format!("kept only by {}", c.label()),
-                    mask(&|m| m == c.bit()),
-                ),
-                View::Frees(b) => {
-                    let t = s.lookup(b)?;
-                    let paths = all().filter(|&p| a.owner[p as usize] == t).collect();
-                    one("everything it would free".into(), paths)
-                }
-                View::Group(names, running) => {
-                    let sh = self.sharing.as_ref()?;
-                    let g = find_group(&d, sh, names, *running)?;
-                    one("everything in this group".into(), sh.paths(s, g))
-                }
-                View::NeedsAll(b) => needs(s.lookup(b)?),
-                View::Needs(b) => {
-                    // Each at its own size: with deps they would overlap,
-                    // and only-via leaves most of them out.
-                    let p = s.lookup(b)?;
-                    let direct: Vec<u32> =
-                        s.refs.succ(p).iter().copied().filter(|&c| c != p).collect();
-                    of = Some(closure(p).iter().map(|&c| s.nar_size[c as usize]).sum());
-                    let n = direct.len() as u64;
-                    one(plural(n, "direct need", "direct needs"), direct)
-                }
-                View::Build(b, deep) => {
-                    // What the recipes made that is here: the compilers
-                    // and libraries, rather than the tiny recipes.
-                    let drv = build::recipe(s, s.lookup(b)?)?;
-                    let mut uses = vec![false; s.len()];
-                    let inputs = if *deep {
-                        closure(drv)
-                    } else {
-                        s.refs.succ(drv).to_vec()
-                    };
-                    for p in inputs {
-                        uses[p as usize] = p != drv;
-                    }
-                    let mut here: Vec<u32> = s
-                        .drv_outputs
-                        .iter()
-                        .filter(|&&(r, _)| uses[r as usize])
-                        .map(|&(_, o)| o)
-                        .chain(all().filter(|&p| uses[p as usize] && !build::is_recipe(s, p)))
-                        .collect();
-                    here.sort_unstable();
-                    here.dedup();
-                    let what = if *deep {
-                        "already here, of everything the build uses"
-                    } else {
-                        "already here, of what the build uses directly"
-                    };
-                    one(what.into(), here)
-                }
-                View::Search(_) if sel.is_none() => {
-                    ("your Nix store".into(), self.store_map().to_vec())
-                }
-                View::Generations | View::Why(_) | View::Search(_) => needs(sel?),
-            };
-            self.page_map = Some(PageMap {
-                key,
-                of,
-                title,
-                groups,
-                set_key: None,
-                set: None,
-                path: None,
-            });
-        }
-        // What the cursor is on.
-        let m = self.page_map.as_mut()?;
-        m.path = match (&view, sel) {
-            _ if follows => None,
-            (View::Space | View::AllRoots | View::Category(_) | View::Cleanup, _) => None,
-            // A recipe stands for what it made.
-            (View::Build(..), Some(p)) if build::is_recipe(s, p) => s
-                .drv_outputs
-                .iter()
-                .filter(|&&(r, _)| r == p)
-                .map(|&(_, o)| o)
-                .max_by_key(|&o| s.nar_size[o as usize]),
-            (_, sel) => sel,
-        };
-        if m.set_key != row {
-            // Everything a root keeps, shared or not.
-            let keeps = |t: u32| -> Vec<bool> {
-                let mut v = vec![false; s.len()];
-                trek_core::graph::Marks::new(s.len()).reach(&a.gc, &[t], |p| v[p as usize] = true);
-                v
-            };
-            m.set = match (&view, &row) {
-                (View::Space, Some(Row::Bucket(b))) => {
-                    let on = |m: u8| match b {
-                        Bucket::Only(c) => m == c.bit(),
-                        Bucket::Shared => m.count_ones() > 1,
-                        Bucket::Garbage => m == 0,
-                    };
-                    Some(a.mask.iter().map(|&m| on(m)).collect())
-                }
-                (View::AllRoots | View::Category(_), Some(Row::Holder(h))) => {
-                    Some(keeps(a.holders[*h].target))
-                }
-                (View::AllRoots, Some(Row::Group(g))) => self
-                    .sharing
-                    .as_ref()
-                    .map(|sh| sh.group_of.iter().map(|x| x == g).collect()),
-                _ => None,
-            };
-            m.set_key = row;
-        }
-        self.page_map
-            .as_ref()
-            .filter(|m| m.groups.iter().any(|g| g.bytes > 0))
-    }
-
-    /// Whether there is anything inside the selection to show.
-    pub fn can_peek(&self) -> bool {
-        self.selected_path().is_some()
-            || matches!(self.selected_row(), Some(Row::Bucket(_) | Row::Group(_)))
-    }
-
-    /// What is inside the selection, or what it needs.
-    pub fn peek(&mut self) -> Option<&Peek> {
-        let d = self.data.clone()?;
-        let row = self.selected_row()?.clone();
-        let key = (self.data_seq, row);
-        if self.peek.as_ref().is_none_or(|p| p.key != key) {
-            let (a, s) = (&d.analysis, &d.snapshot);
-            let (title, mut paths) = match &key.1 {
-                Row::Bucket(b) => {
-                    let on = |m: u8| match b {
-                        Bucket::Only(c) => m == c.bit(),
-                        Bucket::Shared => m.count_ones() > 1,
-                        Bucket::Garbage => m == 0,
-                    };
-                    let all = 0..s.len() as u32;
-                    (
-                        "the biggest things here".to_string(),
-                        all.filter(|&p| on(a.mask[p as usize])).collect(),
-                    )
-                }
-                Row::Group(g) => (
-                    "the biggest things here".to_string(),
-                    self.sharing.as_ref()?.paths(s, *g as usize),
-                ),
-                _ => {
-                    let p = self.selected_path()?;
-                    let mut v = Vec::new();
-                    trek_core::graph::Marks::new(s.len()).reach(&s.refs, &[p], |q| {
-                        if q != p {
-                            v.push(q);
-                        }
-                    });
-                    let name = short(Some(&d), s.base_name(p));
-                    (format!("the biggest things {name} needs"), v)
-                }
-            };
-            paths.sort_unstable_by_key(|&p| (std::cmp::Reverse(s.nar_size[p as usize]), p));
-            paths.truncate(200);
-            self.peek = Some(Peek { key, title, paths });
-        }
-        self.peek.as_ref()
-    }
-
     pub(super) fn push(&mut self, view: View) {
         let Some(d) = &self.data else { return };
         let (rows, truncated) = rows_for(
@@ -1198,7 +905,7 @@ impl App {
     }
 
     /// The store path the selection stands for: a path, or a root's target.
-    fn selected_path(&self) -> Option<u32> {
+    pub(super) fn selected_path(&self) -> Option<u32> {
         let d = self.data.as_ref()?;
         match self.selected_row()? {
             Row::Holder(h) | Row::Gen(GenRow { holder: h, .. }) => {
@@ -1459,407 +1166,5 @@ impl App {
                 View::Group(..) => "shared group".into(),
             })
             .collect()
-    }
-}
-
-fn gen_rows(history: &[Profile], profile: usize) -> impl Iterator<Item = Row> + '_ {
-    let gens = history[profile].generations.iter().enumerate();
-    gens.map(move |(index, g)| {
-        Row::Gen(GenRow {
-            profile,
-            index,
-            holder: g.holder,
-        })
-    })
-}
-
-/// Where Enter on a path goes: down to what it needs. For a recipe that is
-/// what the build uses.
-fn down(d: &Loaded, p: u32) -> View {
-    let base = d.snapshot.base_name(p).to_string();
-    if build::is_recipe(&d.snapshot, p) {
-        View::Build(base, false)
-    } else {
-        View::Needs(base)
-    }
-}
-
-/// A readable name for a path: the root's description when a root points
-/// at it ("system, generation 3"), else its name without the hash.
-pub fn subject(d: &Loaded, base: &str) -> String {
-    let Some(id) = d.snapshot.lookup(base) else {
-        return base.to_string();
-    };
-    if let Some(i) = d.analysis.holders.iter().position(|h| h.target == id) {
-        return trek_core::report::describe_holder(d, i);
-    }
-    d.snapshot.display_name(id).to_string()
-}
-
-fn short(d: Option<&Loaded>, base: &str) -> String {
-    let name = d
-        .map(|d| subject(d, base))
-        .unwrap_or_else(|| base.to_string());
-    trek_core::format::ellipsize(&name, 32)
-}
-
-/// The rows a view shows, and how many were left out.
-/// The view that opens sharing group `g`.
-pub fn group_view(d: &Loaded, sh: &Sharing, g: usize) -> View {
-    let names = sh
-        .holders(g)
-        .iter()
-        .map(|h| {
-            d.snapshot
-                .base_name(d.analysis.holders[h].target)
-                .to_string()
-        })
-        .collect();
-    View::Group(names, !sh.running(g).is_empty())
-}
-
-/// The sharing group a `View::Group` names, if it still exists.
-pub fn find_group(d: &Loaded, sh: &Sharing, names: &[String], running: bool) -> Option<usize> {
-    let mut hs = Vec::with_capacity(names.len());
-    for b in names {
-        let t = d.snapshot.lookup(b)?;
-        hs.push(d.analysis.holders.iter().position(|h| h.target == t)?);
-    }
-    hs.sort_unstable();
-    sh.find(&hs, running)
-}
-
-/// Who keeps the group a `View::Group` names, from the names alone.
-pub fn find_group_label(d: &Loaded, names: &[String], running: bool) -> String {
-    let hs: Vec<usize> = names
-        .iter()
-        .filter_map(|b| d.snapshot.lookup(b))
-        .filter_map(|t| d.analysis.holders.iter().position(|h| h.target == t))
-        .collect();
-    let mut s = trek_core::report::describe_set(d, &hs);
-    if running {
-        if !s.is_empty() {
-            s.push_str(", ");
-        }
-        s.push_str("running programs");
-    }
-    s
-}
-
-/// Sharing groups the roots tab lists before saying "and N more".
-const GROUPS_SHOWN: usize = 200;
-
-pub fn rows_for(
-    d: &Loaded,
-    ex: &mut Option<Explorer>,
-    sh: Option<&Sharing>,
-    facts: Facts,
-    view: &View,
-) -> (Vec<Row>, Option<usize>) {
-    let (history, insights) = (facts.history, facts.insights);
-    let a = &d.analysis;
-    let s = &d.snapshot;
-    let cap = |mut v: Vec<Row>| {
-        let total = v.len();
-        if total > ROW_LIMIT {
-            v.truncate(ROW_LIMIT);
-            (v, Some(total))
-        } else {
-            (v, None)
-        }
-    };
-    let empty = |msg: &str| (vec![Row::Note(msg.to_string())], None);
-    match view {
-        View::Home => {
-            let mut rows: Vec<Row> = (0..insights.len()).map(Row::Insight).collect();
-            for profile in 0..history.len() {
-                rows.extend(gen_rows(history, profile));
-            }
-            (rows, None)
-        }
-        View::Installed => {
-            let mut rows = Vec::new();
-            for (place, p) in facts.places.iter().enumerate() {
-                if place > 0 {
-                    rows.push(Row::Note(String::new()));
-                }
-                rows.push(Row::Place(place));
-                if p.kind == installed::Kind::System {
-                    if let Asked::Failed(e) = facts.asked {
-                        rows.push(Row::Note(format!("couldn't read your config: {e}")));
-                        rows.push(Row::Link(Link::ReadConfig));
-                    } else if facts.ask {
-                        rows.push(Row::Link(Link::ReadConfig));
-                    }
-                }
-                rows.extend(p.items.iter().enumerate().map(|(index, i)| {
-                    Row::Package(PkgRow {
-                        place,
-                        index,
-                        path: i.path,
-                    })
-                }));
-            }
-            if rows.is_empty() {
-                empty("nothing is installed: no profile or system was found")
-            } else {
-                (rows, None)
-            }
-        }
-        View::Generations => {
-            let mut rows = Vec::new();
-            for (i, p) in history.iter().enumerate() {
-                if !rows.is_empty() {
-                    rows.push(Row::Note(String::new()));
-                }
-                rows.push(Row::Section(p.name.clone()));
-                rows.extend(gen_rows(history, i));
-            }
-            if rows.is_empty() {
-                empty("no generations found")
-            } else {
-                (rows, None)
-            }
-        }
-        View::Space => {
-            let mut cats = a.categories.clone();
-            cats.sort_by_key(|c| std::cmp::Reverse(c.only_bytes));
-            let mut rows = vec![Row::Section("kept by one kind of root".into())];
-            rows.extend(cats.iter().map(|c| Row::Bucket(Bucket::Only(c.category))));
-            rows.push(Row::Bucket(Bucket::Shared));
-            rows.push(Row::Bucket(Bucket::Garbage));
-            rows.push(Row::Note(String::new()));
-            rows.push(Row::Section("look closer".into()));
-            rows.push(Row::Link(Link::Cleanup));
-            rows.push(Row::Link(Link::Roots));
-            rows.push(Row::Link(Link::Sharing));
-            (rows, None)
-        }
-        View::AllRoots => {
-            let (mut rows, truncated) = cap((0..a.holders.len()).map(Row::Holder).collect());
-            rows.push(Row::Note(String::new()));
-            rows.push(Row::Section(SHARED_SECTION.into()));
-            match sh {
-                None => rows.push(Row::Note("working out who shares what…".into())),
-                Some(sh) if sh.groups.is_empty() => rows.push(Row::Note(
-                    "no store path is kept by more than one root".into(),
-                )),
-                Some(sh) => {
-                    rows.extend((0..sh.groups.len().min(GROUPS_SHOWN) as u32).map(Row::Group));
-                    if sh.groups.len() > GROUPS_SHOWN {
-                        rows.push(Row::Note(format!(
-                            "… and {} smaller groups (nix-trek shared lists them all)",
-                            count((sh.groups.len() - GROUPS_SHOWN) as u64)
-                        )));
-                    }
-                }
-            }
-            (rows, truncated)
-        }
-        View::Group(names, running) => {
-            let Some(sh) = sh else {
-                return empty("working out who shares what…");
-            };
-            let Some(g) = find_group(d, sh, names, *running) else {
-                return empty("this group is gone: which roots share what has changed");
-            };
-            let hs = sh.holders(g).to_vec();
-            let run = sh.running(g).to_vec();
-            let mut rows = Vec::new();
-            rows.push(Row::Section(format!(
-                "kept by {}: removing all of them frees it{}",
-                plural(hs.len() as u64, "root", "roots"),
-                if run.is_empty() {
-                    ""
-                } else {
-                    ", once the programs below exit"
-                }
-            )));
-            rows.extend(hs.iter().map(|&h| Row::Holder(h)));
-            if !run.is_empty() {
-                rows.push(Row::Note(String::new()));
-                rows.push(Row::Section(format!(
-                    "in use by {}",
-                    plural(run.len() as u64, "running program", "running programs")
-                )));
-                rows.extend(run.iter().map(|&h| Row::Holder(h)));
-            }
-            let paths = sh.paths(s, g);
-            rows.push(Row::Note(String::new()));
-            rows.push(Row::Section(format!(
-                "its {}, biggest first",
-                plural(paths.len() as u64, "path", "paths")
-            )));
-            let total = paths.len();
-            rows.extend(paths.into_iter().take(ROW_LIMIT).map(Row::Path));
-            (rows, (total > ROW_LIMIT).then_some(total))
-        }
-        View::Category(c) => {
-            let rows: Vec<Row> = (0..a.holders.len())
-                .filter(|&i| a.holders[i].category == *c)
-                .map(Row::Holder)
-                .collect();
-            if rows.is_empty() {
-                empty("no roots of this kind")
-            } else {
-                cap(rows)
-            }
-        }
-        View::Shared => {
-            if a.biggest_shared.is_empty() {
-                return empty("nothing is shared between kinds of root");
-            }
-            let total = a.shared_paths as usize;
-            let rows = a.biggest_shared.iter().map(|&p| Row::Path(p)).collect();
-            (rows, (total > a.biggest_shared.len()).then_some(total))
-        }
-        View::Cleanup => (super::cleanup::rows(d, history, facts.choices), None),
-        View::Garbage => {
-            if a.biggest_garbage.is_empty() {
-                return empty("no garbage: a cleanup would free nothing");
-            }
-            let total = a.garbage_paths as usize;
-            let rows = a.biggest_garbage.iter().map(|&p| Row::Path(p)).collect();
-            (rows, (total > a.biggest_garbage.len()).then_some(total))
-        }
-        View::Frees(base) => {
-            let Some(t) = s.lookup(base) else {
-                return empty("this path is no longer in the store");
-            };
-            let mut owned: Vec<u32> = (0..s.len() as u32)
-                .filter(|&v| a.owner[v as usize] == t && a.owner[v as usize] != NONE)
-                .collect();
-            owned.sort_by_key(|&v| std::cmp::Reverse(s.nar_size[v as usize]));
-            if owned.is_empty() {
-                empty(
-                    "removing this root frees nothing: other roots keep everything in it.  \
-                     esc, then ⏎: what it needs · w: why it's here",
-                )
-            } else {
-                cap(owned.into_iter().map(Row::Path).collect())
-            }
-        }
-        View::Why(base) => {
-            let Some(p) = s.lookup(base) else {
-                return empty("this path is no longer in the store");
-            };
-            let e = ex.get_or_insert_with(|| Explorer::new(s));
-            let w = e.why(s, a, &trek_core::report::current_holders(d), p);
-            let mut rows = Vec::new();
-            if w.garbage {
-                rows.push(Row::Note(
-                    "● garbage: nothing keeps it; gc would delete it".into(),
-                ));
-            } else {
-                // A root's own target is "kept" by that root; say so plainly
-                // and list the *other* roots whose closure contains it.
-                let others: Vec<usize> = w
-                    .kept_by
-                    .iter()
-                    .copied()
-                    .filter(|&h| Some(h) != w.direct_holder)
-                    .collect();
-                if let Some(h) = w.direct_holder {
-                    rows.push(Row::Section("it is a GC root itself".into()));
-                    rows.push(Row::Holder(h));
-                    rows.push(Row::Note(String::new()));
-                }
-                if others.is_empty() {
-                    if w.direct_holder.is_some() {
-                        rows.push(Row::Note("  no other root needs it".into()));
-                    }
-                } else {
-                    rows.push(Row::Section(format!(
-                        "{} {}, directly or through other paths",
-                        if w.direct_holder.is_some() {
-                            "also needed by"
-                        } else {
-                            "kept alive by"
-                        },
-                        plural(others.len() as u64, "root", "roots")
-                    )));
-                    const SHOWN: usize = 6;
-                    rows.extend(others.iter().take(SHOWN).map(|&h| Row::Holder(h)));
-                    if others.len() > SHOWN {
-                        rows.push(Row::Note(format!(
-                            "  … and {} more (nix-trek why prints them all)",
-                            others.len() - SHOWN
-                        )));
-                    }
-                }
-                if w.route.len() > 1 {
-                    rows.push(Row::Note(String::new()));
-                    rows.push(Row::Section("shortest route from a root".into()));
-                    rows.extend(w.route.iter().map(|&v| Row::Step(v, w.route[0])));
-                }
-            }
-            rows.push(Row::Note(String::new()));
-            rows.push(Row::Section(if w.direct_users.is_empty() {
-                "nothing uses it directly".into()
-            } else {
-                format!("used directly by {}", count(w.direct_users.len() as u64))
-            }));
-            let total = w.direct_users.len();
-            rows.extend(w.direct_users.iter().take(ROW_LIMIT).map(|&u| Row::Path(u)));
-            (rows, (total > ROW_LIMIT).then_some(total))
-        }
-        View::Needs(base) => {
-            let Some(p) = s.lookup(base) else {
-                return empty("this path is no longer in the store");
-            };
-            let e = ex.get_or_insert_with(|| Explorer::new(s));
-            let deps = e.dependencies(s, p);
-            if deps.is_empty() {
-                empty("it needs nothing else")
-            } else {
-                cap(deps.into_iter().map(Row::Dep).collect())
-            }
-        }
-        View::Build(base, all) => {
-            let Some(p) = s.lookup(base) else {
-                return empty("this path is no longer in the store");
-            };
-            let Some(drv) = build::recipe(s, p) else {
-                return empty("no recipe (.drv) on this machine makes this path");
-            };
-            let e = ex.get_or_insert_with(|| Explorer::new(s));
-            let (mut recipes, mut files) = (Vec::new(), Vec::new());
-            for i in build::inputs(s, e, drv, *all) {
-                match i {
-                    build::Input::Recipe { path, result } => {
-                        recipes.push(Row::Recipe(path, result));
-                    }
-                    build::Input::File { path } => files.push(Row::Path(path)),
-                }
-            }
-            if recipes.is_empty() && files.is_empty() {
-                return empty("the recipe uses nothing else");
-            }
-            let mut rows = Vec::new();
-            for (title, group) in [("other recipes", recipes), ("plain files", files)] {
-                if group.is_empty() {
-                    continue;
-                }
-                if !rows.is_empty() {
-                    rows.push(Row::Note(String::new()));
-                }
-                rows.push(Row::Section(format!(
-                    "{title} ({})",
-                    count(group.len() as u64)
-                )));
-                rows.extend(group);
-            }
-            (rows, None)
-        }
-        View::NeedsAll(base) => {
-            let Some(p) = s.lookup(base) else {
-                return empty("this path is no longer in the store");
-            };
-            let e = ex.get_or_insert_with(|| Explorer::new(s));
-            // Never cut short: this is the list to copy or bundle from.
-            let all = e.closure_list(s, p);
-            (all.into_iter().map(Row::Path).collect(), None)
-        }
-        View::Search(q) => find::rows(d, &facts.find, q),
     }
 }

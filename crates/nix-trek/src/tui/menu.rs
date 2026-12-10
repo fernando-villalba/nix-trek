@@ -1,0 +1,519 @@
+//! The `c` menu: the Nix commands for what is on screen.
+
+use ratatui::Frame;
+use ratatui::layout::Rect;
+use ratatui::style::Modifier;
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Clear, Paragraph, Wrap};
+use trek_core::commands::{self, Shown};
+use trek_core::format::ellipsize;
+use trek_core::load::Loaded;
+use trek_core::report;
+use trek_core::roots::Category;
+use unicode_width::UnicodeWidthStr;
+
+use super::app::{App, Bucket, CommandMenu, GenRow, MenuItem, Row, View};
+use super::theme::Theme;
+
+use super::ui::block;
+
+/// The Nix command for what is selected, as the `c` dialog shows it.
+pub(super) fn shown_for(app: &App) -> Option<Shown> {
+    let d = app.data.as_ref()?;
+    Some(match app.selected_row() {
+        Some(Row::Bucket(Bucket::Garbage)) => commands::garbage(),
+        Some(Row::Bucket(Bucket::Shared)) => commands::shared(),
+        Some(Row::Bucket(Bucket::Only(c))) => {
+            commands::category(&d.system, *c, profile_of(d, *c).as_deref())
+        }
+        Some(Row::Holder(i) | Row::Gen(GenRow { holder: i, .. })) => commands::closure(
+            &d.system,
+            &d.snapshot.full_path(d.analysis.holders[*i].target),
+        ),
+        Some(Row::Dep(dep)) => commands::closure(&d.system, &d.snapshot.full_path(dep.path)),
+        Some(Row::Step(p, from)) if p != from => commands::why_depends(
+            &d.system,
+            &d.snapshot.full_path(*from),
+            &d.snapshot.full_path(*p),
+        ),
+        Some(Row::Recipe(p, _)) => commands::show_recipe(&d.system, &d.snapshot.full_path(*p)),
+        Some(Row::Path(p) | Row::Step(p, _)) => commands::roots_of(&d.snapshot.full_path(*p)),
+        Some(Row::Package(r)) if r.path.is_some() => {
+            commands::roots_of(&d.snapshot.full_path(r.path?))
+        }
+        // Every path in a group has the same roots: its biggest path's.
+        Some(Row::Group(g)) => match &app.sharing {
+            Some(sh) => commands::roots_of(&d.snapshot.full_path(sh.groups[*g as usize].biggest)),
+            None => commands::roots(),
+        },
+        _ => match app.level().view {
+            View::Category(c) => commands::category(&d.system, c, profile_of(d, c).as_deref()),
+            View::AllRoots => commands::roots(),
+            View::Group(..) => commands::shared_groups(),
+            View::Search(ref q) if !q.trim().is_empty() => commands::search(&d.system, q),
+            View::Needs(ref b) if d.snapshot.lookup(b).is_some() => {
+                commands::references(&d.snapshot.full_path(d.snapshot.lookup(b).unwrap()))
+            }
+            _ => commands::store_total(&d.system),
+        },
+    })
+}
+
+/// The profile behind a kind of root (`/nix/var/nix/profiles/system` for
+/// `system-3-link`), preferring the current generation's.
+pub(super) fn profile_of(d: &Loaded, c: Category) -> Option<String> {
+    let mut roots: Vec<&trek_core::roots::Root> =
+        d.roots.iter().filter(|r| r.kind.category() == c).collect();
+    roots.sort_by_key(|r| !r.current);
+    roots.iter().find_map(|r| {
+        let stem = r.link.strip_suffix("-link")?;
+        let (profile, n) = stem.rsplit_once('-')?;
+        n.parse::<u32>().ok()?;
+        Some(profile.to_string())
+    })
+}
+
+/// The path `y` copies, if any.
+pub(super) fn path_to_copy(app: &App) -> Option<String> {
+    let d = app.data.as_ref()?;
+    match app.selected_row()? {
+        Row::Holder(i) | Row::Gen(GenRow { holder: i, .. }) => {
+            Some(d.snapshot.full_path(d.analysis.holders[*i].target))
+        }
+        Row::Found(i, _) => Some(app.packages()?.get(*i).attr.to_string()),
+        r => r.path().map(|p| d.snapshot.full_path(p)),
+    }
+}
+
+/// Rows `lines` take when wrapped to `w` columns (word wrapping can take a
+/// little more; the caller leaves a spare row).
+pub(super) fn wrapped_rows(lines: &[Line], w: usize) -> usize {
+    lines
+        .iter()
+        .map(|l| l.width().max(1).div_ceil(w.max(1)))
+        .sum()
+}
+
+/// One `nix-trek …` command, as the menu shows it.
+pub(super) fn script(args: String, what: &str) -> Shown {
+    Shown {
+        command: Some(format!("nix-trek {args}")),
+        note: None,
+        what: what.to_string(),
+        parts: vec![commands::Part {
+            part: "--json".into(),
+            meaning: "the same answer as JSON (schema 1), for scripts and widgets",
+        }],
+        differs: None,
+        changes: None,
+        needs_root: false,
+    }
+}
+
+pub(super) fn shared_script() -> Shown {
+    script(
+        "shared".into(),
+        "The sharing map as text: shared space grouped by the exact roots that keep it.",
+    )
+}
+
+/// The command behind the page itself, whatever is selected.
+pub(super) fn page_shown(d: &Loaded, view: &View, route: Option<u32>) -> Option<Shown> {
+    let s = &d.snapshot;
+    let path = |b: &str| s.lookup(b).map(|p| s.full_path(p));
+    Some(match view {
+        View::Home | View::Space => commands::store_total(&d.system),
+        View::Installed if d.system.nixos => commands::system_packages(),
+        View::Installed => commands::profile_packages(&d.system),
+        View::Generations => {
+            let c = if d.system.nixos {
+                Category::SystemGenerations
+            } else {
+                Category::ProfileGenerations
+            };
+            commands::category(&d.system, c, profile_of(d, c).as_deref())
+        }
+        View::AllRoots => commands::roots(),
+        View::Category(c) => commands::category(&d.system, *c, profile_of(d, *c).as_deref()),
+        View::Shared => commands::shared(),
+        View::Garbage => commands::garbage(),
+        // Every step of it: `command_menu` lists them.
+        View::Cleanup => return None,
+        View::Frees(_) => return None,
+        View::Why(b) => match route {
+            Some(r) => commands::why_depends(&d.system, &s.full_path(r), &path(b)?),
+            None => commands::roots_of(&path(b)?),
+        },
+        View::Needs(b) => commands::references(&path(b)?),
+        View::NeedsAll(b) => commands::requisites(&path(b)?),
+        View::Build(b, all) => {
+            let drv = trek_core::build::recipe(s, s.lookup(b)?)?;
+            commands::build_inputs(&s.full_path(drv), *all)
+        }
+        View::Search(q) if !q.trim().is_empty() => commands::search(&d.system, q),
+        View::Search(_) => return None,
+        View::Group(..) => commands::shared_groups(),
+    })
+}
+
+/// The `c` menu: the selection's commands (why, needs, size, roots), the
+/// page's command, and the same answers from nix-trek. The first is what
+/// `c` copied before the menu existed, so `c c` still copies it.
+pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
+    if app.found().is_some() {
+        return app.ways_menu();
+    }
+    let sel = app.selection_path();
+    let view = app.level().view.clone();
+    if view == View::Cleanup {
+        app.plan();
+    }
+    let page_path = match &view {
+        View::Why(b) | View::Needs(b) | View::NeedsAll(b) | View::Build(b, _) | View::Frees(b) => {
+            app.data.as_ref().and_then(|d| d.snapshot.lookup(b))
+        }
+        _ => None,
+    };
+    let sel_route = sel.and_then(|p| app.route_start(p));
+    let page_route = match view {
+        View::Why(_) => page_path.and_then(|p| app.route_start(p)),
+        _ => None,
+    };
+    let d = app.data.as_ref()?;
+    let (sys, s) = (&d.system, &d.snapshot);
+    let row = app.selected_row().cloned();
+    let mut items: Vec<MenuItem> = Vec::new();
+    let mut add = |group: &str, label: &'static str, shown: Shown| {
+        let dup = items
+            .iter()
+            .any(|i| i.shown.command.is_some() && i.shown.command == shown.command);
+        if !dup {
+            items.push(MenuItem {
+                group: group.to_string(),
+                label,
+                shown,
+            });
+        }
+    };
+
+    // The selection.
+    let sel_name = match &row {
+        Some(Row::Bucket(Bucket::Only(c))) => Some(c.label().to_string()),
+        Some(Row::Bucket(Bucket::Shared)) => Some("shared paths".into()),
+        Some(Row::Bucket(Bucket::Garbage)) => Some("garbage".into()),
+        Some(Row::Holder(h) | Row::Gen(GenRow { holder: h, .. })) => {
+            Some(report::describe_holder(d, *h))
+        }
+        Some(Row::Group(g)) => app
+            .sharing
+            .as_ref()
+            .map(|sh| report::group_name(d, &sh.groups[*g as usize])),
+        Some(r) => r.path().map(|p| s.display_name(p).to_string()),
+        None => None,
+    };
+    if let (Some(name), Some(first)) = (&sel_name, shown_for(app)) {
+        let group = format!("for {} (selected)", ellipsize(name, 44));
+        let label = match &row {
+            Some(Row::Holder(_) | Row::Gen(_) | Row::Dep(_)) => "size",
+            Some(Row::Step(p, from)) if p != from => "why",
+            Some(Row::Recipe(..)) => "recipe",
+            Some(Row::Path(_) | Row::Package(_) | Row::Step(..) | Row::Group(_)) => "roots",
+            _ => "list",
+        };
+        add(&group, label, first);
+        if let Some(p) = sel {
+            let full = s.full_path(p);
+            if let Some(r) = sel_route {
+                add(
+                    &group,
+                    "why",
+                    commands::why_depends(sys, &s.full_path(r), &full),
+                );
+            }
+            add(&group, "needs", commands::references(&full));
+            add(&group, "all", commands::requisites(&full));
+            add(&group, "size", commands::closure(sys, &full));
+            add(&group, "roots", commands::roots_of(&full));
+            if let Some(drv) = trek_core::build::recipe(s, p) {
+                add(
+                    &group,
+                    "build",
+                    commands::build_inputs(&s.full_path(drv), true),
+                );
+            }
+        }
+    }
+
+    // The page.
+    if let Some(page) = page_shown(d, &view, page_route) {
+        add("for this page", "page", page);
+    }
+    if let (View::Build(..), Some(p)) = (&view, page_path)
+        && let Some(drv) = trek_core::build::recipe(s, p)
+    {
+        let shown = commands::show_recipe(sys, &s.full_path(drv));
+        add("for this page", "recipe", shown);
+        if drv != p {
+            add(
+                "for this page",
+                "find",
+                commands::find_recipe(&s.full_path(p)),
+            );
+        }
+    }
+    if view == View::Cleanup
+        && let Some(p) = app.planned()
+    {
+        for (label, shown) in super::cleanup::shown(p) {
+            add("for this page: what a cleanup runs", label, shown);
+        }
+    }
+    if view == View::Installed {
+        let yours = commands::profile_packages(sys);
+        add("for this page", "yours", yours);
+    }
+    if matches!(view, View::AllRoots) {
+        add("for this page", "shared", commands::shared_groups());
+    }
+
+    // The same answers from nix-trek.
+    let group = "the same answer from nix-trek";
+    let page_script = match &view {
+        View::Home | View::Space | View::Shared | View::Garbage => Some(script(
+            "status".into(),
+            "The overview as text: store size, what is kept, shared and garbage.",
+        )),
+        View::Installed => Some(script(
+            "installed".into(),
+            "Everything installed, and who asked for it.",
+        )),
+        View::Cleanup => Some(Shown {
+            changes: Some("deletes all that, once you say yes"),
+            ..script(
+                "cleanup".into(),
+                "Shows what a cleanup would delete, then asks. --older-than 30d: old generations too.",
+            )
+        }),
+        View::AllRoots | View::Category(_) | View::Generations => Some(script(
+            "roots".into(),
+            "Every GC root with what it frees alone.",
+        )),
+        View::Build(_, all) => page_path.map(|p| {
+            let cmd = if *all { "closure" } else { "needs" };
+            script(
+                format!("{cmd} --build {}", s.full_path(p)),
+                "What building it takes, and which parts are already here.",
+            )
+        }),
+        View::NeedsAll(_) => page_path.map(|p| {
+            script(
+                format!("closure {}", s.full_path(p)),
+                "Everything it needs, at every level down, biggest first.",
+            )
+        }),
+        View::Needs(_) => page_path.map(|p| {
+            script(
+                format!("needs {}", s.full_path(p)),
+                "What it needs: each direct dependency with \"only via\" and \"with deps\".",
+            )
+        }),
+        View::Why(_) => page_path.map(|p| {
+            script(
+                format!("why {}", s.full_path(p)),
+                "Why it's here: every root that keeps it, the shortest route, its users.",
+            )
+        }),
+        View::Frees(_) => page_path.map(|p| {
+            script(
+                format!("impact {}", s.full_path(p)),
+                "What keeps it alive, and what removing those roots frees.",
+            )
+        }),
+        View::Search(q) if !q.trim().is_empty() => Some(script(
+            format!("find {}", commands::quote(q.trim())),
+            "The same search: your store, then all of nixpkgs.",
+        )),
+        View::Search(_) => None,
+        View::Group(..) => Some(shared_script()),
+    };
+    if let Some(p) = sel {
+        add(
+            group,
+            "script",
+            script(
+                format!("why {}", s.full_path(p)),
+                "Why the selection is here: every root that keeps it, the shortest route, its users.",
+            ),
+        );
+    }
+    if let Some(ps) = page_script {
+        add(group, "script", ps);
+    }
+    if matches!(view, View::AllRoots) {
+        add(group, "script", shared_script());
+    }
+    (!items.is_empty()).then_some(CommandMenu { items, selected: 0 })
+}
+
+/// `/nix/store/sfg6xslixkmn30vw4208diw39jm1h6si-lolcat` → `/nix/store/sfg6…-lolcat`:
+/// in a list the name tells paths apart, not the hash. The details below
+/// the list show the command in full.
+pub(super) fn short_hashes(cmd: &str) -> String {
+    let mut out = String::with_capacity(cmd.len());
+    let mut rest = cmd;
+    while let Some(i) = rest.find("/nix/store/") {
+        let (head, tail) = rest.split_at(i + "/nix/store/".len());
+        out.push_str(head);
+        let hash_len = tail
+            .bytes()
+            .take_while(|b| b.is_ascii_alphanumeric())
+            .count();
+        if hash_len == 32 && tail.as_bytes().get(32) == Some(&b'-') {
+            out.push_str(&tail[..4]);
+            out.push('…');
+            rest = &tail[32..];
+        } else {
+            rest = tail;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The details of one command: what it does, its parts, what it changes,
+/// and how its answer differs from nix-trek's.
+pub(super) fn command_details<'a>(t: &Theme, s: &'a Shown, inner: usize) -> Vec<Line<'a>> {
+    let mut lines: Vec<Line> = Vec::new();
+    match &s.command {
+        Some(c) => lines.push(Line::from(vec![
+            Span::styled(if commands::is_config(s) { "" } else { "$ " }, t.accent()),
+            Span::styled(c.clone(), t.heading()),
+        ])),
+        None => lines.push(Line::from(Span::styled(
+            "no Nix command gives this",
+            t.heading(),
+        ))),
+    }
+    if let Some(n) = s.note {
+        lines.push(Line::from(Span::styled(n, t.muted())));
+    }
+    lines.push(Line::from(""));
+    lines.push(Line::from(s.what.clone()));
+    if !s.parts.is_empty() {
+        lines.push(Line::from(""));
+        let pw = s.parts.iter().map(|p| p.part.width()).max().unwrap_or(0);
+        let pw = pw.min(inner / 2);
+        for p in &s.parts {
+            lines.push(Line::from(vec![
+                Span::styled(format!("  {:<pw$}  ", ellipsize(&p.part, pw)), t.accent()),
+                Span::styled(p.meaning, t.muted()),
+            ]));
+        }
+    }
+    if s.command.is_some() {
+        lines.push(Line::from(""));
+        lines.push(match s.changes {
+            None => Line::from(vec![
+                Span::styled("✓ ", t.live()),
+                Span::raw("only reads; changes nothing"),
+            ]),
+            Some(c) => Line::from(vec![
+                Span::styled("! ", t.warn()),
+                Span::raw(if c.starts_with(commands::STALE_LINKS) {
+                    format!("reads, and also {c}")
+                } else {
+                    c.to_string()
+                }),
+            ]),
+        });
+        if s.needs_root {
+            lines.push(Line::from(vec![
+                Span::styled("! ", t.warn()),
+                Span::raw(if s.changes.is_some_and(|c| c != commands::STALE_LINKS) {
+                    "needs sudo"
+                } else {
+                    "needs sudo for the full answer"
+                }),
+            ]));
+        }
+    }
+    if let Some(d) = &s.differs {
+        lines.push(Line::from(""));
+        lines.push(Line::from(Span::styled(
+            "compared with nix-trek",
+            t.heading(),
+        )));
+        lines.push(Line::from(Span::styled(d.clone(), t.muted())));
+    }
+    lines
+}
+
+/// The `c` menu: the commands, grouped, then the highlighted one explained.
+pub(super) fn draw_command(f: &mut Frame, t: &Theme, m: &CommandMenu, area: Rect) {
+    let w = 84.min(area.width.saturating_sub(4));
+    let inner = w.saturating_sub(4) as usize;
+    let mut lines: Vec<Line> = Vec::new();
+    let mut group = "";
+    for (i, it) in m.items.iter().enumerate() {
+        if it.group != group {
+            if !group.is_empty() {
+                lines.push(Line::from(""));
+            }
+            group = &it.group;
+            lines.push(Line::from(Span::styled(group.to_string(), t.heading())));
+        }
+        let cmd = it
+            .shown
+            .command
+            .clone()
+            .unwrap_or_else(|| "no Nix command".into());
+        let text = format!(
+            "{} {:<7} {}",
+            if i == m.selected { "▸" } else { " " },
+            it.label,
+            ellipsize(&short_hashes(&cmd), inner.saturating_sub(10))
+        );
+        lines.push(if i == m.selected {
+            Line::from(Span::styled(
+                format!("{text:<inner$}"),
+                t.selected().add_modifier(Modifier::BOLD),
+            ))
+        } else {
+            Line::from(Span::raw(text))
+        });
+    }
+    lines.push(Line::from(Span::styled("─".repeat(inner), t.border())));
+    if let Some(cur) = m.current() {
+        lines.extend(command_details(t, &cur.shown, inner));
+    }
+    lines.push(Line::from(""));
+    let can_copy = m.current().is_some_and(|c| c.shown.command.is_some());
+    let mut foot = vec![
+        Span::styled("↑↓", t.accent()),
+        Span::styled(" choose   ", t.muted()),
+    ];
+    if can_copy {
+        foot.push(Span::styled("c", t.accent()));
+        foot.push(Span::styled(" copy and close   ", t.muted()));
+    }
+    foot.push(Span::styled("esc", t.accent()));
+    foot.push(Span::styled(" close", t.muted()));
+    lines.push(Line::from(foot));
+    let h = (wrapped_rows(&lines, inner) as u16 + 3).min(area.height.saturating_sub(2));
+    let popup = Rect {
+        x: area.x + (area.width - w) / 2,
+        y: area.y + (area.height - h) / 2,
+        width: w,
+        height: h,
+    };
+    f.render_widget(Clear, popup);
+    f.render_widget(
+        Paragraph::new(lines)
+            .wrap(Wrap { trim: false })
+            .block(block(
+                t,
+                Line::from(Span::styled(" the Nix commands ", t.accent())),
+            )),
+        popup,
+    );
+}

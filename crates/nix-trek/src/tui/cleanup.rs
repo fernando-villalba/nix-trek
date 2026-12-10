@@ -20,7 +20,7 @@ use unicode_width::UnicodeWidthStr;
 use super::app::{App, GenRow, Link, Msg, Row, View};
 use super::help::wrap;
 use super::theme::Theme;
-use super::ui::block;
+use super::ui::{SPINNER, block};
 
 /// The dialog over everything else, from the question to the result.
 pub enum Cleaning {
@@ -583,8 +583,6 @@ fn part_way(p: &Plan, k: f64) -> Progress {
         gone: vec![],
     }
 }
-
-const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
 fn running(
     t: &Theme,

@@ -1,0 +1,470 @@
+//! What each page lists.
+
+use trek_core::build;
+use trek_core::explore::Explorer;
+use trek_core::format::{count, plural};
+use trek_core::graph::NONE;
+use trek_core::history::Profile;
+use trek_core::installed;
+use trek_core::load::Loaded;
+use trek_core::roots::Category;
+use trek_core::sharing::Sharing;
+
+use super::app::{
+    Asked, Bucket, Facts, GenRow, Link, PkgRow, ROW_LIMIT, Row, SHARED_SECTION, View,
+};
+use super::find;
+
+pub(super) fn gen_rows(history: &[Profile], profile: usize) -> impl Iterator<Item = Row> + '_ {
+    let gens = history[profile].generations.iter().enumerate();
+    gens.map(move |(index, g)| {
+        Row::Gen(GenRow {
+            profile,
+            index,
+            holder: g.holder,
+        })
+    })
+}
+
+/// Where Enter on a path goes: down to what it needs. For a recipe that is
+/// what the build uses.
+pub(super) fn down(d: &Loaded, p: u32) -> View {
+    let base = d.snapshot.base_name(p).to_string();
+    if build::is_recipe(&d.snapshot, p) {
+        View::Build(base, false)
+    } else {
+        View::Needs(base)
+    }
+}
+
+/// A readable name for a path: the root's description when a root points
+/// at it ("system, generation 3"), else its name without the hash.
+pub(super) fn subject(d: &Loaded, base: &str) -> String {
+    let Some(id) = d.snapshot.lookup(base) else {
+        return base.to_string();
+    };
+    if let Some(i) = d.analysis.holders.iter().position(|h| h.target == id) {
+        return trek_core::report::describe_holder(d, i);
+    }
+    d.snapshot.display_name(id).to_string()
+}
+
+pub(super) fn short(d: Option<&Loaded>, base: &str) -> String {
+    let name = d
+        .map(|d| subject(d, base))
+        .unwrap_or_else(|| base.to_string());
+    trek_core::format::ellipsize(&name, 32)
+}
+
+/// The view that opens sharing group `g`.
+pub(super) fn group_view(d: &Loaded, sh: &Sharing, g: usize) -> View {
+    let names = sh
+        .holders(g)
+        .iter()
+        .map(|h| {
+            d.snapshot
+                .base_name(d.analysis.holders[h].target)
+                .to_string()
+        })
+        .collect();
+    View::Group(names, !sh.running(g).is_empty())
+}
+
+/// The sharing group a `View::Group` names, if it still exists.
+pub(super) fn find_group(
+    d: &Loaded,
+    sh: &Sharing,
+    names: &[String],
+    running: bool,
+) -> Option<usize> {
+    let mut hs = Vec::with_capacity(names.len());
+    for b in names {
+        let t = d.snapshot.lookup(b)?;
+        hs.push(d.analysis.holders.iter().position(|h| h.target == t)?);
+    }
+    hs.sort_unstable();
+    sh.find(&hs, running)
+}
+
+/// Who keeps the group a `View::Group` names, from the names alone.
+pub(super) fn find_group_label(d: &Loaded, names: &[String], running: bool) -> String {
+    let hs: Vec<usize> = names
+        .iter()
+        .filter_map(|b| d.snapshot.lookup(b))
+        .filter_map(|t| d.analysis.holders.iter().position(|h| h.target == t))
+        .collect();
+    let mut s = trek_core::report::describe_set(d, &hs);
+    if running {
+        if !s.is_empty() {
+            s.push_str(", ");
+        }
+        s.push_str("running programs");
+    }
+    s
+}
+
+/// Sharing groups the roots tab lists before saying "and N more".
+pub(super) const GROUPS_SHOWN: usize = 200;
+
+/// A page's rows, and how many there are when that isn't all of them.
+pub(super) type Listing = (Vec<Row>, Option<usize>);
+
+/// No more rows than a list can hold.
+fn cap(mut rows: Vec<Row>) -> Listing {
+    let total = rows.len();
+    rows.truncate(ROW_LIMIT);
+    (rows, (total > ROW_LIMIT).then_some(total))
+}
+
+/// A page with only something to say.
+fn empty(msg: &str) -> Listing {
+    (vec![Row::Note(msg.to_string())], None)
+}
+
+const GONE: &str = "this path is no longer in the store";
+
+pub(super) fn rows_for(
+    d: &Loaded,
+    ex: &mut Option<Explorer>,
+    sh: Option<&Sharing>,
+    facts: Facts,
+    view: &View,
+) -> Listing {
+    match view {
+        View::Home => home(&facts),
+        View::Installed => installed_rows(&facts),
+        View::Generations => generations(facts.history),
+        View::Space => space(d),
+        View::AllRoots => all_roots(d, sh),
+        View::Group(names, running) => group(d, sh, names, *running),
+        View::Category(c) => category(d, *c),
+        View::Shared => shared(d),
+        View::Cleanup => (super::cleanup::rows(d, facts.history, facts.choices), None),
+        View::Garbage => garbage(d),
+        View::Frees(base) => frees(d, base),
+        View::Why(base) => why(d, ex, base),
+        View::Needs(base) => needs(d, ex, base),
+        View::Build(base, all) => building(d, ex, base, *all),
+        View::NeedsAll(base) => needs_all(d, ex, base),
+        View::Search(q) => find::rows(d, &facts.find, q),
+    }
+}
+
+fn home(facts: &Facts) -> Listing {
+    let Facts {
+        history, insights, ..
+    } = *facts;
+    let mut rows: Vec<Row> = (0..insights.len()).map(Row::Insight).collect();
+    for profile in 0..history.len() {
+        rows.extend(gen_rows(history, profile));
+    }
+    (rows, None)
+}
+
+fn installed_rows(facts: &Facts) -> Listing {
+    let mut rows = Vec::new();
+    for (place, p) in facts.places.iter().enumerate() {
+        if place > 0 {
+            rows.push(Row::Note(String::new()));
+        }
+        rows.push(Row::Place(place));
+        if p.kind == installed::Kind::System {
+            if let Asked::Failed(e) = facts.asked {
+                rows.push(Row::Note(format!("couldn't read your config: {e}")));
+                rows.push(Row::Link(Link::ReadConfig));
+            } else if facts.ask {
+                rows.push(Row::Link(Link::ReadConfig));
+            }
+        }
+        rows.extend(p.items.iter().enumerate().map(|(index, i)| {
+            Row::Package(PkgRow {
+                place,
+                index,
+                path: i.path,
+            })
+        }));
+    }
+    if rows.is_empty() {
+        empty("nothing is installed: no profile or system was found")
+    } else {
+        (rows, None)
+    }
+}
+
+fn generations(history: &[Profile]) -> Listing {
+    let mut rows = Vec::new();
+    for (i, p) in history.iter().enumerate() {
+        if !rows.is_empty() {
+            rows.push(Row::Note(String::new()));
+        }
+        rows.push(Row::Section(p.name.clone()));
+        rows.extend(gen_rows(history, i));
+    }
+    if rows.is_empty() {
+        empty("no generations found")
+    } else {
+        (rows, None)
+    }
+}
+
+fn space(d: &Loaded) -> Listing {
+    let a = &d.analysis;
+    let mut cats = a.categories.clone();
+    cats.sort_by_key(|c| std::cmp::Reverse(c.only_bytes));
+    let mut rows = vec![Row::Section("kept by one kind of root".into())];
+    rows.extend(cats.iter().map(|c| Row::Bucket(Bucket::Only(c.category))));
+    rows.push(Row::Bucket(Bucket::Shared));
+    rows.push(Row::Bucket(Bucket::Garbage));
+    rows.push(Row::Note(String::new()));
+    rows.push(Row::Section("look closer".into()));
+    rows.push(Row::Link(Link::Cleanup));
+    rows.push(Row::Link(Link::Roots));
+    rows.push(Row::Link(Link::Sharing));
+    (rows, None)
+}
+
+fn all_roots(d: &Loaded, sh: Option<&Sharing>) -> Listing {
+    let a = &d.analysis;
+    let (mut rows, truncated) = cap((0..a.holders.len()).map(Row::Holder).collect());
+    rows.push(Row::Note(String::new()));
+    rows.push(Row::Section(SHARED_SECTION.into()));
+    match sh {
+        None => rows.push(Row::Note("working out who shares what…".into())),
+        Some(sh) if sh.groups.is_empty() => rows.push(Row::Note(
+            "no store path is kept by more than one root".into(),
+        )),
+        Some(sh) => {
+            rows.extend((0..sh.groups.len().min(GROUPS_SHOWN) as u32).map(Row::Group));
+            if sh.groups.len() > GROUPS_SHOWN {
+                rows.push(Row::Note(format!(
+                    "… and {} smaller groups (nix-trek shared lists them all)",
+                    count((sh.groups.len() - GROUPS_SHOWN) as u64)
+                )));
+            }
+        }
+    }
+    (rows, truncated)
+}
+
+fn group(d: &Loaded, sh: Option<&Sharing>, names: &[String], running: bool) -> Listing {
+    let s = &d.snapshot;
+    let Some(sh) = sh else {
+        return empty("working out who shares what…");
+    };
+    let Some(g) = find_group(d, sh, names, running) else {
+        return empty("this group is gone: which roots share what has changed");
+    };
+    let hs = sh.holders(g).to_vec();
+    let run = sh.running(g).to_vec();
+    let mut rows = Vec::new();
+    rows.push(Row::Section(format!(
+        "kept by {}: removing all of them frees it{}",
+        plural(hs.len() as u64, "root", "roots"),
+        if run.is_empty() {
+            ""
+        } else {
+            ", once the programs below exit"
+        }
+    )));
+    rows.extend(hs.iter().map(|&h| Row::Holder(h)));
+    if !run.is_empty() {
+        rows.push(Row::Note(String::new()));
+        rows.push(Row::Section(format!(
+            "in use by {}",
+            plural(run.len() as u64, "running program", "running programs")
+        )));
+        rows.extend(run.iter().map(|&h| Row::Holder(h)));
+    }
+    let paths = sh.paths(s, g);
+    rows.push(Row::Note(String::new()));
+    rows.push(Row::Section(format!(
+        "its {}, biggest first",
+        plural(paths.len() as u64, "path", "paths")
+    )));
+    let total = paths.len();
+    rows.extend(paths.into_iter().take(ROW_LIMIT).map(Row::Path));
+    (rows, (total > ROW_LIMIT).then_some(total))
+}
+
+fn category(d: &Loaded, c: Category) -> Listing {
+    let a = &d.analysis;
+    let rows: Vec<Row> = (0..a.holders.len())
+        .filter(|&i| a.holders[i].category == c)
+        .map(Row::Holder)
+        .collect();
+    if rows.is_empty() {
+        empty("no roots of this kind")
+    } else {
+        cap(rows)
+    }
+}
+
+fn shared(d: &Loaded) -> Listing {
+    let a = &d.analysis;
+    if a.biggest_shared.is_empty() {
+        return empty("nothing is shared between kinds of root");
+    }
+    let total = a.shared_paths as usize;
+    let rows = a.biggest_shared.iter().map(|&p| Row::Path(p)).collect();
+    (rows, (total > a.biggest_shared.len()).then_some(total))
+}
+
+fn garbage(d: &Loaded) -> Listing {
+    let a = &d.analysis;
+    if a.biggest_garbage.is_empty() {
+        return empty("no garbage: a cleanup would free nothing");
+    }
+    let total = a.garbage_paths as usize;
+    let rows = a.biggest_garbage.iter().map(|&p| Row::Path(p)).collect();
+    (rows, (total > a.biggest_garbage.len()).then_some(total))
+}
+
+fn frees(d: &Loaded, base: &str) -> Listing {
+    let a = &d.analysis;
+    let s = &d.snapshot;
+    let Some(t) = s.lookup(base) else {
+        return empty(GONE);
+    };
+    let mut owned: Vec<u32> = (0..s.len() as u32)
+        .filter(|&v| a.owner[v as usize] == t && a.owner[v as usize] != NONE)
+        .collect();
+    owned.sort_by_key(|&v| std::cmp::Reverse(s.nar_size[v as usize]));
+    if owned.is_empty() {
+        empty(
+            "removing this root frees nothing: other roots keep everything in it.  \
+             esc, then ⏎: what it needs · w: why it's here",
+        )
+    } else {
+        cap(owned.into_iter().map(Row::Path).collect())
+    }
+}
+
+fn why(d: &Loaded, ex: &mut Option<Explorer>, base: &str) -> Listing {
+    let a = &d.analysis;
+    let s = &d.snapshot;
+    let Some(p) = s.lookup(base) else {
+        return empty(GONE);
+    };
+    let e = ex.get_or_insert_with(|| Explorer::new(s));
+    let w = e.why(s, a, &trek_core::report::current_holders(d), p);
+    let mut rows = Vec::new();
+    if w.garbage {
+        rows.push(Row::Note(
+            "● garbage: nothing keeps it; gc would delete it".into(),
+        ));
+    } else {
+        // A root's own target is "kept" by that root; say so plainly
+        // and list the *other* roots whose closure contains it.
+        let others: Vec<usize> = w
+            .kept_by
+            .iter()
+            .copied()
+            .filter(|&h| Some(h) != w.direct_holder)
+            .collect();
+        if let Some(h) = w.direct_holder {
+            rows.push(Row::Section("it is a GC root itself".into()));
+            rows.push(Row::Holder(h));
+            rows.push(Row::Note(String::new()));
+        }
+        if others.is_empty() {
+            if w.direct_holder.is_some() {
+                rows.push(Row::Note("  no other root needs it".into()));
+            }
+        } else {
+            rows.push(Row::Section(format!(
+                "{} {}, directly or through other paths",
+                if w.direct_holder.is_some() {
+                    "also needed by"
+                } else {
+                    "kept alive by"
+                },
+                plural(others.len() as u64, "root", "roots")
+            )));
+            const SHOWN: usize = 6;
+            rows.extend(others.iter().take(SHOWN).map(|&h| Row::Holder(h)));
+            if others.len() > SHOWN {
+                rows.push(Row::Note(format!(
+                    "  … and {} more (nix-trek why prints them all)",
+                    others.len() - SHOWN
+                )));
+            }
+        }
+        if w.route.len() > 1 {
+            rows.push(Row::Note(String::new()));
+            rows.push(Row::Section("shortest route from a root".into()));
+            rows.extend(w.route.iter().map(|&v| Row::Step(v, w.route[0])));
+        }
+    }
+    rows.push(Row::Note(String::new()));
+    rows.push(Row::Section(if w.direct_users.is_empty() {
+        "nothing uses it directly".into()
+    } else {
+        format!("used directly by {}", count(w.direct_users.len() as u64))
+    }));
+    let total = w.direct_users.len();
+    rows.extend(w.direct_users.iter().take(ROW_LIMIT).map(|&u| Row::Path(u)));
+    (rows, (total > ROW_LIMIT).then_some(total))
+}
+
+fn needs(d: &Loaded, ex: &mut Option<Explorer>, base: &str) -> Listing {
+    let s = &d.snapshot;
+    let Some(p) = s.lookup(base) else {
+        return empty(GONE);
+    };
+    let e = ex.get_or_insert_with(|| Explorer::new(s));
+    let deps = e.dependencies(s, p);
+    if deps.is_empty() {
+        empty("it needs nothing else")
+    } else {
+        cap(deps.into_iter().map(Row::Dep).collect())
+    }
+}
+
+fn building(d: &Loaded, ex: &mut Option<Explorer>, base: &str, all: bool) -> Listing {
+    let s = &d.snapshot;
+    let Some(p) = s.lookup(base) else {
+        return empty(GONE);
+    };
+    let Some(drv) = build::recipe(s, p) else {
+        return empty("no recipe (.drv) on this machine makes this path");
+    };
+    let e = ex.get_or_insert_with(|| Explorer::new(s));
+    let (mut recipes, mut files) = (Vec::new(), Vec::new());
+    for i in build::inputs(s, e, drv, all) {
+        match i {
+            build::Input::Recipe { path, result } => {
+                recipes.push(Row::Recipe(path, result));
+            }
+            build::Input::File { path } => files.push(Row::Path(path)),
+        }
+    }
+    if recipes.is_empty() && files.is_empty() {
+        return empty("the recipe uses nothing else");
+    }
+    let mut rows = Vec::new();
+    for (title, group) in [("other recipes", recipes), ("plain files", files)] {
+        if group.is_empty() {
+            continue;
+        }
+        if !rows.is_empty() {
+            rows.push(Row::Note(String::new()));
+        }
+        rows.push(Row::Section(format!(
+            "{title} ({})",
+            count(group.len() as u64)
+        )));
+        rows.extend(group);
+    }
+    (rows, None)
+}
+
+fn needs_all(d: &Loaded, ex: &mut Option<Explorer>, base: &str) -> Listing {
+    let s = &d.snapshot;
+    let Some(p) = s.lookup(base) else {
+        return empty(GONE);
+    };
+    let e = ex.get_or_insert_with(|| Explorer::new(s));
+    // Never cut short: this is the list to copy or bundle from.
+    let all = e.closure_list(s, p);
+    (all.into_iter().map(Row::Path).collect(), None)
+}

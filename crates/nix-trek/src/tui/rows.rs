@@ -1,0 +1,936 @@
+//! The lines of a list, and the headings above them.
+
+use ratatui::style::Style;
+use ratatui::text::{Line, Span};
+use trek_core::analysis::Holder;
+use trek_core::format::{age, bytes, count, ellipsize, plural};
+use trek_core::load::{Loaded, now};
+use trek_core::report;
+use trek_core::roots::Category;
+use trek_core::sharing::Sharing;
+use unicode_width::UnicodeWidthStr;
+
+use super::app::{App, Asked, Bucket, GenRow, Link, PkgRow, Row, SHARED_SECTION, View};
+use super::theme::Theme;
+use trek_core::explore::Dep;
+
+pub(super) fn heading_cols<'a>(
+    t: &Theme,
+    left: &str,
+    cols: &[(&str, usize)],
+    w: usize,
+) -> Line<'a> {
+    let right: usize = cols.iter().map(|(_, cw)| cw + 2).sum();
+    let mut s = format!("  {}", left);
+    let pad = w.saturating_sub(s.width() + right);
+    s.push_str(&" ".repeat(pad));
+    for (c, cw) in cols {
+        s.push_str("  ");
+        s.push_str(&format!("{c:>cw$}"));
+    }
+    Line::from(Span::styled(s, t.muted()))
+}
+
+/// Whether a root's size with all it needs fits beside its name.
+pub(super) fn with_deps(w: usize) -> bool {
+    w >= 66
+}
+
+/// Whether "kept by" fits beside a path's name and size.
+pub(super) fn kept_by_fits(w: usize) -> bool {
+    w >= 66
+}
+
+/// The width of the "comes from" column of the installed page.
+pub(super) fn asked_width(w: usize) -> usize {
+    if w < 54 { 0 } else { (w * 3 / 8).min(40) }
+}
+
+pub(super) fn size_kept(w: usize) -> &'static [(&'static str, usize)] {
+    let cols = &[("size", 9), ("kept by", 22)];
+    if kept_by_fits(w) { cols } else { &cols[..1] }
+}
+
+/// Whether the path count fits next to the space page's other columns.
+pub(super) fn overview_paths(w: usize) -> bool {
+    w >= 66
+}
+
+pub(super) fn view_heading<'a>(
+    t: &Theme,
+    d: &Loaded,
+    view: &View,
+    typing: bool,
+    all: u32,
+    w: usize,
+) -> Line<'a> {
+    match view {
+        View::Space => {
+            let paths = overview_paths(w);
+            let mut cols: Vec<(&str, usize)> = Vec::new();
+            cols.push(("share", 5));
+            cols.push(("size", 9));
+            if paths {
+                cols.push(("paths", 12));
+            }
+            heading_cols(t, "WHERE THE SPACE IS", &cols, w)
+        }
+        View::Home => Line::default(),
+        View::Installed => {
+            let aw = asked_width(w);
+            let mut cols = vec![("size", 9)];
+            let head = format!("{:<aw$}", "comes from");
+            if aw > 0 {
+                cols.insert(0, (head.as_str(), aw));
+            }
+            heading_cols(t, "PACKAGE", &cols, w)
+        }
+        View::AllRoots | View::Category(_) | View::Generations => {
+            let mut cols = vec![("frees alone", 11)];
+            if with_deps(w) {
+                cols.push(("with deps", 9));
+            }
+            if matches!(view, View::Generations) && w >= GEN_AGE_WIDTH {
+                cols.insert(0, ("made", 14));
+            }
+            let what = match view {
+                View::Generations => "GENERATION   WHAT CHANGED",
+                _ => "ROOT",
+            };
+            heading_cols(t, what, &cols, w)
+        }
+        View::Group(names, running) => {
+            let who = super::lists::find_group_label(d, names, *running);
+            heading_cols(
+                t,
+                &format!(
+                    "SHARED BY {}",
+                    ellipsize(&who, w.saturating_sub(24).clamp(12, 56))
+                ),
+                &[("size", 9)],
+                w,
+            )
+        }
+        View::Shared => heading_cols(t, "SHARED PATH", size_kept(w), w),
+        View::Cleanup => heading_cols(t, "WHAT CAN GO", clean_cols(w), w),
+        View::Garbage => heading_cols(t, "GARBAGE", &[("size", 9)], w),
+        View::Frees(b) => {
+            let name = super::lists::subject(d, b);
+            heading_cols(
+                t,
+                &format!(
+                    "REMOVING {} WOULD FREE",
+                    ellipsize(&name, w.saturating_sub(36).clamp(12, 48))
+                ),
+                &[("size", 9)],
+                w,
+            )
+        }
+        View::Why(b) => {
+            let name = super::lists::subject(d, b);
+            heading_cols(
+                t,
+                &format!(
+                    "WHY IS {} HERE",
+                    ellipsize(&name, w.saturating_sub(14).clamp(12, 40))
+                ),
+                &[],
+                w,
+            )
+        }
+        View::Needs(b) | View::NeedsAll(b) | View::Build(b, _) => {
+            needs_heading(t, d, view, b, all, w)
+        }
+        View::Search(q) => {
+            let cursor = if typing { "█" } else { "" };
+            Line::from(vec![
+                Span::styled("  / ", t.accent()),
+                Span::styled(
+                    format!("{}{cursor}", ellipsize(q, w.saturating_sub(8))),
+                    t.heading(),
+                ),
+            ])
+        }
+    }
+}
+
+/// "WHAT hello NEEDS   direct 4 · all 5", the mode you are in standing out.
+pub(super) fn needs_heading<'a>(
+    t: &Theme,
+    d: &Loaded,
+    view: &View,
+    base: &str,
+    all: u32,
+    w: usize,
+) -> Line<'a> {
+    let build = matches!(view, View::Build(..));
+    let page = d.snapshot.lookup(base).and_then(|p| {
+        if build {
+            trek_core::build::recipe(&d.snapshot, p)
+        } else {
+            Some(p)
+        }
+    });
+    // A build page leaves the recipe itself out of its list.
+    let all = if build { all.saturating_sub(1) } else { all };
+    let direct = page.map_or(0, |p| {
+        let refs = d.snapshot.refs.succ(p);
+        refs.iter().filter(|&&c| c != p).count()
+    });
+    let whole = matches!(view, View::NeedsAll(_) | View::Build(_, true));
+    let mode = |on: bool| if on { t.heading() } else { t.muted() };
+    let cols: &[(&str, usize)] = if build {
+        &[("on disk", 9)]
+    } else if whole {
+        &[("size", 9)]
+    } else {
+        &[("only via", 9), ("with deps", 9)]
+    };
+    let (direct, all) = (format!("direct {direct}"), format!("all {all}"));
+    let right: usize = cols.iter().map(|(_, cw)| cw + 2).sum();
+    let fixed = "  BUILDING  NEEDS    · ".width() + direct.width() + all.width() + right;
+    let room = w.saturating_sub(fixed).clamp(8, 36);
+    let name = super::lists::subject(d, base);
+    let verb = if build { "BUILDING" } else { "WHAT" };
+    let name = ellipsize(
+        if build {
+            name.trim_end_matches(".drv")
+        } else {
+            &name
+        },
+        room,
+    );
+    // The trail above says whose needs these are, if there's no room to.
+    let what = if fixed + 20 <= w {
+        format!("  {verb} {name} NEEDS   ")
+    } else {
+        "  NEEDS   ".into()
+    };
+    let mut spans = vec![
+        Span::styled(what, t.muted()),
+        Span::styled(direct, mode(!whole)),
+        Span::styled(" · ", t.muted()),
+        Span::styled(all, mode(whole)),
+    ];
+    let used: usize = spans.iter().map(|s| s.content.width()).sum();
+    spans.push(Span::raw(" ".repeat(w.saturating_sub(used + right))));
+    for (c, cw) in cols {
+        spans.push(Span::styled(format!("  {c:>cw$}"), t.muted()));
+    }
+    Line::from(spans)
+}
+
+/// Left text plus right-aligned columns, fitted to `w`.
+pub(super) fn columns<'a>(
+    left: Vec<Span<'a>>,
+    right: Vec<(Span<'a>, usize)>,
+    w: usize,
+) -> Line<'a> {
+    let right_w: usize = right.iter().map(|(_, cw)| cw + 2).sum();
+    let avail = w.saturating_sub(right_w + 1);
+    let mut spans = Vec::new();
+    let mut used = 0;
+    for s in left {
+        let sw = s.content.width();
+        if used + sw <= avail {
+            used += sw;
+            spans.push(s);
+        } else {
+            let room = avail.saturating_sub(used);
+            if room > 0 {
+                spans.push(Span::styled(ellipsize(&s.content, room), s.style));
+                used += room;
+            }
+            break;
+        }
+    }
+    spans.push(Span::raw(" ".repeat(avail.saturating_sub(used) + 1)));
+    for (s, cw) in right {
+        let c = ellipsize(&s.content, cw);
+        spans.push(Span::raw("  "));
+        spans.push(Span::styled(format!("{c:>cw$}"), s.style));
+    }
+    Line::from(spans)
+}
+
+pub(super) fn kept_by(d: &Loaded, mask: u8) -> String {
+    let names: Vec<&str> = Category::from_bits(mask)
+        .map(|c| match c {
+            Category::SystemGenerations => "system",
+            Category::ProfileGenerations => "profiles",
+            Category::Channels => "channels",
+            Category::BuildResults => "builds",
+            Category::DevShells => "dev shells",
+            Category::RunningPrograms => "running",
+            Category::Other => "other",
+        })
+        .collect();
+    let _ = d;
+    names.join(" + ")
+}
+
+pub(super) fn holder_style(t: &Theme, d: &Loaded, h: &Holder) -> Style {
+    if h.roots.iter().any(|&r| d.roots[r].current) {
+        t.current()
+    } else if h.held_elsewhere {
+        t.muted()
+    } else {
+        t.live()
+    }
+}
+
+/// "65 packages", and what else there is to say.
+pub(super) fn place_note(p: &trek_core::installed::Place) -> String {
+    let n = plural(p.items.len() as u64, "package", "packages");
+    match p.note {
+        Some(more) => format!("{n}, {more}"),
+        None => n,
+    }
+}
+
+/// What drawing a list's rows takes.
+pub(super) struct RowCtx<'a> {
+    pub t: &'a Theme,
+    pub app: &'a App,
+    pub d: &'a Loaded,
+    pub view: &'a View,
+    /// The width of a row.
+    pub w: usize,
+    /// What is here, by name, on the search page.
+    pub have: Option<&'a std::sync::Arc<report::Have>>,
+    /// The root the cursor is on: the groups it is in are marked.
+    pub focus: Option<usize>,
+    /// The biggest row's size: the length of a full bar.
+    pub max: u64,
+}
+
+impl RowCtx<'_> {
+    fn frac(&self, v: u64) -> f64 {
+        v as f64 / self.max as f64
+    }
+}
+
+/// From this width a generation's row says when it was made.
+pub(super) const GEN_AGE_WIDTH: usize = 70;
+
+/// What a row's bar measures.
+pub(super) fn row_value(d: &Loaded, sharing: Option<&Sharing>, row: &Row) -> u64 {
+    let a = &d.analysis;
+    match row {
+        Row::Bucket(Bucket::Only(c)) => a
+            .categories
+            .iter()
+            .find(|x| x.category == *c)
+            .map_or(0, |x| x.only_bytes),
+        Row::Bucket(Bucket::Shared) => a.shared_bytes,
+        Row::Bucket(Bucket::Garbage) => a.garbage_bytes,
+        Row::Holder(h) => {
+            let h = &a.holders[*h];
+            h.closure_bytes.max(h.frees_alone_bytes)
+        }
+        Row::Path(p) => d.snapshot.nar_size[*p as usize],
+        Row::Dep(dep) => dep.closure_bytes,
+        Row::Recipe(_, r) => r.unwrap_or(0),
+        Row::Group(g) => sharing.map_or(0, |s| s.groups[*g as usize].bytes),
+        _ => 0,
+    }
+}
+
+/// `columns`, with a bar between the name and the numbers when there's
+/// room: it leads the eye across and shows the size at a glance.
+pub(super) fn columns_bar<'a>(
+    t: &Theme,
+    left: Vec<Span<'a>>,
+    parts: &[(f64, Style)],
+    right: Vec<(Span<'a>, usize)>,
+    w: usize,
+) -> Line<'a> {
+    let right_w: usize = right.iter().map(|(_, cw)| cw + 2).sum();
+    let avail = w.saturating_sub(right_w + 1);
+    let name_w = (avail * 9 / 20).clamp(36, 64);
+    let bar_w = avail.saturating_sub(name_w);
+    if bar_w < 16 {
+        return columns(left, right, w);
+    }
+    let mut spans = columns(left, vec![], name_w).spans;
+    spans.extend(super::home::bar(t, parts, bar_w));
+    spans.push(Span::raw(" "));
+    for (s, cw) in right {
+        let c = ellipsize(&s.content, cw);
+        spans.push(Span::styled(format!("  {c:>cw$}"), s.style));
+    }
+    Line::from(spans)
+}
+
+/// The columns of the cleanup page.
+pub(super) fn clean_cols(w: usize) -> &'static [(&'static str, usize)] {
+    let cols = &[("made", 14), ("frees alone", 12)];
+    if w >= 58 { cols } else { &cols[1..] }
+}
+
+/// A generation that could go, with its tick.
+fn clean_row<'a>(cx: &RowCtx<'a>, g: &GenRow) -> Line<'a> {
+    let RowCtx { t, d, w, .. } = *cx;
+    let it = cx
+        .app
+        .history
+        .get(g.profile)
+        .and_then(|p| p.generations.get(g.index));
+    let (Some(it), Some(c)) = (it, cx.app.choice(g)) else {
+        return Line::default();
+    };
+    let going = cx.app.ticked.contains(&c.link);
+    let (mark, style) = match (c.kept, going) {
+        (Some(_), _) => ("   ", t.muted()),
+        (None, true) => ("[x]", t.garbage()),
+        (None, false) => ("[ ]", t.muted()),
+    };
+    let mut left = vec![
+        Span::styled(format!("  {mark} "), style),
+        Span::styled(
+            format!("{:<5}", it.number),
+            if it.current { t.current() } else { t.heading() },
+        ),
+    ];
+    let cols = clean_cols(w);
+    let frees = if c.kept.is_some() {
+        Span::styled("can't delete", t.muted())
+    } else {
+        Span::raw(bytes(trek_core::cleanup::frees_alone(
+            d,
+            &cx.app.history,
+            c,
+        )))
+    };
+    let mut right = vec![(frees, 12)];
+    if cols.len() > 1 {
+        let when = super::cleanup::made(it.created);
+        right.insert(0, (Span::styled(when, t.muted()), 14));
+    }
+    let used: usize = right.iter().map(|(_, cw)| cw + 2).sum::<usize>() + 12;
+    match c.kept {
+        Some(k) => left.push(Span::styled(k.why(), t.muted())),
+        None => left.extend(super::home::change_words(t, it, w.saturating_sub(used))),
+    }
+    columns(left, right, w)
+}
+
+/// The width of the "kept by" column of sharing groups.
+pub(super) fn kept_width(w: usize) -> usize {
+    (w / 2).clamp(16, 52)
+}
+
+/// One row of a list.
+pub(super) fn row_line<'a>(cx: &RowCtx<'a>, row: &Row) -> Line<'a> {
+    let RowCtx { t, view, w, .. } = *cx;
+    match row {
+        Row::Section(sec) if sec == SHARED_SECTION => sharing_heading(cx, sec),
+        Row::Group(g) => group_row(cx, g),
+        Row::Insight(_) => Line::default(),
+        Row::Found(i, why) => match cx.app.packages() {
+            Some(l) => super::find::row(t, l, *i, why, super::find::here(cx.have, l, *i), w),
+            None => Line::default(),
+        },
+        Row::Section(sec) if matches!(view, View::Search(_)) => {
+            let (title, note) = sec.split_once('\t').unwrap_or((sec, ""));
+            super::home::section(t, &format!("  {title}"), note, w)
+        }
+        Row::Place(i) => place_row(cx, i),
+        Row::Package(r) => package_row(cx, r),
+        Row::Gen(g) if *view == View::Cleanup => clean_row(cx, g),
+        Row::Link(Link::CleanNow) => clean_button(cx),
+        Row::Bucket(Bucket::Garbage) if *view == View::Cleanup => garbage_row(cx),
+        Row::Gen(g) => generation_row(cx, g),
+        Row::Link(link) => link_row(cx, link),
+        Row::Note(n) => Line::from(Span::styled(format!("  {n}"), t.muted())),
+        Row::Section(sec) if *view == View::Cleanup => {
+            let sudo = cx
+                .app
+                .choices
+                .iter()
+                .any(|c| c.sudo && cx.app.history[c.profile].name == *sec);
+            let note = if sudo { "asks for sudo" } else { "" };
+            super::home::section(t, &format!("  {sec}"), note, w)
+        }
+        Row::Section(sec) if *view == View::Generations => {
+            super::home::section(t, &format!("  {sec}"), "", w)
+        }
+        Row::Section(sec) => Line::from(Span::styled(
+            format!("  {sec}"),
+            if matches!(view, View::Space) {
+                t.muted()
+            } else {
+                t.heading()
+            },
+        )),
+        Row::Bucket(b) => bucket_row(cx, b),
+        Row::Holder(i) => holder_row(cx, i),
+        Row::Path(p) => path_row(cx, p),
+        Row::Step(p, from) => step_row(cx, p, from),
+        Row::Recipe(p, result) => recipe_row(cx, p, result),
+        Row::Dep(dep) => dep_row(cx, dep),
+    }
+}
+
+fn sharing_heading<'a>(cx: &RowCtx<'a>, sec: &str) -> Line<'a> {
+    let RowCtx { t, d: _, w, .. } = *cx;
+    // A heading with its own columns: the groups below line up
+    // under "size" and "kept by", not under the roots' columns.
+    let kw = kept_width(w);
+    let mut spans = vec![Span::styled(format!("  {sec}"), t.heading())];
+    if cx.focus.is_some() {
+        spans.push(Span::styled(
+            "   ▸ shared with the selected root",
+            t.muted(),
+        ));
+    }
+    let used: usize = spans.iter().map(|s| s.content.width()).sum();
+    let cols = format!("{:>9}  {:<kw$}", "size", "kept by");
+    if used + cols.width() <= w {
+        spans.push(Span::raw(" ".repeat(w - used - cols.width())));
+        spans.push(Span::styled(cols, t.muted()));
+    }
+    Line::from(spans)
+}
+
+fn group_row<'a>(cx: &RowCtx<'a>, g: &u32) -> Line<'a> {
+    let RowCtx { t, d, w, .. } = *cx;
+    let Some(sh) = cx.app.sharing.as_ref() else {
+        return Line::from("");
+    };
+    let g = *g as usize;
+    let gr = &sh.groups[g];
+    let mark = match cx.focus {
+        Some(h) if sh.holders(g).contains(h) || sh.running(g).contains(h) => "▸ ",
+        _ => "  ",
+    };
+    let kw = kept_width(w);
+    let who = report::describe_group(d, sh, g);
+    columns_bar(
+        t,
+        vec![
+            Span::styled(mark.to_string(), t.accent()),
+            Span::styled("■ ", t.shared()),
+            Span::raw(report::group_name(d, gr)),
+        ],
+        &[(cx.frac(gr.bytes), t.shared())],
+        vec![
+            (Span::raw(bytes(gr.bytes)), 9),
+            (
+                Span::styled(format!("{:<kw$}", ellipsize(&who, kw)), t.shared()),
+                kw,
+            ),
+        ],
+        w,
+    )
+}
+
+fn place_row<'a>(cx: &RowCtx<'a>, i: &usize) -> Line<'a> {
+    let RowCtx { t, w, .. } = *cx;
+    let Some(p) = cx.app.places.get(*i) else {
+        return Line::default();
+    };
+    let mut note = place_note(p);
+    if cx.app.asked == Asked::Reading && p.kind == trek_core::installed::Kind::System {
+        note.push_str(" · reading your config…");
+    }
+    super::home::section(t, &format!("  {}", p.title), &note, w)
+}
+
+fn package_row<'a>(cx: &RowCtx<'a>, r: &PkgRow) -> Line<'a> {
+    let RowCtx { t, d, w, .. } = *cx;
+    let a = &d.analysis;
+    let Some(i) = cx
+        .app
+        .places
+        .get(r.place)
+        .and_then(|p| p.items.get(r.index))
+    else {
+        return Line::default();
+    };
+    let (style, size) = match i.path {
+        Some(p) => (
+            state_style(t, a.mask[p as usize]),
+            Span::raw(bytes(i.bytes)),
+        ),
+        None => (t.muted(), Span::styled("—", t.muted())),
+    };
+    let mut right = vec![(size, 9)];
+    let aw = asked_width(w);
+    if aw > 0 {
+        let asked = i.origin.as_ref().map(|o| o.short()).unwrap_or_default();
+        let asked = format!("{:<aw$}", ellipsize(&asked, aw));
+        right.insert(0, (Span::styled(asked, t.muted()), aw));
+    }
+    let mut left = vec![Span::styled("  ● ", style), Span::raw(i.name.clone())];
+    // All of the version, or none: "2.…224" tells nobody anything.
+    let taken: usize = right.iter().map(|(_, cw)| cw + 2).sum::<usize>() + 5;
+    if taken + i.name.width() + 1 + i.version.width() <= w {
+        left.push(Span::styled(format!(" {}", i.version), t.muted()));
+    }
+    columns(left, right, w)
+}
+
+fn clean_button<'a>(cx: &RowCtx<'a>) -> Line<'a> {
+    let RowCtx { t, w, .. } = *cx;
+    let Some(p) = cx.app.planned() else {
+        return Line::default();
+    };
+    let style = if p.is_empty() { t.muted() } else { t.pill() };
+    let what = super::cleanup::offer(p);
+    let label = if p.is_empty() {
+        what
+    } else {
+        format!(" clean up: {what} ")
+    };
+    let mut spans = vec![Span::raw("  "), Span::styled(label, style)];
+    if !p.is_empty() {
+        spans.push(Span::styled("  x", t.accent()));
+    }
+    columns(spans, vec![], w)
+}
+
+fn garbage_row<'a>(cx: &RowCtx<'a>) -> Line<'a> {
+    let RowCtx { t, d, w, .. } = *cx;
+    let a = &d.analysis;
+    let note = match w {
+        0..52 => String::new(),
+        _ => "  nothing needs it".into(),
+    };
+    columns(
+        vec![
+            Span::styled("  ■ ", t.garbage()),
+            Span::raw("garbage"),
+            Span::styled(note, t.muted()),
+        ],
+        vec![(Span::raw(bytes(a.garbage_bytes)), 12)],
+        w,
+    )
+}
+
+fn generation_row<'a>(cx: &RowCtx<'a>, g: &GenRow) -> Line<'a> {
+    let RowCtx { t, d, w, .. } = *cx;
+    let a = &d.analysis;
+    let Some(it) = cx
+        .app
+        .history
+        .get(g.profile)
+        .and_then(|p| p.generations.get(g.index))
+    else {
+        return Line::default();
+    };
+    let h = &a.holders[g.holder];
+    let (dot, style) = if it.current {
+        ("●", t.current())
+    } else {
+        ("○", t.muted())
+    };
+    let mut right = vec![(Span::raw(bytes(h.frees_alone_bytes)), 11)];
+    if with_deps(w) {
+        right.push((Span::styled(bytes(h.closure_bytes), t.muted()), 9));
+    }
+    if w >= GEN_AGE_WIDTH {
+        let when = it
+            .created
+            .map(|c| age(now().saturating_sub(c)))
+            .unwrap_or_default();
+        right.insert(0, (Span::styled(when, t.muted()), 14));
+    }
+    let used: usize = right.iter().map(|(_, cw)| cw + 2).sum::<usize>() + 16;
+    let mut left = vec![
+        Span::styled(format!("  {dot} "), style),
+        Span::styled(
+            format!("{:<11}", it.number),
+            if it.current { t.current() } else { t.heading() },
+        ),
+    ];
+    let room = w.saturating_sub(used);
+    let mut tags = Vec::new();
+    if it.current {
+        tags.push(Span::styled("current  ", t.current()));
+    }
+    if it.booted {
+        tags.push(Span::styled("booted here  ", t.muted()));
+    }
+    let tag_w: usize = tags.iter().map(|s| s.content.width()).sum();
+    left.extend(tags);
+    left.extend(super::home::change_words(t, it, room.saturating_sub(tag_w)));
+    columns(left, right, w)
+}
+
+fn link_row<'a>(cx: &RowCtx<'a>, link: &Link) -> Line<'a> {
+    let RowCtx { t, d, w, .. } = *cx;
+    let a = &d.analysis;
+    let (name, n) = match link {
+        Link::ReadConfig if matches!(cx.app.asked, Asked::Failed(_)) => {
+            ("try again", String::new())
+        }
+        Link::ReadConfig => ("see which of these you asked for", String::new()),
+        Link::AllFound(n) => ("show them all", count(*n as u64)),
+        Link::GetList => {
+            let label = super::find::get_label(&cx.app.list, cx.app.fetching.as_deref());
+            return columns(
+                vec![Span::styled(format!("  → {label}"), t.accent())],
+                vec![],
+                w,
+            );
+        }
+        Link::Cleanup => ("clean up", format!("{} to free", bytes(a.garbage_bytes))),
+        Link::CleanNow => unreachable!("drawn above"),
+        Link::Roots => (
+            "every root, and what removing it frees",
+            plural(a.holders.len() as u64, "root", "roots"),
+        ),
+        Link::Sharing => (
+            "shared space, by who shares it",
+            cx.app.sharing.as_ref().map_or("…".into(), |sh| {
+                plural(sh.groups.len() as u64, "group", "groups")
+            }),
+        ),
+    };
+    columns(
+        vec![Span::raw(format!("  → {name}"))],
+        vec![(Span::styled(n, t.muted()), 16)],
+        w,
+    )
+}
+
+fn bucket_row<'a>(cx: &RowCtx<'a>, b: &Bucket) -> Line<'a> {
+    let RowCtx { t, d, w, .. } = *cx;
+    let a = &d.analysis;
+    let indent = if matches!(b, Bucket::Only(_)) {
+        "    "
+    } else {
+        "  "
+    };
+    let (glyph, style, label, size, paths) = match b {
+        Bucket::Only(c) => {
+            let st = a.categories.iter().find(|x| x.category == *c).unwrap();
+            (
+                "■",
+                t.live(),
+                c.label().to_string(),
+                st.only_bytes,
+                st.only_paths,
+            )
+        }
+        Bucket::Shared => (
+            "■",
+            t.shared(),
+            "shared by 2+ kinds of root".into(),
+            a.shared_bytes,
+            a.shared_paths,
+        ),
+        Bucket::Garbage => (
+            "■",
+            t.garbage(),
+            "garbage".into(),
+            a.garbage_bytes,
+            a.garbage_paths,
+        ),
+    };
+    let share = size as f64 / a.total_bytes.max(1) as f64;
+    let pct = if size > 0 && share < 0.005 {
+        "<1%".to_string()
+    } else {
+        format!("{:>3.0}%", share * 100.0)
+    };
+    let mut right = Vec::new();
+    right.push((Span::styled(pct, t.muted()), 5));
+    right.push((Span::raw(bytes(size)), 9));
+    if overview_paths(w) {
+        right.push((
+            Span::styled(plural(paths as u64, "path", "paths"), t.muted()),
+            12,
+        ));
+    }
+    columns_bar(
+        t,
+        vec![
+            Span::styled(format!("{indent}{glyph} "), style),
+            Span::raw(label),
+        ],
+        &[(cx.frac(size), style)],
+        right,
+        w,
+    )
+}
+
+fn holder_row<'a>(cx: &RowCtx<'a>, i: &usize) -> Line<'a> {
+    let RowCtx { t, d, view, w, .. } = *cx;
+    let a = &d.analysis;
+    let h = &a.holders[*i];
+    let style = holder_style(t, d, h);
+    let desc = report::describe_holder(d, *i);
+    let right = if matches!(view, View::Why(_)) {
+        vec![(
+            Span::styled(format!("frees {}", bytes(h.frees_alone_bytes)), t.muted()),
+            16,
+        )]
+    } else {
+        let mut v = vec![
+            (
+                Span::styled(
+                    bytes(h.frees_alone_bytes),
+                    if h.frees_alone_bytes == 0 {
+                        t.muted()
+                    } else {
+                        Style::new()
+                    },
+                ),
+                11,
+            ),
+            (Span::styled(bytes(h.closure_bytes), t.muted()), 9),
+        ];
+        v.truncate(if with_deps(w) { 2 } else { 1 });
+        v
+    };
+    let left = vec![Span::styled("  ◆ ", style), Span::raw(desc)];
+    if matches!(view, View::Why(_)) {
+        return columns(left, right, w);
+    }
+    // What it frees alone, then what it shares.
+    let shares = h.closure_bytes.saturating_sub(h.frees_alone_bytes);
+    let parts = [
+        (cx.frac(h.frees_alone_bytes), style),
+        (cx.frac(shares), t.shared()),
+    ];
+    columns_bar(t, left, &parts, right, w)
+}
+
+fn path_row<'a>(cx: &RowCtx<'a>, p: &u32) -> Line<'a> {
+    let RowCtx { t, d, view, w, .. } = *cx;
+    let a = &d.analysis;
+    let s = &d.snapshot;
+    let m = a.mask[*p as usize];
+    let (glyph, style) = ("●", state_style(t, m));
+    let mut right = vec![(Span::raw(bytes(s.nar_size[*p as usize])), 9)];
+    match view {
+        _ if !kept_by_fits(w) => {}
+        View::Shared => right.push((Span::styled(kept_by(d, m), t.shared()), 22)),
+        View::Why(_) | View::Search(_) => {
+            let status = if m == 0 {
+                "garbage".to_string()
+            } else {
+                kept_by(d, m)
+            };
+            right.push((Span::styled(status, style), 22));
+        }
+        _ => {}
+    }
+    let mut left = vec![Span::styled(format!("  {glyph} "), style)];
+    left.extend(path_name(t, d, *p));
+    columns_bar(
+        t,
+        left,
+        &[(cx.frac(s.nar_size[*p as usize]), style)],
+        right,
+        w,
+    )
+}
+
+fn step_row<'a>(cx: &RowCtx<'a>, p: &u32, from: &u32) -> Line<'a> {
+    let RowCtx { t, d, w, .. } = *cx;
+    let a = &d.analysis;
+    let s = &d.snapshot;
+    let holder = (p == from)
+        .then(|| a.holders.iter().position(|h| h.target == *p))
+        .flatten();
+    let left = match holder {
+        Some(i) => vec![
+            Span::styled("  ◆ ", holder_style(t, d, &a.holders[i])),
+            Span::raw(report::describe_holder(d, i)),
+        ],
+        None => vec![
+            Span::styled("    → ", t.muted()),
+            Span::raw(s.display_name(*p).to_string()),
+        ],
+    };
+    columns(
+        left,
+        vec![(Span::raw(bytes(s.nar_size[*p as usize])), 9)],
+        w,
+    )
+}
+
+fn recipe_row<'a>(cx: &RowCtx<'a>, p: &u32, result: &Option<u64>) -> Line<'a> {
+    let RowCtx { t, d, w, .. } = *cx;
+    let a = &d.analysis;
+    let s = &d.snapshot;
+    let name = s.display_name(*p);
+    let size = match result {
+        Some(b) => Span::raw(bytes(*b)),
+        None => Span::styled("—", t.muted()),
+    };
+    let style = state_style(t, a.mask[*p as usize]);
+    columns_bar(
+        t,
+        vec![
+            Span::styled("  ● ", style),
+            Span::raw(name.trim_end_matches(".drv").to_string()),
+            Span::styled(".drv", t.muted()),
+        ],
+        &[(cx.frac(result.unwrap_or(0)), style)],
+        vec![(size, 9)],
+        w,
+    )
+}
+
+fn dep_row<'a>(cx: &RowCtx<'a>, dep: &Dep) -> Line<'a> {
+    let RowCtx { t, d, w, .. } = *cx;
+    let a = &d.analysis;
+    let style = state_style(t, a.mask[dep.path as usize]);
+    let only = if dep.only_via_bytes > 0 {
+        Span::raw(bytes(dep.only_via_bytes))
+    } else {
+        Span::styled("—", t.muted())
+    };
+    let rest = dep.closure_bytes.saturating_sub(dep.only_via_bytes);
+    columns_bar(
+        t,
+        [Span::styled("  ● ", style)]
+            .into_iter()
+            .chain(path_name(t, d, dep.path))
+            .collect(),
+        &[
+            (cx.frac(dep.only_via_bytes), style),
+            (cx.frac(rest), t.muted()),
+        ],
+        vec![
+            (only, 9),
+            (Span::styled(bytes(dep.closure_bytes), t.muted()), 9),
+        ],
+        w,
+    )
+}
+
+/// A path's name, and whose it is when a root points at it: four paths
+/// all called "profile" read as one until each says "your profile,
+/// generation 5".
+pub(super) fn path_name<'a>(t: &Theme, d: &Loaded, p: u32) -> Vec<Span<'a>> {
+    let name = d.snapshot.display_name(p);
+    let mut v = vec![Span::raw(name.to_string())];
+    if let Some(i) = d.analysis.holders.iter().position(|h| h.target == p) {
+        // A running program's root is named after the path itself.
+        let whose = report::describe_holder(d, i);
+        v.push(Span::styled(
+            format!(
+                "  {}",
+                whose.strip_prefix(name).unwrap_or(&whose).trim_start()
+            ),
+            t.muted(),
+        ));
+    }
+    v
+}
+
+/// The colour for a path's state: garbage, shared between kinds, or kept by one.
+pub(super) fn state_style(t: &Theme, mask: u8) -> Style {
+    if mask == 0 {
+        t.garbage()
+    } else if mask.count_ones() > 1 {
+        t.shared()
+    } else {
+        t.live()
+    }
+}

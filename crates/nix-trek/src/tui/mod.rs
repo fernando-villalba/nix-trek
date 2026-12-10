@@ -6,6 +6,11 @@ mod clipboard;
 mod find;
 mod help;
 mod home;
+mod inspector;
+mod lists;
+mod map;
+mod menu;
+mod rows;
 mod theme;
 mod treemap;
 mod ui;
@@ -237,11 +242,11 @@ fn on_key(app: &mut App, k: KeyEvent) {
                 app.toast("no roots are hidden; nothing to gain from sudo".into());
             }
         }
-        KeyCode::Char('c') => match ui::command_menu(app) {
+        KeyCode::Char('c') => match menu::command_menu(app) {
             Some(m) => app.command = Some(m),
             None => app.toast("still reading the store".into()),
         },
-        KeyCode::Char('y') => match ui::path_to_copy(app) {
+        KeyCode::Char('y') => match menu::path_to_copy(app) {
             Some(p) => {
                 let via = clipboard::copy(&p);
                 app.toast(format!("copied {p} ({via})"));
@@ -610,10 +615,10 @@ mod tests {
     fn menu_lists_shorten_hashes_but_keep_names() {
         let h = "/nix/store/sfg6xslixkmn30vw4208diw39jm1h6si-lolcat-100.0.1";
         assert_eq!(
-            ui::short_hashes(&format!("nix why-depends {h} /run/current-system")),
+            menu::short_hashes(&format!("nix why-depends {h} /run/current-system")),
             "nix why-depends /nix/store/sfg6…-lolcat-100.0.1 /run/current-system"
         );
-        assert_eq!(ui::short_hashes("nix-trek status"), "nix-trek status");
+        assert_eq!(menu::short_hashes("nix-trek status"), "nix-trek status");
     }
 
     #[test]
