@@ -753,7 +753,6 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, cx: &RowCtx, w: u
         Row::Path(p) => {
             let m = a.mask[*p as usize];
             let (glyph, style) = ("●", state_style(t, m));
-            let name = s.display_name(*p).to_string();
             let mut right = vec![(Span::raw(bytes(s.nar_size[*p as usize])), 9)];
             match view {
                 View::Shared => right.push((Span::styled(kept_by(d, m), t.shared()), 22)),
@@ -767,11 +766,9 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, cx: &RowCtx, w: u
                 }
                 _ => {}
             }
-            columns(
-                vec![Span::styled(format!("  {glyph} "), style), Span::raw(name)],
-                right,
-                w,
-            )
+            let mut left = vec![Span::styled(format!("  {glyph} "), style)];
+            left.extend(path_name(t, d, *p));
+            columns(left, right, w)
         }
         Row::Step(p, from) => {
             let holder = (p == from)
@@ -801,10 +798,10 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, cx: &RowCtx, w: u
                 Span::styled("—", t.muted())
             };
             columns(
-                vec![
-                    Span::styled("  ● ", style),
-                    Span::raw(s.display_name(dep.path).to_string()),
-                ],
+                [Span::styled("  ● ", style)]
+                    .into_iter()
+                    .chain(path_name(t, d, dep.path))
+                    .collect(),
                 vec![
                     (only, 9),
                     (Span::styled(bytes(dep.closure_bytes), t.muted()), 9),
@@ -813,6 +810,20 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, cx: &RowCtx, w: u
             )
         }
     }
+}
+
+/// A path's name, and whose it is when a root points at it: four paths
+/// all called "profile" read as one until each says "your profile,
+/// generation 5".
+fn path_name<'a>(t: &Theme, d: &Loaded, p: u32) -> Vec<Span<'a>> {
+    let mut v = vec![Span::raw(d.snapshot.display_name(p).to_string())];
+    if let Some(i) = d.analysis.holders.iter().position(|h| h.target == p) {
+        v.push(Span::styled(
+            format!("  {}", report::describe_holder(d, i)),
+            t.muted(),
+        ));
+    }
+    v
 }
 
 /// A root's closure as a bar, to scale with the biggest root: ▓ what it
@@ -843,9 +854,13 @@ fn alone_bar<'a>(t: &Theme, d: &Loaded, h: &Holder) -> Span<'a> {
 
 // --- inspector --------------------------------------------------------------------
 
+/// Inspector labels: values start this many columns in, under the
+/// arrowed lines ("↑ kept alive by") too.
+const LABEL: usize = 16;
+
 fn kv<'a>(t: &Theme, k: &str, v: String) -> Line<'a> {
     Line::from(vec![
-        Span::styled(format!("{k:<14}"), t.muted()),
+        Span::styled(format!("{k:<LABEL$}"), t.muted()),
         Span::raw(v),
     ])
 }
@@ -1245,7 +1260,7 @@ fn path_card<'a>(t: &Theme, d: &Loaded, p: u32, imp: Option<&Impact>, w: usize) 
     let rel = |arrow: &str, k: &str, v: String, hint: &str| {
         Line::from(vec![
             Span::styled(format!("{arrow} "), t.accent()),
-            Span::styled(format!("{k:<13}"), t.muted()),
+            Span::styled(format!("{k:<w$}", w = LABEL - 2), t.muted()),
             Span::raw(v),
             Span::styled(format!("  {hint}"), t.muted()),
         ])
@@ -1254,7 +1269,7 @@ fn path_card<'a>(t: &Theme, d: &Loaded, p: u32, imp: Option<&Impact>, w: usize) 
     out.push(if i.dead {
         Line::from(vec![
             Span::styled("↑ ", t.accent()),
-            Span::styled(format!("{:<13}", "kept alive by"), t.muted()),
+            Span::styled(format!("{:<w$}", "kept alive by", w = LABEL - 2), t.muted()),
             Span::styled("nothing: dead", t.dead()),
         ])
     } else {

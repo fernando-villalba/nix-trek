@@ -1182,6 +1182,12 @@ the screens.
   page's own command, and the nix-trek equivalents (section 6).
 - The sharing map at the end of the roots tab, and `nix-trek shared`
   (section 2).
+- A path a root points at says whose it is in every list: `profile  your
+  profile, generation 5`. Each generation's environment is a separate
+  store path with the same name, so four rows of "profile" looked like
+  one profile listed four times.
+- Inspector labels share one column, so "↑ kept alive by" no longer runs
+  into its value.
 - The key bar shows only the keys that work on the selected row: no `w`
   or `y` on a bucket or a group, no `f` on a path no root points at.
 - In the app: the why view (`w`), what-it-needs (Enter) with "only via"
