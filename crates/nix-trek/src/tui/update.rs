@@ -98,7 +98,7 @@ impl App {
         self.update.reset();
         self.update.checking = true;
         self.rebuild_rows();
-        if cfg!(test) {
+        if self.offline {
             return;
         }
         let (tx, round) = (self.tx.clone(), self.update.round);
@@ -129,7 +129,7 @@ impl App {
         self.update.shown = Some(name.clone());
         self.update.reading = Some(name.clone());
         self.rebuild_rows();
-        if cfg!(test) {
+        if self.offline {
             return;
         }
         let (tx, round) = (self.tx.clone(), self.update.round);
@@ -167,28 +167,23 @@ impl App {
     }
 }
 
-/// A heading and what goes beside it.
-fn heading(title: &str, note: &str) -> Row {
-    Row::Section(format!("{title}\t{note}"))
-}
-
 pub fn rows(u: &Update, places: &[Place]) -> Vec<Row> {
     let mut rows = Vec::new();
     let check = match &u.check {
         None => {
-            rows.push(heading("what you could update to", ""));
+            rows.push(Row::divider("what you could update to", ""));
             rows.push(Row::Link(Link::LookForUpdate));
             return rows;
         }
         Some(Err(e)) => {
-            rows.push(heading("what you could update to", ""));
+            rows.push(Row::divider("what you could update to", ""));
             rows.push(Row::Said(e.clone()));
             rows.push(Row::Link(Link::LookForUpdate));
             return rows;
         }
         Some(Ok(c)) => c,
     };
-    rows.push(heading("the nixpkgs you have", ""));
+    rows.push(Row::divider("the nixpkgs you have", ""));
     let h = &check.have;
     let mut have: Vec<String> = Vec::new();
     have.push(match (&h.channel, &h.input) {
@@ -211,7 +206,7 @@ pub fn rows(u: &Update, places: &[Place]) -> Vec<Row> {
             rows.push(Row::Note("no telling if there is a newer one".into()));
         }
     } else {
-        rows.push(heading("what you could update to", ""));
+        rows.push(Row::divider("what you could update to", ""));
         rows.extend((0..check.targets.len()).map(|i| Row::Link(Link::Preview(i))));
     }
     rows.push(Row::Link(Link::LookForUpdate));
@@ -236,7 +231,7 @@ fn changes(p: &Preview, places: &[Place]) -> Vec<Row> {
     };
     if !p.problems.is_empty() {
         rows.push(Row::Note(String::new()));
-        rows.push(heading("your config wouldn't build with it yet", ""));
+        rows.push(Row::divider("your config wouldn't build with it yet", ""));
         rows.extend(p.problems.iter().cloned().map(Row::Said));
     }
     if let Some((old, new)) = &p.kernel {
@@ -281,7 +276,7 @@ fn changes(p: &Preview, places: &[Place]) -> Vec<Row> {
             n => format!("{n} of {all} would change"),
         };
         rows.push(Row::Note(String::new()));
-        rows.push(heading(title, &note));
+        rows.push(Row::divider(title, &note));
         rows.extend(
             changed
                 .into_iter()
@@ -290,7 +285,7 @@ fn changes(p: &Preview, places: &[Place]) -> Vec<Row> {
     }
     if !p.warnings.is_empty() {
         rows.push(Row::Note(String::new()));
-        rows.push(heading("NixOS would warn you", ""));
+        rows.push(Row::divider("NixOS would warn you", ""));
         rows.extend(p.warnings.iter().cloned().map(Row::Said));
     }
     rows

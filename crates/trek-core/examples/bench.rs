@@ -128,6 +128,7 @@ fn measure(n: usize, db: &std::path::Path) {
         is_root: false,
         current_system: None,
         booted_system: None,
+        reboot_pending: false,
         notes: vec![],
     };
     let t = Instant::now();

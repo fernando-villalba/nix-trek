@@ -162,7 +162,7 @@ pub fn status(l: &Loaded) -> Status {
         SystemGeneration {
             current: gen_of(&l.system.current_system),
             booted: gen_of(&l.system.booted_system),
-            reboot_pending: l.system.reboot_pending(),
+            reboot_pending: l.system.reboot_pending,
             switched_since_boot: l.system.switched_since_boot(),
         }
     });
@@ -1293,5 +1293,116 @@ pub fn installed_doc(
                     .collect(),
             })
             .collect(),
+    }
+}
+
+#[cfg(test)]
+mod contract {
+    use super::*;
+
+    fn keys(v: &serde_json::Value) -> Vec<&str> {
+        let mut k: Vec<&str> = v.as_object().unwrap().keys().map(|k| k.as_str()).collect();
+        k.sort_unstable();
+        k
+    }
+
+    fn json<T: Serialize>(doc: &T) -> serde_json::Value {
+        let v = serde_json::to_value(doc).unwrap();
+        assert_eq!(v["schema"], SCHEMA);
+        v
+    }
+
+    /// docs/json.md promises these names. Adding one is fine; a change to
+    /// one that's here breaks somebody's script.
+    #[test]
+    fn documents_keep_their_names() {
+        let l = crate::fixture::with_old_generation();
+        let has = |v: &serde_json::Value, names: &[&str]| {
+            for n in names {
+                assert!(keys(v).contains(n), "{n} is gone: {:?}", keys(v));
+            }
+        };
+        let v = json(&status(&l));
+        has(
+            &v,
+            &[
+                "breakdown",
+                "system_generation",
+                "limits",
+                "provenance",
+                "store",
+                "warnings",
+            ],
+        );
+        has(
+            &v["store"],
+            &[
+                "bytes",
+                "garbage_bytes",
+                "garbage_paths",
+                "live_bytes",
+                "shared_bytes",
+            ],
+        );
+        has(&v["breakdown"][0], &["bucket", "bytes", "label", "paths"]);
+
+        let v = json(&roots_doc(&l));
+        has(&v, &["holders", "unresolved"]);
+
+        let (_, doc) = cleanup_doc(&l, Some(0));
+        let v = json(&doc);
+        has(&v, &["frees_bytes", "frees_paths", "generations", "steps"]);
+        has(&v["steps"][0], &["command", "kind", "needs_sudo", "what"]);
+        has(
+            &v["generations"][0],
+            &[
+                "frees_alone_bytes",
+                "generation",
+                "kept",
+                "needs_sudo",
+                "profile",
+                "selected",
+            ],
+        );
+        assert_eq!(v["steps"][0]["kind"], "delete_generations");
+        assert_eq!(v["generations"][0]["kept"], "in_use");
+
+        let list = crate::nixpkgs::Packages::sample();
+        let v = json(&find_doc(&l, Some(&list), "pg_isready"));
+        has(
+            &v,
+            &[
+                "list",
+                "packages",
+                "packages_total",
+                "query",
+                "store",
+                "store_total",
+            ],
+        );
+        has(
+            &v["packages"][0],
+            &[
+                "attr", "command", "commands", "here", "install", "unfree", "version",
+            ],
+        );
+        assert_eq!(v["packages"][0]["install"][0]["kind"], "run");
+        assert!(json(&find_doc(&l, None, "x"))["list"].is_null());
+
+        let v = json(&installed_doc(&l, None));
+        has(&v, &["config", "groups"]);
+        has(&v["groups"][0], &["kind", "packages", "title"]);
+
+        let v = json(&PreviewDoc {
+            schema: SCHEMA,
+            check: crate::update::Check::sample(),
+            previewed: None,
+            preview: Some(crate::update::Preview::default()),
+        });
+        has(&v, &["have", "latest", "preview", "previewed", "targets"]);
+        has(
+            &v["preview"],
+            &["changes", "kernel", "problems", "same", "warnings"],
+        );
     }
 }

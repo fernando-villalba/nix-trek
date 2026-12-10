@@ -28,6 +28,8 @@ pub struct System {
     pub current_system: Option<String>,
     /// Store path of `/run/booted-system` (NixOS).
     pub booted_system: Option<String>,
+    /// Part of the running system only applies after a reboot.
+    pub reboot_pending: bool,
     /// Problems reading settings; defaults were used.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
@@ -47,8 +49,10 @@ impl System {
             is_root: is_root(),
             current_system: resolve("/run/current-system"),
             booted_system: resolve("/run/booted-system"),
+            reboot_pending: false,
             notes: Vec::new(),
         };
+        sys.reboot_pending = sys.needs_reboot();
         sys.read_settings();
         if sys.gc_runs_in_daemon() {
             sys.read_daemon_gc_settings();
@@ -56,12 +60,10 @@ impl System {
         sys
     }
 
-    /// True when the running system differs from the booted one: a reboot
-    /// would change something.
-    /// True when the running system differs from the booted one in a way
-    /// only a reboot applies: kernel, initrd or kernel modules. (After any
-    /// `nixos-rebuild switch` the two systems differ, but usually not there.)
-    pub fn reboot_pending(&self) -> bool {
+    /// Looks whether the running system differs from the booted one in a
+    /// way only a reboot applies: kernel, initrd or kernel modules. (After
+    /// any `nixos-rebuild switch` the two differ, but usually not there.)
+    fn needs_reboot(&self) -> bool {
         let (Some(c), Some(b)) = (&self.current_system, &self.booted_system) else {
             return false;
         };

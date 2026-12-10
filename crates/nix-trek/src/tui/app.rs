@@ -246,16 +246,34 @@ pub enum Row {
     Note(String),
     /// A group heading inside a list; the cursor skips it.
     Section(String),
+    /// A heading with a line across, and what goes beside it.
+    Divider {
+        title: String,
+        note: String,
+    },
+    /// The heading of the sharing map, with columns of its own.
+    SharingHeading,
     /// A sharing group: index into `Sharing::groups`.
     Group(u32),
 }
 
-/// The heading over the sharing map in the roots tab.
-pub const SHARED_SECTION: &str = "shared, by who shares it";
-
 impl Row {
+    pub fn divider(title: &str, note: &str) -> Row {
+        Row::Divider {
+            title: title.into(),
+            note: note.into(),
+        }
+    }
+
     pub fn selectable(&self) -> bool {
-        !matches!(self, Row::Note(_) | Row::Section(_) | Row::Place(_))
+        !matches!(
+            self,
+            Row::Note(_)
+                | Row::Section(_)
+                | Row::Divider { .. }
+                | Row::SharingHeading
+                | Row::Place(_)
+        )
     }
 
     /// The store path a row stands for, if it is one.
@@ -409,6 +427,8 @@ pub struct App {
     pub leaving: bool,
     /// Only drawing pictures: a cleanup deletes nothing.
     pub pretend: bool,
+    /// For tests: nothing beyond the app is asked anything.
+    pub offline: bool,
     /// Home's status lines, most important first.
     pub insights: Vec<Insight>,
     /// What is installed.
@@ -420,8 +440,9 @@ pub struct App {
     pub asked: Asked,
     /// The `flake` setting.
     flake: String,
-    /// The list of nixpkgs, and a download of it under way.
+    /// The next generation, as far as it is known.
     pub update: Update,
+    /// The list of nixpkgs, and a download of it under way.
     pub list: List,
     pub fetching: Option<Arc<trek_core::nixpkgs::Fetch>>,
     pub list_error: Option<String>,
@@ -500,6 +521,7 @@ impl App {
             question_seen: false,
             leaving: false,
             pretend: false,
+            offline: false,
             insights: Vec::new(),
             store_map: None,
             page_map: None,
@@ -550,6 +572,7 @@ impl App {
             sharing: Some(sharing(&r.data.snapshot, &r.data.analysis)),
             data: Some(Arc::new(r.data)),
             pretend: true,
+            offline: true,
             ..App::blank(LoadOptions::default(), theme, false, "")
         }
     }
@@ -934,7 +957,11 @@ impl App {
                 Some(p) => down(d, p),
                 None => return,
             },
-            Row::Note(_) | Row::Section(_) | Row::Place(_) => return,
+            Row::Note(_)
+            | Row::Section(_)
+            | Row::Divider { .. }
+            | Row::SharingHeading
+            | Row::Place(_) => return,
         };
         self.push(view);
     }
@@ -986,7 +1013,7 @@ impl App {
     }
 
     /// The store path the selection stands for: a path, or a root's target.
-    pub(super) fn selected_path(&self) -> Option<u32> {
+    pub fn selected_path(&self) -> Option<u32> {
         let d = self.data.as_ref()?;
         match self.selected_row()? {
             Row::Holder(h) | Row::Gen(GenRow { holder: h, .. }) => {
@@ -1010,11 +1037,6 @@ impl App {
             path,
         );
         (w.route.len() > 1).then(|| w.route[0])
-    }
-
-    /// The store path the selection stands for (public for the `c` menu).
-    pub fn selection_path(&self) -> Option<u32> {
-        self.selected_path()
     }
 
     /// `w`: why the selected path is here.

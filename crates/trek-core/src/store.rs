@@ -366,7 +366,6 @@ fn read_database(conn: &rusqlite::Connection) -> rusqlite::Result<Snapshot> {
         .collect();
     let n = s.names.len();
     {
-        // Refs come back grouped by referrer when ordered; build rows directly.
         let mut stmt = tx.prepare("SELECT referrer, reference FROM Refs")?;
         let mut rows = stmt.query([])?;
         let idx = |id: i64| id_to_index.get(id as usize).copied().filter(|&i| i != NONE);
@@ -461,6 +460,47 @@ pub fn parse_path_info_json(bytes: &[u8]) -> Result<Vec<RawPath>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A database with Nix's own schema, as far as we read it.
+    #[test]
+    fn reads_nixs_database() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let p = |c: char, n: &str| format!("/nix/store/{}-{n}", c.to_string().repeat(32));
+        conn.execute_batch(&format!(
+            "CREATE TABLE ValidPaths (id integer primary key autoincrement not null,
+               path text unique not null, hash text not null, registrationTime integer not null,
+               deriver text, narSize integer, ultimate integer, sigs text, ca text);
+             CREATE TABLE Refs (referrer integer not null, reference integer not null,
+               primary key (referrer, reference));
+             CREATE TABLE DerivationOutputs (drv integer not null, id text not null,
+               path text not null, primary key (drv, id));
+             INSERT INTO ValidPaths VALUES
+               (3, '{hello}', '', 1700000000, '{drv}', 100, 0, '', ''),
+               (7, '{glibc}', '', 0, NULL, 2000, 0, '', ''),
+               (9, '{drv}', '', 0, '/nix/store/{gone}-x.drv', NULL, 0, '', '');
+             INSERT INTO Refs VALUES (3, 3), (3, 7), (9, 7), (3, 1000);
+             INSERT INTO DerivationOutputs VALUES (9, 'out', '{hello}'), (9, 'doc', '{missing}');",
+            hello = p('a', "hello-2.12"),
+            glibc = p('b', "glibc-2.40"),
+            drv = p('c', "hello-2.12.drv"),
+            missing = p('d', "hello-2.12-doc"),
+            gone = "e".repeat(32),
+        ))
+        .unwrap();
+        let s = read_database(&conn).unwrap();
+        assert_eq!(s.len(), 3);
+        let id = |n: &str| (0..3).find(|&i| s.display_name(i) == n).unwrap();
+        let (hello, glibc, drv) = (id("hello-2.12"), id("glibc-2.40"), id("hello-2.12.drv"));
+        assert_eq!(s.nar_size[glibc as usize], 2000);
+        // No size recorded, and a deriver that isn't here.
+        assert_eq!(s.nar_size[drv as usize], 0);
+        assert_eq!(s.deriver[drv as usize], NONE);
+        assert_eq!(s.deriver[hello as usize], drv);
+        // Neither itself, nor a path that isn't valid.
+        assert_eq!(s.refs.succ(hello), [glibc]);
+        assert_eq!(s.drv_outputs, [(drv, hello)]);
+        assert_eq!(s.registration_time[hello as usize], 1_700_000_000);
+    }
 
     const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-hello-2.12.3";
     const B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-glibc-2.40";

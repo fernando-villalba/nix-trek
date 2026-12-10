@@ -77,11 +77,6 @@ fn shown(p: &Painter, s: &Shown) -> String {
     }
 }
 
-/// Every bucket is a group of paths; its colour says which.
-fn glyph(_bucket: &str) -> &'static str {
-    "■"
-}
-
 fn platform(l: &Loaded) -> String {
     let os = if l.system.nixos {
         "NixOS"
@@ -201,7 +196,7 @@ pub fn status(l: &Loaded, p: &Painter, plain: bool) -> String {
         };
         let line = format!(
             "  {indent}{} {}{}  {}  {}",
-            p.paint(tok, glyph(b.bucket)),
+            p.paint(tok, "■"),
             pad(&b.label, label_w),
             rpad(&bytes(b.bytes), 9),
             rpad(&plural(b.paths as u64, "path", "paths"), 13),

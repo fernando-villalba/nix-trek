@@ -8,7 +8,7 @@ use crate::graph::NONE;
 use crate::store::Snapshot;
 
 pub fn is_recipe(snap: &Snapshot, path: u32) -> bool {
-    snap.display_name(path).ends_with(".drv")
+    snap.is_derivation(path)
 }
 
 /// The recipe that makes a path (a recipe is its own), if one is here.

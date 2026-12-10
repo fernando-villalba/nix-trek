@@ -885,6 +885,7 @@ mod tests {
             is_root: false,
             current_system: None,
             booted_system: None,
+            reboot_pending: false,
             notes: vec![],
         }
     }

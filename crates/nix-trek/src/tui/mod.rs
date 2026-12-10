@@ -678,7 +678,7 @@ mod tests {
         let mut app = app();
         to_roots(&mut app);
         let out = render(&mut app, 140, 40);
-        assert!(out.contains(app::SHARED_SECTION), "{out}");
+        assert!(out.contains("shared, by who shares it"), "{out}");
         assert!(render(&mut app, 220, 40).contains("system gens 1, 2"));
         // The cursor on a root marks the groups it shares in.
         assert!(out.contains("▸ shared with the selected root"), "{out}");
@@ -765,11 +765,11 @@ mod tests {
         assert!(out.contains("glibc-2.40  (in use)"), "{out}");
         // glibc, which both lists have: the cursor stays on it.
         press(&mut app, KeyCode::Down);
-        let on = app.selection_path();
+        let on = app.selected_path();
         press(&mut app, KeyCode::Char('a'));
         assert_eq!(app.stack.len(), depth);
         assert_eq!(app.level().rows.len(), 3);
-        assert_eq!(app.selection_path(), on);
+        assert_eq!(app.selected_path(), on);
         assert!(bar(&render(&mut app, 160, 40)).contains("a direct only"));
         press(&mut app, KeyCode::Char('c'));
         let menu = render(&mut app, 160, 50);
@@ -819,7 +819,7 @@ mod tests {
         press(&mut app, KeyCode::Enter);
         let is = |app: &App, n: &str| {
             let d = app.data.as_ref().unwrap();
-            app.selection_path()
+            app.selected_path()
                 .is_some_and(|p| d.snapshot.display_name(p) == n)
         };
         while !is(&app, "moo-1") {

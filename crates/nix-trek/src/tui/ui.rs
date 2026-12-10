@@ -256,7 +256,7 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
         ));
         right.push(Span::styled(bytes(a.total_bytes), t.heading()));
     }
-    if d.system.reboot_pending() {
+    if d.system.reboot_pending {
         right.push(Span::styled("▲ restart pending", t.warn()));
     }
     let w = |v: &[Span]| v.iter().map(|s| s.content.width() + 3).sum::<usize>();

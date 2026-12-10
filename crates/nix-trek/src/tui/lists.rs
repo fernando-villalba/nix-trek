@@ -3,16 +3,13 @@
 use trek_core::build;
 use trek_core::explore::Explorer;
 use trek_core::format::{count, plural};
-use trek_core::graph::NONE;
 use trek_core::history::Profile;
 use trek_core::installed;
 use trek_core::load::Loaded;
 use trek_core::roots::Category;
 use trek_core::sharing::Sharing;
 
-use super::app::{
-    Asked, Bucket, Facts, GenRow, Link, PkgRow, ROW_LIMIT, Row, SHARED_SECTION, View,
-};
+use super::app::{Asked, Bucket, Facts, GenRow, Link, PkgRow, ROW_LIMIT, Row, View};
 use super::find;
 
 pub(super) fn gen_rows(history: &[Profile], profile: usize) -> impl Iterator<Item = Row> + '_ {
@@ -199,7 +196,7 @@ fn generations(facts: &Facts) -> Listing {
         if !rows.is_empty() {
             rows.push(Row::Note(String::new()));
         }
-        rows.push(Row::Section(p.name.clone()));
+        rows.push(Row::divider(&p.name, ""));
         if facts.next && p.path == "/nix/var/nix/profiles/system" {
             rows.push(Row::Link(Link::Next));
         }
@@ -232,7 +229,7 @@ fn all_roots(d: &Loaded, sh: Option<&Sharing>) -> Listing {
     let a = &d.analysis;
     let (mut rows, truncated) = cap((0..a.holders.len()).map(Row::Holder).collect());
     rows.push(Row::Note(String::new()));
-    rows.push(Row::Section(SHARED_SECTION.into()));
+    rows.push(Row::SharingHeading);
     match sh {
         None => rows.push(Row::Note("working out who shares what…".into())),
         Some(sh) if sh.groups.is_empty() => rows.push(Row::Note(
@@ -331,7 +328,7 @@ fn frees(d: &Loaded, base: &str) -> Listing {
         return empty(GONE);
     };
     let mut owned: Vec<u32> = (0..s.len() as u32)
-        .filter(|&v| a.owner[v as usize] == t && a.owner[v as usize] != NONE)
+        .filter(|&v| a.owner[v as usize] == t)
         .collect();
     owned.sort_by_key(|&v| std::cmp::Reverse(s.nar_size[v as usize]));
     if owned.is_empty() {

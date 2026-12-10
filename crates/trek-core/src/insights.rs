@@ -90,7 +90,7 @@ pub fn insights(l: &Loaded, history: &[Profile]) -> Vec<Insight> {
         );
         return out;
     }
-    if l.system.reboot_pending() {
+    if l.system.reboot_pending {
         add(
             Level::Warn,
             "Restart to finish your last change".into(),
@@ -174,7 +174,7 @@ pub fn insights(l: &Loaded, history: &[Profile]) -> Vec<Insight> {
         let booted = p.generations.iter().find(|g| g.booted);
         if let Some(b) = booted
             && p.generations.iter().all(|g| !(g.current && g.booted))
-            && !l.system.reboot_pending()
+            && !l.system.reboot_pending
         {
             add(
                 Level::Info,

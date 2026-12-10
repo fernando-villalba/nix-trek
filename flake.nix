@@ -6,20 +6,19 @@
   outputs = { self, nixpkgs }:
     let
       systems = [ "aarch64-darwin" "x86_64-darwin" "aarch64-linux" "x86_64-linux" ];
+      inherit (builtins.fromTOML (builtins.readFile ./Cargo.toml)) workspace;
       forAll = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
     in
     {
       packages = forAll (pkgs: {
         default = pkgs.rustPlatform.buildRustPackage {
           pname = "nix-trek";
-          version = "0.1.0";
+          inherit (workspace.package) version;
           src = pkgs.lib.cleanSource ./.;
           cargoLock.lockFile = ./Cargo.lock;
           # rusqlite bundles SQLite, but on some platforms the build links the
           # system library anyway; provide it so the sandboxed build finds one.
           buildInputs = [ pkgs.sqlite ];
-          # Integration tests read the live Nix store; the build sandbox has none.
-          doCheck = false;
           meta.mainProgram = "nix-trek";
         };
       });

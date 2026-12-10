@@ -49,7 +49,7 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
     let w = inner.width as usize;
     let lines = match &row {
         None => vec![Line::from(Span::styled("nothing selected", t.muted()))],
-        Some(Row::Note(_) | Row::Section(_) | Row::Place(_)) => vec![],
+        Some(r) if !r.selectable() => vec![],
         Some(Row::Found(i, why)) => match app.packages() {
             Some(l) => {
                 super::find::card(&t, l, *i, why, super::find::here(have.as_ref(), l, *i), w)

@@ -163,7 +163,7 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
     if app.found().is_some() {
         return app.ways_menu();
     }
-    let sel = app.selection_path();
+    let sel = app.selected_path();
     let view = app.level().view.clone();
     if view == View::Cleanup {
         app.plan();

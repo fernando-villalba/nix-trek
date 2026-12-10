@@ -240,49 +240,56 @@ pub fn read_config(config: &Config) -> Result<Origins, String> {
 }
 
 fn evaluate(config: &Config, switches: bool) -> Result<Origins, String> {
-    let mut cmd = match config {
-        Config::File => {
-            let mut c = Command::new("nix-instantiate");
-            c.args(["--eval", "--strict", "--json", "--readonly-mode"])
-                .args(["--expr", include_str!("origins.nix")]);
-            c
-        }
-        Config::Flake { dir, name } => {
-            let mut c = Command::new("nix");
-            c.args(["--extra-experimental-features", "nix-command flakes"])
-                .args(["eval", "--json", "--impure", "--read-only", "--offline"])
-                .args([
-                    "--no-write-lock-file",
-                    "--expr",
-                    include_str!("origins.nix"),
-                ])
-                .env("NIX_TREK_CONFIG_DIR", dir)
-                .env("NIX_TREK_CONFIG_NAME", name);
-            c
-        }
-    };
-    if *config == Config::File {
-        cmd.env_remove("NIX_TREK_CONFIG_DIR");
+    let mut cmd = reader(config);
+    if let Config::Flake { .. } = config {
+        cmd.arg("--offline");
     }
-    cmd.args(["--option", "allow-import-from-derivation", "false"])
+    cmd.args(["--expr", include_str!("origins.nix")])
         .args(["--option", "substitute", "false"])
         .args(["--option", "tarball-ttl", "4294967295"])
-        .env("NIX_TREK_SWITCHES", if switches { "1" } else { "" })
+        .env("NIX_TREK_SWITCHES", if switches { "1" } else { "" });
+    let e: Evaluated = read(cmd)?;
+    Ok(e.origins())
+}
+
+/// A command that has Nix evaluate something of a config's, as JSON, and
+/// build or change nothing. Which something is for the caller to add.
+pub(crate) fn reader(config: &Config) -> Command {
+    let mut c;
+    match config {
+        Config::File => {
+            c = Command::new("nix-instantiate");
+            c.args(["--eval", "--strict", "--json", "--readonly-mode"])
+                .env_remove("NIX_TREK_CONFIG_DIR");
+        }
+        Config::Flake { dir, name } => {
+            c = Command::new("nix");
+            c.args(["--extra-experimental-features", "nix-command flakes"])
+                .args(["eval", "--json", "--impure", "--read-only"])
+                .arg("--no-write-lock-file")
+                .env("NIX_TREK_CONFIG_DIR", dir)
+                .env("NIX_TREK_CONFIG_NAME", name);
+        }
+    }
+    c.args(["--option", "allow-import-from-derivation", "false"])
         .stdin(std::process::Stdio::null());
+    c
+}
+
+/// Runs a `reader`.
+pub(crate) fn read<T: serde::de::DeserializeOwned>(mut cmd: Command) -> Result<T, String> {
     let out = cmd
         .output()
         .map_err(|e| format!("could not run Nix: {e}"))?;
     if !out.status.success() {
         return Err(complaint(&String::from_utf8_lossy(&out.stderr)));
     }
-    let e: Evaluated = serde_json::from_slice(&out.stdout)
-        .map_err(|e| format!("did not understand Nix's answer: {e}"))?;
-    Ok(e.origins())
+    serde_json::from_slice(&out.stdout).map_err(|e| format!("did not understand Nix's answer: {e}"))
 }
 
 /// What Nix says went wrong, in one line: the last `error:` is the cause,
 /// the ones before it are where.
-pub(crate) fn complaint(stderr: &str) -> String {
+fn complaint(stderr: &str) -> String {
     let last = stderr
         .lines()
         .filter_map(|l| l.trim().strip_prefix("error:"))

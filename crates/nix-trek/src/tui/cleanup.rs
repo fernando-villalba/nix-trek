@@ -252,7 +252,7 @@ impl App {
     }
 
     /// The paths a cleanup has deleted so far, by id: the map leaves them
-    /// out. None once the store has been read again.
+    /// out, until its dialog is closed.
     pub fn gone(&self) -> Option<Vec<bool>> {
         let d = self.data.as_ref()?;
         let mut v = vec![false; d.snapshot.len()];
@@ -309,7 +309,9 @@ pub fn rows(d: &Loaded, history: &[trek_core::history::Profile], choices: &[Choi
             rows.push(Row::Note(String::new()));
         }
         first = false;
-        rows.push(Row::Section(p.name.clone()));
+        let sudo = here().any(|c| c.sudo);
+        let note = if sudo { "asks for sudo" } else { "" };
+        rows.push(Row::divider(&p.name, note));
         rows.extend(here().map(|c| {
             Row::Gen(GenRow {
                 profile,

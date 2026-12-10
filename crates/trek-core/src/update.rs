@@ -505,42 +505,25 @@ fn evaluate(
     checks: bool,
 ) -> Result<Look, String> {
     let expr = include_str!("preview.nix");
-    let mut cmd;
+    let mut cmd = crate::installed::reader(config);
     match config {
         Config::File => {
-            cmd = Command::new("nix-instantiate");
-            cmd.args(["--eval", "--strict", "--json", "--readonly-mode"]);
             if let Some(t) = target {
                 cmd.arg("-I").arg(format!("nixpkgs={}", t.url));
             }
-            cmd.args(["--expr", expr]).env_remove("NIX_TREK_CONFIG_DIR");
+            cmd.args(["--expr", expr]);
         }
-        Config::Flake { dir, name } => {
-            cmd = Command::new("nix");
-            cmd.args(["--extra-experimental-features", "nix-command flakes"])
-                .args(["eval", "--json", "--impure", "--read-only"])
-                .arg("--no-write-lock-file");
+        Config::Flake { dir, .. } => {
             if let (Some(t), Some(i)) = (target, &check.have.input) {
                 cmd.args(["--override-input", &i.name, &t.url, "--refresh"]);
             }
             cmd.args(["--apply", expr])
-                .arg(format!("{dir}#nixosConfigurations"))
-                .env("NIX_TREK_CONFIG_DIR", dir)
-                .env("NIX_TREK_CONFIG_NAME", name);
+                .arg(format!("{dir}#nixosConfigurations"));
         }
     }
-    let out = cmd
-        .args(["--option", "allow-import-from-derivation", "false"])
-        .args(["--option", "connect-timeout", "20"])
-        .env("NIX_TREK_CHECKS", if checks { "1" } else { "" })
-        .stdin(std::process::Stdio::null())
-        .output()
-        .map_err(|e| format!("could not run Nix: {e}"))?;
-    if !out.status.success() {
-        let said = String::from_utf8_lossy(&out.stderr);
-        return Err(crate::installed::complaint(&said));
-    }
-    serde_json::from_slice(&out.stdout).map_err(|e| format!("did not understand Nix's answer: {e}"))
+    cmd.args(["--option", "connect-timeout", "20"])
+        .env("NIX_TREK_CHECKS", if checks { "1" } else { "" });
+    crate::installed::read(cmd)
 }
 
 /// Safe to print, and one paragraph.

@@ -43,7 +43,7 @@ const MANY: usize = 100;
 impl App {
     /// On the search page: reads the list, if an earlier run left one.
     pub fn want_list(&mut self) {
-        if !matches!(self.list, List::Unknown) || self.pretend && cfg!(test) {
+        if !matches!(self.list, List::Unknown) || self.offline {
             return;
         }
         if !Packages::here() {
@@ -149,11 +149,6 @@ impl App {
     }
 }
 
-/// A heading and what goes beside it, as one row.
-fn heading(title: &str, note: &str) -> Row {
-    Row::Section(format!("{title}\t{note}"))
-}
-
 /// What the search page is made of, beyond the store.
 pub struct Facts<'a> {
     pub list: &'a List,
@@ -169,7 +164,7 @@ pub fn rows(d: &Loaded, f: &Facts, q: &str) -> (Vec<Row>, Option<usize>) {
     if asked {
         let (hits, total) = search(&d.snapshot, &d.analysis, q, ROW_LIMIT);
         let n = plural(total as u64, "result", "results");
-        rows.push(heading("in your store", &n));
+        rows.push(Row::divider("in your store", &n));
         // Recipes come last: they're worth a row only when there is
         // nothing else. One over the limit would only swap a row for a row.
         let packages = hits.iter().filter(|&&p| !d.snapshot.is_derivation(p));
@@ -206,10 +201,10 @@ pub fn rows(d: &Loaded, f: &Facts, q: &str) -> (Vec<Row>, Option<usize>) {
     };
     match f.list {
         List::Unknown | List::Reading => {
-            rows.push(heading("all of nixpkgs", "reading the list…"));
+            rows.push(Row::divider("all of nixpkgs", "reading the list…"));
         }
         List::Missing => {
-            rows.push(heading("all of nixpkgs", ""));
+            rows.push(Row::divider("all of nixpkgs", ""));
             get(&mut rows);
         }
         List::Ready(l) => {
@@ -222,7 +217,7 @@ pub fn rows(d: &Loaded, f: &Facts, q: &str) -> (Vec<Row>, Option<usize>) {
                 true => format!("{} · {when}", plural(total as u64, "result", "results")),
                 false => format!("{} packages · {when}", count(l.len() as u64)),
             };
-            rows.push(heading("all of nixpkgs", &note));
+            rows.push(Row::divider("all of nixpkgs", &note));
             if l.stale() || f.fetching || f.error.is_some() {
                 get(&mut rows);
             }

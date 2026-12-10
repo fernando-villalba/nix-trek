@@ -10,7 +10,7 @@ use trek_core::roots::Category;
 use trek_core::sharing::Sharing;
 use unicode_width::UnicodeWidthStr;
 
-use super::app::{App, Asked, Bucket, GenRow, Link, PkgRow, Row, SHARED_SECTION, View};
+use super::app::{App, Asked, Bucket, GenRow, Link, PkgRow, Row, View};
 use super::theme::Theme;
 use trek_core::explore::Dep;
 
@@ -259,7 +259,7 @@ pub(super) fn columns<'a>(
     Line::from(spans)
 }
 
-pub(super) fn kept_by(d: &Loaded, mask: u8) -> String {
+pub(super) fn kept_by(mask: u8) -> String {
     let names: Vec<&str> = Category::from_bits(mask)
         .map(|c| match c {
             Category::SystemGenerations => "system",
@@ -271,7 +271,6 @@ pub(super) fn kept_by(d: &Loaded, mask: u8) -> String {
             Category::Other => "other",
         })
         .collect();
-    let _ = d;
     names.join(" + ")
 }
 
@@ -430,7 +429,8 @@ pub(super) fn kept_width(w: usize) -> usize {
 pub(super) fn row_line<'a>(cx: &RowCtx<'a>, row: &Row) -> Line<'a> {
     let RowCtx { t, view, w, .. } = *cx;
     match row {
-        Row::Section(sec) if sec == SHARED_SECTION => sharing_heading(cx, sec),
+        Row::SharingHeading => sharing_heading(cx),
+        Row::Divider { title, note } => super::home::section(t, &format!("  {title}"), note, w),
         Row::Group(g) => group_row(cx, g),
         Row::Insight(_) => Line::default(),
         Row::Change(i, _) => match cx.app.update.change(*i) {
@@ -450,10 +450,6 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, row: &Row) -> Line<'a> {
             Some(l) => super::find::row(t, l, *i, why, super::find::here(cx.have, l, *i), w),
             None => Line::default(),
         },
-        Row::Section(sec) if matches!(view, View::Search(_) | View::Next) => {
-            let (title, note) = sec.split_once('\t').unwrap_or((sec, ""));
-            super::home::section(t, &format!("  {title}"), note, w)
-        }
         Row::Place(i) => place_row(cx, i),
         Row::Package(r) => package_row(cx, r),
         Row::Gen(g) if *view == View::Cleanup => clean_row(cx, g),
@@ -462,18 +458,6 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, row: &Row) -> Line<'a> {
         Row::Gen(g) => generation_row(cx, g),
         Row::Link(link) => link_row(cx, link),
         Row::Note(n) => Line::from(Span::styled(format!("  {n}"), t.muted())),
-        Row::Section(sec) if *view == View::Cleanup => {
-            let sudo = cx
-                .app
-                .choices
-                .iter()
-                .any(|c| c.sudo && cx.app.history[c.profile].name == *sec);
-            let note = if sudo { "asks for sudo" } else { "" };
-            super::home::section(t, &format!("  {sec}"), note, w)
-        }
-        Row::Section(sec) if *view == View::Generations => {
-            super::home::section(t, &format!("  {sec}"), "", w)
-        }
         Row::Section(sec) => Line::from(Span::styled(
             format!("  {sec}"),
             if matches!(view, View::Space) {
@@ -491,12 +475,12 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, row: &Row) -> Line<'a> {
     }
 }
 
-fn sharing_heading<'a>(cx: &RowCtx<'a>, sec: &str) -> Line<'a> {
+fn sharing_heading<'a>(cx: &RowCtx<'a>) -> Line<'a> {
     let RowCtx { t, d: _, w, .. } = *cx;
     // A heading with its own columns: the groups below line up
     // under "size" and "kept by", not under the roots' columns.
     let kw = kept_width(w);
-    let mut spans = vec![Span::styled(format!("  {sec}"), t.heading())];
+    let mut spans = vec![Span::styled("  shared, by who shares it", t.heading())];
     if cx.focus.is_some() {
         spans.push(Span::styled(
             "   ▸ shared with the selected root",
@@ -832,12 +816,12 @@ fn path_row<'a>(cx: &RowCtx<'a>, p: &u32) -> Line<'a> {
     let mut right = vec![(Span::raw(bytes(s.nar_size[*p as usize])), 9)];
     match view {
         _ if !kept_by_fits(w) => {}
-        View::Shared => right.push((Span::styled(kept_by(d, m), t.shared()), 22)),
+        View::Shared => right.push((Span::styled(kept_by(m), t.shared()), 22)),
         View::Why(_) | View::Search(_) => {
             let status = if m == 0 {
                 "garbage".to_string()
             } else {
-                kept_by(d, m)
+                kept_by(m)
             };
             right.push((Span::styled(status, style), 22));
         }
