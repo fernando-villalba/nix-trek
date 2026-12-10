@@ -1,6 +1,6 @@
 # Iteration 1: review guide
 
-Branch `iteration-1`. What was built, how to try it, where to look, and what
+On `main`. What was built, how to try it, where to look, and what
 is deliberately not done yet. Delete this file once reviewed.
 
 ## Try it (5 minutes)
