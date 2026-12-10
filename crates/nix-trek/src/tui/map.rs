@@ -49,6 +49,10 @@ impl App {
         let follows = matches!(view, View::Generations | View::Why(_) | View::Search(_));
         let mut key = format!("{} {view:?} {:?}", self.data_seq, sel.filter(|_| follows));
         let mut plan = Vec::new();
+        if view == View::Next {
+            key.push_str(&format!(" {:?}", self.update.target().map(|t| &t.name)));
+            key.push_str(&super::update::changing(self).len().to_string());
+        }
         if view == View::Cleanup {
             key.push_str(&format!(" {:?}", self.ticked));
             plan = self.plan().map(|p| p.paths.clone()).unwrap_or_default();
@@ -144,7 +148,12 @@ impl App {
                     };
                     one(what.into(), here)
                 }
-                View::Search(_) if sel.is_none() => {
+                View::Next if !super::update::changing(self).is_empty() => one(
+                    "what would change, as it is now".into(),
+                    super::update::changing(self),
+                ),
+                View::Next => ("your Nix store".into(), self.store_map().to_vec()),
+                View::Search(_) | View::Generations if sel.is_none() => {
                     ("your Nix store".into(), self.store_map().to_vec())
                 }
                 View::Generations | View::Why(_) | View::Search(_) => needs(sel?),

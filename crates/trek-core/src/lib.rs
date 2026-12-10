@@ -25,4 +25,5 @@ pub mod roots;
 pub mod sharing;
 pub mod store;
 pub mod system;
+pub mod update;
 pub mod watch;

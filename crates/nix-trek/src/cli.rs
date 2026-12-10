@@ -508,6 +508,101 @@ pub fn find(doc: &report::FindDoc, p: &Painter, plain: bool) -> String {
     o
 }
 
+/// What an update would change.
+pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
+    let mut o = String::new();
+    let versions = |c: &trek_core::update::Change| {
+        let v = |v: &Option<String>| v.clone().unwrap_or_default();
+        (v(&c.old), v(&c.new))
+    };
+    if plain {
+        if let Some(preview) = &doc.preview {
+            for c in &preview.changes {
+                let (old, new) = versions(c);
+                let yours = match c.yours {
+                    Some(true) => "yours",
+                    Some(false) => "nixos",
+                    None => "",
+                };
+                let _ = writeln!(o, "{}\t{old}\t{new}\t{yours}", c.name);
+            }
+        }
+        return o;
+    }
+    let h = &doc.check.have;
+    let mut have: Vec<String> = Vec::new();
+    have.extend(
+        h.channel
+            .clone()
+            .or(h.input.as_ref().map(|i| i.url.clone())),
+    );
+    have.extend(h.revision.as_ref().map(|r| r.chars().take(12).collect()));
+    let _ = writeln!(
+        o,
+        "{}  {}",
+        p.paint(Token::Heading, "your nixpkgs"),
+        have.join(" · ")
+    );
+    if doc.check.latest == Some(true) {
+        let _ = writeln!(o, "{}", p.paint(Token::Live, "✓ that's the latest"));
+    }
+    let waiting = doc.check.targets.iter().find(|t| t.release);
+    if let Some(t) = waiting.filter(|t| Some(&t.name) != doc.previewed.as_ref()) {
+        let _ = writeln!(
+            o,
+            "{} is out: nix-trek preview --release",
+            t.name.replacen("nixos-", "NixOS ", 1)
+        );
+    }
+    let (Some(name), Some(preview)) = (&doc.previewed, &doc.preview) else {
+        return o;
+    };
+    let _ = writeln!(
+        o,
+        "\n{}",
+        p.paint(
+            Token::Heading,
+            format!(
+                "with {name}, {} would change",
+                plural(preview.changes.len() as u64, "package", "packages")
+            )
+        )
+    );
+    let w = preview.changes.iter().map(|c| c.name.width()).max();
+    let w = w.unwrap_or(0).min(32);
+    for (yours, title) in [
+        (Some(true), "your system config"),
+        (Some(false), "came with NixOS"),
+        (None, ""),
+    ] {
+        let mut all = preview
+            .changes
+            .iter()
+            .filter(|c| c.yours == yours)
+            .peekable();
+        if all.peek().is_some() && !title.is_empty() {
+            let _ = writeln!(o, "{}", p.paint(Token::Muted, title));
+        }
+        for c in all {
+            let (old, new) = versions(c);
+            let (mark, what) = match (&c.old, &c.new) {
+                (None, _) => (p.paint(Token::Live, "+"), new),
+                (_, None) => (p.paint(Token::Garbage, "−"), old),
+                _ => (p.paint(Token::Current, "↑"), format!("{old} → {new}")),
+            };
+            let _ = writeln!(o, "  {mark} {}  {what}", pad(&ellipsize(&c.name, w), w));
+        }
+    }
+    if let Some((old, new)) = &preview.kernel {
+        let s = format!("a new kernel, {old} → {new}: it takes a restart");
+        let _ = writeln!(o, "{}", p.paint(Token::Warn, s));
+    }
+    for s in &preview.warnings {
+        let _ = writeln!(o, "{}", p.paint(Token::Warn, s));
+    }
+    o
+}
+
 /// What a cleanup would do.
 pub fn cleanup(doc: &report::CleanupDoc, p: &Painter, plain: bool) -> String {
     let mut o = String::new();

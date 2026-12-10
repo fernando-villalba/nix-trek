@@ -1132,6 +1132,18 @@ pub fn find_doc(l: &Loaded, list: Option<&crate::nixpkgs::Packages>, query: &str
     }
 }
 
+// --- preview --------------------------------------------------------------------
+
+#[derive(Debug, Serialize)]
+pub struct PreviewDoc {
+    pub schema: u32,
+    #[serde(flatten)]
+    pub check: crate::update::Check,
+    /// The one that was previewed, by name; `null`: there was nothing to.
+    pub previewed: Option<String>,
+    pub preview: Option<crate::update::Preview>,
+}
+
 // --- cleanup --------------------------------------------------------------------
 
 #[derive(Debug, Serialize)]

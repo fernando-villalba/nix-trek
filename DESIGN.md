@@ -839,16 +839,16 @@ and nowhere to put a file.
 
 | Precedence | Source | Example | Good for |
 |---|---|---|---|
-| 1 (wins) | flag | `--no-update-check` | one run |
-| 2 | environment | `NIX_TREK_UPDATE_CHECK=false` | containers, CI, systemd units, a Noctalia plugin's process |
-| 3 | config file | `update_check = false` in `$XDG_CONFIG_HOME/nix-trek/config.toml` | a desktop user's lasting preferences |
+| 1 (wins) | flag | `--flake ~/config` | one run |
+| 2 | environment | `NIX_TREK_FLAKE=~/config` | containers, CI, systemd units, a Noctalia plugin's process |
+| 3 | config file | `flake = "~/config"` in `$XDG_CONFIG_HOME/nix-trek/config.toml` | a desktop user's lasting preferences |
 | 4 | built-in default | `true` | |
 
 - **One table defines every setting.** Flag, variable and file key are
   generated from it, so the three can't drift apart, and `--help` and the
   docs come from the same place.
-- **Naming is mechanical:** key `update_check` → variable
-  `NIX_TREK_UPDATE_CHECK` → flag `--update-check` / `--no-update-check`.
+- **Naming is mechanical:** key `flake` → variable
+  `NIX_TREK_UPDATE_CHECK` → flag `--update-check` / `--flake ~/config`.
 - **The config file is optional, never required.** No file means defaults.
   nix-trek never creates one unless you ask it to save something.
 - **`nix-trek config` shows the effective settings and where each value
@@ -860,7 +860,7 @@ and nowhere to put a file.
 - No secrets live in settings, so variables leaking into child processes
   is not a concern.
 
-Settings so far: `update_check`, `flake` (where your config lives), `theme`,
+Settings so far: `flake` (where your config lives), `theme`,
 `color`, `store` (a non-local store, through the CLI backend).
 
 ---
@@ -1200,86 +1200,40 @@ details one key away: hidden data, slow mode (unknown DB schema),
 
 ---
 
-## 15. After the MVP: update preview
+## 15. Update preview (built 2026-12-11)
 
 > *"When nixpkgs moves, what will change on my system?"*
 
-Today, finding out means updating `flake.lock` (which changes nothing by
-itself), rebuilding, and reading the result, or reverting the lock if you
-don't like it. nix-trek answers before you touch anything.
+An update is **your next generation**, so that's where it is: the row
+"next", above the current one, in Generations. Enter opens it.
 
-### Three steps, each more expensive
-
-| Step | When | Cost (measured 2026-12-09) |
+| Step | When | Cost (measured on the dev VM) |
 |---|---|---|
-| **1. Is there a newer nixpkgs?** Compare the locked commit with the branch you follow (from the lock file's `original` entry, or the channel URL) | on open, then every few hours | **0.25 s**, one small request to `channels.nixos.org` (`git ls-remote` against GitHub took 5.6 s) |
-| **2. Evaluate your config against it**, without writing your lock file | when you press a key | the nixpkgs source once (**187 MiB** in the store) + evaluation: **9 s, 640 MiB RAM** on the minimal dev VM; a full desktop config, roughly 20–60 s and 1–3 GiB (estimate) |
-| **3. Size it.** Ask the binary cache about each changed path | right after step 2 | a few seconds of small parallel requests |
+| **Is there a newer one?** | on opening "next" | 2–5 requests to channels.nixos.org, about a second |
+| **What would change?** | Enter on one | 1 s once its nixpkgs is here; 12 s (shallow Git) to 24 s (tarball) with the download |
 
-No build is needed: evaluation alone gives every new store path, and
-versions are in the names.
-
-### What it shows, declared first
-
-```
- UPDATE   nixos-unstable  b6018f8 → d4e5f61   (3 days newer)
- YOU DECLARED      5 of 23 change
-   firefox       146.0  → 147.0.1      ⚠ major version
-   neovim        0.11.4 → 0.11.5
- NIXOS DEFAULTS   12 of 61 change     (folded)
- PULLED IN       214 paths change     (folded)
- download ≈ 410 MiB from cache · 3 not found in configured caches
- ⚠ your modules/desktop.nix: option services.foo.bar was renamed
-```
-
-- **Three tiers**, from declared at: packages your own files add, packages
-  NixOS adds by default, and everything pulled in.
-- **Substitution status, not a promise.** A path not found in a cache
-  does not prove a local build: the cache may be down, private, or not
-  serve that platform. So: *available from cache* (confirmed), *not found
-  in configured caches* (probably built locally), *not checked*. Only Nix's
-  actual build confirms a local build.
-- **Cleanup.** The preview's downloads are labelled as nix-trek's own in the
-  garbage breakdown, with a one-key way to show the gc command that
-  removes them.
-- Evaluation warnings and errors come along for free.
-
-### Finding the config
-
-| Order | Where | Note |
-|---|---|---|
-| 1 | `--flake PATH` flag | per run |
-| 2 | `NIX_TREK_FLAKE`, or `flake` in the config file | remembered; the variable suits containers |
-| 3 | `/etc/nixos/flake.nix`, configuration `nixosConfigurations.<hostname>` | what `nixos-rebuild` itself defaults to |
-| 4 | `/etc/nixos/configuration.nix` + channels | non-flake systems |
-| 5 | ask once, offer to save | the running system doesn't record where its source lives |
-
-Checking the answer is cheap once it's evaluated: if evaluating the config
-at its *current* lock gives `/run/current-system`, it's the right one. If
-not, that's worth showing too: "your config has changes you haven't
-applied".
-
-### What it leaves behind
-
-Step 2 puts things in the store: the new nixpkgs source (187 MiB) and the
-evaluation's `.drv` files (thousands of small files). Nothing roots them,
-so they are **garbage**, and the next gc deletes them. That's harmless,
-but in a tool whose headline is "how much is garbage", unexplained new garbage
-would be confusing. So nix-trek records what it created and labels it in
-the garbage breakdown: *"187 MiB from nix-trek's update preview,
-2026-12-09. Kept until gc. If you do update, Nix reuses it instead of
-downloading again."*
-
-### Network: visible, and easy to turn off
-
-- Step 1 is the only automatic network call. The status bar shows when it
-  last ran.
-- Off with `--no-update-check`, `NIX_TREK_UPDATE_CHECK=false`, or
-  `update_check = false` in the config file (section 8). Also off when
-  offline, with the limits note saying so.
-- Steps 2 and 3 only ever run on a keypress.
-
----
+- **How:** the same config, evaluated with another nixpkgs "just this
+  once": `-I nixpkgs=…` with channels, `--override-input` and
+  `--no-write-lock-file` with a flake (`preview.nix`). Read-only: nothing
+  is built, no import from derivation, no file of yours is written.
+- **Which nixpkgs:** the latest of what you follow, and, on a stable
+  release, the newest release that is out. A flake is fetched the way its
+  own flake.nix says, so whoever uses shallow Git shares the cache their
+  updates use (5 s and 3 MB instead of 16 s and 69 MB, for six days of
+  changes). It has to follow the *branch*: asking for commits by hash
+  leaves Git no branch to compare with, and it downloads everything again.
+- **What it shows:** packages, yours first; a new kernel, since that takes a
+  restart; what Nix warns about, such as renamed options. If the config
+  doesn't work with the newer one, that, in Nix's words.
+- **What it doesn't:** what packages need in turn, settings, download size,
+  your own profile. Each needs much more of Nix.
+- **It doesn't update.** `c` has the commands, for channels or a flake.
+- **Never by itself.** Not even the check: home only says how old your
+  nixpkgs is, from its date, once that is a month.
+- **What it leaves:** a copy of nixpkgs in the store (about 190 MiB, named
+  "nixpkgs-26.11"), as garbage, and a compressed one in `~/.cache/nix`,
+  which no cleanup removes.
+- NixOS only, for now.
 
 ## 16. Decisions
 
@@ -1304,7 +1258,7 @@ downloading again."*
 | Critter | none: the panda was tried and dropped; boxes vanish from the map instead |
 | Permissions | never fail silently; mark hidden data; elevate Nix's one command (`sudo nix-store --gc --print-roots`), never nix-trek; running as root allowed, flagged, no files written |
 | Configuration | flags > environment (`NIX_TREK_*`) > optional config file > defaults; one table generates all three; `nix-trek config` shows where each value came from |
-| Update preview | first feature after the MVP: check on open (switchable off), evaluate on keypress, declared first |
+| Update preview | the generation above the current one; nothing checked or fetched until asked; yours first |
 | Dev setup | dedicated `nix-trek` VM for building and destructive tests, seeded by script; Mac and `nix-tutorial` read-only |
 
 ### Open
@@ -1423,7 +1377,7 @@ the screens.
    generations too; the boot menu.~~ Done (section 7).
 5. ~~**Find anything**: search that also answers "which package gives me
    `pg_isready`?".~~ Done (section 7).
-6. **Update preview** (section 15). Can wait until after going public.
+6. ~~**Update preview**: what an update would change.~~ Done (section 15).
 7. **Go public**: only when the user says so. Until then, not a next step.
 
 ### Later (ideas worth keeping)
@@ -1439,7 +1393,6 @@ the screens.
   bridge to the assertion tool.
 - **Compare any two closures**: generations, a flake change, two hosts.
 - **Allocated disk size** with hard links counted once.
-- **Update preview** (section 15).
 
 Test corpus: every confusion logged in `wtf-nix.md`. Each one should be
 answerable from a single screen.

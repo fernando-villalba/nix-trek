@@ -29,6 +29,7 @@ use super::lists::{down, group_view, rows_for, short};
 use super::map::{PageMap, Peek};
 use super::theme::Theme;
 use super::treemap;
+use super::update::{self, Update};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Tab {
@@ -70,6 +71,8 @@ pub enum View {
     Installed,
     /// Generations of the system and every profile, newest first.
     Generations,
+    /// The next one: what an update would change.
+    Next,
     /// Where the space is: one row per bucket.
     Space,
     /// Every holder, biggest frees-alone first.
@@ -120,6 +123,12 @@ pub struct GenRow {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Link {
+    /// The generation an update would make.
+    Next,
+    /// Ask what the latest nixpkgs is.
+    LookForUpdate,
+    /// See what one of them would change: which, in the last check.
+    Preview(usize),
     /// All of this many store paths a search found.
     AllFound(usize),
     /// Download the list of nixpkgs.
@@ -164,6 +173,9 @@ pub struct Facts<'a> {
     pub ask: bool,
     pub asked: &'a Asked,
     pub find: find::Facts<'a>,
+    /// There is a config, so a next generation to look at.
+    pub next: bool,
+    pub update: &'a Update,
 }
 
 /// `Facts` from an app's fields, leaving the others free to change.
@@ -176,6 +188,8 @@ macro_rules! facts {
             places: &$app.places,
             ask: $app.config.is_some() && $app.asked == Asked::No,
             asked: &$app.asked,
+            next: $app.config.is_some(),
+            update: &$app.update,
             find: find::Facts {
                 list: &$app.list,
                 fetching: $app.fetching.is_some(),
@@ -210,6 +224,11 @@ pub enum Row {
     Recipe(u32, Option<u64>),
     /// A direct dependency, with its sizes.
     Dep(Dep),
+    /// What an update does to a package: its place in the preview, and
+    /// where the package is now.
+    Change(usize, Option<u32>),
+    /// Something Nix said; the inspector has all of it.
+    Said(String),
     /// A package of nixpkgs a search found, and why it did.
     Found(usize, trek_core::nixpkgs::Why),
     /// Text with nothing to select, e.g. "nothing here".
@@ -234,6 +253,7 @@ impl Row {
             Row::Path(p) | Row::Step(p, _) | Row::Recipe(p, _) => Some(*p),
             Row::Dep(d) => Some(d.path),
             Row::Package(p) => p.path,
+            Row::Change(_, p) => *p,
             _ => None,
         }
     }
@@ -252,6 +272,16 @@ fn snap(rows: &[Row], i: usize, dir: isize) -> usize {
         }
     }
     i
+}
+
+/// Where the cursor starts on a page.
+fn first_row(l: &Level) -> usize {
+    // What is there before what could be.
+    let generation = |r: &Row| matches!(r, Row::Gen(_));
+    match l.view {
+        View::Generations => l.rows.iter().position(generation).unwrap_or(0),
+        _ => snap(&l.rows, 0, 1),
+    }
 }
 
 /// The `c` dialog: every command relevant where you are, grouped, one of
@@ -338,6 +368,8 @@ pub enum Msg {
     Config(Result<Origins, String>),
     /// How a cleanup ended.
     Cleaned(Box<Result<Progress, Failure>>),
+    /// Something came of looking for an update.
+    Update(u64, Box<update::Answer>),
     /// The list of nixpkgs, read or downloaded.
     List(Result<Box<trek_core::nixpkgs::Packages>, String>),
 }
@@ -371,13 +403,14 @@ pub struct App {
     /// What is installed.
     pub places: Arc<Vec<Place>>,
     /// Who asked for it, once known.
-    origins: Option<Origins>,
+    pub(super) origins: Option<Origins>,
     /// The machine's config, and whether it has been read.
     pub config: Option<Config>,
     pub asked: Asked,
     /// The `flake` setting.
     flake: String,
     /// The list of nixpkgs, and a download of it under way.
+    pub update: Update,
     pub list: List,
     pub fetching: Option<Arc<trek_core::nixpkgs::Fetch>>,
     pub list_error: Option<String>,
@@ -446,6 +479,7 @@ impl App {
             ticked: BTreeSet::new(),
             plan: None,
             cleaning: None,
+            update: Update::default(),
             list: List::default(),
             fetching: None,
             list_error: None,
@@ -542,6 +576,7 @@ impl App {
                     self.rebuild_rows();
                 }
             }
+            Msg::Update(round, a) => self.on_update(round, *a),
             Msg::List(r) => self.got_list(r),
             Msg::Cleaned(r) => self.cleaned(*r),
             Msg::Config(r) => {
@@ -626,6 +661,7 @@ impl App {
                         let system = |l: &Loaded| l.system.current_system.clone();
                         if before != system(&l) {
                             self.origins = None;
+                            self.update.reset();
                             if self.asked != Asked::Reading {
                                 self.asked = Asked::No;
                             }
@@ -750,7 +786,10 @@ impl App {
             lvl.rows = rows;
             lvl.truncated = truncated;
             let i = lvl.selected.min(lvl.rows.len().saturating_sub(1));
-            lvl.selected = snap(&lvl.rows, i, 1);
+            lvl.selected = match lvl.selected {
+                0 => first_row(lvl),
+                _ => snap(&lvl.rows, i, 1),
+            };
         }
     }
 
@@ -815,6 +854,14 @@ impl App {
             Row::Link(Link::CleanNow) => return self.ask_cleanup(),
             Row::Gen(_) if here => return self.tick_selected(),
             Row::Link(Link::Cleanup) => View::Cleanup,
+            Row::Link(Link::Next) => return self.open_next(),
+            Row::Link(Link::LookForUpdate) => return self.look_for_update(),
+            Row::Link(Link::Preview(i)) => return self.preview_update(i),
+            Row::Change(_, p) => match p {
+                Some(p) => down(d, p),
+                None => return,
+            },
+            Row::Said(_) => return,
             Row::Link(Link::GetList) => return self.get_list(),
             Row::Link(Link::AllFound(_)) => {
                 self.all_found = true;
@@ -868,6 +915,7 @@ impl App {
         let view = match (goto, &self.data) {
             (Goto::Generations, _) => View::Generations,
             (Goto::Cleanup, _) => View::Cleanup,
+            (Goto::Update, _) => return self.open_next(),
             (Goto::Frees(h), Some(d)) => {
                 let t = d.analysis.holders[h].target;
                 View::Frees(d.snapshot.base_name(t).to_string())
@@ -895,13 +943,13 @@ impl App {
             facts!(self),
             &view,
         );
-        self.stack.push(Level {
-            view,
-            selected: snap(&rows, 0, 1),
-            offset: 0,
+        let mut level = Level {
             rows,
             truncated,
-        });
+            ..Level::new(view)
+        };
+        level.selected = first_row(&level);
+        self.stack.push(level);
     }
 
     /// The store path the selection stands for: a path, or a root's target.
@@ -961,6 +1009,8 @@ impl App {
         self.selected_row().is_some_and(|r| match r {
             Row::Group(_) => self.sharing.is_some(),
             Row::Package(p) => p.path.is_some(),
+            Row::Change(_, p) => p.is_some(),
+            Row::Said(_) => false,
             r => r.selectable(),
         })
     }
@@ -1150,6 +1200,7 @@ impl App {
                 View::Home => "home".into(),
                 View::Installed => "installed".into(),
                 View::Generations => "generations".into(),
+                View::Next => "next".into(),
                 View::Space => "space".into(),
                 View::AllRoots => "all roots".into(),
                 View::Category(c) => c.label().into(),

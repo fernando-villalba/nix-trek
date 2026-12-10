@@ -680,6 +680,143 @@ pub fn is_config(s: &Shown) -> bool {
     s.command.as_ref().is_some_and(|c| c.ends_with("];"))
 }
 
+/// Seeing what an update would change, and making it: each with a heading
+/// and a label.
+pub fn update(
+    config: &crate::installed::Config,
+    have: Option<&crate::update::Source>,
+    target: Option<&crate::update::Target>,
+) -> Vec<(&'static str, &'static str, Shown)> {
+    use crate::installed::Config;
+    const LOOK: &str = "to look";
+    const DO: &str = "to update";
+    const REBUILD: &str = "rebuilds your system, as a new generation";
+    let mut out = Vec::new();
+    let channel = target
+        .map(|t| t.name.as_str())
+        .or_else(|| have?.channel.as_deref());
+    if let Some(c) = channel.filter(|c| c.contains('-') && !c.contains(':')) {
+        out.push((
+            LOOK,
+            "latest",
+            shown(
+                format!("curl -sL https://channels.nixos.org/{c}/git-revision"),
+                None,
+                "Prints which commit of nixpkgs is the latest.",
+                vec![],
+            ),
+        ));
+    }
+    let release = target.is_some_and(|t| t.release);
+    let apply = "map (p: p.name) config.environment.systemPackages";
+    let mut preview = match config {
+        Config::File => {
+            let with = channel.map_or(String::new(), |c| {
+                format!(" -I nixpkgs=https://channels.nixos.org/{c}/nixexprs.tar.xz")
+            });
+            shown(
+                format!(
+                    "nix-instantiate --eval --strict{with} --expr 'with import <nixpkgs/nixos> {{}}; {apply}'"
+                ),
+                None,
+                "Lists the packages your config would give with another nixpkgs. Compare it with \
+                 what you get without -I.",
+                vec![part("-I nixpkgs=…", "the nixpkgs to use, just this once")],
+            )
+        }
+        Config::Flake { dir, name } => {
+            let with = target.and_then(|t| {
+                let i = have?.input.as_ref()?;
+                Some(format!(
+                    " --override-input {} {}",
+                    quote(&i.name),
+                    quote(t.url())
+                ))
+            });
+            shown(
+                format!(
+                    "nix eval --no-write-lock-file{} {} --apply 'map (p: p.name)'",
+                    with.unwrap_or_default(),
+                    quote(&format!(
+                        "{dir}#nixosConfigurations.{name}.config.environment.systemPackages"
+                    ))
+                ),
+                None,
+                "Lists the packages your config would give with another nixpkgs. Compare it with \
+                 what you get without --override-input.",
+                vec![
+                    part("--override-input", "the nixpkgs to use, just this once"),
+                    part("--no-write-lock-file", "leaves flake.lock as it is"),
+                ],
+            )
+        }
+    };
+    preview.changes = Some("downloads that nixpkgs, and leaves a copy in the store as garbage");
+    out.push((LOOK, "preview", preview));
+
+    let mut step = |label, command: String, what: &str, changes| {
+        let mut s = shown(command, None, what, vec![]);
+        s.needs_root = s.command.as_ref().is_some_and(|c| c.starts_with("sudo"));
+        s.changes = Some(changes);
+        out.push((DO, label, s));
+    };
+    match config {
+        Config::File => {
+            if let (true, Some(c)) = (release, channel) {
+                step(
+                    "1",
+                    format!("sudo nix-channel --add https://channels.nixos.org/{c} nixos"),
+                    "Has your system follow the newer release from now on.",
+                    "changes which nixpkgs your system follows",
+                );
+            }
+            step(
+                if release { "2" } else { "1" },
+                "sudo nixos-rebuild switch --upgrade".into(),
+                "Gets the latest nixpkgs of the channel you follow, and rebuilds your system \
+                 with it.",
+                REBUILD,
+            );
+        }
+        Config::Flake { dir, name } => {
+            let at = quote(dir);
+            if let (true, Some(t), Some(old)) =
+                (release, target, have.and_then(|h| h.channel.as_ref()))
+            {
+                step(
+                    "1",
+                    format!(
+                        "sed -i 's/{old}/{}/' {}",
+                        t.name,
+                        quote(&format!("{dir}/flake.nix"))
+                    ),
+                    "Has your flake follow the newer release. Look at the file afterwards: it \
+                     changes the name wherever it finds it.",
+                    "changes your flake.nix",
+                );
+            }
+            let input = have.and_then(|h| h.input.as_ref());
+            let input = input.map_or("nixpkgs", |i| i.name.as_str());
+            step(
+                if release { "2" } else { "1" },
+                format!("nix flake update {} --flake {at}", quote(input)),
+                "Writes the latest nixpkgs into flake.lock.",
+                "changes your flake.lock",
+            );
+            step(
+                if release { "3" } else { "2" },
+                format!(
+                    "sudo nixos-rebuild switch --flake {}",
+                    quote(&format!("{dir}#{name}"))
+                ),
+                "Rebuilds your system with it.",
+                REBUILD,
+            );
+        }
+    }
+    out
+}
+
 /// One step of a cleanup.
 pub fn cleanup(step: &crate::cleanup::Step) -> Shown {
     use crate::cleanup::StepKind::*;

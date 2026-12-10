@@ -1,10 +1,10 @@
 //! Home's "status": what a person would want pointed out about this
 //! machine, in plain sentences, the most important first.
 
-use crate::format::{bytes, plural};
+use crate::format::{age, bytes, plural};
 use crate::graph::Marks;
 use crate::history::{Profile, package};
-use crate::load::Loaded;
+use crate::load::{Loaded, now};
 use crate::report::{describe_holder, generation_of};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,6 +21,8 @@ pub enum Goto {
     Space,
     Cleanup,
     Generations,
+    /// What an update would change.
+    Update,
     /// What removing this holder frees.
     Frees(usize),
 }
@@ -64,6 +66,9 @@ pub fn old_generations(l: &Loaded) -> (u64, usize) {
     });
     (a.live_bytes.saturating_sub(kept), old)
 }
+
+/// How old a system's nixpkgs may be before it's worth a word.
+const STALE_DAYS: u64 = 30;
 
 pub fn insights(l: &Loaded, history: &[Profile]) -> Vec<Insight> {
     let a = &l.analysis;
@@ -127,6 +132,17 @@ pub fn insights(l: &Loaded, history: &[Profile]) -> Vec<Insight> {
             format!("Keeping them costs {}.", bytes(old_bytes)),
             Goto::Generations,
         );
+    }
+    if let Some(when) = crate::update::made_from(l, history) {
+        let days = now().saturating_sub(when) / 86_400;
+        if days >= STALE_DAYS {
+            add(
+                Level::Info,
+                format!("Last updated {} ago", age(days * 86_400)),
+                "See what an update would change, before you make it.".into(),
+                Goto::Update,
+            );
+        }
     }
     // The one thing, generations aside, that holds the most by itself.
     let other = (0..a.holders.len())

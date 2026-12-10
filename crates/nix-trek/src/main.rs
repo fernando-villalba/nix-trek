@@ -32,6 +32,7 @@ USAGE
   nix-trek status               the store at a glance: size, kept, shared, garbage
   nix-trek installed            what is installed, and who asked for it (reads your NixOS config)
   nix-trek find <words>         search your store and all of nixpkgs: by name, command or purpose
+  nix-trek preview              what an update would change, without making it (NixOS)
   nix-trek cleanup              what a cleanup would delete; asks before doing it
   nix-trek roots                every GC root, with what it frees alone
   nix-trek shared               shared space, grouped by the exact roots that share it
@@ -45,6 +46,7 @@ OPTIONS
   --json            print JSON (schema 1) instead of text
   --build           needs and closure only: what it takes to build it, not to run it
   --no-config       installed only: don't read the config, so it can't say who asked
+  --release         preview only: the newest NixOS release, rather than yours
   --older-than <n>d cleanup only: also delete generations made over n days ago
   --yes             cleanup only: don't ask
   --update          find only: get the latest list of nixpkgs first (12 MB)
@@ -70,6 +72,7 @@ enum Cmd {
     Status,
     Installed,
     Cleanup,
+    Preview,
     /// What for. Empty: only to update the list.
     Find(String),
     Roots,
@@ -93,6 +96,7 @@ struct Args {
     older_than: Option<u64>,
     yes: bool,
     update: bool,
+    release: bool,
     sudo: bool,
     flags: HashMap<&'static str, String>,
 }
@@ -109,6 +113,7 @@ fn parse_args() -> Result<Args, String> {
         older_than: None,
         yes: false,
         update: false,
+        release: false,
         sudo: false,
         flags: HashMap::new(),
     };
@@ -122,6 +127,7 @@ fn parse_args() -> Result<Args, String> {
             Long("build") => a.build = true,
             Long("no-config") => a.no_config = true,
             Long("yes") => a.yes = true,
+            Long("release") => a.release = true,
             Long("update") => a.update = true,
             Long("older-than") => {
                 let v = p.value().and_then(|v| v.string());
@@ -149,6 +155,7 @@ fn parse_args() -> Result<Args, String> {
         None | Some("tui") => Cmd::Tui,
         Some("status") => Cmd::Status,
         Some("installed") => Cmd::Installed,
+        Some("preview") => Cmd::Preview,
         Some("cleanup") => Cmd::Cleanup,
         Some("find") => {
             let words: Vec<String> = pos.by_ref().collect();
@@ -188,6 +195,9 @@ fn parse_args() -> Result<Args, String> {
     }
     if a.update && !matches!(a.cmd, Cmd::Find(_)) {
         return Err("--update works with `find` only".into());
+    }
+    if a.release && a.cmd != Cmd::Preview {
+        return Err("--release works with `preview` only".into());
     }
     if a.yes && a.json {
         return Err("--json only shows what a cleanup would do; leave out --yes".into());
@@ -359,6 +369,7 @@ fn main() -> ExitCode {
                 Err(e) => fail(false, "tui", &e, 1),
             }
         }
+        Cmd::Preview => run_preview(&args, &settings, &painter, plain),
         Cmd::Find(ref q) if args.update => match update_list(args.json) {
             Err(e) => fail(args.json, "download", &e, 1),
             Ok(_) if q.is_empty() => ExitCode::SUCCESS,
@@ -552,6 +563,65 @@ fn run_find(
         if plain && list.is_none() {
             eprintln!("nix-trek: only the store was searched; --update gets the list of nixpkgs");
         }
+    }
+    ExitCode::SUCCESS
+}
+
+fn run_preview(args: &Args, settings: &Settings, painter: &Painter, plain: bool) -> ExitCode {
+    use trek_core::{installed, update};
+    let nixos = std::path::Path::new("/etc/NIXOS").exists();
+    let Some(config) = installed::find_config(settings.get("flake"), nixos) else {
+        let why = match nixos {
+            true => "found no NixOS config: say where with --flake",
+            false => "previewing an update works on NixOS only, for now",
+        };
+        return fail(args.json, "no_config", why, 1);
+    };
+    let say = |s: &str| {
+        if !args.json && std::io::stderr().is_terminal() {
+            eprint!("\r\x1b[K{s}");
+        }
+    };
+    say("asking what the latest nixpkgs is…");
+    let check = match update::check(&config) {
+        Ok(c) => c,
+        Err(e) => {
+            say("");
+            return fail(args.json, "check", &e, 1);
+        }
+    };
+    let target = check.targets.iter().find(|t| t.release == args.release);
+    let result = target.map(|t| {
+        say("reading your config against it: this can take a minute…");
+        let origins = installed::read_config(&config).ok();
+        update::preview(&config, &check, t, origins.as_ref())
+    });
+    say("");
+    let previewed = target.map(|t| t.name.clone());
+    let preview = match result.transpose() {
+        Ok(p) => p,
+        Err(e) => return fail(args.json, "preview", &e, 1),
+    };
+    if previewed.is_none() && (args.release || plain) && !args.json {
+        eprintln!(
+            "nix-trek: {}",
+            match (args.release, check.latest) {
+                (true, _) => "there is no newer release",
+                (_, Some(true)) => "you have the latest",
+                _ => "there is nothing to preview",
+            }
+        );
+    }
+    let doc = report::PreviewDoc {
+        schema: report::SCHEMA,
+        check,
+        previewed,
+        preview,
+    };
+    if args.json {
+        print_json(&doc, true);
+    } else {
+        print!("{}", cli::preview(&doc, painter, plain));
     }
     ExitCode::SUCCESS
 }

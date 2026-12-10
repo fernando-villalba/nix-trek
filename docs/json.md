@@ -335,6 +335,41 @@ What matches in the store and in nixpkgs, at most 50 of each.
 | `packages[].unsupported` | made for other kinds of machine |
 | `install[].kind` | `run`, `shell`, `profile` or `config` |
 
+## `nix-trek preview --json`
+
+What an update would change, on NixOS. Asks channels.nixos.org what the
+latest nixpkgs is and, if there is a newer one, has Nix download it and read
+your config against it. `--release` previews the newest NixOS release
+instead.
+
+```json
+{
+  "schema": 1,
+  "have": {"channel": "nixos-25.11", "revision": "b6018f87da91", "date": null},
+  "latest": true,
+  "targets": [{"name": "nixos-26.11", "revision": "4d32be5ef474bfdd57d7074c70e61e1f029b62af", "release": true}],
+  "previewed": "nixos-26.11",
+  "preview": {
+    "old_version": "25.11.12484.b6018f87da91", "new_version": "26.11.1731.4d32be5ef474",
+    "changes": [{"name": "git", "old": "2.51.2", "new": "2.56.1", "yours": true}],
+    "same": 20, "yours_same": 0, "kernel": ["6.18.66", "6.18.67"], "warnings": []
+  }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `have.date` | when that commit was made; `null` with channels |
+| `latest` | the one you have is the latest; `null` when there is no telling |
+| `targets` | what there is to preview |
+| `previewed`, `preview` | `null` when there was nothing to preview |
+| `changes[].old`, `.new` | `null`: not there before, or gone after |
+| `changes[].yours` | your config asks for it; `null` when that isn't known |
+| `same`, `yours_same` | packages that stay as they are |
+| `kernel` | from and to, when it changes: that takes a restart |
+
+Only packages you can use directly are compared, not what they need in turn.
+
 ## `nix-trek cleanup --json`
 
 What a cleanup would do. It never does it: with `--json` nothing is deleted.
@@ -413,6 +448,9 @@ comes from, path.
 
 `nix-trek find` piped: `store`, name, path; or `nixpkgs`, name to install
 it by, version, the command that matched, description.
+
+`nix-trek preview` piped: package, version now, version after, `yours` or
+`nixos`.
 
 `nix-trek cleanup` piped: lines that start with `frees` (bytes, paths),
 `step` (what, command) or `generation` (profile, number, `goes`, `could_go`

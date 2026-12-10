@@ -442,7 +442,7 @@ struct There {
     when: String,
 }
 
-fn curl(args: &[&str]) -> Result<Vec<u8>, String> {
+pub(crate) fn curl(args: &[&str]) -> Result<Vec<u8>, String> {
     let out = Command::new("curl")
         .args(args)
         .stdin(std::process::Stdio::null())

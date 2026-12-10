@@ -406,8 +406,11 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
         max: level.rows.iter().map(value).max().unwrap_or(0).max(1),
     };
     let draw_row = |i: usize| {
-        let line = row_line(&ctx, &level.rows[i]);
+        let mut line = row_line(&ctx, &level.rows[i]);
         if i == level.selected && level.rows[i].selectable() {
+            // The highlight goes to the edge.
+            let short = w.saturating_sub(line.width());
+            line.push_span(" ".repeat(short));
             line.patch_style(t.selected())
         } else {
             line
@@ -488,6 +491,7 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
             Some(Row::Link(Link::CleanNow)) => "clean up",
             Some(Row::Found(..)) => "how to get it",
             Some(Row::Link(Link::GetList)) => "download",
+            Some(Row::Link(Link::Preview(_))) => "preview",
             _ => "open",
         };
         keys.push(("⏎", does));

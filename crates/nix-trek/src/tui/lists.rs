@@ -133,7 +133,8 @@ pub(super) fn rows_for(
     match view {
         View::Home => home(&facts),
         View::Installed => installed_rows(&facts),
-        View::Generations => generations(facts.history),
+        View::Generations => generations(&facts),
+        View::Next => (super::update::rows(facts.update, facts.places), None),
         View::Space => space(d),
         View::AllRoots => all_roots(d, sh),
         View::Group(names, running) => group(d, sh, names, *running),
@@ -191,13 +192,17 @@ fn installed_rows(facts: &Facts) -> Listing {
     }
 }
 
-fn generations(history: &[Profile]) -> Listing {
+fn generations(facts: &Facts) -> Listing {
+    let history = facts.history;
     let mut rows = Vec::new();
     for (i, p) in history.iter().enumerate() {
         if !rows.is_empty() {
             rows.push(Row::Note(String::new()));
         }
         rows.push(Row::Section(p.name.clone()));
+        if facts.next && p.path == "/nix/var/nix/profiles/system" {
+            rows.push(Row::Link(Link::Next));
+        }
         rows.extend(gen_rows(history, i));
     }
     if rows.is_empty() {

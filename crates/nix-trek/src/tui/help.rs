@@ -134,6 +134,16 @@ fn page(view: &View) -> (&'static str, &'static str, Keys) {
             "Things more than one kind of root keeps, so removing one kind frees none of it.",
             &[DOWN, WHY, BACK],
         ),
+        View::Next => (
+            "next",
+            "The generation an update would make, before you make it. Your config, as Nix \
+             would read it with a newer nixpkgs.",
+            &[
+                ("⏎", "see what one would change"),
+                ("c", "the commands to update"),
+                BACK,
+            ],
+        ),
         View::Cleanup => (
             "clean up",
             "What a cleanup would delete, and what else you could let go. Nothing happens \
@@ -281,6 +291,37 @@ fn getting(d: &Loaded) -> Topic {
         );
     }
     text("Which way should I install something?", p)
+}
+
+fn updating(d: &Loaded) -> Topic {
+    let mut p = vec![
+        "Your packages come from one copy of nixpkgs, which stays as it is until you get a \
+         newer one. Updating is getting one, then rebuilding your system with it."
+            .into(),
+    ];
+    if d.system.nixos {
+        p.push(
+            "A NixOS release, like 26.05, only gets fixes. A newer release brings newer \
+             versions of everything, and now and then a setting changes its name."
+                .into(),
+        );
+    }
+    p.push("If you don't like the result, go back to the generation before.".into());
+    text("What is an update?", p)
+}
+
+fn previewing() -> Topic {
+    text(
+        "How can it know before updating?",
+        vec![
+            "Nix can read your config with any nixpkgs, \"just this once\". That gives the \
+             versions you would get, without building anything."
+                .into(),
+            "It lists packages you can use directly. What those need in turn changes too, \
+             and so can settings; the preview doesn't show that."
+                .into(),
+        ],
+    )
 }
 
 fn what_stays(d: &Loaded) -> Topic {
@@ -579,6 +620,7 @@ fn topics(t: &Theme, d: Option<&Loaded>, hist: &[Profile], view: &View) -> Vec<T
             View::Generations => vec![generation(hist), profile(), going_back(d), frees(d)],
             View::AllRoots | View::Category(_) => vec![root(d), frees(d), generation(hist)],
             View::Group(..) | View::Shared | View::Frees(_) => vec![frees(d), root(d), garbage(d)],
+            View::Next => vec![updating(d), previewing(), nixpkgs(), generation(hist)],
             View::Cleanup => vec![
                 garbage(d),
                 what_stays(d),

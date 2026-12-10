@@ -14,6 +14,7 @@ mod rows;
 mod theme;
 mod treemap;
 mod ui;
+mod update;
 
 use std::time::Duration;
 
@@ -94,6 +95,7 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<
         let animating = app.loading
             || app.is_cleaning()
             || app.fetching.is_some()
+            || app.update.busy()
             || app.asked == app::Asked::Reading
             || app.toast.is_some();
         let timeout = if animating {
@@ -328,8 +330,11 @@ pub fn snapshot(opts: LoadOptions, size: &str, keys: &str, flake: &str) -> Resul
         // Some keys depend on what the last frame showed.
         frame(&mut app, &mut String::new())?;
         // The frame after a key that has the config read shows the result.
-        while app.asked == app::Asked::Reading || matches!(app.list, find::List::Reading) {
-            match app.rx.recv_timeout(Duration::from_secs(120)) {
+        while app.asked == app::Asked::Reading
+            || matches!(app.list, find::List::Reading)
+            || app.update.busy()
+        {
+            match app.rx.recv_timeout(Duration::from_secs(300)) {
                 Ok(m) => app.on_msg(m),
                 Err(_) => return Err("timed out reading".into()),
             }
@@ -1028,6 +1033,126 @@ mod tests {
         let s = render(&mut a, 137, 41);
         assert!(s.contains("list from 9 days ago"), "{s}");
         assert!(s.contains("→ get the latest list"), "{s}");
+    }
+
+    /// The next page, with a config to preview.
+    fn next_app() -> App {
+        let mut a = app();
+        a.config = Some(trek_core::installed::Config::File);
+        press(&mut a, KeyCode::Char('3'));
+        // The cursor is on what there is; next is above it.
+        assert!(matches!(a.selected_row(), Some(app::Row::Gen(_))));
+        press(&mut a, KeyCode::Up);
+        assert_eq!(a.selected_row(), Some(&app::Row::Link(app::Link::Next)));
+        press(&mut a, KeyCode::Enter);
+        a
+    }
+
+    fn answer(a: &mut App, x: update::Answer) {
+        // The rounds so far: one, from opening the page.
+        a.on_msg(app::Msg::Update(1, Box::new(x)));
+    }
+
+    #[test]
+    fn the_next_generation_shows_before_it_is_made() {
+        use trek_core::update::{Change, Check, Preview};
+        let mut a = next_app();
+        assert!(a.update.busy());
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("generations › next"), "{s}");
+        assert!(s.contains("asking what the latest is"), "{s}");
+        answer(&mut a, update::Answer::Check(Ok(Check::sample())));
+        let s = render(&mut a, 137, 41);
+        for want in [
+            "nixos-25.11 · b6018f87da91",
+            "→ the latest nixos-25.11   see what would change",
+            "→ NixOS 26.11, a newer release",
+            "Nothing is built or installed",
+        ] {
+            assert!(s.contains(want), "{want}:\n{s}");
+        }
+        press(&mut a, KeyCode::Enter);
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("reading your config against it"), "{s}");
+        // While it is, another has to wait.
+        press(&mut a, KeyCode::Down);
+        press(&mut a, KeyCode::Enter);
+        let change = |name: &str, old: Option<&str>, new: Option<&str>, yours| Change {
+            name: name.into(),
+            old: old.map(String::from),
+            new: new.map(String::from),
+            yours,
+        };
+        let p = Preview {
+            changes: vec![
+                change("firefox", Some("146.0"), Some("147.0"), Some(true)),
+                change("dbus-broker", None, Some("37"), Some(false)),
+                change("nano", Some("8.7"), None, Some(false)),
+            ],
+            same: 5,
+            yours_same: 1,
+            kernel: Some(("6.12".into(), "6.18".into())),
+            warnings: vec!["'services.foo' has been renamed".into()],
+            ..Preview::default()
+        };
+        let done = update::Answer::Preview("nixos-25.11".into(), Ok(p));
+        answer(&mut a, done);
+        let s = render(&mut a, 137, 41);
+        for want in [
+            "a new kernel, 6.12 → 6.18: it takes a restart",
+            "your system config  1 of 2 packages would change",
+            "↑ firefox",
+            "146.0 → 147.0  major",
+            "came with NixOS  2 of 6 packages would change",
+            "+ dbus-broker",
+            "new, 37",
+            "8.7, gone",
+            "▲ 'services.foo' has been renamed",
+        ] {
+            assert!(s.contains(want), "{want}:\n{s}");
+        }
+        // Every row can be stood on, at any size.
+        for (w, h) in [(60, 16), (80, 24), (137, 41), (320, 75)] {
+            press(&mut a, KeyCode::Home);
+            for _ in 0..8 {
+                render(&mut a, w, h);
+                press(&mut a, KeyCode::Down);
+            }
+        }
+        press(&mut a, KeyCode::Char('c'));
+        let m = a.command.as_ref().unwrap();
+        let commands: Vec<_> = m
+            .items
+            .iter()
+            .filter_map(|i| i.shown.command.clone())
+            .collect();
+        assert!(
+            commands.contains(&"sudo nixos-rebuild switch --upgrade".into()),
+            "{commands:?}"
+        );
+    }
+
+    #[test]
+    fn an_update_can_fail_or_come_too_late() {
+        let mut a = next_app();
+        answer(&mut a, update::Answer::Check(Err("no network".into())));
+        let s = render(&mut a, 137, 41);
+        assert!(
+            s.contains("▲ no network") && s.contains("→ look again"),
+            "{s}"
+        );
+        press(&mut a, KeyCode::Up);
+        // An answer about the system before this one says nothing.
+        a.update.reset();
+        answer(
+            &mut a,
+            update::Answer::Check(Ok(trek_core::update::Check::sample())),
+        );
+        assert!(a.update.check.is_none());
+        // Without a config there is no next one.
+        let mut a = app();
+        press(&mut a, KeyCode::Char('3'));
+        assert!(!render(&mut a, 137, 41).contains("what an update would change"));
     }
 
     /// The cleanup page of a store with one old generation.

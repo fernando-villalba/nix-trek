@@ -17,6 +17,9 @@ with different vocabularies. nix-trek puts it in one place:
   you changed in your config but haven't applied yet.
 - **Why something is kept.** Select any path to see the roots holding it
   and what uses it directly, one level at a time.
+- **See an update before you make it.** On NixOS, Generations has one more
+  at the top, "next": which packages an update would change, or a newer
+  release. Nothing is built or installed to find out.
 - **Search everything.** `/` looks in your store and in all of nixpkgs: by
   name, by command (`pg_isready` is in `postgresql`) or by purpose. Then
   it gives you the command to try it, install it or add it to your config.
@@ -45,6 +48,7 @@ nix run github:fernando-villalba/nix-trek -- status  # one screen of text
 | `nix-trek status` | how big is the store, what is garbage, is a reboot pending |
 | `nix-trek installed` | what is installed, and who asked for it: you, or NixOS by itself |
 | `nix-trek find <words>` | which package is it, and how do I get it? (`--update` gets the latest list of nixpkgs) |
+| `nix-trek preview` | what an update would change, without making it (`--release`: the newest NixOS) |
 | `nix-trek cleanup` | what a cleanup would delete; it asks before doing it (`--older-than 30d`: old generations too) |
 | `nix-trek roots` | every GC root and what it frees alone |
 | `nix-trek shared` | shared space, grouped by exactly which roots keep it |
@@ -74,7 +78,8 @@ Nix hides from normal users which running program holds a path. Pass
 
 Searching nixpkgs takes a list of what is in it, which nix-trek downloads
 (12 MB, with `curl`) when you ask it to, and offers again after a week.
-It is the only thing it ever downloads.
+Previewing an update downloads a nixpkgs, through Nix. Nothing else goes
+over the network, and neither happens by itself.
 
 ### Settings
 

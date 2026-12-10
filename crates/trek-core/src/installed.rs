@@ -282,7 +282,7 @@ fn evaluate(config: &Config, switches: bool) -> Result<Origins, String> {
 
 /// What Nix says went wrong, in one line: the last `error:` is the cause,
 /// the ones before it are where.
-fn complaint(stderr: &str) -> String {
+pub(crate) fn complaint(stderr: &str) -> String {
     let last = stderr
         .lines()
         .filter_map(|l| l.trim().strip_prefix("error:"))

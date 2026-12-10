@@ -76,6 +76,7 @@ pub(super) fn view_heading<'a>(
             heading_cols(t, "WHERE THE SPACE IS", &cols, w)
         }
         View::Home => Line::default(),
+        View::Next => heading_cols(t, "IF YOU UPDATED NOW", &[], w),
         View::Installed => {
             let aw = asked_width(w);
             let mut cols = vec![("size", 9)];
@@ -427,11 +428,24 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, row: &Row) -> Line<'a> {
         Row::Section(sec) if sec == SHARED_SECTION => sharing_heading(cx, sec),
         Row::Group(g) => group_row(cx, g),
         Row::Insight(_) => Line::default(),
+        Row::Change(i, _) => match cx.app.update.change(*i) {
+            Some(c) => super::update::change_row(t, c, w),
+            None => Line::default(),
+        },
+        Row::Said(s) => Line::from(vec![
+            Span::styled("  ▲ ", t.warn()),
+            Span::raw(ellipsize(s, w.saturating_sub(4))),
+        ]),
+        Row::Link(Link::Next) => super::update::next_row(t, w),
+        Row::Link(Link::Preview(i)) => super::update::target_row(cx.app, *i),
+        Row::Link(Link::LookForUpdate) => {
+            Line::from(Span::styled(super::update::look_label(cx.app), t.accent()))
+        }
         Row::Found(i, why) => match cx.app.packages() {
             Some(l) => super::find::row(t, l, *i, why, super::find::here(cx.have, l, *i), w),
             None => Line::default(),
         },
-        Row::Section(sec) if matches!(view, View::Search(_)) => {
+        Row::Section(sec) if matches!(view, View::Search(_) | View::Next) => {
             let (title, note) = sec.split_once('\t').unwrap_or((sec, ""));
             super::home::section(t, &format!("  {title}"), note, w)
         }
@@ -676,7 +690,9 @@ fn link_row<'a>(cx: &RowCtx<'a>, link: &Link) -> Line<'a> {
             );
         }
         Link::Cleanup => ("clean up", format!("{} to free", bytes(a.garbage_bytes))),
-        Link::CleanNow => unreachable!("drawn above"),
+        Link::CleanNow | Link::Next | Link::Preview(_) | Link::LookForUpdate => {
+            unreachable!("drawn by row_line")
+        }
         Link::Roots => (
             "every root, and what removing it frees",
             plural(a.holders.len() as u64, "root", "roots"),

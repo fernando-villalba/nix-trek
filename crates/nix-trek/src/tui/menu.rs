@@ -138,7 +138,7 @@ pub(super) fn page_shown(d: &Loaded, view: &View, route: Option<u32>) -> Option<
         View::Shared => commands::shared(),
         View::Garbage => commands::garbage(),
         // Every step of it: `command_menu` lists them.
-        View::Cleanup => return None,
+        View::Cleanup | View::Next => return None,
         View::Frees(_) => return None,
         View::Why(b) => match route {
             Some(r) => commands::why_depends(&d.system, &s.full_path(r), &path(b)?),
@@ -261,6 +261,15 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
             );
         }
     }
+    if view == View::Next
+        && let Some(config) = &app.config
+    {
+        let (check, target) = (app.update.check.as_ref(), app.update.target());
+        let have = check.and_then(|c| c.as_ref().ok()).map(|c| &c.have);
+        for (group, label, shown) in commands::update(config, have, target) {
+            add(group, label, shown);
+        }
+    }
     if view == View::Cleanup
         && let Some(p) = app.planned()
     {
@@ -286,6 +295,14 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
         View::Installed => Some(script(
             "installed".into(),
             "Everything installed, and who asked for it.",
+        )),
+        View::Next => Some(script(
+            if app.update.target().is_some_and(|t| t.release) {
+                "preview --release".into()
+            } else {
+                "preview".into()
+            },
+            "What an update would change.",
         )),
         View::Cleanup => Some(Shown {
             changes: Some("deletes all that, once you say yes"),
