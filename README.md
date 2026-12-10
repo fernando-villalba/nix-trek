@@ -3,7 +3,7 @@
 See what is on your Nix system, why it is there, and what removing it would
 free.
 
-![nix-trek's home page: a map of the Nix store, the generations, and what is worth knowing](docs/home.png)
+![nix-trek's home page: a map of the Nix store, the generations, and its status](docs/home.png)
 
 Nix knows everything shown here, but spreads it across a dozen commands
 with different vocabularies. nix-trek puts it in one place:

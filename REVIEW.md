@@ -29,7 +29,7 @@ nix develop --command cargo run --release -- roots --sudo   # names running prog
 Things worth trying in the app:
 
 0. **Home** (**1**): the map of the store, what each generation changed, and
-   what's worth knowing. **↓** walks through it, **⏎** shows more. Resize
+   the machine's status. **↓** walks through it, **⏎** shows more. Resize
    the terminal: it shows more or less, never empty space. **?** on any
    page explains it, and Nix, with your numbers.
 1. **Space** (**3**): the rows add up to the store total (footer says so).

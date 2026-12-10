@@ -343,7 +343,7 @@ pub struct App {
     pub sharing: Option<Sharing>,
     /// The generations of every profile, and what each changed.
     pub history: Vec<Profile>,
-    /// What's worth knowing, most important first.
+    /// Home's status lines, most important first.
     pub insights: Vec<Insight>,
     /// What is installed.
     pub places: Arc<Vec<Place>>,
@@ -792,7 +792,7 @@ impl App {
         self.push(view);
     }
 
-    /// Enter on something worth knowing: where to see more.
+    /// Enter on a status line: where to see more.
     fn follow(&mut self, insight: usize) {
         let Some(goto) = self.insights.get(insight).map(|i| i.goto) else {
             return;

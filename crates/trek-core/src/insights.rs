@@ -1,4 +1,4 @@
-//! "Worth knowing": what a person would want pointed out about this
+//! Home's "status": what a person would want pointed out about this
 //! machine, in plain sentences, the most important first.
 
 use crate::format::{bytes, plural};
@@ -89,7 +89,7 @@ pub fn insights(l: &Loaded, history: &[Profile]) -> Vec<Insight> {
         add(
             Level::Warn,
             "Restart to finish your last change".into(),
-            "The kernel or boot files changed since this machine started.".into(),
+            "The kernel or boot files changed since this machine booted.".into(),
             Goto::Generations,
         );
     }
@@ -162,38 +162,17 @@ pub fn insights(l: &Loaded, history: &[Profile]) -> Vec<Insight> {
         {
             add(
                 Level::Info,
-                format!("This machine started in generation {}", b.number),
-                format!("It has switched to {} since.", now.number),
+                format!("This machine booted into generation {}", b.number),
+                format!(
+                    "You've switched to {} since. No restart needed.",
+                    now.number
+                ),
                 Goto::Generations,
             );
         }
     }
-    for p in history {
-        for g in &p.generations {
-            if let Some(same) = g.same_as {
-                add(
-                    Level::Info,
-                    format!(
-                        "{} generations {same} and {} are identical",
-                        capital(&p.name),
-                        g.number
-                    ),
-                    "They share everything, so keeping both costs nothing.".into(),
-                    Goto::Generations,
-                );
-            }
-        }
-    }
     out.truncate(8);
     out
-}
-
-fn capital(s: &str) -> String {
-    let mut c = s.chars();
-    match c.next() {
-        Some(f) => f.to_uppercase().chain(c).collect(),
-        None => String::new(),
-    }
 }
 
 #[cfg(test)]
@@ -209,7 +188,7 @@ mod tests {
         assert!(all[0].detail.contains("gcc"), "{all:?}");
         assert!(
             all.iter()
-                .any(|i| i.title.contains("started in generation 1")),
+                .any(|i| i.title.contains("booted into generation 1")),
             "{all:?}"
         );
     }

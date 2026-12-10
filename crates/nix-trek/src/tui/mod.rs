@@ -845,7 +845,7 @@ mod tests {
         for (w, h) in [(60, 16), (80, 24), (137, 41), (320, 75)] {
             assert!(render(&mut a, w, h).contains("first one kept"));
         }
-        // Enter on what's worth knowing shows more of it, in this tab, and
+        // Enter on a status line shows more of it, in this tab, and
         // one esc is back where it was.
         press(&mut a, KeyCode::Home);
         press(&mut a, KeyCode::Enter);

@@ -445,7 +445,7 @@ Each page answers a question a newcomer would ask out loud:
 
 | Page | Question | State |
 |---|---|---|
-| **Home** | how is my system doing? | built: the map, every generation with what it changed, and "worth knowing" in plain sentences. An aggregate, not a menu of the other pages |
+| **Home** | how is my system doing? | built: the map, every generation with what it changed, and its "status" in plain sentences. An aggregate, not a menu of the other pages |
 | **Installed** | what do I have, and did I ask for it? | built: your system config, your profile, what came with NixOS, other users (see below) |
 | **Generations** | what can I go back to, and what changed? | built: each generation says what it changed from the one before, in packages. Comparing any two is still to come |
 | **Space** | what's taking up room, and what can go? | built: the breakdown, with the roots and the sharing map one step in; cleanup is step 4 |
@@ -1331,9 +1331,11 @@ the screens.
   hundreds of paths behind it, and treats a package's outputs (`-man`,
   `-doc`) as one package. Same packages but different paths reads
   "settings only".
-- **Worth knowing** (`insights.rs`): what can be cleaned up and its biggest
+- **Status** (`insights.rs`; on home): what can be cleaned up and its biggest
   piece, what the older generations cost, the one other thing holding the
-  most, a pending restart, identical generations. Never more than eight.
+  most, a pending restart, which generation it
+  booted into. Only what matters: identical generations are left to the
+  list ("same as 3"). Never more than eight.
 - Home, Generations and Space replace the overview and roots tabs; the
   header is one line; `?` is per page, with topics that open (section 7).
 - Generations with identical contents share one store path and so one row;

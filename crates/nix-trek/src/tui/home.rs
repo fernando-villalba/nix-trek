@@ -51,7 +51,7 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
         };
         let kh = know.0.len() as u16 + 2;
         let [k, g] = Layout::vertical([Constraint::Length(kh), Constraint::Fill(1)]).areas(list);
-        words(f, &t, k, "worth knowing", "", know, !on_history);
+        words(f, &t, k, "status", "", know, !on_history);
         let hh = hist.0.len() as u16 + 2;
         installed = g.height >= hh + 8;
         if installed {
@@ -307,7 +307,7 @@ fn history(t: &Theme, app: &App, d: &Loaded, w: usize, rows: usize) -> Words {
             if g.booted && !g.current {
                 let used: usize = change.iter().map(|s| s.content.width()).sum();
                 if used + 12 <= room {
-                    change.push(Span::styled("  started here", t.muted()));
+                    change.push(Span::styled("  booted here", t.muted()));
                 }
             }
             let used: usize = change.iter().map(|s| s.content.width()).sum();

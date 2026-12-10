@@ -895,7 +895,7 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, cx: &RowCtx, w: u
                 tags.push(Span::styled("current  ", t.current()));
             }
             if it.booted {
-                tags.push(Span::styled("started here  ", t.muted()));
+                tags.push(Span::styled("booted here  ", t.muted()));
             }
             let tag_w: usize = tags.iter().map(|s| s.content.width()).sum();
             left.extend(tags);

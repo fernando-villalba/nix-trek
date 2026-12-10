@@ -348,7 +348,7 @@ fn going_back(d: &Loaded) -> Topic {
     }
     p.push("Your profile: nix profile rollback".into());
     if d.system.nixos {
-        p.push("You can also pick an older system from the menu when the machine starts.".into());
+        p.push("You can also pick an older system from the menu when the machine boots.".into());
     }
     text("How do I go back?", p)
 }
