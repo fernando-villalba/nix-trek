@@ -236,6 +236,35 @@ dependency: the part of its closure reached only through it. It is 0 when
 another dependency brings it in too. The answer depends only on the store,
 not on GC roots, so `closure` works even when roots can't be read.
 
+## `nix-trek shared --json`
+
+The sharing map: shared space grouped by exactly which roots keep it.
+
+```json
+{
+  "schema": 1, "nix_trek_version": "0.1.0", "generated_at": 1796899696,
+  "provenance": {"…": "as in status"},
+  "shared_bytes": 1610612736, "shared_paths": 2417,
+  "groups": [
+    {"biggest": {"path": "/nix/store/…-systemd-258.7", "name": "systemd-258.7", "size_bytes": 60000000},
+     "bytes": 368050176, "paths": 134,
+     "kept_by_summary": "system gens 1–4, 6, 80 running programs",
+     "kept_by": [{"target": "/nix/store/…-nixos-system-…", "category": "system_generations",
+                  "description": "system, generation 6 (current system)"}],
+     "running_programs": [{"target": "/nix/store/…-systemd-258.7", "category": "running_programs",
+                           "description": "systemd-258.7 (in use)"}]}
+  ],
+  "limits": []
+}
+```
+
+Groups come biggest first. Every path in a group is reached by exactly the
+roots in `kept_by` (running programs aside), so removing all of them, and
+nothing else, lets gc delete it. Running programs count as one root:
+`running_programs` lists those that use any of it, and when it is not empty
+every path in the group is used by at least one of them. Paths kept by one
+root are not listed: they are that root's `frees_alone` in `roots`.
+
 ## Plain text (piped)
 
 Without `--json`, output piped to another program is plain: tab-separated,
@@ -247,3 +276,6 @@ $ nix-trek roots | sort -n | tail -3
 ```
 
 Fields: frees-alone bytes, closure bytes, category, target, description.
+
+`nix-trek shared` piped: group bytes, path count, biggest path, kept-by
+summary.

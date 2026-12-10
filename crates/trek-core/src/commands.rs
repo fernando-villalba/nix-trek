@@ -381,6 +381,26 @@ pub fn shared() -> Shown {
     }
 }
 
+/// The sharing map: no Nix command groups shared space by who keeps it.
+pub fn shared_groups() -> Shown {
+    Shown {
+        command: None,
+        note: Some(NOTE_NONE),
+        what: "Nix can tell you which roots keep one path alive (`nix-store --query --roots \
+               <path>`), but not how the space roots share splits up between them."
+            .into(),
+        parts: vec![],
+        differs: Some(
+            "nix-trek walks the graph once from each root and groups every path by the exact \
+             set of roots that reach it. Every path in a group has the same roots, so the \
+             roots of its biggest path are the roots of the whole group."
+                .into(),
+        ),
+        changes: None,
+        needs_root: false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

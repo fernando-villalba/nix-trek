@@ -214,10 +214,16 @@ pub fn snapshot(opts: LoadOptions, size: &str, keys: &str) -> Result<String, Str
         h.parse().map_err(|_| "bad height")?,
     );
     let mut app = App::new(opts, Theme::new(false, false), false);
-    // Wait for the background load.
+    // Wait for the background load, then for the sharing map that follows.
     match app.rx.recv_timeout(Duration::from_secs(120)) {
         Ok(m) => app.on_msg(m),
         Err(_) => return Err("timed out loading".into()),
+    }
+    if app.data.is_some() {
+        match app.rx.recv_timeout(Duration::from_secs(120)) {
+            Ok(m) => app.on_msg(m),
+            Err(_) => return Err("timed out working out the sharing map".into()),
+        }
     }
     let mut term = Terminal::new(TestBackend::new(w, h)).map_err(|e| e.to_string())?;
     let mut out = String::new();
@@ -549,5 +555,72 @@ mod tests {
         press(&mut a, KeyCode::Char('c'));
         let s = render(&mut a, 130, 40);
         assert!(s.contains("nix-store --query --roots"), "{s}");
+    }
+
+    #[test]
+    fn roots_tab_ends_with_the_sharing_map() {
+        let mut app = app();
+        press(&mut app, KeyCode::Char('2'));
+        let out = render(&mut app, 140, 40);
+        assert!(out.contains(app::SHARED_SECTION), "{out}");
+        assert!(out.contains("system gens 1, 2"), "{out}");
+        // The cursor on a root marks the groups it shares in.
+        assert!(out.contains("▸ shared with the selected root"), "{out}");
+        assert!(out.contains("▸ ■"), "{out}");
+    }
+
+    #[test]
+    fn a_group_opens_to_its_roots_and_paths() {
+        let mut app = app();
+        press(&mut app, KeyCode::Char('2'));
+        // Walk down to the first group.
+        while !matches!(app.selected_row(), Some(app::Row::Group(_))) {
+            let before = app.level().selected;
+            press(&mut app, KeyCode::Down);
+            assert_ne!(before, app.level().selected, "no group row");
+        }
+        let card = render(&mut app, 140, 40);
+        assert!(card.contains("Exactly these roots keep it"), "{card}");
+        press(&mut app, KeyCode::Enter);
+        let out = render(&mut app, 140, 40);
+        assert!(out.contains("SHARED BY"), "{out}");
+        assert!(out.contains("removing all of them frees it"), "{out}");
+        assert!(out.contains("biggest first"), "{out}");
+        // c offers the roots of its biggest path and nix-trek shared.
+        press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Char('c'));
+        let menu = render(&mut app, 140, 40);
+        assert!(menu.contains("nix-store --query --roots"), "{menu}");
+        assert!(menu.contains("nix-trek shared"), "{menu}");
+    }
+
+    #[test]
+    fn the_key_bar_shows_only_keys_that_work_here() {
+        let mut app = app();
+        // A bucket: no why, no frees, no path to copy.
+        let out = render(&mut app, 160, 40);
+        let bar = out.lines().rev().find(|l| l.contains("move")).unwrap();
+        assert!(bar.contains("⏎ open"), "{bar}");
+        assert!(
+            !bar.contains("w why") && !bar.contains("f frees") && !bar.contains("y copy"),
+            "{bar}"
+        );
+        // A root: all of them.
+        press(&mut app, KeyCode::Char('2'));
+        let out = render(&mut app, 160, 40);
+        let bar = out.lines().rev().find(|l| l.contains("move")).unwrap();
+        assert!(
+            bar.contains("w why") && bar.contains("f frees") && bar.contains("y copy"),
+            "{bar}"
+        );
+        // A path that is no root's target: why, but no frees.
+        press(&mut app, KeyCode::Char('/'));
+        for c in "ripgrep".chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+        press(&mut app, KeyCode::Enter);
+        let out = render(&mut app, 160, 40);
+        let bar = out.lines().rev().find(|l| l.contains("move")).unwrap();
+        assert!(bar.contains("w why") && !bar.contains("f frees"), "{bar}");
     }
 }

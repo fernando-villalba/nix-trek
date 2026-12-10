@@ -172,7 +172,24 @@ fn measure(n: usize, db: &std::path::Path) {
         w.direct_users.len(),
         hits.len()
     );
-    println!("peak memory: {}", peak_rss());
+    let live = heap::live();
+    heap::reset_peak();
+    let t = Instant::now();
+    let sh = trek_core::sharing::sharing(&snap, &a);
+    println!(
+        "sharing map {:?} ({} roots, {} groups; heap {:.1} MiB live before, {:.1} MiB more at its peak, {:.1} MiB kept)",
+        t.elapsed(),
+        a.holders.len(),
+        sh.groups.len(),
+        live as f64 / 1048576.0,
+        (heap::peak() - live) as f64 / 1048576.0,
+        (heap::live() - live) as f64 / 1048576.0,
+    );
+    println!(
+        "peak memory: {} (heap peak {:.1} MiB)",
+        peak_rss(),
+        heap::ever() as f64 / 1048576.0
+    );
 }
 
 fn peak_rss() -> String {
@@ -201,4 +218,56 @@ fn peak_rss() -> String {
         u.maxrss as u64 * 1024
     };
     trek_core::format::bytes(bytes)
+}
+
+/// Counts heap bytes, to see what one phase allocates.
+mod heap {
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+
+    static LIVE: AtomicUsize = AtomicUsize::new(0);
+    static PEAK: AtomicUsize = AtomicUsize::new(0);
+    static EVER: AtomicUsize = AtomicUsize::new(0);
+
+    struct Counting;
+
+    unsafe impl GlobalAlloc for Counting {
+        unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+            let now = LIVE.fetch_add(l.size(), Relaxed) + l.size();
+            PEAK.fetch_max(now, Relaxed);
+            EVER.fetch_max(now, Relaxed);
+            // SAFETY: forwarded unchanged to the system allocator.
+            unsafe { System.alloc(l) }
+        }
+        unsafe fn realloc(&self, p: *mut u8, l: Layout, new: usize) -> *mut u8 {
+            let now = LIVE.fetch_add(new, Relaxed) + new;
+            PEAK.fetch_max(now, Relaxed);
+            EVER.fetch_max(now, Relaxed);
+            LIVE.fetch_sub(l.size(), Relaxed);
+            // SAFETY: forwarded unchanged to the system allocator.
+            unsafe { System.realloc(p, l, new) }
+        }
+        unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+            LIVE.fetch_sub(l.size(), Relaxed);
+            // SAFETY: forwarded unchanged to the system allocator.
+            unsafe { System.dealloc(p, l) }
+        }
+    }
+
+    #[global_allocator]
+    static A: Counting = Counting;
+
+    pub fn live() -> usize {
+        LIVE.load(Relaxed)
+    }
+    pub fn peak() -> usize {
+        PEAK.load(Relaxed)
+    }
+    /// The most ever allocated at once in this run.
+    pub fn ever() -> usize {
+        EVER.load(Relaxed)
+    }
+    pub fn reset_peak() {
+        PEAK.store(LIVE.load(Relaxed), Relaxed);
+    }
 }

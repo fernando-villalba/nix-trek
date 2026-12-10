@@ -2,7 +2,7 @@
 //! removing it would free.
 //!
 //! One binary, two faces over the same queries: a full-screen TUI (no
-//! arguments) and a CLI (`status`, `roots`, `impact`) with text and JSON
+//! arguments) and a CLI (`status`, `roots`, `shared`, `why`, `closure`, `impact`) with text and JSON
 //! output.
 
 mod cli;
@@ -31,6 +31,7 @@ USAGE
   nix-trek                      open the full-screen app
   nix-trek status               the store at a glance: size, kept, shared, dead
   nix-trek roots                every GC root, with what it frees alone
+  nix-trek shared               shared space, grouped by the exact roots that share it
   nix-trek why <path|name>      why it is here: the roots that keep it, the shortest route, its users
   nix-trek closure <path|name>  what it needs: each direct dependency, and what only it brings in
   nix-trek impact <path|name>   what keeps something alive, and what removing that frees
@@ -57,6 +58,7 @@ enum Cmd {
     Tui,
     Status,
     Roots,
+    Shared,
     Impact(String),
     Why(String),
     Closure(String),
@@ -108,6 +110,7 @@ fn parse_args() -> Result<Args, String> {
         None | Some("tui") => Cmd::Tui,
         Some("status") => Cmd::Status,
         Some("roots") => Cmd::Roots,
+        Some("shared") => Cmd::Shared,
         Some("config") => Cmd::Config,
         Some("help") => Cmd::Help,
         Some(c @ ("impact" | "why" | "closure")) => {
@@ -327,6 +330,14 @@ fn main() -> ExitCode {
                         print_json(&report::roots_doc(&l), true);
                     } else {
                         print!("{}", cli::roots(&l, &painter, plain));
+                    }
+                }
+                Cmd::Shared => {
+                    let sh = trek_core::sharing::sharing(&l.snapshot, &l.analysis);
+                    if args.json {
+                        print_json(&report::shared_doc(&l, &sh), true);
+                    } else {
+                        print!("{}", cli::shared(&l, &sh, &painter, plain));
                     }
                 }
                 Cmd::Impact(ref q) | Cmd::Why(ref q) | Cmd::Closure(ref q) => {

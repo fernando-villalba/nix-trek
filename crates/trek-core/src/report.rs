@@ -653,3 +653,217 @@ pub fn resolve(l: &Loaded, query: &str) -> Resolved {
         }
     }
 }
+
+// --- shared -----------------------------------------------------------------
+
+/// Generation numbers as runs: [1,2,3,5] → "1–3, 5".
+fn runs(mut gens: Vec<u32>) -> String {
+    gens.sort_unstable();
+    gens.dedup();
+    let mut out: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < gens.len() {
+        let mut j = i;
+        while j + 1 < gens.len() && gens[j + 1] == gens[j] + 1 {
+            j += 1;
+        }
+        out.push(match j - i {
+            0 => gens[i].to_string(),
+            1 => format!("{}, {}", gens[i], gens[j]),
+            _ => format!("{}–{}", gens[i], gens[j]),
+        });
+        i = j + 1;
+    }
+    out.join(", ")
+}
+
+fn singular(c: Category) -> &'static str {
+    match c {
+        Category::SystemGenerations => "system generation",
+        Category::ProfileGenerations => "profile generation",
+        Category::Channels => "channels",
+        Category::BuildResults => "build result",
+        Category::DevShells => "dev shell",
+        Category::RunningPrograms => "running program",
+        Category::Other => "other root",
+    }
+}
+
+/// A set of holders in a few words: "system gens 1–6, your profile gen 5,
+/// dev shell, 2 build results".
+pub fn describe_set(l: &Loaded, holders: &[usize]) -> String {
+    use crate::roots::RootKind as K;
+    let mut gens: Vec<(String, Vec<u32>)> = Vec::new();
+    let mut others: Vec<(Category, Vec<usize>)> = Vec::new();
+    for &h in holders {
+        let r = best_root(l, h);
+        let g = match &r.kind {
+            K::SystemGeneration { generation } => Some(("system".to_string(), *generation)),
+            K::ProfileGeneration {
+                profile,
+                generation,
+            }
+            | K::ChannelsGeneration {
+                profile,
+                generation,
+            } => Some((profile.clone(), *generation)),
+            K::HomeManagerGeneration { generation } => Some(("home-manager".into(), *generation)),
+            _ => None,
+        };
+        match g {
+            Some((who, n)) => match gens.iter_mut().find(|(w, _)| *w == who) {
+                Some((_, v)) => v.push(n),
+                None => gens.push((who, vec![n])),
+            },
+            None => {
+                let c = l.analysis.holders[h].category;
+                match others.iter_mut().find(|(x, _)| *x == c) {
+                    Some((_, v)) => v.push(h),
+                    None => others.push((c, vec![h])),
+                }
+            }
+        }
+    }
+    let mut parts: Vec<String> = gens
+        .into_iter()
+        .map(|(who, v)| {
+            let word = if v.len() == 1 { "gen" } else { "gens" };
+            format!("{who} {word} {}", runs(v))
+        })
+        .collect();
+    // Other roots by kind and count: their full names are long, and the
+    // group's own page lists them.
+    for (c, hs) in others {
+        parts.push(match hs.len() {
+            1 => singular(c).to_string(),
+            n => format!("{n} {}", c.label()),
+        });
+    }
+    parts.join(", ")
+}
+
+/// "glibc-2.40 + 311 paths": a sharing group by its biggest path.
+pub fn group_name(l: &Loaded, g: &crate::sharing::Group) -> String {
+    let name = l.snapshot.display_name(g.biggest);
+    if g.paths > 1 {
+        format!(
+            "{name} + {}",
+            crate::format::plural(g.paths as u64 - 1, "path", "paths")
+        )
+    } else {
+        name.to_string()
+    }
+}
+
+/// Who keeps a sharing group: its roots, then the running programs.
+pub fn describe_group(l: &Loaded, sh: &crate::sharing::Sharing, g: usize) -> String {
+    let mut s = describe_set(l, &sh.holders(g).to_vec());
+    let running = sh.running(g).to_vec();
+    if !running.is_empty() {
+        if !s.is_empty() {
+            s.push_str(", ");
+        }
+        s.push_str(&match running.len() {
+            1 => "1 running program".to_string(),
+            n => format!("{n} running programs"),
+        });
+    }
+    s
+}
+
+/// A root, briefly, for lists inside other documents.
+#[derive(Debug, Serialize)]
+pub struct HolderRef {
+    pub target: String,
+    pub category: Category,
+    pub description: String,
+}
+
+fn holder_ref(l: &Loaded, h: usize) -> HolderRef {
+    HolderRef {
+        target: l.snapshot.full_path(l.analysis.holders[h].target),
+        category: l.analysis.holders[h].category,
+        description: describe_holder(l, h),
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct GroupDoc {
+    /// Named after its biggest path.
+    pub biggest: PathRef,
+    pub bytes: u64,
+    pub paths: u32,
+    /// "system gens 1–6, your profile gen 5, 3 running programs"
+    pub kept_by_summary: String,
+    /// The roots that keep all of it, running programs aside. Removing all
+    /// of them (and, when `running_programs` is not empty, waiting for those
+    /// programs to exit) lets gc delete it.
+    pub kept_by: Vec<HolderRef>,
+    /// Running programs using it; every path in the group is used by at
+    /// least one of them. Empty when no running program uses it.
+    pub running_programs: Vec<HolderRef>,
+}
+
+/// `nix-trek shared`: shared space, grouped by the exact set of roots that
+/// keep it.
+#[derive(Debug, Serialize)]
+pub struct SharedDoc {
+    pub schema: u32,
+    pub nix_trek_version: &'static str,
+    pub generated_at: u64,
+    pub provenance: Provenance,
+    pub shared_bytes: u64,
+    pub shared_paths: u32,
+    /// Biggest first.
+    pub groups: Vec<GroupDoc>,
+    pub limits: Vec<Limit>,
+}
+
+pub fn group_doc(l: &Loaded, sh: &crate::sharing::Sharing, i: usize) -> GroupDoc {
+    let g = &sh.groups[i];
+    GroupDoc {
+        biggest: path_ref(l, g.biggest),
+        bytes: g.bytes,
+        paths: g.paths,
+        kept_by_summary: describe_group(l, sh, i),
+        kept_by: sh.holders(i).iter().map(|h| holder_ref(l, h)).collect(),
+        running_programs: sh.running(i).iter().map(|h| holder_ref(l, h)).collect(),
+    }
+}
+
+pub fn shared_doc(l: &Loaded, s: &crate::sharing::Sharing) -> SharedDoc {
+    SharedDoc {
+        schema: SCHEMA,
+        nix_trek_version: VERSION,
+        generated_at: now(),
+        provenance: provenance(l),
+        shared_bytes: s.shared_bytes,
+        shared_paths: s.shared_paths,
+        groups: (0..s.groups.len()).map(|g| group_doc(l, s, g)).collect(),
+        limits: limits(l),
+    }
+}
+
+#[cfg(test)]
+mod shared_tests {
+    use super::*;
+
+    #[test]
+    fn generations_read_as_runs() {
+        assert_eq!(runs(vec![3, 1, 2, 5, 7, 8]), "1–3, 5, 7, 8");
+        assert_eq!(runs(vec![4]), "4");
+    }
+
+    #[test]
+    fn fixture_groups_are_named_by_who_shares_them() {
+        let l = crate::fixture::loaded();
+        let s = crate::sharing::sharing(&l.snapshot, &l.analysis);
+        let names: Vec<String> = (0..s.groups.len())
+            .map(|g| describe_group(&l, &s, g))
+            .collect();
+        assert!(
+            names.iter().any(|n| n.contains("system gens 1, 2")),
+            "{names:?}"
+        );
+    }
+}

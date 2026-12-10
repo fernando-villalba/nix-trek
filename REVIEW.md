@@ -34,13 +34,18 @@ Things worth trying in the app:
    of its 998 MiB closure; the inspector says why.
 3. **⏎ on any path** in that list: what it needs; **w**: why it is here. The
    trail at the top is your trek. **esc** walks back.
-4. **2**: every root, sorted by what it frees alone.
+4. **2**: every root, sorted by what it frees alone, with a bar of what it
+   frees alone (▓) against what it shares (░). At the bottom (**G**), the
+   sharing map: shared space grouped by exactly which roots keep it. The
+   cursor on a root marks its groups with ▸; **⏎** on a group opens its
+   roots and paths. `nix-trek shared` prints the same.
 5. **w** on anything: why it's here (its roots, the shortest route, its
    users). **⏎**: what it needs, with what only each dependency brings in.
    **f** on a root: what removing it frees. **/**: search the whole store by name.
 6. **c** opens the Nix commands for here: the selection's why, needs,
    size and roots, the page's own command, and the nix-trek equivalent.
    ↑↓ choose (each is explained below the list), **c** copies. **y** copies a path.
+   The key bar only lists keys that work on the selected row.
 7. **s** (VM): re-reads roots with sudo; "(in use)" becomes "(in use by
    bash)".
 8. Build something in another terminal (`nix build nixpkgs#hello -o

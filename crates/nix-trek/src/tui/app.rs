@@ -5,6 +5,7 @@
 //! survives a reload (ids are reassigned every time the store is read).
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
@@ -14,6 +15,7 @@ use trek_core::format::{count, plural};
 use trek_core::graph::NONE;
 use trek_core::load::{Loaded, load};
 use trek_core::roots::{Category, Sudo};
+use trek_core::sharing::{Sharing, sharing};
 use trek_core::store::LoadOptions;
 use trek_core::watch::{Fingerprint, Watcher};
 
@@ -47,6 +49,10 @@ pub enum View {
     Needs(String),
     /// Store paths whose name contains the text.
     Search(String),
+    /// One sharing group: the roots that keep it and its paths. Named by
+    /// its roots' target base names (running programs aside) and whether
+    /// running programs use it, so it survives a reload.
+    Group(Vec<String>, bool),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,7 +78,12 @@ pub enum Row {
     Note(String),
     /// A group heading inside a list; the cursor skips it.
     Section(String),
+    /// A sharing group: index into `Sharing::groups`.
+    Group(u32),
 }
+
+/// The heading over the sharing map in the roots tab.
+pub const SHARED_SECTION: &str = "shared, by who shares it";
 
 impl Row {
     pub fn selectable(&self) -> bool {
@@ -155,13 +166,22 @@ impl Level {
 }
 
 pub enum Msg {
-    Loaded(Box<Result<Loaded, String>>),
+    /// A reading of the store, numbered by `reload`.
+    Loaded(u64, Box<Result<Loaded, String>>),
+    /// The sharing map for reading `n`, worked out after it arrived.
+    Sharing(u64, Box<Sharing>),
 }
 
 pub struct App {
     pub opts: LoadOptions,
     pub theme: Theme,
-    pub data: Option<Loaded>,
+    pub data: Option<Arc<Loaded>>,
+    /// The sharing map for `data`, once worked out (it takes a moment on a
+    /// big store, so it follows the first frame).
+    pub sharing: Option<Sharing>,
+    /// Which reading `data` is.
+    data_seq: u64,
+    load_seq: u64,
     pub error: Option<String>,
     pub loading: bool,
     pub load_started: Instant,
@@ -205,6 +225,9 @@ impl App {
             opts,
             theme,
             data: None,
+            sharing: None,
+            data_seq: 0,
+            load_seq: 0,
             error: None,
             loading: false,
             load_started: Instant::now(),
@@ -242,7 +265,10 @@ impl App {
             watcher: Watcher::new(&opts.db_path),
             opts,
             theme,
-            data: Some(data),
+            sharing: Some(sharing(&data.snapshot, &data.analysis)),
+            data: Some(Arc::new(data)),
+            data_seq: 0,
+            load_seq: 0,
             error: None,
             loading: false,
             load_started: Instant::now(),
@@ -276,18 +302,26 @@ impl App {
         self.loading = true;
         self.load_started = Instant::now();
         self.last_fp = Some(self.watcher.fingerprint());
+        self.load_seq += 1;
+        let seq = self.load_seq;
         let tx = self.tx.clone();
         let opts = self.opts.clone();
         let sudo = self.sudo;
         std::thread::spawn(move || {
             let r = load(&opts, sudo);
-            let _ = tx.send(Msg::Loaded(Box::new(r)));
+            let _ = tx.send(Msg::Loaded(seq, Box::new(r)));
         });
     }
 
     pub fn on_msg(&mut self, msg: Msg) {
         match msg {
-            Msg::Loaded(r) => {
+            Msg::Sharing(seq, sh) => {
+                if seq == self.data_seq {
+                    self.sharing = Some(*sh);
+                    self.rebuild_rows();
+                }
+            }
+            Msg::Loaded(seq, r) => {
                 self.loading = false;
                 match *r {
                     Ok(l) => {
@@ -313,7 +347,15 @@ impl App {
                                 return;
                             }
                         }
-                        self.data = Some(l);
+                        let l = Arc::new(l);
+                        self.data = Some(l.clone());
+                        self.data_seq = seq;
+                        self.sharing = None;
+                        let tx = self.tx.clone();
+                        std::thread::spawn(move || {
+                            let sh = sharing(&l.snapshot, &l.analysis);
+                            let _ = tx.send(Msg::Sharing(seq, Box::new(sh)));
+                        });
                         self.error = None;
                         self.impact_cache.clear();
                         self.explorer = None;
@@ -375,10 +417,11 @@ impl App {
         }
         self.stack.truncate(keep.max(1));
         let ex = &mut self.explorer;
+        let sh = self.sharing.as_ref();
         let rows: Vec<(Vec<Row>, Option<usize>)> = self
             .stack
             .iter()
-            .map(|l| rows_for(d, ex, &l.view))
+            .map(|l| rows_for(d, ex, sh, &l.view))
             .collect();
         for (lvl, (rows, truncated)) in self.stack.iter_mut().zip(rows) {
             lvl.rows = rows;
@@ -424,6 +467,10 @@ impl App {
             }
             Row::Dep(dep) => View::Needs(d.snapshot.base_name(dep.path).to_string()),
             Row::Path(p) | Row::Step(p, _) => View::Needs(d.snapshot.base_name(p).to_string()),
+            Row::Group(g) => {
+                let Some(sh) = &self.sharing else { return };
+                group_view(d, sh, g as usize)
+            }
             Row::Note(_) | Row::Section(_) => return,
         };
         self.push(view);
@@ -431,7 +478,7 @@ impl App {
 
     fn push(&mut self, view: View) {
         let Some(d) = &self.data else { return };
-        let (rows, truncated) = rows_for(d, &mut self.explorer, &view);
+        let (rows, truncated) = rows_for(d, &mut self.explorer, self.sharing.as_ref(), &view);
         self.stack.push(Level {
             view,
             selected: snap(&rows, 0, 1),
@@ -476,15 +523,39 @@ impl App {
         self.open_with(View::Why, "select a root or a path to ask why it's here");
     }
 
-    /// `f`: what removing the selected root would free.
-    pub fn open_frees(&mut self) {
-        let target = match (&self.data, self.selected_row()) {
-            (Some(d), Some(Row::Holder(h))) => Some(d.analysis.holders[*h].target),
-            (Some(d), Some(r)) => r
+    /// The root target `f` would show what removing frees: a selected root,
+    /// or a selected path that a root points at.
+    fn frees_target(&self) -> Option<u32> {
+        let d = self.data.as_ref()?;
+        match self.selected_row()? {
+            Row::Holder(h) => Some(d.analysis.holders[*h].target),
+            r => r
                 .path()
                 .filter(|&p| d.analysis.holders.iter().any(|h| h.target == p)),
-            _ => None,
-        };
+        }
+    }
+
+    /// What the keys can do with the selection, for the key bar: it shows
+    /// only the keys that work on the selected row.
+    pub fn can_open(&self) -> bool {
+        self.selected_row().is_some_and(|r| match r {
+            Row::Group(_) => self.sharing.is_some(),
+            r => r.selectable(),
+        })
+    }
+
+    /// `w` and `y` work on a store path or a root.
+    pub fn can_why(&self) -> bool {
+        self.selected_path().is_some()
+    }
+
+    pub fn can_free(&self) -> bool {
+        self.frees_target().is_some()
+    }
+
+    /// `f`: what removing the selected root would free.
+    pub fn open_frees(&mut self) {
+        let target = self.frees_target();
         match (target, &self.data) {
             (Some(t), Some(d)) => {
                 let v = View::Frees(d.snapshot.base_name(t).to_string());
@@ -531,7 +602,7 @@ impl App {
             return;
         };
         edit(q);
-        let (rows, truncated) = rows_for(d, &mut self.explorer, &lvl.view);
+        let (rows, truncated) = rows_for(d, &mut self.explorer, self.sharing.as_ref(), &lvl.view);
         lvl.rows = rows;
         lvl.truncated = truncated;
         lvl.selected = snap(&lvl.rows, 0, 1);
@@ -585,7 +656,7 @@ impl App {
 
     /// The full trail as labels: overview › system generations › …
     pub fn trail(&self) -> Vec<String> {
-        let d = self.data.as_ref();
+        let d = self.data.as_deref();
         self.stack
             .iter()
             .map(|l| match &l.view {
@@ -598,6 +669,7 @@ impl App {
                 View::Why(b) => format!("why {}", short(d, b)),
                 View::Needs(b) => format!("{} needs", short(d, b)),
                 View::Search(q) => format!("search \"{}\"", trek_core::format::ellipsize(q, 24)),
+                View::Group(..) => "shared group".into(),
             })
             .collect()
     }
@@ -623,7 +695,57 @@ fn short(d: Option<&Loaded>, base: &str) -> String {
 }
 
 /// The rows a view shows, and how many were left out.
-pub fn rows_for(d: &Loaded, ex: &mut Option<Explorer>, view: &View) -> (Vec<Row>, Option<usize>) {
+/// The view that opens sharing group `g`.
+pub fn group_view(d: &Loaded, sh: &Sharing, g: usize) -> View {
+    let names = sh
+        .holders(g)
+        .iter()
+        .map(|h| {
+            d.snapshot
+                .base_name(d.analysis.holders[h].target)
+                .to_string()
+        })
+        .collect();
+    View::Group(names, !sh.running(g).is_empty())
+}
+
+/// The sharing group a `View::Group` names, if it still exists.
+pub fn find_group(d: &Loaded, sh: &Sharing, names: &[String], running: bool) -> Option<usize> {
+    let mut hs = Vec::with_capacity(names.len());
+    for b in names {
+        let t = d.snapshot.lookup(b)?;
+        hs.push(d.analysis.holders.iter().position(|h| h.target == t)?);
+    }
+    hs.sort_unstable();
+    sh.find(&hs, running)
+}
+
+/// Who keeps the group a `View::Group` names, from the names alone.
+pub fn find_group_label(d: &Loaded, names: &[String], running: bool) -> String {
+    let hs: Vec<usize> = names
+        .iter()
+        .filter_map(|b| d.snapshot.lookup(b))
+        .filter_map(|t| d.analysis.holders.iter().position(|h| h.target == t))
+        .collect();
+    let mut s = trek_core::report::describe_set(d, &hs);
+    if running {
+        if !s.is_empty() {
+            s.push_str(", ");
+        }
+        s.push_str("running programs");
+    }
+    s
+}
+
+/// Sharing groups the roots tab lists before saying "and N more".
+const GROUPS_SHOWN: usize = 200;
+
+pub fn rows_for(
+    d: &Loaded,
+    ex: &mut Option<Explorer>,
+    sh: Option<&Sharing>,
+    view: &View,
+) -> (Vec<Row>, Option<usize>) {
     let a = &d.analysis;
     let s = &d.snapshot;
     let cap = |mut v: Vec<Row>| {
@@ -646,7 +768,65 @@ pub fn rows_for(d: &Loaded, ex: &mut Option<Explorer>, view: &View) -> (Vec<Row>
             rows.push(Row::Bucket(Bucket::Dead));
             (rows, None)
         }
-        View::AllRoots => cap((0..a.holders.len()).map(Row::Holder).collect()),
+        View::AllRoots => {
+            let (mut rows, truncated) = cap((0..a.holders.len()).map(Row::Holder).collect());
+            rows.push(Row::Note(String::new()));
+            rows.push(Row::Section(SHARED_SECTION.into()));
+            match sh {
+                None => rows.push(Row::Note("working out who shares what…".into())),
+                Some(sh) if sh.groups.is_empty() => rows.push(Row::Note(
+                    "no store path is kept by more than one root".into(),
+                )),
+                Some(sh) => {
+                    rows.extend((0..sh.groups.len().min(GROUPS_SHOWN) as u32).map(Row::Group));
+                    if sh.groups.len() > GROUPS_SHOWN {
+                        rows.push(Row::Note(format!(
+                            "… and {} smaller groups (nix-trek shared lists them all)",
+                            count((sh.groups.len() - GROUPS_SHOWN) as u64)
+                        )));
+                    }
+                }
+            }
+            (rows, truncated)
+        }
+        View::Group(names, running) => {
+            let Some(sh) = sh else {
+                return empty("working out who shares what…");
+            };
+            let Some(g) = find_group(d, sh, names, *running) else {
+                return empty("this group is gone: which roots share what has changed");
+            };
+            let hs = sh.holders(g).to_vec();
+            let run = sh.running(g).to_vec();
+            let mut rows = Vec::new();
+            rows.push(Row::Section(format!(
+                "kept by {}: removing all of them frees it{}",
+                plural(hs.len() as u64, "root", "roots"),
+                if run.is_empty() {
+                    ""
+                } else {
+                    ", once the programs below exit"
+                }
+            )));
+            rows.extend(hs.iter().map(|&h| Row::Holder(h)));
+            if !run.is_empty() {
+                rows.push(Row::Note(String::new()));
+                rows.push(Row::Section(format!(
+                    "in use by {}",
+                    plural(run.len() as u64, "running program", "running programs")
+                )));
+                rows.extend(run.iter().map(|&h| Row::Holder(h)));
+            }
+            let paths = sh.paths(s, g);
+            rows.push(Row::Note(String::new()));
+            rows.push(Row::Section(format!(
+                "its {}, biggest first",
+                plural(paths.len() as u64, "path", "paths")
+            )));
+            let total = paths.len();
+            rows.extend(paths.into_iter().take(ROW_LIMIT).map(Row::Path));
+            (rows, (total > ROW_LIMIT).then_some(total))
+        }
         View::Category(c) => {
             let rows: Vec<Row> = (0..a.holders.len())
                 .filter(|&i| a.holders[i].category == *c)

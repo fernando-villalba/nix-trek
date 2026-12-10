@@ -1,5 +1,5 @@
-//! Drawing. One frame, five zones: pulse bar, trail + list, inspector,
-//! command strip, keys. See DESIGN.md section 6.
+//! Drawing. One frame: header, trail + list, inspector, keys. See DESIGN.md
+//! section 6.
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -12,9 +12,10 @@ use trek_core::format::{age, bytes, count, ellipsize, plural};
 use trek_core::load::{Loaded, now};
 use trek_core::report;
 use trek_core::roots::{Category, RootKind, tilde};
+use trek_core::sharing::Sharing;
 use unicode_width::UnicodeWidthStr;
 
-use super::app::{App, Bucket, CommandMenu, MenuItem, Row, Tab, View};
+use super::app::{App, Bucket, CommandMenu, MenuItem, Row, SHARED_SECTION, Tab, View};
 use super::theme::Theme;
 
 const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
@@ -101,7 +102,7 @@ fn platform(d: &Loaded) -> String {
 
 fn draw_header(f: &mut Frame, app: &App, area: Rect) {
     let t = &app.theme;
-    let right = app.data.as_ref().map(platform).unwrap_or_default();
+    let right = app.data.as_deref().map(platform).unwrap_or_default();
     let b = block(t, Line::from(vec![Span::styled(" nix-trek ", t.accent())]))
         .title(Line::from(Span::styled(right, t.muted())).right_aligned());
     let inner = b.inner(area);
@@ -369,6 +370,13 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
         level.offset = level.selected + 1 - height;
     }
     let level = app.level();
+    let ctx = RowCtx {
+        sharing: app.sharing.as_ref(),
+        focus: match app.selected_row() {
+            Some(Row::Holder(h)) => Some(*h),
+            _ => None,
+        },
+    };
     let lines: Vec<Line> = level
         .rows
         .iter()
@@ -376,7 +384,7 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
         .skip(level.offset)
         .take(height)
         .map(|(i, r)| {
-            let line = row_line(&t, d, &level.view, r, w);
+            let line = row_line(&t, d, &level.view, r, &ctx, w);
             if i == level.selected {
                 line.patch_style(t.selected())
             } else {
@@ -465,7 +473,20 @@ fn view_heading<'a>(t: &Theme, d: &Loaded, view: &View, typing: bool, w: usize) 
             heading_cols(t, "WHERE THE SPACE IS", &cols, w)
         }
         View::AllRoots | View::Category(_) => {
-            heading_cols(t, "ROOT", &[("frees alone", 11), ("with deps", 9)], w)
+            let mut cols = vec![("frees alone", 11), ("with deps", 9)];
+            if w >= BAR_MIN_WIDTH {
+                cols.insert(0, ("▓ alone ░ shared", BAR));
+            }
+            heading_cols(t, "ROOT", &cols, w)
+        }
+        View::Group(names, running) => {
+            let who = super::app::find_group_label(d, names, *running);
+            heading_cols(
+                t,
+                &format!("SHARED BY {}", ellipsize(&who, 56)),
+                &[("size", 9)],
+                w,
+            )
         }
         View::Shared => heading_cols(t, "SHARED PATH", &[("size", 9), ("kept by", 22)], w),
         View::Dead => heading_cols(t, "DEAD PATH", &[("size", 9)], w),
@@ -558,13 +579,74 @@ fn holder_style(t: &Theme, d: &Loaded, h: &Holder) -> Style {
     }
 }
 
-fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, w: usize) -> Line<'a> {
+/// What a row needs beyond the store: the sharing map, and the root the
+/// cursor is on (its groups are marked).
+struct RowCtx<'s> {
+    sharing: Option<&'s Sharing>,
+    focus: Option<usize>,
+}
+
+/// The alone/shared bar on root rows, when the list is wide enough.
+const BAR: usize = 16;
+const BAR_MIN_WIDTH: usize = 96;
+
+/// The width of the "kept by" column of sharing groups.
+fn kept_width(w: usize) -> usize {
+    (w / 2).clamp(16, 52)
+}
+
+fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, cx: &RowCtx, w: usize) -> Line<'a> {
     let a = &d.analysis;
     let s = &d.snapshot;
     match row {
+        Row::Section(sec) if sec == SHARED_SECTION => {
+            // A heading with its own columns: the groups below line up
+            // under "size" and "kept by", not under the roots' columns.
+            let kw = kept_width(w);
+            let mut spans = vec![Span::styled(format!("  {sec}"), t.heading())];
+            if cx.focus.is_some() {
+                spans.push(Span::styled(
+                    "   ▸ shared with the selected root",
+                    t.muted(),
+                ));
+            }
+            let used: usize = spans.iter().map(|s| s.content.width()).sum();
+            let cols = format!("{:>9}  {:<kw$}", "size", "kept by");
+            spans.push(Span::raw(" ".repeat(w.saturating_sub(used + cols.width()))));
+            spans.push(Span::styled(cols, t.muted()));
+            Line::from(spans)
+        }
+        Row::Group(g) => {
+            let Some(sh) = cx.sharing else {
+                return Line::from("");
+            };
+            let g = *g as usize;
+            let gr = &sh.groups[g];
+            let mark = match cx.focus {
+                Some(h) if sh.holders(g).contains(h) || sh.running(g).contains(h) => "▸ ",
+                _ => "  ",
+            };
+            let kw = kept_width(w);
+            let who = report::describe_group(d, sh, g);
+            columns(
+                vec![
+                    Span::styled(mark.to_string(), t.accent()),
+                    Span::styled("■ ", t.shared()),
+                    Span::raw(report::group_name(d, gr)),
+                ],
+                vec![
+                    (Span::raw(bytes(gr.bytes)), 9),
+                    (
+                        Span::styled(format!("{:<kw$}", ellipsize(&who, kw)), t.shared()),
+                        kw,
+                    ),
+                ],
+                w,
+            )
+        }
         Row::Note(n) => Line::from(Span::styled(format!("  {n}"), t.muted())),
-        Row::Section(s) => Line::from(Span::styled(
-            format!("  {s}"),
+        Row::Section(sec) => Line::from(Span::styled(
+            format!("  {sec}"),
             if matches!(view, View::Overview) {
                 t.muted()
             } else {
@@ -647,7 +729,7 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, w: usize) -> Line
                     16,
                 )]
             } else {
-                vec![
+                let mut right = vec![
                     (
                         Span::styled(
                             bytes(h.frees_alone_bytes),
@@ -660,7 +742,11 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, w: usize) -> Line
                         11,
                     ),
                     (Span::styled(bytes(h.closure_bytes), t.muted()), 9),
-                ]
+                ];
+                if w >= BAR_MIN_WIDTH && matches!(view, View::AllRoots | View::Category(_)) {
+                    right.insert(0, (alone_bar(t, d, h), BAR));
+                }
+                right
             };
             columns(vec![Span::styled("  ◆ ", style), Span::raw(desc)], right, w)
         }
@@ -729,6 +815,32 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, w: usize) -> Line
     }
 }
 
+/// A root's closure as a bar, to scale with the biggest root: ▓ what it
+/// frees alone, ░ what it shares.
+fn alone_bar<'a>(t: &Theme, d: &Loaded, h: &Holder) -> Span<'a> {
+    let max = d
+        .analysis
+        .holders
+        .iter()
+        .map(|h| h.closure_bytes.max(h.frees_alone_bytes))
+        .max()
+        .unwrap_or(1)
+        .max(1);
+    let cells = |b: u64| ((b as f64 / max as f64) * BAR as f64).ceil() as usize;
+    let total = cells(h.closure_bytes.max(h.frees_alone_bytes)).min(BAR);
+    let alone = cells(h.frees_alone_bytes).min(total);
+    let shared = total - alone;
+    // One span, so `columns` keeps it whole; the shared part is drawn with
+    // a lighter glyph, not another colour.
+    let _ = t;
+    Span::raw(format!(
+        "{}{}{}",
+        "▓".repeat(alone),
+        "░".repeat(shared),
+        " ".repeat(BAR - total)
+    ))
+}
+
 // --- inspector --------------------------------------------------------------------
 
 fn kv<'a>(t: &Theme, k: &str, v: String) -> Line<'a> {
@@ -754,7 +866,37 @@ fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect) {
         None => vec![Line::from(Span::styled("nothing selected", t.muted()))],
         Some(Row::Note(_) | Row::Section(_)) => vec![],
         Some(Row::Bucket(b)) => bucket_card(&t, d, *b, w),
-        Some(Row::Holder(i)) => holder_card(&t, d, *i, w),
+        Some(Row::Holder(i)) => {
+            let mut card = holder_card(&t, d, *i, w);
+            if let Some(sh) = &app.sharing {
+                let n = (0..sh.groups.len())
+                    .filter(|&g| sh.holders(g).contains(*i) || sh.running(g).contains(*i))
+                    .count();
+                if n > 0 && matches!(app.level().view, View::AllRoots) {
+                    let at = card
+                        .iter()
+                        .position(|l| {
+                            l.spans
+                                .first()
+                                .is_some_and(|s| s.content.starts_with("shares"))
+                        })
+                        .map_or(card.len(), |i| i + 1);
+                    card.insert(
+                        at,
+                        kv(
+                            &t,
+                            "shared in",
+                            format!("{} (marked ▸ below)", plural(n as u64, "group", "groups")),
+                        ),
+                    );
+                }
+            }
+            card
+        }
+        Some(Row::Group(g)) => match &app.sharing {
+            Some(sh) => group_card(&t, d, sh, *g as usize, w),
+            None => vec![],
+        },
         Some(r) => match r.path() {
             Some(p) => path_card(&t, d, p, impact.as_ref(), w),
             None => vec![],
@@ -834,6 +976,63 @@ fn bucket_card<'a>(t: &Theme, d: &Loaded, b: Bucket, w: usize) -> Vec<Line<'a>> 
             push_biggest(t, d, &mut out, &a.biggest_dead, w);
         }
     }
+    out
+}
+
+fn group_card<'a>(t: &Theme, d: &Loaded, sh: &Sharing, g: usize, w: usize) -> Vec<Line<'a>> {
+    let gr = &sh.groups[g];
+    let hs = sh.holders(g).to_vec();
+    let run = sh.running(g).to_vec();
+    let mut out = vec![
+        Line::from(vec![
+            Span::styled("■ ", t.shared()),
+            Span::styled(report::group_name(d, gr), t.heading()),
+        ]),
+        Line::from(""),
+        kv(t, "size", bytes(gr.bytes)),
+        kv(t, "paths", count(gr.paths as u64)),
+        kv(t, "kept by", plural(hs.len() as u64, "root", "roots")),
+    ];
+    if !run.is_empty() {
+        out.push(kv(
+            t,
+            "in use by",
+            plural(run.len() as u64, "running program", "running programs"),
+        ));
+    }
+    out.push(Line::from(""));
+    out.push(Line::from(if run.is_empty() {
+        "Exactly these roots keep it. Removing all of them, and nothing else, frees it; removing only some frees none of it.".to_string()
+    } else {
+        "Exactly these roots keep it, and running programs use it. Removing all the roots frees it once those programs exit.".to_string()
+    }));
+    out.push(Line::from(""));
+    out.push(Line::from(Span::styled("kept by", t.heading())));
+    const SHOWN: usize = 8;
+    for &h in hs.iter().take(SHOWN) {
+        out.push(Line::from(vec![
+            Span::styled("◆ ", holder_style(t, d, &d.analysis.holders[h])),
+            Span::raw(ellipsize(
+                &report::describe_holder(d, h),
+                w.saturating_sub(2),
+            )),
+        ]));
+    }
+    if hs.len() > SHOWN {
+        out.push(para(
+            t,
+            &format!("… and {} more (⏎ lists them)", hs.len() - SHOWN),
+        ));
+    }
+    push_biggest(
+        t,
+        d,
+        &mut out,
+        &sh.paths(&d.snapshot, g)[..gr.paths.min(5) as usize],
+        w,
+    );
+    out.push(Line::from(""));
+    out.push(para(t, "⏎ its roots and paths"));
     out
 }
 
@@ -1144,9 +1343,15 @@ pub fn shown_for(app: &App) -> Option<Shown> {
             &d.snapshot.full_path(*p),
         ),
         Some(Row::Path(p) | Row::Step(p, _)) => commands::roots_of(&d.snapshot.full_path(*p)),
+        // Every path in a group has the same roots: its biggest path's.
+        Some(Row::Group(g)) => match &app.sharing {
+            Some(sh) => commands::roots_of(&d.snapshot.full_path(sh.groups[*g as usize].biggest)),
+            None => commands::roots(),
+        },
         _ => match app.level().view {
             View::Category(c) => commands::category(&d.system, c, profile_of(d, c).as_deref()),
             View::AllRoots => commands::roots(),
+            View::Group(..) => commands::shared_groups(),
             View::Search(ref q) if !q.trim().is_empty() => commands::search(&d.system, q),
             View::Needs(ref b) if d.snapshot.lookup(b).is_some() => {
                 commands::references(&d.snapshot.full_path(d.snapshot.lookup(b).unwrap()))
@@ -1190,18 +1395,25 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
         f.render_widget(Paragraph::new(Line::from(spans)), area);
         return;
     }
-    let mut keys: Vec<(&str, &str)> = vec![("↑↓", "move"), ("⏎", "open")];
+    // Only the keys that work on the selected row: a key that would just
+    // say "select a root" is left out.
+    let mut keys: Vec<(&str, &str)> = vec![("↑↓", "move")];
+    if app.can_open() {
+        keys.push(("⏎", "open"));
+    }
     if app.stack.len() > 1 {
         keys.push(("esc", "back"));
     }
-    keys.extend([
-        ("w", "why"),
-        ("f", "frees"),
-        ("/", "search"),
-        ("1 2", "tabs"),
-        ("c", "nix commands"),
-        ("y", "copy path"),
-    ]);
+    if app.can_why() {
+        keys.push(("w", "why"));
+    }
+    if app.can_free() {
+        keys.push(("f", "frees"));
+    }
+    keys.extend([("/", "search"), ("1 2", "tabs"), ("c", "nix commands")]);
+    if app.can_why() {
+        keys.push(("y", "copy path"));
+    }
     if app.data.as_ref().is_some_and(|d| d.hidden_roots() > 0) {
         keys.push(("s", "sudo roots"));
     }
@@ -1267,6 +1479,13 @@ fn script(args: String, what: &str) -> Shown {
     }
 }
 
+fn shared_script() -> Shown {
+    script(
+        "shared".into(),
+        "The sharing map as text: shared space grouped by the exact roots that keep it.",
+    )
+}
+
 /// The command behind the page itself, whatever is selected.
 fn page_shown(d: &Loaded, view: &View, route: Option<u32>) -> Option<Shown> {
     let s = &d.snapshot;
@@ -1285,6 +1504,7 @@ fn page_shown(d: &Loaded, view: &View, route: Option<u32>) -> Option<Shown> {
         View::Needs(b) => commands::references(&path(b)?),
         View::Search(q) if !q.trim().is_empty() => commands::search(&d.system, q),
         View::Search(_) => return None,
+        View::Group(..) => commands::shared_groups(),
     })
 }
 
@@ -1328,6 +1548,10 @@ pub fn command_menu(app: &mut App) -> Option<CommandMenu> {
         Some(Row::Bucket(Bucket::Shared)) => Some("shared paths".into()),
         Some(Row::Bucket(Bucket::Dead)) => Some("dead paths".into()),
         Some(Row::Holder(h)) => Some(report::describe_holder(d, *h)),
+        Some(Row::Group(g)) => app
+            .sharing
+            .as_ref()
+            .map(|sh| report::group_name(d, &sh.groups[*g as usize])),
         Some(r) => r.path().map(|p| s.display_name(p).to_string()),
         None => None,
     };
@@ -1336,7 +1560,7 @@ pub fn command_menu(app: &mut App) -> Option<CommandMenu> {
         let label = match &row {
             Some(Row::Holder(_) | Row::Dep(_)) => "size",
             Some(Row::Step(p, from)) if p != from => "why",
-            Some(Row::Path(_) | Row::Step(..)) => "roots",
+            Some(Row::Path(_) | Row::Step(..) | Row::Group(_)) => "roots",
             _ => "list",
         };
         add(&group, label, first);
@@ -1358,6 +1582,9 @@ pub fn command_menu(app: &mut App) -> Option<CommandMenu> {
     // The page.
     if let Some(page) = page_shown(d, &view, page_route) {
         add("for this page", "page", page);
+    }
+    if matches!(view, View::AllRoots) {
+        add("for this page", "shared", commands::shared_groups());
     }
 
     // The same answers from nix-trek.
@@ -1390,6 +1617,7 @@ pub fn command_menu(app: &mut App) -> Option<CommandMenu> {
             )
         }),
         View::Search(_) => None,
+        View::Group(..) => Some(shared_script()),
     };
     if let Some(p) = sel {
         add(
@@ -1403,6 +1631,9 @@ pub fn command_menu(app: &mut App) -> Option<CommandMenu> {
     }
     if let Some(ps) = page_script {
         add(group, "script", ps);
+    }
+    if matches!(view, View::AllRoots) {
+        add(group, "script", shared_script());
     }
     (!items.is_empty()).then_some(CommandMenu { items, selected: 0 })
 }

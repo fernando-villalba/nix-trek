@@ -11,6 +11,7 @@ use trek_core::format::{bytes, count, ellipsize, plural};
 use trek_core::load::Loaded;
 use trek_core::report::{self, Limit, Warning};
 use trek_core::roots::Category;
+use trek_core::sharing::Sharing;
 use unicode_width::UnicodeWidthStr;
 
 use crate::style::{Painter, Token};
@@ -407,6 +408,96 @@ pub fn roots(l: &Loaded, p: &Painter, plain: bool) -> String {
     let _ = writeln!(o);
     let _ = writeln!(o, "{}", p.paint(Token::Muted, "frees alone: what gc could delete if that root's links were removed. Shared space is credited to no single root."));
     let _ = writeln!(o, "{}", shown(p, &commands::roots()));
+    o
+}
+
+pub fn shared(l: &Loaded, sh: &Sharing, p: &Painter, plain: bool) -> String {
+    let mut o = String::new();
+    if plain {
+        for (i, g) in sh.groups.iter().enumerate() {
+            let _ = writeln!(
+                o,
+                "{}\t{}\t{}\t{}",
+                g.bytes,
+                g.paths,
+                l.snapshot.full_path(g.biggest),
+                report::describe_group(l, sh, i)
+            );
+        }
+        return o;
+    }
+    let _ = writeln!(
+        o,
+        "{}  {}",
+        p.paint(Token::Heading, "SHARED, BY WHO SHARES IT"),
+        p.paint(
+            Token::Muted,
+            format!(
+                "{} in {} · biggest first",
+                bytes(sh.shared_bytes),
+                plural(sh.groups.len() as u64, "group", "groups")
+            )
+        )
+    );
+    const SHOW: usize = 20;
+    let names: Vec<String> = sh
+        .groups
+        .iter()
+        .take(SHOW)
+        .map(|g| report::group_name(l, g))
+        .collect();
+    let name_w = names.iter().map(|n| n.width()).max().unwrap_or(0).min(36);
+    if sh.groups.is_empty() {
+        let _ = writeln!(o, "no store path is kept by more than one root");
+    } else {
+        let _ = writeln!(
+            o,
+            "{}",
+            p.paint(
+                Token::Muted,
+                format!(
+                    "{}  {}  kept by",
+                    rpad("size", 9),
+                    pad("  group", name_w + 2)
+                )
+            )
+        );
+    }
+    for (i, name) in names.iter().enumerate() {
+        let _ = writeln!(
+            o,
+            "{}  {} {}  {}",
+            rpad(&bytes(sh.groups[i].bytes), 9),
+            p.paint(Token::Shared, "■"),
+            pad(&ellipsize(name, name_w), name_w),
+            report::describe_group(l, sh, i)
+        );
+    }
+    if sh.groups.len() > SHOW {
+        let _ = writeln!(
+            o,
+            "{}",
+            p.paint(
+                Token::Muted,
+                format!(
+                    "{}  … and {} more (--json lists all)",
+                    " ".repeat(9),
+                    sh.groups.len() - SHOW
+                )
+            )
+        );
+    }
+    let _ = writeln!(o);
+    let _ = writeln!(
+        o,
+        "{}",
+        p.paint(
+            Token::Muted,
+            "Each group is kept by exactly those roots: removing all of them, and nothing else, frees it\n\
+             (once any running programs among them exit)."
+        )
+    );
+    let _ = writeln!(o, "{}", shown(p, &commands::shared_groups()));
     o
 }
 

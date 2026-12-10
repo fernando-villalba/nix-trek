@@ -96,24 +96,44 @@ doing these jobs are the acceptance tests.
 
 #### The sharing map
 
-The whole-store view people otherwise get from a graph picture, drawn in the
-terminal. One bar per root: the dark part is what it frees alone, the light
-part is what it shares.
+The whole-store view people otherwise get from a graph picture, as a list
+you can open. It sits at the bottom of the roots tab: first every root with
+a bar (▓ what it frees alone, ░ what it shares, to scale with the biggest
+root), then the shared space grouped by **exactly** which roots keep it.
 
 ```
- WHO HOLDS WHAT                            ▓ frees alone   ░ shared
- ◆ system gen 42      ▓▓▓▓▓▓▓▓▓░░░░░░░░░░░░░   488 MiB alone · 701 MiB shared
- ◆ profile gens 1–13  ▓▓▓▓▓▓▓▓▓▓▓░░░░░░░       612 MiB alone · 340 MiB shared
- ◆ ~/repos/x/result   ▓▓░░░                     92 MiB alone ·  60 MiB shared
+ ROOT                               ▓ alone ░ shared  frees alone  with deps
+ ◆ system, generation 6 (current)   ▓░░░░░░░              8.5 MiB    1.1 GiB
+ ◆ your profile, generation 6       ▓                     1.7 MiB   74.7 MiB
 
- SHARED
- ▣ glibc + 311 paths   701 MiB   held by system 42, profile 7, result
- ▣ python3 + 40 paths  213 MiB   held by system 42, profile 7
+ shared, by who shares it   ▸ shared with the selected root      size  kept by
+ ▸ ■ systemd-258.7 + 133 paths      351 MiB  system gens 1–4, 6, 80 running programs
+   ■ python3-3.13.12 + 247 paths    243 MiB  system gens 1–4, 6
+ ▸ ■ glibc-2.40-224 + 3 paths      42.3 MiB  system gens 1–4, 6, your profile gens 1–6, dev shell
 ```
 
-Select a root and its shared bundles light up; select a bundle and the roots
-holding it light up. That's the edges of the graph without drawing the
-graph.
+- **Built (2026-12-10).** Every live path is keyed by the set of roots
+  that reach it in the gc graph. Paths one root reaches are what it frees
+  alone; each distinct set of two or more is a group, named after its
+  biggest path. Removing every root of a group, and nothing else, frees it;
+  removing only some frees none of it.
+- **Running programs count as one root.** Keyed one by one they split every
+  group by which programs happen to map which library (the VM had 92).
+  Together they say what matters: part of this is in use and stays until
+  those programs exit. The group lists the programs.
+- The cursor on a root marks its groups with ▸, and its card says "shared
+  in N groups". Enter on a group opens its page: the roots that keep it,
+  the running programs that use it, its paths biggest first.
+- Labels stay short: generations as runs ("system gens 1–4, 6"), other
+  roots by kind and count ("dev shell", "2 build results"). The group's
+  card and page name every root.
+- Computed off the first frame, in the background: 110 ms and 3.9 MiB of
+  heap at 100k paths and 300 roots (27k groups). Root sets are bits in one
+  flat array; one vector per group cost 48 MiB.
+- `nix-trek shared` prints the same map; `--json` lists every group with
+  every root.
+- Checked against brute force (which roots reach each path) on 200 random
+  stores with cycles, nested roots and running programs.
 
 #### Confusions that become acceptance tests
 
@@ -304,7 +324,7 @@ One frame, five zones. Every view fills the same frame.
 │   the view's rows; ▸ expands, ⏎ drills in               ││ tabs: why · roots │
 │                                                         ││ · closure · impact│
 ╰─────────────────────────────────────────────────────────╯╰───────────────────╯
- ⑤ ⏎ needs  w why  f frees  / search  c nix commands  : ask  ? help  q quit
+ ⑤ ↑↓ move  ⏎ open  w why  f frees  / search  c nix commands  ? help  q quit
 ```
 
 | Zone | Job | Rules |
@@ -313,7 +333,7 @@ One frame, five zones. Every view fills the same frame.
 | ② Trek trail | where you are and how you got here | Esc walks back one step; clicking a crumb jumps |
 | ③ Main list | the view's rows | every number labelled; bundles named "biggest + N paths" |
 | ④ Inspector | full card for the selection | same card layout everywhere; collapses under ~110 columns |
-| ⑤ Keys | the keys valid *here* | sheds the least important keys when narrow; help and quit stay |
+| ⑤ Keys | the keys valid *here*: only those that work on the selected row (no `w` on a bucket, no `f` on a path no root points at) | sheds the least important keys when narrow; help and quit stay |
 
 **The command menu (`c`).** Instead of a strip that shows one command cut
 off mid-path, `c` opens a menu of every command relevant where you are,
@@ -500,6 +520,8 @@ view above grew from:
   program (named), or unknown.
 - `/proc` roots grouped into one row: "running programs (92)", expandable
   to process names.
+- The sharing map at the bottom (section 2): shared space grouped by
+  exactly which roots keep it. Built.
 - `x` → GC, with live progress:
 
 ```
@@ -545,6 +567,7 @@ from rotting: it isn't a side feature someone has to remember to update. It
 nix-trek                         the full-screen app
 nix-trek status                  the pulse bar: store size, live/shared/dead, current gen, warnings
 nix-trek roots                   every GC root, with its cause and what it frees alone
+nix-trek shared                  shared space, grouped by the exact roots that keep it
 nix-trek gens [profile]          generations, with what each frees alone
 nix-trek why <path|pkg>          direct users, as a tree
 nix-trek impact <path|pkg|gen>   removal estimate: frees alone, shared with whom, held by what
@@ -554,7 +577,7 @@ nix-trek explain                 the plain-language story of the store (first mi
 ```
 
 **Built:** `status` (which also does the job planned for `explain`),
-`roots`, `impact` (what keeps a path alive and what removing its holders
+`roots`, `shared` (the sharing map), `impact` (what keeps a path alive and what removing its holders
 frees), `why` (every root that keeps it, the shortest route from the most
 telling one, its direct users), `closure` (each direct dependency, with
 what only it brings in) and `config`. The rest follow their views.
@@ -842,8 +865,8 @@ bench -- 100000`), and on the real Mac and VM stores:
 
 | Budget | Target | Measured |
 |---|---|---|
-| engine at 100k paths | < 300 ms | database read 87 ms + analysis 68 ms |
-| memory at 100k paths | < 50 MiB | 37 MiB peak |
+| engine at 100k paths | < 300 ms | database read 87 ms + analysis 68 ms; the sharing map (TUI: after the first frame) 110 ms |
+| memory at 100k paths | < 50 MiB | 39.8 MiB peak on Linux, sharing map included; heap peak 32.7 MiB. The Mac's peak RSS swings 43–55 MiB between identical runs (its allocator), so the budget is judged on Linux and on heap |
 | first frame | < 100 ms | immediate; data fills in when Nix lists roots (40 ms on the VM, ~300 ms on the Mac, Nix's own time) |
 | idle CPU | 0% | 0.12 s CPU over 15 s, almost all of it the initial load |
 | binary | < 5 MiB | 1.4 MiB (Linux) |
@@ -1157,6 +1180,10 @@ the screens.
   contradiction of a list of 2 children.
 - `c` is a menu: the selection's why / needs / size / roots commands, the
   page's own command, and the nix-trek equivalents (section 6).
+- The sharing map at the end of the roots tab, and `nix-trek shared`
+  (section 2).
+- The key bar shows only the keys that work on the selected row: no `w`
+  or `y` on a bucket or a group, no `f` on a path no root points at.
 - In the app: the why view (`w`), what-it-needs (Enter) with "only via"
   sizes, and `/` search over the whole store (section 7, Store). Measured
   on a 100k-path store: needs 10 ms, why 5 ms, search 4 ms.
@@ -1175,6 +1202,9 @@ the screens.
 
 ### Later (ideas worth keeping)
 
+- A graph export of the sharing map (`nix-trek shared --dot`). Parked
+  2026-12-10: a drawn graph of roots and shared groups gets hard to read
+  fast, and the list answers the same questions. Revisit if someone asks.
 - **Configured vs current vs booted**: three states, not two. *Configured*
   needs an evaluation; current vs booted is already shown.
 - **A package's history across generations**: added, updated, removed,

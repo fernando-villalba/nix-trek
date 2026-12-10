@@ -16,6 +16,7 @@ pub mod graph;
 pub mod load;
 pub mod report;
 pub mod roots;
+pub mod sharing;
 pub mod store;
 pub mod system;
 pub mod watch;

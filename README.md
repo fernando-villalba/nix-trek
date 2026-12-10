@@ -56,6 +56,7 @@ nix run github:fernando-villalba/nix-trek -- status  # one screen of text
 | `nix-trek` | the full-screen app |
 | `nix-trek status` | how big is the store, what is dead, is a reboot pending |
 | `nix-trek roots` | every GC root and what it frees alone |
+| `nix-trek shared` | shared space, grouped by exactly which roots keep it |
 | `nix-trek why <path or name>` | why it's here: every root that keeps it, the shortest route from one, what uses it |
 | `nix-trek closure <path or name>` | what it needs: each direct dependency, and what only that one brings in |
 | `nix-trek impact <path or name>` | what keeps this alive, and what would removing that free |
@@ -69,6 +70,9 @@ tab-separated text.
 In the app: Enter shows what the selection needs (keep going down), `w`
 asks why it's here, `f` lists what removing a root would free, `/` searches the whole store by name, and `c`
 lists the Nix commands for what you're looking at, each explained, ready to copy.
+The roots tab ends with the sharing map: shared space grouped by exactly
+which roots keep it. The key bar shows only the keys that work on the
+selected row.
 
 Nix hides from normal users which running program holds a path. Pass
 `--sudo` (or press `s` in the app) to name them: only `nix-store --gc
