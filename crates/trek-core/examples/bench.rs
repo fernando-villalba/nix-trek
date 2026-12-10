@@ -185,10 +185,21 @@ fn measure(n: usize, db: &std::path::Path) {
         (heap::peak() - live) as f64 / 1048576.0,
         (heap::live() - live) as f64 / 1048576.0,
     );
+    let peak = heap::ever();
+    drop((a, sh));
+    let l = trek_core::load::Loaded::from_parts(snap, roots, sys);
+    let t = Instant::now();
+    let h = trek_core::history::history(&l);
+    let n = trek_core::insights::insights(&l, &h).len();
+    let gens: usize = h.iter().map(|p| p.generations.len()).sum();
+    println!(
+        "history and insights {:?} ({gens} generations, {n} insights)",
+        t.elapsed()
+    );
     println!(
         "peak memory: {} (heap peak {:.1} MiB)",
         peak_rss(),
-        heap::ever() as f64 / 1048576.0
+        peak as f64 / 1048576.0
     );
 }
 

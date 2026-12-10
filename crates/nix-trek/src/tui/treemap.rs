@@ -1,0 +1,444 @@
+//! The map: a set of store paths as boxes, the bigger the box the more
+//! space. Drawn in half-rows, so a box can be any height; as many boxes
+//! as the room allows, so a bigger terminal shows more detail.
+
+use ratatui::Frame;
+use ratatui::layout::Rect;
+use ratatui::style::{Color, Modifier, Style};
+use trek_core::format::{bytes, count};
+use trek_core::history::package;
+use trek_core::load::Loaded;
+use unicode_width::UnicodeWidthStr;
+
+use super::theme::Theme;
+
+/// Paths kept per group: more than any screen can show as boxes.
+const KEEP: usize = 1500;
+
+/// Paths to draw together, under one heading.
+#[derive(Debug, Clone, Default)]
+pub struct Group {
+    pub title: String,
+    pub dead: bool,
+    pub bytes: u64,
+    pub paths: usize,
+    /// The biggest, biggest first.
+    top: Vec<u32>,
+}
+
+/// What to bring out on the map.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Highlight<'a> {
+    None,
+    /// One box, in the accent colour.
+    Path(u32),
+    /// These paths; the rest fade.
+    Set(&'a [bool]),
+}
+
+pub fn group(d: &Loaded, title: &str, dead: bool, paths: impl Iterator<Item = u32>) -> Group {
+    let size = |p: u32| d.snapshot.nar_size[p as usize];
+    let mut top: Vec<u32> = paths.collect();
+    let bytes = top.iter().map(|&p| size(p)).sum();
+    let n = top.len();
+    top.sort_unstable_by_key(|&p| (std::cmp::Reverse(size(p)), p));
+    top.truncate(KEEP);
+    Group {
+        title: title.into(),
+        dead,
+        bytes,
+        paths: n,
+        top,
+    }
+}
+
+/// The whole store: what is dead and what is kept.
+pub fn whole_store(d: &Loaded) -> Vec<Group> {
+    let all = || 0..d.snapshot.len() as u32;
+    let dead = |p: &u32| d.analysis.mask[*p as usize] == 0;
+    let mut groups = vec![
+        group(d, "dead", true, all().filter(dead)),
+        group(d, "kept", false, all().filter(|p| !dead(p))),
+    ];
+    groups.sort_by_key(|g| std::cmp::Reverse(g.bytes));
+    groups
+}
+
+/// A rectangle in columns and half-rows.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Box2 {
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+}
+
+/// Squarified layout: areas in proportion to `sizes` (biggest first),
+/// keeping every box as close to square as it can.
+fn squarify(sizes: &[f64], area: Box2) -> Vec<Box2> {
+    let total: f64 = sizes.iter().sum();
+    let mut out = Vec::with_capacity(sizes.len());
+    if total <= 0.0 || area.w <= 0.0 || area.h <= 0.0 {
+        return out;
+    }
+    let scale = area.w * area.h / total;
+    let mut rest = area;
+    let mut i = 0;
+    while i < sizes.len() {
+        let side = rest.w.min(rest.h).max(1e-9);
+        // Add boxes to the strip while that keeps its worst one squarer.
+        let worst = |sum: f64, max: f64, min: f64| {
+            let s2 = side * side;
+            (s2 * max / (sum * sum)).max(sum * sum / (s2 * min.max(1e-9)))
+        };
+        let first = sizes[i] * scale;
+        let (mut sum, mut best, mut j) = (first, worst(first, first, first), i + 1);
+        while j < sizes.len() {
+            let next = sizes[j] * scale;
+            let w = worst(sum + next, first, next);
+            if w > best {
+                break;
+            }
+            sum += next;
+            best = w;
+            j += 1;
+        }
+        let across = sum / side;
+        let mut at = 0.0;
+        for &s in &sizes[i..j] {
+            let len = if sum > 0.0 { s * scale / across } else { 0.0 };
+            out.push(if rest.w >= rest.h {
+                Box2 {
+                    x: rest.x,
+                    y: rest.y + at,
+                    w: across,
+                    h: len,
+                }
+            } else {
+                Box2 {
+                    x: rest.x + at,
+                    y: rest.y,
+                    w: len,
+                    h: across,
+                }
+            });
+            at += len;
+        }
+        if rest.w >= rest.h {
+            rest.x += across;
+            rest.w = (rest.w - across).max(0.0);
+        } else {
+            rest.y += across;
+            rest.h = (rest.h - across).max(0.0);
+        }
+        i = j;
+    }
+    out
+}
+
+/// Whole columns and half-rows, with a gap after each box.
+#[derive(Debug, Clone, Copy)]
+struct Cells {
+    x0: usize,
+    y0: usize,
+    x1: usize,
+    y1: usize,
+}
+
+fn cells(b: Box2) -> Cells {
+    let r = |v: f64| v.round().max(0.0) as usize;
+    let (x0, y0) = (r(b.x), r(b.y));
+    let (x1, y1) = (r(b.x + b.w), r(b.y + b.h));
+    let gap = |a: usize, b: usize| b.saturating_sub(1).max(a);
+    Cells {
+        x0,
+        y0,
+        x1: gap(x0, x1),
+        y1: gap(y0, y1),
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum State {
+    Kept,
+    Shared,
+    Dead,
+}
+
+/// From strong (`0`) to faint (`1`).
+fn shade(t: &Theme, s: State, k: f64) -> Color {
+    let lerp = |a: (u8, u8, u8), b: (u8, u8, u8)| {
+        let m = |x: u8, y: u8| (x as f64 + (y as f64 - x as f64) * k) as u8;
+        Color::Rgb(m(a.0, b.0), m(a.1, b.1), m(a.2, b.2))
+    };
+    if matches!(t.live, Color::Rgb(..)) {
+        match s {
+            State::Kept => lerp((64, 142, 108), (48, 92, 80)),
+            State::Shared => lerp((190, 142, 58), (124, 98, 56)),
+            State::Dead => lerp((168, 76, 80), (96, 58, 66)),
+        }
+    } else {
+        let pick = |a: u8, b: u8| Color::Indexed(if k < 0.5 { a } else { b });
+        match s {
+            State::Kept => pick(29, 23),
+            State::Shared => pick(136, 94),
+            State::Dead => pick(131, 52),
+        }
+    }
+}
+
+/// A box the cursor is not about: its own colour, most of the way to the
+/// background.
+fn faded(t: &Theme, c: Color) -> (Color, Color) {
+    match c {
+        Color::Rgb(r, g, b) if matches!(t.live, Color::Rgb(..)) => {
+            let m = |x: u8, y: u8| (x as f64 * 0.34 + y as f64 * 0.66) as u8;
+            (
+                Color::Rgb(m(r, 42), m(g, 46), m(b, 55)),
+                Color::Rgb(128, 133, 148),
+            )
+        }
+        _ => (Color::Indexed(237), Color::Indexed(244)),
+    }
+}
+
+struct Painted {
+    at: Cells,
+    color: Color,
+    ink: Color,
+    /// Without colour: what fills the box.
+    fill: &'static str,
+    /// The name, and shorter ones for when it doesn't fit.
+    names: Vec<String>,
+    size: String,
+}
+
+impl Painted {
+    fn name(&self, w: usize) -> &str {
+        let fits = self.names.iter().find(|n| n.width() <= w);
+        fits.or(self.names.last()).map_or("", |s| s)
+    }
+}
+
+pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], hi: Highlight) {
+    let (w, h) = (area.width as usize, area.height as usize);
+    if w < 4 || h < 1 {
+        return;
+    }
+    let groups: Vec<&Group> = groups.iter().filter(|g| g.bytes > 0).collect();
+    let sizes: Vec<f64> = groups.iter().map(|g| g.bytes as f64).collect();
+    let whole = Box2 {
+        x: 0.0,
+        y: 0.0,
+        w: w as f64,
+        h: (h * 2) as f64,
+    };
+    let mut painted: Vec<Painted> = Vec::new();
+    let mut titles: Vec<(usize, usize, usize, &Group)> = Vec::new();
+    for (g, b) in groups.iter().zip(squarify(&sizes, whole)) {
+        // On whole rows, so a heading has a line to itself.
+        let c = cells(b);
+        let (x0, x1) = (c.x0, if b.x + b.w >= w as f64 - 0.5 { w } else { c.x1 });
+        let (y0, y1) = (c.y0.div_ceil(2), c.y1.div_ceil(2).min(h));
+        if x1 <= x0 || y1 <= y0 {
+            continue;
+        }
+        let headed = groups.len() > 1 && y1 - y0 >= 3 && x1 - x0 >= 12;
+        if headed {
+            titles.push((x0, y0, x1 - x0, g));
+        }
+        let top = y0 + usize::from(headed);
+        let inner = Box2 {
+            x: x0 as f64,
+            y: (top * 2) as f64,
+            // One past the edge: the last box in a row needs no gap.
+            w: (x1 - x0) as f64 + 1.0,
+            h: ((y1 - top) * 2) as f64 + 1.0,
+        };
+        // As many boxes as are still visible at this size.
+        let per = inner.w * inner.h / g.bytes as f64;
+        let size = |p: u32| d.snapshot.nar_size[p as usize];
+        let n = g.top.partition_point(|&p| size(p) as f64 * per >= 6.0);
+        let shown: u64 = g.top[..n].iter().map(|&p| size(p)).sum();
+        let mut tiles: Vec<(u64, Option<u32>)> =
+            g.top[..n].iter().map(|&p| (size(p), Some(p))).collect();
+        // The rest goes last, in the corner, however big it is.
+        if g.bytes > shown {
+            tiles.push((g.bytes - shown, None));
+        }
+        let sizes: Vec<f64> = tiles.iter().map(|t| t.0 as f64).collect();
+        let biggest = tiles.first().map_or(1, |t| t.0).max(1) as f64;
+        for ((b, p), at) in tiles.iter().zip(squarify(&sizes, inner)) {
+            let mut at = cells(at);
+            at.x1 = at.x1.min(x1);
+            at.y1 = at.y1.min(y1 * 2);
+            // Too thin for a gap: left out, or it would run into the next.
+            if at.x1.saturating_sub(at.x0) < 1 || at.y1.saturating_sub(at.y0) < 1 {
+                continue;
+            }
+            let state = match p.map(|p| d.analysis.mask[p as usize]) {
+                None if g.dead => State::Dead,
+                None => State::Kept,
+                Some(0) => State::Dead,
+                Some(m) if m.count_ones() > 1 => State::Shared,
+                Some(_) => State::Kept,
+            };
+            let k = 1.0 - (*b as f64 / biggest).sqrt();
+            let mut color = match p {
+                Some(_) => shade(t, state, k),
+                // A mix of everything small: no colour of its own.
+                None if matches!(t.live, Color::Rgb(..)) => Color::Rgb(66, 72, 88),
+                None => Color::Indexed(239),
+            };
+            let mut ink = Color::Indexed(255);
+            match hi {
+                Highlight::Path(want) if *p == Some(want) => {
+                    (color, ink) = (t.accent, Color::Indexed(235));
+                }
+                Highlight::Set(set) if !p.is_some_and(|p| set[p as usize]) => {
+                    (color, ink) = faded(t, color);
+                }
+                _ => {}
+            }
+            painted.push(Painted {
+                at,
+                color,
+                ink,
+                fill: match state {
+                    State::Kept => "▓",
+                    State::Shared => "▒",
+                    State::Dead => "░",
+                },
+                names: match p {
+                    Some(p) => {
+                        let full = d.snapshot.display_name(*p);
+                        let (name, version) = package(full);
+                        let mut v = vec![full.to_string(), format!("{name} {version}"), name];
+                        // A long hash-like version is no use in a box.
+                        if full.width() > 26 {
+                            v.remove(0);
+                        }
+                        v
+                    }
+                    None => {
+                        let n = count((g.paths - n) as u64);
+                        vec![format!("{n} smaller"), format!("{n} more"), "more".into()]
+                    }
+                },
+                size: bytes(*b),
+            });
+        }
+    }
+
+    // Half-rows to characters.
+    let mut px: Vec<Option<usize>> = vec![None; w * h * 2];
+    for (i, p) in painted.iter().enumerate() {
+        for y in p.at.y0..p.at.y1.min(h * 2) {
+            for x in p.at.x0..p.at.x1.min(w) {
+                px[y * w + x] = Some(i);
+            }
+        }
+    }
+    let buf = f.buffer_mut();
+    for y in 0..h {
+        for x in 0..w {
+            let cell = &mut buf[(area.x + x as u16, area.y + y as u16)];
+            let (a, b) = (px[y * 2 * w + x], px[(y * 2 + 1) * w + x]);
+            let col = |i: usize| painted[i].color;
+            if !t.color {
+                let sym = match (a, b) {
+                    (Some(i), Some(_)) | (Some(i), None) => painted[i].fill,
+                    _ => " ",
+                };
+                cell.set_symbol(sym);
+                continue;
+            }
+            match (a, b) {
+                (Some(i), Some(j)) if col(i) == col(j) => {
+                    cell.set_symbol(" ").set_bg(col(i));
+                }
+                (Some(i), Some(j)) => {
+                    cell.set_symbol("▀").set_fg(col(i)).set_bg(col(j));
+                }
+                (Some(i), None) => {
+                    cell.set_symbol("▀").set_fg(col(i));
+                }
+                (None, Some(j)) => {
+                    cell.set_symbol("▄").set_fg(col(j));
+                }
+                (None, None) => {
+                    cell.set_symbol(" ");
+                }
+            }
+        }
+    }
+    for p in &painted {
+        // Text goes on rows the box fills completely.
+        let (top, bottom) = (p.at.y0.div_ceil(2), (p.at.y1 / 2).min(h));
+        let width = p.at.x1.saturating_sub(p.at.x0).saturating_sub(2);
+        let rows = bottom.saturating_sub(top);
+        if rows == 0 || width < 4 {
+            continue;
+        }
+        let style = if t.color {
+            Style::new().fg(p.ink).bg(p.color)
+        } else {
+            Style::new()
+        };
+        let x = area.x + p.at.x0 as u16 + 1;
+        let mut put = |row: usize, s: &str, style: Style| {
+            buf.set_stringn(x, area.y + (top + row) as u16, s, width, style);
+        };
+        // Cut short, but never to something unreadable.
+        let name = p.name(width);
+        let name: String = if name.width() <= width {
+            name.to_string()
+        } else if width >= 6 {
+            name.chars().take(width - 1).chain(['…']).collect()
+        } else {
+            continue;
+        };
+        let one = format!("{name} {}", p.size);
+        if rows == 1 || (rows < 3 && one.width() <= width) {
+            put(0, if one.width() <= width { &one } else { &name }, style);
+        } else {
+            // A little air above the name when the box is tall.
+            let first = usize::from(rows >= 5);
+            put(first, &name, style.add_modifier(Modifier::BOLD));
+            if p.size.width() <= width {
+                put(first + 1, &p.size, style);
+            }
+        }
+    }
+    for (x, y, width, g) in titles {
+        let s = format!("{} · {}", g.title, bytes(g.bytes));
+        let style = if g.dead { t.dead() } else { t.live() };
+        let style = style.add_modifier(Modifier::BOLD);
+        buf.set_stringn(area.x + x as u16, area.y + y as u16, s, width, style);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn boxes_fill_the_area_in_proportion() {
+        let area = Box2 {
+            x: 3.0,
+            y: 5.0,
+            w: 120.0,
+            h: 40.0,
+        };
+        let sizes = [50.0, 20.0, 10.0, 10.0, 5.0, 3.0, 1.0, 1.0];
+        let out = squarify(&sizes, area);
+        assert_eq!(out.len(), sizes.len());
+        for (b, s) in out.iter().zip(sizes) {
+            assert!((b.w * b.h - s * 48.0).abs() < 1e-6, "{b:?}");
+            assert!(b.x >= 3.0 - 1e-9 && b.x + b.w <= 123.0 + 1e-6);
+            assert!(b.y >= 5.0 - 1e-9 && b.y + b.h <= 45.0 + 1e-6);
+            let ratio = (b.w / b.h).max(b.h / b.w);
+            assert!(ratio < 5.0, "too thin: {b:?}");
+        }
+    }
+}

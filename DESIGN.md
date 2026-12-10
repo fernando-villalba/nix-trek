@@ -311,23 +311,43 @@ The UI ideas we're building on, and what each one becomes here.
 
 ## 6. Layout
 
-One frame, five zones. Every page fills the same frame; home swaps the
-list and inspector for cards.
-
 ```
- ① nix-trek   4.8 GiB ███▓▓░░░░   kept 1.6 GiB · dead 3.1 GiB      NixOS · Nix 2.31.5
-╭ ¹home  ²generations  ³space ────────────────────────────╮╭ inspector ─────────╮
-│ ② TREK TRAIL  space › system generations                ││ ④ INSPECTOR       │
-│                                                         ││ card for whatever │
-│ ③ MAIN LIST                                             ││ is selected       │
-│   the page's rows; ⏎ drills in                          ││                   │
-╰─────────────────────────────────────────────────────────╯╰───────────────────╯
+ ① nix-trek  [1 home]  2 generations  3 space        4.8 GiB · 3.1 GiB dead · NixOS
+╭ ② space › system generations ───────────────────────────╮╭ inspector ─────────╮
+│ ③ LIST     ■ system generations ━━━━─────────   864 MiB ││ ④ everything about │
+│            ■ dead               ━━━━━━━━━━━━━   3.1 GiB ││ the selection      │
+╰─────────────────────────────────────────────────────────╯╰────────────────────╯
+╭ ⑥ MAP ────────────────────────────────────────────────────────────────────────╮
+│ ███████████████ ████████ █████ ███ ▓▓▓▓▓▓▓ ████ ▓▓▓ ▓▓ ██                       │
+╰───────────────────────────────────────────────────────────────────────────────╯
  ⑤ ↑↓ move  ⏎ open  w why  f frees  / search  c nix commands  ? help  q quit
 ```
 
+**No dead space, at any size (decided 2026-12-10).** Home's first version
+was a text card per page: nine lines on a 320×75 screen. The rules since:
+
+- **Show, then say.** The first thing on home is a picture of the store.
+- **A bigger screen shows more, not wider.** Words take the room they
+  need; the map takes the rest, with as many boxes as are still visible
+  at that size. 60×16 gets the map and one list; 96×22 adds the history;
+  180×44 adds what's installed, the biggest things and when it all arrived.
+- **Bars fill the gap between a name and its number,** so the eye has
+  something to follow and the size shows before it is read.
+- **Every page gets a map of what it is about** when there's room: the
+  store (space, roots), what a path needs, what removing a root frees,
+  what's already here for a build. The cursor lights up its part.
+- **Looked at, in colour, before it's called done:** `scripts/shot.py`
+  turns a snapshot into a picture at any size. A test fails when home is
+  less than 40% full at any of seven sizes.
+
+**The map** is a squarified treemap: a box's area is its size, its colour
+its state. Good for "what dominates", poor for exact comparison, so the
+boxes carry sizes and the lists keep the ranking. Drawn in half-rows. What
+is too small to see is one grey box, last, with the count.
+
 | Zone | Job | Rules |
 |---|---|---|
-| ① Headline | one line: how big, how much dead, anything wrong | left out on home, whose cards say it better; what doesn't fit goes, least important first; unreadable roots always show |
+| ① Header | the pages, and the headline: how big, how much dead | one line; the headline is left out on home, which says it better; what doesn't fit goes, least important first; unreadable roots always show |
 | ② Trek trail | where you are and how you got here | Esc walks back one step; clicking a crumb jumps |
 | ③ Main list | the view's rows | every number labelled; bundles named "biggest + N paths" |
 | ④ Inspector | full card for the selection | same card layout everywhere; collapses under ~110 columns |
@@ -392,9 +412,9 @@ Each page answers a question a newcomer would ask out loud:
 
 | Page | Question | State |
 |---|---|---|
-| **Home** | how is my system doing? | built: a card per page, side by side when there's room; only pages that exist get a card |
+| **Home** | how is my system doing? | built: the map, every generation with what it changed, and "worth knowing" in plain sentences. An aggregate, not a menu of the other pages |
 | **Installed** | what do I have? | step 3 |
-| **Generations** | what can I go back to, and what changed? | the list is built; "what changed" is step 2 |
+| **Generations** | what can I go back to, and what changed? | built: each generation says what it changed from the one before, in packages. Comparing any two is still to come |
 | **Space** | what's taking up room, and what can go? | built: the breakdown, with the roots and the sharing map one step in; cleanup is step 4 |
 
 What a path needs, what building it takes and why it's here are questions
@@ -1233,6 +1253,14 @@ the screens.
   can name a `.drv` that isn't here while another that makes the same
   output is, so nix-trek looks through every recipe's outputs (Nix:
   `--valid-derivers`).
+- **What a generation changed** compares the packages in the environment
+  itself (the system's `system-path`, a profile's own list), not all the
+  hundreds of paths behind it, and treats a package's outputs (`-man`,
+  `-doc`) as one package. Same packages but different paths reads
+  "settings only".
+- **Worth knowing** (`insights.rs`): what can be cleaned up and its biggest
+  piece, what the older generations cost, the one other thing holding the
+  most, a pending restart, identical generations. Never more than eight.
 - Home, Generations and Space replace the overview and roots tabs; the
   header is one line; `?` is per page, with topics that open (section 7).
 - Generations with identical contents share one store path and so one row;
@@ -1247,7 +1275,8 @@ the screens.
 ### Next, in order
 
 1. ~~**New frame and help**: home, Space, `?` per page.~~ Done.
-2. **Generations**: what changed between any two, in plain words.
+2. ~~**Generations**: what changed, in plain words.~~ Done against the
+   generation before; comparing *any* two is still to come.
 3. **Installed**: what you declared, your profiles, what came with NixOS.
    First test whether `definitionsWithLocations` can reliably tell the
    first from the last.

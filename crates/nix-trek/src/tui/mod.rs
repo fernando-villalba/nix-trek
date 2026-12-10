@@ -3,7 +3,9 @@
 mod app;
 mod clipboard;
 mod help;
+mod home;
 mod theme;
+mod treemap;
 mod ui;
 
 use std::time::Duration;
@@ -159,13 +161,6 @@ fn on_key(app: &mut App, k: KeyEvent) {
         KeyCode::PageUp => app.move_by(-(app.page as isize)),
         KeyCode::Home | KeyCode::Char('g') => app.move_to(0),
         KeyCode::End | KeyCode::Char('G') => app.move_to(usize::MAX),
-        // Home's cards sit side by side when there's room: ← → move too.
-        KeyCode::Right | KeyCode::Char('l') if app.level().view == app::View::Home => {
-            app.move_by(1);
-        }
-        KeyCode::Left | KeyCode::Char('h') if app.level().view == app::View::Home => {
-            app.move_by(-1);
-        }
         KeyCode::Enter | KeyCode::Right | KeyCode::Char('l') => app.open(),
         KeyCode::Esc | KeyCode::Left | KeyCode::Backspace | KeyCode::Char('h') => app.back(),
         KeyCode::Char(c @ '1'..='9') => {
@@ -231,7 +226,9 @@ pub fn snapshot(opts: LoadOptions, size: &str, keys: &str) -> Result<String, Str
         w.parse().map_err(|_| "bad width")?,
         h.parse().map_err(|_| "bad height")?,
     );
-    let mut app = App::new(opts, Theme::new(false, false), false);
+    // `NIX_TREK_SNAPSHOT_COLOR=1`: with colours, as escape codes.
+    let color = std::env::var_os("NIX_TREK_SNAPSHOT_COLOR").is_some();
+    let mut app = App::new(opts, Theme::new(color, color), false);
     // Wait for the background load, then for the sharing map that follows.
     match app.rx.recv_timeout(Duration::from_secs(120)) {
         Ok(m) => app.on_msg(m),
@@ -251,6 +248,9 @@ pub fn snapshot(opts: LoadOptions, size: &str, keys: &str) -> Result<String, Str
         for y in 0..buf.area.height {
             let mut line = String::new();
             for x in 0..buf.area.width {
+                if color {
+                    line.push_str(&escape(buf[(x, y)].style()));
+                }
                 line.push_str(buf[(x, y)].symbol());
             }
             out.push_str(line.trim_end());
@@ -284,6 +284,30 @@ pub fn snapshot(opts: LoadOptions, size: &str, keys: &str) -> Result<String, Str
         frame(&mut app, &mut out)?;
     }
     Ok(out)
+}
+
+/// A cell's style as a terminal escape code.
+fn escape(s: ratatui::style::Style) -> String {
+    use ratatui::style::{Color, Modifier};
+    let mut v = vec!["0".to_string()];
+    for (c, base) in [(s.fg, 38), (s.bg, 48)] {
+        match c {
+            Some(Color::Rgb(r, g, b)) => v.push(format!("{base};2;{r};{g};{b}")),
+            Some(Color::Indexed(i)) => v.push(format!("{base};5;{i}")),
+            _ => {}
+        }
+    }
+    for (m, code) in [
+        (Modifier::BOLD, "1"),
+        (Modifier::DIM, "2"),
+        (Modifier::UNDERLINED, "4"),
+        (Modifier::REVERSED, "7"),
+    ] {
+        if s.add_modifier.contains(m) {
+            v.push(code.into());
+        }
+    }
+    format!("\x1b[{}m", v.join(";"))
 }
 
 #[cfg(test)]
@@ -782,30 +806,96 @@ mod tests {
     }
 
     #[test]
-    fn home_sums_up_and_opens_every_page() {
+    fn home_fills_every_size_and_leads_on() {
         let mut a = app();
         press(&mut a, KeyCode::Char('1'));
-        for (w, h) in [(60, 16), (100, 30), (200, 50)] {
+        for (w, h) in [
+            (60, 16),
+            (80, 24),
+            (100, 30),
+            (137, 41),
+            (150, 45),
+            (200, 55),
+            (320, 75),
+        ] {
             let s = render(&mut a, w, h);
-            assert!(s.contains("²") && s.contains("³"), "{s}");
-            assert!(s.contains("generation 2 is current"), "{s}");
-            assert!(s.contains("can be cleaned up"), "{s}");
+            assert!(s.contains("your Nix store"), "{s}");
+            assert!(s.contains("391 MiB can be cleaned up"), "{s}");
             assert!(!s.contains("inspector"), "{s}");
+            // No dead space: what isn't text or a box is the gap between.
+            let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+            term.draw(|f| ui::draw(f, &mut a)).unwrap();
+            let buf = term.backend().buffer();
+            let full = buf
+                .content
+                .iter()
+                .filter(|c| c.symbol() != " " || c.bg != ratatui::style::Color::Reset)
+                .count();
+            let share = full * 100 / buf.content.len();
+            assert!(share >= 40, "{w}x{h} is only {share}% full:\n{s}");
         }
-        let s = render(&mut a, 130, 32);
-        // The fixture's systems differ, but their boot files can't be
-        // compared (they don't exist), so: switched, no reboot warning.
-        assert!(s.contains("started in generation 1"), "{s}");
-        assert!(!s.contains("reboot"), "{s}");
-        press(&mut a, KeyCode::Enter);
-        assert_eq!(a.tab, Tab::Generations);
-        press(&mut a, KeyCode::Char('1'));
-        press(&mut a, KeyCode::Right);
+        // ↓ reaches the generations at any size, and ⏎ opens them.
+        press(&mut a, KeyCode::End);
+        assert!(matches!(a.selected_row(), Some(app::Row::Gen(_))));
+        for (w, h) in [(60, 16), (80, 24), (137, 41), (320, 75)] {
+            assert!(render(&mut a, w, h).contains("first one kept"));
+        }
+        // Enter on what's worth knowing shows more of it.
+        press(&mut a, KeyCode::Home);
         press(&mut a, KeyCode::Enter);
         assert_eq!(a.tab, Tab::Space);
-        // Elsewhere the headline is one line.
-        let s = render(&mut a, 130, 32);
-        assert!(s.lines().next().unwrap().contains("dead"), "{s}");
+        let s = render(&mut a, 130, 40);
+        assert!(s.contains("space › dead"), "{s}");
+        assert!(s.contains("everything dead"), "{s}");
+        // The headline is in the header everywhere else.
+        assert!(s.lines().next().unwrap().contains("391 MiB dead"), "{s}");
+    }
+
+    #[test]
+    fn every_page_draws_at_every_size_in_colour_and_without() {
+        for color in [true, false] {
+            let mut a = App::new_with(trek_core::fixture::loaded(), Theme::new(color, color));
+            a.rebuild_rows();
+            for keys in [
+                "", "2", "3", "1\n", "2\n", "2f", "2w", "3\n", "/fire\n", "/fire\nb",
+            ] {
+                a.switch_tab(Tab::Space);
+                a.switch_tab(Tab::Home);
+                a.stack.truncate(1);
+                a.move_to(0);
+                for c in keys.chars() {
+                    press(
+                        &mut a,
+                        match c {
+                            '\n' => KeyCode::Enter,
+                            c => KeyCode::Char(c),
+                        },
+                    );
+                }
+                for (w, h) in [
+                    (60, 16),
+                    (80, 24),
+                    (97, 23),
+                    (137, 41),
+                    (180, 44),
+                    (320, 75),
+                ] {
+                    render(&mut a, w, h);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_generation_says_what_changed() {
+        let mut a = app();
+        press(&mut a, KeyCode::Char('2'));
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("WHAT CHANGED"), "{s}");
+        assert!(s.contains("firefox 145.0 → 146.0"), "{s}");
+        assert!(s.contains("what changed"), "{s}");
+        // And the map under the list is of what it needs.
+        assert!(s.contains("needs"), "{s}");
     }
 
     #[test]

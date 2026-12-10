@@ -801,7 +801,8 @@ fn runs(mut gens: Vec<u32>) -> String {
     out.join(", ")
 }
 
-fn singular(c: Category) -> &'static str {
+/// "dev shell": one root of a kind.
+pub fn singular(c: Category) -> &'static str {
     match c {
         Category::SystemGenerations => "system generation",
         Category::ProfileGenerations => "profile generation",

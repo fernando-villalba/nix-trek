@@ -15,8 +15,11 @@ use trek_core::roots::{Category, RootKind, tilde};
 use trek_core::sharing::Sharing;
 use unicode_width::UnicodeWidthStr;
 
-use super::app::{App, Bucket, CommandMenu, Link, MenuItem, Row, SHARED_SECTION, Tab, View};
+use super::app::{
+    App, Bucket, CommandMenu, GenRow, Link, MenuItem, Row, SHARED_SECTION, Tab, View,
+};
 use super::theme::Theme;
+use super::treemap::Highlight;
 
 const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 /// Below this width the inspector hides unless asked for with `i`.
@@ -40,24 +43,10 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     ])
     .areas(area);
     draw_header(f, app, header);
-
-    let home = app.level().view == View::Home && app.data.is_some();
-    let show_inspector = !home && app.inspector.unwrap_or(area.width >= INSPECTOR_MIN_WIDTH);
-    let (main, side) = if show_inspector {
-        let side_w = (area.width * 9 / 25).clamp(34, 60);
-        let [m, s] =
-            Layout::horizontal([Constraint::Min(40), Constraint::Length(side_w)]).areas(body);
-        (m, Some(s))
+    if app.level().view == View::Home && app.data.is_some() {
+        super::home::draw(f, app, body);
     } else {
-        (body, None)
-    };
-    if home {
-        draw_home(f, app, main);
-    } else {
-        draw_main(f, app, main);
-    }
-    if let Some(s) = side {
-        draw_inspector(f, app, s);
+        draw_page(f, app, body);
     }
     draw_keys(f, app, keys);
 
@@ -72,6 +61,80 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     if let Some(m) = &app.command {
         draw_command(f, &app.theme, m, area);
     }
+}
+
+/// A list page: the list and the inspector, and under them a map of what
+/// the page is about. The map gets what the list doesn't need, and on a
+/// tall screen a share in any case.
+fn draw_page(f: &mut Frame, app: &mut App, area: Rect) {
+    let show_inspector = app.inspector.unwrap_or(area.width >= INSPECTOR_MIN_WIDTH);
+    let need = (app.level().rows.len() as u16)
+        .saturating_add(3)
+        .max(if show_inspector { 21 } else { 0 });
+    let left = area.height.saturating_sub(need);
+    let lower = if app.data.is_none() || app.page_map().is_none() {
+        0
+    } else if left >= 8 {
+        left
+    } else if area.height >= 34 {
+        area.height * 7 / 20
+    } else {
+        0
+    };
+    let [top, low] = Layout::vertical([Constraint::Fill(1), Constraint::Length(lower)]).areas(area);
+    if show_inspector {
+        let side_w = (area.width * 9 / 25).clamp(38, 60);
+        let [m, s] =
+            Layout::horizontal([Constraint::Min(40), Constraint::Length(side_w)]).areas(top);
+        draw_main(f, app, m);
+        draw_inspector(f, app, s);
+    } else {
+        draw_main(f, app, top);
+    }
+    if lower > 0 {
+        draw_lower(f, app, low);
+    }
+}
+
+fn draw_lower(f: &mut Frame, app: &mut App, area: Rect) {
+    let t = app.theme;
+    let Some(d) = app.data.clone() else { return };
+    let mut map_area = area;
+    // A generation says what it changed: in the inspector, or here when
+    // that is hidden.
+    let inspector = app.inspector.unwrap_or(area.width >= INSPECTOR_MIN_WIDTH);
+    if !inspector
+        && app.level().view == View::Generations
+        && let Some((name, g)) = app.selected_generation()
+    {
+        let change = if area.width >= 110 {
+            let [l, r] = Layout::horizontal([Constraint::Fill(1), Constraint::Fill(1)]).areas(area);
+            map_area = r;
+            l
+        } else {
+            map_area.height = 0;
+            area
+        };
+        super::home::change_panel(f, &t, name, g, change);
+    }
+    if map_area.height < 3 {
+        return;
+    }
+    let Some(m) = app.page_map() else { return };
+    let bytes_in: u64 = m.groups.iter().map(|g| g.bytes).sum();
+    let mut title = vec![Span::styled(format!(" {} ", m.title), t.heading())];
+    if m.groups.len() == 1 {
+        title.push(Span::styled(format!("{} ", bytes(bytes_in)), t.muted()));
+    }
+    let b = super::home::with_legend(&t, title, map_area.width);
+    let inner = b.inner(map_area);
+    f.render_widget(b, map_area);
+    let hi = match (&m.set, m.path) {
+        (Some(s), _) => Highlight::Set(s),
+        (None, Some(p)) => Highlight::Path(p),
+        _ => Highlight::None,
+    };
+    super::treemap::draw(f, &t, &d, inner, &m.groups, hi);
 }
 
 pub fn block<'a>(t: &Theme, title: Line<'a>) -> Block<'a> {
@@ -105,328 +168,93 @@ fn platform(d: &Loaded) -> String {
     format!(" {os} · {nix}{src} ")
 }
 
-/// One line: the name, the headline (except on home, whose cards have it),
-/// and the platform.
+/// One line: the name, the pages, and what matters wherever you are.
 fn draw_header(f: &mut Frame, app: &App, area: Rect) {
     let t = &app.theme;
-    let home = app.level().view == View::Home;
-    let right = app.data.as_deref().map(platform).unwrap_or_default();
-    let mut parts: Vec<Vec<Span>> = vec![vec![Span::styled(" nix-trek", t.accent())]];
+    let width = area.width as usize;
+    let mut left = vec![Span::styled(" nix-trek  ", t.accent())];
+    left.extend(tabs(app));
     let spinner = SPINNER[app.spinner % SPINNER.len()];
     match (&app.data, &app.error) {
-        (None, Some(e)) => parts.push(vec![
-            Span::styled("could not read the store: ", t.warn()),
-            Span::raw(e.clone()),
-        ]),
-        (None, None) => parts.push(vec![
-            Span::styled(spinner, t.accent()),
-            Span::raw(" reading the store and its roots…"),
-        ]),
+        (None, Some(e)) => left.push(Span::styled(
+            format!("  could not read the store: {e}"),
+            t.warn(),
+        )),
+        (None, None) => left.push(Span::styled(
+            format!("  {spinner} reading the store and its roots…"),
+            t.muted(),
+        )),
         (Some(d), _) => {
-            let a = &d.analysis;
             if let Some(e) = &d.roots_error {
-                parts.push(vec![Span::styled(
-                    "⚠ GC roots unreadable, so every number is wrong: ",
+                left.push(Span::styled(
+                    format!("  ▲ GC roots unreadable, so every number is wrong: {e}"),
                     t.warn(),
-                )]);
-                parts.push(vec![Span::raw(e.clone())]);
-            } else if !home {
-                let only: u64 = a.categories.iter().map(|c| c.only_bytes).sum();
-                let mut store = vec![Span::styled(
-                    format!("{}  ", bytes(a.total_bytes)),
-                    t.heading(),
-                )];
-                store.extend(meter(t, only, a.shared_bytes, a.dead_bytes, 16));
-                parts.push(store);
-                parts.push(vec![
-                    Span::styled(format!("kept {}", bytes(a.live_bytes)), t.live()),
-                    Span::raw(" · "),
-                    Span::styled(format!("dead {}", bytes(a.dead_bytes)), t.dead()),
-                ]);
-                if d.system.reboot_pending() {
-                    parts.push(vec![Span::styled("⚠ reboot pending", t.warn())]);
-                }
+                ));
             }
             if d.system.is_root {
-                parts.push(vec![Span::styled("running as root", t.warn())]);
+                left.push(Span::styled("  running as root", t.warn()));
             }
-            let read = age(now().saturating_sub(d.roots_read_at));
-            let fresh = if app.loading {
-                format!("{spinner} refreshing")
-            } else if read == "just now" {
-                "just read".to_string()
-            } else {
-                format!("read {read} ago")
-            };
-            parts.push(vec![Span::styled(fresh, t.muted())]);
         }
     }
-    // Whatever doesn't fit goes, the least important (last) first; then
-    // the platform on the right, if there's still room.
-    let width = area.width as usize;
-    let mut spans: Vec<Span> = Vec::new();
-    let mut used = 0;
-    for (i, part) in parts.into_iter().enumerate() {
-        let pw: usize = part.iter().map(|s| s.content.width()).sum::<usize>() + 3;
-        if i > 0 && used + pw > width {
-            break;
-        }
-        if i > 0 {
-            spans.push(Span::raw("   "));
-        }
-        used += pw;
-        spans.extend(part);
-    }
-    f.render_widget(Paragraph::new(Line::from(spans)), area);
-    if used + right.width() <= width {
-        f.render_widget(
-            Paragraph::new(Line::from(Span::styled(right, t.muted())).right_aligned()),
-            area,
-        );
-    }
-}
+    let used: usize = left.iter().map(|s| s.content.width()).sum();
+    f.render_widget(Paragraph::new(Line::from(left)), area);
 
-// --- home ----------------------------------------------------------------------
-
-/// One card per tab, side by side when there's room.
-fn draw_home(f: &mut Frame, app: &mut App, area: Rect) {
-    let t = app.theme;
-    let b = block(&t, tabs(app));
-    let inner = b.inner(area);
-    f.render_widget(b, area);
     let Some(d) = &app.data else { return };
-    let selected = app.selected_row().cloned();
-    let wide = inner.width >= 120;
-    let card_w = if wide { inner.width / 2 } else { inner.width } as usize;
-    let text_w = card_w.saturating_sub(4);
-    let generations = generations_card(&t, d, text_w);
-    let space = space_card(&t, d, text_w);
-    let (gh, sh) = (generations.len() as u16 + 2, space.len() as u16 + 2);
-    let (g_area, s_area, hint) = if wide {
-        let [top, hint, _] = Layout::vertical([
-            Constraint::Length(gh.max(sh)),
-            Constraint::Length(2),
-            Constraint::Min(0),
-        ])
-        .areas(inner);
-        let [l, r] = Layout::horizontal([Constraint::Fill(1), Constraint::Fill(1)]).areas(top);
-        (l, r, hint)
+    // On the right, as much as fits; the first to go comes first.
+    let read = age(now().saturating_sub(d.roots_read_at));
+    let fresh = if app.loading {
+        format!("{spinner} refreshing")
+    } else if read == "just now" {
+        "just read".to_string()
     } else {
-        let [g, s, hint, _] = Layout::vertical([
-            Constraint::Max(gh),
-            Constraint::Length(sh),
-            Constraint::Length(2),
-            Constraint::Min(0),
-        ])
-        .areas(inner);
-        (g, s, hint)
+        format!("read {read} ago")
     };
-    for (n, tab, question, lines, at) in [
-        (
-            "²",
-            Tab::Generations,
-            "what can I go back to?",
-            generations,
-            g_area,
-        ),
-        ("³", Tab::Space, "what's taking up room?", space, s_area),
-    ] {
-        let on = selected == Some(Row::Card(tab));
-        let title = Line::from(vec![
-            Span::styled(format!(" {n}"), t.accent()),
-            Span::styled(
-                tab.name(),
-                if on {
-                    t.heading().add_modifier(Modifier::UNDERLINED)
-                } else {
-                    t.heading()
-                },
-            ),
-            Span::styled(format!("  {question} "), t.muted()),
-        ]);
-        let mut card = block(&t, title);
-        if on {
-            card = card.border_style(t.accent());
-        }
-        f.render_widget(Paragraph::new(lines).block(card), at);
-    }
-    f.render_widget(
-        Paragraph::new(vec![
-            Line::from(""),
-            Line::from(vec![
-                Span::styled("  New to Nix? ", t.muted()),
-                Span::styled("?", t.accent()),
-                Span::styled(" explains any page, using your own system.", t.muted()),
-            ]),
-        ]),
-        hint,
-    );
-}
-
-fn generations_card<'a>(t: &Theme, d: &Loaded, w: usize) -> Vec<Line<'a>> {
-    const SHOWN: usize = 3;
-    let sets = super::app::generations(d);
-    let mut out = Vec::new();
-    let name_w = sets
-        .iter()
-        .take(SHOWN)
-        .map(|g| g.name.width())
-        .max()
-        .unwrap_or(0)
-        .min(w / 3);
-    for g in sets.iter().take(SHOWN) {
-        let now = match g.current {
-            Some(n) => Span::styled(format!("generation {n} is current"), t.current()),
-            None => Span::raw(plural(g.numbers.len() as u64, "generation", "generations")),
-        };
-        let mut line = vec![
-            Span::styled(
-                format!("{:<name_w$}  ", ellipsize(&g.name, name_w)),
-                t.muted(),
-            ),
-            now,
-        ];
-        if g.current.is_some() && g.older() > 0 {
-            line.push(Span::raw(format!(" · {} older", count(g.older() as u64))));
-        }
-        out.push(Line::from(line));
-    }
-    if sets.is_empty() {
-        out.push(Line::from(Span::styled("no generations found", t.muted())));
-    } else if sets.len() > SHOWN {
-        out.push(Line::from(Span::styled(
-            format!("… and {} more", sets.len() - SHOWN),
-            t.muted(),
-        )));
+    let a = &d.analysis;
+    let mut right: Vec<Span> = vec![
+        Span::styled(platform(d).trim().to_string(), t.muted()),
+        Span::styled(fresh, t.muted()),
+    ];
+    if app.level().view != View::Home {
+        right.push(Span::styled(
+            format!("{} dead", bytes(a.dead_bytes)),
+            t.dead(),
+        ));
+        right.push(Span::styled(bytes(a.total_bytes), t.heading()));
     }
     if d.system.reboot_pending() {
-        out.push(Line::from(Span::styled(
-            "⚠ reboot pending: the kernel or boot files changed",
-            t.warn(),
-        )));
-    } else if let Some(g) = report::status(d).system_generation
-        && g.switched_since_boot
-        && let Some(booted) = g.booted
-    {
-        out.push(Line::from(Span::styled(
-            format!("the machine started in generation {booted}"),
-            t.muted(),
-        )));
+        right.push(Span::styled("▲ restart pending", t.warn()));
     }
-    out
-}
-
-fn space_card<'a>(t: &Theme, d: &Loaded, w: usize) -> Vec<Line<'a>> {
-    let a = &d.analysis;
-    let only: u64 = a.categories.iter().map(|c| c.only_bytes).sum();
-    let size = format!("{}  ", bytes(a.total_bytes));
-    let meter_w = w.saturating_sub(size.width()).clamp(10, 48);
-    let mut l1 = vec![Span::styled(size, t.heading())];
-    l1.extend(meter(t, only, a.shared_bytes, a.dead_bytes, meter_w));
-    let l2 = vec![
-        Span::styled(format!("kept {}", bytes(a.live_bytes)), t.live()),
-        Span::styled(format!(" ({} shared)", bytes(a.shared_bytes)), t.shared()),
-        Span::raw(" · "),
-        Span::styled(format!("dead {}", bytes(a.dead_bytes)), t.dead()),
-    ];
-    let l3 = if d.roots_error.is_some() {
-        Line::from(Span::styled(
-            "⚠ these numbers are wrong: no roots read",
-            t.warn(),
-        ))
-    } else if a.dead_bytes > 0 {
-        Line::from(vec![
-            Span::styled("⚠ ", t.warn()),
-            Span::styled(bytes(a.dead_bytes), t.heading()),
-            Span::raw(" can be cleaned up: nothing needs it"),
-        ])
-    } else {
-        Line::from(Span::styled("✓ nothing to clean up", t.live()))
-    };
-    let mut counts = format!(
-        "{} · {}",
-        plural(a.total_paths as u64, "path", "paths"),
-        plural(d.roots.len() as u64, "root", "roots")
-    );
-    if d.hidden_roots() > 0 {
-        counts.push_str(&format!(" ({} hidden)", d.hidden_roots()));
+    let w = |v: &[Span]| v.iter().map(|s| s.content.width() + 3).sum::<usize>();
+    while !right.is_empty() && used + w(&right) + 1 > width {
+        right.remove(0);
     }
-    vec![
-        Line::from(l1),
-        Line::from(l2),
-        l3,
-        Line::from(Span::styled(counts, t.muted())),
-    ]
-}
-
-/// The store meter with eighth-block edges: kept by one kind, shared, dead.
-pub fn meter<'a>(t: &Theme, only: u64, shared: u64, dead: u64, width: usize) -> Vec<Span<'a>> {
-    let total = (only + shared + dead).max(1) as f64;
-    let w = width as f64;
-    // Cumulative boundaries in eighths of a cell.
-    let b1 = (only as f64 / total * w * 8.0).round() as usize;
-    let b2 = ((only + shared) as f64 / total * w * 8.0).round() as usize;
-    let mut spans = Vec::new();
-    const PART: [&str; 9] = [" ", "▏", "▎", "▍", "▌", "▋", "▊", "▉", "█"];
-    for cell in 0..width {
-        let start = cell * 8;
-        let end = start + 8;
-        let in_seg = |a: usize, b: usize| b.min(end).saturating_sub(a.max(start));
-        let live = in_seg(0, b1);
-        let sh = in_seg(b1, b2);
-        let de = in_seg(b2, width * 8);
-        // Mostly one segment per cell: draw the dominant one; at a boundary
-        // use a partial block in the left colour on the right's background.
-        let (ch, style) = if live == 8 {
-            ("█", t.live())
-        } else if sh == 8 {
-            (if t.color { "█" } else { "▓" }, t.shared())
-        } else if de == 8 {
-            ("░", t.dead())
-        } else if live > 0 && t.color {
-            let right = if sh > 0 { t.shared } else { t.dead };
-            (PART[live], Style::new().fg(t.live).bg(right))
-        } else if sh > 0 && t.color {
-            (PART[sh], Style::new().fg(t.shared).bg(t.dead))
-        } else if live >= sh && live >= de {
-            ("█", t.live())
-        } else if sh >= de {
-            ("▓", t.shared())
-        } else {
-            ("░", t.dead())
-        };
-        // Dead space reads as an empty track, not a solid block.
-        let ch = if de == 8 && t.color { "▁" } else { ch };
-        spans.push(Span::styled(ch, style));
+    right.reverse();
+    let mut line = Vec::new();
+    for (i, s) in right.into_iter().enumerate() {
+        if i > 0 {
+            line.push(Span::styled(" · ", t.muted()));
+        }
+        line.push(s);
     }
-    spans
+    line.push(Span::raw(" "));
+    f.render_widget(Paragraph::new(Line::from(line).right_aligned()), area);
 }
 
 // --- main list -----------------------------------------------------------------
 
-fn tabs<'a>(app: &App) -> Line<'a> {
+fn tabs<'a>(app: &App) -> Vec<Span<'a>> {
     let t = &app.theme;
-    let tab = |n: &str, name: &str, on: bool| {
-        if on {
-            vec![
-                Span::styled(format!(" {n}"), t.accent()),
-                Span::styled(
-                    format!("{name} "),
-                    t.heading().add_modifier(Modifier::UNDERLINED),
-                ),
-            ]
+    let mut v = Vec::new();
+    for (i, tab) in Tab::ALL.into_iter().enumerate() {
+        let n = i + 1;
+        if tab == app.tab {
+            v.push(Span::styled(format!(" {n} {} ", tab.name()), t.pill()));
         } else {
-            vec![
-                Span::styled(format!(" {n}"), t.muted()),
-                Span::styled(format!("{name} "), t.muted()),
-            ]
+            v.push(Span::styled(format!(" {n} "), t.accent()));
+            v.push(Span::styled(format!("{} ", tab.name()), t.muted()));
         }
-    };
-    let spans = Tab::ALL
-        .iter()
-        .zip(["¹", "²", "³"])
-        .flat_map(|(&x, n)| tab(n, x.name(), app.tab == x));
-    Line::from(spans.collect::<Vec<_>>())
+    }
+    v
 }
 
 fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
@@ -442,10 +270,10 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
     }
     .and_then(|p| app.impact_of(p))
     .map_or(0, |i| i.closure_paths);
-    let b = block(&t, tabs(app));
-    let inner = b.inner(area);
-    f.render_widget(b, area);
     let Some(d) = &app.data else {
+        let b = block(&t, Line::default());
+        let inner = b.inner(area);
+        f.render_widget(b, area);
         let msg = if let Some(e) = &app.error {
             vec![
                 Line::from(Span::styled("could not read the store", t.warn())),
@@ -463,21 +291,19 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
         return;
     };
 
-    // Trail.
+    // The trail is the panel's title.
     let mut trail = app.trail();
-    let total = trail.len();
-    let mut dropped = 0;
+    let mut dropped = false;
     while trail.len() > 1
-        && trail.iter().map(|c| c.width() + 3).sum::<usize>() > inner.width as usize
+        && trail.iter().map(|c| c.width() + 3).sum::<usize>() + 8 > area.width as usize
     {
         trail.remove(0);
-        dropped += 1;
+        dropped = true;
     }
-    let mut crumbs = Vec::new();
-    if dropped > 0 {
+    let mut crumbs = vec![Span::raw(" ")];
+    if dropped {
         crumbs.push(Span::styled("… › ", t.muted()));
     }
-    let _ = total;
     for (i, c) in trail.iter().enumerate() {
         if i > 0 {
             crumbs.push(Span::styled(" › ", t.muted()));
@@ -489,22 +315,15 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
         };
         crumbs.push(Span::styled(c.clone(), style));
     }
-    let [trail_area, head_area, list_area, foot_area] = Layout::vertical([
-        Constraint::Length(1),
-        Constraint::Length(2),
-        Constraint::Min(1),
-        Constraint::Length(1),
-    ])
-    .areas(inner);
-    f.render_widget(Paragraph::new(Line::from(crumbs)), trail_area);
-
+    crumbs.push(Span::raw(" "));
+    let frame = block(&t, Line::from(crumbs));
+    let inner = frame.inner(area);
+    let [head_area, list_area] =
+        Layout::vertical([Constraint::Length(1), Constraint::Min(1)]).areas(inner);
     let w = inner.width as usize;
     let level = app.level();
     f.render_widget(
-        Paragraph::new(vec![
-            view_heading(&t, d, &level.view, app.typing, all, w),
-            Line::from(""),
-        ]),
+        Paragraph::new(view_heading(&t, d, &level.view, app.typing, all, w)),
         head_area,
     );
 
@@ -518,12 +337,16 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
         level.offset = level.selected + 1 - height;
     }
     let level = app.level();
+    let sharing = app.sharing.as_ref();
+    let value = |r: &Row| row_value(d, sharing, r);
     let ctx = RowCtx {
-        sharing: app.sharing.as_ref(),
+        sharing,
+        history: &app.history,
         focus: match app.selected_row() {
             Some(Row::Holder(h)) => Some(*h),
             _ => None,
         },
+        max: level.rows.iter().map(value).max().unwrap_or(0).max(1),
     };
     let lines: Vec<Line> = level
         .rows
@@ -545,7 +368,7 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
     // Footer: position, and whether the list was cut.
     let mut foot = vec![Span::styled(
         format!(
-            "{}/{}",
+            " {}/{}",
             level
                 .rows
                 .iter()
@@ -582,7 +405,8 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
             ));
         }
     }
-    f.render_widget(Paragraph::new(Line::from(foot)).right_aligned(), foot_area);
+    foot.push(Span::raw(" "));
+    f.render_widget(frame.title_bottom(Line::from(foot).right_aligned()), area);
 }
 
 fn heading_cols<'a>(t: &Theme, left: &str, cols: &[(&str, usize)], w: usize) -> Line<'a> {
@@ -597,12 +421,9 @@ fn heading_cols<'a>(t: &Theme, left: &str, cols: &[(&str, usize)], w: usize) -> 
     Line::from(Span::styled(s, t.muted()))
 }
 
-/// Which optional overview columns fit: the share bar, the path count.
-/// The label ("channels (nixpkgs sources)") always gets its room first.
-fn overview_columns(w: usize) -> (bool, bool) {
-    const LABEL: usize = 34;
-    let base = LABEL + 7 + 11; // label, share %, size
-    (w >= base + 14 + 12, w >= base + 14)
+/// Whether the path count fits next to the space page's other columns.
+fn overview_paths(w: usize) -> bool {
+    w >= 66
 }
 
 fn view_heading<'a>(
@@ -615,11 +436,8 @@ fn view_heading<'a>(
 ) -> Line<'a> {
     match view {
         View::Space => {
-            let (bar, paths) = overview_columns(w);
+            let paths = overview_paths(w);
             let mut cols: Vec<(&str, usize)> = Vec::new();
-            if bar {
-                cols.push(("", 10));
-            }
             cols.push(("share", 5));
             cols.push(("size", 9));
             if paths {
@@ -630,11 +448,11 @@ fn view_heading<'a>(
         View::Home => Line::default(),
         View::AllRoots | View::Category(_) | View::Generations => {
             let mut cols = vec![("frees alone", 11), ("with deps", 9)];
-            if w >= BAR_MIN_WIDTH {
-                cols.insert(0, ("▓ alone ░ shared", BAR));
+            if matches!(view, View::Generations) && w >= GEN_AGE_WIDTH {
+                cols.insert(0, ("made", 14));
             }
             let what = match view {
-                View::Generations => "GENERATION",
+                View::Generations => "GENERATION   WHAT CHANGED",
                 _ => "ROOT",
             };
             heading_cols(t, what, &cols, w)
@@ -797,12 +615,63 @@ fn holder_style(t: &Theme, d: &Loaded, h: &Holder) -> Style {
 /// cursor is on (its groups are marked).
 struct RowCtx<'s> {
     sharing: Option<&'s Sharing>,
+    history: &'s [trek_core::history::Profile],
     focus: Option<usize>,
+    /// The biggest row's size: the length of a full bar.
+    max: u64,
 }
 
-/// The alone/shared bar on root rows, when the list is wide enough.
-const BAR: usize = 16;
-const BAR_MIN_WIDTH: usize = 96;
+/// From this width a generation's row says when it was made.
+const GEN_AGE_WIDTH: usize = 70;
+
+/// What a row's bar measures.
+fn row_value(d: &Loaded, sharing: Option<&Sharing>, row: &Row) -> u64 {
+    let a = &d.analysis;
+    match row {
+        Row::Bucket(Bucket::Only(c)) => a
+            .categories
+            .iter()
+            .find(|x| x.category == *c)
+            .map_or(0, |x| x.only_bytes),
+        Row::Bucket(Bucket::Shared) => a.shared_bytes,
+        Row::Bucket(Bucket::Dead) => a.dead_bytes,
+        Row::Holder(h) => {
+            let h = &a.holders[*h];
+            h.closure_bytes.max(h.frees_alone_bytes)
+        }
+        Row::Path(p) => d.snapshot.nar_size[*p as usize],
+        Row::Dep(dep) => dep.closure_bytes,
+        Row::Recipe(_, r) => r.unwrap_or(0),
+        Row::Group(g) => sharing.map_or(0, |s| s.groups[*g as usize].bytes),
+        _ => 0,
+    }
+}
+
+/// `columns`, with a bar between the name and the numbers when there's
+/// room: it leads the eye across and shows the size at a glance.
+fn columns_bar<'a>(
+    t: &Theme,
+    left: Vec<Span<'a>>,
+    parts: &[(f64, Style)],
+    right: Vec<(Span<'a>, usize)>,
+    w: usize,
+) -> Line<'a> {
+    let right_w: usize = right.iter().map(|(_, cw)| cw + 2).sum();
+    let avail = w.saturating_sub(right_w + 1);
+    let name_w = (avail * 9 / 20).clamp(36, 64);
+    let bar_w = avail.saturating_sub(name_w);
+    if bar_w < 10 {
+        return columns(left, right, w);
+    }
+    let mut spans = columns(left, vec![], name_w).spans;
+    spans.extend(super::home::bar(t, parts, bar_w));
+    spans.push(Span::raw(" "));
+    for (s, cw) in right {
+        let c = ellipsize(&s.content, cw);
+        spans.push(Span::styled(format!("  {c:>cw$}"), s.style));
+    }
+    Line::from(spans)
+}
 
 /// The width of the "kept by" column of sharing groups.
 fn kept_width(w: usize) -> usize {
@@ -812,6 +681,7 @@ fn kept_width(w: usize) -> usize {
 fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, cx: &RowCtx, w: usize) -> Line<'a> {
     let a = &d.analysis;
     let s = &d.snapshot;
+    let frac = |v: u64| v as f64 / cx.max as f64;
     match row {
         Row::Section(sec) if sec == SHARED_SECTION => {
             // A heading with its own columns: the groups below line up
@@ -842,12 +712,14 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, cx: &RowCtx, w: u
             };
             let kw = kept_width(w);
             let who = report::describe_group(d, sh, g);
-            columns(
+            columns_bar(
+                t,
                 vec![
                     Span::styled(mark.to_string(), t.accent()),
                     Span::styled("■ ", t.shared()),
                     Span::raw(report::group_name(d, gr)),
                 ],
+                &[(frac(gr.bytes), t.shared())],
                 vec![
                     (Span::raw(bytes(gr.bytes)), 9),
                     (
@@ -858,7 +730,53 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, cx: &RowCtx, w: u
                 w,
             )
         }
-        Row::Card(_) => Line::default(),
+        Row::Insight(_) => Line::default(),
+        Row::Gen(g) => {
+            let Some(it) = cx
+                .history
+                .get(g.profile)
+                .and_then(|p| p.generations.get(g.index))
+            else {
+                return Line::default();
+            };
+            let h = &a.holders[g.holder];
+            let (dot, style) = if it.current {
+                ("●", t.current())
+            } else {
+                ("○", t.muted())
+            };
+            let mut right = vec![
+                (Span::raw(bytes(h.frees_alone_bytes)), 11),
+                (Span::styled(bytes(h.closure_bytes), t.muted()), 9),
+            ];
+            if w >= GEN_AGE_WIDTH {
+                let when = it
+                    .created
+                    .map(|c| age(now().saturating_sub(c)))
+                    .unwrap_or_default();
+                right.insert(0, (Span::styled(when, t.muted()), 14));
+            }
+            let used: usize = right.iter().map(|(_, cw)| cw + 2).sum::<usize>() + 16;
+            let mut left = vec![
+                Span::styled(format!("  {dot} "), style),
+                Span::styled(
+                    format!("{:<11}", it.number),
+                    if it.current { t.current() } else { t.heading() },
+                ),
+            ];
+            let room = w.saturating_sub(used);
+            let mut tags = Vec::new();
+            if it.current {
+                tags.push(Span::styled("current  ", t.current()));
+            }
+            if it.booted {
+                tags.push(Span::styled("started here  ", t.muted()));
+            }
+            let tag_w: usize = tags.iter().map(|s| s.content.width()).sum();
+            left.extend(tags);
+            left.extend(super::home::change_words(t, it, room.saturating_sub(tag_w)));
+            columns(left, right, w)
+        }
         Row::Link(link) => {
             let (name, n) = match link {
                 Link::Roots => (
@@ -920,35 +838,27 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, cx: &RowCtx, w: u
                 ),
             };
             let share = size as f64 / a.total_bytes.max(1) as f64;
-            let cells = (share * 10.0).round() as usize;
-            let bar = format!(
-                "{}{}",
-                "■".repeat(cells.min(10)),
-                "·".repeat(10 - cells.min(10))
-            );
             let pct = if size > 0 && share < 0.005 {
                 "<1%".to_string()
             } else {
                 format!("{:>3.0}%", share * 100.0)
             };
-            let (show_bar, show_paths) = overview_columns(w);
             let mut right = Vec::new();
-            if show_bar {
-                right.push((Span::styled(bar, style), 10));
-            }
             right.push((Span::styled(pct, t.muted()), 5));
             right.push((Span::raw(bytes(size)), 9));
-            if show_paths {
+            if overview_paths(w) {
                 right.push((
                     Span::styled(plural(paths as u64, "path", "paths"), t.muted()),
                     12,
                 ));
             }
-            columns(
+            columns_bar(
+                t,
                 vec![
                     Span::styled(format!("{indent}{glyph} "), style),
                     Span::raw(label),
                 ],
+                &[(frac(size), style)],
                 right,
                 w,
             )
@@ -963,7 +873,7 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, cx: &RowCtx, w: u
                     16,
                 )]
             } else {
-                let mut right = vec![
+                vec![
                     (
                         Span::styled(
                             bytes(h.frees_alone_bytes),
@@ -976,15 +886,19 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, cx: &RowCtx, w: u
                         11,
                     ),
                     (Span::styled(bytes(h.closure_bytes), t.muted()), 9),
-                ];
-                if w >= BAR_MIN_WIDTH
-                    && matches!(view, View::AllRoots | View::Category(_) | View::Generations)
-                {
-                    right.insert(0, (alone_bar(t, d, h), BAR));
-                }
-                right
+                ]
             };
-            columns(vec![Span::styled("  ◆ ", style), Span::raw(desc)], right, w)
+            let left = vec![Span::styled("  ◆ ", style), Span::raw(desc)];
+            if matches!(view, View::Why(_)) {
+                return columns(left, right, w);
+            }
+            // What it frees alone, then what it shares.
+            let shares = h.closure_bytes.saturating_sub(h.frees_alone_bytes);
+            let parts = [
+                (frac(h.frees_alone_bytes), style),
+                (frac(shares), t.shared()),
+            ];
+            columns_bar(t, left, &parts, right, w)
         }
         Row::Path(p) => {
             let m = a.mask[*p as usize];
@@ -1004,7 +918,7 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, cx: &RowCtx, w: u
             }
             let mut left = vec![Span::styled(format!("  {glyph} "), style)];
             left.extend(path_name(t, d, *p));
-            columns(left, right, w)
+            columns_bar(t, left, &[(frac(s.nar_size[*p as usize]), style)], right, w)
         }
         Row::Step(p, from) => {
             let holder = (p == from)
@@ -1032,12 +946,15 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, cx: &RowCtx, w: u
                 Some(b) => Span::raw(bytes(*b)),
                 None => Span::styled("—", t.muted()),
             };
-            columns(
+            let style = state_style(t, a.mask[*p as usize]);
+            columns_bar(
+                t,
                 vec![
-                    Span::styled("  ● ", state_style(t, a.mask[*p as usize])),
+                    Span::styled("  ● ", style),
                     Span::raw(name.trim_end_matches(".drv").to_string()),
                     Span::styled(".drv", t.muted()),
                 ],
+                &[(frac(result.unwrap_or(0)), style)],
                 vec![(size, 9)],
                 w,
             )
@@ -1049,11 +966,14 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, cx: &RowCtx, w: u
             } else {
                 Span::styled("—", t.muted())
             };
-            columns(
+            let rest = dep.closure_bytes.saturating_sub(dep.only_via_bytes);
+            columns_bar(
+                t,
                 [Span::styled("  ● ", style)]
                     .into_iter()
                     .chain(path_name(t, d, dep.path))
                     .collect(),
+                &[(frac(dep.only_via_bytes), style), (frac(rest), t.muted())],
                 vec![
                     (only, 9),
                     (Span::styled(bytes(dep.closure_bytes), t.muted()), 9),
@@ -1082,32 +1002,6 @@ fn path_name<'a>(t: &Theme, d: &Loaded, p: u32) -> Vec<Span<'a>> {
         ));
     }
     v
-}
-
-/// A root's closure as a bar, to scale with the biggest root: ▓ what it
-/// frees alone, ░ what it shares.
-fn alone_bar<'a>(t: &Theme, d: &Loaded, h: &Holder) -> Span<'a> {
-    let max = d
-        .analysis
-        .holders
-        .iter()
-        .map(|h| h.closure_bytes.max(h.frees_alone_bytes))
-        .max()
-        .unwrap_or(1)
-        .max(1);
-    let cells = |b: u64| ((b as f64 / max as f64) * BAR as f64).ceil() as usize;
-    let total = cells(h.closure_bytes.max(h.frees_alone_bytes)).min(BAR);
-    let alone = cells(h.frees_alone_bytes).min(total);
-    let shared = total - alone;
-    // One span, so `columns` keeps it whole; the shared part is drawn with
-    // a lighter glyph, not another colour.
-    let _ = t;
-    Span::raw(format!(
-        "{}{}{}",
-        "▓".repeat(alone),
-        "░".repeat(shared),
-        " ".repeat(BAR - total)
-    ))
 }
 
 // --- inspector --------------------------------------------------------------------
@@ -1147,7 +1041,7 @@ fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect) {
             "Much of the store is needed by several roots at once. This shows which roots share what: none of it can go until all of them do.",
         )],
         Some(Row::Bucket(b)) => bucket_card(&t, d, *b, w),
-        Some(Row::Holder(i)) => {
+        Some(Row::Holder(i) | Row::Gen(GenRow { holder: i, .. })) => {
             let mut card = holder_card(&t, d, *i, w);
             if let Some(sh) = &app.sharing {
                 let n = (0..sh.groups.len())
@@ -1171,6 +1065,18 @@ fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect) {
                         ),
                     );
                 }
+            }
+            if let Some((_, g)) = app.selected_generation() {
+                let at = card
+                    .iter()
+                    .position(|l| {
+                        l.spans
+                            .first()
+                            .is_some_and(|s| s.content.starts_with("shares"))
+                    })
+                    .map_or(card.len(), |i| i + 1);
+                let room = (inner.height as usize).saturating_sub(card.len() + 1);
+                card.splice(at..at, super::home::change_card(&t, g, w, room));
             }
             card
         }
@@ -1524,11 +1430,20 @@ fn path_card<'a>(t: &Theme, d: &Loaded, p: u32, imp: Option<&Impact>, w: usize) 
         .count();
     let children = s.refs.succ(p).iter().filter(|&&c| c != p).count();
     let rel = |arrow: &str, k: &str, v: String, hint: &str| {
+        let v_w = v.width();
         Line::from(vec![
             Span::styled(format!("{arrow} "), t.accent()),
             Span::styled(format!("{k:<w$}", w = LABEL - 2), t.muted()),
             Span::raw(v),
-            Span::styled(format!("  {hint}"), t.muted()),
+            // Only beside its line, never wrapped under it.
+            Span::styled(
+                if LABEL + v_w + 2 + hint.width() <= w {
+                    format!("  {hint}")
+                } else {
+                    String::new()
+                },
+                t.muted(),
+            ),
         ])
     };
     out.push(Line::from(""));
@@ -1613,7 +1528,7 @@ pub fn shown_for(app: &App) -> Option<Shown> {
         Some(Row::Bucket(Bucket::Only(c))) => {
             commands::category(&d.system, *c, profile_of(d, *c).as_deref())
         }
-        Some(Row::Holder(i)) => commands::closure(
+        Some(Row::Holder(i) | Row::Gen(GenRow { holder: i, .. })) => commands::closure(
             &d.system,
             &d.snapshot.full_path(d.analysis.holders[*i].target),
         ),
@@ -1661,7 +1576,9 @@ fn profile_of(d: &Loaded, c: Category) -> Option<String> {
 pub fn path_to_copy(app: &App) -> Option<String> {
     let d = app.data.as_ref()?;
     match app.selected_row()? {
-        Row::Holder(i) => Some(d.snapshot.full_path(d.analysis.holders[*i].target)),
+        Row::Holder(i) | Row::Gen(GenRow { holder: i, .. }) => {
+            Some(d.snapshot.full_path(d.analysis.holders[*i].target))
+        }
         r => r.path().map(|p| d.snapshot.full_path(p)),
     }
 }
@@ -1853,7 +1770,9 @@ pub fn command_menu(app: &mut App) -> Option<CommandMenu> {
         Some(Row::Bucket(Bucket::Only(c))) => Some(c.label().to_string()),
         Some(Row::Bucket(Bucket::Shared)) => Some("shared paths".into()),
         Some(Row::Bucket(Bucket::Dead)) => Some("dead paths".into()),
-        Some(Row::Holder(h)) => Some(report::describe_holder(d, *h)),
+        Some(Row::Holder(h) | Row::Gen(GenRow { holder: h, .. })) => {
+            Some(report::describe_holder(d, *h))
+        }
         Some(Row::Group(g)) => app
             .sharing
             .as_ref()
@@ -1864,7 +1783,7 @@ pub fn command_menu(app: &mut App) -> Option<CommandMenu> {
     if let (Some(name), Some(first)) = (&sel_name, shown_for(app)) {
         let group = format!("for {} (selected)", ellipsize(name, 44));
         let label = match &row {
-            Some(Row::Holder(_) | Row::Dep(_)) => "size",
+            Some(Row::Holder(_) | Row::Gen(_) | Row::Dep(_)) => "size",
             Some(Row::Step(p, from)) if p != from => "why",
             Some(Row::Recipe(..)) => "recipe",
             Some(Row::Path(_) | Row::Step(..) | Row::Group(_)) => "roots",
@@ -2135,7 +2054,7 @@ fn draw_command(f: &mut Frame, t: &Theme, m: &CommandMenu, area: Rect) {
 }
 
 /// The colour for a path's state: dead, shared between kinds, or kept by one.
-fn state_style(t: &Theme, mask: u8) -> Style {
+pub fn state_style(t: &Theme, mask: u8) -> Style {
     if mask == 0 {
         t.dead()
     } else if mask.count_ones() > 1 {

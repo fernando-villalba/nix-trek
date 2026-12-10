@@ -8,11 +8,12 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Clear, Paragraph};
 use trek_core::format::{bytes, count, ellipsize, plural};
+use trek_core::history::Profile;
 use trek_core::load::Loaded;
 use trek_core::report;
 use unicode_width::UnicodeWidthStr;
 
-use super::app::{App, View, generations};
+use super::app::{App, View};
 use super::theme::Theme;
 
 /// The open help: which topic the cursor is on, which are open.
@@ -86,8 +87,14 @@ fn page(view: &View) -> (&'static str, &'static str, Keys) {
     match view {
         View::Home => (
             "home",
-            "How your system is doing: one box per page. Choose one, or press its number.",
-            &[("↑↓", "choose a box"), ("⏎", "open it"), ("/", "search")],
+            "How this machine is doing. The map is everything Nix has stored: the bigger the \
+             box, the more space it takes, and its colour says whether anything needs it.",
+            &[
+                ("↑↓", "choose something"),
+                ("⏎", "see more about it"),
+                ("1 2 3", "the pages"),
+                ("/", "search"),
+            ],
         ),
         View::Space => (
             "space",
@@ -245,15 +252,15 @@ fn frees(d: &Loaded) -> Topic {
     text("Why does removing something free so little?", p)
 }
 
-fn generation(d: &Loaded) -> Topic {
+fn generation(history: &[Profile]) -> Topic {
     let mut p = vec![
         "A saved version of your system, or of a profile. Each time you change it, Nix \
          makes a new generation and keeps the old one, so you can go back. Old ones take \
          up room: a cleanup leaves them alone until they are deleted."
             .into(),
     ];
-    for g in generations(d) {
-        if let Some(c) = g.current {
+    for g in history {
+        if let Some(c) = g.current().map(|g| g.number) {
             let older = match g.older() {
                 0 => String::new(),
                 n => format!(", with {} older kept", count(n as u64)),
@@ -413,14 +420,14 @@ fn all_keys(t: &Theme) -> Topic {
     }
 }
 
-fn topics(t: &Theme, d: Option<&Loaded>, view: &View) -> Vec<Topic> {
+fn topics(t: &Theme, d: Option<&Loaded>, hist: &[Profile], view: &View) -> Vec<Topic> {
     let mut v = match d {
         None => vec![],
         Some(d) => match view {
-            View::Home => vec![store(d), generation(d), root(d), dead(d)],
+            View::Home => vec![store(d), generation(hist), root(d), dead(d)],
             View::Space => vec![root(d), dead(d), frees(d), store(d)],
-            View::Generations => vec![generation(d), profile(), going_back(d), frees(d)],
-            View::AllRoots | View::Category(_) => vec![root(d), frees(d), generation(d)],
+            View::Generations => vec![generation(hist), profile(), going_back(d), frees(d)],
+            View::AllRoots | View::Category(_) => vec![root(d), frees(d), generation(hist)],
             View::Group(..) | View::Shared | View::Frees(_) => vec![frees(d), root(d), dead(d)],
             View::Dead => vec![dead(d), root(d)],
             View::Why(_) => vec![kept_or_used(), root(d)],
@@ -446,17 +453,27 @@ fn topics(t: &Theme, d: Option<&Loaded>, view: &View) -> Vec<Topic> {
 }
 
 /// Words wrapped to `w` columns.
-fn wrap(s: &str, w: usize) -> Vec<String> {
+pub fn wrap(s: &str, w: usize) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut line = String::new();
+    let w = w.max(1);
     for word in s.split_whitespace() {
+        // A path longer than a line breaks where it must.
+        let mut word = word.to_string();
+        while word.width() > w {
+            if !line.is_empty() {
+                out.push(std::mem::take(&mut line));
+            }
+            out.push(word.chars().take(w).collect());
+            word = word.chars().skip(w).collect();
+        }
         if !line.is_empty() && line.width() + 1 + word.width() > w {
             out.push(std::mem::take(&mut line));
         }
         if !line.is_empty() {
             line.push(' ');
         }
-        line.push_str(word);
+        line.push_str(&word);
     }
     if !line.is_empty() {
         out.push(line);
@@ -467,7 +484,7 @@ fn wrap(s: &str, w: usize) -> Vec<String> {
 pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
     let t = app.theme;
     let view = app.level().view.clone();
-    let topics = topics(&t, app.data.as_deref(), &view);
+    let topics = topics(&t, app.data.as_deref(), &app.history, &view);
     let Some(h) = &mut app.help else { return };
     h.open.resize(topics.len(), false);
     h.selected = h.selected.min(topics.len().saturating_sub(1));

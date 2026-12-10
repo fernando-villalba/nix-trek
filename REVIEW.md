@@ -28,8 +28,10 @@ nix develop --command cargo run --release -- roots --sudo   # names running prog
 
 Things worth trying in the app:
 
-0. **Home** (**1**): a card per page. **⏎** or a number opens one; **esc**
-   comes back. **?** on any page explains it, and Nix, with your numbers.
+0. **Home** (**1**): the map of the store, what each generation changed, and
+   what's worth knowing. **↓** walks through it, **⏎** shows more. Resize
+   the terminal: it shows more or less, never empty space. **?** on any
+   page explains it, and Nix, with your numbers.
 1. **Space** (**3**): the rows add up to the store total (footer says so).
 2. **⏎ on "system generations"**, then **f** on a generation: the list of
    exactly what removing it would free. Generation 2 on the VM frees 2 MiB

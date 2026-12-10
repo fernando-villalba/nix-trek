@@ -1,0 +1,337 @@
+//! Generations as a history: what each one changed from the one before it.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::time::UNIX_EPOCH;
+
+use crate::graph::Marks;
+use crate::load::Loaded;
+use crate::report::generation_of;
+use crate::roots::RootKind;
+use crate::store::Snapshot;
+
+/// One profile ("system", "your profile"…) and the generations it keeps.
+#[derive(Debug, Clone)]
+pub struct Profile {
+    pub name: String,
+    /// Newest first.
+    pub generations: Vec<Generation>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Generation {
+    pub number: u32,
+    /// Index into `analysis.holders`.
+    pub holder: usize,
+    /// When its link was made (Unix seconds).
+    pub created: Option<u64>,
+    pub current: bool,
+    pub booted: bool,
+    /// An older generation with exactly the same contents.
+    pub same_as: Option<u32>,
+    /// What changed from the generation before; `None` for the oldest.
+    pub change: Option<Change>,
+}
+
+/// A difference between two generations, in packages: what is in the
+/// environment itself, not everything it pulls in.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Change {
+    pub added: Vec<String>,
+    pub removed: Vec<String>,
+    /// Name, old version, new version.
+    pub updated: Vec<(String, String, String)>,
+    /// Store paths that came and went, at any depth.
+    pub new_paths: usize,
+    pub gone_paths: usize,
+}
+
+impl Change {
+    pub fn packages_changed(&self) -> bool {
+        !(self.added.is_empty() && self.removed.is_empty() && self.updated.is_empty())
+    }
+}
+
+impl Profile {
+    pub fn current(&self) -> Option<&Generation> {
+        self.generations.iter().find(|g| g.current)
+    }
+
+    /// How many there are to go back to.
+    pub fn older(&self) -> usize {
+        let now = self.current().map_or(u32::MAX, |g| g.number);
+        self.generations.iter().filter(|g| g.number < now).count()
+    }
+}
+
+/// `jq-1.8.1-bin` → `("jq", "1.8.1")`. A package split over several outputs
+/// (its manual, its libraries) is still one package.
+pub fn package(name: &str) -> (String, String) {
+    const OUTPUTS: [&str; 10] = [
+        "-bin",
+        "-man",
+        "-doc",
+        "-dev",
+        "-info",
+        "-lib",
+        "-out",
+        "-terminfo",
+        "-devdoc",
+        "-static",
+    ];
+    let mut name = name;
+    while let Some(s) = OUTPUTS.iter().find_map(|o| name.strip_suffix(o)) {
+        name = s;
+    }
+    let b = name.as_bytes();
+    let dash = (1..b.len().saturating_sub(1)).find(|&i| b[i] == b'-' && b[i + 1].is_ascii_digit());
+    match dash {
+        Some(i) => {
+            // `9.20.23-host`: a version, then another output's name.
+            let version = &name[i + 1..];
+            let pre = ["rc", "beta", "alpha", "pre", "unstable"];
+            let cut = version.match_indices('-').find(|(j, _)| {
+                let rest = &version[j + 1..];
+                rest.starts_with(|c: char| c.is_ascii_alphabetic())
+                    && !pre.iter().any(|p| rest.starts_with(p))
+            });
+            let version = cut.map_or(version, |(j, _)| &version[..j]);
+            (name[..i].to_string(), version.to_string())
+        }
+        None => (name.to_string(), String::new()),
+    }
+}
+
+/// What is installed in an environment (a profile or a whole system): each
+/// package's versions, and the biggest of its store paths.
+pub type Packages = BTreeMap<String, (BTreeSet<String>, u32)>;
+
+pub fn packages(snap: &Snapshot, target: u32) -> Packages {
+    // A system (or Home Manager generation) keeps its packages one step in.
+    let env = snap
+        .refs
+        .succ(target)
+        .iter()
+        .copied()
+        .find(|&p| matches!(snap.display_name(p), "system-path" | "home-manager-path"))
+        .unwrap_or(target);
+    let mut out = Packages::new();
+    for &p in snap.refs.succ(env) {
+        let name = snap.display_name(p);
+        let plain = [".nix", ".drv", ".sh", ".json", ".patch"];
+        if p == env || plain.iter().any(|e| name.ends_with(e)) {
+            continue;
+        }
+        let (name, version) = package(name);
+        let e = out.entry(name).or_insert_with(|| (BTreeSet::new(), p));
+        e.0.insert(version);
+        if snap.nar_size[p as usize] > snap.nar_size[e.1 as usize] {
+            e.1 = p;
+        }
+    }
+    out
+}
+
+/// What changed from `old` to `new` (the targets of two generations).
+pub fn change(snap: &Snapshot, marks: &mut Marks, old: u32, new: u32) -> Change {
+    let (a, b) = (packages(snap, old), packages(snap, new));
+    let mut c = Change::default();
+    let list = |v: &BTreeSet<String>| v.iter().cloned().collect::<Vec<_>>().join(", ");
+    for (name, (now, _)) in &b {
+        match a.get(name) {
+            None => c.added.push(name.clone()),
+            Some((was, _)) if was != now => c.updated.push((name.clone(), list(was), list(now))),
+            Some(_) => {}
+        }
+    }
+    c.removed = a.keys().filter(|n| !b.contains_key(*n)).cloned().collect();
+    let mut seen = vec![0u8; snap.len()];
+    marks.reach(&snap.refs, &[old], |v| seen[v as usize] |= 1);
+    marks.reach(&snap.refs, &[new], |v| seen[v as usize] |= 2);
+    c.gone_paths = seen.iter().filter(|&&s| s == 1).count();
+    c.new_paths = seen.iter().filter(|&&s| s == 2).count();
+    c
+}
+
+/// Every profile's history: the system first, then yours, then others.
+pub fn history(l: &Loaded) -> Vec<Profile> {
+    let mut sets: Vec<(u8, Profile)> = Vec::new();
+    for (holder, h) in l.analysis.holders.iter().enumerate() {
+        let has = |k: &RootKind| h.roots.iter().any(|&r| l.roots[r].kind == *k);
+        for &r in &h.roots {
+            let root = &l.roots[r];
+            let Some((name, number)) = generation_of(&root.kind) else {
+                continue;
+            };
+            let system = matches!(root.kind, RootKind::SystemGeneration { .. });
+            let rank = match &root.kind {
+                RootKind::SystemGeneration { .. } => 0,
+                RootKind::ProfileGeneration { profile, .. } if profile.starts_with("your ") => 1,
+                RootKind::HomeManagerGeneration { .. } => 2,
+                RootKind::ProfileGeneration { .. } => 3,
+                _ => 4,
+            };
+            let created = std::fs::symlink_metadata(&root.link)
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_secs());
+            let g = Generation {
+                number,
+                holder,
+                created,
+                current: root.current,
+                booted: system && has(&RootKind::BootedSystem),
+                same_as: None,
+                change: None,
+            };
+            match sets.iter_mut().find(|(k, p)| *k == rank && p.name == name) {
+                Some((_, p)) => p.generations.push(g),
+                None => sets.push((
+                    rank,
+                    Profile {
+                        name,
+                        generations: vec![g],
+                    },
+                )),
+            }
+        }
+    }
+    sets.sort_by(|a, b| (a.0, &a.1.name).cmp(&(b.0, &b.1.name)));
+    let mut marks = Marks::new(l.snapshot.len());
+    for (rank, p) in &mut sets {
+        let gens = &mut p.generations;
+        gens.sort_by_key(|g| std::cmp::Reverse(g.number));
+        gens.dedup_by_key(|g| g.number);
+        // No profile link said which is current: `/run/current-system` can.
+        if *rank == 0 && !gens.iter().any(|g| g.current) {
+            let running = |g: &&mut Generation| {
+                let h = &l.analysis.holders[g.holder];
+                h.roots
+                    .iter()
+                    .any(|&r| l.roots[r].kind == RootKind::CurrentSystem)
+            };
+            if let Some(g) = gens.iter_mut().find(running) {
+                g.current = true;
+            }
+        }
+        for i in 0..gens.len() {
+            let target = |g: &Generation| l.analysis.holders[g.holder].target;
+            let me = target(&gens[i]);
+            gens[i].same_as = gens[i + 1..]
+                .iter()
+                .find(|g| target(g) == me)
+                .map(|g| g.number);
+            if let Some(before) = gens.get(i + 1).map(target) {
+                gens[i].change = Some(change(&l.snapshot, &mut marks, before, me));
+            }
+        }
+    }
+    sets.into_iter().map(|(_, p)| p).collect()
+}
+
+/// What is in use now: your profile first, then the system, then the
+/// rest. Each is a name and the store path its current generation is.
+pub fn history_current(l: &Loaded) -> Vec<(String, u32)> {
+    let mut v: Vec<(u8, String, u32)> = Vec::new();
+    for h in &l.analysis.holders {
+        for &r in &h.roots {
+            let root = &l.roots[r];
+            let item = match (&root.kind, generation_of(&root.kind)) {
+                (RootKind::CurrentSystem, _) => (1, "the system".to_string(), h.target),
+                (RootKind::ProfileGeneration { profile, .. }, Some((name, _))) if root.current => {
+                    let rank = if profile.starts_with("your ") { 0 } else { 3 };
+                    (rank, name, h.target)
+                }
+                (RootKind::HomeManagerGeneration { .. }, Some((name, _))) if root.current => {
+                    (2, name, h.target)
+                }
+                _ => continue,
+            };
+            if !v.contains(&item) {
+                v.push(item);
+            }
+        }
+    }
+    v.sort();
+    v.into_iter().map(|(_, n, t)| (n, t)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::roots::{Context, classify};
+    use crate::store::RawPath;
+
+    #[test]
+    fn names_split_into_package_and_version() {
+        for (name, want) in [
+            ("jq-1.8.1-bin", ("jq", "1.8.1")),
+            ("ghostty-1.3.1-terminfo", ("ghostty", "1.3.1")),
+            ("bash-interactive-5.3p3", ("bash-interactive", "5.3p3")),
+            ("nixos-install", ("nixos-install", "")),
+            ("bind-9.20.23-host", ("bind", "9.20.23")),
+            ("glibc-2.40-224", ("glibc", "2.40-224")),
+            ("foo-1.0-rc1", ("foo", "1.0-rc1")),
+            ("perl5.40.0-CGI-4.59", ("perl5.40.0-CGI", "4.59")),
+        ] {
+            let (n, v) = package(name);
+            assert_eq!((n.as_str(), v.as_str()), want);
+        }
+    }
+
+    #[test]
+    fn a_generation_says_what_it_changed() {
+        let name = |c: char, n: &str| format!("{}-{n}", c.to_string().repeat(32));
+        let raw = |c: char, n: &str, refs: &[(char, &str)]| RawPath {
+            name: name(c, n),
+            nar_size: 100,
+            registration_time: 0,
+            deriver: None,
+            references: refs.iter().map(|(c, n)| name(*c, n)).collect(),
+        };
+        let snap = Snapshot::from_raw(
+            vec![
+                raw('a', "nixos-system-1", &[('s', "system-path")]),
+                raw('b', "nixos-system-2", &[('p', "system-path")]),
+                raw('s', "system-path", &[('v', "vim-9.0"), ('n', "nano-8.0")]),
+                raw(
+                    'p',
+                    "system-path",
+                    &[('w', "vim-9.1"), ('g', "git-2.51-man")],
+                ),
+                raw('v', "vim-9.0", &[]),
+                raw('w', "vim-9.1", &[]),
+                raw('n', "nano-8.0", &[]),
+                raw('g', "git-2.51-man", &[]),
+            ],
+            &[],
+        );
+        let root = |n: u32, c: char, t: &str| {
+            classify(
+                &format!("/nix/var/nix/profiles/system-{n}-link"),
+                format!("/nix/store/{}", name(c, t)),
+                &Context::default(),
+            )
+        };
+        let l = Loaded::from_parts(
+            snap,
+            vec![
+                root(1, 'a', "nixos-system-1"),
+                root(2, 'b', "nixos-system-2"),
+                root(3, 'a', "nixos-system-1"),
+            ],
+            crate::fixture::system(),
+        );
+        let h = history(&l);
+        assert_eq!(h.len(), 1);
+        let g = &h[0].generations;
+        assert_eq!(g.iter().map(|g| g.number).collect::<Vec<_>>(), [3, 2, 1]);
+        assert_eq!(g[0].same_as, Some(1));
+        let c = g[1].change.as_ref().unwrap();
+        assert_eq!(c.added, ["git"]);
+        assert_eq!(c.removed, ["nano"]);
+        assert_eq!(c.updated, [("vim".into(), "9.0".into(), "9.1".into())]);
+        assert_eq!((c.new_paths, c.gone_paths), (4, 4));
+        assert_eq!(g[2].change, None);
+    }
+}

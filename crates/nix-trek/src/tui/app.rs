@@ -14,6 +14,8 @@ use trek_core::build;
 use trek_core::explore::{Dep, Explorer, search};
 use trek_core::format::{count, plural};
 use trek_core::graph::NONE;
+use trek_core::history::{Generation, Profile};
+use trek_core::insights::{Goto, Insight};
 use trek_core::load::{Loaded, load};
 use trek_core::roots::{Category, Sudo};
 use trek_core::sharing::{Sharing, sharing};
@@ -22,6 +24,7 @@ use trek_core::watch::{Fingerprint, Watcher};
 
 use super::help::Help;
 use super::theme::Theme;
+use super::treemap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Tab {
@@ -96,6 +99,14 @@ pub enum Bucket {
     Dead,
 }
 
+/// Where a generation is in `App::history`, and what holds it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GenRow {
+    pub profile: usize,
+    pub index: usize,
+    pub holder: usize,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Link {
     /// Every root, biggest frees-alone first.
@@ -106,8 +117,10 @@ pub enum Link {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Row {
-    /// A tab's card on the home page.
-    Card(Tab),
+    /// Index into `App::insights`.
+    Insight(usize),
+    /// A generation, in a profile's history.
+    Gen(GenRow),
     /// A way into a closer look, at the end of the space page.
     Link(Link),
     Bucket(Bucket),
@@ -214,9 +227,40 @@ impl Level {
     }
 }
 
+/// The store as read, and what follows from it.
+pub struct Reading {
+    data: Loaded,
+    history: Vec<Profile>,
+    insights: Vec<Insight>,
+}
+
+impl Reading {
+    fn new(data: Loaded) -> Reading {
+        let history = trek_core::history::history(&data);
+        Reading {
+            insights: trek_core::insights::insights(&data, &history),
+            history,
+            data,
+        }
+    }
+}
+
+/// What the map on a page shows.
+pub struct PageMap {
+    /// Which page (and which selection, when it follows the cursor).
+    key: String,
+    pub title: String,
+    pub groups: Vec<treemap::Group>,
+    /// The selection: paths to bring out, the rest faded.
+    set_key: Option<Row>,
+    pub set: Option<Vec<bool>>,
+    /// Or one path.
+    pub path: Option<u32>,
+}
+
 pub enum Msg {
     /// A reading of the store, numbered by `reload`.
-    Loaded(u64, Box<Result<Loaded, String>>),
+    Loaded(u64, Box<Result<Reading, String>>),
     /// The sharing map for reading `n`, worked out after it arrived.
     Sharing(u64, Box<Sharing>),
 }
@@ -228,6 +272,13 @@ pub struct App {
     /// The sharing map for `data`, once worked out (it takes a moment on a
     /// big store, so it follows the first frame).
     pub sharing: Option<Sharing>,
+    /// The generations of every profile, and what each changed.
+    pub history: Vec<Profile>,
+    /// What's worth knowing, most important first.
+    pub insights: Vec<Insight>,
+    /// The whole store's map, for home and space.
+    store_map: Option<Vec<treemap::Group>>,
+    page_map: Option<PageMap>,
     /// Which reading `data` is.
     data_seq: u64,
     load_seq: u64,
@@ -274,6 +325,10 @@ impl App {
             opts,
             theme,
             data: None,
+            history: Vec::new(),
+            insights: Vec::new(),
+            store_map: None,
+            page_map: None,
             sharing: None,
             data_seq: 0,
             load_seq: 0,
@@ -310,7 +365,16 @@ impl App {
     pub fn new_with(data: Loaded, theme: Theme) -> App {
         let (tx, rx) = channel();
         let opts = LoadOptions::default();
+        let Reading {
+            data,
+            history,
+            insights,
+        } = Reading::new(data);
         App {
+            history,
+            insights,
+            store_map: None,
+            page_map: None,
             watcher: Watcher::new(&opts.db_path),
             opts,
             theme,
@@ -357,7 +421,7 @@ impl App {
         let opts = self.opts.clone();
         let sudo = self.sudo;
         std::thread::spawn(move || {
-            let r = load(&opts, sudo);
+            let r = load(&opts, sudo).map(Reading::new);
             let _ = tx.send(Msg::Loaded(seq, Box::new(r)));
         });
     }
@@ -373,7 +437,11 @@ impl App {
             Msg::Loaded(seq, r) => {
                 self.loading = false;
                 match *r {
-                    Ok(l) => {
+                    Ok(Reading {
+                        data: l,
+                        history,
+                        insights,
+                    }) => {
                         let first = self.data.is_none();
                         // Fingerprint after the load: listing roots makes Nix
                         // tidy stale links, which must not count as a change.
@@ -398,6 +466,10 @@ impl App {
                         }
                         let l = Arc::new(l);
                         self.data = Some(l.clone());
+                        self.history = history;
+                        self.insights = insights;
+                        self.store_map = None;
+                        self.page_map = None;
                         self.data_seq = seq;
                         self.sharing = None;
                         let tx = self.tx.clone();
@@ -474,7 +546,7 @@ impl App {
         let rows: Vec<(Vec<Row>, Option<usize>)> = self
             .stack
             .iter()
-            .map(|l| rows_for(d, ex, sh, &l.view))
+            .map(|l| rows_for(d, ex, sh, (&self.history, &self.insights), &l.view))
             .collect();
         for (lvl, (rows, truncated)) in self.stack.iter_mut().zip(rows) {
             lvl.rows = rows;
@@ -509,7 +581,7 @@ impl App {
             return;
         };
         let view = match row {
-            Row::Card(tab) => return self.switch_tab(tab),
+            Row::Insight(i) => return self.follow(i),
             Row::Link(link) => {
                 self.push(View::AllRoots);
                 if link == Link::Sharing {
@@ -524,7 +596,7 @@ impl App {
             Row::Bucket(Bucket::Dead) => View::Dead,
             // Enter always goes *down*: what the selection needs, for a
             // root as for a path. What a root frees is `f`; why is `w`.
-            Row::Holder(h) => {
+            Row::Holder(h) | Row::Gen(GenRow { holder: h, .. }) => {
                 let t = d.analysis.holders[h].target;
                 down(d, t)
             }
@@ -539,9 +611,173 @@ impl App {
         self.push(view);
     }
 
+    /// Enter on something worth knowing: where to see more.
+    fn follow(&mut self, insight: usize) {
+        let Some(goto) = self.insights.get(insight).map(|i| i.goto) else {
+            return;
+        };
+        let (tab, view) = match (goto, &self.data) {
+            (Goto::Generations, _) => (Tab::Generations, None),
+            (Goto::Dead, _) => (Tab::Space, Some(View::Dead)),
+            (Goto::Frees(h), Some(d)) => {
+                let t = d.analysis.holders[h].target;
+                let base = d.snapshot.base_name(t).to_string();
+                (Tab::Space, Some(View::Frees(base)))
+            }
+            _ => (Tab::Space, None),
+        };
+        self.switch_tab(tab);
+        self.stack.truncate(1);
+        if let Some(v) = view {
+            self.push(v);
+        }
+    }
+
+    /// The selected generation, and its profile's name.
+    pub fn selected_generation(&self) -> Option<(&str, &Generation)> {
+        let Some(Row::Gen(g)) = self.selected_row() else {
+            return None;
+        };
+        let p = self.history.get(g.profile)?;
+        Some((&p.name, p.generations.get(g.index)?))
+    }
+
+    pub fn store_map(&mut self) -> &[treemap::Group] {
+        if let (None, Some(d)) = (&self.store_map, &self.data) {
+            self.store_map = Some(treemap::whole_store(d));
+        }
+        self.store_map.as_deref().unwrap_or_default()
+    }
+
+    /// The map for the page on screen, if it has one: what the page is
+    /// about, or everything the selection needs.
+    pub fn page_map(&mut self) -> Option<&PageMap> {
+        let d = self.data.clone()?;
+        let view = self.level().view.clone();
+        let row = self.selected_row().cloned();
+        let (a, s) = (&d.analysis, &d.snapshot);
+        let all = || 0..s.len() as u32;
+        let sel = self.selected_path();
+        let follows = matches!(view, View::Generations | View::Why(_) | View::Search(_));
+        let key = format!("{} {view:?} {:?}", self.data_seq, sel.filter(|_| follows));
+        if self.page_map.as_ref().is_none_or(|m| m.key != key) {
+            let closure = |p: u32| {
+                let mut list = Vec::new();
+                trek_core::graph::Marks::new(s.len()).reach(&s.refs, &[p], |v| list.push(v));
+                list
+            };
+            let name = |p: u32| short(Some(&d), s.base_name(p));
+            let one = |title: String, paths: Vec<u32>| {
+                (
+                    title,
+                    vec![treemap::group(&d, "", false, paths.into_iter())],
+                )
+            };
+            let needs = |p: u32| one(format!("everything {} needs", name(p)), closure(p));
+            let mask = |f: &dyn Fn(u8) -> bool| -> Vec<u32> {
+                all().filter(|&p| f(a.mask[p as usize])).collect()
+            };
+            let (title, groups) = match &view {
+                View::Home => return None,
+                View::Space | View::AllRoots => (
+                    format!(
+                        "your Nix store  {}",
+                        trek_core::format::bytes(a.total_bytes)
+                    ),
+                    self.store_map().to_vec(),
+                ),
+                View::Dead => one("everything dead".into(), mask(&|m| m == 0)),
+                View::Shared => one("everything shared".into(), mask(&|m| m.count_ones() > 1)),
+                View::Category(c) => one(
+                    format!("kept only by {}", c.label()),
+                    mask(&|m| m == c.bit()),
+                ),
+                View::Frees(b) => {
+                    let t = s.lookup(b)?;
+                    let paths = all().filter(|&p| a.owner[p as usize] == t).collect();
+                    one("everything it would free".into(), paths)
+                }
+                View::Group(names, running) => {
+                    let sh = self.sharing.as_ref()?;
+                    let g = find_group(&d, sh, names, *running)?;
+                    one("everything in this group".into(), sh.paths(s, g))
+                }
+                View::Needs(b) | View::NeedsAll(b) => needs(s.lookup(b)?),
+                View::Build(b, _) => {
+                    // What the recipes made that is here: the compilers
+                    // and libraries, rather than the tiny recipes.
+                    let drv = build::recipe(s, s.lookup(b)?)?;
+                    let mut uses = vec![false; s.len()];
+                    for p in closure(drv) {
+                        uses[p as usize] = p != drv;
+                    }
+                    let mut here: Vec<u32> = s
+                        .drv_outputs
+                        .iter()
+                        .filter(|&&(r, _)| uses[r as usize])
+                        .map(|&(_, o)| o)
+                        .chain(all().filter(|&p| uses[p as usize] && !build::is_recipe(s, p)))
+                        .collect();
+                    here.sort_unstable();
+                    here.dedup();
+                    if here.is_empty() {
+                        return None;
+                    }
+                    one("already here for this build".into(), here)
+                }
+                View::Generations | View::Why(_) | View::Search(_) => needs(sel?),
+            };
+            self.page_map = Some(PageMap {
+                key,
+                title,
+                groups,
+                set_key: None,
+                set: None,
+                path: None,
+            });
+        }
+        // What the cursor is on.
+        let m = self.page_map.as_mut()?;
+        m.path = if follows { None } else { sel };
+        if m.set_key != row {
+            // Everything a root keeps, shared or not.
+            let keeps = |t: u32| -> Vec<bool> {
+                let mut v = vec![false; s.len()];
+                trek_core::graph::Marks::new(s.len()).reach(&a.gc, &[t], |p| v[p as usize] = true);
+                v
+            };
+            m.set = match (&view, &row) {
+                (View::Space, Some(Row::Bucket(b))) => {
+                    let on = |m: u8| match b {
+                        Bucket::Only(c) => m == c.bit(),
+                        Bucket::Shared => m.count_ones() > 1,
+                        Bucket::Dead => m == 0,
+                    };
+                    Some(a.mask.iter().map(|&m| on(m)).collect())
+                }
+                (View::AllRoots | View::Category(_), Some(Row::Holder(h))) => {
+                    Some(keeps(a.holders[*h].target))
+                }
+                (View::AllRoots, Some(Row::Group(g))) => self
+                    .sharing
+                    .as_ref()
+                    .map(|sh| sh.group_of.iter().map(|x| x == g).collect()),
+                _ => None,
+            };
+            m.set_key = row;
+        }
+        self.page_map.as_ref()
+    }
+
     fn push(&mut self, view: View) {
         let Some(d) = &self.data else { return };
-        let (rows, truncated) = rows_for(d, &mut self.explorer, self.sharing.as_ref(), &view);
+        let (rows, truncated) = rows_for(
+            d,
+            &mut self.explorer,
+            self.sharing.as_ref(),
+            (&self.history, &self.insights),
+            &view,
+        );
         self.stack.push(Level {
             view,
             selected: snap(&rows, 0, 1),
@@ -555,7 +791,9 @@ impl App {
     fn selected_path(&self) -> Option<u32> {
         let d = self.data.as_ref()?;
         match self.selected_row()? {
-            Row::Holder(h) => Some(d.analysis.holders[*h].target),
+            Row::Holder(h) | Row::Gen(GenRow { holder: h, .. }) => {
+                Some(d.analysis.holders[*h].target)
+            }
             r => r.path(),
         }
     }
@@ -591,7 +829,9 @@ impl App {
     fn frees_target(&self) -> Option<u32> {
         let d = self.data.as_ref()?;
         match self.selected_row()? {
-            Row::Holder(h) => Some(d.analysis.holders[*h].target),
+            Row::Holder(h) | Row::Gen(GenRow { holder: h, .. }) => {
+                Some(d.analysis.holders[*h].target)
+            }
             r => r
                 .path()
                 .filter(|&p| d.analysis.holders.iter().any(|h| h.target == p)),
@@ -655,7 +895,13 @@ impl App {
             }
         };
         let on = self.selected_path();
-        let (rows, truncated) = rows_for(d, &mut self.explorer, self.sharing.as_ref(), &view);
+        let (rows, truncated) = rows_for(
+            d,
+            &mut self.explorer,
+            self.sharing.as_ref(),
+            (&self.history, &self.insights),
+            &view,
+        );
         let at = rows
             .iter()
             .position(|r| on.is_some() && r.path() == on)
@@ -717,7 +963,13 @@ impl App {
             return;
         };
         edit(q);
-        let (rows, truncated) = rows_for(d, &mut self.explorer, self.sharing.as_ref(), &lvl.view);
+        let (rows, truncated) = rows_for(
+            d,
+            &mut self.explorer,
+            self.sharing.as_ref(),
+            (&self.history, &self.insights),
+            &lvl.view,
+        );
         lvl.rows = rows;
         lvl.truncated = truncated;
         lvl.selected = snap(&lvl.rows, 0, 1);
@@ -793,88 +1045,15 @@ impl App {
     }
 }
 
-/// One profile's generations.
-pub struct Generations {
-    /// "system", "your profile"…
-    pub name: String,
-    pub current: Option<u32>,
-    /// Every number kept, newest first.
-    pub numbers: Vec<u32>,
-    /// The holders behind them, newest first (generations with the same
-    /// contents share one, which names them all).
-    pub holders: Vec<usize>,
-}
-
-impl Generations {
-    /// How many there are to go back to.
-    pub fn older(&self) -> usize {
-        let now = self.current.unwrap_or(u32::MAX);
-        self.numbers.iter().filter(|&&n| n < now).count()
-    }
-}
-
-/// The generations of the system and every profile: the system first, then
-/// yours, then other profiles, then channels.
-pub fn generations(d: &Loaded) -> Vec<Generations> {
-    use trek_core::roots::RootKind as K;
-    // Where it sorts, the name, and each (number, holder, is it current).
-    type Set = (u8, String, Vec<(u32, usize, bool)>);
-    let mut sets: Vec<Set> = Vec::new();
-    for (h, holder) in d.analysis.holders.iter().enumerate() {
-        for &r in &holder.roots {
-            let root = &d.roots[r];
-            let (rank, name, n) = match &root.kind {
-                K::SystemGeneration { generation } => (0, "system".to_string(), *generation),
-                K::ProfileGeneration {
-                    profile,
-                    generation,
-                } => {
-                    let rank = if profile.starts_with("your ") { 1 } else { 3 };
-                    (rank, profile.clone(), *generation)
-                }
-                K::HomeManagerGeneration { generation } => {
-                    (2, "home-manager".to_string(), *generation)
-                }
-                K::ChannelsGeneration {
-                    profile,
-                    generation,
-                } => (4, profile.clone(), *generation),
-                _ => continue,
-            };
-            // `/run/current-system` can be what says a system is current.
-            let current = root.current
-                || (rank == 0
-                    && holder
-                        .roots
-                        .iter()
-                        .any(|&r| d.roots[r].kind == K::CurrentSystem));
-            let item = (n, h, current);
-            match sets.iter_mut().find(|s| s.0 == rank && s.1 == name) {
-                Some(s) => s.2.push(item),
-                None => sets.push((rank, name, vec![item])),
-            }
-        }
-    }
-    sets.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
-    sets.into_iter()
-        .map(|(_, name, mut gens)| {
-            gens.sort_unstable_by(|a, b| b.cmp(a));
-            let mut holders: Vec<usize> = Vec::new();
-            for &(_, h, _) in &gens {
-                if !holders.contains(&h) {
-                    holders.push(h);
-                }
-            }
-            let mut numbers: Vec<u32> = gens.iter().map(|g| g.0).collect();
-            numbers.dedup();
-            Generations {
-                name,
-                current: gens.iter().find(|g| g.2).map(|g| g.0),
-                numbers,
-                holders,
-            }
+fn gen_rows(history: &[Profile], profile: usize) -> impl Iterator<Item = Row> + '_ {
+    let gens = history[profile].generations.iter().enumerate();
+    gens.map(move |(index, g)| {
+        Row::Gen(GenRow {
+            profile,
+            index,
+            holder: g.holder,
         })
-        .collect()
+    })
 }
 
 /// Where Enter on a path goes: down to what it needs. For a recipe that is
@@ -957,6 +1136,7 @@ pub fn rows_for(
     d: &Loaded,
     ex: &mut Option<Explorer>,
     sh: Option<&Sharing>,
+    (history, insights): (&[Profile], &[Insight]),
     view: &View,
 ) -> (Vec<Row>, Option<usize>) {
     let a = &d.analysis;
@@ -972,18 +1152,21 @@ pub fn rows_for(
     };
     let empty = |msg: &str| (vec![Row::Note(msg.to_string())], None);
     match view {
-        View::Home => (
-            vec![Row::Card(Tab::Generations), Row::Card(Tab::Space)],
-            None,
-        ),
+        View::Home => {
+            let mut rows: Vec<Row> = (0..insights.len()).map(Row::Insight).collect();
+            for profile in 0..history.len() {
+                rows.extend(gen_rows(history, profile));
+            }
+            (rows, None)
+        }
         View::Generations => {
             let mut rows = Vec::new();
-            for g in generations(d) {
+            for (i, p) in history.iter().enumerate() {
                 if !rows.is_empty() {
                     rows.push(Row::Note(String::new()));
                 }
-                rows.push(Row::Section(g.name));
-                rows.extend(g.holders.into_iter().map(Row::Holder));
+                rows.push(Row::Section(p.name.clone()));
+                rows.extend(gen_rows(history, i));
             }
             if rows.is_empty() {
                 empty("no generations found")

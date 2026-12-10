@@ -14,6 +14,8 @@ pub mod explore;
 pub mod fixture;
 pub mod format;
 pub mod graph;
+pub mod history;
+pub mod insights;
 pub mod load;
 pub mod report;
 pub mod roots;

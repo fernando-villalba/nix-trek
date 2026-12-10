@@ -3,25 +3,7 @@
 See what is on your Nix system, why it is there, and what removing it would
 free.
 
-```
- nix-trek   just read                                          NixOS · Nix 2.31.5
-╭ ¹home  ²generations  ³space ─────────────────────────────────────────────────╮
-│ ╭ ²generations  what can I go back to? ────────────────────────────────────╮ │
-│ │ system           generation 6 is current · 5 older                       │ │
-│ │ your profile     generation 6 is current · 5 older                       │ │
-│ │ root's channels  generation 1 is current                                 │ │
-│ ╰──────────────────────────────────────────────────────────────────────────╯ │
-│ ╭ ³space  what's taking up room? ──────────────────────────────────────────╮ │
-│ │ 4.8 GiB  ██████████▓▓▓▓▓▓▓░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░                │ │
-│ │ kept 1.6 GiB (679 MiB shared) · dead 3.1 GiB                             │ │
-│ │ ⚠ 3.1 GiB can be cleaned up: nothing needs it                            │ │
-│ │ 7,074 paths · 118 roots (98 hidden)                                      │ │
-│ ╰──────────────────────────────────────────────────────────────────────────╯ │
-│                                                                              │
-│   New to Nix? ? explains any page, using your own system.                    │
-╰──────────────────────────────────────────────────────────────────────────────╯
- ↑↓ move  ⏎ open  / search  c nix commands  s sudo roots  ? help  q quit
-```
+![nix-trek's home page: a map of the Nix store, the generations, and what is worth knowing](docs/home.png)
 
 Nix knows everything shown here, but spreads it across a dozen commands
 with different vocabularies. nix-trek puts it in one place:

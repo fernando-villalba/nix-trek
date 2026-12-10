@@ -16,6 +16,9 @@ pub struct Theme {
     pub border: Color,
     pub accent: Color,
     pub select_bg: Color,
+    pub text: Color,
+    /// Text on an accent background.
+    pub on_accent: Color,
 }
 
 impl Theme {
@@ -37,7 +40,9 @@ impl Theme {
             muted: c(125, 130, 145, 245),
             border: c(72, 78, 94, 239),
             accent: c(190, 160, 255, 183),
-            select_bg: c(44, 49, 64, 236),
+            select_bg: c(58, 64, 86, 237),
+            text: c(228, 231, 240, 255),
+            on_accent: c(34, 30, 48, 235),
         }
     }
 
@@ -79,7 +84,19 @@ impl Theme {
         }
     }
     pub fn heading(&self) -> Style {
-        Style::new().add_modifier(Modifier::BOLD)
+        // Its own colour: in a panel's title it would take the border's.
+        self.fg(self.text).add_modifier(Modifier::BOLD)
+    }
+    /// The page you are on, in the header.
+    pub fn pill(&self) -> Style {
+        if self.color {
+            Style::new()
+                .fg(self.on_accent)
+                .bg(self.accent)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::new().add_modifier(Modifier::REVERSED)
+        }
     }
     pub fn accent(&self) -> Style {
         self.fg(self.accent).add_modifier(Modifier::BOLD)
