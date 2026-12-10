@@ -9,6 +9,8 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 use trek_core::analysis::{Impact, impact};
+use trek_core::explore::{Dep, Explorer, search};
+use trek_core::format::{count, plural};
 use trek_core::graph::NONE;
 use trek_core::load::{Loaded, load};
 use trek_core::roots::{Category, Sudo};
@@ -38,8 +40,13 @@ pub enum View {
     Dead,
     /// What one holder frees alone (base name of its target).
     Frees(String),
-    /// The paths that use one path directly (base name).
-    UsedBy(String),
+    /// Why a path is here: the roots that keep it, the shortest route from
+    /// one of them, and what uses it directly (base name).
+    Why(String),
+    /// What a path needs: its direct dependencies (base name).
+    Needs(String),
+    /// Store paths whose name contains the text.
+    Search(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,15 +63,29 @@ pub enum Row {
     Holder(usize),
     /// A store path id.
     Path(u32),
+    /// One step of a route from a root: the path, and where the route
+    /// starts (a root's target).
+    Step(u32, u32),
+    /// A direct dependency, with its sizes.
+    Dep(Dep),
     /// Text with nothing to select, e.g. "nothing here".
     Note(String),
     /// A group heading inside a list; the cursor skips it.
-    Section(&'static str),
+    Section(String),
 }
 
 impl Row {
     pub fn selectable(&self) -> bool {
         !matches!(self, Row::Note(_) | Row::Section(_))
+    }
+
+    /// The store path a row stands for, if it is one.
+    pub fn path(&self) -> Option<u32> {
+        match self {
+            Row::Path(p) | Row::Step(p, _) => Some(*p),
+            Row::Dep(d) => Some(d.path),
+            _ => None,
+        }
     }
 }
 
@@ -134,6 +155,10 @@ pub struct App {
     /// Rows the list area showed last frame, for paging.
     pub page: usize,
     impact_cache: HashMap<u32, Impact>,
+    /// Graph state for why / needs, built on first use for each snapshot.
+    explorer: Option<Explorer>,
+    /// True while typing a search (`/`): keys edit the query.
+    pub typing: bool,
     tx: Sender<Msg>,
     pub rx: Receiver<Msg>,
     watcher: Watcher,
@@ -167,6 +192,8 @@ impl App {
             want_sudo: false,
             page: 10,
             impact_cache: HashMap::new(),
+            explorer: None,
+            typing: false,
             tx,
             rx,
             watcher,
@@ -203,6 +230,8 @@ impl App {
             want_sudo: false,
             page: 10,
             impact_cache: HashMap::new(),
+            explorer: None,
+            typing: false,
             tx,
             rx,
             last_fp: None,
@@ -258,6 +287,7 @@ impl App {
                         self.data = Some(l);
                         self.error = None;
                         self.impact_cache.clear();
+                        self.explorer = None;
                         self.rebuild_rows();
                         if !first {
                             self.toast("refreshed".into());
@@ -306,7 +336,7 @@ impl App {
         let mut keep = self.stack.len();
         for (i, lvl) in self.stack.iter().enumerate() {
             let gone = match &lvl.view {
-                View::Frees(b) | View::UsedBy(b) => d.snapshot.lookup(b).is_none(),
+                View::Frees(b) | View::Why(b) | View::Needs(b) => d.snapshot.lookup(b).is_none(),
                 _ => false,
             };
             if gone {
@@ -315,8 +345,12 @@ impl App {
             }
         }
         self.stack.truncate(keep.max(1));
-        let rows: Vec<(Vec<Row>, Option<usize>)> =
-            self.stack.iter().map(|l| rows_for(d, &l.view)).collect();
+        let ex = &mut self.explorer;
+        let rows: Vec<(Vec<Row>, Option<usize>)> = self
+            .stack
+            .iter()
+            .map(|l| rows_for(d, ex, &l.view))
+            .collect();
         for (lvl, (rows, truncated)) in self.stack.iter_mut().zip(rows) {
             lvl.rows = rows;
             lvl.truncated = truncated;
@@ -356,16 +390,23 @@ impl App {
             Row::Holder(h) => {
                 let t = d.analysis.holders[h].target;
                 if d.analysis.holders[h].frees_alone_paths == 0 {
-                    // Nothing to list; show who uses it instead.
-                    View::UsedBy(d.snapshot.base_name(t).to_string())
+                    // Nothing to list; say why it's here instead.
+                    View::Why(d.snapshot.base_name(t).to_string())
                 } else {
                     View::Frees(d.snapshot.base_name(t).to_string())
                 }
             }
-            Row::Path(p) => View::UsedBy(d.snapshot.base_name(p).to_string()),
+            // Down a dependency keeps going down; anything else asks why.
+            Row::Dep(dep) => View::Needs(d.snapshot.base_name(dep.path).to_string()),
+            Row::Path(p) | Row::Step(p, _) => View::Why(d.snapshot.base_name(p).to_string()),
             Row::Note(_) | Row::Section(_) => return,
         };
-        let (rows, truncated) = rows_for(d, &view);
+        self.push(view);
+    }
+
+    fn push(&mut self, view: View) {
+        let Some(d) = &self.data else { return };
+        let (rows, truncated) = rows_for(d, &mut self.explorer, &view);
         self.stack.push(Level {
             view,
             selected: snap(&rows, 0, 1),
@@ -373,6 +414,75 @@ impl App {
             rows,
             truncated,
         });
+    }
+
+    /// The store path the selection stands for: a path, or a root's target.
+    fn selected_path(&self) -> Option<u32> {
+        let d = self.data.as_ref()?;
+        match self.selected_row()? {
+            Row::Holder(h) => Some(d.analysis.holders[*h].target),
+            r => r.path(),
+        }
+    }
+
+    /// `w`: why the selected path is here.
+    pub fn open_why(&mut self) {
+        self.open_with(View::Why, "select a root or a path to ask why it's here");
+    }
+
+    /// `d`: what the selected path needs.
+    pub fn open_needs(&mut self) {
+        self.open_with(View::Needs, "select a root or a path to see what it needs");
+    }
+
+    fn open_with(&mut self, view: fn(String) -> View, hint: &str) {
+        let (Some(d), Some(p)) = (&self.data, self.selected_path()) else {
+            self.toast(hint.into());
+            return;
+        };
+        let v = view(d.snapshot.base_name(p).to_string());
+        if self.level().view == v {
+            return;
+        }
+        self.push(v);
+    }
+
+    // --- search (`/`) ---------------------------------------------------------
+
+    /// Starts typing a search; reuses the search on screen if there is one.
+    pub fn start_search(&mut self) {
+        if self.data.is_none() {
+            return;
+        }
+        if !matches!(self.level().view, View::Search(_)) {
+            self.push(View::Search(String::new()));
+        }
+        self.typing = true;
+    }
+
+    /// The query being typed, changed by `edit`.
+    pub fn edit_search(&mut self, edit: impl FnOnce(&mut String)) {
+        let Some(d) = &self.data else { return };
+        let Some(lvl) = self.stack.last_mut() else {
+            return;
+        };
+        let View::Search(q) = &mut lvl.view else {
+            return;
+        };
+        edit(q);
+        let (rows, truncated) = rows_for(d, &mut self.explorer, &lvl.view);
+        lvl.rows = rows;
+        lvl.truncated = truncated;
+        lvl.selected = snap(&lvl.rows, 0, 1);
+        lvl.offset = 0;
+    }
+
+    /// Esc while typing: drop the search and go back.
+    pub fn cancel_search(&mut self) {
+        self.typing = false;
+        if matches!(self.level().view, View::Search(_)) {
+            self.back();
+        }
     }
 
     /// Esc: one step back along the trail.
@@ -424,7 +534,9 @@ impl App {
                 View::Shared => "shared".into(),
                 View::Dead => "dead".into(),
                 View::Frees(b) => format!("{} frees", short(d, b)),
-                View::UsedBy(b) => format!("users of {}", short(d, b)),
+                View::Why(b) => format!("why {}", short(d, b)),
+                View::Needs(b) => format!("{} needs", short(d, b)),
+                View::Search(q) => format!("search \"{}\"", trek_core::format::ellipsize(q, 24)),
             })
             .collect()
     }
@@ -450,7 +562,7 @@ fn short(d: Option<&Loaded>, base: &str) -> String {
 }
 
 /// The rows a view shows, and how many were left out.
-pub fn rows_for(d: &Loaded, view: &View) -> (Vec<Row>, Option<usize>) {
+pub fn rows_for(d: &Loaded, ex: &mut Option<Explorer>, view: &View) -> (Vec<Row>, Option<usize>) {
     let a = &d.analysis;
     let s = &d.snapshot;
     let cap = |mut v: Vec<Row>| {
@@ -467,7 +579,7 @@ pub fn rows_for(d: &Loaded, view: &View) -> (Vec<Row>, Option<usize>) {
         View::Overview => {
             let mut cats = a.categories.clone();
             cats.sort_by_key(|c| std::cmp::Reverse(c.only_bytes));
-            let mut rows = vec![Row::Section("kept by one kind of root")];
+            let mut rows = vec![Row::Section("kept by one kind of root".into())];
             rows.extend(cats.iter().map(|c| Row::Bucket(Bucket::Only(c.category))));
             rows.push(Row::Bucket(Bucket::Shared));
             rows.push(Row::Bucket(Bucket::Dead));
@@ -515,35 +627,76 @@ pub fn rows_for(d: &Loaded, view: &View) -> (Vec<Row>, Option<usize>) {
                 cap(owned.into_iter().map(Row::Path).collect())
             }
         }
-        View::UsedBy(base) => {
+        View::Why(base) => {
             let Some(p) = s.lookup(base) else {
                 return empty("this path is no longer in the store");
             };
-            let mut users: Vec<u32> = a
-                .gc_preds
-                .succ(p)
-                .iter()
-                .copied()
-                .filter(|&u| s.refs.succ(u).binary_search(&p).is_ok())
-                .collect();
-            users.sort_by_key(|&u| {
-                (
-                    a.mask[u as usize] == 0,
-                    std::cmp::Reverse(s.nar_size[u as usize]),
-                )
-            });
-            let mut rows: Vec<Row> = users.into_iter().map(Row::Path).collect();
-            // Roots pointing straight at it.
-            let holders: Vec<Row> = (0..a.holders.len())
-                .filter(|&i| a.holders[i].target == p)
-                .map(Row::Holder)
-                .collect();
-            let mut all = holders;
-            all.append(&mut rows);
-            if all.is_empty() {
-                empty("nothing uses it and no root points at it")
+            let e = ex.get_or_insert_with(|| Explorer::new(s));
+            let w = e.why(s, a, &trek_core::report::current_holders(d), p);
+            let mut rows = Vec::new();
+            if w.dead {
+                rows.push(Row::Note(
+                    "░ dead: nothing keeps it; gc would delete it".into(),
+                ));
             } else {
-                cap(all)
+                rows.push(Row::Section(format!(
+                    "kept alive by {}",
+                    plural(w.kept_by.len() as u64, "root", "roots")
+                )));
+                const SHOWN: usize = 6;
+                rows.extend(w.kept_by.iter().take(SHOWN).map(|&h| Row::Holder(h)));
+                if w.kept_by.len() > SHOWN {
+                    rows.push(Row::Note(format!(
+                        "  … and {} more (nix-trek why prints them all)",
+                        w.kept_by.len() - SHOWN
+                    )));
+                }
+                if let Some(h) = w.direct_holder {
+                    rows.push(Row::Note(format!(
+                        "  a root points at it directly: {}",
+                        trek_core::report::describe_holder(d, h)
+                    )));
+                }
+                if w.route.len() > 1 {
+                    rows.push(Row::Note(String::new()));
+                    rows.push(Row::Section("shortest route from a root".into()));
+                    rows.extend(w.route.iter().map(|&v| Row::Step(v, w.route[0])));
+                }
+            }
+            rows.push(Row::Note(String::new()));
+            rows.push(Row::Section(if w.direct_users.is_empty() {
+                "nothing uses it directly".into()
+            } else {
+                format!("used directly by {}", count(w.direct_users.len() as u64))
+            }));
+            let total = w.direct_users.len();
+            rows.extend(w.direct_users.iter().take(ROW_LIMIT).map(|&u| Row::Path(u)));
+            (rows, (total > ROW_LIMIT).then_some(total))
+        }
+        View::Needs(base) => {
+            let Some(p) = s.lookup(base) else {
+                return empty("this path is no longer in the store");
+            };
+            let e = ex.get_or_insert_with(|| Explorer::new(s));
+            let deps = e.dependencies(s, p);
+            if deps.is_empty() {
+                empty("it needs nothing else")
+            } else {
+                cap(deps.into_iter().map(Row::Dep).collect())
+            }
+        }
+        View::Search(q) => {
+            if q.trim().is_empty() {
+                return empty("type part of a name: zlib, python, firefox…");
+            }
+            let (hits, total) = search(s, a, q, ROW_LIMIT);
+            if hits.is_empty() {
+                empty("nothing in the store matches")
+            } else {
+                (
+                    hits.into_iter().map(Row::Path).collect(),
+                    (total > ROW_LIMIT).then_some(total),
+                )
             }
         }
     }

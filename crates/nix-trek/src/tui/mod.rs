@@ -111,6 +111,21 @@ fn on_key(app: &mut App, k: KeyEvent) {
         return;
     }
     let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+    if app.typing {
+        match k.code {
+            KeyCode::Char('c') if ctrl => app.quit = true,
+            KeyCode::Char(c) => app.edit_search(|q| q.push(c)),
+            KeyCode::Backspace => app.edit_search(|q| {
+                q.pop();
+            }),
+            KeyCode::Down => app.move_by(1),
+            KeyCode::Up => app.move_by(-1),
+            KeyCode::Enter => app.typing = false,
+            KeyCode::Esc => app.cancel_search(),
+            _ => {}
+        }
+        return;
+    }
     if let Some(s) = &app.command {
         match k.code {
             KeyCode::Char('c') if ctrl => app.quit = true,
@@ -145,6 +160,9 @@ fn on_key(app: &mut App, k: KeyEvent) {
         } else {
             Tab::Overview
         }),
+        KeyCode::Char('w') => app.open_why(),
+        KeyCode::Char('d') => app.open_needs(),
+        KeyCode::Char('/') => app.start_search(),
         KeyCode::Char('i') => {
             let auto = ratatui::crossterm::terminal::size()
                 .map(|(w, _)| w >= ui::INSPECTOR_MIN_WIDTH)
@@ -367,6 +385,66 @@ mod tests {
         assert!(s.contains("deletes root links"), "{s}");
         // Small terminals still fit the dialog.
         render(&mut a, 60, 16);
+    }
+
+    fn typed(app: &mut App, text: &str) {
+        for c in text.chars() {
+            press(app, KeyCode::Char(c));
+        }
+    }
+
+    #[test]
+    fn search_then_why_then_needs() {
+        let mut a = app();
+        // Typing a search: letters go to the query, even q.
+        press(&mut a, KeyCode::Char('/'));
+        typed(&mut a, "qglibc");
+        assert!(!a.quit);
+        assert!(render(&mut a, 130, 32).contains("nothing in the store matches"));
+        press(&mut a, KeyCode::Home);
+        for _ in 0..6 {
+            press(&mut a, KeyCode::Backspace);
+        }
+        typed(&mut a, "GLIBC");
+        let s = render(&mut a, 130, 32);
+        assert!(s.contains("SEARCH  GLIBC█"), "{s}");
+        assert!(s.contains("glibc-2.40"), "{s}");
+        // Enter finishes typing, Enter again asks why.
+        press(&mut a, KeyCode::Enter);
+        assert!(!a.typing);
+        press(&mut a, KeyCode::Enter);
+        let s = render(&mut a, 130, 40);
+        assert!(s.contains("WHY IS"), "{s}");
+        assert!(s.contains("kept alive by"), "{s}");
+        assert!(s.contains("shortest route from a root"), "{s}");
+        assert!(s.contains("used directly by"), "{s}");
+        render(&mut a, 60, 16);
+
+        // Back to the overview, into system generations, then d: what the
+        // current system needs, and Enter keeps going down.
+        press(&mut a, KeyCode::Char('1'));
+        press(&mut a, KeyCode::Enter);
+        press(&mut a, KeyCode::Char('d'));
+        let s = render(&mut a, 130, 32);
+        assert!(s.contains("NEEDS"), "{s}");
+        assert!(s.contains("only via"), "{s}");
+        assert!(s.contains("firefox-146.0"), "{s}");
+        press(&mut a, KeyCode::Enter);
+        let s = render(&mut a, 130, 32);
+        assert!(s.contains("WHAT firefox-146.0 NEEDS"), "{s}");
+        render(&mut a, 60, 16);
+    }
+
+    #[test]
+    fn esc_while_typing_cancels_the_search() {
+        let mut a = app();
+        let before = a.stack.len();
+        press(&mut a, KeyCode::Char('/'));
+        typed(&mut a, "fire");
+        assert_eq!(a.stack.len(), before + 1);
+        press(&mut a, KeyCode::Esc);
+        assert!(!a.typing);
+        assert_eq!(a.stack.len(), before);
     }
 
     #[test]

@@ -352,7 +352,10 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
     let w = inner.width as usize;
     let level = app.level();
     f.render_widget(
-        Paragraph::new(vec![view_heading(&t, d, &level.view, w), Line::from("")]),
+        Paragraph::new(vec![
+            view_heading(&t, d, &level.view, app.typing, w),
+            Line::from(""),
+        ]),
         head_area,
     );
 
@@ -446,7 +449,7 @@ fn overview_columns(w: usize) -> (bool, bool) {
     (w >= base + 14 + 12, w >= base + 14)
 }
 
-fn view_heading<'a>(t: &Theme, d: &Loaded, view: &View, w: usize) -> Line<'a> {
+fn view_heading<'a>(t: &Theme, d: &Loaded, view: &View, typing: bool, w: usize) -> Line<'a> {
     match view {
         View::Overview => {
             let (bar, paths) = overview_columns(w);
@@ -475,11 +478,24 @@ fn view_heading<'a>(t: &Theme, d: &Loaded, view: &View, w: usize) -> Line<'a> {
                 w,
             )
         }
-        View::UsedBy(b) => {
+        View::Why(b) => {
+            let name = super::app::subject(d, b);
+            heading_cols(t, &format!("WHY IS {} HERE", ellipsize(&name, 40)), &[], w)
+        }
+        View::Needs(b) => {
             let name = super::app::subject(d, b);
             heading_cols(
                 t,
-                &format!("WHAT USES {} DIRECTLY", ellipsize(&name, 34)),
+                &format!("WHAT {} NEEDS", ellipsize(&name, 36)),
+                &[("only via", 9), ("with deps", 9)],
+                w,
+            )
+        }
+        View::Search(q) => {
+            let cursor = if typing { "█" } else { "" };
+            heading_cols(
+                t,
+                &format!("SEARCH  {}{cursor}", ellipsize(q, 40)),
                 &[("size", 9), ("kept by", 22)],
                 w,
             )
@@ -547,7 +563,14 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, w: usize) -> Line
     let s = &d.snapshot;
     match row {
         Row::Note(n) => Line::from(Span::styled(format!("  {n}"), t.muted())),
-        Row::Section(s) => Line::from(Span::styled(format!("  {s}"), t.muted())),
+        Row::Section(s) => Line::from(Span::styled(
+            format!("  {s}"),
+            if matches!(view, View::Overview) {
+                t.muted()
+            } else {
+                t.heading()
+            },
+        )),
         Row::Bucket(b) => {
             let indent = if matches!(b, Bucket::Only(_)) {
                 "    "
@@ -618,11 +641,11 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, w: usize) -> Line
             let h = &a.holders[*i];
             let style = holder_style(t, d, h);
             let desc = report::describe_holder(d, *i);
-            let right = if matches!(view, View::UsedBy(_)) {
-                vec![
-                    (Span::raw(bytes(s.nar_size[h.target as usize])), 9),
-                    (Span::styled("GC root points here", t.current()), 22),
-                ]
+            let right = if matches!(view, View::Why(_)) {
+                vec![(
+                    Span::styled(format!("frees {}", bytes(h.frees_alone_bytes)), t.muted()),
+                    16,
+                )]
             } else {
                 vec![
                     (
@@ -654,7 +677,7 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, w: usize) -> Line
             let mut right = vec![(Span::raw(bytes(s.nar_size[*p as usize])), 9)];
             match view {
                 View::Shared => right.push((Span::styled(kept_by(d, m), t.shared()), 22)),
-                View::UsedBy(_) => {
+                View::Why(_) | View::Search(_) => {
                     let status = if m == 0 {
                         "dead".to_string()
                     } else {
@@ -667,6 +690,52 @@ fn row_line<'a>(t: &Theme, d: &Loaded, view: &View, row: &Row, w: usize) -> Line
             columns(
                 vec![Span::styled(format!("  {glyph} "), style), Span::raw(name)],
                 right,
+                w,
+            )
+        }
+        Row::Step(p, from) => {
+            let holder = (p == from)
+                .then(|| a.holders.iter().position(|h| h.target == *p))
+                .flatten();
+            let left = match holder {
+                Some(i) => vec![
+                    Span::styled("  ◆ ", holder_style(t, d, &a.holders[i])),
+                    Span::raw(report::describe_holder(d, i)),
+                ],
+                None => vec![
+                    Span::styled("    → ", t.muted()),
+                    Span::raw(s.display_name(*p).to_string()),
+                ],
+            };
+            columns(
+                left,
+                vec![(Span::raw(bytes(s.nar_size[*p as usize])), 9)],
+                w,
+            )
+        }
+        Row::Dep(dep) => {
+            let m = a.mask[dep.path as usize];
+            let style = if m == 0 {
+                t.dead()
+            } else if m.count_ones() > 1 {
+                t.shared()
+            } else {
+                t.live()
+            };
+            let only = if dep.only_via_bytes > 0 {
+                Span::raw(bytes(dep.only_via_bytes))
+            } else {
+                Span::styled("—", t.muted())
+            };
+            columns(
+                vec![
+                    Span::styled("  ● ", style),
+                    Span::raw(s.display_name(dep.path).to_string()),
+                ],
+                vec![
+                    (only, 9),
+                    (Span::styled(bytes(dep.closure_bytes), t.muted()), 9),
+                ],
                 w,
             )
         }
@@ -689,7 +758,7 @@ fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect) {
     f.render_widget(b, area);
     let row = app.selected_row().cloned();
     let impact = match row {
-        Some(Row::Path(p)) => app.impact_of(p).cloned(),
+        Some(ref r) if r.path().is_some() => app.impact_of(r.path().unwrap()).cloned(),
         _ => None,
     };
     let Some(d) = &app.data else { return };
@@ -699,7 +768,10 @@ fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect) {
         Some(Row::Note(_) | Row::Section(_)) => vec![],
         Some(Row::Bucket(b)) => bucket_card(&t, d, *b, w),
         Some(Row::Holder(i)) => holder_card(&t, d, *i, w),
-        Some(Row::Path(p)) => path_card(&t, d, *p, impact.as_ref(), w),
+        Some(r) => match r.path() {
+            Some(p) => path_card(&t, d, p, impact.as_ref(), w),
+            None => vec![],
+        },
     };
     f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
 }
@@ -1020,7 +1092,7 @@ fn path_card<'a>(t: &Theme, d: &Loaded, p: u32, imp: Option<&Impact>, w: usize) 
     out.push(para(
         t,
         &format!(
-            "used directly by {} · ⏎ to see them",
+            "used directly by {} · w: why it's here · d: what it needs",
             plural(i.direct_users.len() as u64, "live path", "live paths")
         ),
     ));
@@ -1042,10 +1114,20 @@ pub fn shown_for(app: &App) -> Option<Shown> {
             &d.system,
             &d.snapshot.full_path(d.analysis.holders[*i].target),
         ),
-        Some(Row::Path(p)) => commands::roots_of(&d.snapshot.full_path(*p)),
+        Some(Row::Dep(dep)) => commands::closure(&d.system, &d.snapshot.full_path(dep.path)),
+        Some(Row::Step(p, from)) if p != from => commands::why_depends(
+            &d.system,
+            &d.snapshot.full_path(*from),
+            &d.snapshot.full_path(*p),
+        ),
+        Some(Row::Path(p) | Row::Step(p, _)) => commands::roots_of(&d.snapshot.full_path(*p)),
         _ => match app.level().view {
             View::Category(c) => commands::category(&d.system, c, profile_of(d, c).as_deref()),
             View::AllRoots => commands::roots(),
+            View::Search(ref q) if !q.trim().is_empty() => commands::search(&d.system, q),
+            View::Needs(ref b) if d.snapshot.lookup(b).is_some() => {
+                commands::references(&d.snapshot.full_path(d.snapshot.lookup(b).unwrap()))
+            }
             _ => commands::store_total(&d.system),
         },
     })
@@ -1070,18 +1152,33 @@ pub fn path_to_copy(app: &App) -> Option<String> {
     let d = app.data.as_ref()?;
     match app.selected_row()? {
         Row::Holder(i) => Some(d.snapshot.full_path(d.analysis.holders[*i].target)),
-        Row::Path(p) => Some(d.snapshot.full_path(*p)),
-        _ => None,
+        r => r.path().map(|p| d.snapshot.full_path(p)),
     }
 }
 
 fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
     let t = &app.theme;
+    if app.typing {
+        let mut spans = vec![Span::styled(" type to search by name   ", t.muted())];
+        for (k, v) in [("↑↓", "move"), ("⏎", "done"), ("esc", "cancel")] {
+            spans.push(Span::styled(k, t.accent()));
+            spans.push(Span::styled(format!(" {v}  "), t.muted()));
+        }
+        f.render_widget(Paragraph::new(Line::from(spans)), area);
+        return;
+    }
     let mut keys: Vec<(&str, &str)> = vec![("↑↓", "move"), ("⏎", "open")];
     if app.stack.len() > 1 {
         keys.push(("esc", "back"));
     }
-    keys.extend([("1 2", "tabs"), ("c", "nix command"), ("y", "copy path")]);
+    keys.extend([
+        ("w", "why"),
+        ("d", "needs"),
+        ("/", "search"),
+        ("1 2", "tabs"),
+        ("c", "nix command"),
+        ("y", "copy path"),
+    ]);
     if app.data.as_ref().is_some_and(|d| d.hidden_roots() > 0) {
         keys.push(("s", "sudo roots"));
     }
@@ -1093,7 +1190,7 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
             .sum::<usize>()
             + 1
     };
-    for drop in ["y", "r", "1 2", "c", "s"] {
+    for drop in ["y", "r", "1 2", "s", "/", "d", "c", "w"] {
         if width(&keys) <= area.width as usize {
             break;
         }
@@ -1244,7 +1341,10 @@ fn draw_help(f: &mut Frame, app: &App, area: Rect) {
         Line::from(Span::styled("keys", t.heading())),
         key("↑ ↓  j k", "move"),
         key("PgUp PgDn", "move a page (g / G: top / bottom)"),
-        key("⏎  →  l", "open: what a root frees, what uses a path"),
+        key("⏎  →  l", "open: what a root frees; why a path is here"),
+        key("w", "why is this here: its roots, the route, its users"),
+        key("d", "what this needs, one level down (⏎ keeps going)"),
+        key("/", "search the whole store by name"),
         key("esc ←  h", "back one step along the trail"),
         key("1  2  tab", "overview, roots"),
         key("c", "the Nix command for this, explained; c again copies"),

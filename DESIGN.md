@@ -304,7 +304,7 @@ One frame, five zones. Every view fills the same frame.
 │   the view's rows; ▸ expands, ⏎ drills in               ││ tabs: why · roots │
 │                                                         ││ · closure · impact│
 ╰─────────────────────────────────────────────────────────╯╰───────────────────╯
- ⑤ ⏎ open  w why  r roots  c nix command  / filter  : ask  x act  ? help  q quit
+ ⑤ ⏎ open  w why  d needs  / search  c nix command  : ask  x act  ? help  q quit
 ```
 
 | Zone | Job | Rules |
@@ -416,7 +416,43 @@ closures:
    BUILD-ONLY  345 paths: 312 still live (used elsewhere) · 33 dead
 ```
 
-The **why** tab (`w`) in the Inspector, from the notes' mockup:
+**Built so far (browsing down):** `d` on any root or path opens *what it
+needs*: its direct dependencies, each with "only via" (what only that
+dependency brings in) and "with deps". Enter on a dependency goes one
+level further down; the trail records the way. The full tree, the package
+card and BUILD vs RUN are still to come.
+
+**Built so far (why):** `w` on any root or path opens a *why* view, a
+page rather than an Inspector tab:
+
+```
+ WHY IS zlib-1.3.2 HERE
+   kept alive by 31 roots
+   ◆ system, generation 6 (current)                        frees 8.6 MiB
+   ◆ dev shell ~/seed/projects/webapp/.direnv/…           frees 45.2 MiB
+     … and 25 more (nix-trek why prints them all)
+     a root points at it directly: zlib-1.3.2 (in use)
+
+   shortest route from a root
+   ◆ system, generation 6 (current)                             15.7 KiB
+     → systemd-258.7                                             69.4 MiB
+     → zlib-1.3.2                                                 144 KiB
+
+   used directly by 35
+   ● python3-3.13.12                       110 MiB                 system
+   ▣ systemd-258.7                        69.4 MiB       system + running
+```
+
+Every line is selectable: Enter on a root lists what it frees, Enter on
+a route step or a user asks why *that* is here, so you walk up the graph
+one decision at a time. `c` on a route step gives `nix why-depends` from
+the route's root to that step.
+
+**Search (`/`)** filters the whole store by name as you type, live paths
+first, biggest first; Enter finishes typing, Enter again asks why.
+
+The original sketch of the why tab, from the notes' mockup, which the
+view above grew from:
 
 ```
  shadow-4.18.0                                74 MiB with everything it needs
@@ -1080,6 +1116,9 @@ the screens.
 - The help legend explains every colour of `◆`: a root, the current
   generation, and a root that frees nothing alone.
 - `nix-trek why` and `nix-trek closure` (section 8), with `--json`.
+- In the app: the why view (`w`), what-it-needs (`d`) with "only via"
+  sizes, and `/` search over the whole store (section 7, Store). Measured
+  on a 100k-path store: needs 10 ms, why 5 ms, search 4 ms.
 
 ### Next, in order
 

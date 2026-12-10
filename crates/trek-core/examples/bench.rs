@@ -147,6 +147,31 @@ fn measure(n: usize, db: &std::path::Path) {
         a.holders.len(),
         i.held_by.len()
     );
+    // Browsing: what the biggest root needs, and why a widely used path
+    // (the one most referred to) is here.
+    let current = vec![false; a.holders.len()];
+    let t = Instant::now();
+    let mut e = trek_core::explore::Explorer::new(&snap);
+    let explorer = t.elapsed();
+    let top = a.holders.first().map(|h| h.target).unwrap_or(0);
+    let t = Instant::now();
+    let deps = e.dependencies(&snap, top);
+    let needs = t.elapsed();
+    let popular = (0..snap.len() as u32)
+        .max_by_key(|&v| e.refs_preds.succ(v).len())
+        .unwrap_or(0);
+    let t = Instant::now();
+    let w = e.why(&snap, &a, &current, popular);
+    let why = t.elapsed();
+    let t = Instant::now();
+    let (hits, _) = trek_core::explore::search(&snap, &a, "lib", 500);
+    let search = t.elapsed();
+    println!(
+        "explorer setup {explorer:?} · needs of the biggest root {needs:?} ({} deps) · why of the most used path {why:?} ({} users) · search {search:?} ({} hits)",
+        deps.len(),
+        w.direct_users.len(),
+        hits.len()
+    );
     println!("peak memory: {}", peak_rss());
 }
 

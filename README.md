@@ -56,6 +56,8 @@ nix run github:fernando-villalba/nix-trek -- status  # one screen of text
 | `nix-trek` | the full-screen app |
 | `nix-trek status` | how big is the store, what is dead, is a reboot pending |
 | `nix-trek roots` | every GC root and what it frees alone |
+| `nix-trek why <path or name>` | why it's here: every root that keeps it, the shortest route from one, what uses it |
+| `nix-trek closure <path or name>` | what it needs: each direct dependency, and what only that one brings in |
 | `nix-trek impact <path or name>` | what keeps this alive, and what would removing that free |
 | `nix-trek config` | the effective settings and where each came from |
 
@@ -63,6 +65,10 @@ Every command takes `--json` (a stable, versioned format; see
 [docs/json.md](docs/json.md)). `status --json --watch` prints a new line
 whenever the store changes, for desktop widgets. Piped output is plain
 tab-separated text.
+
+In the app: `w` asks why the selection is here, `d` shows what it needs
+(Enter keeps going down), `/` searches the whole store by name, and `c`
+shows the Nix command for what you're looking at, explained.
 
 Nix hides from normal users which running program holds a path. Pass
 `--sudo` (or press `s` in the app) to name them: only `nix-store --gc

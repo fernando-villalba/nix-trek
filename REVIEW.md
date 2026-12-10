@@ -32,13 +32,16 @@ Things worth trying in the app:
 2. **⏎ on "system generations"**, then ⏎ on a generation: the list of
    exactly what removing it would free. Generation 2 on the VM frees 2 MiB
    of its 998 MiB closure; the inspector says why.
-3. **⏎ on any path** in that list: what uses it directly. Keep going: the
+3. **⏎ on any path** in that list: why it is here. Keep going: the
    trail at the top is your trek. **esc** walks back.
 4. **2**: every root, sorted by what it frees alone.
-5. **c** shows the Nix command for what is selected, explained; **c** again copies it. **y** copies a path.
-6. **s** (VM): re-reads roots with sudo; "(in use)" becomes "(in use by
+5. **w** on anything: why it's here (its roots, the shortest route, its
+   users). **d**: what it needs, with what only each dependency brings in;
+   ⏎ keeps going down. **/**: search the whole store by name.
+6. **c** shows the Nix command for what is selected, explained; **c** again copies it. **y** copies a path.
+7. **s** (VM): re-reads roots with sudo; "(in use)" becomes "(in use by
    bash)".
-7. Build something in another terminal (`nix build nixpkgs#hello -o
+8. Build something in another terminal (`nix build nixpkgs#hello -o
    /tmp/r`): the app refreshes by itself within ~2 seconds.
 
 Everything at once: `scripts/check.sh` (format, lints, all tests on the Mac
