@@ -293,7 +293,7 @@ user:
 ```sh
 $ nix-store --gc --print-roots
 removing stale link from '/nix/var/nix/gcroots/auto/…' to '…/result'
-removing stale temporary roots file '/nix/var/nix/temproots/…'
+removing stale temporary …   (message cut off in the capture)
 …
 ```
 
@@ -321,7 +321,7 @@ Found 2026-12-10, writing nix-trek's fallback parser:
 
 2.35 also warns that `--json` without `--json-format` *"will become an
 error in a future release"*. Every script parsing it has broken once and
-will break again; `nix-tree` and nix-trek both carry code for each shape.
+will break again; nix-trek carries code for each shape.
 
 **In fairness:** format 2 is better (versioned, no repeated store dir), and
 a version field is the right fix. **Why it is still wrong:** the first two
