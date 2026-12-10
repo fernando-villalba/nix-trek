@@ -1,0 +1,230 @@
+//! The full-screen app.
+
+mod app;
+mod clipboard;
+mod theme;
+mod ui;
+
+use std::time::Duration;
+
+use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use trek_core::roots::Sudo;
+use trek_core::store::LoadOptions;
+
+use app::{App, Tab};
+use theme::Theme;
+
+pub fn run(opts: LoadOptions, color: bool, sudo: bool) -> Result<(), String> {
+    if sudo && !sudo_validate() {
+        return Err("sudo did not succeed".into());
+    }
+    let theme = Theme::new(color, crate::style::truecolor());
+    let mut app = App::new(opts, theme, sudo);
+    let mut terminal = ratatui::init();
+    let result = event_loop(&mut terminal, &mut app);
+    ratatui::restore();
+    result
+}
+
+fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<(), String> {
+    let mut dirty = true;
+    while !app.quit {
+        while let Ok(msg) = app.rx.try_recv() {
+            app.on_msg(msg);
+            dirty = true;
+        }
+        if let Some((_, at)) = &app.toast {
+            if at.elapsed() > Duration::from_millis(2600) {
+                app.toast = None;
+                dirty = true;
+            }
+        }
+        if dirty {
+            terminal
+                .draw(|f| ui::draw(f, app))
+                .map_err(|e| e.to_string())?;
+            dirty = false;
+        }
+        if app.want_sudo {
+            app.want_sudo = false;
+            ratatui::restore();
+            println!("nix-trek: reading GC roots with sudo, to name the programs Nix hides.");
+            println!("Only this runs elevated:  sudo nix-store --gc --print-roots\n");
+            let ok = sudo_validate();
+            *terminal = ratatui::init();
+            if ok {
+                app.sudo = Sudo::NoPrompt;
+                app.reload();
+                app.toast("reading roots with sudo…".into());
+            } else {
+                app.toast("sudo did not succeed; nothing changed".into());
+            }
+            dirty = true;
+            continue;
+        }
+        // Wake often only while something moves (spinner, toast).
+        let animating = app.loading || app.toast.is_some();
+        let timeout = if animating {
+            Duration::from_millis(90)
+        } else {
+            Duration::from_secs(2)
+        };
+        if event::poll(timeout).map_err(|e| e.to_string())? {
+            match event::read().map_err(|e| e.to_string())? {
+                Event::Key(k) if k.kind != KeyEventKind::Release => {
+                    on_key(app, k);
+                    dirty = true;
+                }
+                Event::Resize(..) => dirty = true,
+                _ => {}
+            }
+        } else if animating {
+            app.spinner = app.spinner.wrapping_add(1);
+            dirty = true;
+        }
+        let was_loading = app.loading;
+        app.tick();
+        if app.loading != was_loading {
+            dirty = true;
+        }
+    }
+    Ok(())
+}
+
+/// Asks sudo for credentials on the plain terminal; later reads use `sudo -n`.
+fn sudo_validate() -> bool {
+    std::process::Command::new("sudo")
+        .arg("-v")
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+fn on_key(app: &mut App, k: KeyEvent) {
+    if app.help {
+        if matches!(
+            k.code,
+            KeyCode::Char('?') | KeyCode::Esc | KeyCode::Char('q')
+        ) {
+            app.help = false;
+        }
+        return;
+    }
+    let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+    match k.code {
+        KeyCode::Char('c') if ctrl => app.quit = true,
+        KeyCode::Char('q') => app.quit = true,
+        KeyCode::Char('?') => app.help = true,
+        KeyCode::Down | KeyCode::Char('j') => app.move_by(1),
+        KeyCode::Up | KeyCode::Char('k') => app.move_by(-1),
+        KeyCode::PageDown => app.move_by(app.page as isize),
+        KeyCode::PageUp => app.move_by(-(app.page as isize)),
+        KeyCode::Home | KeyCode::Char('g') => app.move_to(0),
+        KeyCode::End | KeyCode::Char('G') => app.move_to(usize::MAX),
+        KeyCode::Enter | KeyCode::Right | KeyCode::Char('l') => app.open(),
+        KeyCode::Esc | KeyCode::Left | KeyCode::Backspace | KeyCode::Char('h') => app.back(),
+        KeyCode::Char('1') => app.switch_tab(Tab::Overview),
+        KeyCode::Char('2') => app.switch_tab(Tab::Roots),
+        KeyCode::Tab => app.switch_tab(if app.tab == Tab::Overview {
+            Tab::Roots
+        } else {
+            Tab::Overview
+        }),
+        KeyCode::Char('i') => {
+            let auto = ratatui::crossterm::terminal::size()
+                .map(|(w, _)| w >= ui::INSPECTOR_MIN_WIDTH)
+                .unwrap_or(true);
+            app.inspector = Some(!app.inspector.unwrap_or(auto));
+        }
+        KeyCode::Char('r') => {
+            app.reload();
+            app.toast("refreshing…".into());
+        }
+        KeyCode::Char('s') => {
+            let hidden = app.data.as_ref().is_some_and(|d| d.hidden_roots() > 0);
+            if app.sudo != Sudo::No {
+                app.toast("already reading roots with sudo".into());
+            } else if hidden {
+                app.want_sudo = true;
+            } else {
+                app.toast("no roots are hidden; nothing to gain from sudo".into());
+            }
+        }
+        KeyCode::Char('c') => match ui::command_to_copy(app) {
+            Some(c) => {
+                let via = clipboard::copy(&c);
+                app.toast(format!("copied the command ({via})"));
+            }
+            None => app.toast("no single Nix command answers this one".into()),
+        },
+        KeyCode::Char('y') => match ui::path_to_copy(app) {
+            Some(p) => {
+                let via = clipboard::copy(&p);
+                app.toast(format!("copied the path ({via})"));
+            }
+            None => app.toast("select a root or a path to copy it".into()),
+        },
+        _ => {}
+    }
+}
+
+/// Renders frames as plain text, for tests and for reviewing layouts
+/// without a terminal: `NIX_TREK_SNAPSHOT=120x40 NIX_TREK_KEYS="enter,down" nix-trek`.
+/// Each key in the comma-separated list is applied, and a frame printed
+/// after the last one (or after every key with a trailing `,print`).
+pub fn snapshot(opts: LoadOptions, size: &str, keys: &str) -> Result<String, String> {
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+    let (w, h) = size.split_once('x').ok_or("size must look like 120x40")?;
+    let (w, h): (u16, u16) = (
+        w.parse().map_err(|_| "bad width")?,
+        h.parse().map_err(|_| "bad height")?,
+    );
+    let mut app = App::new(opts, Theme::new(false, false), false);
+    // Wait for the background load.
+    match app.rx.recv_timeout(Duration::from_secs(120)) {
+        Ok(m) => app.on_msg(m),
+        Err(_) => return Err("timed out loading".into()),
+    }
+    let mut term = Terminal::new(TestBackend::new(w, h)).map_err(|e| e.to_string())?;
+    let mut out = String::new();
+    let mut frame = |app: &mut App, out: &mut String| -> Result<(), String> {
+        term.draw(|f| ui::draw(f, app)).map_err(|e| e.to_string())?;
+        let buf = term.backend().buffer().clone();
+        for y in 0..buf.area.height {
+            let mut line = String::new();
+            for x in 0..buf.area.width {
+                line.push_str(buf[(x, y)].symbol());
+            }
+            out.push_str(line.trim_end());
+            out.push('\n');
+        }
+        out.push('\n');
+        Ok(())
+    };
+    let keys: Vec<&str> = keys
+        .split(',')
+        .map(str::trim)
+        .filter(|k| !k.is_empty())
+        .collect();
+    for k in &keys {
+        let code = match *k {
+            "print" => {
+                frame(&mut app, &mut out)?;
+                continue;
+            }
+            "enter" => KeyCode::Enter,
+            "esc" => KeyCode::Esc,
+            "down" => KeyCode::Down,
+            "up" => KeyCode::Up,
+            "tab" => KeyCode::Tab,
+            c if c.chars().count() == 1 => KeyCode::Char(c.chars().next().unwrap()),
+            other => return Err(format!("unknown key `{other}`")),
+        };
+        on_key(&mut app, KeyEvent::new(code, KeyModifiers::NONE));
+    }
+    if keys.last() != Some(&"print") {
+        frame(&mut app, &mut out)?;
+    }
+    Ok(out)
+}

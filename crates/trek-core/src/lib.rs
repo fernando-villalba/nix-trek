@@ -1,0 +1,19 @@
+//! The nix-trek query layer: reads the Nix store, its GC roots and its
+//! generations, and answers what is there, why, and what removing it frees.
+//!
+//! Every number the TUI draws comes from here, and so does every JSON
+//! document the CLI prints. Nothing in this crate writes to the store.
+
+// Parallel arrays indexed by store-path id read more clearly as index loops.
+#![allow(clippy::needless_range_loop)]
+
+pub mod analysis;
+pub mod commands;
+pub mod format;
+pub mod graph;
+pub mod load;
+pub mod report;
+pub mod roots;
+pub mod store;
+pub mod system;
+pub mod watch;

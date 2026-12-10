@@ -1,0 +1,532 @@
+//! GC roots, each with the reason it exists.
+//!
+//! The list comes from `nix-store --gc --print-roots`: only the Nix daemon can
+//! see every running program's roots, and this is exactly the set gc uses.
+//! (There is no equivalent in the new `nix` CLI.)
+//!
+//! As a normal user, roots held by running programs come back as
+//! `{censored}`. They still count, and we still know what they hold; we just
+//! cannot say which program holds them. They are marked `hidden`, never
+//! dropped.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use serde::Serialize;
+
+/// Why a root exists. Serialised as `{"kind": "...", ...}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum RootKind {
+    /// `/nix/var/nix/profiles/system-N-link`
+    SystemGeneration {
+        generation: u32,
+    },
+    /// `/run/current-system`
+    CurrentSystem,
+    /// `/run/booted-system`
+    BootedSystem,
+    /// A generation of a user or default profile (`profile-N-link`).
+    ProfileGeneration {
+        profile: String,
+        generation: u32,
+    },
+    /// A generation of a channels profile (nixpkgs sources).
+    ChannelsGeneration {
+        profile: String,
+        generation: u32,
+    },
+    /// A Home Manager generation.
+    HomeManagerGeneration {
+        generation: u32,
+    },
+    /// A `result` link left by `nix build` or `nix-build`.
+    BuildResult,
+    /// A development shell kept alive by direnv or `nix develop --profile`.
+    DevShell,
+    /// Held by a running program.
+    RunningProgram,
+    /// Nix's own cache (e.g. the flake registry).
+    NixCache,
+    Other,
+}
+
+/// The broad groups the overview adds space up by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Category {
+    SystemGenerations,
+    ProfileGenerations,
+    Channels,
+    BuildResults,
+    DevShells,
+    RunningPrograms,
+    Other,
+}
+
+impl Category {
+    pub const ALL: [Category; 7] = [
+        Category::SystemGenerations,
+        Category::ProfileGenerations,
+        Category::Channels,
+        Category::BuildResults,
+        Category::DevShells,
+        Category::RunningPrograms,
+        Category::Other,
+    ];
+
+    pub fn bit(self) -> u8 {
+        1 << (self as u8)
+    }
+
+    /// Plural label, as the overview uses it: "only <label>".
+    pub fn label(self) -> &'static str {
+        match self {
+            Category::SystemGenerations => "system generations",
+            Category::ProfileGenerations => "profile generations",
+            Category::Channels => "channels (nixpkgs sources)",
+            Category::BuildResults => "build results",
+            Category::DevShells => "dev shells",
+            Category::RunningPrograms => "running programs",
+            Category::Other => "other roots",
+        }
+    }
+
+    pub fn from_bits(mask: u8) -> impl Iterator<Item = Category> {
+        Category::ALL
+            .into_iter()
+            .filter(move |c| mask & c.bit() != 0)
+    }
+}
+
+impl RootKind {
+    pub fn category(&self) -> Category {
+        match self {
+            RootKind::SystemGeneration { .. }
+            | RootKind::CurrentSystem
+            | RootKind::BootedSystem => Category::SystemGenerations,
+            RootKind::ProfileGeneration { .. } | RootKind::HomeManagerGeneration { .. } => {
+                Category::ProfileGenerations
+            }
+            RootKind::ChannelsGeneration { .. } => Category::Channels,
+            RootKind::BuildResult => Category::BuildResults,
+            RootKind::DevShell => Category::DevShells,
+            RootKind::RunningProgram => Category::RunningPrograms,
+            RootKind::NixCache | RootKind::Other => Category::Other,
+        }
+    }
+}
+
+/// How sure we are about a root's kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Attribution {
+    /// Nix's own naming says what it is (generation links, /run links,
+    /// running-program roots).
+    Known,
+    /// Guessed from the link's name or location (`result`, `.direnv`).
+    Inferred,
+    /// No idea; shown as "other".
+    Unknown,
+}
+
+/// One line of `--print-roots`.
+#[derive(Debug, Clone, Serialize)]
+pub struct Root {
+    /// Where the root lives: a symlink, `/proc/<pid>/…`, or `{censored}`.
+    pub link: String,
+    /// The store path (or a path inside one) it keeps alive.
+    pub target: String,
+    #[serde(flatten)]
+    pub kind: RootKind,
+    pub attribution: Attribution,
+    /// True when this is the generation its profile currently points to.
+    pub current: bool,
+    /// True when Nix hid the holder from us (needs root to see).
+    pub hidden: bool,
+    /// For running programs, the program's name when it can be read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub process: Option<String>,
+}
+
+/// Whether to read roots through sudo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sudo {
+    No,
+    /// sudo may ask for a password on the terminal (CLI).
+    Ask,
+    /// Fail rather than prompt (TUI, after `sudo -v` already succeeded).
+    NoPrompt,
+}
+
+/// Runs `nix-store --gc --print-roots` and parses it. With `sudo`, runs
+/// only that command through sudo: nix-trek itself never runs elevated for
+/// this.
+pub fn list_roots(sudo: Sudo) -> Result<Vec<Root>, String> {
+    let mut cmd = match sudo {
+        Sudo::No => Command::new("nix-store"),
+        Sudo::Ask => {
+            let mut c = Command::new("sudo");
+            c.arg("nix-store");
+            c
+        }
+        Sudo::NoPrompt => {
+            let mut c = Command::new("sudo");
+            c.args(["-n", "nix-store"]);
+            c
+        }
+    };
+    cmd.args(["--gc", "--print-roots"]);
+    // sudo may need to ask for a password on the terminal.
+    cmd.stdin(std::process::Stdio::inherit());
+    let out = cmd
+        .output()
+        .map_err(|e| format!("cannot run nix-store: {e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "nix-store --gc --print-roots failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    let ctx = Context::detect();
+    Ok(parse_roots(&String::from_utf8_lossy(&out.stdout), &ctx))
+}
+
+/// What classification needs to know about the machine.
+#[derive(Debug, Clone, Default)]
+pub struct Context {
+    pub home: Option<PathBuf>,
+    /// Read `/proc/<pid>/comm` for running programs (Linux only).
+    pub read_proc: bool,
+}
+
+impl Context {
+    pub fn detect() -> Context {
+        Context {
+            home: std::env::var_os("HOME").map(PathBuf::from),
+            read_proc: Path::new("/proc/self/comm").exists(),
+        }
+    }
+}
+
+/// Parses `--print-roots` output. Lines look like
+/// `LINK -> TARGET`; Nix 2.35 quotes LINK, older versions do not.
+pub fn parse_roots(text: &str, ctx: &Context) -> Vec<Root> {
+    let mut roots = Vec::new();
+    for line in text.lines() {
+        let Some((link, target)) = line.rsplit_once(" -> ") else {
+            continue;
+        };
+        let link = unquote(link.trim());
+        let target = target.trim().to_string();
+        if !target.starts_with("/nix/store/") {
+            continue;
+        }
+        roots.push(classify(&link, target, ctx));
+    }
+    roots
+}
+
+fn unquote(s: &str) -> String {
+    if s.len() >= 2 && s.starts_with('"') && s.ends_with('"') {
+        s[1..s.len() - 1]
+            .replace("\\\"", "\"")
+            .replace("\\\\", "\\")
+    } else {
+        s.to_string()
+    }
+}
+
+/// Classifies one root by its link.
+pub fn classify(link: &str, target: String, ctx: &Context) -> Root {
+    let mut root = Root {
+        link: link.to_string(),
+        target,
+        kind: RootKind::Other,
+        attribution: Attribution::Known,
+        current: false,
+        hidden: false,
+        process: None,
+    };
+    // Runtime roots: `{censored}` (hidden), `{lsof}`, `{memory}`, or /proc/…
+    if link.starts_with('{') {
+        root.kind = RootKind::RunningProgram;
+        root.hidden = link == "{censored}";
+        return root;
+    }
+    if let Some(rest) = link.strip_prefix("/proc/") {
+        root.kind = RootKind::RunningProgram;
+        if ctx.read_proc {
+            if let Some(pid) = rest
+                .split('/')
+                .next()
+                .filter(|p| p.chars().all(|c| c.is_ascii_digit()))
+            {
+                root.process = std::fs::read_to_string(format!("/proc/{pid}/comm"))
+                    .ok()
+                    .map(|s| s.trim().to_string());
+            }
+        }
+        return root;
+    }
+    match link {
+        "/run/current-system" => {
+            root.kind = RootKind::CurrentSystem;
+            root.current = true;
+            return root;
+        }
+        "/run/booted-system" => {
+            root.kind = RootKind::BootedSystem;
+            return root;
+        }
+        _ => {}
+    }
+    let path = Path::new(link);
+    let file = path.file_name().and_then(|f| f.to_str()).unwrap_or("");
+    if let Some((profile, generation)) = generation_link(file) {
+        let dir = path.parent().unwrap_or(Path::new("/"));
+        root.current = std::fs::read_link(dir.join(profile))
+            .ok()
+            .and_then(|t| t.file_name().map(|f| f == file))
+            .unwrap_or(false);
+        let in_system_dir = dir == Path::new("/nix/var/nix/profiles");
+        root.kind = if profile == "system" && in_system_dir {
+            RootKind::SystemGeneration { generation }
+        } else if profile == "channels" {
+            RootKind::ChannelsGeneration {
+                profile: profile_label(dir, profile, ctx),
+                generation,
+            }
+        } else if profile == "home-manager" {
+            RootKind::HomeManagerGeneration { generation }
+        } else {
+            RootKind::ProfileGeneration {
+                profile: profile_label(dir, profile, ctx),
+                generation,
+            }
+        };
+        return root;
+    }
+    root.attribution = Attribution::Inferred;
+    if file == "result" || file.starts_with("result-") {
+        root.kind = RootKind::BuildResult;
+    } else if link.contains("/.direnv/")
+        || file.starts_with("flake-profile")
+        || file.starts_with("nix-shell")
+        || link.contains("/.devenv/")
+    {
+        root.kind = RootKind::DevShell;
+    } else if link.contains("/.cache/nix/") {
+        root.kind = RootKind::NixCache;
+    } else {
+        root.attribution = Attribution::Unknown;
+    }
+    root
+}
+
+/// `profile-12-link` -> `("profile", 12)`.
+fn generation_link(file: &str) -> Option<(&str, u32)> {
+    let stem = file.strip_suffix("-link")?;
+    let (name, n) = stem.rsplit_once('-')?;
+    if name.is_empty() {
+        return None;
+    }
+    Some((name, n.parse().ok()?))
+}
+
+/// A readable name for a profile: "your profile", "root's profile",
+/// "alice's channels", or the path.
+fn profile_label(dir: &Path, profile: &str, ctx: &Context) -> String {
+    let dir_s = dir.to_string_lossy();
+    if let Some(user) = dir_s.strip_prefix("/nix/var/nix/profiles/per-user/") {
+        let me = std::env::var("USER").unwrap_or_default();
+        let who = if user == me {
+            "your".to_string()
+        } else {
+            format!("{user}'s")
+        };
+        return format!("{who} {profile}");
+    }
+    if let Some(home) = &ctx.home {
+        if dir.starts_with(home.join(".local/state/nix/profiles")) {
+            return format!("your {profile}");
+        }
+    }
+    if dir_s == "/nix/var/nix/profiles" {
+        return format!("{profile} (system-wide)");
+    }
+    tilde(&dir.join(profile).to_string_lossy(), ctx)
+}
+
+/// Replaces the home folder with `~` for display.
+pub fn tilde(path: &str, ctx: &Context) -> String {
+    if let Some(home) = ctx.home.as_ref().and_then(|h| h.to_str()) {
+        if let Some(rest) = path.strip_prefix(home) {
+            if rest.is_empty() || rest.starts_with('/') {
+                return format!("~{rest}");
+            }
+        }
+    }
+    path.to_string()
+}
+
+impl Root {
+    /// The held store path's name without its hash: `nix-2.35.4`.
+    pub fn target_name(&self) -> &str {
+        let base = self
+            .target
+            .strip_prefix("/nix/store/")
+            .unwrap_or(&self.target);
+        let base = base.split('/').next().unwrap_or(base);
+        base.get(33..).unwrap_or(base)
+    }
+
+    /// A short human description: "system, generation 3".
+    pub fn describe(&self, ctx: &Context) -> String {
+        match &self.kind {
+            RootKind::SystemGeneration { generation } => format!("system, generation {generation}"),
+            RootKind::CurrentSystem => "the running system (/run/current-system)".into(),
+            RootKind::BootedSystem => "the booted system (/run/booted-system)".into(),
+            RootKind::ProfileGeneration {
+                profile,
+                generation,
+            } => format!("{profile}, generation {generation}"),
+            RootKind::ChannelsGeneration {
+                profile,
+                generation,
+            } => format!("{profile}, generation {generation}"),
+            RootKind::HomeManagerGeneration { generation } => {
+                format!("home-manager, generation {generation}")
+            }
+            RootKind::BuildResult => format!("build result {}", tilde(&self.link, ctx)),
+            RootKind::DevShell => format!("dev shell {}", tilde(&self.link, ctx)),
+            RootKind::RunningProgram => {
+                let what = self.target_name();
+                match &self.process {
+                    Some(p) => format!("{what} (in use by {p})"),
+                    None => format!("{what} (in use)"),
+                }
+            }
+            RootKind::NixCache => format!("Nix cache {}", tilde(&self.link, ctx)),
+            RootKind::Other => tilde(&self.link, ctx),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ctx() -> Context {
+        Context {
+            home: Some("/home/alice".into()),
+            read_proc: false,
+        }
+    }
+
+    #[test]
+    fn parses_unquoted_and_quoted_lines() {
+        let text = "\
+/nix/var/nix/profiles/system-3-link -> /nix/store/w27grslaqfxbz8bnsjd39ha13p23fmyr-nixos-system
+\"/home/alice/.cache/nix/flake-registry.json\" -> /nix/store/mkxqlvda9q59w1cb38h8b0syhp60l8bx-flake-registry.json
+{censored} -> /nix/store/05glmxmymgb1nz9d19v2rwym88y5fggy-attr-2.5.2
+/proc/1/exe -> /nix/store/f99j50qvfy3lr4mxxad1qxsf7c6c9brj-systemd-258.7/lib/systemd/systemd
+removing stale link from '/nix/var/nix/gcroots/auto/x' to '/tmp/result'
+";
+        let roots = parse_roots(text, &ctx());
+        assert_eq!(roots.len(), 4);
+        assert_eq!(roots[0].kind, RootKind::SystemGeneration { generation: 3 });
+        assert_eq!(roots[1].kind, RootKind::NixCache);
+        assert_eq!(roots[1].link, "/home/alice/.cache/nix/flake-registry.json");
+        assert!(roots[2].hidden);
+        assert_eq!(roots[2].kind, RootKind::RunningProgram);
+        assert_eq!(roots[3].kind, RootKind::RunningProgram);
+        assert!(!roots[3].hidden);
+    }
+
+    #[test]
+    fn classifies_profiles_results_and_shells() {
+        let c = ctx();
+        let t = || "/nix/store/x".to_string();
+        assert_eq!(
+            classify(
+                "/home/alice/.local/state/nix/profiles/profile-7-link",
+                t(),
+                &c
+            )
+            .kind,
+            RootKind::ProfileGeneration {
+                profile: "your profile".into(),
+                generation: 7
+            }
+        );
+        assert_eq!(
+            classify(
+                "/nix/var/nix/profiles/per-user/root/channels-1-link",
+                t(),
+                &c
+            )
+            .kind,
+            RootKind::ChannelsGeneration {
+                profile: "root's channels".into(),
+                generation: 1
+            }
+        );
+        assert_eq!(
+            classify("/home/alice/repos/x/result", t(), &c).kind,
+            RootKind::BuildResult
+        );
+        assert_eq!(
+            classify("/home/alice/repos/x/result-dev", t(), &c).kind,
+            RootKind::BuildResult
+        );
+        assert_eq!(
+            classify(
+                "/home/alice/repos/x/.direnv/flake-profile-a5d5b61a",
+                t(),
+                &c
+            )
+            .kind,
+            RootKind::DevShell
+        );
+        assert_eq!(
+            classify("/run/current-system", t(), &c).kind,
+            RootKind::CurrentSystem
+        );
+        let other = classify("/somewhere/else", t(), &c);
+        assert_eq!(other.kind, RootKind::Other);
+        assert_eq!(other.attribution, Attribution::Unknown);
+        assert_eq!(
+            classify("/home/alice/r/result", t(), &c).attribution,
+            Attribution::Inferred
+        );
+        assert_eq!(
+            classify("/run/current-system", t(), &c).attribution,
+            Attribution::Known
+        );
+        // `system-3-link` outside the system profile folder is a plain profile.
+        assert!(matches!(
+            classify("/home/alice/system-3-link", t(), &c).kind,
+            RootKind::ProfileGeneration { .. }
+        ));
+    }
+
+    #[test]
+    fn generation_link_parsing() {
+        assert_eq!(generation_link("profile-12-link"), Some(("profile", 12)));
+        assert_eq!(
+            generation_link("home-manager-3-link"),
+            Some(("home-manager", 3))
+        );
+        assert_eq!(generation_link("result"), None);
+        assert_eq!(generation_link("-3-link"), None);
+    }
+
+    #[test]
+    fn tilde_only_replaces_whole_components() {
+        let c = ctx();
+        assert_eq!(tilde("/home/alice/x", &c), "~/x");
+        assert_eq!(tilde("/home/alice", &c), "~");
+        assert_eq!(tilde("/home/alicex/y", &c), "/home/alicex/y");
+    }
+}

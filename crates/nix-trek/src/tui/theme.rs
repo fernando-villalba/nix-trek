@@ -1,0 +1,94 @@
+//! Semantic colour tokens. Colour encodes state, never decoration: kept,
+//! shared, dead, current and warning each have one colour; everything else
+//! is text, muted text, or a border.
+
+use ratatui::style::{Color, Modifier, Style};
+
+#[derive(Debug, Clone, Copy)]
+pub struct Theme {
+    pub color: bool,
+    pub live: Color,
+    pub shared: Color,
+    pub dead: Color,
+    pub current: Color,
+    pub warn: Color,
+    pub muted: Color,
+    pub border: Color,
+    pub accent: Color,
+    pub select_bg: Color,
+}
+
+impl Theme {
+    pub fn new(color: bool, truecolor: bool) -> Theme {
+        let c = |r, g, b, idx| {
+            if truecolor {
+                Color::Rgb(r, g, b)
+            } else {
+                Color::Indexed(idx)
+            }
+        };
+        Theme {
+            color,
+            live: c(122, 200, 160, 115),
+            shared: c(230, 180, 90, 179),
+            dead: c(220, 110, 110, 167),
+            current: c(120, 170, 255, 111),
+            warn: c(240, 190, 80, 221),
+            muted: c(125, 130, 145, 245),
+            border: c(72, 78, 94, 239),
+            accent: c(190, 160, 255, 183),
+            select_bg: c(44, 49, 64, 236),
+        }
+    }
+
+    fn fg(&self, c: Color) -> Style {
+        if self.color {
+            Style::new().fg(c)
+        } else {
+            Style::new()
+        }
+    }
+
+    pub fn live(&self) -> Style {
+        self.fg(self.live)
+    }
+    pub fn shared(&self) -> Style {
+        self.fg(self.shared)
+    }
+    pub fn dead(&self) -> Style {
+        self.fg(self.dead)
+    }
+    pub fn current(&self) -> Style {
+        self.fg(self.current).add_modifier(Modifier::BOLD)
+    }
+    pub fn warn(&self) -> Style {
+        self.fg(self.warn).add_modifier(Modifier::BOLD)
+    }
+    pub fn muted(&self) -> Style {
+        if self.color {
+            Style::new().fg(self.muted)
+        } else {
+            Style::new().add_modifier(Modifier::DIM)
+        }
+    }
+    pub fn border(&self) -> Style {
+        if self.color {
+            Style::new().fg(self.border)
+        } else {
+            Style::new().add_modifier(Modifier::DIM)
+        }
+    }
+    pub fn heading(&self) -> Style {
+        Style::new().add_modifier(Modifier::BOLD)
+    }
+    pub fn accent(&self) -> Style {
+        self.fg(self.accent).add_modifier(Modifier::BOLD)
+    }
+    pub fn selected(&self) -> Style {
+        if self.color {
+            Style::new().bg(self.select_bg).add_modifier(Modifier::BOLD)
+        } else {
+            Style::new().add_modifier(Modifier::REVERSED)
+        }
+    }
+}

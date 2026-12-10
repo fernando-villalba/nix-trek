@@ -1,0 +1,553 @@
+//! Where the space is, and what each root frees alone.
+//!
+//! Two questions, two techniques:
+//!
+//! - **Which kinds of root hold each path?** One reachability pass per
+//!   category gives every path a bitmask. Mask 0 is dead; one bit is "only
+//!   held by that kind"; two or more is shared. The buckets partition the
+//!   store, so they add up to its total by construction.
+//! - **What does removing one root free?** A virtual node points at every
+//!   root's target; a path is freed by removing root `t` exactly when `t`
+//!   dominates it. One dominator pass answers this for every root at once.
+//!
+//! Liveness follows gc's own rules, not just references: with
+//! `keep-derivations` (the default) a live output keeps its `.drv`; with
+//! `keep-outputs` a live `.drv` keeps its outputs.
+
+use serde::Serialize;
+
+use crate::graph::{Csr, Marks, NONE, dominators_from};
+use crate::roots::{Category, Root};
+use crate::store::Snapshot;
+use crate::system::System;
+
+/// One store path held by one or more root links.
+#[derive(Debug, Clone)]
+pub struct Holder {
+    /// The store path the links point at.
+    pub target: u32,
+    /// Indices into the roots list.
+    pub roots: Vec<usize>,
+    pub category: Category,
+    /// What deleting every link in `roots` would let gc delete.
+    pub frees_alone_bytes: u64,
+    pub frees_alone_paths: u32,
+    /// The target plus everything it refers to, transitively.
+    pub closure_bytes: u64,
+    pub closure_paths: u32,
+    /// The target is also kept alive by another root, so removing these
+    /// links frees nothing.
+    pub held_elsewhere: bool,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct CategoryStat {
+    pub category: Category,
+    /// Space held by this kind of root and no other.
+    pub only_bytes: u64,
+    pub only_paths: u32,
+    /// Number of root links of this kind.
+    pub roots: usize,
+}
+
+#[derive(Debug)]
+pub struct Analysis {
+    pub total_bytes: u64,
+    pub total_paths: u32,
+    pub live_bytes: u64,
+    pub live_paths: u32,
+    pub dead_bytes: u64,
+    pub dead_paths: u32,
+    /// Held by two or more kinds of root.
+    pub shared_bytes: u64,
+    pub shared_paths: u32,
+    /// Only categories that have at least one root, in display order.
+    pub categories: Vec<CategoryStat>,
+    /// Sorted by frees-alone, biggest first.
+    pub holders: Vec<Holder>,
+    /// Per store path: which categories hold it. 0 means dead.
+    pub mask: Vec<u8>,
+    /// Roots whose target is not a valid store path.
+    pub unresolved_roots: Vec<usize>,
+    /// Dead paths, biggest first (at most 200).
+    pub biggest_dead: Vec<u32>,
+    /// Shared paths, biggest first (at most 200).
+    pub biggest_shared: Vec<u32>,
+    /// Per store path: the holder target that frees it alone, or `NONE`.
+    pub owner: Vec<u32>,
+    /// The graph gc walks (references plus keep-* edges), and its reverse.
+    pub gc: Csr,
+    pub gc_preds: Csr,
+}
+
+/// The graph gc walks: references plus the keep-* edges.
+pub fn gc_graph(snap: &Snapshot, sys: &System) -> Csr {
+    let n = snap.len();
+    // What each .drv builds, as a lookup from drv to its outputs.
+    let outputs = if sys.keep_outputs {
+        let mut pairs = snap.drv_outputs.clone();
+        pairs.sort_unstable();
+        pairs
+    } else {
+        Vec::new()
+    };
+    Csr::from_fn(n, |v, push| {
+        for &w in snap.refs.succ(v) {
+            push(w);
+        }
+        if sys.keep_derivations && snap.deriver[v as usize] != NONE {
+            push(snap.deriver[v as usize]);
+        }
+        if !outputs.is_empty() {
+            let i = outputs.partition_point(|&(d, _)| d < v);
+            for &(d, o) in &outputs[i..] {
+                if d != v {
+                    break;
+                }
+                push(o);
+            }
+        }
+    })
+}
+
+pub fn analyse(snap: &Snapshot, roots: &[Root], sys: &System) -> Analysis {
+    let n = snap.len();
+    let gc = gc_graph(snap, sys);
+
+    // Group root links by the store path they hold.
+    let mut unresolved_roots = Vec::new();
+    let mut by_target: std::collections::HashMap<u32, Vec<usize>> = Default::default();
+    for (i, r) in roots.iter().enumerate() {
+        match snap.lookup(&r.target) {
+            Some(t) => by_target.entry(t).or_default().push(i),
+            None => unresolved_roots.push(i),
+        }
+    }
+    let mut holders: Vec<Holder> = by_target
+        .into_iter()
+        .map(|(target, links)| Holder {
+            target,
+            category: links
+                .iter()
+                .map(|&i| roots[i].kind.category())
+                .min()
+                .unwrap(),
+            roots: links,
+            frees_alone_bytes: 0,
+            frees_alone_paths: 0,
+            closure_bytes: 0,
+            closure_paths: 0,
+            held_elsewhere: false,
+        })
+        .collect();
+    holders.sort_by_key(|h| h.target); // deterministic before the final sort
+
+    // Category masks.
+    let mut mask = vec![0u8; n];
+    let mut marks = Marks::new(n);
+    let mut categories = Vec::new();
+    for cat in Category::ALL {
+        let starts: Vec<u32> = holders
+            .iter()
+            .filter(|h| h.category == cat)
+            .map(|h| h.target)
+            .collect();
+        if starts.is_empty() {
+            continue;
+        }
+        let bit = cat.bit();
+        marks.reach(&gc, &starts, |v| mask[v as usize] |= bit);
+        let links = roots.iter().filter(|r| r.kind.category() == cat).count();
+        categories.push(CategoryStat {
+            category: cat,
+            only_bytes: 0,
+            only_paths: 0,
+            roots: links,
+        });
+    }
+
+    let mut a = Analysis {
+        total_bytes: 0,
+        total_paths: n as u32,
+        live_bytes: 0,
+        live_paths: 0,
+        dead_bytes: 0,
+        dead_paths: 0,
+        shared_bytes: 0,
+        shared_paths: 0,
+        categories,
+        holders: Vec::new(),
+        mask: Vec::new(),
+        unresolved_roots,
+        biggest_dead: Vec::new(),
+        biggest_shared: Vec::new(),
+        owner: Vec::new(),
+        gc: Csr::default(),
+        gc_preds: Csr::default(),
+    };
+    let mut dead = Vec::new();
+    let mut shared = Vec::new();
+    for v in 0..n {
+        let size = snap.nar_size[v];
+        a.total_bytes += size;
+        let m = mask[v];
+        if m == 0 {
+            a.dead_bytes += size;
+            a.dead_paths += 1;
+            dead.push(v as u32);
+            continue;
+        }
+        a.live_bytes += size;
+        a.live_paths += 1;
+        if m.count_ones() > 1 {
+            a.shared_bytes += size;
+            a.shared_paths += 1;
+            shared.push(v as u32);
+        } else if let Some(stat) = a.categories.iter_mut().find(|c| c.category.bit() == m) {
+            stat.only_bytes += size;
+            stat.only_paths += 1;
+        }
+    }
+    let biggest = |mut v: Vec<u32>| {
+        v.sort_by_key(|&p| std::cmp::Reverse(snap.nar_size[p as usize]));
+        v.truncate(200);
+        v
+    };
+    a.biggest_dead = biggest(dead);
+    a.biggest_shared = biggest(shared);
+
+    // Frees alone: dominators from a virtual root over every holder target.
+    let s = n as u32;
+    let mut is_target = vec![false; n];
+    for h in &holders {
+        is_target[h.target as usize] = true;
+    }
+    let targets: Vec<u32> = holders.iter().map(|h| h.target).collect();
+    let preds = gc.reversed();
+    let dom = dominators_from(&gc, &preds, &targets);
+
+    // A target is "free" when nothing but its own links keeps it: no live
+    // path refers to it.
+    let free_target: Vec<bool> = (0..n)
+        .map(|v| is_target[v] && preds.succ(v as u32).iter().all(|&p| mask[p as usize] == 0))
+        .collect();
+    let mut owner = vec![NONE; n + 1];
+    for &v in dom.rpo.iter().skip(1) {
+        let d = dom.idom[v as usize];
+        owner[v as usize] = if d == s {
+            if free_target[v as usize] { v } else { NONE }
+        } else {
+            owner[d as usize]
+        };
+    }
+    let mut frees = vec![(0u64, 0u32); n];
+    for v in 0..n {
+        let o = owner[v];
+        if o != NONE {
+            frees[o as usize].0 += snap.nar_size[v];
+            frees[o as usize].1 += 1;
+        }
+    }
+    for h in &mut holders {
+        h.held_elsewhere = !free_target[h.target as usize];
+        (h.frees_alone_bytes, h.frees_alone_paths) = frees[h.target as usize];
+        let (mut bytes, mut paths) = (0u64, 0u32);
+        marks.reach(&snap.refs, &[h.target], |v| {
+            bytes += snap.nar_size[v as usize];
+            paths += 1;
+        });
+        h.closure_bytes = bytes;
+        h.closure_paths = paths;
+    }
+    holders.sort_by(|a, b| {
+        b.frees_alone_bytes
+            .cmp(&a.frees_alone_bytes)
+            .then(b.closure_bytes.cmp(&a.closure_bytes))
+            .then(a.target.cmp(&b.target))
+    });
+    a.holders = holders;
+    a.mask = mask;
+    owner.truncate(n);
+    a.owner = owner;
+    a.gc = gc;
+    a.gc_preds = preds;
+    a
+}
+
+/// What keeps one store path alive, and what removing those holders frees.
+#[derive(Debug, Clone)]
+pub struct Impact {
+    pub path: u32,
+    /// Nothing keeps it; gc would delete it.
+    pub dead: bool,
+    /// Indices into `Analysis::holders` whose closure contains the path.
+    pub held_by: Vec<usize>,
+    /// Live paths that refer to it directly (its direct users).
+    pub direct_users: Vec<u32>,
+    /// What gc could delete if every holder in `held_by` were removed. An
+    /// estimate of GC impact only: it says nothing about what a rebuild of
+    /// your configuration would keep.
+    pub frees_bytes: u64,
+    pub frees_paths: u32,
+    pub closure_bytes: u64,
+    pub closure_paths: u32,
+}
+
+/// Answers "what keeps this alive, and what would removing that free?"
+pub fn impact(snap: &Snapshot, a: &Analysis, path: u32) -> Impact {
+    let n = snap.len();
+    let mut marks = Marks::new(n);
+    // Everything that can reach the path (including itself).
+    let mut upstream = vec![false; n];
+    marks.reach(&a.gc_preds, &[path], |v| upstream[v as usize] = true);
+    let held_by: Vec<usize> = a
+        .holders
+        .iter()
+        .enumerate()
+        .filter(|(_, h)| upstream[h.target as usize])
+        .map(|(i, _)| i)
+        .collect();
+    let mut direct_users: Vec<u32> = Vec::new();
+    // Direct users are referrers, so walk the reverse of references.
+    for &p in a.gc_preds.succ(path) {
+        if snap.refs.succ(p).binary_search(&path).is_ok() && a.mask[p as usize] != 0 {
+            direct_users.push(p);
+        }
+    }
+    direct_users.sort_by_key(|&p| std::cmp::Reverse(snap.nar_size[p as usize]));
+
+    // Liveness without the holders that reach this path.
+    let remaining: Vec<u32> = a
+        .holders
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| held_by.binary_search(i).is_err())
+        .map(|(_, h)| h.target)
+        .collect();
+    let mut still_live = vec![false; n];
+    marks.reach(&a.gc, &remaining, |v| still_live[v as usize] = true);
+    let (mut frees_bytes, mut frees_paths) = (0u64, 0u32);
+    for v in 0..n {
+        if a.mask[v] != 0 && !still_live[v] {
+            frees_bytes += snap.nar_size[v];
+            frees_paths += 1;
+        }
+    }
+    let (mut closure_bytes, mut closure_paths) = (0u64, 0u32);
+    marks.reach(&snap.refs, &[path], |v| {
+        closure_bytes += snap.nar_size[v as usize];
+        closure_paths += 1;
+    });
+    Impact {
+        path,
+        dead: a.mask[path as usize] == 0,
+        held_by,
+        direct_users,
+        frees_bytes,
+        frees_paths,
+        closure_bytes,
+        closure_paths,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::roots::{Context, classify};
+    use crate::store::RawPath;
+
+    fn name(c: char, n: &str) -> String {
+        format!("{}-{n}", c.to_string().repeat(32))
+    }
+
+    fn path(c: char, n: &str, size: u64, refs: &[(char, &str)]) -> RawPath {
+        RawPath {
+            name: name(c, n),
+            nar_size: size,
+            registration_time: 0,
+            deriver: None,
+            references: refs.iter().map(|&(c, n)| name(c, n)).collect(),
+        }
+    }
+
+    fn sys() -> System {
+        System {
+            os: "linux".into(),
+            nixos: true,
+            nix_version: None,
+            nix_command_enabled: true,
+            keep_derivations: true,
+            keep_outputs: false,
+            auto_optimise_store: false,
+            is_root: false,
+            current_system: None,
+            booted_system: None,
+            notes: vec![],
+        }
+    }
+
+    fn root(link: &str, c: char, n: &str) -> Root {
+        classify(
+            link,
+            format!("/nix/store/{}", name(c, n)),
+            &Context::default(),
+        )
+    }
+
+    /// Two system generations share glibc; one profile also uses glibc; one
+    /// path is dead.
+    fn fixture() -> (Snapshot, Vec<Root>) {
+        let snap = Snapshot::from_raw(
+            vec![
+                path('a', "system-1", 10, &[('g', "glibc"), ('o', "old-app")]),
+                path('b', "system-2", 10, &[('g', "glibc"), ('n', "new-app")]),
+                path('o', "old-app", 100, &[('g', "glibc")]),
+                path('n', "new-app", 200, &[('g', "glibc")]),
+                path('g', "glibc", 1000, &[]),
+                path('p', "profile", 5, &[('g', "glibc"), ('r', "ripgrep")]),
+                path('r', "ripgrep", 50, &[]),
+                path('d', "dead-thing", 7000, &[]),
+            ],
+            &[],
+        );
+        let roots = vec![
+            root("/nix/var/nix/profiles/system-1-link", 'a', "system-1"),
+            root("/nix/var/nix/profiles/system-2-link", 'b', "system-2"),
+            root("/run/current-system", 'b', "system-2"),
+            root(
+                "/home/u/.local/state/nix/profiles/profile-4-link",
+                'p',
+                "profile",
+            ),
+        ];
+        (snap, roots)
+    }
+
+    #[test]
+    fn breakdown_adds_up() {
+        let (snap, roots) = fixture();
+        let a = analyse(&snap, &roots, &sys());
+        assert_eq!(a.total_bytes, 8375);
+        assert_eq!(a.dead_bytes, 7000);
+        assert_eq!(a.dead_paths, 1);
+        // glibc is held by both system generations and the profile.
+        assert_eq!(a.shared_bytes, 1000);
+        let only: u64 = a.categories.iter().map(|c| c.only_bytes).sum();
+        assert_eq!(only + a.shared_bytes + a.dead_bytes, a.total_bytes);
+        let sys_only = a
+            .categories
+            .iter()
+            .find(|c| c.category == Category::SystemGenerations)
+            .unwrap();
+        assert_eq!(sys_only.only_bytes, 10 + 10 + 100 + 200);
+        assert_eq!(sys_only.roots, 3);
+    }
+
+    #[test]
+    fn frees_alone_credits_only_unshared_space() {
+        let (snap, roots) = fixture();
+        let a = analyse(&snap, &roots, &sys());
+        let by_name = |n: &str| {
+            a.holders
+                .iter()
+                .find(|h| snap.display_name(h.target) == n)
+                .unwrap()
+        };
+        // Generation 1: itself and old-app; glibc is shared with generation 2.
+        assert_eq!(by_name("system-1").frees_alone_bytes, 110);
+        // Generation 2 is one holder with two links (system-2-link and current-system).
+        let g2 = by_name("system-2");
+        assert_eq!(g2.roots.len(), 2);
+        assert_eq!(g2.frees_alone_bytes, 210);
+        assert_eq!(g2.closure_bytes, 1210);
+        assert_eq!(by_name("profile").frees_alone_bytes, 55);
+        assert!(!g2.held_elsewhere);
+        // The owner map lists exactly what each holder frees.
+        let owned: Vec<&str> = (0..snap.len() as u32)
+            .filter(|&v| a.owner[v as usize] == by_name("system-1").target)
+            .map(|v| snap.display_name(v))
+            .collect();
+        assert_eq!(owned.len(), 2, "{owned:?}");
+    }
+
+    #[test]
+    fn a_root_inside_another_closure_frees_nothing() {
+        let (snap, mut roots) = fixture();
+        roots.push(root("{censored}", 'g', "glibc"));
+        let a = analyse(&snap, &roots, &sys());
+        let glibc = a
+            .holders
+            .iter()
+            .find(|h| snap.display_name(h.target) == "glibc")
+            .unwrap();
+        assert!(glibc.held_elsewhere);
+        assert_eq!(glibc.frees_alone_bytes, 0);
+        assert_eq!(glibc.closure_bytes, 1000);
+    }
+
+    #[test]
+    fn keep_derivations_keeps_drv_of_live_outputs() {
+        let mut raw = vec![path('h', "hello", 10, &[]), path('x', "hello.drv", 3, &[])];
+        raw[0].deriver = Some(name('x', "hello.drv"));
+        let snap = Snapshot::from_raw(raw, &[]);
+        let roots = vec![root("/home/u/result", 'h', "hello")];
+        let mut s = sys();
+        assert_eq!(analyse(&snap, &roots, &s).dead_bytes, 0);
+        s.keep_derivations = false;
+        assert_eq!(analyse(&snap, &roots, &s).dead_bytes, 3);
+    }
+
+    #[test]
+    fn impact_of_a_shared_path() {
+        let (snap, roots) = fixture();
+        let a = analyse(&snap, &roots, &sys());
+        let glibc = snap.lookup(&name('g', "glibc")).unwrap();
+        let i = impact(&snap, &a, glibc);
+        assert!(!i.dead);
+        // Held by both system generations and the profile.
+        assert_eq!(i.held_by.len(), 3);
+        // Removing all three frees everything live.
+        assert_eq!(i.frees_bytes, a.live_bytes);
+        let users: Vec<&str> = i
+            .direct_users
+            .iter()
+            .map(|&u| snap.display_name(u))
+            .collect();
+        assert_eq!(users.len(), 5, "{users:?}");
+    }
+
+    #[test]
+    fn impact_of_an_exclusive_path() {
+        let (snap, roots) = fixture();
+        let a = analyse(&snap, &roots, &sys());
+        let rg = snap.lookup(&name('r', "ripgrep")).unwrap();
+        let i = impact(&snap, &a, rg);
+        assert_eq!(i.held_by.len(), 1);
+        // Removing the profile frees the profile and ripgrep; glibc stays.
+        assert_eq!(i.frees_bytes, 55);
+        let dead = snap.lookup(&name('d', "dead-thing")).unwrap();
+        let d = impact(&snap, &a, dead);
+        assert!(d.dead);
+        assert!(d.held_by.is_empty());
+        assert_eq!(d.frees_bytes, 0);
+    }
+
+    #[test]
+    fn keep_outputs_keeps_outputs_of_live_drvs() {
+        let raw = vec![path('x', "hello.drv", 3, &[]), path('h', "hello", 10, &[])];
+        let snap = Snapshot::from_raw(raw, &[(name('x', "hello.drv"), name('h', "hello"))]);
+        let roots = vec![root("/home/u/drv-result", 'x', "hello.drv")];
+        let mut s = sys();
+        assert_eq!(analyse(&snap, &roots, &s).dead_bytes, 10);
+        s.keep_outputs = true;
+        assert_eq!(analyse(&snap, &roots, &s).dead_bytes, 0);
+    }
+
+    #[test]
+    fn unresolved_roots_are_reported() {
+        let (snap, mut roots) = fixture();
+        roots.push(root("/home/u/result", 'z', "gone"));
+        let a = analyse(&snap, &roots, &sys());
+        assert_eq!(a.unresolved_roots, vec![4]);
+    }
+}

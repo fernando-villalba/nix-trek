@@ -1,0 +1,123 @@
+//! Numbers for people: IEC sizes, thousands separators, plain ages.
+
+/// `1536` -> `1.5 KiB`. Always IEC units. One decimal below 100, none above.
+pub fn bytes(n: u64) -> String {
+    const UNITS: [&str; 6] = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"];
+    if n < 1024 {
+        return format!("{n} B");
+    }
+    let mut v = n as f64;
+    let mut unit = 0;
+    while v >= 1024.0 && unit < UNITS.len() - 1 {
+        v /= 1024.0;
+        unit += 1;
+    }
+    // Round first, so 1023.96 MiB reads "1.0 GiB", not "1024 MiB".
+    if v >= 99.95 {
+        let r = v.round();
+        if r >= 1024.0 && unit < UNITS.len() - 1 {
+            return format!("1.0 {}", UNITS[unit + 1]);
+        }
+        format!("{r:.0} {}", UNITS[unit])
+    } else {
+        format!("{v:.1} {}", UNITS[unit])
+    }
+}
+
+/// `3728` -> `3,728`.
+pub fn count(n: u64) -> String {
+    let s = n.to_string();
+    let mut out = String::with_capacity(s.len() + s.len() / 3);
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// A plain age: `just now`, `5 minutes`, `1 month`, `2 years`. Never `1m`.
+pub fn age(seconds: u64) -> String {
+    let unit = |n: u64, one: &str| {
+        if n == 1 {
+            format!("1 {one}")
+        } else {
+            format!("{n} {one}s")
+        }
+    };
+    match seconds {
+        0..60 => "just now".into(),
+        60..3600 => unit(seconds / 60, "minute"),
+        3600..86_400 => unit(seconds / 3600, "hour"),
+        86_400..2_592_000 => unit(seconds / 86_400, "day"),
+        2_592_000..31_536_000 => unit(seconds / 2_592_000, "month"),
+        _ => unit(seconds / 31_536_000, "year"),
+    }
+}
+
+/// "1 path" / "3 paths".
+pub fn plural(n: u64, one: &str, many: &str) -> String {
+    if n == 1 {
+        format!("1 {one}")
+    } else {
+        format!("{} {many}", count(n))
+    }
+}
+
+/// Shortens `s` to `max` columns by cutting the middle: `python3-…-3.12.8`.
+/// Numbers and names keep both ends, which carry the meaning.
+pub fn ellipsize(s: &str, max: usize) -> String {
+    let chars: Vec<char> = s.chars().collect();
+    if chars.len() <= max {
+        return s.to_string();
+    }
+    if max <= 1 {
+        return "…".chars().take(max).collect();
+    }
+    let keep = max - 1;
+    let head = keep.div_ceil(2);
+    let tail = keep - head;
+    let mut out: String = chars[..head].iter().collect();
+    out.push('…');
+    out.extend(&chars[chars.len() - tail..]);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sizes() {
+        assert_eq!(bytes(0), "0 B");
+        assert_eq!(bytes(1023), "1023 B");
+        assert_eq!(bytes(1536), "1.5 KiB");
+        assert_eq!(bytes(488 * 1024 * 1024), "488 MiB");
+        assert_eq!(bytes(44_775_096_320), "41.7 GiB");
+        assert_eq!(bytes(1024 * 1024 * 1024 - 1000), "1.0 GiB");
+        assert_eq!(bytes(99_990 * 1024), "97.6 MiB");
+    }
+
+    #[test]
+    fn counts_and_ages() {
+        assert_eq!(count(0), "0");
+        assert_eq!(count(999), "999");
+        assert_eq!(count(3728), "3,728");
+        assert_eq!(count(1_234_567), "1,234,567");
+        assert_eq!(age(30), "just now");
+        assert_eq!(age(60), "1 minute");
+        assert_eq!(age(2_592_000), "1 month");
+        assert_eq!(age(3 * 31_536_000), "3 years");
+        assert_eq!(plural(1, "path", "paths"), "1 path");
+        assert_eq!(plural(1200, "path", "paths"), "1,200 paths");
+    }
+
+    #[test]
+    fn ellipsis_keeps_both_ends() {
+        assert_eq!(ellipsize("python3-3.12.8", 20), "python3-3.12.8");
+        assert_eq!(ellipsize("abcdefghij", 5), "ab…ij");
+        assert_eq!(ellipsize("abcdefghij", 6), "abc…ij");
+        assert_eq!(ellipsize("abc", 1), "…");
+    }
+}

@@ -1,0 +1,510 @@
+//! Text output for `status`, `roots` and `impact`.
+//!
+//! Two modes: **pretty** for a terminal (aligned, coloured, human sizes) and
+//! **plain** when piped (tab-separated, raw bytes, one record per line, for
+//! `grep`/`awk`). JSON lives in `trek_core::report`.
+
+use std::fmt::Write as _;
+
+use trek_core::commands::{self, Shown};
+use trek_core::format::{bytes, count, ellipsize, plural};
+use trek_core::load::Loaded;
+use trek_core::report::{self, Limit, Warning};
+use trek_core::roots::Category;
+use unicode_width::UnicodeWidthStr;
+
+use crate::style::{Painter, Token};
+
+fn pad(s: &str, width: usize) -> String {
+    let w = s.width();
+    if w >= width {
+        s.to_string()
+    } else {
+        format!("{s}{}", " ".repeat(width - w))
+    }
+}
+
+fn rpad(s: &str, width: usize) -> String {
+    let w = s.width();
+    if w >= width {
+        s.to_string()
+    } else {
+        format!("{}{s}", " ".repeat(width - w))
+    }
+}
+
+/// A one-line meter: kept by one kind of root, shared, dead.
+pub fn meter(p: &Painter, only: u64, shared: u64, dead: u64, width: usize) -> String {
+    let total = (only + shared + dead).max(1);
+    let mut cells = [
+        (only as u128 * width as u128 / total as u128) as usize,
+        (shared as u128 * width as u128 / total as u128) as usize,
+        (dead as u128 * width as u128 / total as u128) as usize,
+    ];
+    // Give every non-empty part at least one cell, then fix rounding.
+    for (i, v) in [only, shared, dead].iter().enumerate() {
+        if *v > 0 && cells[i] == 0 {
+            cells[i] = 1;
+        }
+    }
+    while cells.iter().sum::<usize>() > width {
+        let i = (0..3).max_by_key(|&i| cells[i]).unwrap();
+        cells[i] -= 1;
+    }
+    while cells.iter().sum::<usize>() < width {
+        let i = (0..3).max_by_key(|&i| [only, shared, dead][i]).unwrap();
+        cells[i] += 1;
+    }
+    format!(
+        "{}{}{}",
+        p.paint(Token::Live, "█".repeat(cells[0])),
+        p.paint(Token::Shared, "▓".repeat(cells[1])),
+        p.paint(Token::Dead, "░".repeat(cells[2])),
+    )
+}
+
+fn shown(p: &Painter, s: &Shown) -> String {
+    match (&s.command, s.note) {
+        (Some(c), Some(n)) => format!(
+            "{}  {}",
+            p.paint(Token::Muted, format!("$ {c}")),
+            p.paint(Token::Muted, format!("({n})"))
+        ),
+        (Some(c), None) => p.paint(Token::Muted, format!("$ {c}")),
+        (None, Some(n)) => p.paint(Token::Muted, n),
+        (None, None) => String::new(),
+    }
+}
+
+fn glyph(bucket: &str) -> &'static str {
+    match bucket {
+        "only" => "◆",
+        "shared" => "▣",
+        _ => "░",
+    }
+}
+
+fn platform(l: &Loaded) -> String {
+    let os = if l.system.nixos {
+        "NixOS"
+    } else if l.system.os == "macos" {
+        "macOS"
+    } else {
+        &l.system.os
+    };
+    let nix = l
+        .system
+        .nix_version
+        .as_deref()
+        .map(|v| format!("Nix {v}"))
+        .unwrap_or_else(|| "Nix ?".into());
+    let source = match l.snapshot.source {
+        Some(trek_core::store::Source::Database) => "read from the database",
+        Some(trek_core::store::Source::NixCommand) => "read with the nix command (slow mode)",
+        None => "",
+    };
+    format!("{os} · {nix} · {source}")
+}
+
+pub fn status(l: &Loaded, p: &Painter, plain: bool) -> String {
+    let st = report::status(l);
+    let mut o = String::new();
+    if plain {
+        // key<TAB>value, raw numbers.
+        let s = &st.store;
+        for (k, v) in [
+            ("store_paths", s.paths as u64),
+            ("store_bytes", s.bytes),
+            ("live_bytes", s.live_bytes),
+            ("shared_bytes", s.shared_bytes),
+            ("dead_bytes", s.dead_bytes),
+            ("dead_paths", s.dead_paths as u64),
+            ("roots", st.roots.total as u64),
+            ("hidden_roots", st.roots.hidden as u64),
+        ] {
+            let _ = writeln!(o, "{k}\t{v}");
+        }
+        for b in &st.breakdown {
+            let key = match b.category {
+                Some(c) => format!(
+                    "only_{}",
+                    serde_json::to_value(c).unwrap().as_str().unwrap()
+                ),
+                None => b.bucket.to_string(),
+            };
+            let _ = writeln!(o, "bucket\t{key}\t{}\t{}", b.bytes, b.paths);
+        }
+        return o;
+    }
+
+    let h = |s: &str| p.paint(Token::Heading, s);
+    let _ = writeln!(
+        o,
+        "{}  {}",
+        h("nix-trek"),
+        p.paint(Token::Muted, platform(l))
+    );
+    let _ = writeln!(o);
+    let s = &st.store;
+    let only: u64 = st
+        .breakdown
+        .iter()
+        .filter(|b| b.bucket == "only")
+        .map(|b| b.bytes)
+        .sum();
+    let _ = writeln!(
+        o,
+        "{}  {} in {}",
+        h("STORE"),
+        h(&bytes(s.bytes)),
+        plural(s.paths as u64, "path", "paths")
+    );
+    let _ = writeln!(
+        o,
+        "       {}  {} {} · {}",
+        meter(p, only, s.shared_bytes, s.dead_bytes, 32),
+        p.paint(Token::Live, format!("kept {}", bytes(s.live_bytes))),
+        p.paint(Token::Shared, format!("({} shared)", bytes(s.shared_bytes))),
+        p.paint(Token::Dead, format!("dead {}", bytes(s.dead_bytes))),
+    );
+    let _ = writeln!(o);
+
+    let _ = writeln!(
+        o,
+        "{}  {}",
+        h("WHERE THE SPACE IS"),
+        p.paint(Token::Muted, format!("adds up to {}", bytes(s.bytes)))
+    );
+    let label_w = st
+        .breakdown
+        .iter()
+        .map(|b| b.label.width())
+        .max()
+        .unwrap_or(10)
+        + 2;
+    for b in &st.breakdown {
+        let tok = match b.bucket {
+            "only" => Token::Live,
+            "shared" => Token::Shared,
+            _ => Token::Dead,
+        };
+        let extra = match b.roots {
+            Some(r) => plural(r as u64, "root", "roots"),
+            None => String::new(),
+        };
+        let line = format!(
+            "  {} {}{}  {}  {}",
+            p.paint(tok, glyph(b.bucket)),
+            pad(&b.label, label_w),
+            rpad(&bytes(b.bytes), 9),
+            rpad(&plural(b.paths as u64, "path", "paths"), 13),
+            p.paint(Token::Muted, extra),
+        );
+        let _ = writeln!(o, "{}", line.trim_end());
+    }
+    let _ = writeln!(o);
+
+    if let Some(g) = &st.system_generation {
+        let gen_no = |n: Option<u32>| n.map(|n| n.to_string()).unwrap_or_else(|| "?".into());
+        let line = if g.reboot_pending {
+            format!(
+                "generation {} running · booted {} · {}",
+                gen_no(g.current),
+                gen_no(g.booted),
+                p.paint(Token::Warn, "reboot to finish switching")
+            )
+        } else {
+            format!("generation {} running and booted", gen_no(g.current))
+        };
+        let _ = writeln!(o, "{}  {}", h("SYSTEM"), line);
+    }
+    let mut roots_line = plural(st.roots.total as u64, "root", "roots");
+    if st.roots.hidden > 0 {
+        roots_line.push_str(&format!(
+            " · {} held by running programs Nix hides from you {}",
+            count(st.roots.hidden as u64),
+            p.paint(Token::Muted, "(--sudo names them)")
+        ));
+    }
+    let _ = writeln!(o, "{}   {}", h("ROOTS"), roots_line);
+
+    for w in &st.warnings {
+        let _ = writeln!(o);
+        match w {
+            Warning::RootsUnavailable { error } => {
+                let _ = writeln!(
+                    o,
+                    "{} could not read GC roots, so nothing above can be trusted:",
+                    p.paint(Token::Warn, "⚠")
+                );
+                let _ = writeln!(o, "  {error}");
+            }
+            Warning::GcAvailable { bytes: b, paths } => {
+                let _ = writeln!(
+                    o,
+                    "{} gc would free {} ({}); nothing in use would be lost",
+                    p.paint(Token::Warn, "⚠"),
+                    bytes(*b),
+                    plural(*paths as u64, "path", "paths")
+                );
+                let _ = writeln!(o, "  {}", shown(p, &commands::dead()));
+            }
+            Warning::RebootPending { .. } => {
+                let _ = writeln!(
+                    o,
+                    "{} the running system is not the one you booted: a reboot would change the kernel or boot setup",
+                    p.paint(Token::Warn, "⚠")
+                );
+            }
+        }
+    }
+    let limits = report::limits(l);
+    if !limits.is_empty() {
+        let _ = writeln!(o);
+        let _ = writeln!(o, "{}", h("LIMITS"));
+        for lim in &limits {
+            let _ = writeln!(o, "  · {}", limit_text(lim));
+        }
+    }
+    o
+}
+
+pub fn limit_text(l: &Limit) -> String {
+    match l {
+        Limit::HiddenRoots { count: c, fix } => format!("{c} running-program roots hidden: {fix}"),
+        Limit::SlowMode { reason } => format!("slow mode, using the nix command: {reason}"),
+        Limit::NixCommandDisabled { fix } => format!("nix-command is not enabled: {fix}"),
+        Limit::HardLinks { detail } => detail.to_string(),
+        Limit::NoDerivationOutputs { detail } => detail.to_string(),
+        Limit::SettingsUnread { detail } => detail.clone(),
+    }
+}
+
+pub fn roots(l: &Loaded, p: &Painter, plain: bool) -> String {
+    let a = &l.analysis;
+    let mut o = String::new();
+    if plain {
+        for (i, h) in a.holders.iter().enumerate() {
+            let cat = serde_json::to_value(h.category).unwrap();
+            let _ = writeln!(
+                o,
+                "{}\t{}\t{}\t{}\t{}",
+                h.frees_alone_bytes,
+                h.closure_bytes,
+                cat.as_str().unwrap(),
+                l.snapshot.full_path(h.target),
+                report::describe_holder(l, i)
+            );
+        }
+        return o;
+    }
+    let _ = writeln!(
+        o,
+        "{}  {}",
+        p.paint(Token::Heading, "GC ROOTS"),
+        p.paint(
+            Token::Muted,
+            format!(
+                "{} holding {} paths · biggest first",
+                plural(l.roots.len() as u64, "link", "links"),
+                count(a.holders.len() as u64)
+            )
+        )
+    );
+    let _ = writeln!(
+        o,
+        "{}",
+        p.paint(
+            Token::Muted,
+            format!(
+                "{}  {}  {}",
+                rpad("frees alone", 11),
+                rpad("with deps", 9),
+                "root"
+            )
+        )
+    );
+    for cat in Category::ALL {
+        let hs: Vec<usize> = (0..a.holders.len())
+            .filter(|&i| a.holders[i].category == cat)
+            .collect();
+        if hs.is_empty() {
+            continue;
+        }
+        let _ = writeln!(o);
+        let _ = writeln!(o, "{}", p.paint(Token::Heading, cat.label()));
+        let show = if cat == Category::RunningPrograms {
+            8
+        } else {
+            usize::MAX
+        };
+        for &i in hs.iter().take(show) {
+            let h = &a.holders[i];
+            let desc = report::describe_holder(l, i);
+            let current = h.roots.iter().any(|&r| l.roots[r].current);
+            let tok = if current { Token::Current } else { Token::Live };
+            let note = if h.held_elsewhere {
+                p.paint(Token::Muted, "  also kept by another root")
+            } else if h.roots.len() > 1 {
+                p.paint(
+                    Token::Muted,
+                    format!(
+                        "  {} links: removing one alone frees nothing",
+                        h.roots.len()
+                    ),
+                )
+            } else {
+                String::new()
+            };
+            let _ = writeln!(
+                o,
+                "{}  {}  {} {}{}",
+                rpad(&bytes(h.frees_alone_bytes), 11),
+                rpad(&bytes(h.closure_bytes), 9),
+                p.paint(tok, "◆"),
+                desc,
+                note
+            );
+        }
+        if hs.len() > show {
+            let _ = writeln!(
+                o,
+                "{}",
+                p.paint(
+                    Token::Muted,
+                    format!(
+                        "{}  … and {} more (--json lists all)",
+                        " ".repeat(22),
+                        hs.len() - show
+                    )
+                )
+            );
+        }
+    }
+    if !a.unresolved_roots.is_empty() {
+        let _ = writeln!(o);
+        let _ = writeln!(
+            o,
+            "{}",
+            p.paint(
+                Token::Muted,
+                format!(
+                    "{} roots point at paths that are not in the store (stale links)",
+                    a.unresolved_roots.len()
+                )
+            )
+        );
+    }
+    let _ = writeln!(o);
+    let _ = writeln!(o, "{}", p.paint(Token::Muted, "frees alone: what gc could delete if that root's links were removed. Shared space is credited to no single root."));
+    let _ = writeln!(o, "{}", shown(p, &commands::roots()));
+    o
+}
+
+pub fn impact(l: &Loaded, id: u32, p: &Painter, plain: bool) -> String {
+    let d = report::impact_doc(l, id);
+    let mut o = String::new();
+    if plain {
+        let _ = writeln!(o, "path\t{}", d.path);
+        let _ = writeln!(o, "size_bytes\t{}", d.size_bytes);
+        let _ = writeln!(o, "closure_bytes\t{}", d.closure_bytes);
+        let _ = writeln!(o, "dead\t{}", d.dead);
+        let _ = writeln!(
+            o,
+            "frees_if_holders_removed_bytes\t{}",
+            d.frees_if_holders_removed_bytes
+        );
+        for h in &d.held_by {
+            let _ = writeln!(o, "held_by\t{}\t{}", h.target, h.description);
+        }
+        for u in &d.direct_users {
+            let _ = writeln!(o, "used_by\t{}", u.path);
+        }
+        return o;
+    }
+    let _ = writeln!(
+        o,
+        "{}  {}",
+        p.paint(Token::Heading, &d.name),
+        p.paint(Token::Muted, &d.path)
+    );
+    let _ = writeln!(
+        o,
+        "{} alone · {} with everything it needs ({})",
+        bytes(d.size_bytes),
+        bytes(d.closure_bytes),
+        plural(d.closure_paths as u64, "path", "paths")
+    );
+    let _ = writeln!(o);
+    if d.dead {
+        let _ = writeln!(
+            o,
+            "{} nothing keeps it: gc would delete it",
+            p.paint(Token::Dead, "░ dead:")
+        );
+    } else {
+        let _ = writeln!(
+            o,
+            "{}",
+            p.paint(
+                Token::Heading,
+                &format!(
+                    "KEPT ALIVE BY {}",
+                    plural(d.held_by.len() as u64, "ROOT", "ROOTS")
+                )
+            )
+        );
+        for h in d.held_by.iter().take(12) {
+            let _ = writeln!(o, "  {} {}", p.paint(Token::Live, "◆"), h.description);
+        }
+        if d.held_by.len() > 12 {
+            let _ = writeln!(
+                o,
+                "  {}",
+                p.paint(Token::Muted, format!("… and {} more", d.held_by.len() - 12))
+            );
+        }
+        let _ = writeln!(o);
+        let _ = writeln!(
+            o,
+            "removing {} would let gc free {} ({})",
+            if d.held_by.len() == 1 {
+                "that root"
+            } else {
+                "all of them"
+            },
+            p.paint(Token::Heading, &bytes(d.frees_if_holders_removed_bytes)),
+            plural(d.frees_if_holders_removed_paths as u64, "path", "paths"),
+        );
+        let _ = writeln!(o, "{}", p.paint(Token::Muted, "estimate of GC impact only: removing it from your configuration and rebuilding can differ"));
+    }
+    if !d.direct_users.is_empty() {
+        let _ = writeln!(o);
+        let _ = writeln!(
+            o,
+            "{}",
+            p.paint(
+                Token::Heading,
+                &format!("USED DIRECTLY BY {}", count(d.direct_users.len() as u64))
+            )
+        );
+        for u in d.direct_users.iter().take(12) {
+            let _ = writeln!(o, "  ● {}", ellipsize(&u.name, 70));
+        }
+        if d.direct_users.len() > 12 {
+            let _ = writeln!(
+                o,
+                "  {}",
+                p.paint(
+                    Token::Muted,
+                    format!("… and {} more", d.direct_users.len() - 12)
+                )
+            );
+        }
+    }
+    let _ = writeln!(o);
+    for c in &d.commands {
+        let _ = writeln!(o, "{}", shown(p, c));
+    }
+    o
+}

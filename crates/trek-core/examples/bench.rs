@@ -1,0 +1,179 @@
+//! Measures nix-trek's engine on a synthetic store of any size, read
+//! through the real database reader:
+//!
+//!     cargo run --release -p trek-core --example bench -- 100000
+//!
+//! Builds a SQLite file with Nix's schema in a temporary folder (paths with
+//! realistic fan-out: most refer to a few basics, some to many), then times
+//! the database read and the analysis, and prints peak memory.
+
+use std::time::Instant;
+
+use rusqlite::Connection;
+use trek_core::analysis::analyse;
+use trek_core::roots::{Context, classify};
+use trek_core::store::Snapshot;
+use trek_core::system::System;
+
+fn main() {
+    let n: usize = std::env::args()
+        .nth(1)
+        .and_then(|a| a.parse().ok())
+        .unwrap_or(100_000);
+    let measure_only = std::env::args().nth(2).as_deref() == Some("measure");
+    let dir = std::env::temp_dir().join(format!("nix-trek-bench-{n}"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let db = dir.join("db.sqlite");
+    if !measure_only {
+        build(n, &dir, &db);
+        // Measure in a fresh process, so building the file does not count
+        // towards peak memory.
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([n.to_string(), "measure".into()])
+            .status()
+            .unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        std::process::exit(status.code().unwrap_or(1));
+    }
+    measure(n, &db);
+}
+
+fn name(i: usize) -> String {
+    format!("/nix/store/{:032}-pkg-{i}", i)
+}
+
+fn build(n: usize, dir: &std::path::Path, db: &std::path::Path) {
+    let _ = std::fs::remove_file(db);
+    std::fs::write(dir.join("schema"), "10").unwrap();
+
+    let t = Instant::now();
+    let mut conn = Connection::open(db).unwrap();
+    conn.execute_batch(
+        "PRAGMA journal_mode = WAL;
+         CREATE TABLE ValidPaths (id integer primary key autoincrement not null, path text unique not null,
+           hash text not null, registrationTime integer not null, deriver text, narSize integer,
+           ultimate integer, sigs text, ca text);
+         CREATE TABLE Refs (referrer integer not null, reference integer not null, primary key (referrer, reference));
+         CREATE TABLE DerivationOutputs (drv integer not null, id text not null, path text not null, primary key (drv, id));",
+    )
+    .unwrap();
+    let mut seed: u64 = 42;
+    let mut rand = move || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed
+    };
+    let tx = conn.transaction().unwrap();
+    {
+        let mut ins = tx.prepare("INSERT INTO ValidPaths (id, path, hash, registrationTime, narSize) VALUES (?1, ?2, '', 0, ?3)").unwrap();
+        let mut refs = tx
+            .prepare("INSERT OR IGNORE INTO Refs VALUES (?1, ?2)")
+            .unwrap();
+        let mut edges = 0usize;
+        for i in 0..n {
+            let size = 1_000 + rand() % 5_000_000;
+            ins.execute(rusqlite::params![i as i64 + 1, name(i), size as i64])
+                .unwrap();
+            if i == 0 {
+                continue;
+            }
+            // Most paths refer to a handful of basics (low ids) and a few
+            // neighbours; a tenth are "big" (environments, systems).
+            let k = if rand() % 10 == 0 { 40 } else { 6 };
+            for _ in 0..k {
+                let target = if rand() % 2 == 0 {
+                    rand() as usize % 50.min(i)
+                } else {
+                    rand() as usize % i
+                };
+                refs.execute(rusqlite::params![i as i64 + 1, target as i64 + 1])
+                    .unwrap();
+                edges += 1;
+            }
+        }
+        eprintln!("built a store of {n} paths and ~{edges} references");
+    }
+    tx.commit().unwrap();
+    drop(conn);
+    eprintln!("(setup took {:?})", t.elapsed());
+}
+
+fn measure(n: usize, db: &std::path::Path) {
+    let t = Instant::now();
+    let snap = Snapshot::from_database(db).unwrap();
+    let read = t.elapsed();
+
+    // ~300 roots: the newest paths, like generations and results.
+    let ctx = Context::default();
+    let roots: Vec<_> = (n.saturating_sub(300)..n)
+        .map(|i| {
+            let link = if i % 3 == 0 {
+                format!("/nix/var/nix/profiles/system-{i}-link")
+            } else {
+                format!("/home/u/p{i}/result")
+            };
+            classify(&link, name(i), &ctx)
+        })
+        .collect();
+    let sys = System {
+        os: "linux".into(),
+        nixos: true,
+        nix_version: None,
+        nix_command_enabled: true,
+        keep_derivations: true,
+        keep_outputs: false,
+        auto_optimise_store: false,
+        is_root: false,
+        current_system: None,
+        booted_system: None,
+        notes: vec![],
+    };
+    let t = Instant::now();
+    let a = analyse(&snap, &roots, &sys);
+    let analysis = t.elapsed();
+    let t = Instant::now();
+    let i = trek_core::analysis::impact(&snap, &a, 10);
+    let impact = t.elapsed();
+
+    println!(
+        "{n} paths, {} refs: database read {read:?} · analysis {analysis:?} · one impact query {impact:?}",
+        snap.refs.edge_count()
+    );
+    println!(
+        "live {} · dead {} · holders {} · impact held_by {}",
+        a.live_paths,
+        a.dead_paths,
+        a.holders.len(),
+        i.held_by.len()
+    );
+    println!("peak memory: {}", peak_rss());
+}
+
+fn peak_rss() -> String {
+    // getrusage: ru_maxrss is bytes on macOS, KiB on Linux.
+    #[repr(C)]
+    struct RUsage {
+        utime: [i64; 2],
+        stime: [i64; 2],
+        maxrss: i64,
+        rest: [i64; 13],
+    }
+    unsafe extern "C" {
+        fn getrusage(who: i32, usage: *mut RUsage) -> i32;
+    }
+    let mut u = RUsage {
+        utime: [0; 2],
+        stime: [0; 2],
+        maxrss: 0,
+        rest: [0; 13],
+    };
+    // SAFETY: getrusage fills the struct; RUSAGE_SELF = 0.
+    unsafe { getrusage(0, &mut u) };
+    let bytes = if cfg!(target_os = "macos") {
+        u.maxrss as u64
+    } else {
+        u.maxrss as u64 * 1024
+    };
+    trek_core::format::bytes(bytes)
+}

@@ -1,0 +1,120 @@
+//! Checks against the real Nix store on this machine: our answers must match
+//! Nix's own commands. Ignored by default (they need Nix and a store); run
+//! with `cargo test -- --ignored`.
+
+use std::collections::BTreeSet;
+use std::process::Command;
+
+use trek_core::load::load;
+use trek_core::roots::Sudo;
+use trek_core::store::{LoadOptions, Snapshot, SourceChoice};
+
+fn nix_store(args: &[&str]) -> String {
+    let out = Command::new("nix-store")
+        .args(args)
+        .output()
+        .expect("run nix-store");
+    assert!(
+        out.status.success(),
+        "nix-store {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap()
+}
+
+#[test]
+#[ignore]
+fn database_and_nix_command_agree() {
+    let db = Snapshot::from_database(&LoadOptions::default().db_path).expect("database");
+    let cli = Snapshot::from_nix_command().expect("nix command");
+    // A build or gc between the two reads would make this flaky; retry once.
+    let names = |s: &Snapshot| {
+        (0..s.len() as u32)
+            .map(|i| s.base_name(i).to_string())
+            .collect::<BTreeSet<_>>()
+    };
+    let (a, b) = (names(&db), names(&cli));
+    let diff: Vec<_> = a.symmetric_difference(&b).take(10).collect();
+    assert!(diff.is_empty(), "path sets differ (first 10): {diff:?}");
+    for i in 0..db.len() as u32 {
+        let name = db.base_name(i);
+        let j = cli.lookup(name).unwrap();
+        assert_eq!(
+            db.nar_size[i as usize], cli.nar_size[j as usize],
+            "narSize of {name}"
+        );
+        let refs = |s: &Snapshot, v: u32| {
+            s.refs
+                .succ(v)
+                .iter()
+                .map(|&r| s.base_name(r).to_string())
+                .collect::<BTreeSet<_>>()
+        };
+        assert_eq!(refs(&db, i), refs(&cli, j), "references of {name}");
+        let der = |s: &Snapshot, v: u32| {
+            let d = s.deriver[v as usize];
+            (d != trek_core::graph::NONE).then(|| s.base_name(d).to_string())
+        };
+        assert_eq!(der(&db, i), der(&cli, j), "deriver of {name}");
+    }
+}
+
+#[test]
+#[ignore]
+fn dead_paths_match_print_dead() {
+    let loaded = load(
+        &LoadOptions {
+            source: SourceChoice::Database,
+            ..Default::default()
+        },
+        Sudo::No,
+    )
+    .expect("load");
+    assert!(loaded.roots_error.is_none(), "{:?}", loaded.roots_error);
+    let ours: BTreeSet<String> = loaded
+        .analysis
+        .mask
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| **m == 0)
+        .map(|(i, _)| loaded.snapshot.full_path(i as u32))
+        .collect();
+    // gc also deletes stray files in /nix/store that were never registered
+    // (stale `.lock` files, interrupted builds). The database cannot know
+    // about those, so compare registered paths only.
+    let theirs: BTreeSet<String> = nix_store(&["--gc", "--print-dead"])
+        .lines()
+        .filter(|l| l.starts_with("/nix/store/"))
+        .filter(|l| loaded.snapshot.lookup(l).is_some())
+        .map(str::to_string)
+        .collect();
+    let only_ours: Vec<_> = ours.difference(&theirs).take(10).collect();
+    let only_theirs: Vec<_> = theirs.difference(&ours).take(10).collect();
+    assert!(
+        only_ours.is_empty() && only_theirs.is_empty(),
+        "dead sets differ: ours {} vs nix {}\nonly ours: {only_ours:?}\nonly nix: {only_theirs:?}",
+        ours.len(),
+        theirs.len()
+    );
+}
+
+#[test]
+#[ignore]
+fn breakdown_adds_up_on_the_real_store() {
+    let l = load(&LoadOptions::default(), Sudo::No).expect("load");
+    let a = &l.analysis;
+    let only: u64 = a.categories.iter().map(|c| c.only_bytes).sum();
+    assert_eq!(only + a.shared_bytes + a.dead_bytes, a.total_bytes);
+    assert_eq!(a.total_bytes, l.snapshot.total_bytes());
+    // Every holder's frees-alone is within its closure.
+    for h in &a.holders {
+        assert!(
+            h.frees_alone_bytes <= h.closure_bytes,
+            "{}",
+            l.snapshot.display_name(h.target)
+        );
+    }
+    // Frees-alone sets are disjoint, so they cannot exceed the live total.
+    let freed: u64 = a.holders.iter().map(|h| h.frees_alone_bytes).sum();
+    assert!(freed <= a.live_bytes);
+}

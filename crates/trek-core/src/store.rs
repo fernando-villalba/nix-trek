@@ -1,0 +1,468 @@
+//! A snapshot of every valid store path: name, size, references, deriver.
+//!
+//! Two ways to get one:
+//! - **database**: Nix's own SQLite file, opened read-only. Milliseconds.
+//! - **nix command**: `nix path-info --all --json`. Slower, but it is the
+//!   documented interface, works with any store Nix can reach, and survives a
+//!   change of database schema.
+//!
+//! [`Snapshot::load`] tries the database first and falls back on its own,
+//! recording why in [`Snapshot::fallback_reason`].
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use serde::Serialize;
+
+use crate::graph::{Csr, NONE};
+
+pub const STORE_DIR: &str = "/nix/store";
+pub const DEFAULT_DB: &str = "/nix/var/nix/db/db.sqlite";
+/// The database schema version this reader understands. Nix has used 10
+/// for years; Lix uses it too.
+pub const KNOWN_SCHEMA: &str = "10";
+
+/// Where a snapshot came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Source {
+    Database,
+    NixCommand,
+}
+
+/// Which source to use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SourceChoice {
+    /// Database, falling back to the nix command.
+    Auto,
+    Database,
+    NixCommand,
+}
+
+#[derive(Debug, Clone)]
+pub struct LoadOptions {
+    pub source: SourceChoice,
+    pub db_path: PathBuf,
+}
+
+impl Default for LoadOptions {
+    fn default() -> Self {
+        LoadOptions {
+            source: SourceChoice::Auto,
+            db_path: PathBuf::from(DEFAULT_DB),
+        }
+    }
+}
+
+/// Every valid store path, as dense ids `0..len()`.
+#[derive(Debug, Default)]
+pub struct Snapshot {
+    /// Base names, `<hash>-<name>`.
+    names: Vec<Box<str>>,
+    pub nar_size: Vec<u64>,
+    /// Unix seconds.
+    pub registration_time: Vec<i64>,
+    /// The `.drv` that built each path, if that `.drv` is itself valid.
+    pub deriver: Vec<u32>,
+    /// What each path refers to (its run-time dependencies).
+    pub refs: Csr,
+    /// `(drv, output)` pairs where both are valid: what each `.drv` builds.
+    pub drv_outputs: Vec<(u32, u32)>,
+    by_hash: HashMap<[u8; 32], u32>,
+    pub source: Option<Source>,
+    /// Set when the database could not be used and the nix command was.
+    pub fallback_reason: Option<String>,
+    /// False when the source could not say what `.drv` files build
+    /// (the nix command fallback cannot).
+    pub has_drv_outputs: bool,
+}
+
+/// A raw path record before ids are assigned.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RawPath {
+    /// Base name, `<hash>-<name>`.
+    pub name: String,
+    pub nar_size: u64,
+    pub registration_time: i64,
+    pub deriver: Option<String>,
+    pub references: Vec<String>,
+}
+
+impl Snapshot {
+    pub fn load(opts: &LoadOptions) -> Result<Snapshot, String> {
+        match opts.source {
+            SourceChoice::Database => Snapshot::from_database(&opts.db_path),
+            SourceChoice::NixCommand => Snapshot::from_nix_command(),
+            SourceChoice::Auto => match Snapshot::from_database(&opts.db_path) {
+                Ok(s) => Ok(s),
+                Err(why) => {
+                    let mut s = Snapshot::from_nix_command()
+                        .map_err(|e| format!("database: {why}; nix command: {e}"))?;
+                    s.fallback_reason = Some(why);
+                    Ok(s)
+                }
+            },
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.names.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.names.is_empty()
+    }
+
+    /// Base name, `<hash>-<name>`.
+    pub fn base_name(&self, id: u32) -> &str {
+        &self.names[id as usize]
+    }
+
+    /// The part after the hash: `hello-2.12.3`.
+    pub fn display_name(&self, id: u32) -> &str {
+        let b = self.base_name(id);
+        b.get(33..).unwrap_or(b)
+    }
+
+    pub fn full_path(&self, id: u32) -> String {
+        format!("{STORE_DIR}/{}", self.base_name(id))
+    }
+
+    pub fn is_derivation(&self, id: u32) -> bool {
+        self.base_name(id).ends_with(".drv")
+    }
+
+    /// Finds the store path containing `path`, which may be a full path, a
+    /// path inside a store path (`/nix/store/…-bash/bin/sh`) or a base name.
+    pub fn lookup(&self, path: &str) -> Option<u32> {
+        let rest = path
+            .strip_prefix(STORE_DIR)
+            .map(|r| r.trim_start_matches('/'))
+            .unwrap_or(path);
+        let hash = rest.as_bytes().get(..32)?;
+        self.by_hash.get(<&[u8; 32]>::try_from(hash).ok()?).copied()
+    }
+
+    pub fn total_bytes(&self) -> u64 {
+        self.nar_size.iter().sum()
+    }
+
+    // --- database ---------------------------------------------------------
+
+    pub fn from_database(db_path: &Path) -> Result<Snapshot, String> {
+        use rusqlite::{Connection, OpenFlags};
+
+        let schema_file = db_path.with_file_name("schema");
+        match std::fs::read_to_string(&schema_file) {
+            Ok(v) if v.trim() == KNOWN_SCHEMA => {}
+            Ok(v) => return Err(format!("unknown Nix database schema {}", v.trim())),
+            Err(e) => return Err(format!("cannot read {}: {e}", schema_file.display())),
+        }
+        if !db_path.exists() {
+            return Err(format!("{} does not exist", db_path.display()));
+        }
+        let uri = format!("file:{}?mode=ro", db_path.display());
+        let conn = Connection::open_with_flags(
+            &uri,
+            OpenFlags::SQLITE_OPEN_READ_ONLY
+                | OpenFlags::SQLITE_OPEN_URI
+                | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .map_err(|e| format!("cannot open {}: {e}", db_path.display()))?;
+        // Belt and braces: SQLite refuses every write on this connection.
+        // Nix waits on its own lock, never on readers, so a short read is safe.
+        conn.execute_batch("PRAGMA query_only = 1; PRAGMA busy_timeout = 2000;")
+            .map_err(|e| format!("cannot configure database: {e}"))?;
+        read_database(&conn).map_err(|e| format!("cannot read database: {e}"))
+    }
+
+    // --- nix command ------------------------------------------------------
+
+    pub fn from_nix_command() -> Result<Snapshot, String> {
+        let out = Command::new("nix")
+            .args([
+                "--extra-experimental-features",
+                "nix-command",
+                "path-info",
+                "--all",
+                "--json",
+            ])
+            .output()
+            .map_err(|e| format!("cannot run nix: {e}"))?;
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr);
+            return Err(format!("nix path-info failed: {}", err.trim()));
+        }
+        let raw = parse_path_info_json(&out.stdout)?;
+        let mut s = Snapshot::from_raw(raw, &[]);
+        s.source = Some(Source::NixCommand);
+        s.has_drv_outputs = false;
+        Ok(s)
+    }
+
+    /// Builds a snapshot from raw records. `drv_outputs` pairs are base names.
+    pub fn from_raw(raw: Vec<RawPath>, drv_outputs: &[(String, String)]) -> Snapshot {
+        let n = raw.len();
+        let mut s = Snapshot {
+            names: Vec::with_capacity(n),
+            nar_size: Vec::with_capacity(n),
+            registration_time: Vec::with_capacity(n),
+            deriver: vec![NONE; n],
+            by_hash: HashMap::with_capacity(n),
+            has_drv_outputs: true,
+            ..Default::default()
+        };
+        for (i, p) in raw.iter().enumerate() {
+            if let Some(h) = hash_of(&p.name) {
+                s.by_hash.insert(h, i as u32);
+            }
+            s.names.push(p.name.clone().into_boxed_str());
+            s.nar_size.push(p.nar_size);
+            s.registration_time.push(p.registration_time);
+        }
+        let mut edges = Vec::new();
+        for (i, p) in raw.iter().enumerate() {
+            for r in &p.references {
+                if let Some(j) = s.lookup(r) {
+                    edges.push((i as u32, j));
+                }
+            }
+            if let Some(d) = p.deriver.as_deref().and_then(|d| s.lookup(d)) {
+                s.deriver[i] = d;
+            }
+        }
+        s.refs = Csr::from_edges(n, &edges);
+        s.drv_outputs = drv_outputs
+            .iter()
+            .filter_map(|(d, o)| Some((s.lookup(d)?, s.lookup(o)?)))
+            .collect();
+        s
+    }
+}
+
+fn hash_of(base: &str) -> Option<[u8; 32]> {
+    base.as_bytes().get(..32)?.try_into().ok()
+}
+
+fn base_of(path: &str) -> &str {
+    path.strip_prefix(STORE_DIR)
+        .map(|r| r.trim_start_matches('/'))
+        .unwrap_or(path)
+}
+
+fn read_database(conn: &rusqlite::Connection) -> rusqlite::Result<Snapshot> {
+    // One short transaction: a consistent view, released straight away so the
+    // write-ahead log can be checkpointed.
+    let tx = conn.unchecked_transaction()?;
+    let count: i64 = tx.query_row("SELECT count(*) FROM ValidPaths", [], |r| r.get(0))?;
+    let cap = count.max(0) as usize;
+    let mut s = Snapshot {
+        names: Vec::with_capacity(cap),
+        nar_size: Vec::with_capacity(cap),
+        registration_time: Vec::with_capacity(cap),
+        by_hash: HashMap::with_capacity(cap),
+        source: Some(Source::Database),
+        has_drv_outputs: true,
+        ..Default::default()
+    };
+    // Derivers are resolved after every path is known: only their hashes
+    // are kept meanwhile, not the full strings.
+    let mut deriver_hash: Vec<Option<[u8; 32]>> = Vec::with_capacity(cap);
+    let mut id_to_index: Vec<u32> = Vec::new();
+    {
+        let mut stmt =
+            tx.prepare("SELECT id, path, narSize, registrationTime, deriver FROM ValidPaths")?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            let id = row.get::<_, i64>(0)? as usize;
+            let path = row.get_ref(1)?.as_str()?;
+            let nar: Option<i64> = row.get(2)?;
+            let reg: Option<i64> = row.get(3)?;
+            let deriver = row.get_ref(4)?.as_str_or_null()?;
+            if id >= id_to_index.len() {
+                id_to_index.resize(id + 1, NONE);
+            }
+            let index = s.names.len() as u32;
+            id_to_index[id] = index;
+            let base = base_of(path);
+            if let Some(h) = hash_of(base) {
+                s.by_hash.insert(h, index);
+            }
+            s.names.push(base.into());
+            s.nar_size.push(nar.unwrap_or(0).max(0) as u64);
+            s.registration_time.push(reg.unwrap_or(0));
+            deriver_hash.push(deriver.and_then(|d| hash_of(base_of(d))));
+        }
+    }
+    s.deriver = deriver_hash
+        .into_iter()
+        .map(|h| h.and_then(|h| s.by_hash.get(&h).copied()).unwrap_or(NONE))
+        .collect();
+    let n = s.names.len();
+    {
+        // Refs come back grouped by referrer when ordered; build rows directly.
+        let mut stmt = tx.prepare("SELECT referrer, reference FROM Refs")?;
+        let mut rows = stmt.query([])?;
+        let idx = |id: i64| id_to_index.get(id as usize).copied().filter(|&i| i != NONE);
+        let mut edges: Vec<(u32, u32)> = Vec::new();
+        while let Some(row) = rows.next()? {
+            if let (Some(a), Some(b)) = (idx(row.get(0)?), idx(row.get(1)?)) {
+                edges.push((a, b));
+            }
+        }
+        s.refs = Csr::from_edges(n, &edges);
+    }
+    {
+        let mut stmt = tx.prepare("SELECT drv, path FROM DerivationOutputs")?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            let drv: i64 = row.get(0)?;
+            let out = row.get_ref(1)?.as_str()?;
+            if let (Some(&d), Some(o)) = (
+                id_to_index.get(drv as usize).filter(|&&i| i != NONE),
+                s.lookup(out),
+            ) {
+                s.drv_outputs.push((d, o));
+            }
+        }
+    }
+    tx.finish()?;
+    Ok(s)
+}
+
+/// Parses `nix path-info --all --json` in all three shapes Nix has used:
+///
+/// 1. before 2.19: an array of objects with a `path` field;
+/// 2. 2.19 and later: an object keyed by full store path;
+/// 3. `--json-format 2` (2.33+): `{"info": {<base name>: {…}}, "storeDir": …}`,
+///    with base names in `references` and `deriver`.
+pub fn parse_path_info_json(bytes: &[u8]) -> Result<Vec<RawPath>, String> {
+    use serde_json::Value;
+    let v: Value =
+        serde_json::from_slice(bytes).map_err(|e| format!("bad JSON from nix path-info: {e}"))?;
+    let record = |name: &str, obj: &Value| -> Option<RawPath> {
+        let obj = obj.as_object()?;
+        Some(RawPath {
+            name: base_of(name).to_string(),
+            nar_size: obj.get("narSize").and_then(Value::as_u64).unwrap_or(0),
+            registration_time: obj
+                .get("registrationTime")
+                .and_then(Value::as_i64)
+                .unwrap_or(0),
+            deriver: obj
+                .get("deriver")
+                .and_then(Value::as_str)
+                .map(|d| base_of(d).to_string()),
+            references: obj
+                .get("references")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .map(|r| base_of(r).to_string())
+                        .collect()
+                })
+                .unwrap_or_default(),
+        })
+    };
+    let mut out = Vec::new();
+    match &v {
+        Value::Array(items) => {
+            for item in items {
+                if let Some(path) = item.get("path").and_then(Value::as_str) {
+                    if item.get("valid").and_then(Value::as_bool) == Some(false) {
+                        continue;
+                    }
+                    out.extend(record(path, item));
+                }
+            }
+        }
+        Value::Object(map) => {
+            let entries = match map.get("info") {
+                Some(Value::Object(info)) => info,
+                _ => map,
+            };
+            for (path, info) in entries {
+                // Invalid paths come back as null.
+                out.extend(record(path, info));
+            }
+        }
+        _ => return Err("unexpected JSON shape from nix path-info".into()),
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-hello-2.12.3";
+    const B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-glibc-2.40";
+    const D: &str = "dddddddddddddddddddddddddddddddd-hello-2.12.3.drv";
+
+    fn check(parsed: Vec<RawPath>) {
+        let s = Snapshot::from_raw(parsed, &[]);
+        assert_eq!(s.len(), 2);
+        let a = s.lookup(A).unwrap();
+        let b = s.lookup(B).unwrap();
+        assert_eq!(s.refs.succ(a), &[b]);
+        assert_eq!(s.nar_size[a as usize], 100);
+        assert_eq!(s.display_name(a), "hello-2.12.3");
+    }
+
+    #[test]
+    fn parses_array_shape() {
+        let json = format!(
+            r#"[{{"path":"/nix/store/{A}","narSize":100,"references":["/nix/store/{B}","/nix/store/{A}"]}},
+                {{"path":"/nix/store/{B}","narSize":5,"references":[]}},
+                {{"path":"/nix/store/x","valid":false}}]"#
+        );
+        check(parse_path_info_json(json.as_bytes()).unwrap());
+    }
+
+    #[test]
+    fn parses_object_shape() {
+        let json = format!(
+            r#"{{"/nix/store/{A}":{{"narSize":100,"references":["/nix/store/{B}"],"deriver":"/nix/store/{D}"}},
+                "/nix/store/{B}":{{"narSize":5,"references":[]}},
+                "/nix/store/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-gone":null}}"#
+        );
+        let parsed = parse_path_info_json(json.as_bytes()).unwrap();
+        assert_eq!(
+            parsed
+                .iter()
+                .find(|p| p.name == A)
+                .unwrap()
+                .deriver
+                .as_deref(),
+            Some(D)
+        );
+        check(parsed);
+    }
+
+    #[test]
+    fn parses_format_2_shape() {
+        let json = format!(
+            r#"{{"info":{{"{A}":{{"narSize":100,"references":["{B}"],"version":2}},
+                          "{B}":{{"narSize":5,"references":[]}}}},"storeDir":"/nix/store","version":2}}"#
+        );
+        check(parse_path_info_json(json.as_bytes()).unwrap());
+    }
+
+    #[test]
+    fn lookup_accepts_subpaths() {
+        let s = Snapshot::from_raw(
+            vec![RawPath {
+                name: A.into(),
+                nar_size: 1,
+                registration_time: 0,
+                deriver: None,
+                references: vec![],
+            }],
+            &[],
+        );
+        assert_eq!(s.lookup(&format!("/nix/store/{A}/bin/hello")), Some(0));
+        assert_eq!(s.lookup("/nix/store/short"), None);
+    }
+}

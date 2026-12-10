@@ -1,0 +1,373 @@
+//! nix-trek: see what is on your Nix system, why it is there, and what
+//! removing it would free.
+//!
+//! One binary, two faces over the same queries: a full-screen TUI (no
+//! arguments) and a CLI (`status`, `roots`, `impact`) with text and JSON
+//! output.
+
+mod cli;
+mod settings;
+mod style;
+mod tui;
+
+use std::collections::HashMap;
+use std::io::{IsTerminal, Write};
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use trek_core::load::{Loaded, load};
+use trek_core::report::{self, Resolved};
+use trek_core::roots::Sudo;
+use trek_core::store::{LoadOptions, SourceChoice};
+use trek_core::watch::Watcher;
+
+use settings::{SETTINGS, Settings, env_name};
+use style::Painter;
+
+const HELP: &str = "\
+nix-trek: what is on your Nix system, why it is there, and what removing it frees
+
+USAGE
+  nix-trek                      open the full-screen app
+  nix-trek status               the store at a glance: size, kept, shared, dead
+  nix-trek roots                every GC root, with what it frees alone
+  nix-trek impact <path|name>   what keeps something alive, and what removing that frees
+  nix-trek config               the effective settings, and where each came from
+
+OPTIONS
+  --json            print JSON (schema 1) instead of text
+  --watch           status only: print again whenever the store, roots or profiles change
+  --sudo            read GC roots with sudo, to name the running programs Nix hides
+  --color <when>    auto, always or never                 [NIX_TREK_COLOR]
+  --source <from>   auto, database or nix                  [NIX_TREK_SOURCE]
+  --db <path>       Nix's database                          [NIX_TREK_DB]
+  -h, --help        this help
+  -V, --version     the version
+
+Every setting can also come from $XDG_CONFIG_HOME/nix-trek/config.toml (`key = value`).
+Precedence: flag, then environment variable, then config file, then default.
+Output is coloured on a terminal and plain (tab-separated, raw bytes) when piped.
+
+nix-trek only reads. It never writes to the store or its database.";
+
+#[derive(Debug, PartialEq)]
+enum Cmd {
+    Tui,
+    Status,
+    Roots,
+    Impact(String),
+    Config,
+    Help,
+    Version,
+}
+
+struct Args {
+    cmd: Cmd,
+    json: bool,
+    watch: bool,
+    sudo: bool,
+    flags: HashMap<&'static str, String>,
+}
+
+fn parse_args() -> Result<Args, String> {
+    use lexopt::prelude::*;
+    let mut p = lexopt::Parser::from_env();
+    let mut a = Args {
+        cmd: Cmd::Tui,
+        json: false,
+        watch: false,
+        sudo: false,
+        flags: HashMap::new(),
+    };
+    let mut positional: Vec<String> = Vec::new();
+    while let Some(arg) = p.next().map_err(|e| e.to_string())? {
+        match arg {
+            Short('h') | Long("help") => a.cmd = Cmd::Help,
+            Short('V') | Long("version") => a.cmd = Cmd::Version,
+            Long("json") => a.json = true,
+            Long("watch") => a.watch = true,
+            Long("sudo") => a.sudo = true,
+            Long(name) if SETTINGS.iter().any(|s| s.key == name) => {
+                let key = SETTINGS.iter().find(|s| s.key == name).unwrap().key;
+                let v = p.value().map_err(|e| e.to_string())?;
+                a.flags.insert(key, v.string().map_err(|e| e.to_string())?);
+            }
+            Value(v) => positional.push(v.string().map_err(|e| e.to_string())?),
+            _ => return Err(arg.unexpected().to_string()),
+        }
+    }
+    if matches!(a.cmd, Cmd::Help | Cmd::Version) {
+        return Ok(a);
+    }
+    let mut pos = positional.into_iter();
+    a.cmd = match pos.next().as_deref() {
+        None | Some("tui") => Cmd::Tui,
+        Some("status") => Cmd::Status,
+        Some("roots") => Cmd::Roots,
+        Some("config") => Cmd::Config,
+        Some("help") => Cmd::Help,
+        Some("impact") => Cmd::Impact(
+            pos.next()
+                .ok_or("impact needs a store path or a name: nix-trek impact hello")?,
+        ),
+        Some(other) => return Err(format!("unknown command `{other}` (try --help)")),
+    };
+    if let Some(extra) = pos.next() {
+        return Err(format!("unexpected argument `{extra}`"));
+    }
+    if a.watch && a.cmd != Cmd::Status {
+        return Err("--watch works with `status` only".into());
+    }
+    Ok(a)
+}
+
+fn load_options(s: &Settings) -> LoadOptions {
+    LoadOptions {
+        source: match s.get("source") {
+            "database" => SourceChoice::Database,
+            "nix" => SourceChoice::NixCommand,
+            _ => SourceChoice::Auto,
+        },
+        db_path: PathBuf::from(s.get("db")),
+    }
+}
+
+fn timings(l: &Loaded) {
+    if std::env::var_os("NIX_TREK_TIMINGS").is_some() {
+        let t = &l.timings;
+        eprintln!(
+            "timings: store {:?} · roots {:?} · settings {:?} · analysis {:?} · total {:?} ({} paths, {} roots)",
+            t.store,
+            t.roots,
+            t.system,
+            t.analysis,
+            t.total,
+            l.snapshot.len(),
+            l.roots.len()
+        );
+    }
+}
+
+fn print_json<T: serde::Serialize>(v: &T, pretty: bool) {
+    let s = if pretty {
+        serde_json::to_string_pretty(v)
+    } else {
+        serde_json::to_string(v)
+    };
+    println!("{}", s.expect("serialisable"));
+}
+
+/// Errors in JSON mode are JSON too.
+fn fail(json: bool, kind: &str, message: &str, code: u8) -> ExitCode {
+    if json {
+        print_json(
+            &serde_json::json!({"schema": report::SCHEMA, "error": {"kind": kind, "message": message}}),
+            false,
+        );
+    } else {
+        eprintln!("nix-trek: {message}");
+    }
+    ExitCode::from(code)
+}
+
+fn main() -> ExitCode {
+    let args = match parse_args() {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("nix-trek: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    match args.cmd {
+        Cmd::Help => {
+            println!("{HELP}");
+            return ExitCode::SUCCESS;
+        }
+        Cmd::Version => {
+            println!("nix-trek {}", report::VERSION);
+            return ExitCode::SUCCESS;
+        }
+        _ => {}
+    }
+    let settings = match Settings::resolve(&args.flags) {
+        Ok(s) => s,
+        Err(e) => return fail(args.json, "usage", &e, 2),
+    };
+    let stdout_tty = std::io::stdout().is_terminal();
+    let color = match settings.get("color") {
+        "always" => true,
+        "never" => false,
+        _ => stdout_tty && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty()),
+    };
+    let painter = Painter {
+        color,
+        truecolor: style::truecolor(),
+    };
+    let plain = !stdout_tty;
+    let opts = load_options(&settings);
+
+    match args.cmd {
+        Cmd::Config => {
+            if args.json {
+                let v: Vec<_> = SETTINGS
+                    .iter()
+                    .map(|s| {
+                        let e = settings.entry(s.key);
+                        serde_json::json!({"key": s.key, "env": env_name(s.key), "value": e.value, "origin": e.origin.label()})
+                    })
+                    .collect();
+                print_json(
+                    &serde_json::json!({"schema": report::SCHEMA, "file": settings.file, "settings": v}),
+                    true,
+                );
+            } else {
+                let file = settings::config_file();
+                println!(
+                    "config file: {}",
+                    match (&settings.file, &file) {
+                        (Some(f), _) => format!("{} (in use)", f.display()),
+                        (None, Some(f)) => format!("{} (not present; that's fine)", f.display()),
+                        (None, None) => "none".into(),
+                    }
+                );
+                println!();
+                for s in SETTINGS {
+                    let e = settings.entry(s.key);
+                    println!(
+                        "{:<8} {:<28} from {:<12} [{}]",
+                        s.key,
+                        e.value,
+                        e.origin.label(),
+                        env_name(s.key)
+                    );
+                    println!("         {}", s.help);
+                }
+            }
+            ExitCode::SUCCESS
+        }
+        Cmd::Tui => {
+            if let Ok(size) = std::env::var("NIX_TREK_SNAPSHOT") {
+                let keys = std::env::var("NIX_TREK_KEYS").unwrap_or_default();
+                return match tui::snapshot(opts, &size, &keys) {
+                    Ok(text) => {
+                        print!("{text}");
+                        ExitCode::SUCCESS
+                    }
+                    Err(e) => fail(false, "snapshot", &e, 1),
+                };
+            }
+            if !stdout_tty || !std::io::stdin().is_terminal() {
+                return fail(
+                    false,
+                    "usage",
+                    "the full-screen app needs a terminal; try `nix-trek status` (or --help)",
+                    2,
+                );
+            }
+            match tui::run(opts, color, args.sudo) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => fail(false, "tui", &e, 1),
+            }
+        }
+        Cmd::Status if args.watch => watch_status(&opts, &painter, plain, args.json, args.sudo),
+        cmd => {
+            let l = match load(&opts, if args.sudo { Sudo::Ask } else { Sudo::No }) {
+                Ok(l) => l,
+                Err(e) => return fail(args.json, "load", &e, 1),
+            };
+            timings(&l);
+            let code = if l.roots_error.is_some() { 1 } else { 0 };
+            match cmd {
+                Cmd::Status => {
+                    if args.json {
+                        print_json(&report::status(&l), true);
+                    } else {
+                        print!("{}", cli::status(&l, &painter, plain));
+                    }
+                }
+                Cmd::Roots => {
+                    if args.json {
+                        print_json(&report::roots_doc(&l), true);
+                    } else {
+                        print!("{}", cli::roots(&l, &painter, plain));
+                    }
+                }
+                Cmd::Impact(q) => match report::resolve(&l, &q) {
+                    Resolved::Found(id) => {
+                        if args.json {
+                            print_json(&report::impact_doc(&l, id), true);
+                        } else {
+                            print!("{}", cli::impact(&l, id, &painter, plain));
+                        }
+                    }
+                    Resolved::NotFound => {
+                        return fail(
+                            args.json,
+                            "not_found",
+                            &format!("no store path matches `{q}`"),
+                            1,
+                        );
+                    }
+                    Resolved::Ambiguous(ids) => {
+                        let names: Vec<String> = ids
+                            .iter()
+                            .take(10)
+                            .map(|&i| l.snapshot.full_path(i))
+                            .collect();
+                        let more = if ids.len() > 10 {
+                            format!("\n  … and {} more", ids.len() - 10)
+                        } else {
+                            String::new()
+                        };
+                        return fail(
+                            args.json,
+                            "ambiguous",
+                            &format!(
+                                "`{q}` matches {} store paths; give the full path:\n  {}{more}",
+                                ids.len(),
+                                names.join("\n  ")
+                            ),
+                            1,
+                        );
+                    }
+                },
+                _ => unreachable!(),
+            }
+            ExitCode::from(code)
+        }
+    }
+}
+
+/// `status --watch`: one document now, then another after each change.
+fn watch_status(opts: &LoadOptions, p: &Painter, plain: bool, json: bool, sudo: bool) -> ExitCode {
+    let watcher = Watcher::new(&opts.db_path);
+    let mut last = None;
+    loop {
+        let fp = watcher.fingerprint();
+        if last.as_ref() != Some(&fp) {
+            // Let a burst of writes (a build, a gc) settle before reading.
+            if last.is_some() {
+                std::thread::sleep(std::time::Duration::from_millis(500));
+            }
+            let fp = watcher.fingerprint();
+            match load(opts, if sudo { Sudo::Ask } else { Sudo::No }) {
+                Ok(l) => {
+                    if json {
+                        print_json(&report::status(&l), false);
+                    } else {
+                        print!("{}", cli::status(&l, p, plain));
+                        println!("{}", "─".repeat(40));
+                    }
+                }
+                Err(e) => {
+                    let _ = fail(json, "load", &e, 1);
+                }
+            }
+            if std::io::stdout().flush().is_err() {
+                return ExitCode::SUCCESS; // reader went away
+            }
+            last = Some(fp);
+        }
+        std::thread::sleep(std::time::Duration::from_secs(2));
+    }
+}
