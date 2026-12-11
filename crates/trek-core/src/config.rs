@@ -465,13 +465,18 @@ fn assemble(r: Read, dir: &str) -> YourConfig {
         }
     });
     let files = files.collect();
+    // Your own files are yours, in whatever folder: Home Manager's are
+    // in one called modules, and so can yours be.
+    let yours = |f: &str| !r.root.is_empty() && f.starts_with(&format!("{}/", r.root));
     let who = |v: Vec<String>, home: bool| {
         let mut v: Vec<String> = v
             .iter()
-            .map(|f| match home.then(|| home_module(f)).flatten() {
-                Some(m) => m,
-                None => who_is(f, &r.root, &r.nixpkgs, dir),
-            })
+            .map(
+                |f| match (home && !yours(f)).then(|| home_module(f)).flatten() {
+                    Some(m) => m,
+                    None => who_is(f, &r.root, &r.nixpkgs, dir),
+                },
+            )
             .collect();
         v.sort();
         v.dedup();
@@ -885,6 +890,15 @@ mod tests {
                     file: "/nix/store/a-source/home.nix".into(),
                     settings: vec![set(Some("you"))],
                 },
+                // In a folder called modules, as Home Manager's are.
+                ReadFile {
+                    file: "/nix/store/a-source/modules/home/git.nix".into(),
+                    settings: vec![Setting {
+                        name: "programs.git.lfs.enable".into(),
+                        option: Some("programs.git.lfs.enable".into()),
+                        ..set(Some("me"))
+                    }],
+                },
             ],
             options: vec![
                 meaning(
@@ -896,6 +910,11 @@ mod tests {
                     "home-manager.users.me.programs.git.enable",
                     "home",
                     "/nix/store/c-source/modules/programs/git.nix",
+                ),
+                meaning(
+                    "home-manager.users.me.programs.git.lfs.enable",
+                    "lfs",
+                    "/nix/store/a-source/modules/home/git.nix",
                 ),
             ],
         };
@@ -909,6 +928,9 @@ mod tests {
         assert_eq!((c.files[0].home(), c.files[1].home()), (None, Some("me")));
         assert_eq!(c.files[1].settings.len(), 1);
         assert!(c.missing.is_empty());
+        assert_eq!(c.files[2].name, "modules/home/git.nix");
+        assert_eq!(means(2, 0), ("lfs", "modules/home/git.nix"));
+        assert_eq!(c.files[2].settings[0].idle, None);
     }
 
     #[test]
