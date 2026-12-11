@@ -787,7 +787,9 @@ system "try it" comes first: it lasts until a restart. It says that the config
 stays as it is, so that the next rebuild undoes it. Standalone Home Manager
 leaves a generation of your profile without its packages at each switch:
 going to one of those takes them away, the `home-manager` command too, so
-the row says "without Home Manager" and the command says so.
+the row says "without Home Manager" and the command says so. Their old
+generations keep the same packages, so each profile's "all old ones
+together" is small: under each, a line says what both's free together.
 
 **Comparing** (2026-12-11): `d` compares the selected generation with the one
 in use; `space` marks another to compare with instead. It shows packages, and

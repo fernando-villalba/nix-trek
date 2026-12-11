@@ -199,6 +199,10 @@ pub struct Groups {
     pub groups: Vec<Group>,
     /// By profile: how many older generations may go, and what that frees.
     pub older: Vec<(usize, u64)>,
+    /// By profile: another whose old generations keep the same packages,
+    /// and what both's free together. Standalone Home Manager's and your
+    /// profile's do: each alone frees little.
+    pub with: Vec<Option<(String, u64)>>,
 }
 
 impl Groups {
@@ -271,6 +275,32 @@ pub fn groups(l: &Loaded, history: &[Profile], choices: &[Choice]) -> Groups {
             _ => frees(&older),
         };
         out.older.push((older.len(), all));
+    }
+    // Standalone Home Manager puts its packages in your profile too.
+    out.with = vec![None; history.len()];
+    let home = |g: &crate::history::Generation| {
+        matches!(l.roots[g.root].kind, RootKind::HomeManagerGeneration { .. })
+    };
+    let older = |profile: usize| {
+        let mine = (0..choices.len()).filter(move |&i| choices[i].profile == profile);
+        mine.filter(|&i| choices[i].may_go() && choices[i].older)
+    };
+    let Some(h) = history.iter().position(|p| p.generations.iter().any(home)) else {
+        return out;
+    };
+    for (q, p) in history.iter().enumerate() {
+        if q == h || !p.generations.iter().any(|g| g.home_manager) {
+            continue;
+        }
+        let both: Vec<usize> = older(h).chain(older(q)).collect();
+        if older(h).next().is_none() || older(q).next().is_none() {
+            continue;
+        }
+        let all = frees(&both);
+        if all > out.older[h].1 + out.older[q].1 {
+            out.with[h] = Some((p.name.clone(), all));
+            out.with[q] = Some((history[h].name.clone(), all));
+        }
     }
     out
 }
@@ -780,6 +810,68 @@ mod tests {
     /// The fixture, with system generation 0 keeping python by itself.
     fn loaded() -> Loaded {
         fixture::with_old_generation()
+    }
+
+    #[test]
+    fn home_manager_and_your_profile_free_more_together() {
+        use crate::store::{RawPath, Snapshot};
+        let name = |c: char, n: &str| format!("{}-{n}", c.to_string().repeat(32));
+        let raw = |c: char, n: &str, size: u64, refs: &[(char, &str)]| RawPath {
+            came_from: Default::default(),
+            name: name(c, n),
+            nar_size: size,
+            registration_time: 0,
+            deriver: None,
+            references: refs.iter().map(|(c, n)| name(*c, n)).collect(),
+        };
+        let hm = "home-manager-path";
+        let snap = Snapshot::from_raw(
+            vec![
+                // Each switch puts Home Manager's packages in both.
+                raw('u', "user-environment", 100, &[('h', hm)]),
+                raw('v', "user-environment", 100, &[('k', hm)]),
+                raw('g', "home-manager-generation", 100, &[('h', hm)]),
+                raw('m', "home-manager-generation", 100, &[('k', hm)]),
+                raw('h', hm, 100, &[('e', "emacs-30.1")]),
+                raw('k', hm, 100, &[('j', "jq-1.8")]),
+                raw('e', "emacs-30.1", 50_000_000, &[]),
+                raw('j', "jq-1.8", 100, &[]),
+            ],
+            &[],
+        );
+        let ctx = Context {
+            home: Some("/home/me".into()),
+            read_proc: false,
+        };
+        let at = |link: &str, c: char, n: &str, current| Root {
+            current,
+            ..crate::roots::classify(
+                &format!("/home/me/.local/state/nix/profiles/{link}"),
+                format!("/nix/store/{}", name(c, n)),
+                &ctx,
+            )
+        };
+        let roots = vec![
+            at("profile-1-link", 'u', "user-environment", false),
+            at("profile-2-link", 'v', "user-environment", true),
+            at("home-manager-1-link", 'g', "home-manager-generation", false),
+            at("home-manager-2-link", 'm', "home-manager-generation", true),
+        ];
+        let mut l = Loaded::from_parts(snap, roots, fixture::system());
+        l.ctx = ctx;
+        let h = history(&l);
+        let g = groups(&l, &h, &choices(&l, &h));
+        let at = |n: &str| h.iter().position(|p| p.name == n).unwrap();
+        let (home, mine) = (at("home-manager"), at("your profile"));
+        // Alone, each keeps emacs for the other.
+        assert!(g.older[home].1 < 1_000_000 && g.older[mine].1 < 1_000_000);
+        let with = g.with[mine].clone().expect("together");
+        assert_eq!(with.0, "home-manager");
+        assert!(with.1 > 50_000_000, "{with:?}");
+        assert_eq!(
+            g.with[home].clone().map(|w| w.0).as_deref(),
+            Some("your profile")
+        );
     }
 
     #[test]

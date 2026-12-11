@@ -247,6 +247,12 @@ fn generations(facts: &Facts) -> Listing {
             rows.push(Row::Note(String::new()));
         }
         rows.push(Row::divider(&p.name, &super::cleanup::together(facts, i)));
+        if let Some((other, both)) = facts.groups.with.get(i).cloned().flatten() {
+            let both = trek_core::format::bytes(both);
+            rows.push(Row::Note(format!(
+                "with {other}'s old ones too: {both} together"
+            )));
+        }
         if facts.next && p.path == "/nix/var/nix/profiles/system" {
             rows.push(Row::Link(Link::Next));
         }
