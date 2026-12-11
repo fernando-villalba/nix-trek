@@ -366,6 +366,10 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
         };
         crumbs.push(Span::styled(c.clone(), style));
     }
+    let level = app.level();
+    if !app.filtering() && !level.narrow.filter.is_empty() {
+        crumbs.extend(super::narrow::crumb(&t, &level.narrow.filter, &level.rows));
+    }
     crumbs.push(Span::raw(" "));
     let frame = block(&t, Line::from(crumbs));
     let inner = frame.inner(area);
@@ -374,8 +378,8 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
     let w = inner.width as usize;
     let level = app.level();
     let filter = &level.narrow.filter;
-    let heading = if app.filtering() || !filter.is_empty() {
-        super::narrow::heading(&t, filter, app.filtering(), &level.rows, w)
+    let heading = if app.filtering() {
+        super::narrow::heading(&t, filter, true, &level.rows, w)
     } else {
         view_heading(&t, d, &level.view, app.typing, all, app.order(), w)
     };

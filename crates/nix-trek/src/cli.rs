@@ -709,9 +709,9 @@ fn piece_line(s: &Piece, p: &Painter) -> String {
 /// A service or file as the columns of a package: name, before, after, kind.
 fn plain_piece(s: &Piece) -> String {
     let (old, new) = match s.what {
-        What::Added => ("", "here"),
-        What::Removed => ("here", ""),
-        What::Changed => ("here", "here"),
+        What::Added => ("", "added"),
+        What::Removed => ("removed", ""),
+        What::Changed => ("changed", "changed"),
     };
     let kind = match s.kind {
         PieceKind::Service => "service",
@@ -1216,7 +1216,14 @@ pub fn impact(l: &Loaded, id: u32, p: &Painter, plain: bool) -> String {
             )
         );
         for u in d.direct_users.iter().take(12) {
-            let _ = writeln!(o, "  ● {}", ellipsize(&u.name, 70));
+            // Several by one name: the start of its hash tells them apart.
+            let twins = d.direct_users.iter().filter(|o| o.name == u.name).count() > 1;
+            let hash = u.path.strip_prefix("/nix/store/").and_then(|p| p.get(..4));
+            let which = match hash.filter(|_| twins) {
+                Some(h) => p.paint(Token::Muted, format!("  {h}…")),
+                None => String::new(),
+            };
+            let _ = writeln!(o, "  ● {}{which}", ellipsize(&u.name, 70));
         }
         if d.direct_users.len() > 12 {
             let _ = writeln!(

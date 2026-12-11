@@ -416,7 +416,7 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
         let sizes: Vec<f64> = g.top.iter().map(|&p| size(p) as f64).collect();
         let (n, mut boxes) = best_arrangement(&sizes, inner, short, |i, b| {
             let p = g.top[i];
-            readable(d.snapshot.display_name(p), &bytes(size(p)), place(b))
+            readable(&trek_core::report::called(d, p), &bytes(size(p)), place(b))
         });
         let mut tiles: Vec<(u64, Option<u32>)> =
             g.top[..n].iter().map(|&p| (size(p), Some(p))).collect();
@@ -447,7 +447,7 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
                     ]
                 },
                 within: within
-                    .map(|p| format!("⌕ {}  {}", d.snapshot.display_name(p), bytes(size(p)))),
+                    .map(|p| format!("⌕ {}  {}", trek_core::report::called(d, p), bytes(size(p)))),
                 faded: hi
                     .set
                     .is_some_and(|set| !g.top[n..].iter().any(|&p| set[p as usize])),
@@ -524,7 +524,7 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
                     State::Garbage => "░",
                 },
                 names: match p {
-                    Some(p) => names(d.snapshot.display_name(*p)),
+                    Some(p) => names(&trek_core::report::called(d, *p)),
                     None => {
                         let n = count(g.paths as u64);
                         vec![format!("{n} things"), n]

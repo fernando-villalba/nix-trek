@@ -476,7 +476,14 @@ definition of `environment.systemPackages`, the file it is in.
 - **A setting you turned on counts as asking.** `programs.git.enable = true`
   makes NixOS's own file add git. So for each module that adds packages we
   look for its `enable` option (of several, the one with the shortest name)
-  and who set it.
+  and who set it. If that was another module, who turned that one on
+  (printing brings colord), unless it's on everywhere: by default, or by a
+  module without a switch. A module without an `enable` goes by any switch of
+  its own that you set (fzf). What a package brings along (its manual, what
+  its `propagated-user-env-packages` lists) is whose the package is.
+- **"Takes up"** is a package with what only it needs, of all the system has
+  (dominators from the system): what you'd be rid of without it. Its own
+  size misled: firefox is a 1.5 MiB wrapper around 650.
 - **It proves itself.** The evaluation also gives the `system-path`; when
   that is the running one, the answer is about exactly this system. Only
   then is anything remembered (`~/.cache/nix-trek`, never as root), and a
@@ -581,10 +588,20 @@ Nothing found: Enter searches everything for the same words. Esc clears it.
   Generations (by date) or Config (as written): their order means something.
 - A list cut short at 500 rows is filtered and sorted whole.
 - No categories ("browsers"): Nix has none to go by.
+- The line being typed takes the place of the column titles; once it's typed
+  the filter moves beside the page's name.
 - On Installed, Generations and Config the heading above stays on top.
 - **Keys**: the bar shows ten at most, `?` the rest. A key means one thing.
   `d` by date is gone (groups do it), and so is `s` for sudo: naming hidden
   programs is rare, so it's a line in the list of roots.
+
+### What hidden roots are (2026-12-11)
+
+Without sudo Nix says `{censored}` for whatever a program uses: libraries
+too, and while Nix builds or evaluates, thousands of recipes. So they're
+"things in use", never a number of programs, and in the list of roots they
+fold into one line. The menu of commands pins what the selected one does:
+on a small screen the list scrolls, the warnings don't go.
 
 ### Finding packages (built 2026-12-10)
 

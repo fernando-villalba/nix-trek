@@ -1596,6 +1596,33 @@ mod tests {
     }
 
     #[test]
+    fn a_commands_warnings_fit_on_a_small_screen() {
+        let l = trek_core::fixture::with_old_generation();
+        let mut a = App::new_with(l, Theme::new(true, true));
+        a.rebuild_rows();
+        press(&mut a, KeyCode::Char('3'));
+        a.move_to(usize::MAX);
+        while !matches!(a.selected_generation(), Some(("system", g)) if g.number == 0) {
+            press(&mut a, KeyCode::Up);
+        }
+        press(&mut a, KeyCode::Char('c'));
+        for _ in 0..3 {
+            for (w, h) in [(60, 16), (80, 24), (137, 41)] {
+                let s = render(&mut a, w, h);
+                for want in ["▸", "! needs sudo", "esc close", "! "] {
+                    assert!(s.contains(want), "{want} {w}x{h}:\n{s}");
+                }
+            }
+            press(&mut a, KeyCode::Down);
+        }
+        // The last of a long list is in sight too.
+        for _ in 0..40 {
+            press(&mut a, KeyCode::Down);
+        }
+        assert!(render(&mut a, 60, 16).contains("▸ script"));
+    }
+
+    #[test]
     fn scrolling_back_up_shows_the_heading() {
         let l = trek_core::fixture::with_old_generation();
         let mut a = App::new_with(l, Theme::new(true, true));

@@ -498,7 +498,7 @@ pub fn changes(p: &Preview, places: &[Place], past: bool) -> Vec<Row> {
         changed.sort_by_key(|&i| {
             let c = &p.changes[i];
             let named = matches!(c.origin, Some(Origin::Listed { .. }));
-            (!named, !c.major())
+            (!c.major(), !named)
         });
         let same = match yours {
             Some(true) => p.yours_same,

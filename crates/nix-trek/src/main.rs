@@ -459,7 +459,8 @@ fn main() -> ExitCode {
             color,
             truecolor: style::truecolor(),
         },
-        plain: !stdout_tty,
+        // Asking for colour is asking for what people read: `| less -R`.
+        plain: !stdout_tty && settings.get("color") != "always",
         opts: load_options(&settings),
         settings,
     };

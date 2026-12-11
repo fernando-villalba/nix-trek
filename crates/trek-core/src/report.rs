@@ -242,7 +242,7 @@ pub fn limits(l: &Loaded) -> Vec<Limit> {
     }
     if l.system.auto_optimise_store {
         out.push(Limit::HardLinks {
-            detail: "auto-optimise-store is on: identical files are shared between paths, so sizes here (Nix's own) overstate disk use",
+            detail: "auto-optimise-store is on: identical files are shared between paths, so what it all takes on disk can be less than the sizes here (Nix's own)",
         });
     }
     if !l.snapshot.has_drv_outputs && l.system.keep_outputs {
@@ -907,16 +907,35 @@ pub fn describe_set(l: &Loaded, holders: &[usize]) -> String {
     parts.join(", ")
 }
 
+/// A path's name; one that says nothing by itself comes with the package
+/// it's part of: "all (tesseract)".
+pub fn called(l: &Loaded, p: u32) -> String {
+    let s = &l.snapshot;
+    let name = s.display_name(p);
+    if name.len() > 8 || name.contains('-') {
+        return name.to_string();
+    }
+    let preds = l.analysis.gc_preds.succ(p).iter();
+    let mut users = preds.filter(|&&u| u != p && s.refs.succ(u).contains(&p));
+    match (users.next(), users.next()) {
+        (Some(&u), None) => {
+            let (by, _) = crate::history::package(s.display_name(u));
+            format!("{name} ({by})")
+        }
+        _ => name.to_string(),
+    }
+}
+
 /// "glibc-2.40 + 311 paths": a sharing group by its biggest path.
 pub fn group_name(l: &Loaded, g: &crate::sharing::Group) -> String {
-    let name = l.snapshot.display_name(g.biggest);
+    let name = called(l, g.biggest);
     if g.paths > 1 {
         format!(
             "{name} + {}",
             crate::format::plural(g.paths as u64 - 1, "path", "paths")
         )
     } else {
-        name.to_string()
+        name
     }
 }
 
@@ -1063,6 +1082,7 @@ mod shared_tests {
 #[derive(Debug, Serialize)]
 pub struct FindDoc {
     pub schema: u32,
+    pub nix_trek_version: &'static str,
     pub query: String,
     /// Store paths whose name matches, and how many in all.
     pub store: Vec<PathRef>,
@@ -1173,6 +1193,7 @@ pub fn find_doc(l: &Loaded, list: Option<&crate::nixpkgs::Packages>, query: &str
     });
     FindDoc {
         schema: SCHEMA,
+        nix_trek_version: VERSION,
         query: query.into(),
         store: store.into_iter().map(|v| path_ref(l, v)).collect(),
         store_total,
@@ -1272,6 +1293,7 @@ pub struct ConfigDoc {
 #[derive(Debug, Serialize)]
 pub struct CleanupDoc {
     pub schema: u32,
+    pub nix_trek_version: &'static str,
     /// What would leave the store, the selected generations' share included.
     pub frees_bytes: u64,
     pub frees_paths: usize,
@@ -1335,6 +1357,7 @@ pub fn cleanup_doc(
     let plan = plan(l, &history, &ticked, &gone);
     let doc = CleanupDoc {
         schema: SCHEMA,
+        nix_trek_version: VERSION,
         frees_bytes: plan.bytes,
         frees_paths: plan.paths.len(),
         steps: plan
@@ -1382,6 +1405,7 @@ pub fn cleanup_doc(
 #[derive(Debug, Serialize)]
 pub struct InstalledDoc {
     pub schema: u32,
+    pub nix_trek_version: &'static str,
     pub config: ConfigRead,
     pub groups: Vec<InstalledGroup>,
 }
@@ -1426,6 +1450,7 @@ pub fn installed_doc(
     let origins = config.and_then(|c| c.as_ref().ok());
     InstalledDoc {
         schema: SCHEMA,
+        nix_trek_version: VERSION,
         config: ConfigRead {
             read: origins.is_some(),
             applied: origins.map(|o| o.applied(l)),

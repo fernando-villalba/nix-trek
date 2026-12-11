@@ -350,13 +350,25 @@ impl App {
     }
 }
 
+fn found(rows: &[Row]) -> String {
+    let hit = |r: &&Row| r.selectable() && **r != Row::Link(Link::SearchFor);
+    let n = rows.iter().filter(hit).count();
+    plural(n as u64, "match", "matches")
+}
+
+/// Beside a page's name: " / shell.nix  9 matches".
+pub fn crumb(t: &Theme, filter: &str, rows: &[Row]) -> Vec<Span<'static>> {
+    vec![
+        Span::styled("  / ", t.accent()),
+        Span::styled(ellipsize(filter, 24), t.heading()),
+        Span::styled(format!("  {}", found(rows)), t.muted()),
+    ]
+}
+
 /// The line over a list that is being filtered.
 pub fn heading(t: &Theme, filter: &str, typing: bool, rows: &[Row], w: usize) -> Line<'static> {
     let cursor = if typing { "█" } else { "" };
-    let found = rows
-        .iter()
-        .filter(|r| r.selectable() && !matches!(r, Row::Link(Link::SearchFor)));
-    let found = plural(found.count() as u64, "match", "matches");
+    let found = found(rows);
     let text = format!("{}{cursor}", ellipsize(filter, w.saturating_sub(24)));
     let mut spans = vec![
         Span::styled("  / ", t.accent()),

@@ -288,7 +288,7 @@ has Nix evaluate your config (a few seconds, nothing is built);
       "packages": [
         {
           "name": "git", "version": "2.51.2",
-          "path": "/nix/store/…-git-2.51.2", "bytes": 71768592,
+          "path": "/nix/store/…-git-2.51.2", "bytes": 71768592, "takes_bytes": 96468992,
           "origin": {"kind": "switch", "option": "programs.git.enable", "file": "configuration.nix"}
         }
       ]
@@ -305,7 +305,8 @@ has Nix evaluate your config (a few seconds, nothing is built);
 | `groups[].kind` | `not_applied`, `config`, `yours`, `user`, `modules`, `gone`, `nixos`, `system` (who asked isn't known) or `others` |
 | `packages[].path` | the store path that stands for it; `null` when not installed yet |
 | `packages[].bytes` | all its own paths, manuals included; not what it needs |
-| `origin.kind` | `listed` (`file`), `switch` (`option`, `file`), `profile` (`what`), `module` (`file`) or `nixos` (`module`); absent when not known |
+| `packages[].takes_bytes` | with what only it needs: what the system would be rid of without it |
+| `origin.kind` | `listed` (`file`), `switch` (`option`, `file`: it may have turned on the module by way of another), `profile` (`what`), `module` (`file`) or `nixos` (`module`); absent when not known |
 
 Use `kind`, not `title`: titles may be reworded.
 
@@ -469,6 +470,7 @@ What each file of your NixOS config sets.
 | `settings[].idle` | why it seems to do nothing: `"not_now"`, `{"overruled": [files]}` or `{"off": "services.nginx.enable"}`; otherwise `null` |
 | `settings[].as_normal` | it's set to what it would be anyway |
 | `value.kind` | `bool`, `int`, `string`, `list`, `package`, `null`…; `unknown` when it can't be looked at |
+| `value.text` | at most its first 300 characters; `value.lines` is then how many lines it has in all |
 | `value.items` | a list's, or its first 60 |
 | `missing` | what isn't read: `flake_nix` (modules written straight into flake.nix, when they can't be), `home_manager` (when it isn't part of this config) |
 | `problem` | what's wrong with Home Manager's part, when only the rest could be read |
@@ -527,7 +529,7 @@ The sharing map: shared space grouped by exactly which roots keep it.
   "groups": [
     {"biggest": {"path": "/nix/store/…-systemd-258.7", "name": "systemd-258.7", "size_bytes": 60000000},
      "bytes": 368050176, "paths": 134,
-     "kept_by_summary": "system gens 1–4, 6, 80 running programs",
+     "kept_by_summary": "system gens 1–4, 6, 80 things in use",
      "kept_by": [{"target": "/nix/store/…-nixos-system-…", "category": "system_generations",
                   "description": "system, generation 6 (current system)"}],
      "running_programs": [{"target": "/nix/store/…-systemd-258.7", "category": "running_programs",
@@ -543,6 +545,10 @@ nothing else, lets gc delete it. Running programs count as one root:
 `running_programs` lists those that use any of it, and when it is not empty
 every path in the group is used by at least one of them. Paths kept by one
 root are not listed: they are that root's `frees_alone` in `roots`.
+
+`shared_bytes` here is what two or more *roots* keep. In `status` it's what
+two or more *kinds* of root keep, so it's less: four system generations are
+one kind.
 
 ## Plain text (piped)
 
@@ -563,7 +569,15 @@ comes from, path.
 it by, version, the command that matched, description.
 
 `nix-trek preview` piped: package, version now, version after, `yours` or
-`nixos`.
+`nixos`. Nothing at all means nothing would change (stderr says so).
+
+`nix-trek compare` piped: name, before, after, `package`, `service` or
+`file`.
+
+`nix-trek status` piped: a name and a number; then `bucket`, its name, bytes
+and paths. `why`: `path`, `garbage`, `kept_by`, `route` and `used_by` lines.
+
+`--color always` gives the text people read, even when piped.
 
 `nix-trek cleanup` piped: lines that start with `frees` (bytes, paths),
 `step` (what, command) or `generation` (profile, number, `goes`, `could_go`
