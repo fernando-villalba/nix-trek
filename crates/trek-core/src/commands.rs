@@ -1013,6 +1013,26 @@ pub fn input(flake: &crate::inputs::Flake, name: &str) -> Vec<(&'static str, Sho
     vec![("update", update), ("all", all)]
 }
 
+/// What lists the generations of the profile `root` is one of, closest to
+/// the page.
+pub fn generations(sys: &System, profile: &str, root: &crate::roots::RootKind) -> Shown {
+    use crate::roots::RootKind::*;
+    match root {
+        SystemGeneration { .. } => category(sys, Category::SystemGenerations, Some(profile)),
+        ChannelsGeneration { .. } => category(sys, Category::Channels, Some(profile)),
+        // `nix profile history` goes by a manifest, which a Home Manager
+        // generation hasn't: it would say "No changes." to each.
+        HomeManagerGeneration { .. } => shown(
+            format!("nix-env --list-generations --profile {}", quote(profile)),
+            Some(NOTE_OLD_CLI),
+            "Lists Home Manager's generations and their dates.",
+            vec![part("--list-generations", "one line per generation")],
+        )
+        .differs("It doesn't say what each one changed."),
+        _ => category(sys, Category::ProfileGenerations, Some(profile)),
+    }
+}
+
 /// Going back to a generation, or forward: each step with a label.
 /// Empty when there is no telling how.
 pub fn go_to(
@@ -1369,6 +1389,21 @@ mod tests {
             generations: vec![],
         };
         (p, root)
+    }
+
+    #[test]
+    fn home_managers_generations_are_listed_without_a_manifest() {
+        let s = sys(true);
+        let dir = "/home/me/.local/state/nix/profiles";
+        let (p, root) = generation(dir, "home-manager", 3);
+        let c = generations(&s, &p.path, &root.kind).command.unwrap();
+        assert_eq!(
+            c,
+            format!("nix-env --list-generations --profile {dir}/home-manager")
+        );
+        let (p, root) = generation(dir, "profile", 3);
+        let c = generations(&s, &p.path, &root.kind).command.unwrap();
+        assert!(c.contains("profile history"), "{c}");
     }
 
     #[test]

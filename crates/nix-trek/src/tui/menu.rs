@@ -286,17 +286,20 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
 
     // The page.
     // Not the system's, beside a generation of something else.
-    let other = |g: &GenRow| app.history.get(g.profile).filter(|p| p.name != "system");
+    let other = |g: &GenRow| {
+        let p = app.history.get(g.profile).filter(|p| p.name != "system")?;
+        let it = p.generations.get(g.index)?;
+        Some((p, &d.roots[it.root].kind))
+    };
     let profile = match (&view, &row) {
         (View::Generations, Some(Row::Gen(g))) => other(g),
         _ => None,
     };
-    if let Some(p) = profile {
-        let c = Category::ProfileGenerations;
+    if let Some((p, kind)) = profile {
         add(
             "for this page",
             "page",
-            commands::category(sys, c, Some(&p.path)),
+            commands::generations(sys, &p.path, kind),
         );
     } else if let Some(page) = page_shown(d, &view, page_route) {
         add("for this page", "page", page);
