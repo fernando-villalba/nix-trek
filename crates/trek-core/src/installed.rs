@@ -194,8 +194,24 @@ fn package_of(path: &str) -> String {
 }
 
 impl Evaluated {
-    /// Whose file it is: yours or not, and what to call it.
+    /// Whose file it is: yours or not, and what to call it. A module
+    /// names its own file, so the name is made printable.
     fn file(&self, file: &str) -> Origin {
+        match self.whose(file) {
+            Origin::Listed { file } => Origin::Listed {
+                file: printable(&file),
+            },
+            Origin::Module { file } => Origin::Module {
+                file: printable(&file),
+            },
+            Origin::Nixos { module } => Origin::Nixos {
+                module: printable(&module),
+            },
+            o => o,
+        }
+    }
+
+    fn whose(&self, file: &str) -> Origin {
         if let Some(m) = file
             .strip_prefix(&self.nixos_modules)
             .and_then(|m| m.strip_prefix('/'))
@@ -234,7 +250,7 @@ impl Evaluated {
         let yours = |s: &Switched| {
             s.files.iter().find_map(|f| match self.file(f) {
                 Origin::Listed { file } => Some(Origin::Switch {
-                    option: s.option.clone(),
+                    option: printable(&s.option),
                     file,
                 }),
                 _ => None,
@@ -1136,6 +1152,18 @@ mod tests {
         let mine = format!("{}/hosts/me.nix", p("source"));
         e.switches.push(switch("my.tools.enable", theirs(), mine));
         assert_eq!(e.origins().by["mtr"].short(), "my.tools.enable");
+    }
+
+    #[test]
+    fn a_modules_name_cant_reach_the_terminal() {
+        let mut e = evaluated();
+        let evil = format!("{}/n\x1b[33mYEL.nix", p("evil"));
+        e.packages.push(Defined {
+            file: evil,
+            paths: vec![p("curl-8.0")],
+        });
+        let o = e.origins();
+        assert_eq!(o.by["curl"].short(), "evil/n?[33mYEL.nix");
     }
 
     #[test]
