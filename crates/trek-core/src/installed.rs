@@ -384,12 +384,18 @@ pub(crate) fn complaint(stderr: &str) -> String {
 }
 
 /// Nix's complaint about a config, with what to do about it when it's one
-/// of the usual ones.
+/// of the usual ones: something to download, a file Git doesn't know, a
+/// repo that isn't yours, a file Nix can't copy.
 /// `offline`: read so, and so not able to download what it needs.
 pub(crate) fn explain(config: &Config, error: &str, offline: bool) -> String {
     let quoted = |after: &str| {
         let rest = &error[error.find(after)? + after.len()..];
         Some(rest[..rest.find('\'')?].to_string())
+    };
+    let quote = crate::commands::quote;
+    let dir = match config {
+        Config::Flake { dir, .. } => Some(dir.as_str()),
+        Config::File => None,
     };
     // Nothing goes over the network: see `flake::offline`.
     let needs = quoted("unable to download '").or_else(|| {
@@ -400,15 +406,63 @@ pub(crate) fn explain(config: &Config, error: &str, offline: bool) -> String {
     if let Some(url) = needs.filter(|_| offline) {
         let of = match config {
             Config::File => String::new(),
-            Config::Flake { dir, name } => format!(
-                " --flake {}",
-                crate::commands::quote(&format!("{dir}#{name}"))
-            ),
+            Config::Flake { dir, name } => format!(" --flake {}", quote(&format!("{dir}#{name}"))),
         };
         return format!(
             "it needs {}, which isn't on this machine yet, and nix-trek doesn't download \
              anything to read it. `nixos-rebuild dry-build{of}` gets it.",
             printable(&url)
+        );
+    }
+    if let Some(repo) = quoted("repository path '").filter(|_| error.contains("not owned by")) {
+        return format!(
+            "{} isn't yours, and Git doesn't let Nix read someone else's repo. To let it: \
+             git config --global --add safe.directory {}",
+            printable(&repo),
+            quote(&repo)
+        );
+    }
+    // Where its repo was copied to, by what Nix and Lix say of a file that
+    // isn't there; or, for Nix 2.36, the file itself.
+    let in_store = |p: String| {
+        Some(
+            p.strip_prefix("/nix/store/")?
+                .split_once('/')?
+                .1
+                .to_string(),
+        )
+    };
+    let missing = quoted("path '")
+        .filter(|_| error.contains("' does not exist"))
+        .or_else(|| quoted("getting status of '").filter(|_| error.contains("No such file")))
+        .and_then(in_store)
+        .or_else(|| quoted("Path '").filter(|_| error.contains("is not tracked by Git")));
+    if let (Some(dir), Some(missing)) = (dir, missing)
+        && let Some(file) = not_in_git(dir, &missing)
+    {
+        let name = printable(&file.name);
+        return match file.add {
+            Some(add) => {
+                format!(
+                    "Git doesn't know {name}, and Nix only takes the files Git knows. To add it: {add}"
+                )
+            }
+            None => format!(
+                "Git ignores {name}, and Nix only takes the files Git knows: take it out of \
+                 .gitignore, or out of your config."
+            ),
+        };
+    }
+    let unreadable = quoted("opening file '").filter(|_| error.contains("Permission denied"));
+    let odd = quoted("file '").filter(|_| error.contains("has an unsupported type"));
+    if let (Some(dir), Some(file)) = (dir, unreadable.or(odd))
+        && file.starts_with(&format!("{dir}/"))
+    {
+        return format!(
+            "{}: not in Git, a flake's whole folder is copied into the store, and Nix can't \
+             copy {}. Keep it elsewhere, or put the folder in Git with that file ignored.",
+            complaint_line(error),
+            printable(&file)
         );
     }
     complaint_line(error)
@@ -417,6 +471,43 @@ pub(crate) fn explain(config: &Config, error: &str, offline: bool) -> String {
 /// Nix's complaint, made one printable line.
 fn complaint_line(error: &str) -> String {
     printable(&error.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
+/// A file of a flake's repo that Git doesn't know, and how to add it.
+struct Unknown {
+    name: String,
+    /// `None`: Git ignores it, perhaps on purpose.
+    add: Option<String>,
+}
+
+/// `rel`: where it is in the repo.
+fn not_in_git(dir: &str, rel: &str) -> Option<Unknown> {
+    let git = |args: &[&str]| {
+        let out = Command::new("git")
+            .args(["-C", dir, "-c", "core.fsmonitor=false"])
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .ok()?;
+        out.status.success().then(|| {
+            String::from_utf8_lossy(&out.stdout)
+                .trim_end_matches('\n')
+                .to_string()
+        })
+    };
+    let top = git(&["rev-parse", "--show-toplevel"])?;
+    let path = Path::new(&top).join(rel);
+    if !path.exists()
+        || git(&["ls-files", "--error-unmatch", "--", &path.to_string_lossy()]).is_some()
+    {
+        return None;
+    }
+    let ignored = git(&["check-ignore", "-q", "--", &path.to_string_lossy()]).is_some();
+    let quote = crate::commands::quote;
+    Some(Unknown {
+        name: rel.to_string(),
+        add: (!ignored).then(|| format!("git -C {} add {}", quote(&top), quote(rel))),
+    })
 }
 
 /// The `system-path` (all its packages) of the running system.
@@ -958,6 +1049,13 @@ mod tests {
         assert_eq!(complaint(""), "Nix could not evaluate it");
     }
 
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("trek-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::canonicalize(dir).unwrap()
+    }
+
     #[test]
     fn errors_say_what_to_do() {
         let flake = Config::Flake {
@@ -982,8 +1080,72 @@ mod tests {
         let e =
             "Failed to fetch git repository ssh://git@x.org/m : fatal: transport 'ssh' not allowed";
         assert!(explain(&flake, e, true).starts_with("it needs ssh://git@x.org/m,"));
+        let e = "opening Git repository \"/etc/nixos\": repository path '/etc/nixos' is not owned \
+                 by current user";
+        let said = explain(&flake, e, true);
+        assert!(
+            said.ends_with("git config --global --add safe.directory /etc/nixos"),
+            "{said}"
+        );
+        let e = "opening file '/home/me/nixos/secret.key': Permission denied";
+        assert!(explain(&flake, e, true).contains("Keep it elsewhere"));
+        let e = "file '/home/me/nixos/sock' has an unsupported type";
+        assert!(explain(&flake, e, true).contains("Keep it elsewhere"));
+        // Not in the flake's folder: Nix's word alone.
         let e = "opening file '/etc/shadow': Permission denied";
         assert_eq!(explain(&flake, e, true), e);
+    }
+
+    #[test]
+    fn a_file_git_doesnt_know_is_named() {
+        let dir = scratch("unknown");
+        let git = |args: &[&str]| {
+            let ok = Command::new("git")
+                .arg("-C")
+                .arg(&dir)
+                .args(["-c", "user.name=x", "-c", "user.email=x@x"])
+                .args(args)
+                .output()
+                .is_ok_and(|o| o.status.success());
+            assert!(ok, "git {args:?}");
+        };
+        git(&["init", "-q"]);
+        std::fs::create_dir(dir.join("nixos")).unwrap();
+        for f in ["nixos/flake.nix", "nixos/new file.nix", "nixos/secret.nix"] {
+            std::fs::write(dir.join(f), "{}").unwrap();
+        }
+        std::fs::write(dir.join(".gitignore"), "secret.nix\n").unwrap();
+        git(&["add", "nixos/flake.nix", ".gitignore"]);
+        git(&["commit", "-qm", "x"]);
+        let flake = Config::Flake {
+            dir: dir.join("nixos").to_string_lossy().into_owned(),
+            name: "pc".into(),
+        };
+        let store = "/nix/store/0123456789abcdfghijklmnpqrsvwxyz-source";
+        let e = format!("path '{store}/nixos/new file.nix' does not exist");
+        let said = explain(&flake, &e, true);
+        let add = format!("git -C {} add 'nixos/new file.nix'", dir.display());
+        assert!(
+            said.starts_with("Git doesn't know nixos/new file.nix"),
+            "{said}"
+        );
+        assert!(said.ends_with(&add), "{said}");
+        let e =
+            format!("getting status of '{store}/nixos/new file.nix': No such file or directory");
+        assert!(explain(&flake, &e, true).ends_with(&add), "Lix");
+        let e = format!(
+            "Path 'nixos/new file.nix' in the repository \"{}\" is not tracked by Git.",
+            dir.display()
+        );
+        assert!(explain(&flake, &e, true).ends_with(&add), "Nix 2.36");
+        let e = format!("path '{store}/nixos/secret.nix' does not exist");
+        assert!(explain(&flake, &e, true).starts_with("Git ignores nixos/secret.nix"));
+        // Known to Git, or not there at all: something else is wrong.
+        let e = format!("path '{store}/nixos/flake.nix' does not exist");
+        assert_eq!(explain(&flake, &e, true), e);
+        let e = format!("path '{store}/nixos/gone.nix' does not exist");
+        assert_eq!(explain(&flake, &e, true), e);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

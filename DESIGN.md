@@ -508,6 +508,10 @@ definition of `environment.systemPackages`, the file it is in.
   only local repos: a config that needs something not on this machine yet
   fails at once and says what, and that `nixos-rebuild dry-build` gets it.
   Nothing it reads can leave the machine either.
+- **Errors say what to do** for the usual ones (`installed::explain`): a
+  file Git doesn't know (`git add`, or, if Git ignores it, that it does), a
+  repo that isn't yours (`safe.directory`), a file Nix can't copy from a
+  folder outside Git.
 - **If it can't be read**, the system stays one group and Nix's error is on
   the page. Never a guess.
 - Home's "installed" uses the same groups once they are known.
