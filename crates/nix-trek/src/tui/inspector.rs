@@ -68,6 +68,13 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
             Some(c) => super::update::change_card(&t, c, app.comparing(), w),
             None => vec![],
         },
+        Some(Row::Setting(i, j, _)) => {
+            let c = app.yours.read.as_ref();
+            match c.and_then(|c| Some((c, c.setting(*i, *j)?))) {
+                Some((c, (f, s))) => super::config::card(&t, c, f, s, w),
+                None => vec![],
+            }
+        }
         Some(Row::Piece(i)) => match app.piece(*i) {
             Some(p) => super::update::piece_card(&t, p, app.comparing().is_some(), w),
             None => vec![],
@@ -91,7 +98,11 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
         Some(Row::Link(Link::ReadConfig)) => vec![
             para(
                 &t,
-                "NixOS puts what you asked for and its own packages in one list. Your config says which is which, so nix-trek has Nix read it.",
+                if app.level().view == View::Config {
+                    "Shows what each file of your config sets, so nix-trek has Nix read it."
+                } else {
+                    "NixOS puts what you asked for and its own packages in one list. Your config says which is which, so nix-trek has Nix read it."
+                },
             ),
             Line::from(""),
             para(

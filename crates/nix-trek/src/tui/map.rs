@@ -76,7 +76,7 @@ impl App {
             };
             let mut of = None;
             let (title, groups) = match &view {
-                View::Home => return None,
+                View::Home | View::Config => return None,
                 View::Installed => {
                     let items = self.places.iter().flat_map(|p| &p.items);
                     let mut paths: Vec<u32> = items.flat_map(|i| i.paths.iter().copied()).collect();

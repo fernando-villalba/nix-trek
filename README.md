@@ -58,7 +58,8 @@ nix run github:fernando-villalba/nix-trek -- status  # one screen of text
 | `nix-trek closure <path or name>` | everything it needs, at every level |
 | `nix-trek needs --build <path or name>` | what it takes to *build* it, rather than run it (also `closure --build`) |
 | `nix-trek impact <path or name>` | what keeps this alive, and what would removing that free |
-| `nix-trek config` | the effective settings and where each came from |
+| `nix-trek config` | what each file of your NixOS config sets |
+| `nix-trek settings` | nix-trek's own settings and where each came from |
 
 Every command takes `--json` (a stable, versioned format; see
 [docs/json.md](docs/json.md)). `status --json --watch` prints a new line

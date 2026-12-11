@@ -43,7 +43,8 @@ USAGE
   nix-trek needs <path|name>    what it needs directly, and what only each dependency brings in
   nix-trek closure <path|name>  everything it needs, at every level (Nix calls this its closure)
   nix-trek impact <path|name>   what keeps something alive, and what removing that frees
-  nix-trek config               the effective settings, and where each came from
+  nix-trek config               what each file of your NixOS config sets
+  nix-trek settings             nix-trek's own settings, and where each came from
 
 OPTIONS
   --json            print JSON (schema 1) instead of text
@@ -113,6 +114,7 @@ enum Cmd {
     },
     Impact(String),
     Config,
+    Settings,
     Help,
     Version,
 }
@@ -275,6 +277,7 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
             build: given("build"),
         },
         "config" => Cmd::Config,
+        "settings" => Cmd::Settings,
         "help" => Cmd::Help,
         other => return Err(format!("unknown command `{other}` (try --help)")),
     };
@@ -453,7 +456,8 @@ fn main() -> ExitCode {
             println!("nix-trek {}", report::VERSION);
             Ok(ExitCode::SUCCESS)
         }
-        Cmd::Config => Ok(show_config(&run)),
+        Cmd::Config => Ok(your_config(&run)),
+        Cmd::Settings => Ok(show_settings(&run)),
         Cmd::Tui => Ok(open_app(run)),
         Cmd::Status { watch: true } => Ok(watch_status(&run)),
         Cmd::Status { watch: false } => status(&run),
@@ -483,7 +487,26 @@ fn main() -> ExitCode {
     done.unwrap_or_else(|failed| failed)
 }
 
-fn show_config(run: &Run) -> ExitCode {
+fn your_config(run: &Run) -> ExitCode {
+    let nixos = std::path::Path::new("/etc/NIXOS").exists();
+    let Some(config) = trek_core::installed::find_config(run.settings.get("flake"), nixos) else {
+        return run.fail("no_config", "found no NixOS config: say where with --flake");
+    };
+    match trek_core::config::read_config(&config) {
+        Ok(config) => {
+            let doc = report::ConfigDoc {
+                schema: report::SCHEMA,
+                nix_trek_version: report::VERSION,
+                config,
+            };
+            run.print(&doc, || cli::config(&doc.config, &run.painter, run.plain));
+            ExitCode::SUCCESS
+        }
+        Err(e) => run.fail("config", &format!("Nix can't read your config: {e}")),
+    }
+}
+
+fn show_settings(run: &Run) -> ExitCode {
     let settings = &run.settings;
     if run.json {
         let v: Vec<_> = SETTINGS

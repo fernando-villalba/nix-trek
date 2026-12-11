@@ -1,0 +1,263 @@
+# What each file of a NixOS config sets. Evaluated read-only: it builds
+# nothing. Prints JSON; `config.rs` reads it.
+#
+# NixOS merges every file into one set of options, and what came from where
+# is lost. So this reads your own files again, one by one, the way NixOS
+# does, and stops there: looking at every option there is fails on some
+# machine or other.
+let
+  env = builtins.getEnv;
+  dir = env "NIX_TREK_CONFIG_DIR";
+  host = env "NIX_TREK_CONFIG_NAME";
+  # Whether to look at what options come to. A config can have one that
+  # breaks when looked at; the rest works without.
+  values = env "NIX_TREK_VALUES" != "";
+
+  attempt =
+    default: x:
+    let
+      r = builtins.tryEval x;
+    in
+    if r.success then r.value else default;
+
+  flake = builtins.getFlake dir;
+  machines = flake.nixosConfigurations or (throw "${dir}/flake.nix has no nixosConfigurations");
+  names = builtins.attrNames machines;
+  start =
+    if env "NIXOS_CONFIG" != "" then
+      /. + env "NIXOS_CONFIG"
+    else
+      attempt /etc/nixos/configuration.nix <nixos-config>;
+  nixos =
+    if dir == "" then
+      import <nixpkgs/nixos/lib/eval-config.nix> {
+        system = builtins.currentSystem;
+        modules = [ start ];
+      }
+    else if machines ? ${host} then
+      machines.${host}
+    else if builtins.length names == 1 then
+      machines.${builtins.head names}
+    else
+      throw "${dir}/flake.nix has no configuration called `${host}' (it has: ${toString names})";
+
+  inherit (nixos) options pkgs;
+  inherit (pkgs) lib;
+  plain = s: builtins.unsafeDiscardStringContext (toString s);
+  nixpkgs = plain pkgs.path;
+
+  # --- your files -------------------------------------------------------------
+
+  flat = g: [ (plain g.key) ] ++ builtins.concatMap flat g.imports;
+  all = builtins.concatMap flat (
+    nixos.graph or (throw "this needs the nixpkgs of NixOS 25.11 or newer")
+  );
+  within = folder: f: lib.hasPrefix "${folder}/" f;
+  root = if dir == "" then "" else plain flake.sourceInfo.outPath;
+  mine =
+    f:
+    if dir != "" then
+      within root f
+    else
+      within "" f && !within "/nix/store" f && !within nixpkgs f && !within "${nixpkgs}/nixos" f;
+  unique = builtins.foldl' (l: f: if builtins.elem f l then l else l ++ [ f ]) [ ];
+  file = f: if builtins.pathExists "${f}/default.nix" then "${f}/default.nix" else f;
+  files = unique (map file (builtins.filter mine all));
+
+  # --- what a file says ---------------------------------------------------------
+
+  args =
+    (nixos._module.args or { })
+    // {
+      inherit pkgs lib;
+      modulesPath = "${nixpkgs}/nixos/modules";
+    }
+    // (nixos._module.specialArgs or { })
+    // {
+      inherit (nixos) config options;
+    };
+  body =
+    f:
+    let
+      it = import (/. + f);
+      m = if builtins.isFunction it || it ? __functor then it args else it;
+    in
+    if m ? config || m ? options then
+      m.config or { }
+    else
+      removeAttrs m [
+        "imports"
+        "_file"
+        "key"
+        "disabledModules"
+        "freeformType"
+        "_class"
+        "meta"
+      ];
+
+  # `as` is how it was written: the option it belongs to, whether an `if`
+  # around it holds, and where in the file it is.
+  walk =
+    as: path: opt: v:
+    let
+      type = v._type or "";
+      isOption = as.option == null && (opt._type or "") == "option";
+      here = if isOption then as // { option = path; } else as;
+      leaf = [
+        {
+          inherit path;
+          inherit (here) option on force line;
+          value = show v;
+        }
+      ];
+      # Not one a package set or a module could be: those go on for ever.
+      folder =
+        builtins.isAttrs v
+        && v != { }
+        && !(v ? outPath)
+        && !(v ? __functor)
+        && !(v ? callPackage)
+        && !(v ? extend)
+        && builtins.length path < 12
+        && builtins.length (builtins.attrNames v) < 200;
+    in
+    if !(attempt false (builtins.seq v true)) then
+      [
+        {
+          inherit path;
+          inherit (here) option on force line;
+          value = unknown;
+        }
+      ]
+    else if !builtins.isAttrs v then
+      leaf
+    else if type == "if" then
+      walk (as // { on = as.on && attempt true v.condition; }) path opt v.content
+    else if type == "merge" then
+      builtins.concatMap (walk as path opt) v.contents
+    else if type == "override" then
+      walk (as // { force = v.priority; }) path opt v.content
+    else if type == "order" then
+      walk as path opt v.content
+    else if type != "" || !folder then
+      leaf
+    else
+      builtins.concatMap (
+        k:
+        walk (
+          here
+          // {
+            line =
+              let
+                at = builtins.unsafeGetAttrPos k v;
+              in
+              if at == null then here.line else at.line;
+          }
+        ) (path ++ [ k ]) (if here.option == null then opt.${k} or { } else { }) v.${k}
+      ) (builtins.attrNames v);
+
+  # --- values, as text -----------------------------------------------------------
+
+  unknown = {
+    kind = "unknown";
+    text = "";
+    items = [ ];
+  };
+  cut = s: builtins.substring 0 300 (plain s);
+  one =
+    v:
+    attempt "…" (
+      if v == null then
+        "null"
+      else if builtins.isBool v then
+        (if v then "true" else "false")
+      else if builtins.isString v || builtins.isPath v || builtins.isInt v || builtins.isFloat v then
+        cut v
+      else if builtins.isFunction v then
+        "a function"
+      else if builtins.isAttrs v && v ? name && v ? outPath then
+        cut v.name
+      else if builtins.isAttrs v && v ? outPath then
+        cut v
+      else if builtins.isList v then
+        "a list of ${toString (builtins.length v)}"
+      else if v ? kernel.name then
+        cut v.kernel.name
+      else if builtins.length (builtins.attrNames v) > 12 then
+        "a set of ${toString (builtins.length (builtins.attrNames v))}"
+      else
+        "{ ${cut (toString (builtins.attrNames v))} }"
+    );
+  show =
+    v:
+    attempt unknown (
+      if builtins.isList v then
+        {
+          kind = "list";
+          text = toString (builtins.length v);
+          items = map one (lib.take 60 v);
+        }
+      else
+        {
+          kind =
+            if builtins.isAttrs v then
+              (if v ? outPath then "package" else "set")
+            else if builtins.isFunction v then
+              "function"
+            else
+              builtins.typeOf v;
+          text = one v;
+          items = [ ];
+        }
+    );
+
+  # --- what NixOS says of an option -------------------------------------------------
+
+  doc =
+    d:
+    if builtins.isString d then
+      d
+    else
+      d.text or "";
+  about = path: let
+    o = lib.attrByPath path { } options;
+    simple = v: builtins.isBool v || builtins.isInt v || builtins.isString v || v == null;
+  in {
+    name = lib.showOption path;
+    description = attempt "" (plain (doc (o.description or "")));
+    type = attempt "" (plain (o.type.description or ""));
+    default =
+      if o ? defaultText then
+        attempt null {
+          kind = "text";
+          text = cut (doc o.defaultText);
+          items = [ ];
+        }
+      else if o ? default then
+        show o.default
+      else
+        null;
+    value = if values then attempt null (if simple o.value then show o.value else null) else null;
+    files = if values then attempt [ ] (map plain o.files) else [ ];
+    declared = attempt [ ] (map plain o.declarations);
+  };
+
+  set = map (f: {
+    file = f;
+    settings = map (s: s // {
+      name = lib.showOption s.path;
+      option = if s.option == null then null else lib.showOption s.option;
+      at = s.option;
+    }) (walk {
+      option = null;
+      on = true;
+      force = null;
+      line = null;
+    } [ ] options (body f));
+  }) files;
+in
+{
+  inherit root nixpkgs;
+  files = map (f: f // { settings = map (s: removeAttrs s [ "path" "at" ]) f.settings; }) set;
+  options = map about (unique (builtins.filter (p: p != null) (builtins.concatMap (f: map (s: s.at) f.settings) set)));
+}

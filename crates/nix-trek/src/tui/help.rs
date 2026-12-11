@@ -92,7 +92,7 @@ fn page(view: &View) -> (&'static str, &'static str, Keys) {
             &[
                 ("↑↓", "choose something"),
                 ("⏎", "see more about it"),
-                ("1-4", "the pages"),
+                ("1-5", "the pages"),
                 ("/", "search"),
             ],
         ),
@@ -160,6 +160,16 @@ fn page(view: &View) -> (&'static str, &'static str, Keys) {
             "two generations",
             "What differs between them: packages, and for a system its services and files.",
             &[DOWN, ("c", "the Nix command for it"), BACK],
+        ),
+        View::Config => (
+            "config",
+            "What your NixOS config sets, file by file, in the order it's written. It reads \
+             your files; it never changes them.",
+            &[
+                ("c", "edit the file, or read more about the setting"),
+                ("y", "copy the setting's name"),
+                ("r", "read your files again (it notices edits by itself)"),
+            ],
         ),
         View::Cleanup => (
             "clean up",
@@ -308,6 +318,45 @@ fn getting(d: &Loaded) -> Topic {
         );
     }
     text("Which way should I install something?", p)
+}
+
+fn options() -> Topic {
+    text(
+        "What's an option?",
+        vec![
+            "A thing NixOS lets you choose: networking.hostName is your machine's name. There \
+             are more than ten thousand. Each has a normal value, so a config only says what \
+             should be different."
+                .into(),
+            "Dots put them in groups: everything about the network starts with networking.".into(),
+        ],
+    )
+}
+
+fn config_files() -> Topic {
+    text(
+        "Why several files?",
+        vec![
+            "A config can be split up as you like. One file brings in others with `imports`, and \
+             NixOS puts them all together. Where it's written makes no difference."
+                .into(),
+            "hardware-configuration.nix comes from NixOS's installer: it's what it found in this \
+             machine."
+                .into(),
+        ],
+    )
+}
+
+fn changing() -> Topic {
+    text(
+        "How do I change something?",
+        vec![
+            "Edit the file (c has the command), then rebuild: sudo nixos-rebuild switch. Nothing \
+             changes until then."
+                .into(),
+            "To see what it would change first: page 3, \"next\".".into(),
+        ],
+    )
 }
 
 fn updating(d: &Loaded) -> Topic {
@@ -612,7 +661,7 @@ fn all_keys(t: &Theme) -> Topic {
         ("PgUp PgDn", "move a page (g / G: top / bottom)"),
         ("⏎  →  l", "open, or go down to what this needs"),
         ("esc ←  h", "back one step"),
-        ("1-4  tab", "home, installed, generations, space"),
+        ("1-5  tab", "home, installed, generations, space, config"),
         ("w", "why this is here"),
         ("f", "what removing this root would free"),
         ("a", "switch between direct and all needs"),
@@ -647,6 +696,7 @@ fn topics(t: &Theme, d: Option<&Loaded>, hist: &[Profile], view: &View) -> Vec<T
             View::AllRoots | View::Category(_) => vec![root(d), frees(d), generation(hist)],
             View::Group(..) | View::Shared | View::Frees(_) => vec![frees(d), root(d), garbage(d)],
             View::Next => vec![updating(d), previewing(), nixpkgs(), generation(hist)],
+            View::Config => vec![options(), config_files(), changing()],
             View::Compare(..) => vec![generation(hist), going_back(d)],
             View::Cleanup => vec![
                 garbage(d),

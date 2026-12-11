@@ -588,6 +588,28 @@ come.
 Five views for the MVP. Rebuild (view 6 in the notes) waits: `nh` and `nom`
 already cover it, and it is not part of the one question.
 
+### The config page (2026-12-11)
+
+> *"What did I ask for, and where?"*
+
+Tab 5: what each file of a NixOS config sets, in the order it's written. The
+file itself is on the right, at that line, and below it what the setting is
+normally, who else sets it and what NixOS says it's for. It explains a
+config; it never edits one (`c` has the command).
+
+- **How:** NixOS merges every file into one set of options and forgets what
+  came from where. So `config.nix` asks NixOS which files make up the config
+  (`graph`), then reads each of *yours* again the way NixOS does, with the
+  same arguments, and walks what it returns. That gives names, lines, and
+  which `mkIf` don't hold. 0.8 s.
+- **Only yours.** Looking at all of NixOS's options fails on options a
+  machine doesn't use: some stop Nix outright, which can't be caught.
+- **With a flake** it asks first, like Installed: Nix copies its files into
+  the store. Modules written straight into flake.nix have no file to read,
+  so they're left out.
+- It's read again by itself when one of the files is edited.
+- Names that start the same, three or more in a row, share a heading.
+
 ### ¹ Overview: the store at a glance
 
 ```
@@ -772,7 +794,8 @@ nix-trek why <path|name>         every root that keeps it, the shortest route fr
 nix-trek needs <x> [--build]     what it needs directly to run (or build)
 nix-trek closure <x> [--build]   everything it needs, at every level
 nix-trek impact <path|name>      what keeps it, and what removing that frees
-nix-trek config                  the settings, and where each came from
+nix-trek config                  what each file of your NixOS config sets
+nix-trek settings                nix-trek's own settings, and where each came from
 ```
 
 An option that only one command has doesn't go with another: that is an
@@ -862,7 +885,7 @@ and nowhere to put a file.
   `NIX_TREK_FLAKE` → flag `--flake`.
 - **The config file is optional, never required.** No file means defaults.
   nix-trek never creates one unless you ask it to save something.
-- **`nix-trek config` shows the effective settings and where each value
+- **`nix-trek settings` shows the effective settings and where each value
   came from** (flag, environment, file or default). Without it, three
   sources become a guessing game.
 - **Standard variables are respected:** `NO_COLOR`, `XDG_CONFIG_HOME`,

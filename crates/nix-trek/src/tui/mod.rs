@@ -4,6 +4,7 @@ mod app;
 mod cleanup;
 mod clipboard;
 mod compare;
+mod config;
 mod find;
 mod help;
 mod home;
@@ -12,6 +13,7 @@ mod lists;
 mod map;
 mod menu;
 mod rows;
+mod source;
 mod theme;
 mod treemap;
 mod ui;
@@ -333,6 +335,7 @@ pub fn snapshot(opts: LoadOptions, size: &str, keys: &str, flake: &str) -> Resul
         while app.asked == app::Asked::Reading
             || matches!(app.list, find::List::Reading)
             || app.update.busy()
+            || app.yours.reading
         {
             match app.rx.recv_timeout(Duration::from_secs(300)) {
                 Ok(m) => app.on_msg(m),
@@ -1287,6 +1290,64 @@ mod tests {
         press(&mut a, KeyCode::Char('c'));
         let m = a.command.as_ref().unwrap();
         assert!(!m.items[0].group.contains("go back"));
+    }
+
+    #[test]
+    fn your_config_shows_what_it_sets() {
+        let mut a = app();
+        a.config = Some(trek_core::installed::Config::File);
+        press(&mut a, KeyCode::Char('5'));
+        a.on_msg(app::Msg::Settings(Box::new(
+            Ok(trek_core::config::sample()),
+        )));
+        let s = render(&mut a, 137, 41);
+        for want in [
+            "5 config",
+            "configuration.nix  3 settings",
+            "networking.useDHCP",
+            "off",
+            "wheel, audio",
+            "on, but not now",
+            "hardware-configuration.nix  no settings of its own",
+            // The file, around it.
+            " 4    networking.useDHCP = false; # no",
+            // What it means.
+            "set to          off (false)",
+            "normally        on",
+            "in              configuration.nix, line 4",
+            "also set in     NixOS (tasks/net)",
+            "Whether to use DHCP.",
+            "See https://x.org.",
+        ] {
+            assert!(s.contains(want), "{want}:\n{s}");
+        }
+        for (w, h) in [(60, 16), (80, 24), (100, 30), (320, 75)] {
+            press(&mut a, KeyCode::Home);
+            for _ in 0..4 {
+                render(&mut a, w, h);
+                press(&mut a, KeyCode::Down);
+            }
+        }
+        assert!(render(&mut a, 60, 16).contains("5 config"));
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("`if` that doesn't hold now"), "{s}");
+        press(&mut a, KeyCode::Char('c'));
+        let first = a.command.as_ref().unwrap().items[0].shown.command.clone();
+        let edit = "${EDITOR:-nano} +6 /etc/nixos/configuration.nix";
+        assert!(first.unwrap().ends_with(edit));
+        press(&mut a, KeyCode::Esc);
+        // Read again: the cursor stays, and a mistake takes nothing away.
+        a.on_msg(app::Msg::Settings(Box::new(Err("oh no".into()))));
+        let s = render(&mut a, 137, 41);
+        assert!(
+            s.contains("▲ oh no") && s.contains("networking.useDHCP"),
+            "{s}"
+        );
+        assert_eq!(a.setting().unwrap().1.name, "services.openssh.enable");
+        // Without a config.
+        let mut a = app();
+        press(&mut a, KeyCode::Char('5'));
+        assert!(render(&mut a, 137, 41).contains("there is no NixOS config to read"));
     }
 
     #[test]

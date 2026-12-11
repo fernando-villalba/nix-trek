@@ -107,6 +107,7 @@ fn draw_page(f: &mut Frame, app: &mut App, area: Rect) {
     if let Some(area) = p.map {
         match app.found() {
             Some(_) => super::find::ways_panel(f, app, area),
+            None if app.level().view == View::Config => super::config::source_panel(f, app, area),
             None => draw_map(f, app, area),
         }
     }
@@ -207,8 +208,13 @@ fn platform(d: &Loaded) -> String {
 fn draw_header(f: &mut Frame, app: &App, area: Rect) {
     let t = &app.theme;
     let width = area.width as usize;
+    let tabs = tabs(app);
     let mut left = vec![Span::styled(" nix-trek  ", t.accent())];
-    left.extend(tabs(app));
+    // The pages matter more than the name.
+    if tabs.iter().map(|s| s.content.width()).sum::<usize>() + 11 > width {
+        left.clear();
+    }
+    left.extend(tabs);
     let spinner = SPINNER[app.spinner % SPINNER.len()];
     match (&app.data, &app.error) {
         (None, Some(e)) => left.push(Span::styled(
@@ -546,11 +552,11 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
         View::NeedsAll(_) | View::Build(_, true) => keys.push(("a", "direct only")),
         _ => {}
     }
-    keys.extend([("/", "search"), ("1-4", "tabs"), ("c", "nix commands")]);
+    keys.extend([("/", "search"), ("1-5", "tabs"), ("c", "nix commands")]);
     if app.can_why() {
         keys.push(("y", "copy path"));
     }
-    if found {
+    if found || app.setting().is_some() {
         keys.push(("y", "copy name"));
     }
     if super::find::can_update(app) {
@@ -558,7 +564,11 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
     }
     if area.width < INSPECTOR_MIN_WIDTH && app.level().view != View::Home {
         let details = app.inspector == Some(true);
-        keys.push(("i", if details { "map" } else { "details" }));
+        let map = match app.level().view {
+            View::Config => "file",
+            _ => "map",
+        };
+        keys.push(("i", if details { map } else { "details" }));
     }
     if app.data.as_ref().is_some_and(|d| d.hidden_roots() > 0) {
         keys.push(("s", "sudo roots"));
@@ -572,7 +582,7 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
             + 1
     };
     for drop in [
-        "u", "y", "r", "1-4", "s", "space", "i", "/", "b", "f", "c", "w", "a", "d",
+        "u", "y", "r", "1-5", "s", "space", "i", "/", "b", "f", "c", "w", "a", "d",
     ] {
         if width(&keys) <= area.width as usize {
             break;

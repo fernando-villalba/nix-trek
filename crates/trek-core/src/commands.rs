@@ -886,6 +886,63 @@ pub fn update(
     out
 }
 
+/// What to do about a setting of your config: each with a label.
+pub fn setting(
+    config: &crate::installed::Config,
+    file: &crate::config::File,
+    s: &crate::config::Setting,
+) -> Vec<(&'static str, Shown)> {
+    use crate::installed::Config;
+    use std::os::unix::fs::MetadataExt;
+    let mut out = Vec::new();
+    let mine =
+        std::fs::metadata(&file.path).is_ok_and(|m| m.uid() == crate::system::effective_uid());
+    let sudo = if mine { "" } else { "sudo " };
+    let line = s.line.map(|l| format!("+{l} ")).unwrap_or_default();
+    let path = quote(&file.path.to_string_lossy());
+    let mut edit = shown(
+        format!("{sudo}${{EDITOR:-nano}} {line}{path}"),
+        None,
+        "Opens the file where it's set. A change takes effect at the next rebuild.",
+        vec![],
+    );
+    edit.changes = Some("whatever you change in the file");
+    edit.needs_root = !mine;
+    out.push(("edit", edit));
+    let value = match config {
+        Config::File => format!("nixos-option {}", quote(&s.name)),
+        Config::Flake { dir, name } => format!(
+            "nix eval {}",
+            quote(&format!(
+                "{dir}#nixosConfigurations.{name}.config.{}",
+                s.name
+            ))
+        ),
+    };
+    out.push((
+        "value",
+        shown(
+            value,
+            None,
+            "Prints what it comes to, once every file has had its say.",
+            vec![],
+        ),
+    ));
+    if let Some(o) = &s.option {
+        let url = format!("https://search.nixos.org/options?query={o}");
+        out.push((
+            "docs",
+            shown(
+                format!("xdg-open {}", quote(&url)),
+                None,
+                "Opens what NixOS says about it, with examples, in your browser.",
+                vec![],
+            ),
+        ));
+    }
+    out
+}
+
 /// Going back to a generation, or forward: each step with a label.
 /// Empty when there is no telling how.
 pub fn go_to(

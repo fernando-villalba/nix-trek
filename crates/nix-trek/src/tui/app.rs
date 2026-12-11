@@ -37,11 +37,18 @@ pub enum Tab {
     Installed,
     Generations,
     Space,
+    Config,
 }
 
 impl Tab {
     /// In order: the first is key `1`.
-    pub const ALL: [Tab; 4] = [Tab::Home, Tab::Installed, Tab::Generations, Tab::Space];
+    pub const ALL: [Tab; 5] = [
+        Tab::Home,
+        Tab::Installed,
+        Tab::Generations,
+        Tab::Space,
+        Tab::Config,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -49,6 +56,7 @@ impl Tab {
             Tab::Installed => "installed",
             Tab::Generations => "generations",
             Tab::Space => "space",
+            Tab::Config => "config",
         }
     }
 
@@ -58,6 +66,7 @@ impl Tab {
             Tab::Installed => View::Installed,
             Tab::Generations => View::Generations,
             Tab::Space => View::Space,
+            Tab::Config => View::Config,
         }
     }
 }
@@ -77,6 +86,8 @@ pub enum View {
     Compare(String, u32, u32),
     /// Where the space is: one row per bucket.
     Space,
+    /// What your NixOS config sets, file by file.
+    Config,
     /// Every holder, biggest frees-alone first.
     AllRoots,
     /// Holders of one category.
@@ -190,6 +201,7 @@ pub struct Facts<'a> {
     pub next: bool,
     pub update: &'a Update,
     pub compared: Option<&'a super::compare::Compared>,
+    pub yours: &'a super::config::Page,
 }
 
 /// `Facts` from an app's fields, leaving the others free to change.
@@ -205,6 +217,7 @@ macro_rules! facts {
             next: $app.config.is_some(),
             update: &$app.update,
             compared: $app.compared.as_ref(),
+            yours: &$app.yours,
             find: find::Facts {
                 list: &$app.list,
                 fetching: $app.fetching.is_some(),
@@ -244,6 +257,9 @@ pub enum Row {
     Change(usize, Option<u32>),
     /// A service or file a rebuild changes: its place in the preview.
     Piece(usize),
+    /// A setting of your config: its file, its place in it, and how much
+    /// of its name the heading above it says.
+    Setting(usize, usize, usize),
     /// Something Nix said; the inspector has all of it.
     Said(String),
     /// A package of nixpkgs a search found, and why it did.
@@ -404,6 +420,8 @@ pub enum Msg {
     Sharing(u64, Box<Sharing>),
     /// What reading the system config gave.
     Config(Result<Origins, String>),
+    /// What the system config sets.
+    Settings(Box<Result<trek_core::config::YourConfig, String>>),
     /// How a cleanup ended.
     Cleaned(Box<Result<Progress, Failure>>),
     /// Something came of looking for an update.
@@ -454,6 +472,8 @@ pub struct App {
     /// The generation to compare others with, by link.
     pub(super) marked: Option<String>,
     pub(super) compared: Option<super::compare::Compared>,
+    /// What your config sets.
+    pub yours: super::config::Page,
     /// The list of nixpkgs, and a download of it under way.
     pub list: List,
     pub fetching: Option<Arc<trek_core::nixpkgs::Fetch>>,
@@ -526,6 +546,7 @@ impl App {
             update: Update::default(),
             marked: None,
             compared: None,
+            yours: super::config::Page::default(),
             list: List::default(),
             fetching: None,
             list_error: None,
@@ -645,6 +666,7 @@ impl App {
             Msg::Update(round, a) => self.on_update(round, *a),
             Msg::List(r) => self.got_list(r),
             Msg::Cleaned(r) => self.cleaned(*r),
+            Msg::Settings(r) => self.got_settings(*r),
             Msg::Config(r) => {
                 let Some(d) = self.data.clone() else { return };
                 match r {
@@ -750,6 +772,7 @@ impl App {
                         self.rebuild_rows();
                         self.select_named();
                         self.want_config();
+                        self.want_settings();
                         if !first && self.cleaning.is_none() {
                             self.toast("refreshed".into());
                         }
@@ -768,6 +791,7 @@ impl App {
             return;
         }
         self.last_check = Instant::now();
+        self.watch_settings();
         let fp = self.watcher.fingerprint();
         if self.last_fp.as_ref() != Some(&fp) {
             self.reload();
@@ -800,6 +824,9 @@ impl App {
         if self.asked != Asked::Reading {
             self.asked = Asked::No;
         }
+        if self.tab == Tab::Config && self.yours.read.is_some() {
+            self.read_settings();
+        }
         if self.level().view == View::Next {
             self.look_for_update();
         } else {
@@ -815,6 +842,7 @@ impl App {
             || self.fetching.is_some()
             || self.update.busy()
             || self.asked == Asked::Reading
+            || self.yours.reading
     }
 
     /// An answer is on its way, with nothing on screen to say so.
@@ -897,6 +925,10 @@ impl App {
                 let t = d.analysis.holders.get(*h)?.target;
                 d.snapshot.base_name(t).to_string()
             }
+            Row::Setting(f, s, _) => {
+                let (f, s) = self.yours.read.as_ref()?.setting(*f, *s)?;
+                format!("{} {}", f.name, s.name)
+            }
             // A group goes by what is biggest in it.
             Row::Group(g) => {
                 let g = self.sharing.as_ref()?.groups.get(*g as usize)?;
@@ -907,7 +939,7 @@ impl App {
     }
 
     /// Notes what the cursor is on, on every page of the trail.
-    fn name_selections(&mut self) {
+    pub(super) fn name_selections(&mut self) {
         let on: Vec<Option<String>> = self
             .stack
             .iter()
@@ -920,7 +952,7 @@ impl App {
     }
 
     /// Puts the cursors back, where what they were on is there.
-    fn select_named(&mut self) {
+    pub(super) fn select_named(&mut self) {
         for i in 0..self.stack.len() {
             let l = &self.stack[i];
             let Some(name) = &l.on else { continue };
@@ -976,7 +1008,7 @@ impl App {
                 Some(p) => down(d, p),
                 None => return,
             },
-            Row::Said(_) | Row::Piece(_) => return,
+            Row::Said(_) | Row::Piece(_) | Row::Setting(..) => return,
             Row::Link(Link::GetList) => return self.get_list(),
             Row::Link(Link::AllFound(_)) => {
                 self.all_found = true;
@@ -987,6 +1019,7 @@ impl App {
                 return;
             }
             Row::Insight(i) => return self.follow(i),
+            Row::Link(Link::ReadConfig) if self.tab == Tab::Config => return self.read_settings(),
             Row::Link(Link::ReadConfig) => return self.read_config(),
             Row::Link(link) => {
                 self.push(View::AllRoots);
@@ -1126,7 +1159,7 @@ impl App {
             Row::Group(_) => self.sharing.is_some(),
             Row::Package(p) => p.path.is_some(),
             Row::Change(_, p) => p.is_some(),
-            Row::Said(_) | Row::Piece(_) => false,
+            Row::Said(_) | Row::Piece(_) | Row::Setting(..) => false,
             r => r.selectable(),
         })
     }
@@ -1295,6 +1328,7 @@ impl App {
         self.tab = tab;
         self.rebuild_rows();
         self.want_config();
+        self.want_settings();
     }
 
     // --- impact (cached: one graph walk per selected path) --------------------
@@ -1319,6 +1353,7 @@ impl App {
                 View::Next => "next".into(),
                 View::Compare(_, old, new) => format!("{old} → {new}"),
                 View::Space => "space".into(),
+                View::Config => "config".into(),
                 View::AllRoots => "all roots".into(),
                 View::Category(c) => c.label().into(),
                 View::Shared => "shared".into(),

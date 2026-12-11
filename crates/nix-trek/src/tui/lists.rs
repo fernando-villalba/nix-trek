@@ -134,6 +134,10 @@ pub(super) fn rows_for(
         View::Next => (super::update::rows(facts.update, facts.places), None),
         View::Compare(..) => (super::compare::rows(&facts), None),
         View::Space => space(d),
+        View::Config => {
+            let rows = super::config::rows(facts.yours, facts.next, facts.next);
+            (rows, None)
+        }
         View::AllRoots => all_roots(d, sh),
         View::Group(names, running) => group(d, sh, names, *running),
         View::Category(c) => category(d, *c),

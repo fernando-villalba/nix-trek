@@ -1219,6 +1219,17 @@ pub fn compare_doc(l: &Loaded, pair: &crate::compare::Pair) -> CompareDoc {
     }
 }
 
+// --- your config ----------------------------------------------------------------
+
+/// `nix-trek config`: what each of your files sets.
+#[derive(Debug, Serialize)]
+pub struct ConfigDoc {
+    pub schema: u32,
+    pub nix_trek_version: &'static str,
+    #[serde(flatten)]
+    pub config: crate::config::YourConfig,
+}
+
 // --- cleanup --------------------------------------------------------------------
 
 #[derive(Debug, Serialize)]

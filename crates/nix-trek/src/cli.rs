@@ -732,6 +732,39 @@ pub fn compare(doc: &report::CompareDoc, p: &Painter, plain: bool) -> String {
     o
 }
 
+/// What each file of your config sets.
+pub fn config(c: &trek_core::config::YourConfig, p: &Painter, plain: bool) -> String {
+    let mut o = String::new();
+    let names = c.files.iter().flat_map(|f| &f.settings);
+    let w = names.map(|s| s.name.width()).max().unwrap_or(0).min(48);
+    for (i, f) in c.files.iter().enumerate() {
+        if plain {
+            for s in &f.settings {
+                let line = s.line.map(|l| l.to_string()).unwrap_or_default();
+                let _ = writeln!(o, "{}\t{line}\t{}\t{}", f.name, s.name, s.value.short());
+            }
+            continue;
+        }
+        if i > 0 {
+            o.push('\n');
+        }
+        let _ = writeln!(o, "{}", p.paint(Token::Heading, &f.name));
+        for s in &f.settings {
+            let mut value = ellipsize(&s.value.short(), 60);
+            match c.normally(s) {
+                _ if !s.on => value.push_str(&p.paint(Token::Muted, "  (not now)")),
+                Some(d) if d.short() != s.value.short() => {
+                    let d = format!("  normally {}", ellipsize(&d.short(), 30));
+                    value.push_str(&p.paint(Token::Muted, d));
+                }
+                _ => {}
+            }
+            let _ = writeln!(o, "  {}  {value}", pad(&ellipsize(&s.name, w), w));
+        }
+    }
+    o
+}
+
 /// What a cleanup would do.
 pub fn cleanup(doc: &report::CleanupDoc, p: &Painter, plain: bool) -> String {
     let mut o = String::new();

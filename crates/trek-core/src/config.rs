@@ -1,0 +1,479 @@
+//! What your NixOS config says: what each of your files sets, what that is
+//! normally, and what NixOS says it's for.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use serde::{Deserialize, Serialize};
+
+use crate::installed::{Config, read, reader};
+use crate::roots::{Context, printable, tilde};
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct YourConfig {
+    /// In the order NixOS reads them, the one you start from first.
+    pub files: Vec<File>,
+    /// The options they set, by name.
+    pub options: BTreeMap<String, Meaning>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct File {
+    /// "hosts/me.nix", from the config's folder.
+    pub name: String,
+    /// Where to edit it.
+    pub path: PathBuf,
+    /// In the order they are written.
+    pub settings: Vec<Setting>,
+    /// What's in it, and when it was last changed.
+    #[serde(skip)]
+    pub text: String,
+    #[serde(skip)]
+    changed: Option<SystemTime>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Setting {
+    /// `users.users.me.extraGroups`.
+    pub name: String,
+    /// The option it's part of: `users.users`.
+    pub option: Option<String>,
+    pub line: Option<u32>,
+    pub value: Value,
+    /// False inside an `if` that doesn't hold.
+    pub on: bool,
+    /// How hard it insists: 50 for `mkForce`, 1000 for `mkDefault`.
+    pub force: Option<i64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Value {
+    /// "bool", "string", "list", "package"…
+    pub kind: String,
+    pub text: String,
+    /// A list's, or its first ones.
+    pub items: Vec<String>,
+}
+
+/// What NixOS says of an option.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Meaning {
+    #[serde(skip_serializing)]
+    name: String,
+    pub description: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// What it is when nobody sets it.
+    pub default: Option<Value>,
+    /// What it comes to, when that's simple.
+    pub value: Option<Value>,
+    /// Who sets it, and who made it up: files, as `who_is` puts them.
+    #[serde(rename(deserialize = "files"))]
+    pub set_by: Vec<String>,
+    pub declared: Vec<String>,
+}
+
+/// What `config.nix` prints.
+#[derive(Deserialize)]
+struct Read {
+    root: String,
+    nixpkgs: String,
+    files: Vec<ReadFile>,
+    options: Vec<Meaning>,
+}
+
+#[derive(Deserialize)]
+struct ReadFile {
+    file: String,
+    settings: Vec<Setting>,
+}
+
+impl Value {
+    /// On one line.
+    pub fn short(&self) -> String {
+        match self.kind.as_str() {
+            "bool" => if self.text == "true" { "on" } else { "off" }.into(),
+            "null" => "nothing".into(),
+            "unknown" => "?".into(),
+            "list" if self.items.is_empty() => "none".into(),
+            "list" => self.items.join(", "),
+            _ => {
+                let mut lines = self.text.trim().lines();
+                let first = printable(lines.next().unwrap_or("").trim());
+                match lines.count() {
+                    0 if first.is_empty() => "empty".into(),
+                    0 => first,
+                    n => format!("{first} … +{n} lines"),
+                }
+            }
+        }
+    }
+}
+
+impl Setting {
+    /// `networks."a.b".DHCP` → `networks`, `"a.b"`, `DHCP`.
+    pub fn parts(&self) -> Vec<&str> {
+        let mut quoted = false;
+        let dot = |c: char| {
+            quoted ^= c == '"';
+            c == '.' && !quoted
+        };
+        self.name.split(dot).collect()
+    }
+}
+
+impl File {
+    /// Runs of settings whose names start the same: where each starts, how
+    /// long it is, and what they start with.
+    pub fn groups(&self) -> Vec<(usize, usize, String)> {
+        let names: Vec<Vec<&str>> = self.settings.iter().map(|s| s.parts()).collect();
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < names.len() {
+            let first = names.get(i..i + 3).unwrap_or_default();
+            let same = |k: usize| first.iter().all(|n| n.len() > k + 1 && n[k] == first[0][k]);
+            let n = match first.is_empty() {
+                true => 0,
+                false => (0..).take_while(|&k| same(k)).count(),
+            };
+            if n < 2 {
+                i += 1;
+                continue;
+            }
+            let start = &names[i][..n];
+            let run = names[i..]
+                .iter()
+                .take_while(|x| x.len() > n && x.starts_with(start))
+                .count();
+            out.push((i, run, start.join(".")));
+            i += run;
+        }
+        out
+    }
+}
+
+impl YourConfig {
+    pub fn settings(&self) -> usize {
+        self.files.iter().map(|f| f.settings.len()).sum()
+    }
+
+    pub fn setting(&self, file: usize, setting: usize) -> Option<(&File, &Setting)> {
+        let f = self.files.get(file)?;
+        Some((f, f.settings.get(setting)?))
+    }
+
+    pub fn meaning(&self, s: &Setting) -> Option<&Meaning> {
+        self.options.get(s.option.as_ref()?)
+    }
+
+    /// What a setting is when nobody sets it; not of a part of an option.
+    pub fn normally(&self, s: &Setting) -> Option<&Value> {
+        let m = self.meaning(s)?;
+        (s.option.as_ref() == Some(&s.name)).then_some(m.default.as_ref())?
+    }
+
+    /// Whether a file has been edited since.
+    pub fn is_stale(&self) -> bool {
+        self.files.iter().any(|f| changed(&f.path) != f.changed)
+    }
+}
+
+fn changed(p: &Path) -> Option<SystemTime> {
+    std::fs::metadata(p).and_then(|m| m.modified()).ok()
+}
+
+/// Has Nix read it. Takes a second or so; builds nothing.
+pub fn read_config(config: &Config) -> Result<YourConfig, String> {
+    let ask = |values: bool| -> Result<Read, String> {
+        let mut cmd = reader(config);
+        if let Config::Flake { .. } = config {
+            cmd.arg("--offline");
+        }
+        cmd.args(["--expr", include_str!("config.nix")])
+            .args(["--option", "tarball-ttl", "4294967295"])
+            .env("NIX_TREK_VALUES", if values { "1" } else { "" });
+        read(cmd)
+    };
+    // What went wrong the first time is the thing to say.
+    let r = ask(true).or_else(|e| ask(false).map_err(|_| e))?;
+    let dir = match config {
+        Config::File => "/etc/nixos",
+        Config::Flake { dir, .. } => dir,
+    };
+    Ok(assemble(r, dir))
+}
+
+fn assemble(r: Read, dir: &str) -> YourConfig {
+    let files = r.files.into_iter().map(|f| {
+        let (name, path) = place(&f.file, &r.root, dir);
+        let mut settings = f.settings;
+        // Names come in alphabetical order.
+        settings.sort_by_key(|s| s.line);
+        File {
+            name,
+            text: std::fs::read_to_string(&path).unwrap_or_default(),
+            changed: changed(&path),
+            path,
+            settings,
+        }
+    });
+    let files = files.collect();
+    let who = |v: Vec<String>| {
+        let mut v: Vec<String> = v
+            .iter()
+            .map(|f| who_is(f, &r.root, &r.nixpkgs, dir))
+            .collect();
+        v.sort();
+        v.dedup();
+        v
+    };
+    let options = r.options.into_iter().map(|m| {
+        let m = Meaning {
+            set_by: who(m.set_by),
+            declared: who(m.declared),
+            ..m
+        };
+        (m.name.clone(), m)
+    });
+    YourConfig {
+        files,
+        options: options.collect(),
+    }
+}
+
+/// What to call a file of yours, and where it is: a flake's is read from a
+/// copy in the store.
+fn place(file: &str, root: &str, dir: &str) -> (String, PathBuf) {
+    let within = |folder: &str| {
+        let rest = file.strip_prefix(folder)?.strip_prefix('/')?;
+        (!folder.is_empty()).then(|| rest.to_string())
+    };
+    if let Some(rest) = within(root) {
+        return (printable(&rest), Path::new(dir).join(rest));
+    }
+    let name = within(dir).unwrap_or_else(|| tilde(file, &Context::detect()));
+    (printable(&name), PathBuf::from(file))
+}
+
+/// "configuration.nix", "NixOS (services/networking/ssh/sshd)".
+fn who_is(file: &str, root: &str, nixpkgs: &str, dir: &str) -> String {
+    let modules = file
+        .strip_prefix(nixpkgs)
+        .and_then(|f| f.split_once("/modules/"));
+    if let Some((_, m)) = modules {
+        let m = m.trim_end_matches(".nix").trim_end_matches("/default");
+        return format!("NixOS ({m})");
+    }
+    if file == "<unknown-file>" || file.ends_with("/flake.nix") {
+        return "flake.nix".into();
+    }
+    match file.strip_prefix("/nix/store/") {
+        Some(_) if root.is_empty() || !file.starts_with(root) => printable(crate::store::name_of(
+            file.trim_start_matches("/nix/store/"),
+        )),
+        _ => place(file, root, dir).0,
+    }
+}
+
+/// An option's description, as plain paragraphs: NixOS writes them in a
+/// Markdown of its own.
+pub fn plain_text(s: &str) -> Vec<String> {
+    let mut out = String::new();
+    let mut rest = s;
+    while let Some(c) = rest.chars().next() {
+        let after = &rest[c.len_utf8()..];
+        match c {
+            '`' => rest = after,
+            // {option}`services.x`
+            '{' => match after.split_once('}') {
+                Some((role, r)) if r.starts_with('`') && !role.contains(' ') => rest = r,
+                _ => {
+                    out.push(c);
+                    rest = after;
+                }
+            },
+            // [text](where)
+            '[' => match after.split_once("](") {
+                Some((text, r)) if !text.contains(['[', '\n']) && r.contains(')') => {
+                    let (to, r) = r.split_once(')').unwrap_or_default();
+                    out.push_str(if text.is_empty() { to } else { text });
+                    rest = r;
+                }
+                _ => {
+                    out.push(c);
+                    rest = after;
+                }
+            },
+            '<' if after.starts_with("http") => rest = after,
+            '>' if out
+                .rsplit(char::is_whitespace)
+                .next()
+                .is_some_and(|w| w.starts_with("http")) =>
+            {
+                rest = after;
+            }
+            _ => {
+                out.push(c);
+                rest = after;
+            }
+        }
+    }
+    out.split("\n\n")
+        .map(|p| p.split_whitespace().collect::<Vec<_>>().join(" "))
+        .map(|p| printable(&p))
+        .filter(|p| !p.is_empty() && !p.starts_with(":::"))
+        .collect()
+}
+
+/// A small config, for tests.
+pub fn sample() -> YourConfig {
+    let setting =
+        |name: &str, option: &str, line, kind: &str, text: &str, items: &[&str]| Setting {
+            name: name.into(),
+            option: Some(option.into()),
+            line: Some(line),
+            value: Value {
+                kind: kind.into(),
+                text: text.into(),
+                items: items.iter().map(|i| i.to_string()).collect(),
+            },
+            on: name != "services.openssh.enable",
+            force: None,
+        };
+    let dhcp = "networking.useDHCP";
+    let users = "users.users";
+    YourConfig {
+        files: vec![
+            File {
+                name: "configuration.nix".into(),
+                path: "/etc/nixos/configuration.nix".into(),
+                settings: vec![
+                    setting(dhcp, dhcp, 4, "bool", "false", &[]),
+                    setting("users.users.me.extraGroups", users, 5, "list", "2", &["wheel", "audio"]),
+                    setting("services.openssh.enable", "services.openssh.enable", 6, "bool", "true", &[]),
+                ],
+                text: "# Mine.\n{ pkgs, ... }:\n{\n  networking.useDHCP = false; # no\n  users.users.me.extraGroups = [ \"wheel\" \"audio\" ];\n  services.openssh = lib.mkIf false { enable = true; };\n}\n".into(),
+                changed: None,
+            },
+            File {
+                name: "hardware-configuration.nix".into(),
+                path: "/etc/nixos/hardware-configuration.nix".into(),
+                ..File::default()
+            },
+        ],
+        options: [(
+            dhcp.to_string(),
+            Meaning {
+                name: dhcp.into(),
+                description: "Whether to use {option}`DHCP`.\n\nSee <https://x.org>.".into(),
+                kind: "boolean".into(),
+                default: Some(Value {
+                    kind: "bool".into(),
+                    text: "true".into(),
+                    items: vec![],
+                }),
+                value: None,
+                set_by: vec!["configuration.nix".into(), "NixOS (tasks/net)".into()],
+                declared: vec![],
+            },
+        )]
+        .into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn values_fit_on_a_line() {
+        let v = |kind: &str, text: &str, items: &[&str]| {
+            let items = items.iter().map(|i| i.to_string()).collect();
+            let (kind, text) = (kind.into(), text.into());
+            Value { kind, text, items }.short()
+        };
+        assert_eq!(v("bool", "false", &[]), "off");
+        assert_eq!(v("string", "", &[]), "empty");
+        assert_eq!(v("string", "one\ntwo\nthree\n", &[]), "one … +2 lines");
+        assert_eq!(v("list", "2", &["a", "b"]), "a, b");
+        assert_eq!(v("list", "0", &[]), "none");
+        assert_eq!(v("null", "null", &[]), "nothing");
+    }
+
+    #[test]
+    fn names_that_start_the_same_go_together() {
+        let file = |names: &[&str]| File {
+            settings: names
+                .iter()
+                .map(|n| Setting {
+                    name: n.to_string(),
+                    ..Setting::default()
+                })
+                .collect(),
+            ..File::default()
+        };
+        let f = file(&[
+            "x",
+            "u.u.a.b",
+            "u.u.a.c",
+            "u.u.a.d.e",
+            "u.u.z",
+            "n.a",
+            "n.b",
+            "n.c",
+        ]);
+        // One word in common isn't much.
+        assert_eq!(f.groups(), [(1, 3, "u.u.a".to_string())]);
+        let f = file(&["a.\"b.c\".d", "a.\"b.c\".e", "a.\"b.c\".f"]);
+        assert_eq!(f.groups(), [(0, 3, "a.\"b.c\"".to_string())]);
+        assert!(file(&["a.b.c", "a.b.d"]).groups().is_empty());
+    }
+
+    #[test]
+    fn files_go_by_where_you_edit_them() {
+        let (name, path) = place(
+            "/nix/store/abc-source/hosts/me.nix",
+            "/nix/store/abc-source",
+            "/home/me/cfg",
+        );
+        assert_eq!(name, "hosts/me.nix");
+        assert_eq!(path, Path::new("/home/me/cfg/hosts/me.nix"));
+        let (name, path) = place("/etc/nixos/x.nix", "", "/etc/nixos");
+        assert_eq!(
+            (name.as_str(), path.as_path()),
+            ("x.nix", Path::new("/etc/nixos/x.nix"))
+        );
+        let who = |f| {
+            who_is(
+                f,
+                "/nix/store/abc-source",
+                "/nix/store/def-source",
+                "/home/me/cfg",
+            )
+        };
+        assert_eq!(
+            who("/nix/store/def-source/nixos/modules/a/default.nix"),
+            "NixOS (a)"
+        );
+        assert_eq!(who("/nix/store/abc-source/x.nix"), "x.nix");
+        assert_eq!(who("<unknown-file>"), "flake.nix");
+    }
+
+    #[test]
+    fn descriptions_read_as_text() {
+        let p = plain_text(
+            "Whether {option}`x.y` is\non, see [the manual](#sec) or <https://a.b>.\n\n\nIf a < b.",
+        );
+        assert_eq!(
+            p,
+            [
+                "Whether x.y is on, see the manual or https://a.b.",
+                "If a < b."
+            ]
+        );
+        assert_eq!(plain_text("a {b"), ["a {b"]);
+        assert_eq!(plain_text("[x"), ["[x"]);
+        assert!(plain_text("").is_empty());
+    }
+}

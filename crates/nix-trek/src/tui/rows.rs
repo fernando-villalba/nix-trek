@@ -76,6 +76,11 @@ pub(super) fn view_heading<'a>(
             heading_cols(t, "WHERE THE SPACE IS", &cols, w)
         }
         View::Home => Line::default(),
+        View::Config => {
+            let col = super::config::name_width(w);
+            let s = format!("  {:<col$}SET TO", "SETTING");
+            Line::from(Span::styled(s, t.muted()))
+        }
         View::Next => heading_cols(t, "WHAT WOULD CHANGE", &[], w),
         View::Compare(_, old, new) => {
             let what = format!("FROM GENERATION {old} TO {new}");
@@ -442,6 +447,12 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, row: &Row) -> Line<'a> {
             Some(c) => super::update::change_row(t, c, w),
             None => Line::default(),
         },
+        Row::Setting(f, s, said) => {
+            match cx.app.yours.read.as_ref().and_then(|c| c.setting(*f, *s)) {
+                Some((_, s)) => super::config::row(t, s, *said, w),
+                None => Line::default(),
+            }
+        }
         Row::Piece(i) => match cx.app.piece(*i) {
             Some(p) => super::update::piece_row(t, p, w),
             None => Line::default(),
@@ -700,6 +711,7 @@ fn link_row<'a>(cx: &RowCtx<'a>, link: &Link) -> Line<'a> {
         Link::ReadConfig if matches!(cx.app.asked, Asked::Failed(_)) => {
             ("try again", String::new())
         }
+        Link::ReadConfig if *cx.view == View::Config => ("read your config", String::new()),
         Link::ReadConfig => ("see which of these you asked for", String::new()),
         Link::AllFound(n) => ("show them all", count(*n as u64)),
         Link::GetList => {

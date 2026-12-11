@@ -81,6 +81,7 @@ pub(super) fn path_to_copy(app: &App) -> Option<String> {
         Row::Holder(i) | Row::Gen(GenRow { holder: i, .. }) => {
             Some(d.snapshot.full_path(d.analysis.holders[*i].target))
         }
+        Row::Setting(..) => Some(app.setting()?.1.name.clone()),
         Row::Found(i, _) => Some(app.packages()?.get(*i).attr.to_string()),
         r => r.path().map(|p| d.snapshot.full_path(p)),
     }
@@ -139,7 +140,7 @@ pub(super) fn page_shown(d: &Loaded, view: &View, route: Option<u32>) -> Option<
         View::Shared => commands::shared(),
         View::Garbage => commands::garbage(),
         // Every step of it: `command_menu` lists them.
-        View::Cleanup | View::Next | View::Compare(..) => return None,
+        View::Cleanup | View::Next | View::Compare(..) | View::Config => return None,
         View::Frees(_) => return None,
         View::Why(b) => match route {
             Some(r) => commands::why_depends(&d.system, &s.full_path(r), &path(b)?),
@@ -209,6 +210,12 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
             false => format!("to go back to generation {}", it.number),
         };
         for (label, shown) in commands::go_to(sys, p, it.number, &d.roots[it.root]) {
+            add(&group, label, shown);
+        }
+    }
+    if let (Some((f, s)), Some(config)) = (app.setting(), &app.config) {
+        let group = format!("for {}", ellipsize(&s.name, 44));
+        for (label, shown) in commands::setting(config, f, s) {
             add(&group, label, shown);
         }
     }
@@ -342,6 +349,10 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
                 "What differs between the two.",
             )
         }),
+        View::Config => Some(script(
+            "config".into(),
+            "What each file of your config sets.",
+        )),
         View::Cleanup => Some(Shown {
             changes: Some("deletes all that, once you say yes"),
             ..script(
