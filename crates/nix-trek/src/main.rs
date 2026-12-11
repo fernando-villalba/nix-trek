@@ -778,10 +778,7 @@ fn preview(run: &Run, kind: Kind, cost: bool) -> ExitCode {
             };
             let r = trek_core::cost::cost(&config, &check, t, p.machine.as_deref(), &here);
             say("");
-            match r {
-                Ok(c) => Some(c),
-                Err(e) => return run.fail("preview", &e),
-            }
+            Some(r)
         }
         _ => None,
     };
@@ -798,13 +795,7 @@ fn preview(run: &Run, kind: Kind, cost: bool) -> ExitCode {
             }
         );
     }
-    let doc = report::PreviewDoc {
-        schema: report::SCHEMA,
-        check,
-        previewed,
-        preview,
-        cost,
-    };
+    let doc = report::PreviewDoc::new(check, previewed, preview, cost);
     if run.plain && !run.json {
         let nothing = |p: &trek_core::update::Preview| {
             let pieces = p.rebuild.as_ref().is_some_and(|r| !r.pieces.is_empty());
@@ -815,6 +806,11 @@ fn preview(run: &Run, kind: Kind, cost: bool) -> ExitCode {
         }
     }
     run.print(&doc, || cli::preview(&doc, &run.painter, run.plain));
+    if let Some(e) = &doc.cost_error
+        && !run.json
+    {
+        eprintln!("nix-trek: couldn't work out what it would take: {e}");
+    }
     ExitCode::SUCCESS
 }
 

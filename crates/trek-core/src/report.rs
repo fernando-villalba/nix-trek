@@ -1220,6 +1220,33 @@ pub struct PreviewDoc {
     pub preview: Option<crate::update::Preview>,
     /// What it would take, when asked for.
     pub cost: Option<crate::cost::Cost>,
+    /// Why `cost` is missing although it was asked for: the preview stands.
+    pub cost_error: Option<String>,
+}
+
+impl PreviewDoc {
+    /// `cost`: what working out what it would take came to, when asked
+    /// for. The preview is worth having without it.
+    pub fn new(
+        check: crate::update::Check,
+        previewed: Option<String>,
+        preview: Option<crate::update::Preview>,
+        cost: Option<Result<crate::cost::Cost, String>>,
+    ) -> Self {
+        let (cost, cost_error) = match cost {
+            Some(Ok(c)) => (Some(c), None),
+            Some(Err(e)) => (None, Some(e)),
+            None => (None, None),
+        };
+        PreviewDoc {
+            schema: SCHEMA,
+            check,
+            previewed,
+            preview,
+            cost,
+            cost_error,
+        }
+    }
 }
 
 // --- two generations --------------------------------------------------------------
@@ -1575,14 +1602,28 @@ mod contract {
         has(&v, &["config", "groups"]);
         has(&v["groups"][0], &["kind", "packages", "title"]);
 
-        let v = json(&PreviewDoc {
-            schema: SCHEMA,
-            check: crate::update::Check::sample(),
-            previewed: None,
-            preview: Some(crate::update::Preview::default()),
-            cost: None,
-        });
-        has(&v, &["have", "latest", "preview", "previewed", "targets"]);
+        let v = json(&PreviewDoc::new(
+            crate::update::Check::sample(),
+            Some("nixos-26.11".into()),
+            Some(crate::update::Preview::default()),
+            Some(Err("no space left".into())),
+        ));
+        has(
+            &v,
+            &[
+                "cost",
+                "cost_error",
+                "have",
+                "latest",
+                "preview",
+                "previewed",
+                "targets",
+            ],
+        );
+        // A failed --cost leaves the preview, and says why it's missing.
+        assert!(v["preview"].is_object());
+        assert!(v["cost"].is_null());
+        assert_eq!(v["cost_error"], "no space left");
         has(
             &v["preview"],
             &["changes", "kernel", "problems", "same", "warnings"],

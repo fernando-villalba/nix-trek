@@ -1392,7 +1392,8 @@ An update is **your next generation**, so that's where it is: the row
   them for a new release), which is why it asks first. The disk space is
   what's needed at first, since old versions stay beside new ones; "after
   cleanup" takes off what only system generations keep and the download has
-  another version of. It's an estimate, and errs on the high side.
+  another version of. It's an estimate, and errs on the high side. If it
+  can't be worked out, the preview stays and says why (`cost_error`).
 - **It doesn't update.** `c` has the commands, for channels or a flake.
 - **Never by itself.** Not even the check: home only says how old your
   nixpkgs is, from its date, once that is a month.

@@ -368,7 +368,8 @@ it would take.
     "same": 20, "yours_same": 0, "kernel": ["6.18.66", "6.18.67"], "warnings": [], "problems": []
   },
   "cost": {"download_bytes": 340483768, "disk_bytes": 1484919930, "after_cleanup_bytes": 546308096, "downloads": 433,
-           "compile": [], "written": 186, "free_bytes": 543569944576}
+           "compile": [], "written": 186, "free_bytes": 543569944576},
+  "cost_error": null
 }
 ```
 
@@ -386,6 +387,7 @@ it would take.
 | `changes[].yours` | your config asks for it; `null` when that isn't known |
 | `same`, `yours_same` | packages that stay as they are |
 | `cost` | with `--cost`; otherwise `null` |
+| `cost_error` | why `cost` is `null` although `--cost` asked for it (the preview is still there); otherwise `null` |
 | `cost.disk_bytes` | the download, unpacked |
 | `cost.after_cleanup_bytes` | about how much of that is left once old generations are deleted and cleaned up; `null` for `--rebuild` |
 | `cost.compile` | what this machine would have to compile, since no cache has it ready-made |
