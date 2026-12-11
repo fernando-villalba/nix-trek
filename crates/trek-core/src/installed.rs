@@ -109,11 +109,22 @@ pub fn find_config(flake: &str, nixos: bool) -> Option<Config> {
             None => at(flake, host()),
         };
     }
-    if Path::new("/etc/nixos/flake.nix").exists() {
-        return at("/etc/nixos", host());
+    if let Some(dir) = default_flake(Path::new("/etc/nixos")) {
+        return at(&dir.to_string_lossy(), host());
     }
     let named = std::env::var_os("NIXOS_CONFIG").is_some();
     (named || Path::new("/etc/nixos/configuration.nix").exists()).then_some(Config::File)
+}
+
+/// The folder of `nixos-rebuild`'s own flake: `flake.nix` there can be a
+/// link to one elsewhere, and then it's that one's folder.
+fn default_flake(etc: &Path) -> Option<PathBuf> {
+    let file = etc.join("flake.nix");
+    if !file.exists() {
+        return None;
+    }
+    let real = std::fs::canonicalize(&file).unwrap_or(file);
+    Some(real.parent()?.to_path_buf())
 }
 
 /// Who asked for each of the system's packages.
@@ -1054,6 +1065,22 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::canonicalize(dir).unwrap()
+    }
+
+    #[test]
+    fn a_linked_flake_nix_is_read_where_it_is() {
+        let dir = scratch("linked");
+        let (etc, real) = (dir.join("etc"), dir.join("home/me/nixos"));
+        std::fs::create_dir_all(&etc).unwrap();
+        std::fs::create_dir_all(&real).unwrap();
+        std::fs::write(real.join("flake.nix"), "{}").unwrap();
+        assert_eq!(default_flake(&etc), None);
+        std::os::unix::fs::symlink(real.join("flake.nix"), etc.join("flake.nix")).unwrap();
+        assert_eq!(default_flake(&etc), Some(real.clone()));
+        std::fs::remove_file(etc.join("flake.nix")).unwrap();
+        std::fs::write(etc.join("flake.nix"), "{}").unwrap();
+        assert_eq!(default_flake(&etc), Some(etc));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

@@ -501,7 +501,9 @@ definition of `environment.systemPackages`, the file it is in.
   itself (its inputs, where its files are) takes `builtins.getFlake` of the
   folder *as Nix resolves it* (`nix flake metadata`, `flake.rs`), never of
   a bare folder, which would copy everything in it. Files are named from
-  the folder Nix copies: the top of the repo.
+  the folder Nix copies: the top of the repo. `/etc/nixos/flake.nix` can
+  be a link to a flake elsewhere, as `nixos-rebuild` allows; then it's that
+  flake's folder.
 - **Offline, really.** `--offline` alone still lets Nix fetch what isn't
   here, so every read of your config (Config, Installed, the rebuild
   preview and an update's "now") also gets proxies on a closed port and Git
