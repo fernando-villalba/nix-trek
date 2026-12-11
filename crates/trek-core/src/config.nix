@@ -367,9 +367,7 @@ let
             f = attempt null (written args m);
             it = module m;
           in
-          if f == null then
-            [ ]
-          else
+          if f != null then
             [
               {
                 file = f;
@@ -379,6 +377,20 @@ let
               }
             ]
             ++ loose (it.imports or [ ])
+          # Somebody else's wrapper around one (`importApply`,
+          # `setDefaultModuleLocation`, flake-parts' modules) may bring in
+          # one of yours. Only a set, or a function that asks for nothing, is
+          # looked into: one asking for what it isn't given stops Nix
+          # outright, which can't be caught.
+          else if
+            attempt false (
+              builtins.isAttrs m && !(m ? __functor)
+              || builtins.isFunction m && builtins.functionArgs m == { }
+            )
+          then
+            loose (attempt [ ] (it.imports or [ ]))
+          else
+            [ ]
         ) list;
       modules =
         builtins.concatMap (

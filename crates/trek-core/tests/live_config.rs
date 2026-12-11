@@ -146,3 +146,32 @@ fn a_module_that_names_no_arguments_is_read() {
         assert!(all.contains(&format!("configuration.nix: {s}")), "{all:?}");
     }
 }
+
+#[test]
+#[ignore]
+fn a_module_in_a_wrapper_is_read() {
+    if !nixos() {
+        return;
+    }
+    let f = flake(
+        "  imports = [ (lib.modules.importApply ./applied.nix { y = 1; }) (lib.setDefaultModuleLocation \"where\" (import ./located.nix)) ];\n",
+        &[
+            (
+                "applied.nix",
+                "{ y }: { ... }: { boot.kernelModules = [ \"a\" ]; }\n",
+            ),
+            (
+                "located.nix",
+                "{ pkgs, ... }: { networking.domain = \"x.org\"; }\n",
+            ),
+        ],
+    );
+    let c = read(&f).expect("read");
+    let all = all(&c);
+    for s in [
+        "applied.nix: boot.kernelModules",
+        "located.nix: networking.domain",
+    ] {
+        assert!(all.contains(&s.to_string()), "{all:?}");
+    }
+}

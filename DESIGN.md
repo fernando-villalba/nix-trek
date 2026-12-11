@@ -730,7 +730,10 @@ config; it never edits one (`c` has the command).
   are caught by running it once more with a `nixosSystem` that does nothing
   but return what it was given; where each was written says whether it's
   yours. When that fails (a flake that builds its machines some other way)
-  the page says what's missing.
+  the page says what's missing. Somebody else's wrapper around a module
+  (`importApply`, flake-parts' `flake.modules`) is looked into for yours,
+  when it's a set or a function that asks for nothing: one that asks for an
+  argument it isn't given stops Nix in a way that can't be caught.
 - **Home Manager** (2026-12-11), when it's part of a NixOS config: each
   person's modules are evaluated apart, and NixOS passes that on
   (`valueMeta`, since 25.11), so they're read just like NixOS's own. Its
