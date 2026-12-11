@@ -169,6 +169,14 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
                 let line = kv(&t, "all its parts", format!("{} ({n})", bytes(i.bytes)));
                 card.insert(card.len().min(2), line);
             }
+            if r.path.is_some() && i.takes > i.bytes {
+                let line = kv(
+                    &t,
+                    "takes up",
+                    format!("{}, with what only it needs", bytes(i.takes)),
+                );
+                card.insert(card.len().min(2), line);
+            }
             if let Some(o) = &i.origin {
                 // First: it's what the page is about.
                 let at = if r.path.is_some() { 2 } else { card.len() };
@@ -260,7 +268,20 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
             None => vec![],
         },
         Some(r) => match r.path() {
-            Some(p) => path_card(&t, d, p, impact.as_ref(), w),
+            Some(p) => {
+                let mut card = path_card(&t, d, p, impact.as_ref(), w);
+                let items = app.places.iter().flat_map(|p| &p.items);
+                let origin = items
+                    .filter(|i| i.paths.contains(&p))
+                    .find_map(|i| i.origin.as_ref());
+                if let Some(o) = origin {
+                    let mut why: Vec<Line> =
+                        o.long().into_iter().map(|(k, v)| kv(&t, k, v)).collect();
+                    why.push(Line::from(""));
+                    card.splice(2..2, why);
+                }
+                card
+            }
             None => vec![],
         },
     };
@@ -723,6 +744,13 @@ pub(super) fn path_card<'a>(
         ));
     }
     out.push(Line::from(""));
+    if report::in_use_now(d, &i.held_by) {
+        out.push(para(
+            t,
+            "It's part of the system you're running, so it stays until your config no longer uses it.",
+        ));
+        return out;
+    }
     out.push(Line::from(vec![
         Span::raw(if i.held_by.len() == 1 {
             "removing that root frees "

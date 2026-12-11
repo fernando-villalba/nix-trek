@@ -94,7 +94,7 @@ pub(super) fn view_heading<'a>(
         }
         View::Installed => {
             let aw = asked_width(w, order);
-            let mut cols = vec![("size", 9)];
+            let mut cols = vec![("takes up", 9)];
             let head = format!("{:<aw$}", "comes from");
             if aw > 0 {
                 cols.insert(0, (head.as_str(), aw));
@@ -621,7 +621,7 @@ fn place_row<'a>(cx: &RowCtx<'a>, i: &usize) -> Line<'a> {
     };
     use trek_core::installed::Kind;
     let mut note = match p.kind {
-        Kind::Config => format!("what you asked for · {}", place_note(p)),
+        Kind::Config => format!("what you listed or switched on · {}", place_note(p)),
         Kind::Nixos => format!("what it adds by itself · {}", place_note(p)),
         _ => place_note(p),
     };
@@ -645,7 +645,7 @@ fn package_row<'a>(cx: &RowCtx<'a>, r: &PkgRow) -> Line<'a> {
     let (style, size) = match i.path {
         Some(p) => (
             state_style(t, a.mask[p as usize]),
-            Span::raw(bytes(i.bytes)),
+            Span::raw(bytes(i.takes)),
         ),
         None => (t.muted(), Span::styled("—", t.muted())),
     };
@@ -895,10 +895,7 @@ fn holder_row<'a>(cx: &RowCtx<'a>, i: &usize) -> Line<'a> {
         if w < 66 { w.saturating_sub(18) } else { 32 },
     );
     let right = if matches!(view, View::Why(_)) {
-        vec![(
-            Span::styled(format!("frees {}", bytes(h.frees_alone_bytes)), t.muted()),
-            16,
-        )]
+        vec![]
     } else {
         let mut v = vec![
             (

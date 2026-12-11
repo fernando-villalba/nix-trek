@@ -452,6 +452,8 @@ impl Root {
                 let what = self.target_name();
                 match &self.process {
                     Some(p) => format!("{what} (in use by {})", printable(p)),
+                    // A recipe isn't a program.
+                    None if what.ends_with(".drv") => format!("{what} (Nix is working on it)"),
                     None => format!("{what} (in use)"),
                 }
             }

@@ -261,7 +261,8 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
         add(&group, label, first);
         if let Some(p) = sel {
             let full = s.full_path(p);
-            if let Some(r) = sel_route {
+            // Nothing needs a recipe to run.
+            if let Some(r) = sel_route.filter(|_| !s.is_derivation(p)) {
                 add(
                     &group,
                     "why",
@@ -284,7 +285,20 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
     }
 
     // The page.
-    if let Some(page) = page_shown(d, &view, page_route) {
+    // Not the system's, beside a generation of something else.
+    let other = |g: &GenRow| app.history.get(g.profile).filter(|p| p.name != "system");
+    let profile = match (&view, &row) {
+        (View::Generations, Some(Row::Gen(g))) => other(g),
+        _ => None,
+    };
+    if let Some(p) = profile {
+        let c = Category::ProfileGenerations;
+        add(
+            "for this page",
+            "page",
+            commands::category(sys, c, Some(&p.path)),
+        );
+    } else if let Some(page) = page_shown(d, &view, page_route) {
         add("for this page", "page", page);
     }
     if let (View::Build(..), Some(p)) = (&view, page_path)

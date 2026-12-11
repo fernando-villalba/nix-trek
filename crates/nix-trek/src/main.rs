@@ -311,7 +311,10 @@ fn load_options(s: &Settings) -> LoadOptions {
             "nix" => SourceChoice::NixCommand,
             _ => SourceChoice::Auto,
         },
-        db_path: PathBuf::from(s.get("db")),
+        db_path: match (s.get("db").strip_prefix("~/"), std::env::var_os("HOME")) {
+            (Some(rest), Some(home)) => PathBuf::from(home).join(rest),
+            _ => PathBuf::from(s.get("db")),
+        },
         db_explicit: s.entry("db").origin != settings::Origin::Default,
     }
 }
@@ -338,7 +341,16 @@ fn print_json<T: serde::Serialize>(v: &T, pretty: bool) {
     } else {
         serde_json::to_string(v)
     };
-    println!("{}", s.expect("serialisable"));
+    say(&format!("{}\n", s.expect("serialisable")));
+}
+
+/// Prints, and gives up quietly if there's nowhere to print to.
+fn say(s: &str) {
+    let mut out = std::io::stdout();
+    if let Err(e) = out.write_all(s.as_bytes()).and_then(|()| out.flush()) {
+        eprintln!("nix-trek: couldn't print the answer: {e}");
+        std::process::exit(1);
+    }
 }
 
 /// Errors in JSON mode are JSON too.
@@ -375,7 +387,7 @@ impl Run {
         if self.json {
             print_json(doc, true);
         } else {
-            print!("{}", text());
+            say(&text());
         }
     }
 
@@ -434,7 +446,11 @@ fn main() -> ExitCode {
     let color = match settings.get("color") {
         "always" => true,
         "never" => false,
-        _ => stdout_tty && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty()),
+        _ => {
+            stdout_tty
+                && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty())
+                && std::env::var_os("TERM").is_none_or(|t| t != "dumb")
+        }
     };
     let run = Run {
         json: args.json,
@@ -456,6 +472,10 @@ fn main() -> ExitCode {
         unsafe {
             signal(13, 0);
         }
+    }
+    if args.cmd == Cmd::Tui && run.json {
+        let why = "--json goes with a command: nix-trek status --json";
+        return fail(true, "usage", why, 2);
     }
     let done = match args.cmd {
         Cmd::Help => {
@@ -621,6 +641,9 @@ fn cleanup(
     let (plan, doc) = report::cleanup_doc(&l, older_than, projects);
     run.print(&doc, || cli::cleanup(&doc, &run.painter, run.plain));
     if run.json || plan.is_empty() || !(yes || agreed()) {
+        if !run.json && !plan.is_empty() && std::io::stdin().is_terminal() && !run.plain {
+            println!("Nothing was deleted.");
+        }
         return Ok(ExitCode::SUCCESS);
     }
     Ok(run_cleanup(&plan))
@@ -630,7 +653,7 @@ fn cleanup(
 fn resolve(run: &Run, l: &Loaded, q: &str) -> Result<u32, ExitCode> {
     match report::resolve(l, q) {
         Resolved::Found(id) => Ok(id),
-        Resolved::NotFound => Err(run.fail("not_found", &format!("no store path matches `{q}`"))),
+        Resolved::NotFound => Err(run.fail("not_found", &format!("nothing in your store is called `{q}`. To search by part of a name, and all of nixpkgs: nix-trek find {}", trek_core::commands::quote(q)))),
         Resolved::Ambiguous(ids) => {
             let names: Vec<String> = ids
                 .iter()
@@ -781,6 +804,15 @@ fn preview(run: &Run, kind: Kind, cost: bool) -> ExitCode {
         preview,
         cost,
     };
+    if run.plain && !run.json {
+        let nothing = |p: &trek_core::update::Preview| {
+            let pieces = p.rebuild.as_ref().is_some_and(|r| !r.pieces.is_empty());
+            p.changes.is_empty() && !pieces
+        };
+        if doc.preview.as_ref().is_some_and(nothing) {
+            eprintln!("nix-trek: nothing would change");
+        }
+    }
     run.print(&doc, || cli::preview(&doc, &run.painter, run.plain));
     ExitCode::SUCCESS
 }

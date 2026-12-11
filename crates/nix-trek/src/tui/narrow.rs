@@ -240,7 +240,7 @@ fn key(r: &Row, d: &Loaded, facts: &Facts, o: Order) -> (std::cmp::Reverse<u64>,
     let s = &d.snapshot;
     let item = |p: &super::app::PkgRow| facts.places.get(p.place)?.items.get(p.index);
     let size = match (o, r) {
-        (Order::Size, Row::Package(p)) => item(p).map_or(0, |i| i.bytes),
+        (Order::Size, Row::Package(p)) => item(p).map_or(0, |i| i.takes),
         (Order::Size, Row::Path(p)) => s.nar_size[*p as usize],
         (Order::Size, Row::Dep(dep)) => dep.closure_bytes,
         (Order::FreesAlone, Row::Holder(h)) => d.analysis.holders[*h].frees_alone_bytes,

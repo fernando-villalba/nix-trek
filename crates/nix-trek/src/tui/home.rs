@@ -499,6 +499,10 @@ pub fn change_card(t: &Theme, g: &Generation, w: usize, room: usize) -> Vec<Line
         Some(c) if g.same_as.is_none() && c.packages_changed() => c,
         _ => {
             out.push(Line::from(change_words(t, g, w)));
+            if g.same_as.is_none() && g.change.is_some() && !g.current {
+                let s = "d compares it with the current one";
+                out.push(Line::from(Span::styled(s, t.muted())));
+            }
             return out;
         }
     };
@@ -570,7 +574,7 @@ pub fn change_panel(f: &mut Frame, t: &Theme, name: &str, g: &Generation, area: 
     );
     f.render_widget(Paragraph::new(Span::styled(summary, t.muted())), foot);
     if groups.is_empty() {
-        let s = "The same packages. What changed is settings, or what the packages need.";
+        let s = "The same packages. What changed is settings, or what the packages need. To see services and files, select an older generation and press d.";
         return f.render_widget(plain(s.into()), top);
     }
     let cols = Layout::horizontal(vec![Constraint::Fill(1); groups.len()]).split(top);

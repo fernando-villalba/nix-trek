@@ -12,6 +12,7 @@ use std::process::Command;
 
 use serde::{Deserialize, Serialize};
 
+use crate::graph::{Csr, dominators_from};
 use crate::history::{environment, history_current, is_package, package};
 use crate::load::Loaded;
 use crate::roots::{Context, printable, tilde};
@@ -145,6 +146,8 @@ struct Switched {
     option: String,
     declared: Vec<String>,
     files: Vec<String>,
+    #[serde(default)]
+    always: bool,
 }
 
 pub(crate) fn base(path: &str) -> &str {
@@ -192,21 +195,45 @@ impl Evaluated {
         }
     }
 
-    /// The switch in your config that turned a module on. A module can have
-    /// several; the one with the shortest name is the module's own.
-    fn switch(&self, module: &str) -> Option<Origin> {
-        let main = self
+    /// The switch in your config that turned a module on, whether itself or
+    /// by way of another module.
+    fn switch(&self, module: &str, depth: usize) -> Option<Origin> {
+        let of = |s: &&Switched| !s.files.is_empty() && s.declared.iter().any(|d| d == module);
+        let yours = |s: &Switched| {
+            s.files.iter().find_map(|f| match self.file(f) {
+                Origin::Listed { file } => Some(Origin::Switch {
+                    option: s.option.clone(),
+                    file,
+                }),
+                _ => None,
+            })
+        };
+        // A module can have several; the one with the shortest name is the
+        // module's own.
+        let own = |s: &&Switched| s.option.ends_with(".enable");
+        let mut own = self
             .switches
             .iter()
-            .filter(|s| !s.files.is_empty() && s.declared.iter().any(|d| d == module))
-            .min_by_key(|s| s.option.matches('.').count())?;
-        main.files.iter().find_map(|f| match self.file(f) {
-            Origin::Listed { file } => Some(Origin::Switch {
-                option: main.option.clone(),
-                file,
-            }),
-            _ => None,
-        })
+            .filter(of)
+            .filter(own)
+            .collect::<Vec<_>>();
+        own.sort_by_key(|s| s.option.matches('.').count());
+        let Some(main) = own.first() else {
+            return self.switches.iter().filter(of).find_map(yours);
+        };
+        if let Some(o) = yours(main) {
+            return Some(o);
+        }
+        // On everywhere: by default, or by a module that can't be off.
+        let can_be_off = |f: &String| {
+            let mut all = self.switches.iter();
+            all.any(|s| s.option.ends_with(".enable") && s.declared.contains(f))
+        };
+        if main.always || !main.files.iter().all(can_be_off) {
+            return None;
+        }
+        let mut by = main.files.iter().filter(|f| *f != module && depth < 4);
+        by.find_map(|f| self.switch(f, depth + 1))
     }
 
     fn origins(&self) -> Origins {
@@ -214,7 +241,7 @@ impl Evaluated {
         for d in &self.packages {
             let mut origin = self.file(&d.file);
             if !matches!(origin, Origin::Listed { .. })
-                && let Some(s) = self.switch(&d.file)
+                && let Some(s) = self.switch(&d.file, 0)
             {
                 origin = s;
             }
@@ -222,6 +249,21 @@ impl Evaluated {
                 let e = by.entry(package_of(p)).or_insert_with(|| origin.clone());
                 if origin < *e {
                     *e = origin.clone();
+                }
+            }
+        }
+        // Some bring others along, and say so in a file.
+        for d in &self.packages {
+            for p in &d.paths {
+                let list = Path::new(p).join("nix-support/propagated-user-env-packages");
+                let Ok(list) = std::fs::read_to_string(list) else {
+                    continue;
+                };
+                let Some(origin) = by.get(&package_of(p)).cloned() else {
+                    continue;
+                };
+                for q in list.split_whitespace() {
+                    by.entry(package_of(q)).or_insert_with(|| origin.clone());
                 }
             }
         }
@@ -326,7 +368,7 @@ pub(crate) fn cache_dir() -> Option<PathBuf> {
 }
 
 fn cache_file() -> Option<PathBuf> {
-    Some(cache_dir()?.join("origins-1.json"))
+    Some(cache_dir()?.join("origins-2.json"))
 }
 
 /// What an earlier run found out about the system running now. A store
@@ -367,6 +409,9 @@ pub struct Item {
     pub paths: Vec<u32>,
     /// Their size.
     pub bytes: u64,
+    /// With what only they need, of everything the system (or profile) has:
+    /// what it would be rid of without them.
+    pub takes: u64,
     pub origin: Option<Origin>,
 }
 
@@ -406,8 +451,23 @@ pub struct Place {
 /// What `history_current` calls the running system.
 const SYSTEM: &str = "the system";
 
+/// By path, its size with what `target` has only because of it: what's
+/// always reached through it.
+fn takes(s: &Snapshot, preds: &Csr, target: u32) -> Vec<u64> {
+    let d = dominators_from(&s.refs, preds, &[target]);
+    let mut out = s.nar_size.to_vec();
+    for &v in d.rpo.iter().skip(1).rev() {
+        let by = d.idom[v as usize];
+        if (by as usize) < out.len() {
+            out[by as usize] += out[v as usize];
+        }
+    }
+    out
+}
+
 /// The packages of an environment, by name.
-fn items(s: &Snapshot, target: u32) -> Vec<Item> {
+fn items(s: &Snapshot, preds: &Csr, target: u32) -> Vec<Item> {
+    let takes = takes(s, preds, target);
     let env = environment(s, target);
     let mut by: BTreeMap<String, (BTreeSet<String>, Vec<u32>)> = BTreeMap::new();
     for &p in s.refs.succ(env).iter().filter(|&&p| is_package(s, env, p)) {
@@ -429,6 +489,7 @@ fn items(s: &Snapshot, target: u32) -> Vec<Item> {
             version: versions.into_iter().collect::<Vec<_>>().join(", "),
             path: paths.iter().copied().max_by_key(|&p| (!manual(p), size(p))),
             bytes: paths.iter().map(|&p| size(p)).sum(),
+            takes: paths.iter().map(|&p| takes[p as usize]).sum(),
             paths,
             origin: None,
         })
@@ -438,6 +499,7 @@ fn items(s: &Snapshot, target: u32) -> Vec<Item> {
 /// Everything installed, in groups: what you asked for first.
 pub fn places(l: &Loaded, origins: Option<&Origins>) -> Vec<Place> {
     let s = &l.snapshot;
+    let preds = s.refs.reversed();
     let mut out = Vec::new();
     let mut add = |kind, title: String, note, items: Vec<Item>| {
         if !items.is_empty() {
@@ -450,7 +512,7 @@ pub fn places(l: &Loaded, origins: Option<&Origins>) -> Vec<Place> {
         }
     };
     for place in history_current(l) {
-        let all = items(s, place.target);
+        let all = items(s, &preds, place.target);
         if place.name == SYSTEM {
             match origins {
                 None => add(Kind::System, SYSTEM.into(), None, all),
@@ -484,7 +546,7 @@ pub fn places(l: &Loaded, origins: Option<&Origins>) -> Vec<Place> {
         } else {
             format!("{user}'s, from the system config")
         };
-        add(Kind::User, title, None, items(s, target));
+        add(Kind::User, title, None, items(s, &preds, target));
     }
     out.sort_by(|a, b| (a.kind, &a.title).cmp(&(b.kind, &b.title)));
     out
@@ -504,6 +566,7 @@ fn split(all: Vec<Item>, o: &Origins, applied: bool) -> Vec<(Kind, &'static str,
                     path: None,
                     paths: vec![],
                     bytes: 0,
+                    takes: 0,
                     origin: Some(origin.clone()),
                 });
             }
@@ -630,6 +693,7 @@ mod tests {
             option: option.into(),
             declared: vec![declared],
             files: vec![file],
+            always: false,
         };
         Evaluated {
             system_path: p("system-path"),
@@ -702,6 +766,50 @@ mod tests {
     }
 
     #[test]
+    fn a_module_can_turn_on_another() {
+        let nixos = |f: &str| format!("{}/nixos/modules/{f}", p("nixpkgs"));
+        let mine = || format!("{}/hosts/me.nix", p("source"));
+        let mut e = evaluated();
+        let mut add = |file: &str, pkg: &str, option: &str, by: String| {
+            e.packages.push(Defined {
+                file: nixos(file),
+                paths: vec![p(pkg)],
+            });
+            e.switches.push(Switched {
+                option: option.into(),
+                declared: vec![nixos(file)],
+                files: vec![by],
+                always: false,
+            });
+        };
+        add(
+            "printing.nix",
+            "cups-2.4",
+            "services.printing.enable",
+            mine(),
+        );
+        add(
+            "colord.nix",
+            "colord-1.4",
+            "services.colord.enable",
+            nixos("printing.nix"),
+        );
+        // No `enable`, only a switch of another name.
+        add("fzf.nix", "fzf-0.70", "programs.fzf.keybindings", mine());
+        // By something that is always there.
+        add(
+            "dbus.nix",
+            "dbus-1.16",
+            "services.dbus.enable",
+            nixos("systemd.nix"),
+        );
+        let o = e.origins();
+        assert_eq!(o.by["colord"].short(), "services.printing.enable");
+        assert_eq!(o.by["fzf"].short(), "programs.fzf.keybindings");
+        assert!(matches!(o.by["dbus"], Origin::Nixos { .. }));
+    }
+
+    #[test]
     fn the_system_splits_by_who_asked() {
         let o = evaluated().origins();
         let item = |name: &str| Item {
@@ -710,6 +818,7 @@ mod tests {
             path: Some(0),
             paths: vec![0],
             bytes: 1,
+            takes: 1,
             origin: None,
         };
         let here = || {

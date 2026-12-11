@@ -90,7 +90,17 @@ pub fn package(name: &str) -> (String, String) {
         "-static",
     ];
     let mut name = name;
-    while let Some(s) = OUTPUTS.iter().find_map(|o| name.strip_suffix(o)) {
+    // Only after a version: `nix-info` is a package.
+    let versioned = |s: &str| {
+        s.split('-')
+            .skip(1)
+            .any(|p| p.starts_with(|c: char| c.is_ascii_digit()))
+    };
+    while let Some(s) = OUTPUTS
+        .iter()
+        .find_map(|o| name.strip_suffix(o))
+        .filter(|s| versioned(s))
+    {
         name = s;
     }
     let b = name.as_bytes();
@@ -349,6 +359,7 @@ mod tests {
             ("ghostty-1.3.1-terminfo", ("ghostty", "1.3.1")),
             ("bash-interactive-5.3p3", ("bash-interactive", "5.3p3")),
             ("nixos-install", ("nixos-install", "")),
+            ("nix-info", ("nix-info", "")),
             ("bind-9.20.23-host", ("bind", "9.20.23")),
             ("glibc-2.40-224", ("glibc", "2.40-224")),
             ("foo-1.0-rc1", ("foo", "1.0-rc1")),

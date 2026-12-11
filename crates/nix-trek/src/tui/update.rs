@@ -253,7 +253,7 @@ impl App {
     }
 }
 
-pub fn rows(u: &Update, places: &[Place]) -> Vec<Row> {
+pub fn rows(u: &Update, places: &[Place], others: &[String]) -> Vec<Row> {
     let mut rows = Vec::new();
     let check = u.check.as_ref().and_then(|c| c.as_ref().ok());
     if let Some(check) = check {
@@ -295,6 +295,13 @@ pub fn rows(u: &Update, places: &[Place]) -> Vec<Row> {
             rows.push(Row::Said(e.clone()));
         }
         Some(Ok(p)) => {
+            if p.rebuild.is_none() && !others.is_empty() {
+                rows.push(Row::Note(String::new()));
+                rows.push(Row::Note(format!(
+                    "only nixpkgs moves: not {}",
+                    others.join(", ")
+                )));
+            }
             rows.extend(costs(u, p));
             rows.extend(changes(p, places, false));
         }
@@ -420,7 +427,7 @@ pub fn cost_card(t: &Theme, w: usize) -> Vec<Line<'static>> {
         t,
         &[
             "Asks Nix what it would take: how much to download, and what no cache has ready-made, so that this machine would have to compile it.",
-            "Nothing is downloaded or built. It takes ten seconds or so, and leaves recipes in the store as garbage, a few MiB.",
+            "Nothing is downloaded or built. It takes from ten seconds to a few minutes, and leaves recipes in the store as garbage, a few MiB.",
         ],
         w,
     )

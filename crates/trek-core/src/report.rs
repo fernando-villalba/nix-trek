@@ -516,6 +516,16 @@ pub fn impact_doc(l: &Loaded, path: u32) -> ImpactDoc {
     }
 }
 
+/// Whether the system that's running is among these holders.
+pub fn in_use_now(l: &Loaded, holders: &[usize]) -> bool {
+    holders.iter().any(|&h| {
+        let roots = &l.analysis.holders[h].roots;
+        roots
+            .iter()
+            .any(|&r| l.roots[r].kind == crate::roots::RootKind::CurrentSystem)
+    })
+}
+
 /// `nix-trek why <path>`: why a path is on the system.
 #[derive(Debug, Serialize)]
 pub struct WhyDoc {
@@ -759,6 +769,19 @@ pub fn resolve(l: &Loaded, query: &str) -> Resolved {
     {
         return Resolved::Found(id);
     }
+    // What is installed by that name is what people mean, rather than one of
+    // its manuals, or something of the same name deep in the store.
+    let here: std::collections::BTreeSet<u32> = crate::installed::places(l, None)
+        .iter()
+        .flat_map(|p| &p.items)
+        .filter(|i| i.name == query)
+        .filter_map(|i| i.path)
+        .collect();
+    if here.len() == 1 {
+        return here
+            .first()
+            .map_or(Resolved::NotFound, |&p| Resolved::Found(p));
+    }
     let mut exact = Vec::new();
     let mut versioned = Vec::new();
     for id in 0..s.len() as u32 {
@@ -775,6 +798,16 @@ pub fn resolve(l: &Loaded, query: &str) -> Resolved {
     // Derivations are rarely what people mean.
     if hits.iter().any(|&h| !s.is_derivation(h)) {
         hits.retain(|&h| !s.is_derivation(h));
+    }
+    // Nor are its manuals and the like, beside the thing itself.
+    let itself = |h: &u32| {
+        let name = s.display_name(*h);
+        let (n, version) = crate::history::package(name);
+        let whole = version.is_empty() || name == format!("{n}-{version}");
+        whole && !name.ends_with("-completions")
+    };
+    if hits.iter().any(itself) {
+        hits.retain(itself);
     }
     match hits.len() {
         0 => Resolved::NotFound,
@@ -1379,6 +1412,8 @@ pub struct InstalledPackage {
     pub path: Option<String>,
     /// All its store paths here, its manuals included; not what it needs.
     pub bytes: u64,
+    /// With what only it needs.
+    pub takes_bytes: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub origin: Option<crate::installed::Origin>,
 }
@@ -1409,6 +1444,7 @@ pub fn installed_doc(
                         version: i.version,
                         path: i.path.map(|p| l.snapshot.full_path(p)),
                         bytes: i.bytes,
+                        takes_bytes: i.takes,
                         origin: i.origin,
                     })
                     .collect(),

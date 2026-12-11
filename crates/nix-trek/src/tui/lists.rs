@@ -150,7 +150,10 @@ fn all_rows(
         View::Home => home(facts),
         View::Installed => installed_rows(facts),
         View::Generations => generations(facts),
-        View::Next => (super::update::rows(facts.update, facts.places), None),
+        View::Next => (
+            super::update::rows(facts.update, facts.places, &other_inputs(facts)),
+            None,
+        ),
         View::Compare(..) => (super::compare::rows(facts), None),
         View::Space => space(d),
         View::Config => {
@@ -164,12 +167,24 @@ fn all_rows(
         View::Cleanup => (super::cleanup::rows(d, facts), None),
         View::Garbage => garbage(d, limit),
         View::Frees(base) => frees(d, base, limit),
-        View::Why(base) => why(d, ex, base),
+        View::Why(base) => why(d, ex, facts, base),
         View::Needs(base) => needs(d, ex, base, limit),
         View::Build(base, all) => building(d, ex, base, *all),
         View::NeedsAll(base) => needs_all(d, ex, base),
         View::Search(q) => find::rows(d, &facts.find, q),
     }
+}
+
+/// The flake inputs an update of nixpkgs leaves alone.
+fn other_inputs(facts: &Facts) -> Vec<String> {
+    let inputs = facts.yours.flake.iter().flat_map(|f| &f.inputs);
+    let have = facts.update.check.as_ref().and_then(|c| c.as_ref().ok());
+    let moves = have.and_then(|c| c.have.input.as_ref()).map(|i| &i.name);
+    inputs
+        .map(|i| &i.name)
+        .filter(|n| Some(*n) != moves)
+        .cloned()
+        .collect()
 }
 
 fn home(facts: &Facts) -> Listing {
@@ -402,7 +417,7 @@ fn frees(d: &Loaded, base: &str, limit: usize) -> Listing {
     }
 }
 
-fn why(d: &Loaded, ex: &mut Option<Explorer>, base: &str) -> Listing {
+fn why(d: &Loaded, ex: &mut Option<Explorer>, facts: &Facts, base: &str) -> Listing {
     let a = &d.analysis;
     let s = &d.snapshot;
     let Some(p) = s.lookup(base) else {
@@ -411,6 +426,24 @@ fn why(d: &Loaded, ex: &mut Option<Explorer>, base: &str) -> Listing {
     let e = ex.get_or_insert_with(|| Explorer::new(s));
     let w = e.why(s, a, &trek_core::report::current_holders(d), p);
     let mut rows = Vec::new();
+    // What it's really about: who asked for it.
+    let items = facts.places.iter().flat_map(|p| &p.items);
+    let asked = items
+        .filter(|i| i.paths.contains(&p))
+        .find_map(|i| i.origin.as_ref());
+    if let Some(o) = asked {
+        use trek_core::installed::Origin;
+        rows.push(Row::Section(match o {
+            Origin::Listed { file } => format!("you asked for it, in {file}"),
+            Origin::Switch { option, file } => {
+                format!("{option} brings it: you set that in {file}")
+            }
+            Origin::Profile { what } => format!("you installed it, as {what}"),
+            Origin::Module { file } => format!("a module you import brings it: {file}"),
+            Origin::Nixos { .. } => "NixOS brings it by itself".into(),
+        }));
+        rows.push(Row::Note(String::new()));
+    }
     if w.garbage {
         rows.push(Row::Note(
             "● garbage: nothing keeps it; gc would delete it".into(),
@@ -425,7 +458,11 @@ fn why(d: &Loaded, ex: &mut Option<Explorer>, base: &str) -> Listing {
             .filter(|&h| Some(h) != w.direct_holder)
             .collect();
         if let Some(h) = w.direct_holder {
-            rows.push(Row::Section("it is a GC root itself".into()));
+            let running = a.holders[h].category == Category::RunningPrograms;
+            rows.push(Row::Section(match running {
+                true => "a running program is using it".into(),
+                false => "it is a GC root itself".into(),
+            }));
             rows.push(Row::Holder(h));
             rows.push(Row::Note(String::new()));
         }

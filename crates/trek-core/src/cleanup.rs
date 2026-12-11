@@ -362,6 +362,8 @@ pub struct Plan {
     /// was made from).
     pub paths: Vec<u32>,
     pub bytes: u64,
+    /// How much of the garbage came in the last day.
+    pub recent_bytes: u64,
     /// Remember when the boot menu falls behind, until it's caught up.
     track_menu: bool,
     /// Each of those paths' size, by name: what progress is measured in.
@@ -483,6 +485,14 @@ fn plan_full(
         generations: generations.len(),
         links: theirs.len(),
         bytes: paths.iter().map(|&p| s.nar_size[p as usize]).sum(),
+        recent_bytes: {
+            let since = now().saturating_sub(86_400) as i64;
+            let lately = |&&p: &&u32| {
+                l.analysis.mask[p as usize] == 0 && s.registration_time[p as usize] > since
+            };
+            let lately = paths.iter().filter(lately);
+            lately.map(|&p| s.nar_size[p as usize]).sum()
+        },
         sizes: paths
             .iter()
             .map(|&p| (s.base_name(p).to_string(), s.nar_size[p as usize]))

@@ -33,12 +33,27 @@ pub fn run(opts: LoadOptions, color: bool, sudo: bool, flake: &str) -> Result<()
     if sudo && !sudo_validate() {
         return Err("sudo did not succeed".into());
     }
+    few_arenas();
     let theme = Theme::new(color, crate::style::truecolor());
     let mut app = App::new(opts, theme, sudo, flake);
     let mut terminal = ratatui::init();
     let result = event_loop(&mut terminal, &mut app);
     ratatui::restore();
     result
+}
+
+/// Each reading of the store happens on a thread of its own, and glibc would
+/// keep what each has freed for that thread alone.
+fn few_arenas() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        unsafe extern "C" {
+            fn mallopt(param: i32, value: i32) -> i32;
+        }
+        const M_ARENA_MAX: i32 = -8;
+        // SAFETY: sets a number, before any other thread starts.
+        unsafe { mallopt(M_ARENA_MAX, 1) };
+    }
 }
 
 fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<(), String> {
@@ -534,7 +549,7 @@ mod tests {
         press(&mut a, KeyCode::Char('w'));
         let s = render(&mut a, 130, 40);
         assert!(s.contains("WHY IS"), "{s}");
-        assert!(s.contains("it is a GC root itself"), "{s}");
+        assert!(s.contains("a running program is using it"), "{s}");
         assert!(s.contains("also needed by 4 roots"), "{s}");
         assert!(s.contains("shortest route from a root"), "{s}");
         assert!(s.contains("used directly by"), "{s}");

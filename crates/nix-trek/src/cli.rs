@@ -116,9 +116,12 @@ pub fn status(l: &Loaded, p: &Painter, plain: bool) -> String {
             ("roots", st.roots.total as u64),
             ("hidden_roots", st.roots.hidden as u64),
         ] {
-            let _ = writeln!(o, "{k}\t{v}");
+            if l.roots_error.is_none() || k.starts_with("store_") {
+                let _ = writeln!(o, "{k}\t{v}");
+            }
         }
-        for b in &st.breakdown {
+        let known = l.roots_error.is_none();
+        for b in st.breakdown.iter().filter(|_| known) {
             let key = match b.category {
                 Some(c) => format!(
                     "only_{}",
@@ -132,6 +135,18 @@ pub fn status(l: &Loaded, p: &Painter, plain: bool) -> String {
     }
 
     let h = |s: &str| p.paint(Token::Heading, s);
+    if let Some(e) = &l.roots_error {
+        let (size, n) = (
+            bytes(st.store.bytes),
+            plural(st.store.paths as u64, "path", "paths"),
+        );
+        let _ = writeln!(o, "{}  {} in {n}", h("STORE"), h(&size));
+        let _ = writeln!(o);
+        let s = "could not read GC roots, so there's no telling what is garbage:";
+        let _ = writeln!(o, "{} {s}", p.paint(Token::Warn, "⚠"));
+        let _ = writeln!(o, "  {e}");
+        return o;
+    }
     let _ = writeln!(
         o,
         "{}  {}",
@@ -230,7 +245,7 @@ pub fn status(l: &Loaded, p: &Painter, plain: bool) -> String {
     let mut roots_line = plural(st.roots.total as u64, "root", "roots");
     if st.roots.hidden > 0 {
         roots_line.push_str(&format!(
-            " · {} held by running programs Nix hides from you {}",
+            " · {} in use right now, by programs Nix doesn't name {}",
             count(st.roots.hidden as u64),
             p.paint(Token::Muted, "(--sudo names them)")
         ));
@@ -587,7 +602,10 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
     if let Some(c) = &doc.cost {
         let free = c.free_bytes.map(|f| format!(" ({} free)", bytes(f)));
         let after = c.after_cleanup_bytes.filter(|a| *a < c.disk_bytes);
-        let after = after.map(|a| format!(", about {} once old generations go", bytes(a)));
+        let after = after.map(|a| match a {
+            0 => ", no more than now once old generations go".to_string(),
+            _ => format!(", about {} once old generations go", bytes(a)),
+        });
         let _ = writeln!(
             o,
             "it would take a download of {}, and {} on disk{}{}",
@@ -1153,19 +1171,39 @@ pub fn impact(l: &Loaded, id: u32, p: &Painter, plain: bool) -> String {
                 p.paint(Token::Muted, format!("… and {} more", d.held_by.len() - 12))
             );
         }
-        let _ = writeln!(o);
-        let _ = writeln!(
-            o,
-            "removing {} would let gc free {} ({})",
-            if d.held_by.len() == 1 {
-                "that root"
-            } else {
-                "all of them"
-            },
-            p.paint(Token::Heading, bytes(d.frees_if_holders_removed_bytes)),
-            plural(d.frees_if_holders_removed_paths as u64, "path", "paths"),
-        );
-        let _ = writeln!(o, "{}", p.paint(Token::Muted, "estimate of GC impact only: removing it from your configuration and rebuilding can differ"));
+        let held: Vec<usize> = l
+            .analysis
+            .holders
+            .iter()
+            .enumerate()
+            .filter(|(_, h)| {
+                d.held_by
+                    .iter()
+                    .any(|x| x.target == l.snapshot.full_path(h.target))
+            })
+            .map(|(i, _)| i)
+            .collect();
+        if report::in_use_now(l, &held) {
+            let _ = writeln!(o);
+            let _ = writeln!(
+                o,
+                "It's part of the system you're running, so it stays until your config no longer uses it."
+            );
+        } else {
+            let _ = writeln!(o);
+            let _ = writeln!(
+                o,
+                "removing {} would let gc free {} ({})",
+                if d.held_by.len() == 1 {
+                    "that root"
+                } else {
+                    "all of them"
+                },
+                p.paint(Token::Heading, bytes(d.frees_if_holders_removed_bytes)),
+                plural(d.frees_if_holders_removed_paths as u64, "path", "paths"),
+            );
+            let _ = writeln!(o, "{}", p.paint(Token::Muted, "estimate of GC impact only: removing it from your configuration and rebuilding can differ"));
+        }
     }
     if !d.direct_users.is_empty() {
         let _ = writeln!(o);

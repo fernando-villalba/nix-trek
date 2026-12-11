@@ -587,6 +587,9 @@ pub fn card(t: &Theme, p: &Plan, w: usize) -> Vec<Line<'static>> {
          Nix can download or build the rest again if you ever want it.",
         plural(p.paths.len() as u64, "path", "paths")
     ));
+    if let Some(s) = lately(p) {
+        say(&s);
+    }
     if p.generations + p.links == 0 {
         say("To free more, tick some older generations. You see every command before it runs.");
         return out;
@@ -755,6 +758,17 @@ fn text(s: &str, style: Style, w: usize) -> Vec<Line<'static>> {
     lines.map(|l| Line::from(Span::styled(l, style))).collect()
 }
 
+/// Garbage that may be wanted again soon.
+fn lately(p: &Plan) -> Option<String> {
+    (p.recent_bytes > 100 << 20).then(|| {
+        format!(
+            "{} of it only came in the last day. If that was nix develop, nix shell or nix run, \
+             the next time downloads it again.",
+            bytes(p.recent_bytes)
+        )
+    })
+}
+
 fn confirm(t: &Theme, p: &Plan, w: usize) -> Vec<Line<'static>> {
     let frees = match p.bytes {
         0 => "Frees no space by itself".to_string(),
@@ -782,6 +796,9 @@ fn confirm(t: &Theme, p: &Plan, w: usize) -> Vec<Line<'static>> {
     if p.links > 0 {
         let s = "Your projects' own files stay. What they built is made again when you need it.";
         out.extend(text(s, t.muted(), w));
+    }
+    if let Some(s) = lately(p) {
+        out.extend(text(&s, t.muted(), w));
     }
     for (i, s) in p.steps.iter().enumerate() {
         out.push(Line::from(""));
