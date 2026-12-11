@@ -12,6 +12,7 @@ VM="${VM:-nix-trek}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 shell=1
 if [ "${1:-}" = "--no-shell" ]; then shell=0; shift; fi
+command -v orb >/dev/null || { echo "$0: no OrbStack here, so no VM; see 'Machines' in CLAUDE.md" >&2; exit 2; }
 [ $# -gt 0 ] || { echo "usage: $0 [--no-shell] <command...>" >&2; exit 2; }
 
 printf -v cmd '%q ' "$@"

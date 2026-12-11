@@ -20,12 +20,34 @@ A query engine for Nix systems with two faces: a TUI and a CLI (`--json`,
 |---|---|---|
 | `nix-trek` VM (OrbStack) | build, test, gc, delete generations, seed fake history | anything goes; sees this repo at `/mnt/mac/Users/fernandovillalba/repos/nix-trek`; run with `orb -m nix-trek` |
 | Mac (plain Nix 2.35) | editing; checking the Mac build | read-only against its store; never change `nix.conf` or system Nix setup |
+| Pixelbook (NixOS, x86_64, flake in `~/repos/nixos-config`) | the user's own laptop: trying nix-trek for real | **look, don't touch**: see below |
 | `nix-tutorial` VM | the learner's course machine | **read-only; never gc, delete generations or install anything** |
 
 - The `nix-trek` VM's `/etc/nixos/configuration.nix` was edited for
   development (flakes, git, sqlite, Ghostty terminfo so `less` works); the original is `configuration.nix.orig`.
 - `nixos-rebuild switch` there exits 4 because `sys-kernel-debug.mount`
   can't mount in a container. Harmless; the switch still applies.
+
+### On the Pixelbook
+
+It's the machine the user works on, and the one the session runs on: 2
+cores, 8 GB, slow disk, no VM to break instead. (No `orb` command means
+you're there, not on the Mac.)
+
+- **Never, without being asked to in so many words:** run a cleanup or gc,
+  delete or switch generations, rebuild, use sudo, or edit
+  `~/repos/nixos-config`. Not even to test: if something takes that, say
+  what to run and let the user run it.
+- Safe: anything that only reads, `cargo test`, and snapshots (a cleanup in
+  one is only drawn).
+- `nix run .#quick -- --flake ~/repos/nixos-config` builds much sooner than
+  `nix run .`. While fixing something, `nix develop -c cargo build` and
+  `~/.cache/nix-trek/target/debug/nix-trek` is sooner still.
+- `scripts/check.sh --quick` before a commit; the Mac runs the rest.
+- `scripts/shot.py` needs a Mac: read snapshots as text, or ask for a
+  screenshot.
+- What to try first, and what has never run on a real machine:
+  `~/repos/ai-memory/nix-trek/project.md`.
 
 ## Working on the code
 
@@ -34,7 +56,7 @@ A query engine for Nix systems with two faces: a TUI and a CLI (`--json`,
 - `scripts/check.sh` runs everything: fmt, clippy `-D warnings`, unit and
   render tests, and the live-store tests (nix-trek's garbage set must equal
   `nix-store --gc --print-dead`) on the Mac and in the VM. Run it before
-  committing.
+  committing. (`--quick` leaves out the slow ones.)
 - `scripts/vm.sh <cmd>` runs a command in the VM inside the dev shell;
   `scripts/seed.sh` (VM only) adds generations, results and garbage paths.
 - See the app without a terminal: `NIX_TREK_SNAPSHOT=120x40

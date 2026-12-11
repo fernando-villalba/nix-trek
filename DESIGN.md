@@ -1473,7 +1473,13 @@ the screens.
 5. ~~**Find anything**: search that also answers "which package gives me
    `pg_isready`?".~~ Done (section 7).
 6. ~~**Update preview**: what an update would change.~~ Done (section 15).
-7. **Go public**: only when the user says so. Until then, not a next step.
+7. ~~**After looking at what other tools do** (2026-12-11): preview your own
+   edits; go back to a generation and compare any two; the config page
+   (flakes, Home Manager); what an update would take; old projects and
+   /boot in a cleanup.~~ Done.
+8. **Try it all on a real machine**: the user's Pixelbook. Everything so far
+   has only run in VMs.
+9. **Go public**: only when the user says so. Until then, not a next step.
 
 ### Later (ideas worth keeping)
 

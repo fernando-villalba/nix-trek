@@ -10,7 +10,7 @@
       forAll = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
     in
     {
-      packages = forAll (pkgs: {
+      packages = forAll (pkgs: rec {
         default = pkgs.rustPlatform.buildRustPackage {
           pname = "nix-trek";
           inherit (workspace.package) version;
@@ -20,6 +20,12 @@
           # system library anyway; provide it so the sandboxed build finds one.
           buildInputs = [ pkgs.sqlite ];
           meta.mainProgram = "nix-trek";
+        };
+        # The same, built sooner: for a slow machine, or a quick look.
+        quick = default.overrideAttrs {
+          doCheck = false;
+          CARGO_PROFILE_RELEASE_LTO = "off";
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS = "16";
         };
       });
 

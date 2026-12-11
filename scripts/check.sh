@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Every check, on the Mac and in the dev VM:
+# Every check, on this machine and in the dev VM if there is one:
 #   formatting, lints, unit tests, render tests, and the live-store tests
 #   that compare nix-trek's answers with Nix's own commands.
 #
-#   scripts/check.sh            # Mac + VM
-#   scripts/check.sh --mac      # Mac only
+#   scripts/check.sh            # here, and the VM
+#   scripts/check.sh --here     # here only
+#   scripts/check.sh --quick    # here, without the slow live-store tests
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -14,12 +15,18 @@ step "format"
 nix develop --quiet --command cargo fmt --check
 step "lints"
 nix develop --quiet --command cargo clippy --quiet --all-targets -- -D warnings
-step "tests (Mac)"
+step "tests"
 nix develop --quiet --command cargo test --quiet
-step "live store (Mac): answers match Nix's own commands"
+if [ "${1:-}" = "--quick" ]; then
+  step "all quick checks passed"
+  exit
+fi
+step "live store: answers match Nix's own commands"
 nix develop --quiet --command cargo test --quiet --release -p trek-core --test live_store -- --ignored
 
-if [ "${1:-}" != "--mac" ]; then
+if [ "${1:-}" = "--here" ] || ! command -v orb >/dev/null; then
+  step "no VM: skipped its checks"
+else
   step "tests (VM, NixOS)"
   scripts/vm.sh cargo test --quiet
   step "live store (VM): answers match Nix's own commands"
