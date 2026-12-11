@@ -1587,6 +1587,28 @@ mod tests {
     }
 
     #[test]
+    fn scrolling_back_up_shows_the_heading() {
+        let l = trek_core::fixture::with_old_generation();
+        let mut a = App::new_with(l, Theme::new(true, true));
+        a.rebuild_rows();
+        press(&mut a, KeyCode::Char('3'));
+        a.config = None;
+        let more: Vec<app::Row> = a.level().rows.iter().cycle().take(60).cloned().collect();
+        a.stack.last_mut().unwrap().rows = more;
+        for key in [KeyCode::Home, KeyCode::PageUp, KeyCode::Up] {
+            press(&mut a, KeyCode::End);
+            assert!(a.level().selected > 40);
+            render(&mut a, 80, 24);
+            assert!(a.level().offset > 0);
+            for _ in 0..60 {
+                press(&mut a, key);
+                render(&mut a, 80, 24);
+            }
+            assert_eq!(a.level().offset, 0, "{key:?}");
+        }
+    }
+
+    #[test]
     fn cleanup_says_what_generations_free_together() {
         let l = trek_core::fixture::with_shared_generations();
         let mut a = App::new_with(l, Theme::new(true, true));

@@ -402,8 +402,11 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
     // No further than the end, unless it's to bring something to the top.
     if rows <= height {
         level.offset = 0;
-    } else if selected < level.offset {
-        level.offset = selected;
+    } else if selected <= level.offset {
+        // With the headings above it, which the cursor can't go to.
+        let above = level.rows[..selected].iter().rev();
+        let headings = above.take_while(|r| !r.selectable()).count();
+        level.offset = selected - headings.min(height.saturating_sub(1));
     } else if selected >= level.offset + height {
         level.offset = selected + 1 - height;
     }
