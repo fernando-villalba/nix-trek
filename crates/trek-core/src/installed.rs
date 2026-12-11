@@ -220,7 +220,7 @@ impl Evaluated {
     }
 
     /// The switch in your config that turned a module on, whether itself or
-    /// by way of another module.
+    /// by way of another module; or the module you import that did.
     fn switch(&self, module: &str, depth: usize) -> Option<Origin> {
         let of = |s: &&Switched| !s.files.is_empty() && s.declared.iter().any(|d| d == module);
         let yours = |s: &Switched| {
@@ -253,6 +253,13 @@ impl Evaluated {
         };
         if let Some(o) = yours(main) {
             return Some(o);
+        }
+        // Turned on by a module you import: by whoever turned that one on,
+        // if anybody did, or else by it.
+        let imported = |f: &&String| matches!(self.file(f), Origin::Module { .. });
+        if let Some(f) = main.files.iter().find(imported) {
+            let by = (depth < 4).then(|| self.switch(f, depth + 1)).flatten();
+            return Some(by.unwrap_or_else(|| self.file(f)));
         }
         // On everywhere: by default, or by a module that can't be off.
         let can_be_off = |f: &String| {
@@ -1083,6 +1090,41 @@ mod tests {
         let o = e.origins();
         let got = o.by["nvidia-settings"].short();
         assert_eq!(got, "hardware.nvidia.modesetting.enable");
+    }
+
+    #[test]
+    fn a_module_you_import_can_turn_one_on() {
+        let nixos = |f: &str| format!("{}/nixos/modules/{f}", p("nixpkgs"));
+        let theirs = || format!("{}/mod.nix", p("other-source"));
+        let mut e = evaluated();
+        e.packages.push(Defined {
+            file: nixos("programs/mtr.nix"),
+            paths: vec![p("mtr-0.95")],
+        });
+        let switch = |option: &str, declared: String, by: String| Switched {
+            option: option.into(),
+            declared: vec![declared],
+            files: vec![by],
+            always: false,
+            above: false,
+            hidden: false,
+        };
+        e.switches.push(switch(
+            "programs.mtr.enable",
+            nixos("programs/mtr.nix"),
+            theirs(),
+        ));
+        let o = e.origins();
+        assert_eq!(
+            o.by["mtr"],
+            Origin::Module {
+                file: "other-source/mod.nix".into()
+            }
+        );
+        // Unless you turned that one on with a switch of its own.
+        let mine = format!("{}/hosts/me.nix", p("source"));
+        e.switches.push(switch("my.tools.enable", theirs(), mine));
+        assert_eq!(e.origins().by["mtr"].short(), "my.tools.enable");
     }
 
     #[test]
