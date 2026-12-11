@@ -958,7 +958,10 @@ fn by_user(users: &mut [(String, Vec<Item>)], o: &Origins, applied: bool) -> Vec
     for (user, theirs) in o.users.iter().filter(|_| !applied) {
         let here = users.iter().find(|(u, _)| u == user);
         let here = here.map_or(&[][..], |(_, items)| items.as_slice());
-        for (name, origin) in theirs {
+        // Only what you asked for: a module's (Home Manager's one package
+        // of them all) isn't yours to apply.
+        let yours = |o: &&Origin| matches!(o, Origin::Listed { .. } | Origin::Switch { .. });
+        for (name, origin) in theirs.iter().filter(|(_, o)| yours(o)) {
             if !here.iter().any(|i| &i.name == name) {
                 wanted.push(Item::wanted(name, origin));
             }
@@ -1126,11 +1129,19 @@ mod tests {
             source: Some(p("source")),
             inputs: vec![("ext".into(), p("source-ext"))],
             specialisation: None,
-            users: vec![UserDefined {
-                user: "me".into(),
-                file: format!("{}/hosts/me.nix", p("source")),
-                paths: vec![p("hyfetch-2.0"), p("btop-1.4")],
-            }],
+            users: vec![
+                UserDefined {
+                    user: "me".into(),
+                    file: format!("{}/hosts/me.nix", p("source")),
+                    paths: vec![p("hyfetch-2.0"), p("btop-1.4")],
+                },
+                // Home Manager's, from its module.
+                UserDefined {
+                    user: "me".into(),
+                    file: format!("{}/nixos/common.nix", p("home-manager")),
+                    paths: vec![p("home-manager-path")],
+                },
+            ],
             packages: vec![
                 def(format!("{}/hosts/me.nix", p("source")), &["jq-1.8.1-bin"]),
                 // Looks like NixOS's folder, but it's in your flake.
