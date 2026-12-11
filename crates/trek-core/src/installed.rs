@@ -182,6 +182,21 @@ struct Switched {
     hidden: bool,
 }
 
+/// The file a module is in, from what Nix calls it: that can say how it
+/// was brought in (`x.nix, via option flake.modules.nixos.x`,
+/// `flake.nix#nixosModules.x`), and an imported folder is its default.nix.
+fn file_of(name: &str) -> String {
+    let file = name.split_once(", via option ").map_or(name, |(f, _)| f);
+    let file = match file.rsplit_once('#') {
+        Some((f, attr)) if !attr.contains('/') => f,
+        _ => file,
+    };
+    match Path::new(file).join("default.nix").is_file() {
+        true => format!("{file}/default.nix"),
+        false => file.to_string(),
+    }
+}
+
 pub(crate) fn base(path: &str) -> &str {
     let p = path.strip_prefix("/nix/store/").unwrap_or(path);
     p.split('/').next().unwrap_or(p)
@@ -212,6 +227,7 @@ impl Evaluated {
     }
 
     fn whose(&self, file: &str) -> Origin {
+        let file = &file_of(file);
         if let Some(m) = file
             .strip_prefix(&self.nixos_modules)
             .and_then(|m| m.strip_prefix('/'))
@@ -1164,6 +1180,22 @@ mod tests {
         });
         let o = e.origins();
         assert_eq!(o.by["curl"].short(), "evil/n?[33mYEL.nix");
+    }
+
+    #[test]
+    fn a_modules_file_is_named_as_it_can_be_opened() {
+        let dir = scratch("module-file");
+        std::fs::create_dir_all(dir.join("system")).unwrap();
+        std::fs::write(dir.join("system/default.nix"), "{ }").unwrap();
+        let d = dir.to_string_lossy();
+        let folder = file_of(&format!("{d}/system"));
+        let via = file_of("/s/modules/shell.nix, via option flake.modules.nixos.shell");
+        let attr = file_of("/s/flake.nix#nixosModules.default");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(folder, format!("{d}/system/default.nix"));
+        assert_eq!(via, "/s/modules/shell.nix");
+        assert_eq!(attr, "/s/flake.nix");
+        assert_eq!(file_of("/s/a#b/c.nix"), "/s/a#b/c.nix");
     }
 
     #[test]
