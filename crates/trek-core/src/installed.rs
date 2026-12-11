@@ -733,8 +733,10 @@ pub(crate) fn cache_dir() -> Option<PathBuf> {
     Some(dir.join("nix-trek"))
 }
 
+/// Named anew whenever how it's worked out changes: an answer an older
+/// nix-trek remembered may be wrong.
 fn cache_file() -> Option<PathBuf> {
-    Some(cache_dir()?.join("origins-3.json"))
+    Some(cache_dir()?.join("origins-4.json"))
 }
 
 /// What an earlier run found out about the system running now. A store
