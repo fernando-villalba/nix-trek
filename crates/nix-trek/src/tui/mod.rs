@@ -1089,7 +1089,8 @@ mod tests {
         let s = render(&mut a, 137, 41);
         for want in [
             "nixos-25.11 · b6018f87da91",
-            "→ rebuild now, with your edits   see what would change",
+            "preview changes  nothing gets installed",
+            "→ your config edits",
             "→ the latest nixos-25.11",
             "→ NixOS 26.11, a newer release",
             "→ unstable, newest but less tested",
@@ -1223,6 +1224,7 @@ mod tests {
             download_bytes: 5 << 20,
             disk_bytes: 3 << 30,
             downloads: 2,
+            after_cleanup_bytes: Some(1 << 29),
             compile: vec!["cuda-12".into()],
             written: 9,
             free_bytes: Some(1 << 30),
@@ -1230,9 +1232,11 @@ mod tests {
         answer(&mut a, update::Answer::Cost("rebuild".into(), Ok(c)));
         let s = render(&mut a, 137, 41);
         for want in [
-            "download     5.0 MiB",
-            "disk space   3.0 GiB, with 1.0 GiB free",
-            "to compile   1 package",
+            "download       5.0 MiB",
+            "disk space     3.0 GiB at first",
+            "after cleanup  about 512 MiB",
+            "free now       1.0 GiB",
+            "to compile     1 package",
             "▲ There isn't room for it",
             "▲ cuda-12: this machine would compile it",
         ] {
@@ -1454,8 +1458,8 @@ mod tests {
         let s = render(&mut a, 137, 41);
         assert!(
             s.contains("▲ no network")
-                && s.contains("→ rebuild now")
-                && s.contains("→ look for updates again"),
+                && s.contains("→ your config edits")
+                && s.contains("→ check for updates again"),
             "{s}"
         );
         press(&mut a, KeyCode::Up);

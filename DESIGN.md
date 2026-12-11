@@ -1297,7 +1297,10 @@ An update is **your next generation**, so that's where it is: the row
   most is small files NixOS writes for every machine; a recipe with source
   code that doesn't call itself quick (`preferLocalBuild`) is compiling, and
   only that is listed. 15 s, and it leaves recipes in the store (4,500 of
-  them for a new release), which is why it asks first.
+  them for a new release), which is why it asks first. The disk space is
+  what's needed at first, since old versions stay beside new ones; "after
+  cleanup" takes off what only system generations keep and the download has
+  another version of. It's an estimate, and errs on the high side.
 - **It doesn't update.** `c` has the commands, for channels or a flake.
 - **Never by itself.** Not even the check: home only says how old your
   nixpkgs is, from its date, once that is a month.

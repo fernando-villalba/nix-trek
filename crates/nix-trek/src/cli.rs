@@ -586,11 +586,14 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
     }
     if let Some(c) = &doc.cost {
         let free = c.free_bytes.map(|f| format!(" ({} free)", bytes(f)));
+        let after = c.after_cleanup_bytes.filter(|a| *a < c.disk_bytes);
+        let after = after.map(|a| format!(", about {} once old generations go", bytes(a)));
         let _ = writeln!(
             o,
-            "it would take a download of {}, and {} on disk{}",
+            "it would take a download of {}, and {} on disk{}{}",
             bytes(c.download_bytes),
             bytes(c.disk_bytes),
+            after.unwrap_or_default(),
             free.unwrap_or_default()
         );
         if !c.fits() {

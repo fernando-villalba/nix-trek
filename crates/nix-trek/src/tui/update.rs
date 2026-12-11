@@ -203,10 +203,13 @@ impl App {
             Some(Ok(c)) => c.clone(),
             _ => Check::default(),
         };
+        let Some(here) = self.data.clone() else {
+            return;
+        };
         let machine = self.update.machine().map(String::from);
         let (tx, round) = (self.tx.clone(), self.update.round);
         std::thread::spawn(move || {
-            let r = cost::cost(&config, &check, &target, machine.as_deref());
+            let r = cost::cost(&config, &check, &target, machine.as_deref(), &here);
             let _ = tx.send(Msg::Update(round, Box::new(Answer::Cost(name, r))));
         });
     }
@@ -275,11 +278,13 @@ pub fn rows(u: &Update, places: &[Place]) -> Vec<Row> {
         }
         rows.push(Row::Note(String::new()));
     }
-    rows.push(Row::divider("what you could do", ""));
+    rows.push(Row::divider("preview changes", "nothing gets installed"));
     rows.extend((0..u.targets().len()).map(|i| Row::Link(Link::Preview(i))));
     if let Some(Err(e)) = &u.check {
         rows.push(Row::Said(e.clone()));
     }
+    // The one thing here that isn't a preview.
+    rows.push(Row::Note(String::new()));
     rows.push(Row::Link(Link::LookForUpdate));
 
     let Some(name) = &u.shown else { return rows };
@@ -323,11 +328,26 @@ fn costs(u: &Update, p: &Preview) -> Vec<Row> {
                     _ => bytes(c.download_bytes),
                 },
             );
-            let free = c.free_bytes.map(|f| format!(", with {} free", bytes(f)));
             fact(
                 "disk space",
-                format!("{}{}", bytes(c.disk_bytes), free.unwrap_or_default()),
+                match c.after_cleanup_bytes {
+                    Some(a) if a < c.disk_bytes => format!("{} at first", bytes(c.disk_bytes)),
+                    _ => bytes(c.disk_bytes),
+                },
             );
+            if let Some(a) = c.after_cleanup_bytes.filter(|a| *a < c.disk_bytes) {
+                fact(
+                    "after cleanup",
+                    match a {
+                        0 => "no more than now".into(),
+                        _ => format!("about {}", bytes(a)),
+                    },
+                );
+            }
+            // Only when it's getting tight.
+            if let Some(f) = c.free_bytes.filter(|f| *f < c.disk_bytes * 2) {
+                fact("free now", bytes(f));
+            }
             fact(
                 "to compile",
                 match c.compile.len() as u64 {
@@ -355,9 +375,34 @@ fn costs(u: &Update, p: &Preview) -> Vec<Row> {
 /// "download      325 MiB"
 pub fn fact_row(t: &Theme, label: &str, value: &str, w: usize) -> Line<'static> {
     Line::from(vec![
-        Span::styled(format!("  {label:<13}"), t.muted()),
-        Span::raw(ellipsize(value, w.saturating_sub(15))),
+        Span::styled(format!("  {label:<15}"), t.muted()),
+        Span::raw(ellipsize(value, w.saturating_sub(17))),
     ])
+}
+
+/// What one of those means.
+pub fn fact_card(t: &Theme, label: &str, value: &str, w: usize) -> Vec<Line<'static>> {
+    let what: &[&str] = match label {
+        "download" => &["What Nix would fetch. Anything you have already isn't counted."],
+        "disk space" => &[
+            "What it adds to the disk. The versions you have now stay beside the new ones, so that you can go back.",
+            "Anything you have already isn't counted, and what you could clean up now makes no difference to it.",
+        ],
+        "after cleanup" => &[
+            "About how much of that would be left once you delete your old generations and clean up (x). The old versions go then, and you can't go back to them any more.",
+            "It's a guess from the names of packages, and often less: some of what is downloaded is only needed for the update itself.",
+        ],
+        "free now" => &["Room left on the disk your store is on."],
+        _ => &[
+            "What no cache has ready-made, so that this machine would have to make it from source code. Something small takes minutes; a browser or a kernel takes hours.",
+        ],
+    };
+    let mut out = vec![
+        Line::from(Span::styled(format!("{label}: {value}"), t.heading())),
+        Line::from(""),
+    ];
+    out.extend(paras(t, what, w));
+    out
 }
 
 pub fn cost_label(app: &App) -> String {
@@ -513,7 +558,7 @@ pub fn target_row(app: &App, i: usize, w: usize) -> Line<'static> {
         return Line::default();
     };
     let what = match target.kind {
-        Kind::Rebuild => "rebuild now, with your edits".into(),
+        Kind::Rebuild => "your config edits".into(),
         Kind::Release => format!("{}, a newer release", release_name(target)),
         Kind::Unstable => "unstable, newest but less tested".into(),
         Kind::Latest => format!("the latest {}", target.name),
@@ -540,7 +585,7 @@ pub fn target_row(app: &App, i: usize, w: usize) -> Line<'static> {
             }
             Some(Ok(_)) => ("▸", t.accent(), ""),
             Some(Err(_)) => ("→", t.accent(), "try again"),
-            None => ("→", t.accent(), "see what would change"),
+            None => ("→", t.accent(), ""),
         }
     };
     let what_w = what.width();
@@ -565,8 +610,8 @@ pub fn look_label(app: &App) -> String {
         return format!("  {s} asking what the latest is…");
     }
     match u.check {
-        None => "  → look for updates".into(),
-        Some(_) => "  → look for updates again".into(),
+        None => "  → check for updates".into(),
+        Some(_) => "  → check for updates again".into(),
     }
 }
 

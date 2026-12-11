@@ -269,7 +269,7 @@ pub enum Row {
     Input(usize),
     Worry(usize),
     Copies(usize),
-    /// A thing and what it is, with nothing to select.
+    /// A thing and what it is.
     Fact(&'static str, String),
     /// Something Nix said; the inspector has all of it.
     Said(String),
@@ -302,7 +302,6 @@ impl Row {
         !matches!(
             self,
             Row::Note(_)
-                | Row::Fact(..)
                 | Row::Section(_)
                 | Row::Divider { .. }
                 | Row::SharingHeading
@@ -1027,7 +1026,12 @@ impl App {
                 Some(p) => down(d, p),
                 None => return,
             },
-            Row::Said(_) | Row::Piece(_) | Row::Setting(..) | Row::Input(_) | Row::Copies(_) => {
+            Row::Said(_)
+            | Row::Fact(..)
+            | Row::Piece(_)
+            | Row::Setting(..)
+            | Row::Input(_)
+            | Row::Copies(_) => {
                 return;
             }
             Row::Worry(i) => {
@@ -1088,7 +1092,6 @@ impl App {
                 None => return,
             },
             Row::Note(_)
-            | Row::Fact(..)
             | Row::Section(_)
             | Row::Divider { .. }
             | Row::SharingHeading
@@ -1196,9 +1199,12 @@ impl App {
             Row::Group(_) => self.sharing.is_some(),
             Row::Package(p) => p.path.is_some(),
             Row::Change(_, p) => p.is_some(),
-            Row::Said(_) | Row::Piece(_) | Row::Setting(..) | Row::Input(_) | Row::Copies(_) => {
-                false
-            }
+            Row::Said(_)
+            | Row::Fact(..)
+            | Row::Piece(_)
+            | Row::Setting(..)
+            | Row::Input(_)
+            | Row::Copies(_) => false,
             r => r.selectable(),
         })
     }

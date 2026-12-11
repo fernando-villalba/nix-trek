@@ -2,12 +2,14 @@
 //! what no cache has, so that this machine would have to compile it. Nix
 //! knows: it's asked to build the system without doing it.
 
+use std::collections::BTreeSet;
 use std::process::{Command, Stdio};
 
 use serde::Serialize;
 
 use crate::installed::{Config, base};
-use crate::roots::printable;
+use crate::load::Loaded;
+use crate::roots::{Category, printable};
 use crate::store::name_of;
 use crate::update::{Check, Kind, Target};
 
@@ -16,6 +18,9 @@ pub struct Cost {
     pub download_bytes: u64,
     /// What that comes to once it's unpacked.
     pub disk_bytes: u64,
+    /// About how much of that is still there once the old generations are
+    /// deleted, and what it replaces with them. `None`: no telling.
+    pub after_cleanup_bytes: Option<u64>,
     pub downloads: usize,
     /// What would be compiled here, by name.
     pub compile: Vec<String>,
@@ -70,6 +75,7 @@ pub fn cost(
     check: &Check,
     target: &Target,
     machine: Option<&str>,
+    here: &Loaded,
 ) -> Result<Cost, String> {
     let all = command(config, check, target, machine);
     let out = Command::new(&all[0])
@@ -87,7 +93,10 @@ pub fn cost(
     let mut c = Cost {
         download_bytes: plan.download,
         disk_bytes: plan.unpacked,
-        downloads: plan.fetched,
+        downloads: plan.fetched.len(),
+        // Your own edits add things far more than they replace them.
+        after_cleanup_bytes: (target.kind != Kind::Rebuild)
+            .then(|| plan.unpacked.saturating_sub(replaced(here, &plan.fetched))),
         free_bytes: free("/nix/store"),
         ..Cost::default()
     };
@@ -109,7 +118,7 @@ pub fn cost(
 #[derive(Debug, Default, PartialEq)]
 struct Plan {
     built: Vec<String>,
-    fetched: usize,
+    fetched: Vec<String>,
     download: u64,
     unpacked: u64,
 }
@@ -126,7 +135,7 @@ fn parse(said: &str) -> Plan {
             if building && path.ends_with(".drv") {
                 p.built.push(path.to_string());
             } else if fetching && path.starts_with('/') {
-                p.fetched += 1;
+                p.fetched.push(path.to_string());
             }
             continue;
         }
@@ -188,6 +197,33 @@ fn what_kind(recipe: &str) -> Work {
     }
 }
 
+/// What the new versions stand in for: the same things, in other versions,
+/// that only system generations keep.
+fn replaced(here: &Loaded, fetched: &[String]) -> u64 {
+    let new: BTreeSet<String> = fetched
+        .iter()
+        .map(|p| unversioned(name_of(base(p))))
+        .collect();
+    let system = Category::SystemGenerations.bit();
+    let running = Category::RunningPrograms.bit();
+    let s = &here.snapshot;
+    (0..s.len() as u32)
+        // Programs exit; at the latest when it restarts.
+        .filter(|&p| here.analysis.mask[p as usize] & !running == system)
+        .filter(|&p| !s.is_derivation(p) && new.contains(&unversioned(s.display_name(p))))
+        .map(|p| s.nar_size[p as usize])
+        .sum()
+}
+
+/// `gcc-14.3.0-lib` → `gcc--lib`: which part of which package.
+fn unversioned(name: &str) -> String {
+    let (_, version) = crate::history::package(name);
+    match version.is_empty() {
+        true => name.to_string(),
+        false => name.replacen(&version, "", 1),
+    }
+}
+
 /// Room left on the disk that has a folder.
 fn free(dir: &str) -> Option<u64> {
     let out = Command::new("df").args(["-Pk", dir]).output().ok()?;
@@ -217,7 +253,7 @@ mod tests {
              \x20 /nix/store/c-jq\n",
         );
         assert_eq!(p.built, ["/nix/store/a-hello.drv", "/nix/store/b-etc.drv"]);
-        assert_eq!((p.fetched, p.download), (1, 1_572_864));
+        assert_eq!((p.fetched.len(), p.download), (1, 1_572_864));
         assert_eq!(p.unpacked, 536_870_912);
         assert_eq!(parse(""), Plan::default());
         assert_eq!(bytes("12 B download"), Some(12));
@@ -257,6 +293,26 @@ mod tests {
         let c = command(&flake, &check, &Target::rebuild(), Some("x")).join(" ");
         assert!(c.contains("/cfg#nixosConfigurations.\"x\".config"));
         assert!(!c.contains("--override-input"));
+    }
+
+    #[test]
+    fn new_versions_stand_in_for_old_ones() {
+        let l = crate::fixture::loaded();
+        let size = |n: &str| {
+            let s = &l.snapshot;
+            let all = 0..s.len() as u32;
+            all.filter(|&p| s.display_name(p) == n)
+                .map(|p| s.nar_size[p as usize])
+                .sum::<u64>()
+        };
+        let new = |n: &str| vec![format!("/nix/store/{}-{n}", "9".repeat(32))];
+        // Both old ones, in two system generations.
+        let both = size("firefox-146.0") + size("firefox-145.0");
+        assert!(both > 0);
+        assert_eq!(replaced(&l, &new("firefox-147.0")), both);
+        assert_eq!(replaced(&l, &new("firefox-147.0-man")), 0);
+        assert_eq!(unversioned("gcc-14.3.0-lib"), unversioned("gcc-16.2.0-lib"));
+        assert_ne!(unversioned("gcc-14.3.0-lib"), unversioned("gcc-14.3.0"));
     }
 
     #[test]

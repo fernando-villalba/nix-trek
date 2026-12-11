@@ -735,7 +735,11 @@ fn preview(run: &Run, kind: Kind, cost: bool) -> ExitCode {
     let cost = match (target, &preview) {
         (Some(t), Some(p)) if cost => {
             say("working out what it would take…");
-            let r = trek_core::cost::cost(&config, &check, t, p.machine.as_deref());
+            let here = match run.load() {
+                Ok(l) => l,
+                Err(e) => return e,
+            };
+            let r = trek_core::cost::cost(&config, &check, t, p.machine.as_deref(), &here);
             say("");
             match r {
                 Ok(c) => Some(c),

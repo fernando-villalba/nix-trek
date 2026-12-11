@@ -366,7 +366,7 @@ it would take.
     "machine": null,
     "same": 20, "yours_same": 0, "kernel": ["6.18.66", "6.18.67"], "warnings": [], "problems": []
   },
-  "cost": {"download_bytes": 340483768, "disk_bytes": 1484919930, "downloads": 433,
+  "cost": {"download_bytes": 340483768, "disk_bytes": 1484919930, "after_cleanup_bytes": 546308096, "downloads": 433,
            "compile": [], "written": 186, "free_bytes": 543569944576}
 }
 ```
@@ -386,6 +386,7 @@ it would take.
 | `same`, `yours_same` | packages that stay as they are |
 | `cost` | with `--cost`; otherwise `null` |
 | `cost.disk_bytes` | the download, unpacked |
+| `cost.after_cleanup_bytes` | about how much of that is left once old generations are deleted and cleaned up; `null` for `--rebuild` |
 | `cost.compile` | what this machine would have to compile, since no cache has it ready-made |
 | `cost.written` | small files NixOS makes for this machine alone |
 | `preview.rebuild` | with `--rebuild`, the rest of what would change; otherwise `null` |
