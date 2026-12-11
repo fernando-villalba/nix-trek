@@ -559,11 +559,13 @@ fn assemble(r: Read, dir: &str) -> YourConfig {
     let mut by_file: Vec<ReadFile> = Vec::new();
     for f in r.files {
         match by_file.iter_mut().find(|b| b.file == f.file) {
-            // One file can be several people's, or brought in twice.
+            // One file can be several people's, or brought in twice: a
+            // line is shown once, unless it comes to something else.
             Some(b) => {
                 for s in f.settings {
                     let same = |o: &Setting| (&o.name, o.line) == (&s.name, s.line);
-                    if !b.settings.iter().any(|o| same(o) && o.home != s.home) {
+                    let twice = |o: &Setting| same(o) && (o.home != s.home || o.value == s.value);
+                    if !b.settings.iter().any(twice) {
                         b.settings.push(s);
                     }
                 }
@@ -1153,6 +1155,8 @@ mod tests {
             files: vec![
                 file("/nix/store/a-source/flake.nix", &[9]),
                 file("/nix/store/a-source/x.nix", &[1]),
+                file("/nix/store/a-source/flake.nix", &[4]),
+                // Brought in twice.
                 file("/nix/store/a-source/flake.nix", &[4]),
             ],
             options: vec![],
