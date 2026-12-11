@@ -479,7 +479,10 @@ fn changed(p: &Path) -> Option<SystemTime> {
 
 /// Has Nix read it. Takes a second or so; builds and downloads nothing.
 pub fn read_config(config: &Config) -> Result<YourConfig, String> {
-    read_settings(config).map_err(|e| explain(config, &e, true))
+    let mut c = read_settings(config).map_err(|e| explain(config, &e, true))?;
+    // Why part of it can't be is said the same way.
+    c.problem = c.problem.map(|e| explain(config, &e, true));
+    Ok(c)
 }
 
 fn read_settings(config: &Config) -> Result<YourConfig, String> {

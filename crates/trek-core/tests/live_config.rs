@@ -331,6 +331,7 @@ fn a_default_built_first_leaves_the_rest_readable() {
         )],
     );
     let c = read(&f).expect("read in part");
-    assert!(c.problem.is_some());
+    let problem = c.problem.as_deref().unwrap_or_default();
+    assert!(problem.contains("import from derivation"), "{problem}");
     assert!(all(&c).contains(&"configuration.nix: my.x".to_string()));
 }
