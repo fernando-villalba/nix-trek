@@ -20,7 +20,7 @@ with different vocabularies. nix-trek puts it in one place:
 - **See an update before you make it.** On NixOS, Generations has one more
   at the top, "next": which packages an update would change, or a newer
   release. Nothing is built or installed to find out.
-- **Search everything.** `/` looks in your store and in all of nixpkgs: by
+- **Search everything.** `s` looks in your store and in all of nixpkgs: by
   name, by command (`pg_isready` is in `postgresql`) or by purpose. Then
   it gives you the command to try it, install it or add it to your config.
 - **The Nix command behind every view**, one key away (`c`). Where Nix has no command for it, nix-trek says so.
@@ -67,7 +67,7 @@ whenever the store changes, for desktop widgets. Piped output is plain
 tab-separated text.
 
 In the app: Enter shows what the selection needs (keep going down), `w`
-asks why it's here, `x` cleans up, `f` lists what removing a root would free, `/` searches your store and nixpkgs, and `c`
+asks why it's here, `x` cleans up, `f` lists what removing a root would free, `/` filters the list on screen, `o` sorts it, `s` searches your store and nixpkgs, and `c`
 lists the Nix commands for what you're looking at, each explained, ready to copy.
 Space leads to every root, and to the sharing map: shared space grouped by
 exactly which roots keep it. `?` explains the page you are on, and Nix
@@ -75,7 +75,7 @@ itself, using your own system's numbers. The key bar shows only the keys that wo
 selected row.
 
 Nix hides from normal users which running program holds a path. Pass
-`--sudo` (or press `s` in the app) to name them: only `nix-store --gc
+`--sudo` (or "name hidden programs" in the app's list of roots) to name them: only `nix-store --gc
 --print-roots` runs elevated, never nix-trek itself.
 
 Searching nixpkgs takes a list of what is in it, which nix-trek downloads

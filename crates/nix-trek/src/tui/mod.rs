@@ -12,6 +12,7 @@ mod inspector;
 mod lists;
 mod map;
 mod menu;
+mod narrow;
 mod rows;
 mod source;
 mod theme;
@@ -160,14 +161,14 @@ fn on_key(app: &mut App, k: KeyEvent) {
     if app.typing {
         match k.code {
             KeyCode::Char('c') if ctrl => app.quit = true,
-            KeyCode::Char(c) => app.edit_search(|q| q.push(c)),
-            KeyCode::Backspace => app.edit_search(|q| {
+            KeyCode::Char(c) => app.edit_text(|q| q.push(c)),
+            KeyCode::Backspace => app.edit_text(|q| {
                 q.pop();
             }),
             KeyCode::Down => app.move_by(1),
             KeyCode::Up => app.move_by(-1),
-            KeyCode::Enter => app.typing = false,
-            KeyCode::Esc => app.cancel_search(),
+            KeyCode::Enter => app.done_typing(),
+            KeyCode::Esc => app.cancel_typing(),
             _ => {}
         }
         return;
@@ -220,10 +221,11 @@ fn on_key(app: &mut App, k: KeyEvent) {
         KeyCode::Char('x') => app.clean_up(),
         KeyCode::Char('u') if find::can_update(app) => app.get_list(),
         KeyCode::Char(' ') if app.level().view == app::View::Cleanup => app.open(),
-        KeyCode::Char('d') if app.level().view == app::View::Cleanup => app.tick_by_date(),
         KeyCode::Char(' ') if app.level().view == app::View::Generations => app.mark(),
         KeyCode::Char('d') => app.compare(),
-        KeyCode::Char('/') => app.start_search(),
+        KeyCode::Char('/') => app.start_filter(),
+        KeyCode::Char('s') => app.start_search(),
+        KeyCode::Char('o') => app.next_order(),
         // Home has neither a map to swap nor an inspector to hide.
         KeyCode::Char('i') if app.level().view == app::View::Home => {}
         KeyCode::Char('i') => {
@@ -235,16 +237,6 @@ fn on_key(app: &mut App, k: KeyEvent) {
         KeyCode::Char('r') => {
             app.refresh();
             app.toast("refreshing…".into());
-        }
-        KeyCode::Char('s') => {
-            let hidden = app.data.as_ref().is_some_and(|d| d.hidden_roots() > 0);
-            if app.sudo != Sudo::No {
-                app.toast("already reading roots with sudo".into());
-            } else if hidden {
-                app.want_sudo = true;
-            } else {
-                app.toast("no roots are hidden; nothing to gain from sudo".into());
-            }
         }
         KeyCode::Char('c') => match menu::command_menu(app) {
             Some(m) => app.command = Some(m),
@@ -324,6 +316,10 @@ pub fn snapshot(opts: LoadOptions, size: &str, keys: &str, flake: &str) -> Resul
             "down" => KeyCode::Down,
             "up" => KeyCode::Up,
             "tab" => KeyCode::Tab,
+            "home" => KeyCode::Home,
+            "end" => KeyCode::End,
+            "pagedown" => KeyCode::PageDown,
+            "pageup" => KeyCode::PageUp,
             "space" => KeyCode::Char(' '),
             c if c.chars().count() == 1 => KeyCode::Char(c.chars().next().unwrap()),
             other => return Err(format!("unknown key `{other}`")),
@@ -520,7 +516,7 @@ mod tests {
     fn search_then_why_then_needs() {
         let mut a = app();
         // Typing a search: letters go to the query, even q.
-        press(&mut a, KeyCode::Char('/'));
+        press(&mut a, KeyCode::Char('s'));
         typed(&mut a, "qglibc");
         assert!(!a.quit);
         assert!(render(&mut a, 130, 32).contains("nothing with that name"));
@@ -633,7 +629,7 @@ mod tests {
     fn esc_while_typing_cancels_the_search() {
         let mut a = app();
         let before = a.stack.len();
-        press(&mut a, KeyCode::Char('/'));
+        press(&mut a, KeyCode::Char('s'));
         typed(&mut a, "fire");
         assert_eq!(a.stack.len(), before + 1);
         press(&mut a, KeyCode::Esc);
@@ -735,11 +731,11 @@ mod tests {
         let out = render(&mut app, 160, 40);
         let bar = out.lines().rev().find(|l| l.contains("move")).unwrap();
         assert!(
-            bar.contains("w why") && bar.contains("f frees") && bar.contains("y copy"),
+            bar.contains("w why") && bar.contains("f frees") && bar.contains("/ filter"),
             "{bar}"
         );
         // A path that is no root's target: why, but no frees.
-        press(&mut app, KeyCode::Char('/'));
+        press(&mut app, KeyCode::Char('s'));
         for c in "ripgrep".chars() {
             press(&mut app, KeyCode::Char(c));
         }
@@ -822,7 +818,7 @@ mod tests {
         let d = trek_core::load::Loaded::from_parts(snap, vec![], trek_core::fixture::system());
         let mut app = App::new_with(d, Theme::new(true, true));
         app.rebuild_rows();
-        press(&mut app, KeyCode::Char('/'));
+        press(&mut app, KeyCode::Char('s'));
         for c in "moo-1".chars() {
             press(&mut app, KeyCode::Char(c));
         }
@@ -961,7 +957,7 @@ mod tests {
         let mut a = app();
         let l = trek_core::nixpkgs::Packages::sample();
         a.list = find::List::Ready(std::sync::Arc::new(l));
-        press(&mut a, KeyCode::Char('/'));
+        press(&mut a, KeyCode::Char('s'));
         q.chars().for_each(|c| press(&mut a, KeyCode::Char(c)));
         press(&mut a, KeyCode::Enter);
         a
@@ -1577,13 +1573,11 @@ mod tests {
         assert!(s.contains("clean up: free 391 MiB"), "{s}");
         press(&mut a, KeyCode::Enter);
         assert!(a.ticked.is_empty());
-        // All of them, by date, and none.
-        for k in ['a', 'd'] {
-            press(&mut a, KeyCode::Char(k));
-            assert_eq!(a.ticked.len(), 1);
-            press(&mut a, KeyCode::Char(k));
-            assert!(a.ticked.is_empty());
-        }
+        // All of them, and none.
+        press(&mut a, KeyCode::Char('a'));
+        assert_eq!(a.ticked.len(), 1);
+        press(&mut a, KeyCode::Char('a'));
+        assert!(a.ticked.is_empty());
     }
 
     #[test]
@@ -1606,6 +1600,113 @@ mod tests {
             }
             assert_eq!(a.level().offset, 0, "{key:?}");
         }
+    }
+
+    #[test]
+    fn a_filter_shows_what_matches_under_its_heading() {
+        let mut a = app();
+        press(&mut a, KeyCode::Char('3'));
+        press(&mut a, KeyCode::Down);
+        press(&mut a, KeyCode::Char('/'));
+        // Letters that are keys elsewhere, too.
+        typed(&mut a, "Firefox q");
+        assert!(!a.quit);
+        press(&mut a, KeyCode::Backspace);
+        press(&mut a, KeyCode::Backspace);
+        let s = render(&mut a, 137, 41);
+        for want in ["/ Firefox█", "1 match", "system ─", "● 2", "type to filter"] {
+            assert!(s.contains(want), "{want}:\n{s}");
+        }
+        assert!(!s.contains("alice's profile"), "{s}");
+        // It stays while you look around, and over a reload.
+        press(&mut a, KeyCode::Enter);
+        assert!(!a.typing);
+        press(&mut a, KeyCode::Enter);
+        a.rebuild_rows();
+        press(&mut a, KeyCode::Esc);
+        let s = render(&mut a, 137, 41);
+        assert!(
+            s.contains("/ Firefox ") && s.contains("esc show all"),
+            "{s}"
+        );
+        // Esc clears it, with the cursor on the same thing.
+        let on = a.selected_row().cloned();
+        press(&mut a, KeyCode::Esc);
+        assert_eq!(a.selected_row().cloned(), on);
+        assert!(render(&mut a, 137, 41).contains("alice's profile"));
+        for (w, h) in [(60, 16), (80, 24), (320, 75)] {
+            press(&mut a, KeyCode::Char('/'));
+            render(&mut a, w, h);
+            press(&mut a, KeyCode::Esc);
+        }
+    }
+
+    #[test]
+    fn a_filter_that_matches_nothing_can_search_everything() {
+        let mut a = app();
+        press(&mut a, KeyCode::Char('3'));
+        press(&mut a, KeyCode::Char('/'));
+        typed(&mut a, "cowsay");
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("0 matches"), "{s}");
+        assert!(s.contains("search your store and nixpkgs"), "{s}");
+        press(&mut a, KeyCode::Enter);
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("cowsay-3.8.4"), "{s}");
+        press(&mut a, KeyCode::Esc);
+        press(&mut a, KeyCode::Esc);
+        assert!(a.level().narrow.filter.is_empty());
+        // Nothing is hidden where things are ticked.
+        press(&mut a, KeyCode::Char('x'));
+        press(&mut a, KeyCode::Char('/'));
+        assert!(matches!(a.level().view, app::View::Search(_)));
+    }
+
+    #[test]
+    fn lists_sort_another_way() {
+        let mut a = app();
+        press(&mut a, KeyCode::Char('4'));
+        let garbage = |r: &app::Row| *r == app::Row::Bucket(app::Bucket::Garbage);
+        let at = a.level().rows.iter().position(garbage).unwrap();
+        a.move_to(at);
+        press(&mut a, KeyCode::Enter);
+        let names = |a: &App| -> Vec<String> {
+            let d = a.data.as_ref().unwrap();
+            let paths = a.level().rows.iter().filter_map(|r| r.path());
+            paths
+                .map(|p| d.snapshot.display_name(p).to_string())
+                .collect()
+        };
+        assert_eq!(names(&a), ["gcc-15.3.0", "python3-3.13.12"]);
+        press(&mut a, KeyCode::Char('/'));
+        typed(&mut a, "gcc");
+        assert_eq!(names(&a), ["gcc-15.3.0"]);
+        press(&mut a, KeyCode::Esc);
+        // Everything, when it's what is looked through.
+        press(&mut a, KeyCode::Char('3'));
+        press(&mut a, KeyCode::Enter);
+        press(&mut a, KeyCode::Char('a'));
+        let bigger = names(&a);
+        press(&mut a, KeyCode::Char('o'));
+        let mut sorted = bigger.clone();
+        sorted.sort();
+        assert_eq!(names(&a), sorted);
+        assert!(render(&mut a, 137, 41).contains("by name"));
+        press(&mut a, KeyCode::Char('o'));
+        assert_eq!(names(&a), bigger);
+    }
+
+    #[test]
+    fn the_roots_list_can_name_hidden_programs() {
+        let mut a = app();
+        to_roots(&mut a);
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("name hidden programs"), "{s}");
+        // The cursor doesn't start on it.
+        assert!(matches!(a.selected_row(), Some(app::Row::Holder(_))));
+        press(&mut a, KeyCode::Up);
+        press(&mut a, KeyCode::Enter);
+        assert!(a.want_sudo);
     }
 
     #[test]

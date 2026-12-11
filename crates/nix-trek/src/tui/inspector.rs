@@ -111,6 +111,14 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
             &t,
             "A root tells Nix to keep something. This lists them all, with what you would get back by removing each.",
         )],
+        Some(Row::Link(Link::SearchFor)) => vec![para(
+            &t,
+            "The filter only looks at this page. A search looks through everything in your store, and all of nixpkgs.",
+        )],
+        Some(Row::Link(Link::ShowPrograms)) => vec![para(
+            &t,
+            "Nix keeps whatever a running program uses, but names other people's programs only to the administrator. This asks for your password, then has Nix list them. Nothing else runs with it.",
+        )],
         Some(Row::Link(Link::Sharing)) => vec![para(
             &t,
             "Much of the store is needed by several roots at once. This shows which roots share what: none of it can go until all of them do.",
@@ -481,7 +489,7 @@ pub(super) fn verdict(d: &Loaded, i: usize) -> String {
         }
         RootKind::RunningProgram => {
             if roots.iter().any(|r| r.hidden) {
-                "In use by a running program; freed once it exits. Press s to see which (sudo)."
+                "In use by a running program; freed once it exits. The list of roots, under space, can say which: it takes sudo."
                     .into()
             } else {
                 "In use by a running program; freed once it exits.".into()

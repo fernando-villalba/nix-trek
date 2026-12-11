@@ -502,7 +502,7 @@ definition of `environment.systemPackages`, the file it is in.
 | What | How |
 |---|---|
 | the garbage: what nothing needs | always goes |
-| an older generation | goes if you tick it: one by one, `a` all older, `d` by date |
+| an older generation | goes if you tick it: one by one, by group, or `a` all older |
 | a generation newer than the one in use (you went back) | only by hand, one by one |
 | the one in use, the one running, the one booted | never; Nix itself only protects the first |
 | a project's `result` links and dev shells | goes if you tick it, or with `--projects` |
@@ -566,9 +566,29 @@ definition of `environment.systemPackages`, the file it is in.
   not garbage.
 - Not offered: deleting `result` links and dev shells. They are your files.
 
+### Filter and sort (2026-12-11)
+
+`/` filters the list on screen as you type, as it does in most terminal
+programs; `s` searches everything. It looks at what a row says and where it
+comes from: a package's file or setting, a generation's changes. All the words
+have to match. Rows stay under their headings, and those with nothing left go.
+Nothing found: Enter searches everything for the same words. Esc clears it.
+
+- Not on Clean up: what is ticked out of sight would still be deleted. Not
+  on home or Space, which are short.
+- `o` sorts: Installed by name, size or where it comes from; roots by what
+  they free, size with deps or name; lists of paths by size or name. Not
+  Generations (by date) or Config (as written): their order means something.
+- A list cut short at 500 rows is filtered and sorted whole.
+- No categories ("browsers"): Nix has none to go by.
+- On Installed, Generations and Config the heading above stays on top.
+- **Keys**: the bar shows ten at most, `?` the rest. A key means one thing.
+  `d` by date is gone (groups do it), and so is `s` for sudo: naming hidden
+  programs is rare, so it's a line in the list of roots.
+
 ### Finding packages (built 2026-12-10)
 
-`/` is one search over two places: what is in the store, then all of
+`s` is one search over two places: what is in the store, then all of
 nixpkgs. You shouldn't have to know whether you have something before you
 can look for it.
 
@@ -775,7 +795,7 @@ N roots, directly or through other paths"), or "no other root needs it".
 "Kept alive by" always means every root whose closure contains the path,
 not its immediate parents; those are "used directly by".
 
-**Search (`/`)** filters the whole store by name as you type, live paths
+**Search (`s`)** looks through the whole store by name as you type, live paths
 first, biggest first; Enter finishes typing, then `w` or Enter as anywhere.
 
 The original sketch of the why tab, from the notes' mockup, which the
@@ -1260,7 +1280,7 @@ normal user).
 - For either, the TUI suspends its screen so `sudo` can ask for the
   password normally, then resumes.
 
-Built in iteration 1: hidden roots are marked (CLI, JSON, TUI); `s` / `--sudo`
+Built in iteration 1: hidden roots are marked (CLI, JSON, TUI); a line in the list of roots / `--sudo`
 elevates only `nix-store --gc --print-roots`; the header shows "running as
 root" and a count of limits; a failed refresh keeps the last good reading
 instead of showing everything as garbage.
@@ -1471,7 +1491,7 @@ the screens.
 - The key bar shows only the keys that work on the selected row: no `w`
   or `y` on a bucket or a group, no `f` on a path no root points at.
 - In the app: the why view (`w`), what-it-needs (Enter) with "only via"
-  sizes, and `/` search over the whole store (section 7, Store). Measured
+  sizes, and search over the whole store (section 7, Store). Measured
   on a 100k-path store: needs 10 ms, why 5 ms, search 4 ms.
 
 ### Next, in order

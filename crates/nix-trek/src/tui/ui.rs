@@ -370,10 +370,13 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
         Layout::vertical([Constraint::Length(1), Constraint::Min(1)]).areas(inner);
     let w = inner.width as usize;
     let level = app.level();
-    f.render_widget(
-        Paragraph::new(view_heading(&t, d, &level.view, app.typing, all, w)),
-        head_area,
-    );
+    let filter = &level.narrow.filter;
+    let heading = if app.filtering() || !filter.is_empty() {
+        super::narrow::heading(&t, filter, app.filtering(), &level.rows, w)
+    } else {
+        view_heading(&t, d, &level.view, app.typing, all, w)
+    };
+    f.render_widget(Paragraph::new(heading), head_area);
 
     // The cleanup page's button comes after its list, and never scrolls
     // out of sight.
@@ -410,6 +413,22 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
     } else if selected >= level.offset + height {
         level.offset = selected + 1 - height;
     }
+    // The heading of what's on top stays in sight, over the first row.
+    let long = rows > height && height > 3;
+    let stays = long
+        && matches!(
+            level.view,
+            View::Installed | View::Config | View::Generations
+        );
+    let above = |l: &super::app::Level| {
+        let is = |r: &Row| matches!(r, Row::Place(_) | Row::Divider { .. });
+        let at = l.rows[..=l.offset].iter().rposition(is);
+        at.filter(|&h| stays && h < l.offset)
+    };
+    if selected == level.offset && above(level).is_some() {
+        level.offset -= 1;
+    }
+    let stuck = if stays { above(level) } else { None };
     let level = app.level();
     let sharing = app.sharing.as_ref();
     let value = |r: &Row| row_value(d, sharing, r);
@@ -438,7 +457,10 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
         }
     };
     let shown = level.offset..rows.saturating_sub(button).min(level.offset + height);
-    let lines: Vec<Line> = shown.map(draw_row).collect();
+    let top = level.offset;
+    let lines: Vec<Line> = shown
+        .map(|i| draw_row(stuck.filter(|_| i == top).unwrap_or(i)))
+        .collect();
     f.render_widget(Paragraph::new(lines), list_area);
     if let Some(area) = button_area {
         f.render_widget(Paragraph::new(draw_row(rows - 1)), area);
@@ -470,6 +492,12 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
             t.muted(),
         ));
     }
+    if let Some(o) = super::narrow::orders(&level.view).get(level.narrow.order)
+        && level.narrow.order > 0
+    {
+        let by = format!(" · by {}", o.name());
+        foot.push(Span::styled(by, t.muted()));
+    }
     if level.view == View::Space {
         let sum: u64 = d
             .analysis
@@ -499,7 +527,11 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
         return;
     }
     if app.typing {
-        let mut spans = vec![Span::styled(" type to search   ", t.muted())];
+        let what = match app.filtering() {
+            true => " type to filter   ",
+            false => " type to search   ",
+        };
+        let mut spans = vec![Span::styled(what, t.muted())];
         for (k, v) in [("↑↓", "move"), ("⏎", "done"), ("esc", "cancel")] {
             spans.push(Span::styled(k, t.accent()));
             spans.push(Span::styled(format!(" {v}  "), t.muted()));
@@ -526,12 +558,18 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
             Some(Row::Link(Link::GetList)) => "download",
             Some(Row::Link(Link::Preview(_))) => "preview",
             Some(Row::Link(Link::Cost)) => "ask",
+            Some(Row::Link(Link::SearchFor)) => "search",
+            Some(Row::Link(Link::ShowPrograms)) => "ask",
             _ => "open",
         };
         keys.push(("⏎", does));
     }
     if app.stack.len() > 1 {
         keys.push(("esc", "back"));
+    }
+    if !app.level().narrow.filter.is_empty() {
+        keys.retain(|(k, _)| *k != "esc");
+        keys.push(("esc", "show all"));
     }
     if app.can_why() {
         keys.push(("w", "why"));
@@ -543,7 +581,7 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
         keys.push(("b", "build needs"));
     }
     match app.level().view {
-        View::Cleanup => keys.extend([("a", "all older"), ("d", "by date"), ("x", "clean up")]),
+        View::Cleanup => keys.extend([("a", "all older"), ("x", "clean up")]),
         View::Generations => {
             if app.compare_with().is_some() {
                 keys.push(("d", &compare));
@@ -559,7 +597,18 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
         View::NeedsAll(_) | View::Build(_, true) => keys.push(("a", "direct only")),
         _ => {}
     }
-    keys.extend([("/", "search"), ("1-5", "tabs"), ("c", "nix commands")]);
+    match &app.level().view {
+        v if super::narrow::can_filter(v) => keys.push(("/", "filter")),
+        View::Search(_) => keys.push(("/", "change")),
+        _ => {}
+    }
+    if super::narrow::orders(&app.level().view).len() > 1 {
+        keys.push(("o", "sort"));
+    }
+    if !matches!(app.level().view, View::Search(_)) {
+        keys.push(("s", "search"));
+    }
+    keys.push(("c", "nix commands"));
     if app.can_why() {
         keys.push(("y", "copy path"));
     }
@@ -577,11 +626,10 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
         };
         keys.push(("i", if details { map } else { "details" }));
     }
-    if app.data.as_ref().is_some_and(|d| d.hidden_roots() > 0) {
-        keys.push(("s", "sudo roots"));
-    }
-    keys.extend([("r", "refresh"), ("?", "help"), ("q", "quit")]);
-    // Shed the least important keys until the bar fits; help and quit stay.
+    keys.extend([("?", "help"), ("q", "quit")]);
+    // Only so many, or none of them gets read: `?` has the rest. The least
+    // important go first; help and quit stay.
+    const MOST: usize = 10;
     let width = |ks: &[(&str, &str)]| {
         ks.iter()
             .map(|(k, v)| k.width() + v.width() + 3)
@@ -589,9 +637,9 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
             + 1
     };
     for drop in [
-        "u", "y", "r", "1-5", "s", "space", "i", "/", "b", "f", "c", "w", "a", "d",
+        "y", "b", "u", "s", "i", "w", "space", "o", "c", "/", "f", "a", "d",
     ] {
-        if width(&keys) <= area.width as usize {
+        if keys.len() <= MOST && width(&keys) <= area.width as usize {
             break;
         }
         keys.retain(|(k, _)| *k != drop);

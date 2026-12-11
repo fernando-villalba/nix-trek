@@ -93,7 +93,7 @@ fn page(view: &View) -> (&'static str, &'static str, Keys) {
                 ("↑↓", "choose something"),
                 ("⏎", "see more about it"),
                 ("1-5", "the pages"),
-                ("/", "search"),
+                ("s", "search"),
             ],
         ),
         View::Installed => (
@@ -102,6 +102,8 @@ fn page(view: &View) -> (&'static str, &'static str, Keys) {
             &[
                 DOWN,
                 WHY,
+                ("/", "filter: by name, or by file or setting"),
+                ("o", "sort by name, size or where it comes from"),
                 ("b", "what building it takes"),
                 ("r", "read your config again"),
             ],
@@ -127,6 +129,7 @@ fn page(view: &View) -> (&'static str, &'static str, Keys) {
                 ("space", "mark it, to compare another with it"),
                 ("f", "what removing it would free"),
                 ("x", "tick it for a cleanup"),
+                ("/", "filter: by number, or by a package that changed"),
                 WHY,
             ],
         ),
@@ -166,6 +169,7 @@ fn page(view: &View) -> (&'static str, &'static str, Keys) {
             "What your NixOS config sets, file by file, in the order it's written. It reads \
              your files; it never changes them.",
             &[
+                ("/", "filter: by setting or file"),
                 ("c", "edit the file, or read more about the setting"),
                 ("y", "copy the setting's name"),
                 ("r", "read your files again (it notices edits by itself)"),
@@ -178,7 +182,6 @@ fn page(view: &View) -> (&'static str, &'static str, Keys) {
             &[
                 ("⏎", "tick a generation, a group or a project, or not"),
                 ("a", "tick every older generation"),
-                ("d", "tick by date: press again for newer ones"),
                 ("x", "clean up (it asks first)"),
             ],
         ),
@@ -268,8 +271,8 @@ fn root(d: &Loaded) -> Topic {
     p.push(yours);
     if d.hidden_roots() > 0 {
         p.push(format!(
-            "{} of them are hidden: running programs Nix won't name without sudo. Press s \
-             on the main screen to see them.",
+            "{} of them are hidden: running programs Nix won't name without sudo. The \
+             list of roots, under space, can name them.",
             count(d.hidden_roots() as u64)
         ));
     }
@@ -683,10 +686,11 @@ fn all_keys(t: &Theme) -> Topic {
         ("d", "compare a generation with another (space: mark one)"),
         ("x", "clean up"),
         ("b", "what building this takes"),
-        ("/", "search your store, and all of nixpkgs"),
+        ("/", "filter the list on screen"),
+        ("o", "sort it another way"),
+        ("s", "search your store, and all of nixpkgs"),
         ("c", "the Nix commands for here"),
         ("y", "copy the selected store path"),
-        ("s", "name running programs, with sudo"),
         ("i", "show or hide the inspector"),
         ("r", "refresh (it also happens by itself)"),
         ("q  ctrl-c", "quit"),

@@ -11,6 +11,7 @@ use trek_core::sharing::Sharing;
 
 use super::app::{Asked, Bucket, Facts, GenRow, Link, PkgRow, ROW_LIMIT, Row, View};
 use super::find;
+use super::narrow::Narrow;
 
 pub(super) fn gen_rows(history: &[Profile], profile: usize) -> impl Iterator<Item = Row> + '_ {
     let gens = history[profile].generations.iter().enumerate();
@@ -107,10 +108,10 @@ pub(super) const GROUPS_SHOWN: usize = 200;
 pub(super) type Listing = (Vec<Row>, Option<usize>);
 
 /// No more rows than a list can hold.
-fn cap(mut rows: Vec<Row>) -> Listing {
+fn cap(mut rows: Vec<Row>, limit: usize) -> Listing {
     let total = rows.len();
-    rows.truncate(ROW_LIMIT);
-    (rows, (total > ROW_LIMIT).then_some(total))
+    rows.truncate(limit);
+    (rows, (total > limit).then_some(total))
 }
 
 /// A page with only something to say.
@@ -126,27 +127,45 @@ pub(super) fn rows_for(
     sh: Option<&Sharing>,
     facts: Facts,
     view: &View,
+    n: &Narrow,
+) -> Listing {
+    if !n.active() {
+        return all_rows(d, ex, sh, &facts, view, ROW_LIMIT);
+    }
+    // All of them: what is looked for may be among the ones left out.
+    let (rows, truncated) = all_rows(d, ex, sh, &facts, view, usize::MAX);
+    let rows = super::narrow::narrow(rows, d, sh, &facts, view, n);
+    (rows, truncated)
+}
+
+fn all_rows(
+    d: &Loaded,
+    ex: &mut Option<Explorer>,
+    sh: Option<&Sharing>,
+    facts: &Facts,
+    view: &View,
+    limit: usize,
 ) -> Listing {
     match view {
-        View::Home => home(&facts),
-        View::Installed => installed_rows(&facts),
-        View::Generations => generations(&facts),
+        View::Home => home(facts),
+        View::Installed => installed_rows(facts),
+        View::Generations => generations(facts),
         View::Next => (super::update::rows(facts.update, facts.places), None),
-        View::Compare(..) => (super::compare::rows(&facts), None),
+        View::Compare(..) => (super::compare::rows(facts), None),
         View::Space => space(d),
         View::Config => {
             let rows = super::config::rows(facts.yours, facts.next, facts.next);
             (rows, None)
         }
-        View::AllRoots => all_roots(d, sh),
-        View::Group(names, running) => group(d, sh, names, *running),
-        View::Category(c) => category(d, *c),
-        View::Shared => shared(d),
-        View::Cleanup => (super::cleanup::rows(d, &facts), None),
-        View::Garbage => garbage(d),
-        View::Frees(base) => frees(d, base),
+        View::AllRoots => all_roots(d, sh, limit),
+        View::Group(names, running) => group(d, sh, names, *running, limit),
+        View::Category(c) => category(d, *c, limit),
+        View::Shared => shared(d, limit),
+        View::Cleanup => (super::cleanup::rows(d, facts), None),
+        View::Garbage => garbage(d, limit),
+        View::Frees(base) => frees(d, base, limit),
         View::Why(base) => why(d, ex, base),
-        View::Needs(base) => needs(d, ex, base),
+        View::Needs(base) => needs(d, ex, base, limit),
         View::Build(base, all) => building(d, ex, base, *all),
         View::NeedsAll(base) => needs_all(d, ex, base),
         View::Search(q) => find::rows(d, &facts.find, q),
@@ -230,9 +249,14 @@ fn space(d: &Loaded) -> Listing {
     (rows, None)
 }
 
-fn all_roots(d: &Loaded, sh: Option<&Sharing>) -> Listing {
+fn all_roots(d: &Loaded, sh: Option<&Sharing>, limit: usize) -> Listing {
     let a = &d.analysis;
-    let (mut rows, truncated) = cap((0..a.holders.len()).map(Row::Holder).collect());
+    let (holders, truncated) = cap((0..a.holders.len()).map(Row::Holder).collect(), limit);
+    let mut rows = Vec::new();
+    if d.hidden_roots() > 0 {
+        rows.push(Row::Link(Link::ShowPrograms));
+    }
+    rows.extend(holders);
     rows.push(Row::Note(String::new()));
     rows.push(Row::SharingHeading);
     match sh {
@@ -253,7 +277,13 @@ fn all_roots(d: &Loaded, sh: Option<&Sharing>) -> Listing {
     (rows, truncated)
 }
 
-fn group(d: &Loaded, sh: Option<&Sharing>, names: &[String], running: bool) -> Listing {
+fn group(
+    d: &Loaded,
+    sh: Option<&Sharing>,
+    names: &[String],
+    running: bool,
+    limit: usize,
+) -> Listing {
     let s = &d.snapshot;
     let Some(sh) = sh else {
         return empty("working out who shares what…");
@@ -289,11 +319,11 @@ fn group(d: &Loaded, sh: Option<&Sharing>, names: &[String], running: bool) -> L
         plural(paths.len() as u64, "path", "paths")
     )));
     let total = paths.len();
-    rows.extend(paths.into_iter().take(ROW_LIMIT).map(Row::Path));
-    (rows, (total > ROW_LIMIT).then_some(total))
+    rows.extend(paths.into_iter().take(limit).map(Row::Path));
+    (rows, (total > limit).then_some(total))
 }
 
-fn category(d: &Loaded, c: Category) -> Listing {
+fn category(d: &Loaded, c: Category, limit: usize) -> Listing {
     let a = &d.analysis;
     let rows: Vec<Row> = (0..a.holders.len())
         .filter(|&i| a.holders[i].category == c)
@@ -302,31 +332,48 @@ fn category(d: &Loaded, c: Category) -> Listing {
     if rows.is_empty() {
         empty("no roots of this kind")
     } else {
-        cap(rows)
+        let (mut rows, truncated) = cap(rows, limit);
+        if c == Category::RunningPrograms && d.hidden_roots() > 0 {
+            rows.insert(0, Row::Link(Link::ShowPrograms));
+        }
+        (rows, truncated)
     }
 }
 
-fn shared(d: &Loaded) -> Listing {
+fn shared(d: &Loaded, limit: usize) -> Listing {
     let a = &d.analysis;
     if a.biggest_shared.is_empty() {
         return empty("nothing is shared between kinds of root");
     }
     let total = a.shared_paths as usize;
-    let rows = a.biggest_shared.iter().map(|&p| Row::Path(p)).collect();
-    (rows, (total > a.biggest_shared.len()).then_some(total))
+    biggest(d, Bucket::Shared, &a.biggest_shared, total, limit)
 }
 
-fn garbage(d: &Loaded) -> Listing {
+fn garbage(d: &Loaded, limit: usize) -> Listing {
     let a = &d.analysis;
     if a.biggest_garbage.is_empty() {
         return empty("no garbage: a cleanup would free nothing");
     }
     let total = a.garbage_paths as usize;
-    let rows = a.biggest_garbage.iter().map(|&p| Row::Path(p)).collect();
-    (rows, (total > a.biggest_garbage.len()).then_some(total))
+    biggest(d, Bucket::Garbage, &a.biggest_garbage, total, limit)
 }
 
-fn frees(d: &Loaded, base: &str) -> Listing {
+/// The paths in a bucket: the biggest, which are at hand, or all of them.
+fn biggest(d: &Loaded, b: Bucket, some: &[u32], total: usize, limit: usize) -> Listing {
+    let s = &d.snapshot;
+    if total <= some.len() || limit <= some.len() {
+        let rows = some.iter().map(|&p| Row::Path(p)).collect();
+        return (rows, (total > some.len()).then_some(total));
+    }
+    let all = 0..s.len() as u32;
+    let mut all: Vec<u32> = all
+        .filter(|&p| b.holds(d.analysis.mask[p as usize]))
+        .collect();
+    all.sort_by_key(|&p| (std::cmp::Reverse(s.nar_size[p as usize]), p));
+    cap(all.into_iter().map(Row::Path).collect(), limit)
+}
+
+fn frees(d: &Loaded, base: &str, limit: usize) -> Listing {
     let a = &d.analysis;
     let s = &d.snapshot;
     let Some(t) = s.lookup(base) else {
@@ -342,7 +389,7 @@ fn frees(d: &Loaded, base: &str) -> Listing {
              esc, then ⏎: what it needs · w: why it's here",
         )
     } else {
-        cap(owned.into_iter().map(Row::Path).collect())
+        cap(owned.into_iter().map(Row::Path).collect(), limit)
     }
 }
 
@@ -413,7 +460,7 @@ fn why(d: &Loaded, ex: &mut Option<Explorer>, base: &str) -> Listing {
     (rows, (total > ROW_LIMIT).then_some(total))
 }
 
-fn needs(d: &Loaded, ex: &mut Option<Explorer>, base: &str) -> Listing {
+fn needs(d: &Loaded, ex: &mut Option<Explorer>, base: &str, limit: usize) -> Listing {
     let s = &d.snapshot;
     let Some(p) = s.lookup(base) else {
         return empty(GONE);
@@ -423,7 +470,7 @@ fn needs(d: &Loaded, ex: &mut Option<Explorer>, base: &str) -> Listing {
     if deps.is_empty() {
         empty("it needs nothing else")
     } else {
-        cap(deps.into_iter().map(Row::Dep).collect())
+        cap(deps.into_iter().map(Row::Dep).collect(), limit)
     }
 }
 

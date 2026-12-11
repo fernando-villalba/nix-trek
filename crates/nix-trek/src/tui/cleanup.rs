@@ -134,37 +134,6 @@ impl App {
         self.plan = None;
     }
 
-    /// `d`: the ones older than a number of days, fewer days each time.
-    pub fn tick_by_date(&mut self) {
-        let mut sets = Vec::new();
-        for days in [90, 30, 14, 7, 3, 1, 0] {
-            let set = self.links(|c| c.older_than(days));
-            if !set.is_empty() && sets.last().is_none_or(|(_, s)| *s != set) {
-                sets.push((days, set));
-            }
-        }
-        let ticked = self.links(|c| self.ticked.contains(&c.link));
-        let next = match sets.iter().position(|(_, s)| *s == ticked) {
-            Some(i) => sets.into_iter().nth(i + 1),
-            None => sets.into_iter().next(),
-        };
-        let days = next.as_ref().map(|(d, _)| *d);
-        let links = next.map(|(_, s)| s).unwrap_or_default();
-        let n = links.len();
-        self.tick_generations(links);
-        self.say_ticked(n, days);
-    }
-
-    fn say_ticked(&mut self, count: usize, days: Option<u64>) {
-        let n = plural(count as u64, "generation", "generations");
-        self.toast(match (count, days) {
-            (0, _) => "no generations ticked".into(),
-            (_, Some(1)) => format!("ticked {n} over a day old"),
-            (_, Some(d)) if d > 0 => format!("ticked {n} over {d} days old"),
-            _ => format!("ticked every older generation: {n}"),
-        });
-    }
-
     /// `x`: to the cleanup page, with the generation you were on ticked;
     /// there, on to the question.
     pub fn clean_up(&mut self) {

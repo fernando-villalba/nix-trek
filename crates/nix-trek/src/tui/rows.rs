@@ -611,8 +611,13 @@ fn place_row<'a>(cx: &RowCtx<'a>, i: &usize) -> Line<'a> {
     let Some(p) = cx.app.places.get(*i) else {
         return Line::default();
     };
-    let mut note = place_note(p);
-    if cx.app.asked == Asked::Reading && p.kind == trek_core::installed::Kind::System {
+    use trek_core::installed::Kind;
+    let mut note = match p.kind {
+        Kind::Config => format!("what you asked for · {}", place_note(p)),
+        Kind::Nixos => format!("what it adds by itself · {}", place_note(p)),
+        _ => place_note(p),
+    };
+    if cx.app.asked == Asked::Reading && p.kind == Kind::System {
         note.push_str(" · reading your config…");
     }
     super::home::section(t, &format!("  {}", p.title), &note, w)
@@ -752,6 +757,15 @@ fn link_row<'a>(cx: &RowCtx<'a>, link: &Link) -> Line<'a> {
         Link::ReadConfig if *cx.view == View::Config => ("read your config", String::new()),
         Link::ReadConfig => ("see which of these you asked for", String::new()),
         Link::AllFound(n) => ("show them all", count(*n as u64)),
+        Link::SearchFor => ("search your store and nixpkgs for it", String::new()),
+        Link::ShowPrograms => {
+            let name = "  → name hidden programs";
+            return columns(
+                vec![Span::raw(name)],
+                vec![(Span::styled("asks for your password", t.muted()), 22)],
+                w,
+            );
+        }
         Link::GetList => {
             let label = super::find::get_label(&cx.app.list, cx.app.fetching.as_deref());
             return columns(

@@ -28,6 +28,7 @@ use super::find::{self, List};
 use super::help::Help;
 use super::lists::{down, group_view, rows_for, short};
 use super::map::{PageMap, Peek};
+use super::narrow::Narrow;
 use super::theme::Theme;
 use super::treemap;
 use super::update::{self, Update};
@@ -170,6 +171,10 @@ pub enum Link {
     Sharing,
     /// Have Nix read the system config, to say who asked for what.
     ReadConfig,
+    /// Look everywhere for what a filter didn't find.
+    SearchFor,
+    /// Name the running programs Nix hides, which takes sudo.
+    ShowPrograms,
 }
 
 /// Where a package is in `App::places`, and its store path.
@@ -351,7 +356,16 @@ fn first_row(l: &Level) -> usize {
     // What is there before what could be.
     let generation = |r: &Row| matches!(r, Row::Gen(_));
     match l.view {
-        View::Generations => l.rows.iter().position(generation).unwrap_or(0),
+        View::Generations => {
+            let first = l.rows.iter().position(generation);
+            first.unwrap_or_else(|| snap(&l.rows, 0, 1))
+        }
+        // Past the line that asks for a password.
+        View::AllRoots | View::Category(_) => {
+            let root = |r: &Row| matches!(r, Row::Holder(_));
+            let first = l.rows.iter().position(root);
+            first.unwrap_or_else(|| snap(&l.rows, 0, 1))
+        }
         _ => snap(&l.rows, 0, 1),
     }
 }
@@ -394,9 +408,20 @@ pub struct Level {
     pub truncated: Option<usize>,
     /// What the cursor was on before a reload, until it's found again.
     on: Option<String>,
+    /// The filter, and the order.
+    pub narrow: Narrow,
 }
 
 impl Level {
+    /// What the cursor is to go back to.
+    pub(super) fn on_row(&self) -> Option<String> {
+        self.on.clone()
+    }
+
+    pub(super) fn put_on(&mut self, on: Option<String>) {
+        self.on = on;
+    }
+
     fn new(view: View) -> Level {
         Level {
             view,
@@ -405,6 +430,7 @@ impl Level {
             rows: Vec::new(),
             truncated: None,
             on: None,
+            narrow: Narrow::default(),
         }
     }
 }
@@ -544,7 +570,7 @@ pub struct App {
     impact_cache: HashMap<u32, Impact>,
     /// Graph state for why / needs, built on first use for each snapshot.
     explorer: Option<Explorer>,
-    /// True while typing a search (`/`): keys edit the query.
+    /// True while typing a filter (`/`) or a search (`s`): keys edit it.
     pub typing: bool,
     pub(super) tx: Sender<Msg>,
     pub rx: Receiver<Msg>,
@@ -943,7 +969,7 @@ impl App {
         let rows: Vec<(Vec<Row>, Option<usize>)> = self
             .stack
             .iter()
-            .map(|l| rows_for(d, ex, sh, facts!(self), &l.view))
+            .map(|l| rows_for(d, ex, sh, facts!(self), &l.view, &l.narrow))
             .collect();
         for (lvl, (rows, truncated)) in self.stack.iter_mut().zip(rows) {
             lvl.rows = rows;
@@ -1048,6 +1074,8 @@ impl App {
         let here = self.level().view == View::Cleanup;
         let view = match row {
             Row::Link(Link::CleanNow) => return self.ask_cleanup(),
+            Row::Link(Link::SearchFor) => return self.search_for(),
+            Row::Link(Link::ShowPrograms) => return self.show_programs(),
             Row::Gen(_) if here => return self.tick_selected(),
             Row::Gens(_) => return self.tick_selected(),
             Row::Project(_) => return self.tick_selected(),
@@ -1170,6 +1198,7 @@ impl App {
             self.sharing.as_ref(),
             facts!(self),
             &view,
+            &Narrow::default(),
         );
         let mut level = Level {
             rows,
@@ -1298,6 +1327,7 @@ impl App {
             self.sharing.as_ref(),
             facts!(self),
             &view,
+            &self.stack.last().expect("the trail is never empty").narrow,
         );
         let at = rows
             .iter()
@@ -1337,7 +1367,24 @@ impl App {
         self.push(v);
     }
 
-    // --- search (`/`) ---------------------------------------------------------
+    // --- search (`s`) ---------------------------------------------------------
+
+    /// Enter on "search everything", under a filter that matches nothing.
+    fn search_for(&mut self) {
+        let q = self.level().narrow.filter.trim().to_string();
+        self.want_list();
+        self.all_found = false;
+        self.push(View::Search(q));
+    }
+
+    /// Reads roots again with sudo, to name the programs Nix hides.
+    fn show_programs(&mut self) {
+        if self.sudo != Sudo::No {
+            self.toast("already reading roots with sudo".into());
+        } else {
+            self.want_sudo = true;
+        }
+    }
 
     /// Starts typing a search; reuses the search on screen if there is one.
     pub fn start_search(&mut self) {
@@ -1353,7 +1400,6 @@ impl App {
 
     /// The query being typed, changed by `edit`.
     pub fn edit_search(&mut self, edit: impl FnOnce(&mut String)) {
-        let Some(d) = &self.data else { return };
         let Some(lvl) = self.stack.last_mut() else {
             return;
         };
@@ -1362,17 +1408,28 @@ impl App {
         };
         edit(q);
         self.all_found = false;
+        self.relist();
+    }
+
+    /// Lists the page again, from the top.
+    pub(super) fn relist(&mut self) {
+        let Some(d) = &self.data else { return };
+        let Some(lvl) = self.stack.last_mut() else {
+            return;
+        };
         let (rows, truncated) = rows_for(
             d,
             &mut self.explorer,
             self.sharing.as_ref(),
             facts!(self),
             &lvl.view,
+            &lvl.narrow,
         );
         lvl.rows = rows;
         lvl.truncated = truncated;
-        lvl.selected = snap(&lvl.rows, 0, 1);
+        lvl.selected = first_row(lvl);
         lvl.offset = 0;
+        lvl.on = None;
     }
 
     /// Esc while typing: drop the search and go back.
@@ -1386,6 +1443,9 @@ impl App {
     /// Esc: one step back along the trail. It never leaves the tab: only
     /// the tab keys do.
     pub fn back(&mut self) {
+        if self.clear_filter() {
+            return;
+        }
         if self.stack.len() > 1 {
             self.stack.pop();
         }
@@ -1395,6 +1455,7 @@ impl App {
         if tab == self.tab {
             // Pressing the current tab's key returns to its start.
             self.stack.truncate(1);
+            self.clear_filter();
             return;
         }
         let current = std::mem::take(&mut self.stack);
