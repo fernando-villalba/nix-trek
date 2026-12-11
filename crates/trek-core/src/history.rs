@@ -182,10 +182,20 @@ pub fn is_package_name(name: &str) -> bool {
 pub type Packages = BTreeMap<String, (BTreeSet<String>, u32)>;
 
 pub fn packages(snap: &Snapshot, target: u32) -> Packages {
+    packages_as(snap, target, false)
+}
+
+/// The same; `channels`: of a generation of channels, whose versions go by
+/// what each was made from (`channel_version`).
+pub fn packages_as(snap: &Snapshot, target: u32, channels: bool) -> Packages {
     let mut out = Packages::new();
     for p in package_paths(snap, target) {
         let name = snap.display_name(p);
         let (name, version) = package(name);
+        let version = match channels {
+            true => channel_version(snap, p, &version),
+            false => version,
+        };
         let e = out.entry(name).or_insert_with(|| (BTreeSet::new(), p));
         e.0.insert(version);
         if snap.nar_size[p as usize] > snap.nar_size[e.1 as usize] {
@@ -195,9 +205,47 @@ pub fn packages(snap: &Snapshot, target: u32) -> Packages {
     out
 }
 
+/// A channel's version is the same for a whole release (`nixpkgs-25.11`),
+/// so it goes with what it was made from: the revision it says it is
+/// (`.git-revision`, or `.version-suffix`), or else the start of its store
+/// hash, which tells two downloads apart.
+pub fn channel_version(snap: &Snapshot, p: u32, version: &str) -> String {
+    let revision = made_from(std::path::Path::new(&snap.full_path(p)))
+        .unwrap_or_else(|| snap.base_name(p).chars().take(8).collect());
+    match version.is_empty() {
+        true => revision,
+        false => format!("{version} ({revision})"),
+    }
+}
+
+/// The revision a channel says it was made from. The channel is a folder
+/// in its store path, named after it.
+fn made_from(path: &std::path::Path) -> Option<String> {
+    let inner = std::fs::read_dir(path)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .find(|d| d.is_dir())?;
+    let read = |f: &str| {
+        let text = std::fs::read_to_string(inner.join(f)).ok()?;
+        let text = text.trim();
+        (!text.is_empty()).then(|| text.to_string())
+    };
+    read(".git-revision")
+        .map(|r| r.chars().take(12).collect())
+        .or_else(|| read(".version-suffix").map(|s| s.trim_start_matches('.').to_string()))
+}
+
+/// Whether a root is a generation of channels.
+pub fn is_channels(kind: &RootKind) -> bool {
+    matches!(kind, RootKind::ChannelsGeneration { .. })
+}
+
 /// What changed from `old` to `new` (the targets of two generations).
-pub fn change(snap: &Snapshot, marks: &mut Marks, old: u32, new: u32) -> Change {
-    let (a, b) = (packages(snap, old), packages(snap, new));
+/// `channels`: they are generations of channels.
+pub fn change(snap: &Snapshot, marks: &mut Marks, old: u32, new: u32, channels: bool) -> Change {
+    let packages = |t| packages_as(snap, t, channels);
+    let (a, b) = (packages(old), packages(new));
     let mut c = Change::default();
     let list = |v: &BTreeSet<String>| v.iter().cloned().collect::<Vec<_>>().join(", ");
     for (name, (now, _)) in &b {
@@ -329,7 +377,8 @@ pub fn history(l: &Loaded) -> Vec<Profile> {
                 .find(|g| target(g) == me)
                 .map(|g| g.number);
             if let Some(before) = gens.get(i + 1).map(target) {
-                let mut c = change(&l.snapshot, &mut marks, before, me);
+                let channels = is_channels(&l.roots[gens[i].root].kind);
+                let mut c = change(&l.snapshot, &mut marks, before, me, channels);
                 if *rank == 0 && before != me && !c.packages_changed() {
                     settings(l, &mut c, before, me);
                 }
@@ -494,6 +543,51 @@ mod tests {
             &snap,
             id('g', "home-manager-generation")
         ));
+    }
+
+    #[test]
+    fn a_channel_update_is_one() {
+        let name = |c: char, n: &str| format!("{}-{n}", c.to_string().repeat(32));
+        let raw = |c: char, n: &str, refs: &[(char, &str)]| RawPath {
+            came_from: Default::default(),
+            name: name(c, n),
+            nar_size: 100,
+            registration_time: 0,
+            deriver: None,
+            references: refs.iter().map(|(c, n)| name(*c, n)).collect(),
+        };
+        // `nixpkgs-25.11` twice: the name says nothing of what's in it.
+        let snap = Snapshot::from_raw(
+            vec![
+                raw('u', "user-environment", &[('a', "nixpkgs-25.11")]),
+                raw('v', "user-environment", &[('b', "nixpkgs-25.11")]),
+                raw('a', "nixpkgs-25.11", &[]),
+                raw('b', "nixpkgs-25.11", &[]),
+            ],
+            &[],
+        );
+        let id = |c: char| snap.lookup(&name(c, "user-environment")).unwrap();
+        let mut marks = Marks::new(snap.len());
+        let c = change(&snap, &mut marks, id('u'), id('v'), true);
+        let want = (
+            "nixpkgs".into(),
+            "25.11 (aaaaaaaa)".into(),
+            "25.11 (bbbbbbbb)".into(),
+        );
+        assert_eq!(c.updated, [want]);
+        // Not channels: the same version is no change.
+        assert!(!change(&snap, &mut marks, id('u'), id('v'), false).packages_changed());
+        // What a channel says it was made from.
+        let dir = std::env::temp_dir().join(format!("trek-channel-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("nixpkgs")).unwrap();
+        std::fs::write(dir.join("nixpkgs/.git-revision"), "b6018f87da91d19d0ab4\n").unwrap();
+        let rev = made_from(&dir);
+        std::fs::write(dir.join("nixpkgs/.git-revision"), "").unwrap();
+        std::fs::write(dir.join("nixpkgs/.version-suffix"), ".12484.b6018f87da91").unwrap();
+        let suffix = made_from(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(rev.as_deref(), Some("b6018f87da91"));
+        assert_eq!(suffix.as_deref(), Some("12484.b6018f87da91"));
     }
 
     #[test]

@@ -31,7 +31,11 @@ impl<'a> Pair<'a> {
 
     /// Reads a few folders of the store.
     pub fn compare(&self, l: &Loaded) -> Preview {
-        let mut p = systems(l, self.target(l, self.old), self.target(l, self.new));
+        let (old, new) = (self.target(l, self.old), self.target(l, self.new));
+        let mut p = match crate::history::is_channels(&l.roots[self.new.root].kind) {
+            true => difference(channels(l, old), channels(l, new), None, vec![]),
+            false => systems(l, old, new),
+        };
         // Nobody asked for one rather than another.
         p.changes.iter_mut().for_each(|c| c.yours = None);
         p.yours_same = 0;
@@ -53,6 +57,21 @@ pub fn find_profile<'a>(history: &'a [Profile], name: Option<&str>) -> Option<&'
 /// What differs between two systems, or two profiles.
 pub(crate) fn systems(l: &Loaded, old: u32, new: u32) -> Preview {
     difference(look(l, old), look(l, new), None, vec![])
+}
+
+/// A generation of channels: each by what it was made from.
+fn channels(l: &Loaded, target: u32) -> Look {
+    let s = &l.snapshot;
+    let all = crate::history::packages_as(s, target, true).into_iter();
+    let names = all.map(|(name, (versions, _))| {
+        let versions: Vec<String> = versions.into_iter().collect();
+        format!("{name}-{}", versions.join(", "))
+    });
+    Look {
+        packages: names.collect(),
+        whole: Some(Whole::called(&s.full_path(target))),
+        ..Look::default()
+    }
 }
 
 fn look(l: &Loaded, target: u32) -> Look {

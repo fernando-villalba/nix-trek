@@ -800,7 +800,11 @@ rebuild preview (section 15). `nix-trek compare 3 5` is the same.
 puts its packages in a profile (`nix profile` beside it, or
 `useUserPackages` in a NixOS config), puts them there as one
 `home-manager-path`: that counts as what it holds, beside the rest.
-Installed, history, `d` and the rebuild preview all go by this.
+Installed, history, `d` and the rebuild preview all go by this. A channel's
+version is the same for a whole release (`nixpkgs-25.11`), so in a
+generation of channels it goes with the revision the channel says it was
+made from (`.git-revision`), or the start of its store hash: an update is
+"nixpkgs 25.11 (b6018f87da91) → 25.11 (…)", not "settings only".
 
 ### ³ Packages: what you asked for, what you got
 
