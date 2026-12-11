@@ -382,8 +382,10 @@ pub fn card(t: &Theme, c: &YourConfig, f: &File, s: &Setting, w: usize) -> Vec<L
             &format!("{switch} is off, so this probably does nothing."),
             t.warn(),
         ),
+        // Nix doesn't show what a line beats: a desktop's mkDefault, say.
         None if s.as_normal => say(
-            "That's what it is normally, so you may not need this line.",
+            "That's its default, unless a module you use changes that default (a desktop \
+             does, for many); then this line is what keeps it so.",
             t.muted(),
         ),
         None => {}

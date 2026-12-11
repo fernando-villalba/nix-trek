@@ -471,7 +471,7 @@ What each file of your NixOS config sets.
 | `settings[].on` | false inside an `if` that doesn't hold |
 | `settings[].force` | how hard it insists: 50 for `mkForce`, 1000 for `mkDefault`; otherwise `null` |
 | `settings[].idle` | why it seems to do nothing: `"not_now"`, `{"overruled": [files]}` or `{"off": "services.nginx.enable"}`; otherwise `null` |
-| `settings[].as_normal` | it's set to what it would be anyway |
+| `settings[].as_normal` | it's set to the option's default, and nothing of yours says it beats another (`mkForce`, or another line of yours) |
 | `value.kind` | `bool`, `int`, `string`, `list`, `package`, `null`…; `unknown` when it can't be looked at |
 | `value.text` | at most its first 300 characters; `value.lines` is then how many lines it has in all |
 | `value.items` | a list's, or its first 60 |

@@ -330,6 +330,19 @@ impl YourConfig {
     /// Works out which settings do nothing.
     fn judge(&mut self) {
         let names: Vec<String> = self.files.iter().map(|f| f.name.clone()).collect();
+        // How many lines of yours set each option, for each person.
+        let mut lines: BTreeMap<(Option<&str>, &str), usize> = BTreeMap::new();
+        for s in self.files.iter().flat_map(|f| &f.settings) {
+            *lines.entry((s.home.as_deref(), &s.name)).or_default() += 1;
+        }
+        let alone: Vec<Vec<bool>> = self
+            .files
+            .iter()
+            .map(|f| {
+                let one = |s: &Setting| lines[&(s.home.as_deref(), s.name.as_str())] == 1;
+                f.settings.iter().map(one).collect()
+            })
+            .collect();
         // A folder that is brought in goes by its default.nix.
         for m in self.options.values_mut() {
             for by in &mut m.set_by {
@@ -354,10 +367,15 @@ impl YourConfig {
                     s.option.as_ref() == Some(&s.name)
                         && m.is_some_and(|m| m.same_package && !m.computed)
                 };
-                let as_normal = match s.value.kind.as_str() {
-                    "package" => package(),
-                    kind => same && simple.contains(&kind),
-                };
+                // A line that may beat another isn't one to do without:
+                // mkForce is there to beat something Nix no longer shows, and
+                // another of your lines may set it otherwise.
+                let beats = s.force.is_some_and(|n| n < 100) || !alone[f][i];
+                let as_normal = !beats
+                    && match s.value.kind.as_str() {
+                        "package" => package(),
+                        kind => same && simple.contains(&kind),
+                    };
                 let s = &mut self.files[f].settings[i];
                 s.as_normal = as_normal && idle.is_none();
                 s.idle = idle;
@@ -853,6 +871,55 @@ mod tests {
         // Never to be taken out.
         assert!(!c.files[0].settings[3].as_normal);
         assert!(!c.files[0].settings[2].as_normal);
+    }
+
+    #[test]
+    fn a_line_that_beats_another_isnt_as_normal() {
+        let set = |name: &str, force| Setting {
+            name: name.into(),
+            option: Some(name.into()),
+            value: Value {
+                kind: "bool".into(),
+                text: "false".into(),
+                ..Default::default()
+            },
+            on: true,
+            sure: true,
+            same: true,
+            force,
+            ..Setting::default()
+        };
+        let file = |name: &str, settings| File {
+            name: name.into(),
+            settings,
+            ..File::default()
+        };
+        let mut c = YourConfig {
+            files: vec![
+                file(
+                    "a.nix",
+                    vec![
+                        set("plain", None),
+                        set("forced", Some(50)),
+                        set("both", None),
+                    ],
+                ),
+                file("b.nix", vec![set("both", Some(1000))]),
+            ],
+            options: ["plain", "forced", "both"]
+                .map(|n| {
+                    let m = Meaning {
+                        set_by: vec!["a.nix".into()],
+                        ..Meaning::default()
+                    };
+                    (n.to_string(), m)
+                })
+                .into(),
+            ..YourConfig::default()
+        };
+        c.judge();
+        let normal: Vec<bool> = c.files[0].settings.iter().map(|s| s.as_normal).collect();
+        assert_eq!(normal, [true, false, false]);
     }
 
     #[test]

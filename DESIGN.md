@@ -751,6 +751,10 @@ config; it never edits one (`c` has the command).
   (the very same one, unless the default depends on other settings). Nix
   compares the line's own value with the default, not their text (two lists
   of sets can read alike). Never `system.stateVersion`: that has to stay.
+  Never a line that may beat another: an `mkForce`, or an option another of
+  your lines sets too. Nix doesn't show what a line beats (a desktop's
+  `mkDefault` of the opposite), so the card never says a line isn't needed:
+  only that it's the default unless a module changes that.
 - **"Also set in"** leaves out modules whose part comes to nothing (an empty
   list, an `if` that isn't true).
 - **A flake's inputs** come from `flake.lock` alone, so they're there at
