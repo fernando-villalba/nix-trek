@@ -471,21 +471,23 @@ definition of `environment.systemPackages`, the file it is in.
 - **A setting you turned on counts as asking.** `programs.git.enable = true`
   makes NixOS's own file add git. So for each module that adds packages we
   look for its `enable` option (of several, the one with the shortest name;
-  of two as short, one somebody set) and who set it. If that was another module, who turned that one on
-  (printing brings colord), unless it's on everywhere: by default, or by a
-  module without a switch. A module without an `enable` goes by any switch of
-  its own that you set (fzf). A feature can also be spread over several
-  modules with the switch in only one (the firewall; wireplumber, which is on
-  by default when PipeWire is). So a module that nobody turned on goes by the
-  folder all its own options are in, and the nearest `enable` there that
-  somebody set. An option's default isn't somebody: NixOS lists it as set by
-  the file that declares it. Nor is a rename: a module turned on by the old
-  name of its switch (`services.xserver.desktopManager.gnome.enable`) has
-  the new one set by the file that renamed it, so a hidden `enable` of the
-  module's that you set (old names aren't in the manual) counts. What a package brings along (its manual, what
-  its `propagated-user-env-packages` lists) is whose the package is. Only
-  options with a value (set, or a default) are looked at: an old name for
-  another option (Redis's, Grafana's) aborts when asked for its value.
+  of two as short, one somebody set) and who set it. If that was another
+  module, who turned that one on (printing brings colord), unless it's on
+  everywhere: by default, or by a module without a switch. A module without
+  an `enable` goes by any switch of its own that you set (fzf). A feature
+  can also be spread over several modules with the switch in only one (the
+  firewall; wireplumber, which is on by default when PipeWire is). So a
+  module that nobody turned on goes by the folder all its own options are
+  in, and the nearest `enable` there that somebody set. An option's default
+  isn't somebody: NixOS lists it as set by the file that declares it. Nor is
+  a rename: a module turned on by the old name of its switch
+  (`services.xserver.desktopManager.gnome.enable`) has the new one set by
+  the file that renamed it, so a hidden `enable` of the module's that you
+  set (old names aren't in the manual) counts. What a package brings along
+  (its manual, what its `propagated-user-env-packages` lists) is whose the
+  package is. Only options with a value (set, or a default) are looked at:
+  an old name for another option (Redis's, Grafana's) aborts when asked for
+  its value.
 - **"Takes up"** is a package with what only it needs, of all the system has
   (dominators from the system): what you'd be rid of without it. Its own
   size misled: firefox is a 1.5 MiB wrapper around 650.
@@ -575,14 +577,14 @@ definition of `environment.systemPackages`, the file it is in.
   go, and the question shows every command. `y` is yes; Enter isn't, since
   Enter opened it.
 - **Projects** (2026-12-11): a `result` link, or direnv's, keeps all it
-  points at, and is soon forgotten. So does a link a build was told to
-  make by another name (`-o image.tar.gz`): any link into the store in your
-  home, outside hidden folders (where tools such as Home Manager keep
-  theirs), counts as a build result of its folder. Ticking a project removes its links
-  with `rm`, and nothing else of its: only symbolic links into the store, in
-  folders you own, looked at again just before. Any that has become
-  something else stops the step before it starts. It's the first step, so
-  that going wrong costs nothing.
+  points at, and is soon forgotten. So does a link a build was told to make
+  by another name (`-o image.tar.gz`): any link into the store in your home,
+  outside hidden folders (where tools such as Home Manager keep theirs),
+  counts as a build result of its folder. Ticking a project removes its
+  links with `rm`, and nothing else of its: only symbolic links into the
+  store, in folders you own, looked at again just before. Any that has
+  become something else stops the step before it starts. It's the first
+  step, so that going wrong costs nothing.
 - **/boot** (2026-12-11): with a boot partition of its own, home warns when
   a new kernel and its initrd (going by the ones there are) wouldn't fit
   one and a half times over. Deleting old generations is what makes room.
