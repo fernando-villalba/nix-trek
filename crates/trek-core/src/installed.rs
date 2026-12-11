@@ -13,7 +13,7 @@ use std::process::Command;
 use serde::{Deserialize, Serialize};
 
 use crate::graph::{Csr, dominators_from};
-use crate::history::{environment, history_current, is_package, package};
+use crate::history::{environment, history_current, package, package_paths};
 use crate::load::Loaded;
 use crate::roots::{Context, printable, tilde};
 use crate::store::Snapshot;
@@ -525,8 +525,7 @@ fn not_in_git(dir: &str, rel: &str) -> Option<Unknown> {
 pub fn system_path(l: &Loaded) -> Option<u32> {
     let now = history_current(l);
     let sys = now.iter().find(|i| i.name == SYSTEM)?;
-    let env = environment(&l.snapshot, sys.target);
-    (env != sys.target).then_some(env)
+    environment(&l.snapshot, sys.target)
 }
 
 impl Origins {
@@ -648,9 +647,8 @@ fn takes(s: &Snapshot, preds: &Csr, target: u32) -> Vec<u64> {
 /// The packages of an environment, by name.
 fn items(s: &Snapshot, preds: &Csr, target: u32) -> Vec<Item> {
     let takes = takes(s, preds, target);
-    let env = environment(s, target);
     let mut by: BTreeMap<String, (BTreeSet<String>, Vec<u32>)> = BTreeMap::new();
-    for &p in s.refs.succ(env).iter().filter(|&&p| is_package(s, env, p)) {
+    for p in package_paths(s, target) {
         let (name, version) = package(s.display_name(p));
         let e = by.entry(name).or_default();
         if !version.is_empty() {

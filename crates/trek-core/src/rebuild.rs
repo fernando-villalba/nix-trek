@@ -221,7 +221,20 @@ fn running() -> Result<Look, String> {
         whole: Some(Whole::called(&path.to_string_lossy())),
         ..Look::default()
     };
-    system_parts(sys, &mut out, &|p| references(p).ok());
+    system_parts(sys, &mut out, &|p| packages_in(p).ok());
+    Ok(out)
+}
+
+/// The store paths an environment's packages are, with Home Manager's
+/// opened up, as `history::package_paths` has them.
+fn packages_in(env: &Path) -> Result<Vec<String>, String> {
+    let mut out = Vec::new();
+    for p in references(env)? {
+        match name_of(base(&p)) == "home-manager-path" {
+            true => out.extend(references(Path::new(&p))?),
+            false => out.push(p),
+        }
+    }
     Ok(out)
 }
 

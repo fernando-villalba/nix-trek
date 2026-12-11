@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use crate::history::{Generation, Profile, environment};
+use crate::history::{Generation, Profile, package_paths};
 use crate::load::Loaded;
 use crate::rebuild::{Whole, difference, system_parts};
 use crate::store::name_of;
@@ -59,9 +59,8 @@ fn look(l: &Loaded, target: u32) -> Look {
     let s = &l.snapshot;
     let path = s.full_path(target);
     let names = |id: u32| -> Vec<String> {
-        let env = environment(s, id);
-        let refs = s.refs.succ(env).iter().filter(|&&p| p != env);
-        refs.map(|&p| name_of(s.base_name(p)).to_string()).collect()
+        let paths = package_paths(s, id).into_iter();
+        paths.map(|p| name_of(s.base_name(p)).to_string()).collect()
     };
     let dir = Path::new(&path);
     let mut out = Look {

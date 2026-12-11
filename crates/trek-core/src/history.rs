@@ -125,20 +125,37 @@ pub fn package(name: &str) -> (String, String) {
     }
 }
 
-/// The path that holds a generation's packages: a system's (or Home
-/// Manager generation's) is one step in, a profile is its own.
-pub fn environment(snap: &Snapshot, target: u32) -> u32 {
-    let is = |&p: &u32| matches!(snap.display_name(p), "system-path" | "home-manager-path");
-    let mut refs = snap.refs.succ(target).iter().copied();
-    refs.find(is).unwrap_or(target)
+/// The environment a system or a Home Manager generation keeps its packages
+/// in, which it points at. `None` for a profile: that is one itself.
+pub fn environment(snap: &Snapshot, target: u32) -> Option<u32> {
+    let refs = snap.refs.succ(target);
+    let named = |n: &str| refs.iter().copied().find(|&p| snap.display_name(p) == n);
+    let home = snap.display_name(target) == "home-manager-generation";
+    named("system-path").or_else(|| home.then(|| named("home-manager-path")).flatten())
 }
 
-/// Whether something an environment points at is a package.
-pub fn is_package(snap: &Snapshot, env: u32, p: u32) -> bool {
-    p != env && is_package_name(snap.display_name(p))
+/// The store paths of a generation's packages. Home Manager puts all of its
+/// own into a profile as one environment (`home-manager-path`): in a
+/// profile, that one stands for what it holds, beside the profile's others.
+pub fn package_paths(snap: &Snapshot, target: u32) -> Vec<u32> {
+    let refs = |p: u32| snap.refs.succ(p).iter().copied().filter(move |&q| q != p);
+    let mut out: Vec<u32> = match environment(snap, target) {
+        Some(env) => refs(env).collect(),
+        None => refs(target)
+            .flat_map(|p| match snap.display_name(p) == "home-manager-path" {
+                true => refs(p).collect(),
+                false => vec![p],
+            })
+            .collect(),
+    };
+    out.retain(|&p| is_package_name(snap.display_name(p)));
+    out.sort_unstable();
+    out.dedup();
+    out
 }
 
-/// Whether something with that name can be a package, not a lone file.
+/// Whether something with that name can be a package, not a file an
+/// environment keeps about itself (`manifest.nix`, `manifest.json`).
 pub fn is_package_name(name: &str) -> bool {
     let plain = [".nix", ".drv", ".sh", ".json", ".patch"];
     !plain.iter().any(|e| name.ends_with(e))
@@ -149,12 +166,8 @@ pub fn is_package_name(name: &str) -> bool {
 pub type Packages = BTreeMap<String, (BTreeSet<String>, u32)>;
 
 pub fn packages(snap: &Snapshot, target: u32) -> Packages {
-    let env = environment(snap, target);
     let mut out = Packages::new();
-    for &p in snap.refs.succ(env) {
-        if !is_package(snap, env, p) {
-            continue;
-        }
+    for p in package_paths(snap, target) {
         let name = snap.display_name(p);
         let (name, version) = package(name);
         let e = out.entry(name).or_insert_with(|| (BTreeSet::new(), p));
@@ -407,6 +420,49 @@ mod tests {
             let (n, v) = package(name);
             assert_eq!((n.as_str(), v.as_str()), want);
         }
+    }
+
+    #[test]
+    fn home_managers_packages_are_opened_up_in_a_profile() {
+        let name = |c: char, n: &str| format!("{}-{n}", c.to_string().repeat(32));
+        let raw = |c: char, n: &str, refs: &[(char, &str)]| RawPath {
+            came_from: Default::default(),
+            name: name(c, n),
+            nar_size: 100,
+            registration_time: 0,
+            deriver: None,
+            references: refs.iter().map(|(c, n)| name(*c, n)).collect(),
+        };
+        let snap = Snapshot::from_raw(
+            vec![
+                // `nix profile add` beside Home Manager.
+                raw(
+                    'u',
+                    "profile",
+                    &[
+                        ('h', "home-manager-path"),
+                        ('r', "ripgrep-15.1"),
+                        ('j', "jq-1.8"),
+                    ],
+                ),
+                raw('h', "home-manager-path", &[('j', "jq-1.8")]),
+                // A Home Manager generation: only what's in its environment.
+                raw(
+                    'g',
+                    "home-manager-generation",
+                    &[('h', "home-manager-path"), ('f', "home-manager-files")],
+                ),
+                raw('f', "home-manager-files", &[]),
+                raw('r', "ripgrep-15.1", &[]),
+                raw('j', "jq-1.8", &[]),
+            ],
+            &[],
+        );
+        let id = |c: char, n: &str| snap.lookup(&name(c, n)).unwrap();
+        let names = |t: u32| packages(&snap, t).into_keys().collect::<Vec<_>>();
+        assert_eq!(names(id('u', "profile")), ["jq", "ripgrep"]);
+        assert_eq!(names(id('g', "home-manager-generation")), ["jq"]);
+        assert_eq!(environment(&snap, id('u', "profile")), None);
     }
 
     #[test]

@@ -775,6 +775,14 @@ in use; `space` marks another to compare with instead. It shows packages, and
 for a system its services, files in /etc and kernel, worked out as for a
 rebuild preview (section 15). `nix-trek compare 3 5` is the same.
 
+**What a generation holds:** a system's packages are those of its
+`system-path`, a Home Manager generation's those of its
+`home-manager-path`. A profile's are its own, and Home Manager, when it
+puts its packages in a profile (`nix profile` beside it, or
+`useUserPackages` in a NixOS config), puts them there as one
+`home-manager-path`: that counts as what it holds, beside the rest.
+Installed, history, `d` and the rebuild preview all go by this.
+
 ### ³ Packages: what you asked for, what you got
 
 | column | example |
