@@ -185,7 +185,9 @@ fn on_paste(app: &mut App, text: &str) {
 fn on_key(app: &mut App, k: KeyEvent) {
     let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
     // With ctrl or alt, a letter means something else; only ctrl-c is ours.
-    let other = k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+    let other = k
+        .modifiers
+        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
     if other && !(ctrl && k.code == KeyCode::Char('c')) {
         return;
     }
@@ -1803,7 +1805,10 @@ mod tests {
         press(&mut a, KeyCode::Char('/'));
         on_paste(&mut a, "fire\u{1b}fox\nq");
         assert_eq!(a.level().narrow.filter, "firefox");
-        on_key(&mut a, KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
+        on_key(
+            &mut a,
+            KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
+        );
         assert!(a.quit);
     }
 

@@ -215,7 +215,8 @@ pub fn is_system(l: &Loaded, holder: usize, kind: &RootKind) -> bool {
             return false;
         };
         t == h.target
-            || (s.display_name(t).starts_with("nixos-system-") && s.refs.succ(h.target).contains(&t))
+            || (s.display_name(t).starts_with("nixos-system-")
+                && s.refs.succ(h.target).contains(&t))
     })
 }
 

@@ -107,7 +107,9 @@ pub(crate) fn removable(link: &str) -> bool {
         return false;
     };
     // Nix's own links, and the running system's, are never a project's.
-    let nix = ["/nix/", "/run/", "/proc/"].iter().any(|d| link.starts_with(d));
+    let nix = ["/nix/", "/run/", "/proc/"]
+        .iter()
+        .any(|d| link.starts_with(d));
     let plain = std::fs::canonicalize(parent).is_ok_and(|c| c == parent);
     let safe = |dir: &Path, own: bool| {
         std::fs::symlink_metadata(dir).is_ok_and(|m| {
