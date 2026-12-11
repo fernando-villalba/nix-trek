@@ -149,6 +149,8 @@ pub struct GenRow {
 pub enum Link {
     /// The generation an update would make.
     Next,
+    /// Work out what the previewed change would take.
+    Cost,
     /// Ask what the latest nixpkgs is.
     LookForUpdate,
     /// See what one of them would change: which, in the last check.
@@ -267,6 +269,8 @@ pub enum Row {
     Input(usize),
     Worry(usize),
     Copies(usize),
+    /// A thing and what it is, with nothing to select.
+    Fact(&'static str, String),
     /// Something Nix said; the inspector has all of it.
     Said(String),
     /// A package of nixpkgs a search found, and why it did.
@@ -298,6 +302,7 @@ impl Row {
         !matches!(
             self,
             Row::Note(_)
+                | Row::Fact(..)
                 | Row::Section(_)
                 | Row::Divider { .. }
                 | Row::SharingHeading
@@ -1017,6 +1022,7 @@ impl App {
             Row::Link(Link::Next) => return self.open_next(),
             Row::Link(Link::LookForUpdate) => return self.look_for_update(),
             Row::Link(Link::Preview(i)) => return self.preview_update(i),
+            Row::Link(Link::Cost) => return self.work_out_cost(),
             Row::Change(_, p) => match p {
                 Some(p) => down(d, p),
                 None => return,
@@ -1082,6 +1088,7 @@ impl App {
                 None => return,
             },
             Row::Note(_)
+            | Row::Fact(..)
             | Row::Section(_)
             | Row::Divider { .. }
             | Row::SharingHeading

@@ -349,7 +349,8 @@ latest nixpkgs is and, if there is a newer one, has Nix download it and read
 your config against it. `--release` previews the newest NixOS release
 instead, and `--unstable` NixOS unstable. `--rebuild` previews a rebuild
 with the nixpkgs you have, so what your own edits would change: it compares
-with what is running, and downloads nothing.
+with what is running, and downloads nothing. `--cost` fills in `cost`: what
+it would take.
 
 ```json
 {
@@ -364,7 +365,9 @@ with what is running, and downloads nothing.
                  "origin": {"kind": "switch", "option": "programs.git.enable", "file": "configuration.nix"}}],
     "machine": null,
     "same": 20, "yours_same": 0, "kernel": ["6.18.66", "6.18.67"], "warnings": [], "problems": []
-  }
+  },
+  "cost": {"download_bytes": 340483768, "disk_bytes": 1484919930, "downloads": 433,
+           "compile": [], "written": 186, "free_bytes": 543569944576}
 }
 ```
 
@@ -381,6 +384,10 @@ with what is running, and downloads nothing.
 | `changes[].origin` | what asks for it, as in `installed`; `null` when that isn't known |
 | `changes[].yours` | your config asks for it; `null` when that isn't known |
 | `same`, `yours_same` | packages that stay as they are |
+| `cost` | with `--cost`; otherwise `null` |
+| `cost.disk_bytes` | the download, unpacked |
+| `cost.compile` | what this machine would have to compile, since no cache has it ready-made |
+| `cost.written` | small files NixOS makes for this machine alone |
 | `preview.rebuild` | with `--rebuild`, the rest of what would change; otherwise `null` |
 | `rebuild.applied` | your config gives exactly what is running; `null` when there is no telling |
 | `rebuild.pieces[]` | services and files in /etc: `kind` (`service`, `file`), `name`, `what` (`added`, `removed`, `changed`) |

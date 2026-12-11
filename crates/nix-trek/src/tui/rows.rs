@@ -479,6 +479,10 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, row: &Row) -> Line<'a> {
         ]),
         Row::Link(Link::Next) => super::update::next_row(t, w),
         Row::Link(Link::Preview(i)) => super::update::target_row(cx.app, *i, w),
+        Row::Fact(label, value) => super::update::fact_row(t, label, value, w),
+        Row::Link(Link::Cost) => {
+            Line::from(Span::styled(super::update::cost_label(cx.app), t.accent()))
+        }
         Row::Link(Link::LookForUpdate) => {
             Line::from(Span::styled(super::update::look_label(cx.app), t.accent()))
         }
@@ -739,7 +743,7 @@ fn link_row<'a>(cx: &RowCtx<'a>, link: &Link) -> Line<'a> {
             );
         }
         Link::Cleanup => ("clean up", format!("{} to free", bytes(a.garbage_bytes))),
-        Link::CleanNow | Link::Next | Link::Preview(_) | Link::LookForUpdate => {
+        Link::Cost | Link::CleanNow | Link::Next | Link::Preview(_) | Link::LookForUpdate => {
             unreachable!("drawn by row_line")
         }
         Link::Roots => (

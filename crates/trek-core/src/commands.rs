@@ -806,6 +806,21 @@ pub fn update(
     };
     preview.changes = Some("downloads that nixpkgs, and leaves a copy in the store as garbage");
     out.push((LOOK, "preview", preview));
+    if let (Some(t), Some(have)) = (target, have) {
+        let check = crate::update::Check {
+            have: have.clone(),
+            ..Default::default()
+        };
+        let all = crate::cost::command(config, &check, t, machine);
+        let mut cost = shown(
+            all.iter().map(|a| quote(a)).collect::<Vec<_>>().join(" "),
+            None,
+            "Says what the update would download, and what it would build here, without doing it.",
+            vec![part("--dry-run", "only says what it would do")],
+        );
+        cost.changes = Some("leaves recipes in the store, as garbage");
+        out.push((LOOK, "cost", cost));
+    }
 
     let mut step = |label, command: String, what: &str, changes| {
         let mut s = shown(command, None, what, vec![]);

@@ -522,6 +522,7 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
             Some(Row::Found(..)) => "how to get it",
             Some(Row::Link(Link::GetList)) => "download",
             Some(Row::Link(Link::Preview(_))) => "preview",
+            Some(Row::Link(Link::Cost)) => "ask",
             _ => "open",
         };
         keys.push(("⏎", does));

@@ -52,6 +52,7 @@ OPTIONS
   --no-config       installed only: don't read the config, so it can't say who asked
   --rebuild         preview only: what your own edits would change, without updating
   --release         preview only: the newest NixOS release, rather than yours
+  --cost            preview only: also what it would download and compile
   --unstable        preview only: NixOS unstable, rather than yours
   --older-than <n>d cleanup only: also delete generations made over n days ago
   --yes             cleanup only: don't ask
@@ -87,7 +88,10 @@ enum Cmd {
         query: String,
         update: bool,
     },
-    Preview(Kind),
+    Preview {
+        kind: Kind,
+        cost: bool,
+    },
     /// `older_than`: days.
     Cleanup {
         older_than: Option<u64>,
@@ -130,7 +134,7 @@ struct Args {
 
 fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
     use lexopt::prelude::*;
-    const OF_ONE_COMMAND: [&str; 8] = [
+    const OF_ONE_COMMAND: [&str; 9] = [
         "watch",
         "build",
         "no-config",
@@ -139,6 +143,7 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
         "release",
         "unstable",
         "rebuild",
+        "cost",
     ];
     let mut words: Vec<String> = Vec::new();
     let mut switches: Vec<&'static str> = Vec::new();
@@ -213,15 +218,16 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
             }
             Cmd::Find { query, update }
         }
-        "preview" => Cmd::Preview(
-            match (given("rebuild"), given("release"), given("unstable")) {
+        "preview" => Cmd::Preview {
+            cost: given("cost"),
+            kind: match (given("rebuild"), given("release"), given("unstable")) {
                 (false, false, false) => Kind::Latest,
                 (true, false, false) => Kind::Rebuild,
                 (false, true, false) => Kind::Release,
                 (false, false, true) => Kind::Unstable,
                 _ => return Err("preview one thing: --rebuild, --release or --unstable".into()),
             },
-        ),
+        },
         "cleanup" => {
             let yes = given("yes");
             if yes && json {
@@ -463,7 +469,7 @@ fn main() -> ExitCode {
         Cmd::Status { watch: false } => status(&run),
         Cmd::Installed { config } => installed(&run, config),
         Cmd::Find { query, update } => find(&run, &query, update),
-        Cmd::Preview(kind) => Ok(preview(&run, kind)),
+        Cmd::Preview { kind, cost } => Ok(preview(&run, kind, cost)),
         Cmd::Compare { profile, a, b } => compare(&run, profile.as_deref(), a, b),
         Cmd::Cleanup { older_than, yes } => cleanup(&run, older_than, yes),
         Cmd::Roots => run.load_with_roots().map(|l| {
@@ -688,7 +694,7 @@ fn find(run: &Run, q: &str, update: bool) -> Result<ExitCode, ExitCode> {
     Ok(code)
 }
 
-fn preview(run: &Run, kind: Kind) -> ExitCode {
+fn preview(run: &Run, kind: Kind, cost: bool) -> ExitCode {
     use trek_core::{installed, update};
     let nixos = std::path::Path::new("/etc/NIXOS").exists();
     let Some(config) = installed::find_config(run.settings.get("flake"), nixos) else {
@@ -726,6 +732,18 @@ fn preview(run: &Run, kind: Kind) -> ExitCode {
         Ok(p) => p,
         Err(e) => return run.fail("preview", &e),
     };
+    let cost = match (target, &preview) {
+        (Some(t), Some(p)) if cost => {
+            say("working out what it would take…");
+            let r = trek_core::cost::cost(&config, &check, t, p.machine.as_deref());
+            say("");
+            match r {
+                Ok(c) => Some(c),
+                Err(e) => return run.fail("preview", &e),
+            }
+        }
+        _ => None,
+    };
     if previewed.is_none() && (kind != Kind::Latest || run.plain) && !run.json {
         eprintln!(
             "nix-trek: {}",
@@ -744,6 +762,7 @@ fn preview(run: &Run, kind: Kind) -> ExitCode {
         check,
         previewed,
         preview,
+        cost,
     };
     run.print(&doc, || cli::preview(&doc, &run.painter, run.plain));
     ExitCode::SUCCESS
@@ -962,10 +981,41 @@ mod tests {
             cmd("compare profile 3 5"),
             compare(Some("profile"), 3, Some(5))
         );
-        assert_eq!(cmd("preview"), Cmd::Preview(Kind::Latest));
-        assert_eq!(cmd("preview --rebuild"), Cmd::Preview(Kind::Rebuild));
-        assert_eq!(cmd("preview --release"), Cmd::Preview(Kind::Release));
-        assert_eq!(cmd("preview --unstable"), Cmd::Preview(Kind::Unstable));
+        assert_eq!(
+            cmd("preview"),
+            Cmd::Preview {
+                kind: Kind::Latest,
+                cost: false
+            }
+        );
+        assert_eq!(
+            cmd("preview --cost"),
+            Cmd::Preview {
+                kind: Kind::Latest,
+                cost: true
+            }
+        );
+        assert_eq!(
+            cmd("preview --rebuild"),
+            Cmd::Preview {
+                kind: Kind::Rebuild,
+                cost: false
+            }
+        );
+        assert_eq!(
+            cmd("preview --release"),
+            Cmd::Preview {
+                kind: Kind::Release,
+                cost: false
+            }
+        );
+        assert_eq!(
+            cmd("preview --unstable"),
+            Cmd::Preview {
+                kind: Kind::Unstable,
+                cost: false
+            }
+        );
         assert_eq!(cmd("cleanup --yes --help"), Cmd::Help);
         let a = parse("roots --json --sudo --color never --flake ~/x#y").unwrap();
         assert!(a.json && a.sudo);

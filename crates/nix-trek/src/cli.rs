@@ -529,6 +529,13 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
             for s in preview.rebuild.iter().flat_map(|r| &r.pieces) {
                 let _ = writeln!(o, "{}", plain_piece(s));
             }
+            if let Some(c) = &doc.cost {
+                let _ = writeln!(o, "download_bytes\t\t{}\tcost", c.download_bytes);
+                let _ = writeln!(o, "disk_bytes\t\t{}\tcost", c.disk_bytes);
+                for n in &c.compile {
+                    let _ = writeln!(o, "{n}\t\t\tcompile");
+                }
+            }
         }
         return o;
     }
@@ -576,6 +583,23 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
             None => format!("with {name}, {n} would change"),
         };
         let _ = writeln!(o, "{}", p.paint(Token::Heading, s));
+    }
+    if let Some(c) = &doc.cost {
+        let free = c.free_bytes.map(|f| format!(" ({} free)", bytes(f)));
+        let _ = writeln!(
+            o,
+            "it would take a download of {}, and {} on disk{}",
+            bytes(c.download_bytes),
+            bytes(c.disk_bytes),
+            free.unwrap_or_default()
+        );
+        if !c.fits() {
+            let _ = writeln!(o, "{}", p.paint(Token::Warn, "▲ there isn't room for it"));
+        }
+        for n in &c.compile {
+            let s = format!("▲ {n} would be compiled here: no cache has it ready-made");
+            let _ = writeln!(o, "{}", p.paint(Token::Warn, s));
+        }
     }
     let w = preview.changes.iter().map(|c| c.name.width()).max();
     let w = w.unwrap_or(0).min(32);

@@ -1,0 +1,266 @@
+//! What a rebuild or an update would take: what there is to download, and
+//! what no cache has, so that this machine would have to compile it. Nix
+//! knows: it's asked to build the system without doing it.
+
+use std::process::{Command, Stdio};
+
+use serde::Serialize;
+
+use crate::installed::{Config, base};
+use crate::roots::printable;
+use crate::store::name_of;
+use crate::update::{Check, Kind, Target};
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Cost {
+    pub download_bytes: u64,
+    /// What that comes to once it's unpacked.
+    pub disk_bytes: u64,
+    pub downloads: usize,
+    /// What would be compiled here, by name.
+    pub compile: Vec<String>,
+    /// Small files NixOS writes for this machine alone; always quick.
+    pub written: usize,
+    /// Room left where the store is.
+    pub free_bytes: Option<u64>,
+}
+
+impl Cost {
+    /// Whether there is room for it, as far as is known.
+    pub fn fits(&self) -> bool {
+        self.free_bytes.is_none_or(|f| f > self.disk_bytes)
+    }
+}
+
+/// The command that asks: `machine` is which of a flake's.
+pub fn command(
+    config: &Config,
+    check: &Check,
+    target: &Target,
+    machine: Option<&str>,
+) -> Vec<String> {
+    let mut c: Vec<String> = Vec::new();
+    let mut add = |all: &[&str]| c.extend(all.iter().map(|s| s.to_string()));
+    let other = target.kind != Kind::Rebuild;
+    match config {
+        Config::File => {
+            add(&["nix-build", "<nixpkgs/nixos>", "-A", "system", "--dry-run"]);
+            if other {
+                add(&["-I", &format!("nixpkgs={}", target.url())]);
+            }
+        }
+        Config::Flake { dir, name } => {
+            let name = machine.unwrap_or(name);
+            add(&["nix", "--extra-experimental-features", "nix-command flakes"]);
+            add(&["build", "--dry-run", "--no-link", "--no-write-lock-file"]);
+            add(&[&format!(
+                "{dir}#nixosConfigurations.\"{name}\".config.system.build.toplevel"
+            )]);
+            if let Some(i) = check.have.input.as_ref().filter(|_| other) {
+                add(&["--override-input", &i.name, target.url(), "--refresh"]);
+            }
+        }
+    }
+    c
+}
+
+/// Takes ten seconds or so. Leaves recipes in the store, as garbage.
+pub fn cost(
+    config: &Config,
+    check: &Check,
+    target: &Target,
+    machine: Option<&str>,
+) -> Result<Cost, String> {
+    let all = command(config, check, target, machine);
+    let out = Command::new(&all[0])
+        .args(&all[1..])
+        .args(["--option", "connect-timeout", "20"])
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("could not run Nix: {e}"))?;
+    let said = String::from_utf8_lossy(&out.stderr);
+    if !out.status.success() {
+        return Err(crate::installed::complaint(&said));
+    }
+    let plan = parse(&said);
+    let recipe = |d: &String| std::fs::read_to_string(d).unwrap_or_default();
+    let mut c = Cost {
+        download_bytes: plan.download,
+        disk_bytes: plan.unpacked,
+        downloads: plan.fetched,
+        free_bytes: free("/nix/store"),
+        ..Cost::default()
+    };
+    for drv in &plan.built {
+        match what_kind(&recipe(drv)) {
+            Work::Compile => c
+                .compile
+                .push(printable(name_of(base(drv)).trim_end_matches(".drv"))),
+            // Source code, for what is compiled.
+            Work::Download => {}
+            Work::Small => c.written += 1,
+        }
+    }
+    c.compile.sort();
+    c.compile.dedup();
+    Ok(c)
+}
+
+#[derive(Debug, Default, PartialEq)]
+struct Plan {
+    built: Vec<String>,
+    fetched: usize,
+    download: u64,
+    unpacked: u64,
+}
+
+/// "these 433 paths will be fetched (324.71 MiB download, 1416.13 MiB
+/// unpacked):", and a list.
+fn parse(said: &str) -> Plan {
+    let mut p = Plan::default();
+    let mut building = false;
+    let mut fetching = false;
+    for line in said.lines() {
+        if let Some(path) = line.strip_prefix("  ") {
+            let path = path.trim();
+            if building && path.ends_with(".drv") {
+                p.built.push(path.to_string());
+            } else if fetching && path.starts_with('/') {
+                p.fetched += 1;
+            }
+            continue;
+        }
+        building = line.contains("will be built");
+        fetching = line.contains("will be fetched");
+        if fetching && let Some((_, sizes)) = line.split_once('(') {
+            let size = |what: &str| {
+                let part = sizes.split(',').find(|s| s.contains(what));
+                part.and_then(bytes).unwrap_or(0)
+            };
+            p.download = size("download");
+            p.unpacked = size("unpacked");
+        }
+    }
+    p
+}
+
+/// "324.71 MiB download" → bytes.
+fn bytes(s: &str) -> Option<u64> {
+    let mut words = s.split_whitespace();
+    let n: f64 = words.next()?.parse().ok()?;
+    let unit = match words.next()? {
+        "B" | "bytes" => 1.0,
+        "KiB" => 1024.0,
+        "MiB" => 1024.0 * 1024.0,
+        "GiB" => 1024.0 * 1024.0 * 1024.0,
+        "TiB" => 1024.0_f64.powi(4),
+        _ => return None,
+    };
+    Some((n * unit) as u64)
+}
+
+#[derive(Debug, PartialEq)]
+enum Work {
+    Compile,
+    Download,
+    Small,
+}
+
+/// What a recipe is for, from its text. Most of what is built for a system
+/// is a file or a folder of links; compiling takes source code.
+fn what_kind(recipe: &str) -> Work {
+    let has = |s: &str| recipe.contains(s);
+    let says = |k: &str, v: &str| {
+        // As it is, or all of it as JSON.
+        has(&format!("(\"{k}\",\"{v}")) || has(&format!("\\\"{k}\\\":\\\"{v}"))
+    };
+    if says("outputHash", "sha") || has("(\"outputHash\",\"") && !has("(\"outputHash\",\"\")") {
+        return Work::Download;
+    }
+    let source = says("src", "/nix/store/") || says("srcs", "/nix/store/");
+    match source && !says("preferLocalBuild", "1") {
+        true => Work::Compile,
+        false => Work::Small,
+    }
+}
+
+/// Room left on the disk that has a folder.
+fn free(dir: &str) -> Option<u64> {
+    let out = Command::new("df").args(["-Pk", dir]).output().ok()?;
+    let out = String::from_utf8_lossy(&out.stdout).into_owned();
+    let kib: u64 = out
+        .lines()
+        .nth(1)?
+        .split_whitespace()
+        .nth(3)?
+        .parse()
+        .ok()?;
+    Some(kib * 1024)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nix_says_what_it_would_do() {
+        let p = parse(
+            "unpacking 'https://x' into the Git cache...\n\
+             warning: something\n  about /nix/store/nothing.drv\n\
+             these 2 derivations will be built:\n\
+             \x20 /nix/store/a-hello.drv\n  /nix/store/b-etc.drv\n\
+             this path will be fetched (1.50 MiB download, 0.50 GiB unpacked):\n\
+             \x20 /nix/store/c-jq\n",
+        );
+        assert_eq!(p.built, ["/nix/store/a-hello.drv", "/nix/store/b-etc.drv"]);
+        assert_eq!((p.fetched, p.download), (1, 1_572_864));
+        assert_eq!(p.unpacked, 536_870_912);
+        assert_eq!(parse(""), Plan::default());
+        assert_eq!(bytes("12 B download"), Some(12));
+        assert_eq!(bytes("x MiB"), None);
+    }
+
+    #[test]
+    fn compiling_takes_source_code() {
+        assert_eq!(
+            what_kind(r#"[("name","x"),("src","/nix/store/s")]"#),
+            Work::Compile
+        );
+        let json = r#"[("__json","{\"src\":\"/nix/store/s\"}")]"#;
+        assert_eq!(what_kind(json), Work::Compile);
+        let local = r#"[("preferLocalBuild","1"),("src","/nix/store/s")]"#;
+        assert_eq!(what_kind(local), Work::Small);
+        assert_eq!(what_kind(r#"[("text","hi")]"#), Work::Small);
+        let fetch = r#"[("outputHash","sha256-x"),("src","/nix/store/s")]"#;
+        assert_eq!(what_kind(fetch), Work::Download);
+        assert_eq!(what_kind(""), Work::Small);
+    }
+
+    #[test]
+    fn the_question_depends_on_the_config() {
+        let check = Check::sample();
+        let t = &check.targets[1];
+        let c = command(&Config::File, &check, t, None).join(" ");
+        assert!(c.starts_with("nix-build <nixpkgs/nixos> -A system --dry-run -I nixpkgs=https"));
+        let c = command(&Config::File, &check, &Target::rebuild(), None).join(" ");
+        assert!(!c.contains("-I"));
+        let flake = Config::Flake {
+            dir: "/cfg".into(),
+            name: "pc".into(),
+        };
+        let c = command(&flake, &check, &Target::rebuild(), Some("x")).join(" ");
+        assert!(c.contains("/cfg#nixosConfigurations.\"x\".config"));
+        assert!(!c.contains("--override-input"));
+    }
+
+    #[test]
+    fn there_is_room_or_not() {
+        let c = |free| Cost {
+            disk_bytes: 10,
+            free_bytes: free,
+            ..Cost::default()
+        };
+        assert!(c(None).fits() && c(Some(11)).fits() && !c(Some(9)).fits());
+        assert!(free("/").is_some_and(|f| f > 0));
+    }
+}

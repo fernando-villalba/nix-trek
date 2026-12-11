@@ -1164,6 +1164,8 @@ pub struct PreviewDoc {
     /// The one that was previewed, by name; `null`: there was nothing to.
     pub previewed: Option<String>,
     pub preview: Option<crate::update::Preview>,
+    /// What it would take, when asked for.
+    pub cost: Option<crate::cost::Cost>,
 }
 
 // --- two generations --------------------------------------------------------------
@@ -1486,6 +1488,7 @@ mod contract {
             check: crate::update::Check::sample(),
             previewed: None,
             preview: Some(crate::update::Preview::default()),
+            cost: None,
         });
         has(&v, &["have", "latest", "preview", "previewed", "targets"]);
         has(

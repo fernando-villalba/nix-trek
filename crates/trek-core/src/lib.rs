@@ -13,6 +13,7 @@ pub mod cleanup;
 pub mod commands;
 pub mod compare;
 pub mod config;
+pub mod cost;
 pub mod explore;
 pub mod fixture;
 pub mod format;

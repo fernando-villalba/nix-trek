@@ -3,7 +3,8 @@
 //! Working it out is `trek_core::update`'s job.
 
 use ratatui::text::{Line, Span};
-use trek_core::format::{ago, ellipsize, plural};
+use trek_core::cost::{self, Cost};
+use trek_core::format::{ago, bytes, ellipsize, plural};
 use trek_core::history::package;
 use trek_core::installed::{Origin, Place};
 use trek_core::load::now;
@@ -26,6 +27,10 @@ pub struct Update {
     read: Vec<(String, Result<Preview, String>)>,
     /// The one on screen.
     shown: Option<String>,
+    /// The one whose cost is being worked out, and what came of it, by
+    /// name.
+    costing: Option<String>,
+    costs: Vec<(String, Result<Cost, String>)>,
     /// Goes up when the system changes: an answer about the one before is
     /// thrown away.
     round: u64,
@@ -33,7 +38,7 @@ pub struct Update {
 
 impl Update {
     pub fn busy(&self) -> bool {
-        self.checking || self.reading.is_some()
+        self.checking || self.reading.is_some() || self.costing.is_some()
     }
 
     /// A rebuild is always there to preview; the rest, once found.
@@ -65,6 +70,11 @@ impl Update {
         self.result(self.shown.as_ref()?)?.as_ref().ok()
     }
 
+    fn cost(&self) -> Option<&Result<Cost, String>> {
+        let name = self.shown.as_ref()?;
+        self.costs.iter().find(|c| c.0 == *name).map(|c| &c.1)
+    }
+
     /// Which of a flake's machines the one on screen is about.
     pub fn machine(&self) -> Option<&str> {
         self.preview()?.machine.as_deref()
@@ -88,6 +98,7 @@ impl Update {
 }
 
 pub enum Answer {
+    Cost(String, Result<Cost, String>),
     Check(Result<Check, String>),
     Preview(String, Result<Preview, String>),
 }
@@ -173,6 +184,33 @@ impl App {
         });
     }
 
+    /// Works out what the previewed change would take.
+    pub fn work_out_cost(&mut self) {
+        let (Some(config), Some(target)) = (self.config.clone(), self.update.target()) else {
+            return;
+        };
+        if self.update.reading.is_some() || self.update.costing.is_some() {
+            return;
+        }
+        let name = target.name.clone();
+        self.update.costs.retain(|c| c.0 != name);
+        self.update.costing = Some(name.clone());
+        self.rebuild_rows();
+        if self.offline {
+            return;
+        }
+        let check = match &self.update.check {
+            Some(Ok(c)) => c.clone(),
+            _ => Check::default(),
+        };
+        let machine = self.update.machine().map(String::from);
+        let (tx, round) = (self.tx.clone(), self.update.round);
+        std::thread::spawn(move || {
+            let r = cost::cost(&config, &check, &target, machine.as_deref());
+            let _ = tx.send(Msg::Update(round, Box::new(Answer::Cost(name, r))));
+        });
+    }
+
     pub fn on_update(&mut self, round: u64, a: Answer) {
         if round != self.update.round {
             return;
@@ -187,7 +225,13 @@ impl App {
                 self.update.checking = false;
                 self.update.check = Some(c);
             }
+            Answer::Cost(name, c) => {
+                self.update.costing = None;
+                self.update.costs.push((name, c));
+            }
             Answer::Preview(name, p) => {
+                // What it costs may be something else now.
+                self.update.costs.retain(|c| c.0 != name);
                 self.update.reading = None;
                 self.update.read.push((name, p));
             }
@@ -196,7 +240,12 @@ impl App {
         if self.level().view == View::Next {
             let mut rows = self.level().rows.iter();
             let at = rows.position(|r| Some(r) == on.as_ref());
-            self.move_to(at.unwrap_or(0));
+            match at {
+                Some(at) => self.move_to(at),
+                None if on.is_none() => self.move_to(0),
+                // It made way for its answer: near enough.
+                None => {}
+            }
         }
     }
 }
@@ -240,9 +289,96 @@ pub fn rows(u: &Update, places: &[Place]) -> Vec<Row> {
             rows.push(Row::Note(String::new()));
             rows.push(Row::Said(e.clone()));
         }
-        Some(Ok(p)) => rows.extend(changes(p, places, false)),
+        Some(Ok(p)) => {
+            rows.extend(costs(u, p));
+            rows.extend(changes(p, places, false));
+        }
     }
     rows
+}
+
+/// What the one on screen would take.
+fn costs(u: &Update, p: &Preview) -> Vec<Row> {
+    // Nothing to do, or nothing that can be done.
+    let applied = p.rebuild.as_ref().and_then(|r| r.applied);
+    if applied == Some(true) || !p.problems.is_empty() {
+        return vec![];
+    }
+    let mut rows = vec![
+        Row::Note(String::new()),
+        Row::divider("what it would take", ""),
+    ];
+    match u.cost() {
+        None => rows.push(Row::Link(Link::Cost)),
+        Some(Err(e)) => {
+            rows.push(Row::Said(e.clone()));
+            rows.push(Row::Link(Link::Cost));
+        }
+        Some(Ok(c)) => {
+            let mut fact = |label: &'static str, value: String| rows.push(Row::Fact(label, value));
+            fact(
+                "download",
+                match c.downloads {
+                    0 => "nothing".into(),
+                    _ => bytes(c.download_bytes),
+                },
+            );
+            let free = c.free_bytes.map(|f| format!(", with {} free", bytes(f)));
+            fact(
+                "disk space",
+                format!("{}{}", bytes(c.disk_bytes), free.unwrap_or_default()),
+            );
+            fact(
+                "to compile",
+                match c.compile.len() as u64 {
+                    0 => "nothing".into(),
+                    n => plural(n, "package", "packages"),
+                },
+            );
+            if !c.fits() {
+                rows.push(Row::Said(
+                    "There isn't room for it. x cleans up.".to_string(),
+                ));
+            }
+            rows.extend(c.compile.iter().map(|n| {
+                Row::Said(format!(
+                    "{n}: this machine would compile it. No cache has it ready-made: it may not \
+                     be free software, you may have changed it, or it may be too new. Something \
+                     small takes minutes; a browser or a kernel takes hours."
+                ))
+            }));
+        }
+    }
+    rows
+}
+
+/// "download      325 MiB"
+pub fn fact_row(t: &Theme, label: &str, value: &str, w: usize) -> Line<'static> {
+    Line::from(vec![
+        Span::styled(format!("  {label:<13}"), t.muted()),
+        Span::raw(ellipsize(value, w.saturating_sub(15))),
+    ])
+}
+
+pub fn cost_label(app: &App) -> String {
+    match app.update.costing {
+        Some(_) => {
+            let s = super::ui::SPINNER[app.spinner % super::ui::SPINNER.len()];
+            format!("  {s} asking Nix…")
+        }
+        None => "  → see what it would download and compile".into(),
+    }
+}
+
+pub fn cost_card(t: &Theme, w: usize) -> Vec<Line<'static>> {
+    paras(
+        t,
+        &[
+            "Asks Nix what it would take: how much to download, and what no cache has ready-made, so that this machine would have to compile it.",
+            "Nothing is downloaded or built. It takes ten seconds or so, and leaves recipes in the store as garbage, a few MiB.",
+        ],
+        w,
+    )
 }
 
 /// `past`: they are there already, between two generations.

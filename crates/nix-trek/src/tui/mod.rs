@@ -1212,6 +1212,32 @@ mod tests {
                 press(&mut a, KeyCode::Esc);
             }
         }
+        // What it would take, once asked.
+        press(&mut a, KeyCode::Home);
+        press(&mut a, KeyCode::Down);
+        press(&mut a, KeyCode::Down);
+        assert_eq!(a.selected_row(), Some(&app::Row::Link(app::Link::Cost)));
+        press(&mut a, KeyCode::Enter);
+        assert!(a.update.busy() && render(&mut a, 137, 41).contains("asking Nix…"));
+        let c = trek_core::cost::Cost {
+            download_bytes: 5 << 20,
+            disk_bytes: 3 << 30,
+            downloads: 2,
+            compile: vec!["cuda-12".into()],
+            written: 9,
+            free_bytes: Some(1 << 30),
+        };
+        answer(&mut a, update::Answer::Cost("rebuild".into(), Ok(c)));
+        let s = render(&mut a, 137, 41);
+        for want in [
+            "download     5.0 MiB",
+            "disk space   3.0 GiB, with 1.0 GiB free",
+            "to compile   1 package",
+            "▲ There isn't room for it",
+            "▲ cuda-12: this machine would compile it",
+        ] {
+            assert!(s.contains(want), "{want}:\n{s}");
+        }
         // Asking again reads it again: it may have been edited.
         press(&mut a, KeyCode::Home);
         press(&mut a, KeyCode::Enter);
