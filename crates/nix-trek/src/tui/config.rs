@@ -390,7 +390,13 @@ pub fn card(t: &Theme, c: &YourConfig, f: &File, s: &Setting, w: usize) -> Vec<L
         ),
         None => {}
     }
-    match s.force {
+    // Of a setting that does nothing, it would be an empty boast. Under a
+    // switch that's off, it may yet do something.
+    let force = match s.idle {
+        Some(Idle::NotNow | Idle::Overruled(_)) => None,
+        _ => s.force,
+    };
+    match force {
         Some(n) if n < 100 => say(
             "It overrules what any other file says (mkForce).",
             t.muted(),

@@ -1397,6 +1397,21 @@ mod tests {
     }
 
     #[test]
+    fn a_setting_that_does_nothing_doesnt_say_it_overrules() {
+        let mut a = app();
+        a.config = Some(trek_core::installed::Config::File);
+        press(&mut a, KeyCode::Char('5'));
+        let mut c = trek_core::config::sample();
+        // `lib.mkForce (lib.mkIf false true)`
+        c.files[0].settings[2].force = Some(50);
+        a.on_msg(app::Msg::Settings(Box::new(Ok(c))));
+        // The odd one is first.
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("isn't true now, so it does nothing"), "{s}");
+        assert!(!s.contains("overrules"), "{s}");
+    }
+
+    #[test]
     fn your_config_shows_what_it_sets() {
         let mut a = app();
         a.config = Some(trek_core::installed::Config::File);
