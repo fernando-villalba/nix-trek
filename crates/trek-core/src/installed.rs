@@ -670,6 +670,15 @@ pub(crate) fn explain(config: &Config, error: &str, offline: bool) -> String {
              builds nothing to read it. `nixos-rebuild dry-build{of}` builds it."
         );
     }
+    // Something it makes in the store as it's read: a copy of a folder
+    // (snowfall-lib copies your flake again). Reads add nothing to it.
+    let made = quoted("path '").filter(|p| !p.ends_with(".drv") && error.contains("is not valid"));
+    if made.is_some() {
+        return format!(
+            "reading it puts something new in the store (a copy of a folder, say), and \
+             nix-trek adds nothing there to read it. `nixos-rebuild dry-build{of}` adds it."
+        );
+    }
     if let Some(url) = needs.filter(|_| offline) {
         return format!(
             "it needs {}, which isn't on this machine yet, and nix-trek doesn't download \
@@ -1753,6 +1762,11 @@ mod tests {
             assert!(said.contains("import from derivation"), "{said}");
             assert!(said.contains("nixos-rebuild dry-build --flake"), "{said}");
         }
+        // Something new to put in the store, which nix-trek's reads don't.
+        let e = "path '/nix/store/camlb60zh858qga93ms8nd7xf2fblxw7-3bg9y1zz62j560nfhznizjgqijrmw8yh-source' is not valid";
+        let said = explain(&flake, e, true);
+        assert!(said.contains("puts something new in the store"), "{said}");
+        assert!(said.contains("nixos-rebuild dry-build --flake"), "{said}");
     }
 
     #[test]
