@@ -232,14 +232,15 @@ impl Evaluated {
                 _ => None,
             })
         };
+        // Not just on by default, which comes as its own file's doing.
+        let set = |s: &Switched| s.files.iter().any(|f| !s.declared.contains(f));
         // A module can have several; the one with the shortest name is the
-        // module's own.
+        // module's own, and of two as short, one somebody set.
         let all = || self.switches.iter().filter(of);
         let enable = |s: &&Switched| s.option.ends_with(".enable");
         let own = all().filter(|s| !s.above && !s.hidden).filter(enable);
-        let main = match own.min_by_key(|s| s.option.matches('.').count()) {
-            // Not just on by default, which comes as its own file's doing.
-            Some(main) if main.files.iter().any(|f| !main.declared.contains(f)) => main,
+        let main = match own.min_by_key(|s| (s.option.matches('.').count(), !set(s))) {
+            Some(main) if set(main) => main,
             // Or turned on by an old name, which is the module's doing too.
             Some(_) => match all().filter(|s| s.hidden).filter(enable).find_map(yours) {
                 Some(o) => return Some(o),
@@ -1054,6 +1055,34 @@ mod tests {
             e.origins().by["gnome-shell"],
             Origin::Nixos { .. }
         ));
+    }
+
+    #[test]
+    fn of_two_switches_as_short_the_one_you_set_counts() {
+        let nixos = |f: &str| format!("{}/nixos/modules/{f}", p("nixpkgs"));
+        let nvidia = || nixos("hardware/video/nvidia.nix");
+        let mut e = evaluated();
+        e.packages.push(Defined {
+            file: nvidia(),
+            paths: vec![p("nvidia-settings-580")],
+        });
+        let switch = |option: &str, by: String| Switched {
+            option: option.into(),
+            declared: vec![nvidia()],
+            files: vec![by],
+            always: false,
+            above: false,
+            hidden: false,
+        };
+        // On by default, and first by name.
+        e.switches
+            .push(switch("hardware.nvidia.gsp.enable", nvidia()));
+        let mine = format!("{}/hosts/me.nix", p("source"));
+        e.switches
+            .push(switch("hardware.nvidia.modesetting.enable", mine));
+        let o = e.origins();
+        let got = o.by["nvidia-settings"].short();
+        assert_eq!(got, "hardware.nvidia.modesetting.enable");
     }
 
     #[test]

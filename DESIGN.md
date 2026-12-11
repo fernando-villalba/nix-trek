@@ -470,8 +470,8 @@ definition of `environment.systemPackages`, the file it is in.
 
 - **A setting you turned on counts as asking.** `programs.git.enable = true`
   makes NixOS's own file add git. So for each module that adds packages we
-  look for its `enable` option (of several, the one with the shortest name)
-  and who set it. If that was another module, who turned that one on
+  look for its `enable` option (of several, the one with the shortest name;
+  of two as short, one somebody set) and who set it. If that was another module, who turned that one on
   (printing brings colord), unless it's on everywhere: by default, or by a
   module without a switch. A module without an `enable` goes by any switch of
   its own that you set (fzf). A feature can also be spread over several
