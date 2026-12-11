@@ -17,10 +17,11 @@ use trek_core::load::{Loaded, now};
 use trek_core::roots::Sudo;
 use unicode_width::UnicodeWidthStr;
 
-use super::app::{App, GenRow, Link, Msg, Row, View};
+use super::app::{App, Facts, GenRow, Link, Msg, Row, View};
 use super::help::wrap;
 use super::theme::Theme;
 use super::ui::{SPINNER, block};
+use trek_core::projects::Project;
 
 /// The dialog over everything else, from the question to the result.
 pub enum Cleaning {
@@ -45,7 +46,9 @@ impl App {
                 .iter()
                 .filter(|c| self.ticked.contains(&c.link))
                 .collect();
-            self.plan = Some(cleanup::plan(d, &self.history, &ticked));
+            let projects = self.projects.iter();
+            let projects: Vec<_> = projects.filter(|p| self.ticked.contains(&p.dir)).collect();
+            self.plan = Some(cleanup::plan(d, &self.history, &ticked, &projects));
         }
         self.plan.as_ref()
     }
@@ -54,8 +57,17 @@ impl App {
         self.plan.as_ref()
     }
 
-    /// ⏎ or space on a generation: tick it, or not any more.
+    /// ⏎ or space on a generation or a project: tick it, or not any more.
     pub fn tick_selected(&mut self) {
+        if let Some(Row::Project(i)) = self.selected_row()
+            && let Some(dir) = self.projects.get(*i).map(|p| p.dir.clone())
+        {
+            if !self.ticked.remove(&dir) {
+                self.ticked.insert(dir);
+            }
+            self.plan = None;
+            return;
+        }
         let Some(Row::Gen(g)) = self.selected_row() else {
             return;
         };
@@ -79,11 +91,15 @@ impl App {
     /// `a`: every older generation, or none.
     pub fn tick_all(&mut self) {
         let all = self.links(|c| c.older_than(0));
-        self.ticked = if all.is_empty() || all.is_subset(&self.ticked) {
-            Default::default()
-        } else {
-            all
-        };
+        let none = all.is_empty() || all.is_subset(&self.ticked);
+        self.tick_generations(if none { Default::default() } else { all });
+    }
+
+    /// These generations and no others; projects stay as they are.
+    fn tick_generations(&mut self, links: std::collections::BTreeSet<String>) {
+        self.ticked
+            .retain(|t| self.projects.iter().any(|p| p.dir == *t));
+        self.ticked.extend(links);
         self.plan = None;
     }
 
@@ -96,19 +112,21 @@ impl App {
                 sets.push((days, set));
             }
         }
-        let next = match sets.iter().position(|(_, s)| *s == self.ticked) {
+        let ticked = self.links(|c| self.ticked.contains(&c.link));
+        let next = match sets.iter().position(|(_, s)| *s == ticked) {
             Some(i) => sets.into_iter().nth(i + 1),
             None => sets.into_iter().next(),
         };
         let days = next.as_ref().map(|(d, _)| *d);
-        self.ticked = next.map(|(_, s)| s).unwrap_or_default();
-        self.plan = None;
-        self.say_ticked(days);
+        let links = next.map(|(_, s)| s).unwrap_or_default();
+        let n = links.len();
+        self.tick_generations(links);
+        self.say_ticked(n, days);
     }
 
-    fn say_ticked(&mut self, days: Option<u64>) {
-        let n = plural(self.ticked.len() as u64, "generation", "generations");
-        self.toast(match (self.ticked.len(), days) {
+    fn say_ticked(&mut self, count: usize, days: Option<u64>) {
+        let n = plural(count as u64, "generation", "generations");
+        self.toast(match (count, days) {
             (0, _) => "no generations ticked".into(),
             (_, Some(1)) => format!("ticked {n} over a day old"),
             (_, Some(d)) if d > 0 => format!("ticked {n} over {d} days old"),
@@ -126,7 +144,18 @@ impl App {
             Some(Row::Gen(g)) => Some(*g),
             _ => None,
         };
+        let project = self.selected_project();
         self.push(View::Cleanup);
+        if let Some(i) = project {
+            let here = |r: &Row| *r == Row::Project(i);
+            if let Some(at) = self.level().rows.iter().position(here) {
+                self.move_to(at);
+                if !self.ticked.contains(&self.projects[i].dir) {
+                    self.tick_selected();
+                }
+            }
+            return;
+        }
         let Some(g) = on else { return };
         if let Some(at) = self.level().rows.iter().position(|r| *r == Row::Gen(g)) {
             self.move_to(at);
@@ -137,6 +166,17 @@ impl App {
                 self.tick_selected();
             }
         }
+    }
+
+    /// The project the selected root is a link of.
+    fn selected_project(&self) -> Option<usize> {
+        let d = self.data.as_ref()?;
+        let Some(Row::Holder(h)) = self.selected_row() else {
+            return None;
+        };
+        let roots = &d.analysis.holders.get(*h)?.roots;
+        let mut links = roots.iter().map(|&r| &d.roots[r].link);
+        links.find_map(|l| self.projects.iter().position(|p| p.has(l)))
     }
 
     pub fn ask_cleanup(&mut self) {
@@ -286,7 +326,8 @@ pub fn choice<'a>(choices: &'a [Choice], g: &GenRow) -> Option<&'a Choice> {
 
 /// The page's rows: what goes by itself, every profile with something that
 /// could, and the button, which the page keeps in view.
-pub fn rows(d: &Loaded, history: &[trek_core::history::Profile], choices: &[Choice]) -> Vec<Row> {
+pub fn rows(d: &Loaded, facts: &Facts) -> Vec<Row> {
+    let (history, choices) = (facts.history, facts.choices);
     if d.roots_error.is_some() {
         return vec![Row::Note(
             "can't clean up: nix-trek couldn't read what Nix is keeping".into(),
@@ -294,10 +335,20 @@ pub fn rows(d: &Loaded, history: &[trek_core::history::Profile], choices: &[Choi
     }
     // Read downwards: what goes, what else could, and the button.
     let mut rows = vec![Row::Bucket(super::app::Bucket::Garbage)];
-    if choices.iter().any(|c| c.may_go()) {
+    if d.system.boot.as_ref().is_some_and(|b| b.nearly_full()) {
         rows.push(Row::Note(
-            "tick any old generations you can do without".into(),
+            "▲ /boot is nearly full: old generations take room there".into(),
         ));
+    }
+    match (
+        choices.iter().any(|c| c.may_go()),
+        facts.projects.is_empty(),
+    ) {
+        (true, _) => rows.push(Row::Note(
+            "tick any old generations you can do without".into(),
+        )),
+        (false, false) => rows.push(Row::Note("tick what you can do without".into())),
+        _ => {}
     }
     let mut first = true;
     for (profile, p) in history.iter().enumerate() {
@@ -320,6 +371,13 @@ pub fn rows(d: &Loaded, history: &[trek_core::history::Profile], choices: &[Choi
             })
         }));
     }
+    if !facts.projects.is_empty() {
+        if !first {
+            rows.push(Row::Note(String::new()));
+        }
+        rows.push(Row::divider("your projects", "easily built again"));
+        rows.extend((0..facts.projects.len()).map(Row::Project));
+    }
     rows.push(Row::Link(Link::CleanNow));
     rows
 }
@@ -328,6 +386,9 @@ pub fn rows(d: &Loaded, history: &[trek_core::history::Profile], choices: &[Choi
 pub fn offer(p: &Plan) -> String {
     match (p.is_empty(), p.bytes) {
         (true, _) => "nothing to clean up".into(),
+        (_, 0) if p.generations == 0 => {
+            format!("remove {}", plural(p.links as u64, "link", "links"))
+        }
         (_, 0) => format!(
             "delete {}",
             plural(p.generations as u64, "generation", "generations")
@@ -364,7 +425,7 @@ pub fn card(t: &Theme, p: &Plan, w: usize) -> Vec<Line<'static>> {
          Nix can download or build the rest again if you ever want it.",
         plural(p.paths.len() as u64, "path", "paths")
     ));
-    if p.generations == 0 {
+    if p.generations + p.links == 0 {
         say("To free more, tick some older generations. You see every command before it runs.");
         return out;
     }
@@ -407,6 +468,7 @@ fn step_lines(
 pub fn shown(p: &Plan) -> impl Iterator<Item = (&'static str, Shown)> + '_ {
     p.steps.iter().map(|s| {
         let label = match s.kind {
+            StepKind::RemoveLinks => "let go",
             StepKind::DeleteGenerations => "delete",
             StepKind::BootMenu => "menu",
             StepKind::Collect => "clean up",
@@ -554,6 +616,10 @@ fn confirm(t: &Theme, p: &Plan, w: usize) -> Vec<Line<'static>> {
             _ => "You can't go back to those generations afterwards.",
         };
         out.extend(text(s, t.warn(), w));
+    }
+    if p.links > 0 {
+        let s = "Your projects' own files stay. What they built is made again when you need it.";
+        out.extend(text(s, t.muted(), w));
     }
     for (i, s) in p.steps.iter().enumerate() {
         out.push(Line::from(""));
@@ -725,4 +791,59 @@ fn over(
         out.extend(text("Nothing was deleted from the store.", Style::new(), w));
     }
     out
+}
+
+/// A project, in full.
+pub fn project_card(
+    t: &Theme,
+    d: &Loaded,
+    p: &Project,
+    ticked: bool,
+    w: usize,
+) -> Vec<Line<'static>> {
+    use super::inspector::kv;
+    let tilde = |s: &str| trek_core::roots::tilde(s, &d.ctx);
+    let mut out = vec![Line::from(Span::styled(tilde(&p.dir), t.heading()))];
+    out.push(Line::from(match ticked {
+        true => Span::styled("ticked: its links will be removed", t.garbage()),
+        false => Span::styled("⏎ ticks it", t.muted()),
+    }));
+    out.push(Line::from(""));
+    out.push(kv(t, "keeps", p.what()));
+    out.push(kv(t, "made", made(p.made)));
+    out.push(kv(t, "frees alone", bytes(p.frees)));
+    out.push(Line::from(""));
+    out.extend(text(
+        "Only the links below go: they tell Nix to keep what was built here. Your own files \
+         stay, and Nix makes it all again the next time you build it or open its shell.",
+        t.muted(),
+        w,
+    ));
+    out.push(Line::from(""));
+    for l in p.links.iter().take(6) {
+        out.push(Line::from(ellipsize(&tilde(l), w)));
+    }
+    if p.links.len() > 6 {
+        let more = format!("… and {} more", p.links.len() - 6);
+        out.push(Line::from(Span::styled(more, t.muted())));
+    }
+    out
+}
+
+/// "[x] ~/src/moo   a build    3 months ago   5.0 MiB"
+pub fn project_row(t: &Theme, d: &Loaded, p: &Project, ticked: bool, w: usize) -> Line<'static> {
+    let (mark, style) = match ticked {
+        true => ("[x]", t.garbage()),
+        false => ("[ ]", t.muted()),
+    };
+    let left = vec![
+        Span::styled(format!("  {mark} "), style),
+        Span::styled(trek_core::roots::tilde(&p.dir, &d.ctx), t.heading()),
+        Span::styled(format!("  {}", p.what()), t.muted()),
+    ];
+    let mut right = vec![(Span::raw(bytes(p.frees)), 12)];
+    if super::rows::clean_cols(w).len() > 1 {
+        right.insert(0, (Span::styled(made(p.made), t.muted()), 14));
+    }
+    super::rows::columns(left, right, w)
 }

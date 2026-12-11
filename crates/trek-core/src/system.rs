@@ -30,9 +30,60 @@ pub struct System {
     pub booted_system: Option<String>,
     /// Part of the running system only applies after a reboot.
     pub reboot_pending: bool,
+    /// The boot partition, if it has one of its own.
+    pub boot: Option<Boot>,
     /// Problems reading settings; defaults were used.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
+}
+
+/// The partition NixOS copies every generation's kernel to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Boot {
+    /// "/boot".
+    pub path: String,
+    pub free_bytes: u64,
+    /// What a new kernel takes, going by the one there is.
+    pub kernel_bytes: u64,
+}
+
+impl Boot {
+    fn detect() -> Option<Boot> {
+        let boot = ["/boot", "/efi", "/boot/efi"];
+        let (path, free_bytes) = boot.iter().find_map(|p| Some((*p, free_on(p)?)))?;
+        let size = |f: &str| {
+            let m = std::fs::metadata(format!("/run/current-system/{f}"));
+            m.map_or(0, |m| m.len())
+        };
+        Some(Boot {
+            path: path.into(),
+            free_bytes,
+            kernel_bytes: size("kernel") + size("initrd"),
+        })
+    }
+
+    /// Whether a new kernel may not fit: copying it takes room beside the
+    /// ones that are there.
+    pub fn nearly_full(&self) -> bool {
+        self.kernel_bytes > 0 && self.free_bytes < self.kernel_bytes * 3 / 2
+    }
+}
+
+/// Room left on a partition, if a folder is one.
+fn free_on(dir: &str) -> Option<u64> {
+    let out = std::process::Command::new("df")
+        .args(["-Pk", dir])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    parse_df(&String::from_utf8_lossy(&out.stdout), dir)
+}
+
+fn parse_df(said: &str, dir: &str) -> Option<u64> {
+    let words: Vec<&str> = said.lines().nth(1)?.split_whitespace().collect();
+    // Somewhere else is what it's a folder of.
+    (words.get(5) == Some(&dir)).then_some(())?;
+    Some(words.get(3)?.parse::<u64>().ok()? * 1024)
 }
 
 impl System {
@@ -50,9 +101,11 @@ impl System {
             current_system: resolve("/run/current-system"),
             booted_system: resolve("/run/booted-system"),
             reboot_pending: false,
+            boot: None,
             notes: Vec::new(),
         };
         sys.reboot_pending = sys.needs_reboot();
+        sys.boot = sys.nixos.then(Boot::detect).flatten();
         sys.read_settings();
         if sys.gc_runs_in_daemon() {
             sys.read_daemon_gc_settings();
@@ -219,4 +272,27 @@ pub fn is_root() -> bool {
 unsafe extern "C" {
     #[link_name = "geteuid"]
     fn libc_geteuid() -> u32;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_boot_partition_is_one_of_its_own() {
+        let df = "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 522984 510000 12984 98% /boot\n";
+        assert_eq!(parse_df(df, "/boot"), Some(12984 * 1024));
+        // Only a folder of the disk everything is on.
+        assert_eq!(parse_df(&df.replace("/boot", "/"), "/boot"), None);
+        assert_eq!(parse_df("", "/boot"), None);
+        let b = |free, kernel| Boot {
+            path: "/boot".into(),
+            free_bytes: free,
+            kernel_bytes: kernel,
+        };
+        assert!(b(100, 80).nearly_full());
+        assert!(!b(120, 80).nearly_full());
+        // Not known how big a kernel is.
+        assert!(!b(0, 0).nearly_full());
+    }
 }

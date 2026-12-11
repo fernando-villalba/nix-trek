@@ -494,6 +494,10 @@ many days ago.
   "generations": [
     {"profile": "system", "generation": 4, "created": 1796864341,
      "frees_alone_bytes": 204184, "needs_sudo": true, "selected": true, "kept": null}
+  ],
+  "projects": [
+    {"folder": "/home/me/src/webapp", "links": ["/home/me/src/webapp/.direnv/flake-profile-a5d5b61a"],
+     "made": 1796861797, "frees_alone_bytes": 47372728, "selected": false}
   ]
 }
 ```
@@ -501,9 +505,10 @@ many days ago.
 | Field | Meaning |
 |---|---|
 | `frees_bytes` | what would leave the store: everything garbage, and what only the selected generations keep |
-| `steps[].kind` | `delete_generations`, `boot_menu` or `collect`, in the order they would run; use it rather than `what` |
+| `steps[].kind` | `remove_links`, `delete_generations`, `boot_menu` or `collect`, in the order they would run; use it rather than `what` |
 | `generations[].kept` | why it is never deleted: `in_use`, `running` or `booted`; `null` when it may be |
 | `generations[].selected` | whether this cleanup would delete it |
+| `projects[]` | your folders with a `result` link or a dev shell; `selected` with `--projects` (with `--older-than`, those at least that old) |
 
 Other people's profiles, and any whose generation in use isn't known, are
 left out.

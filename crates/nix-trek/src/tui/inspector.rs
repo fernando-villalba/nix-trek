@@ -89,6 +89,13 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
             Some(p) => super::update::piece_card(&t, p, app.comparing().is_some(), w),
             None => vec![],
         },
+        Some(Row::Project(i)) => match app.projects.get(*i) {
+            Some(p) => {
+                let ticked = app.ticked.contains(&p.dir);
+                super::cleanup::project_card(&t, d, p, ticked, w)
+            }
+            None => vec![],
+        },
         Some(Row::Fact(label, value)) => super::update::fact_card(&t, label, value, w),
         Some(Row::Said(s)) => super::update::said_card(s, w),
         Some(Row::Link(Link::Next)) => super::update::next_card(app, w),
@@ -466,10 +473,10 @@ pub(super) fn verdict(d: &Loaded, i: usize) -> String {
             "The nixpkgs sources a channel provides (`<nixpkgs>`).".into()
         }
         RootKind::BuildResult => {
-            "A result link from a build. Delete the link and gc can free what it holds.".into()
+            "A result link from a build. Without it, a cleanup can delete what it holds. x adds it to one.".into()
         }
         RootKind::DevShell => {
-            "A dev shell kept by direnv. Deleting the project's .direnv folder releases it.".into()
+            "A dev shell, kept so that it opens at once. It's made again when you need it. x adds it to a cleanup.".into()
         }
         RootKind::RunningProgram => {
             if roots.iter().any(|r| r.hidden) {

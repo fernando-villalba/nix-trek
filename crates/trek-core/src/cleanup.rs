@@ -2,12 +2,13 @@
 //! that do it, and running them.
 //!
 //! nix-trek deletes nothing itself. Every step is a command of Nix's (or
-//! NixOS's own, for the boot menu), shown before it runs. They run in an
+//! NixOS's own, for the boot menu; or `rm`, for links into the store in
+//! your own folders), shown before it runs. They run in an
 //! order that is safe to stop at any point: generations first, then the
 //! boot menu, and only then the store. If the menu can't be refreshed the
 //! store isn't touched, so what the menu still lists still boots.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -19,6 +20,7 @@ use serde::Serialize;
 use crate::graph::Marks;
 use crate::history::Profile;
 use crate::load::{Loaded, now};
+use crate::projects::{Project, is_link_to_store};
 use crate::roots::{Context, Root, RootKind, Sudo, printable};
 
 /// Why a generation is never offered for deletion.
@@ -198,6 +200,8 @@ pub fn would_go(l: &Loaded, links: &HashSet<&str>) -> Vec<u32> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StepKind {
+    /// The links projects keep things with.
+    RemoveLinks,
     DeleteGenerations,
     BootMenu,
     Collect,
@@ -248,6 +252,8 @@ pub struct Plan {
     pub steps: Vec<Step>,
     /// How many generations it deletes.
     pub generations: usize,
+    /// How many links of projects it removes.
+    pub links: usize,
     /// What goes from the store, biggest first (ids in the reading the plan
     /// was made from).
     pub paths: Vec<u32>,
@@ -265,7 +271,7 @@ impl Plan {
 
     /// Nothing to delete at all.
     pub fn is_empty(&self) -> bool {
-        self.paths.is_empty() && self.generations == 0
+        self.paths.is_empty() && self.generations == 0 && self.links == 0
     }
 
     pub fn boot_menu(&self) -> bool {
@@ -284,7 +290,7 @@ fn has_boot_menu(l: &Loaded) -> bool {
 
 /// The cleanup that also deletes the generations with these links. Links
 /// that may not go are ignored, whoever asks.
-pub fn plan(l: &Loaded, history: &[Profile], ticked: &[&Choice]) -> Plan {
+pub fn plan(l: &Loaded, history: &[Profile], ticked: &[&Choice], projects: &[&Project]) -> Plan {
     let menu = match (has_boot_menu(l), menu_owed()) {
         (false, _) => Menu::None,
         (true, false) => Menu::Fresh,
@@ -292,7 +298,7 @@ pub fn plan(l: &Loaded, history: &[Profile], ticked: &[&Choice]) -> Plan {
     };
     Plan {
         track_menu: menu != Menu::None,
-        ..plan_with(l, history, ticked, menu)
+        ..plan_full(l, history, ticked, projects, menu)
     }
 }
 
@@ -348,13 +354,30 @@ fn note_menu(behind: bool) {
     }
 }
 
+#[cfg(test)]
 fn plan_with(l: &Loaded, history: &[Profile], ticked: &[&Choice], menu: Menu) -> Plan {
+    plan_full(l, history, ticked, &[], menu)
+}
+
+fn plan_full(
+    l: &Loaded,
+    history: &[Profile],
+    ticked: &[&Choice],
+    projects: &[&Project],
+    menu: Menu,
+) -> Plan {
     let ticked: Vec<&Choice> = ticked.iter().copied().filter(|c| c.may_go()).collect();
-    let links: HashSet<&str> = ticked.iter().map(|c| c.link.as_str()).collect();
+    let generations: HashSet<&str> = ticked.iter().map(|c| c.link.as_str()).collect();
+    let theirs: BTreeSet<&str> = projects
+        .iter()
+        .flat_map(|p| p.links.iter().map(|l| l.as_str()))
+        .collect();
+    let links: HashSet<&str> = generations.iter().chain(&theirs).copied().collect();
     let paths = would_go(l, &links);
     let s = &l.snapshot;
     let mut plan = Plan {
-        generations: links.len(),
+        generations: generations.len(),
+        links: theirs.len(),
         bytes: paths.iter().map(|&p| s.nar_size[p as usize]).sum(),
         sizes: paths
             .iter()
@@ -363,6 +386,22 @@ fn plan_with(l: &Loaded, history: &[Profile], ticked: &[&Choice], menu: Menu) ->
         paths,
         ..Plan::default()
     };
+    // First: if it goes wrong, nothing else has happened yet.
+    if !theirs.is_empty() {
+        let mut argv = vec!["rm".to_string()];
+        argv.extend(theirs.iter().map(|l| l.to_string()));
+        let of = match projects {
+            [p] => crate::roots::tilde(&p.dir, &l.ctx),
+            _ => format!("{} projects", projects.len()),
+        };
+        let s = if theirs.len() == 1 { "" } else { "s" };
+        plan.steps.push(Step {
+            kind: StepKind::RemoveLinks,
+            what: format!("let go of {of}: remove the link{s} to what was built"),
+            argv,
+            sudo: false,
+        });
+    }
     let mut profiles: BTreeMap<usize, Vec<&Choice>> = BTreeMap::new();
     for c in ticked {
         profiles.entry(c.profile).or_default().push(c);
@@ -521,6 +560,13 @@ impl Job {
     }
 
     fn run_step(&self, plan: &Plan, step: &Step, sudo: Sudo) -> Result<(), String> {
+        let step = match step.kind {
+            StepKind::RemoveLinks => &still_links(step)?,
+            _ => step,
+        };
+        if step.argv.len() < 2 {
+            return Ok(());
+        }
         let mut cmd = if step.sudo {
             let mut c = Command::new("sudo");
             if sudo == Sudo::NoPrompt {
@@ -593,6 +639,22 @@ impl Job {
     }
 }
 
+/// The links a step removes that are still there. Anything else there by
+/// now is somebody's file: then nothing goes.
+fn still_links(step: &Step) -> Result<Step, String> {
+    let mut step = step.clone();
+    let there = |l: &String| std::fs::symlink_metadata(l).is_ok();
+    let links: Vec<String> = step.argv.drain(1..).filter(there).collect();
+    if let Some(odd) = links.iter().find(|l| !is_link_to_store(l)) {
+        return Err(format!(
+            "{} isn't a link to the store any more, so nothing was removed",
+            printable(odd)
+        ));
+    }
+    step.argv.extend(links);
+    Ok(step)
+}
+
 /// `deleting '/nix/store/abc-hello'` → `abc-hello`.
 fn deleting(line: &str) -> Option<&str> {
     let path = line.strip_prefix("deleting ")?.trim_matches(['\'', '"']);
@@ -608,6 +670,76 @@ mod tests {
     /// The fixture, with system generation 0 keeping python by itself.
     fn loaded() -> Loaded {
         fixture::with_old_generation()
+    }
+
+    #[test]
+    fn projects_let_go_before_anything_else() {
+        let l = loaded();
+        let h = history(&l);
+        let c = choices(&l, &h);
+        let old = c.iter().find(|c| c.number == 0).unwrap();
+        let link = l
+            .roots
+            .iter()
+            .find(|r| r.kind == RootKind::BuildResult)
+            .map(|r| r.link.clone())
+            .unwrap();
+        let p = Project {
+            dir: "/home/alice/src/moo".into(),
+            links: vec![link.clone()],
+            builds: 1,
+            ..Project::default()
+        };
+        let without = plan_full(&l, &h, &[old], &[], Menu::Fresh);
+        let plan = plan_full(&l, &h, &[old], &[&p], Menu::Fresh);
+        let kinds: Vec<_> = plan.steps.iter().map(|s| s.kind).collect();
+        assert_eq!(
+            kinds,
+            [
+                StepKind::RemoveLinks,
+                StepKind::DeleteGenerations,
+                StepKind::BootMenu,
+                StepKind::Collect
+            ]
+        );
+        assert_eq!(plan.steps[0].argv, ["rm".to_string(), link]);
+        assert!(!plan.steps[0].sudo);
+        assert_eq!((plan.generations, plan.links), (1, 1));
+        assert!(plan.bytes > without.bytes);
+    }
+
+    #[test]
+    fn a_link_that_is_something_else_by_now_stays() {
+        let dir = std::env::temp_dir().join(format!("trek-rm-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let at = |n: &str| dir.join(n).to_string_lossy().into_owned();
+        let (a, b, gone) = (at("result"), at("result-2"), at("gone"));
+        std::os::unix::fs::symlink("/nix/store/abc-x", &a).unwrap();
+        std::fs::write(&b, "mine").unwrap();
+        let step = |links: &[&String]| Step {
+            kind: StepKind::RemoveLinks,
+            what: String::new(),
+            argv: ["rm".to_string()]
+                .into_iter()
+                .chain(links.iter().map(|l| l.to_string()))
+                .collect(),
+            sudo: false,
+        };
+        let run =
+            |links: &[&String]| Job::default().run_step(&Plan::default(), &step(links), Sudo::No);
+        // One odd one, and none go.
+        assert!(
+            run(&[&a, &b])
+                .unwrap_err()
+                .contains("result-2 isn't a link")
+        );
+        assert!(std::fs::symlink_metadata(&a).is_ok());
+        // One that went by itself is no trouble.
+        run(&[&a, &gone]).unwrap();
+        assert!(std::fs::symlink_metadata(&a).is_err());
+        assert!(std::path::Path::new(&b).exists());
+        run(&[&gone]).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

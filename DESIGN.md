@@ -505,11 +505,21 @@ definition of `environment.systemPackages`, the file it is in.
 | an older generation | goes if you tick it: one by one, `a` all older, `d` by date |
 | a generation newer than the one in use (you went back) | only by hand, one by one |
 | the one in use, the one running, the one booted | never; Nix itself only protects the first |
+| a project's `result` links and dev shells | goes if you tick it, or with `--projects` |
 | other people's profiles, or any whose current generation can't be seen | not listed |
 
 - **Nothing is deleted before you have seen it**: the map shows what would
   go, and the question shows every command. `y` is yes; Enter isn't, since
   Enter opened it.
+- **Projects** (2026-12-11): a `result` link, or direnv's, keeps all it
+  points at, and is soon forgotten. Ticking a project removes its links
+  with `rm`, and nothing else of its: only symbolic links into the store, in
+  folders you own, looked at again just before. Any that has become
+  something else stops the step before it starts. It's the first step, so
+  that going wrong costs nothing.
+- **/boot** (2026-12-11): with a boot partition of its own, home warns when
+  a new kernel and its initrd (going by the ones there are) wouldn't fit
+  one and a half times over. Deleting old generations is what makes room.
 - **The steps**, each one command: `nix-env --delete-generations` per
   profile, then on NixOS the boot menu, then `nix store gc`. Never `-d`,
   which deletes all but the current one, newer ones included.

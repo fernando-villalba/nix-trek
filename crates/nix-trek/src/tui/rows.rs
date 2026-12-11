@@ -479,6 +479,13 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, row: &Row) -> Line<'a> {
         ]),
         Row::Link(Link::Next) => super::update::next_row(t, w),
         Row::Link(Link::Preview(i)) => super::update::target_row(cx.app, *i, w),
+        Row::Project(i) => match cx.app.projects.get(*i) {
+            Some(p) => {
+                let ticked = cx.app.ticked.contains(&p.dir);
+                super::cleanup::project_row(t, cx.d, p, ticked, w)
+            }
+            None => Line::default(),
+        },
         Row::Fact(label, value) => super::update::fact_row(t, label, value, w),
         Row::Link(Link::Cost) => {
             Line::from(Span::styled(super::update::cost_label(cx.app), t.accent()))

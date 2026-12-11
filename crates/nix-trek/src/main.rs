@@ -55,6 +55,7 @@ OPTIONS
   --cost            preview only: also what it would download and compile
   --unstable        preview only: NixOS unstable, rather than yours
   --older-than <n>d cleanup only: also delete generations made over n days ago
+  --projects        cleanup only: also let go of what your projects built (of those --older-than)
   --yes             cleanup only: don't ask
   --update          find only: get the latest list of nixpkgs first (12 MB)
   --watch           status only: print again whenever the store, roots or profiles change
@@ -95,6 +96,7 @@ enum Cmd {
     /// `older_than`: days.
     Cleanup {
         older_than: Option<u64>,
+        projects: bool,
         yes: bool,
     },
     /// Two generations of a profile; by default the system's, and the
@@ -134,7 +136,7 @@ struct Args {
 
 fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
     use lexopt::prelude::*;
-    const OF_ONE_COMMAND: [&str; 9] = [
+    const OF_ONE_COMMAND: [&str; 10] = [
         "watch",
         "build",
         "no-config",
@@ -144,6 +146,7 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
         "unstable",
         "rebuild",
         "cost",
+        "projects",
     ];
     let mut words: Vec<String> = Vec::new();
     let mut switches: Vec<&'static str> = Vec::new();
@@ -235,6 +238,7 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
             }
             Cmd::Cleanup {
                 older_than: older_than.take(),
+                projects: given("projects"),
                 yes,
             }
         }
@@ -471,7 +475,11 @@ fn main() -> ExitCode {
         Cmd::Find { query, update } => find(&run, &query, update),
         Cmd::Preview { kind, cost } => Ok(preview(&run, kind, cost)),
         Cmd::Compare { profile, a, b } => compare(&run, profile.as_deref(), a, b),
-        Cmd::Cleanup { older_than, yes } => cleanup(&run, older_than, yes),
+        Cmd::Cleanup {
+            older_than,
+            projects,
+            yes,
+        } => cleanup(&run, older_than, projects, yes),
         Cmd::Roots => run.load_with_roots().map(|l| {
             run.print(&report::roots_doc(&l), || {
                 cli::roots(&l, &run.painter, run.plain)
@@ -603,9 +611,14 @@ fn installed(run: &Run, config: bool) -> Result<ExitCode, ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn cleanup(run: &Run, older_than: Option<u64>, yes: bool) -> Result<ExitCode, ExitCode> {
+fn cleanup(
+    run: &Run,
+    older_than: Option<u64>,
+    projects: bool,
+    yes: bool,
+) -> Result<ExitCode, ExitCode> {
     let l = run.load_with_roots()?;
-    let (plan, doc) = report::cleanup_doc(&l, older_than);
+    let (plan, doc) = report::cleanup_doc(&l, older_than, projects);
     run.print(&doc, || cli::cleanup(&doc, &run.painter, run.plain));
     if run.json || plan.is_empty() || !(yes || agreed()) {
         return Ok(ExitCode::SUCCESS);
@@ -945,6 +958,7 @@ mod tests {
             cmd("cleanup --older-than 30d --yes"),
             Cmd::Cleanup {
                 older_than: Some(30),
+                projects: false,
                 yes: true
             }
         );
@@ -953,6 +967,7 @@ mod tests {
             cmd("cleanup"),
             Cmd::Cleanup {
                 older_than: None,
+                projects: false,
                 yes: false
             }
         );

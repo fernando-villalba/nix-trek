@@ -17,6 +17,7 @@ use trek_core::history::{Generation, Profile};
 use trek_core::insights::{Goto, Insight};
 use trek_core::installed::{self, Config, Origins, Place};
 use trek_core::load::{Loaded, load};
+use trek_core::projects::Project;
 use trek_core::roots::{Category, Sudo};
 use trek_core::sharing::{Sharing, sharing};
 use trek_core::store::LoadOptions;
@@ -193,6 +194,7 @@ pub enum Asked {
 pub struct Facts<'a> {
     pub history: &'a [Profile],
     pub choices: &'a [Choice],
+    pub projects: &'a [Project],
     pub insights: &'a [Insight],
     pub places: &'a [Place],
     /// There is a config, and it takes a key press to read it.
@@ -212,6 +214,7 @@ macro_rules! facts {
         Facts {
             history: &$app.history,
             choices: &$app.choices,
+            projects: &$app.projects,
             insights: &$app.insights,
             places: &$app.places,
             ask: $app.config.is_some() && $app.asked == Asked::No,
@@ -269,6 +272,8 @@ pub enum Row {
     Input(usize),
     Worry(usize),
     Copies(usize),
+    /// A project that keeps things: its place among them.
+    Project(usize),
     /// A thing and what it is.
     Fact(&'static str, String),
     /// Something Nix said; the inspector has all of it.
@@ -404,6 +409,7 @@ pub struct Reading {
     data: Loaded,
     history: Vec<Profile>,
     choices: Vec<Choice>,
+    projects: Vec<Project>,
     insights: Vec<Insight>,
     /// Who asked for what is installed, if an earlier run found out.
     origins: Option<Origins>,
@@ -418,6 +424,7 @@ impl Reading {
         Reading {
             insights: trek_core::insights::insights(&data, &history),
             choices: cleanup::choices(&data, &history),
+            projects: trek_core::projects::projects(&data),
             history,
             data,
             origins: None,
@@ -456,6 +463,8 @@ pub struct App {
     /// The generations a cleanup could delete, and the ones ticked (by
     /// link, which no reload changes).
     pub choices: Vec<Choice>,
+    /// The projects that keep things; ticked by folder.
+    pub projects: Vec<Project>,
     pub ticked: BTreeSet<String>,
     pub(super) plan: Option<Plan>,
     /// The cleanup dialog.
@@ -554,6 +563,7 @@ impl App {
             data: None,
             history: Vec::new(),
             choices: Vec::new(),
+            projects: Vec::new(),
             ticked: BTreeSet::new(),
             plan: None,
             cleaning: None,
@@ -719,6 +729,7 @@ impl App {
                         data: l,
                         history,
                         choices,
+                        projects,
                         insights,
                         origins,
                         config,
@@ -754,9 +765,12 @@ impl App {
                             .and_then(|d| d.system.current_system.clone());
                         self.data = Some(l.clone());
                         self.history = history;
-                        self.ticked
-                            .retain(|l| choices.iter().any(|c| c.link == *l && c.may_go()));
+                        self.ticked.retain(|l| {
+                            choices.iter().any(|c| c.link == *l && c.may_go())
+                                || projects.iter().any(|p| p.dir == *l)
+                        });
                         self.choices = choices;
+                        self.projects = projects;
                         self.plan = None;
                         self.insights = insights;
                         self.config = config;
@@ -946,6 +960,7 @@ impl App {
                 let (f, s) = self.yours.read.as_ref()?.setting(*f, *s)?;
                 format!("{} {}", f.name, s.name)
             }
+            Row::Project(i) => self.projects.get(*i)?.dir.clone(),
             // A group goes by what is biggest in it.
             Row::Group(g) => {
                 let g = self.sharing.as_ref()?.groups.get(*g as usize)?;
@@ -1017,6 +1032,7 @@ impl App {
         let view = match row {
             Row::Link(Link::CleanNow) => return self.ask_cleanup(),
             Row::Gen(_) if here => return self.tick_selected(),
+            Row::Project(_) => return self.tick_selected(),
             Row::Link(Link::Cleanup) => View::Cleanup,
             Row::Link(Link::Next) => return self.open_next(),
             Row::Link(Link::LookForUpdate) => return self.look_for_update(),

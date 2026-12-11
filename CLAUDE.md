@@ -55,5 +55,6 @@ A query engine for Nix systems with two faces: a TUI and a CLI (`--json`,
 
 - The tool never writes to the Nix store or its database. Reads come from
   SQLite read-only; every change goes through `nix` commands (and NixOS's
-  `switch-to-configuration boot` for the boot menu).
+  `switch-to-configuration boot` for the boot menu). Outside the store, a
+  cleanup may also `rm` links into it that you ticked; nothing else.
 - Performance budgets in `DESIGN.md` are requirements, not goals.

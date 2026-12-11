@@ -842,6 +842,15 @@ pub fn cleanup(doc: &report::CleanupDoc, p: &Painter, plain: bool) -> String {
         for s in &doc.steps {
             let _ = writeln!(o, "step\t{}\t{}", s.what, s.command);
         }
+        for p in &doc.projects {
+            let state = if p.selected { "goes" } else { "could_go" };
+            let made = p.made.map(|m| m.to_string()).unwrap_or_default();
+            let _ = writeln!(
+                o,
+                "project\t{}\t\t{state}\t{made}\t{}",
+                p.folder, p.frees_alone_bytes
+            );
+        }
         for g in &doc.generations {
             let state = match (g.kept, g.selected) {
                 (Some(_), _) => "stays",
@@ -860,7 +869,8 @@ pub fn cleanup(doc: &report::CleanupDoc, p: &Painter, plain: bool) -> String {
         return o;
     }
     let going = doc.generations.iter().filter(|g| g.selected).count();
-    if doc.frees_paths == 0 && going == 0 {
+    let letting = doc.projects.iter().any(|p| p.selected);
+    if doc.frees_paths == 0 && going == 0 && !letting {
         let _ = writeln!(
             o,
             "{}",
@@ -912,6 +922,14 @@ pub fn cleanup(doc: &report::CleanupDoc, p: &Painter, plain: bool) -> String {
                 )
             )
         );
+    }
+    if !letting {
+        let frees: u64 = doc.projects.iter().map(|p| p.frees_alone_bytes).sum();
+        if frees > 0 {
+            let n = plural(doc.projects.len() as u64, "project", "projects");
+            let s = format!("\n{n} could let go of {}: --projects", bytes(frees));
+            let _ = writeln!(o, "{}", p.paint(Token::Muted, s));
+        }
     }
     o
 }

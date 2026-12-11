@@ -516,7 +516,7 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
     let found = app.found().is_some();
     if app.can_open() {
         let does = match app.selected_row() {
-            Some(Row::Gen(_)) if cleanup => "tick",
+            Some(Row::Gen(_) | Row::Project(_)) if cleanup => "tick",
             Some(Row::Link(Link::CleanNow)) => "clean up",
             Some(Row::Idle(..) | Row::Worry(_)) => "go to it",
             Some(Row::Found(..)) => "how to get it",

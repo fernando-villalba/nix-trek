@@ -406,6 +406,7 @@ mod tests {
             current_system: None,
             booted_system: None,
             reboot_pending: false,
+            boot: None,
             notes: vec![],
         }
     }

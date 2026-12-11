@@ -50,7 +50,7 @@ nix run github:fernando-villalba/nix-trek -- status  # one screen of text
 | `nix-trek find <words>` | which package is it, and how do I get it? (`--update` gets the latest list of nixpkgs) |
 | `nix-trek compare 3 5` | what differs between two generations |
 | `nix-trek preview` | what an update would change, without making it (`--release`: the newest NixOS; `--unstable`: unstable; `--rebuild`: just your own edits; `--cost`: also what to download and compile) |
-| `nix-trek cleanup` | what a cleanup would delete; it asks before doing it (`--older-than 30d`: old generations too) |
+| `nix-trek cleanup` | what a cleanup would delete; it asks before doing it (`--projects`: also what your projects built; `--older-than 30d`: old generations too) |
 | `nix-trek roots` | every GC root and what it frees alone |
 | `nix-trek shared` | shared space, grouped by exactly which roots keep it |
 | `nix-trek why <path or name>` | why it's here: every root that keeps it, the shortest route from one, what uses it |

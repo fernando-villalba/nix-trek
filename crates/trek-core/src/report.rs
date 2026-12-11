@@ -1246,6 +1246,19 @@ pub struct CleanupDoc {
     pub steps: Vec<CleanupStep>,
     /// The generations that could go too.
     pub generations: Vec<CleanupGeneration>,
+    /// The projects that could let go of what they built.
+    pub projects: Vec<CleanupProject>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CleanupProject {
+    pub folder: String,
+    pub links: Vec<String>,
+    /// Unix seconds.
+    pub made: Option<u64>,
+    pub frees_alone_bytes: u64,
+    /// Whether this cleanup removes its links.
+    pub selected: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -1272,13 +1285,21 @@ pub struct CleanupGeneration {
 
 /// A cleanup that also deletes the older generations made at least this
 /// many days ago, if given; and what it would do.
-pub fn cleanup_doc(l: &Loaded, older_than: Option<u64>) -> (crate::cleanup::Plan, CleanupDoc) {
+pub fn cleanup_doc(
+    l: &Loaded,
+    older_than: Option<u64>,
+    with_projects: bool,
+) -> (crate::cleanup::Plan, CleanupDoc) {
     use crate::cleanup::{choices, frees_alone, plan};
     let history = crate::history::history(l);
     let all = choices(l, &history);
     let picked = |c: &crate::cleanup::Choice| older_than.is_some_and(|d| c.older_than(d));
     let ticked: Vec<_> = all.iter().filter(|c| picked(c)).collect();
-    let plan = plan(l, &history, &ticked);
+    let projects = crate::projects::projects(l);
+    let going =
+        |p: &crate::projects::Project| with_projects && p.older_than(older_than.unwrap_or(0));
+    let gone: Vec<_> = projects.iter().filter(|p| going(p)).collect();
+    let plan = plan(l, &history, &ticked, &gone);
     let doc = CleanupDoc {
         schema: SCHEMA,
         frees_bytes: plan.bytes,
@@ -1307,6 +1328,16 @@ pub fn cleanup_doc(l: &Loaded, older_than: Option<u64>) -> (crate::cleanup::Plan
                 needs_sudo: c.sudo,
                 selected: picked(c),
                 kept: c.kept,
+            })
+            .collect(),
+        projects: projects
+            .iter()
+            .map(|p| CleanupProject {
+                folder: p.dir.clone(),
+                links: p.links.clone(),
+                made: p.made,
+                frees_alone_bytes: p.frees,
+                selected: going(p),
             })
             .collect(),
     };
@@ -1439,7 +1470,7 @@ mod contract {
         let v = json(&roots_doc(&l));
         has(&v, &["holders", "unresolved"]);
 
-        let (_, doc) = cleanup_doc(&l, Some(0));
+        let (_, doc) = cleanup_doc(&l, Some(0), false);
         let v = json(&doc);
         has(&v, &["frees_bytes", "frees_paths", "generations", "steps"]);
         has(&v["steps"][0], &["command", "kind", "needs_sudo", "what"]);

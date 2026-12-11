@@ -1486,6 +1486,70 @@ mod tests {
     }
 
     #[test]
+    fn a_cleanup_can_let_go_of_projects() {
+        let mut a = cleanup_app();
+        a.projects = vec![trek_core::projects::Project {
+            dir: "/home/alice/src/moo".into(),
+            links: vec!["/home/alice/src/moo/result".into()],
+            builds: 1,
+            frees: 5 << 20,
+            ..Default::default()
+        }];
+        a.rebuild_rows();
+        let at = a.level().rows.iter();
+        let at = at.clone().position(|r| *r == app::Row::Project(0)).unwrap();
+        a.move_to(at);
+        let s = render(&mut a, 137, 41);
+        for want in [
+            "your projects",
+            "[ ] ",
+            "src/moo",
+            "a build",
+            "Your own files",
+            "⏎ tick",
+        ] {
+            assert!(s.contains(want), "{want}:\n{s}");
+        }
+        press(&mut a, KeyCode::Enter);
+        assert!(render(&mut a, 137, 41).contains("[x] "));
+        // Ticking generations leaves it ticked.
+        press(&mut a, KeyCode::Char('a'));
+        assert_eq!(a.ticked.len(), 2);
+        press(&mut a, KeyCode::Char('a'));
+        assert_eq!(a.ticked.len(), 1);
+        press(&mut a, KeyCode::Char('x'));
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("rm /home/alice/src/moo/result"), "{s}");
+        assert!(s.contains("own files stay"), "{s}");
+        for (w, h) in [(60, 16), (80, 24), (320, 75)] {
+            render(&mut a, w, h);
+        }
+        press(&mut a, KeyCode::Esc);
+        // A root that is one of its links: x goes to it, ticked.
+        a.ticked.clear();
+        press(&mut a, KeyCode::Esc);
+        to_roots(&mut a);
+        loop {
+            let is = match (a.selected_row(), &a.data) {
+                (Some(app::Row::Holder(h)), Some(d)) => {
+                    let roots = &d.analysis.holders[*h].roots;
+                    roots
+                        .iter()
+                        .any(|&r| d.roots[r].link.ends_with("moo/result"))
+                }
+                _ => false,
+            };
+            if is {
+                break;
+            }
+            press(&mut a, KeyCode::Down);
+        }
+        press(&mut a, KeyCode::Char('x'));
+        assert_eq!(a.selected_row(), Some(&app::Row::Project(0)));
+        assert_eq!(a.ticked.len(), 1);
+    }
+
+    #[test]
     fn cleanup_ticks_only_what_may_go() {
         let mut a = cleanup_app();
         let s = render(&mut a, 137, 41);

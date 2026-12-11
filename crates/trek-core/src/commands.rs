@@ -1104,6 +1104,16 @@ pub fn diff(sys: &System, old: &str, new: &str) -> Shown {
 pub fn cleanup(step: &crate::cleanup::Step) -> Shown {
     use crate::cleanup::StepKind::*;
     let mut s = match step.kind {
+        RemoveLinks => Shown {
+            changes: Some("removes these links; your own files stay"),
+            ..shown(
+                step.command(),
+                None,
+                "Removes links to the store that `nix build` or a dev shell left in your folders. \
+                 They're what stops a cleanup from deleting what was built.",
+                vec![],
+            )
+        },
         DeleteGenerations => Shown {
             changes: Some("deletes these generations: you can't go back to them"),
             ..shown(
@@ -1162,6 +1172,7 @@ mod tests {
             current_system: None,
             booted_system: None,
             reboot_pending: false,
+            boot: None,
             notes: vec![],
         }
     }

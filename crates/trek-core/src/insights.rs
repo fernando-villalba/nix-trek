@@ -98,6 +98,19 @@ pub fn insights(l: &Loaded, history: &[Profile]) -> Vec<Insight> {
             Goto::Generations,
         );
     }
+    if let Some(b) = l.system.boot.as_ref().filter(|b| b.nearly_full()) {
+        add(
+            Level::Warn,
+            format!("{} is nearly full", b.path),
+            format!(
+                "{} left, and a new kernel takes {}, so your next update could fail. Deleting \
+                 old generations makes room.",
+                bytes(b.free_bytes),
+                bytes(b.kernel_bytes)
+            ),
+            Goto::Cleanup,
+        );
+    }
     if a.garbage_bytes > 0 {
         let biggest = a.biggest_garbage.first().map(|&p| {
             let size = l.snapshot.nar_size[p as usize];

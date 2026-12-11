@@ -176,7 +176,7 @@ fn page(view: &View) -> (&'static str, &'static str, Keys) {
             "What a cleanup would delete, and what else you could let go. Nothing happens \
              until you have seen every command and said yes.",
             &[
-                ("⏎", "tick a generation, or not"),
+                ("⏎", "tick a generation or a project, or not"),
                 ("a", "tick every older generation"),
                 ("d", "tick by date: press again for newer ones"),
                 ("x", "clean up (it asks first)"),

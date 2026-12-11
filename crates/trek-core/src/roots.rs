@@ -291,7 +291,9 @@ pub fn classify(link: &str, target: String, ctx: &Context) -> Root {
     }
     let path = Path::new(link);
     let file = path.file_name().and_then(|f| f.to_str()).unwrap_or("");
-    if let Some((profile, generation)) = generation_link(file) {
+    // A dev shell's own profile is no history to go back to.
+    let shell = link.contains("/.direnv/") || link.contains("/.devenv/");
+    if let Some((profile, generation)) = generation_link(file).filter(|_| !shell) {
         let dir = path.parent().unwrap_or(Path::new("/"));
         root.current = std::fs::read_link(dir.join(profile))
             .ok()
@@ -318,11 +320,7 @@ pub fn classify(link: &str, target: String, ctx: &Context) -> Root {
     root.attribution = Attribution::Inferred;
     if file == "result" || file.starts_with("result-") {
         root.kind = RootKind::BuildResult;
-    } else if link.contains("/.direnv/")
-        || file.starts_with("flake-profile")
-        || file.starts_with("nix-shell")
-        || link.contains("/.devenv/")
-    {
+    } else if shell || file.starts_with("flake-profile") || file.starts_with("nix-shell") {
         root.kind = RootKind::DevShell;
     } else if link.contains("/.cache/nix/") {
         root.kind = RootKind::NixCache;
@@ -565,6 +563,10 @@ removing stale link from '/nix/var/nix/gcroots/auto/x' to '/tmp/result'
                 &c
             )
             .kind,
+            RootKind::DevShell
+        );
+        assert_eq!(
+            classify("/home/alice/x/.direnv/flake-profile-a5-1-link", t(), &c).kind,
             RootKind::DevShell
         );
         assert_eq!(

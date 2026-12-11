@@ -142,7 +142,7 @@ pub(super) fn rows_for(
         View::Group(names, running) => group(d, sh, names, *running),
         View::Category(c) => category(d, *c),
         View::Shared => shared(d),
-        View::Cleanup => (super::cleanup::rows(d, facts.history, facts.choices), None),
+        View::Cleanup => (super::cleanup::rows(d, &facts), None),
         View::Garbage => garbage(d),
         View::Frees(base) => frees(d, base),
         View::Why(base) => why(d, ex, base),
