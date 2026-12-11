@@ -291,7 +291,18 @@ impl Evaluated {
             };
         }
         let within = |dir: &str| Some(file.strip_prefix(dir)?.strip_prefix('/')?.to_string());
-        if let Some(file) = self.source.as_deref().and_then(within) {
+        // Some flake libraries (snowfall-lib) read a copy of your flake's
+        // folder, named after the first: `<hash>-<its name>`.
+        let copy = |source: &str| {
+            let (dir, rest) = file.strip_prefix("/nix/store/")?.split_once('/')?;
+            let (_, of) = dir.split_once('-')?;
+            (of == base(source)).then(|| rest.to_string())
+        };
+        if let Some(file) = self
+            .source
+            .as_deref()
+            .and_then(|s| within(s).or_else(|| copy(s)))
+        {
             return Origin::Listed { file };
         }
         // Nix calls nearly every input's copy `source`: its name says more.
@@ -1317,6 +1328,27 @@ mod tests {
         // A flake input's module goes by the input's name.
         is("figlet", "ext/nix/extmod.nix");
         assert!(matches!(o.by["figlet"], Origin::Module { .. }));
+    }
+
+    #[test]
+    fn a_copy_of_your_flake_is_yours() {
+        let e = evaluated();
+        // snowfall-lib reads a copy of it, named after it.
+        let copy = format!("/nix/store/{}-{}", "b".repeat(32), base(&p("source")));
+        let file = format!("{copy}/systems/fir.nix");
+        assert_eq!(
+            e.whose(&file),
+            Origin::Listed {
+                file: "systems/fir.nix".into()
+            }
+        );
+        // Another flake's copy of its own isn't.
+        let other = format!(
+            "/nix/store/{}-{}/x.nix",
+            "b".repeat(32),
+            base(&p("other-source"))
+        );
+        assert!(matches!(e.whose(&other), Origin::Module { .. }));
     }
 
     #[test]

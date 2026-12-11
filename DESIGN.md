@@ -724,7 +724,9 @@ config; it never edits one (`c` has the command).
 - **Only yours.** Looking at all of NixOS's options fails on options a
   machine doesn't use: some stop Nix outright, which can't be caught.
 - **With a flake** it asks first, like Installed: Nix copies its files into
-  the store.
+  the store. Some flake libraries (snowfall-lib) read a second copy, named
+  after the first (`<hash>-<its name>`): its files are yours too, here and
+  on Installed, by their names in your folder.
 - **Modules without a file**, written straight into flake.nix or an
   `imports`, are known to NixOS only as "unknown file". Those in flake.nix
   are caught by running it once more with a `nixosSystem` that does nothing

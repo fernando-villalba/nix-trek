@@ -54,10 +54,19 @@ let
 
   within = folder: f: lib.hasPrefix "${folder}/" f;
   root = if url == "" then "" else plain flake.sourceInfo.outPath;
+  # Some flake libraries (snowfall-lib) read a copy of your flake's folder,
+  # named after the first: `<hash>-<its name>`. Its files go by their names
+  # in the first.
+  ours =
+    f:
+    let
+      copy = builtins.match "/nix/store/[0-9a-z]{32}-${lib.escapeRegex (baseNameOf root)}(/.*)" f;
+    in
+    if root != "" && copy != null then root + builtins.head copy else f;
   mine =
     f:
     if url != "" then
-      within root f
+      within root (ours f)
     else
       within "" f
       && !within "/nix/store" f
@@ -135,7 +144,7 @@ let
     let
       f = writtenIn args m;
     in
-    if f != null && mine f then f else null;
+    if f != null && mine f then ours f else null;
   # `as` is how it was written: the option it belongs to, whether an `if`
   # around it holds, and where in the file it is. `as.own` are the names
   # its file goes by: a line Nix gives in another file (a helper's, or one
@@ -244,7 +253,7 @@ let
               let
                 at = builtins.unsafeGetAttrPos k v;
               in
-              if at == null || !builtins.elem (plain at.file) as.own then here.line else at.line;
+              if at == null || !builtins.elem (ours (plain at.file)) as.own then here.line else at.line;
             type = inner here.type;
             about = below here.about k;
           }
@@ -397,7 +406,7 @@ let
       );
       # One without a file goes by the file that brings it in: "x.nix:anon-1".
       hasFile = f: builtins.match ".*:anon-[0-9]+" f == null;
-      files = unique (map file (builtins.filter (f: mine f && hasFile f) all));
+      files = unique (map (f: file (ours f)) (builtins.filter (f: mine f && hasFile f) all));
       # As NixOS calls them: with the lib the config was made with (an
       # extended one too), and Home Manager's own pkgs when it has one.
       args = {
@@ -526,7 +535,7 @@ let
           files =
             if values then
               attempt [ ] (
-                map (d: plain d.file) (
+                map (d: ours (plain d.file)) (
                   builtins.filter (d: mine (plain d.file) || !attempt false (nothing 3 d.value)) o.definitionsWithLocations
                 )
               )
