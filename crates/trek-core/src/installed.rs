@@ -76,7 +76,14 @@ pub enum Config {
     /// A flake's folder, and which of its machines. Reading one copies its
     /// files into the store, as a rebuild does (in Git, the ones Git
     /// knows): ask first.
-    Flake { dir: String, name: String },
+    Flake {
+        dir: String,
+        name: String,
+        /// The name was given (`folder#name`). If not, it's the host's,
+        /// and a flake with one machine means that one whatever it's
+        /// called.
+        exact: bool,
+    },
 }
 
 /// The config to read: the `flake` setting (`folder` or `folder#name`), or
@@ -91,7 +98,7 @@ pub fn find_config(flake: &str, nixos: bool) -> Option<Config> {
             .trim()
             .to_string()
     };
-    let at = |dir: &str, name: String| {
+    let at = |dir: &str, name: String, exact: bool| {
         // `/etc/nixos` is often a link into someone's home.
         let dir = match dir.strip_prefix("~/") {
             Some(rest) => PathBuf::from(std::env::var_os("HOME")?).join(rest),
@@ -101,16 +108,17 @@ pub fn find_config(flake: &str, nixos: bool) -> Option<Config> {
         Some(Config::Flake {
             dir: dir.to_string_lossy().into_owned(),
             name,
+            exact,
         })
     };
     if !flake.is_empty() {
         return match flake.split_once('#') {
-            Some((dir, name)) => at(dir, name.to_string()),
-            None => at(flake, host()),
+            Some((dir, name)) => at(dir, name.to_string(), true),
+            None => at(flake, host(), false),
         };
     }
     if let Some(dir) = default_flake(Path::new("/etc/nixos")) {
-        return at(&dir.to_string_lossy(), host());
+        return at(&dir.to_string_lossy(), host(), false);
     }
     let named = std::env::var_os("NIXOS_CONFIG").is_some();
     (named || Path::new("/etc/nixos/configuration.nix").exists()).then_some(Config::File)
@@ -384,11 +392,12 @@ impl<'a> Reader<'a> {
     pub fn command(&self) -> Command {
         let mut c = reader(self.config);
         match (self.config, &self.flake) {
-            (Config::Flake { dir, name }, Some(f)) => {
+            (Config::Flake { dir, name, exact }, Some(f)) => {
                 c.arg("--impure")
                     .env("NIX_TREK_FLAKE_URL", &f.url)
                     .env("NIX_TREK_CONFIG_DIR", dir)
-                    .env("NIX_TREK_CONFIG_NAME", name);
+                    .env("NIX_TREK_CONFIG_NAME", name)
+                    .env("NIX_TREK_CONFIG_EXACT", if *exact { "1" } else { "" });
                 crate::flake::offline(&mut c);
             }
             _ => crate::flake::no_network(&mut c),
@@ -443,7 +452,9 @@ pub(crate) fn explain(config: &Config, error: &str, offline: bool) -> String {
     if let Some(url) = needs.filter(|_| offline) {
         let of = match config {
             Config::File => String::new(),
-            Config::Flake { dir, name } => format!(" --flake {}", quote(&format!("{dir}#{name}"))),
+            Config::Flake { dir, name, .. } => {
+                format!(" --flake {}", quote(&format!("{dir}#{name}")))
+            }
         };
         return format!(
             "it needs {}, which isn't on this machine yet, and nix-trek doesn't download \
@@ -1212,6 +1223,7 @@ mod tests {
         let flake = Config::Flake {
             dir: "/home/me/nixos".into(),
             name: "pc".into(),
+            exact: true,
         };
         let e = "Failed to open archive (Source threw exception: error: unable to download \
                  'https://x.org/m.tar.gz': Could not connect to server (7) Failed to connect \
@@ -1271,6 +1283,7 @@ mod tests {
         let flake = Config::Flake {
             dir: dir.join("nixos").to_string_lossy().into_owned(),
             name: "pc".into(),
+            exact: true,
         };
         let store = "/nix/store/0123456789abcdfghijklmnpqrsvwxyz-source";
         let e = format!("path '{store}/nixos/new file.nix' does not exist");

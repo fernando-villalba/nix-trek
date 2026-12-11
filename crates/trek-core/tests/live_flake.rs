@@ -122,6 +122,7 @@ fn a_flake_in_git_reaches_the_store_without_what_git_ignores() {
     let config = Config::Flake {
         dir: flake.to_string_lossy().into_owned(),
         name: "pc".into(),
+        exact: true,
     };
 
     let c = trek_core::config::read_config(&config);

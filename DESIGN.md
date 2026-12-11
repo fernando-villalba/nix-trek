@@ -526,7 +526,9 @@ definition of `environment.systemPackages`, the file it is in.
   remembered.
 - Home's "installed" uses the same groups once they are known.
 - The `flake` setting (`--flake`, `NIX_TREK_FLAKE`) says where the config is
-  when it isn't in /etc/nixos.
+  when it isn't in /etc/nixos. A machine named there (`folder#name`) must
+  be in the flake, as for a rebuild; without a name it's the host's, and a
+  flake with only one machine means that one.
 - Not yet: nix-darwin and standalone Home Manager configs (their packages
   show, not who asked), and the line in the file.
 

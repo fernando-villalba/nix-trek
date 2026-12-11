@@ -360,6 +360,7 @@ mod tests {
         let flake = Config::Flake {
             dir: dir.to_string_lossy().into_owned(),
             name: "pc".into(),
+            exact: true,
         };
         let mut files = unknown_to_git(&flake);
         files.sort();

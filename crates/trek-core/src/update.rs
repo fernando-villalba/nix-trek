@@ -580,12 +580,12 @@ fn evaluate(
     // An update downloads another nixpkgs. Your config as it is needs
     // nothing downloaded.
     let other = target.filter(|t| t.kind != Kind::Rebuild);
-    let host = match config {
-        Config::File => "null".to_string(),
-        Config::Flake { name, .. } => crate::flake::string(name),
+    let (host, exact) = match config {
+        Config::File => ("null".to_string(), false),
+        Config::Flake { name, exact, .. } => (crate::flake::string(name), *exact),
     };
     let expr = format!(
-        "({}) {{ host = {host}; checks = {checks}; whole = {whole}; }}",
+        "({}) {{ host = {host}; exact = {exact}; checks = {checks}; whole = {whole}; }}",
         include_str!("preview.nix")
     );
     let command = |impure: bool| {

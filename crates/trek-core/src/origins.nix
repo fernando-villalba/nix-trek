@@ -14,7 +14,7 @@ let
       import <nixpkgs/nixos> { }
     else if machines ? ${host} then
       machines.${host}
-    else if builtins.length names == 1 then
+    else if env "NIX_TREK_CONFIG_EXACT" == "" && builtins.length names == 1 then
       machines.${builtins.head names}
     else
       throw "${dir}/flake.nix has no configuration called `${host}' (it has: ${toString names})";

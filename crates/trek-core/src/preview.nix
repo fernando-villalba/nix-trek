@@ -5,11 +5,14 @@
 # `host`: which of a flake's machines; then this is a function of its
 # nixosConfigurations, read as a rebuild reads them, without --impure.
 # `null`: configuration.nix and channels.
+# `exact`: `host` was given. If not, it's the host's name, and a flake with
+# one machine means that one.
 # `checks`: what NixOS checks before it builds a system. Asking can fail
 # where the rest doesn't.
 # `whole`: everything a rebuild would change, rather than packages alone.
 {
   host,
+  exact,
   checks,
   whole,
 }:
@@ -90,7 +93,7 @@ let
     in
     if machines ? ${host} then
       look host machines.${host}
-    else if builtins.length all == 1 then
+    else if !exact && builtins.length all == 1 then
       look (builtins.head all) machines.${builtins.head all}
     else
       throw "flake.nix has no configuration called `${host}' (it has: ${toString all})";

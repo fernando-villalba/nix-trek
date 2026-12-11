@@ -1453,7 +1453,11 @@ mod tests {
         let mut a = app();
         let dir = "/home/me/cfg".to_string();
         let name = "pc".to_string();
-        a.config = Some(trek_core::installed::Config::Flake { dir, name });
+        a.config = Some(trek_core::installed::Config::Flake {
+            dir,
+            name,
+            exact: true,
+        });
         a.yours.flake = Some(std::sync::Arc::new(trek_core::inputs::sample()));
         press(&mut a, KeyCode::Char('5'));
         // At once; the rest takes asking.
@@ -2041,6 +2045,7 @@ mod tests {
         a.config = Some(Config::Flake {
             dir: "/none".into(),
             name: "x".into(),
+            exact: true,
         });
         a.rebuild_rows();
         let s = render(&mut a, 137, 41);

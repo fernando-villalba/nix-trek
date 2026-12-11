@@ -54,7 +54,7 @@ pub fn command(
                 add(&["-I", &format!("nixpkgs={}", target.url())]);
             }
         }
-        Config::Flake { dir, name } => {
+        Config::Flake { dir, name, .. } => {
             let name = machine.unwrap_or(name);
             add(&["nix", "--extra-experimental-features", "nix-command flakes"]);
             add(&["build", "--dry-run", "--no-link", "--no-write-lock-file"]);
@@ -291,6 +291,7 @@ mod tests {
         let flake = Config::Flake {
             dir: "/cfg".into(),
             name: "pc".into(),
+            exact: true,
         };
         let c = command(&flake, &check, &Target::rebuild(), Some("x")).join(" ");
         assert!(c.contains("/cfg#nixosConfigurations.\"x\".config"));

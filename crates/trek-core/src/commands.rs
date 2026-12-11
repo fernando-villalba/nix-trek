@@ -724,7 +724,7 @@ pub fn update(
     if target.is_some_and(|t| t.kind == crate::update::Kind::Rebuild) {
         let of = match config {
             Config::File => String::new(),
-            Config::Flake { dir, name } => {
+            Config::Flake { dir, name, .. } => {
                 let name = machine.unwrap_or(name);
                 format!(" --flake {}", quote(&format!("{dir}#{name}")))
             }
@@ -783,7 +783,7 @@ pub fn update(
                 vec![part("-I nixpkgs=…", "the nixpkgs to use, just this once")],
             )
         }
-        Config::Flake { dir, name } => {
+        Config::Flake { dir, name, .. } => {
             let name = machine.unwrap_or(name);
             let with = target.and_then(|t| {
                 let i = have?.input.as_ref()?;
@@ -858,7 +858,7 @@ pub fn update(
                 REBUILD,
             );
         }
-        Config::Flake { dir, name } => {
+        Config::Flake { dir, name, .. } => {
             let name = machine.unwrap_or(name);
             let at = quote(dir);
             use std::os::unix::fs::MetadataExt;
@@ -953,7 +953,7 @@ pub fn setting(
             "nix-instantiate --eval --strict '<nixpkgs/nixos>' -A {}",
             quote(&format!("config.{name}"))
         ),
-        (Config::Flake { dir, name: pc }, _) => format!(
+        (Config::Flake { dir, name: pc, .. }, _) => format!(
             "nix eval --no-write-lock-file {}",
             quote(&crate::flake::system(dir, pc, &format!(".config.{name}")))
         ),
@@ -1222,6 +1222,7 @@ mod tests {
         let flake = Config::Flake {
             dir: "/home/me/nixos".into(),
             name: "my.pc".into(),
+            exact: true,
         };
         let mut file = crate::config::File::default();
         file.path = "/nowhere/x.nix".into();

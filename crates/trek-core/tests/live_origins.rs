@@ -83,6 +83,7 @@ fn read(f: &Flake, name: &str) -> Result<Origins, String> {
     read_config(&Config::Flake {
         dir: f.0.to_string_lossy().into_owned(),
         name: name.into(),
+        exact: true,
     })
 }
 
@@ -191,4 +192,26 @@ fn a_store_path_given_as_a_string_is_yours() {
         matches!(figlet, Some(Origin::Listed { file }) if file == "configuration.nix"),
         "{figlet:?}"
     );
+}
+
+#[test]
+#[ignore]
+fn a_machine_name_given_must_be_there() {
+    if !nixos() {
+        return;
+    }
+    let f = flake("", &[]);
+    let dir = f.0.to_string_lossy().into_owned();
+    let read = |name: &str, exact| {
+        read_config(&Config::Flake {
+            dir: dir.clone(),
+            name: name.into(),
+            exact,
+        })
+    };
+    // As a rebuild has it: a name given that isn't there is an error.
+    let e = read("typo", true).expect_err("no machine called typo");
+    assert!(e.contains("typo") && e.contains("pc"), "{e}");
+    // The host's name, when the flake has one machine, means that one.
+    assert!(read("my-host", false).is_ok());
 }
