@@ -219,6 +219,13 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
             add(&group, label, shown);
         }
     }
+    if let (Some(Row::Input(i) | Row::Worry(i)), Some(f)) = (&row, &app.yours.flake)
+        && let Some(i) = f.inputs.get(*i)
+    {
+        for (label, shown) in commands::input(f, &i.name) {
+            add(&format!("for {}", i.name), label, shown);
+        }
+    }
     // Two of them.
     let pair = app.pair(&view);
     if let Some(p) = &pair {

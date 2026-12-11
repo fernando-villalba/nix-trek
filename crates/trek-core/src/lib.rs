@@ -18,6 +18,7 @@ pub mod fixture;
 pub mod format;
 pub mod graph;
 pub mod history;
+pub mod inputs;
 pub mod insights;
 pub mod installed;
 pub mod load;

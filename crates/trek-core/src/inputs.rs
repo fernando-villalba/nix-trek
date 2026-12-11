@@ -1,0 +1,441 @@
+//! What a flake is made from: its inputs, as `flake.lock` has them. Nothing
+//! is asked of Nix or of anybody else.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use serde::Serialize;
+use serde_json::Value as Json;
+
+use crate::installed::Config;
+use crate::roots::printable;
+use crate::update::days_from;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Flake {
+    /// The folder of its flake.nix.
+    pub dir: PathBuf,
+    pub inputs: Vec<Input>,
+    /// What there is more than one version of.
+    pub copies: Vec<Copies>,
+    /// Why there are no inputs to show.
+    pub problem: Option<String>,
+    /// What's in flake.nix.
+    #[serde(skip)]
+    pub text: String,
+    #[serde(skip)]
+    changed: [Option<SystemTime>; 2],
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Input {
+    pub name: String,
+    /// "github:NixOS/nixpkgs".
+    pub from: String,
+    /// "nixos-unstable".
+    pub branch: Option<String>,
+    pub revision: Option<String>,
+    /// When that version was made (Unix seconds).
+    pub date: Option<u64>,
+    /// flake.nix says which commit.
+    pub pinned: bool,
+    /// What it needs itself.
+    pub needs: Vec<Need>,
+    /// Where flake.nix says so.
+    pub line: Option<u32>,
+    /// What's wrong with it, if anything.
+    pub worry: Option<Worry>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Need {
+    pub name: String,
+    /// It makes do with this one of yours.
+    pub follows: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Worry {
+    /// A NixOS release that gets no more updates.
+    Ended,
+    /// A nixpkgs from months ago.
+    Old,
+}
+
+/// Several versions of one thing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Copies {
+    /// "nixpkgs".
+    pub what: String,
+    pub all: Vec<Copy>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Copy {
+    /// How it's reached: `["home-manager", "nixpkgs"]`.
+    pub path: Vec<String>,
+    pub revision: Option<String>,
+    pub date: Option<u64>,
+    /// What to write in flake.nix to make do with yours instead.
+    pub instead: Option<String>,
+}
+
+const DAY: u64 = 86_400;
+/// From this age nixpkgs is worth a word.
+const OLD_DAYS: u64 = 60;
+
+impl Flake {
+    pub fn read(config: &Config) -> Option<Flake> {
+        let Config::Flake { dir, .. } = config else {
+            return None;
+        };
+        let dir = PathBuf::from(dir);
+        let text = std::fs::read_to_string(dir.join("flake.nix")).unwrap_or_default();
+        let lock = std::fs::read_to_string(dir.join("flake.lock"));
+        let parsed = match lock {
+            Ok(l) => parse(&l, &text, crate::load::now()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                Err("no flake.lock yet: the first rebuild writes it".into())
+            }
+            Err(e) => Err(format!("couldn't read flake.lock: {e}")),
+        };
+        let flake = parsed.unwrap_or_else(|e| Flake {
+            problem: Some(e),
+            ..Flake::default()
+        });
+        Some(Flake {
+            changed: stamps(&dir),
+            dir,
+            text,
+            ..flake
+        })
+    }
+
+    pub fn is_stale(&self) -> bool {
+        stamps(&self.dir) != self.changed
+    }
+
+    /// How many things are worth a look.
+    pub fn worries(&self) -> usize {
+        let inputs = self.inputs.iter().filter(|i| i.worry.is_some());
+        inputs.count() + self.copies.len()
+    }
+}
+
+fn stamps(dir: &Path) -> [Option<SystemTime>; 2] {
+    ["flake.nix", "flake.lock"].map(|f| {
+        let m = std::fs::metadata(dir.join(f));
+        m.and_then(|m| m.modified()).ok()
+    })
+}
+
+/// A flake.lock, as a graph of inputs.
+struct Lock<'a> {
+    nodes: &'a Json,
+    root: &'a str,
+}
+
+impl<'a> Lock<'a> {
+    fn inputs(&self, node: &str) -> impl Iterator<Item = (&'a str, &'a Json)> + use<'a> {
+        let inputs = self.nodes[node]["inputs"].as_object();
+        inputs.into_iter().flatten().map(|(k, v)| (k.as_str(), v))
+    }
+
+    /// The node an input is. A list is the way there from the top: it
+    /// follows another.
+    fn resolve(&self, to: &'a Json) -> Option<&'a str> {
+        // Going round in circles would never end.
+        fn walk<'a>(l: &Lock<'a>, to: &'a Json, left: u8) -> Option<&'a str> {
+            if let Some(name) = to.as_str() {
+                return Some(name);
+            }
+            let mut at = l.root;
+            for step in to.as_array()? {
+                let next = &l.nodes[at]["inputs"][step.as_str()?];
+                at = walk(l, next, left.checked_sub(1)?)?;
+            }
+            Some(at)
+        }
+        walk(self, to, 16)
+    }
+}
+
+fn parse(lock: &str, text: &str, now: u64) -> Result<Flake, String> {
+    let json: Json =
+        serde_json::from_str(lock).map_err(|e| format!("couldn't read flake.lock: {e}"))?;
+    let l = Lock {
+        nodes: &json["nodes"],
+        root: json["root"].as_str().unwrap_or("root"),
+    };
+    let string = |v: &Json| v.as_str().map(printable);
+    let mut inputs = Vec::new();
+    // Yours, by what they are.
+    let mut yours: BTreeMap<String, String> = BTreeMap::new();
+    for (name, to) in l.inputs(l.root) {
+        let Some(node) = l.resolve(to) else { continue };
+        let (o, locked) = (&l.nodes[node]["original"], &l.nodes[node]["locked"]);
+        let id = identity(locked);
+        yours.entry(id.clone()).or_insert_with(|| name.to_string());
+        let needs = l.inputs(node).map(|(need, to)| Need {
+            name: printable(need),
+            follows: to.as_array().map(|p| {
+                let steps: Vec<&str> = p.iter().filter_map(Json::as_str).collect();
+                printable(&steps.join("."))
+            }),
+        });
+        let branch = string(&o["ref"]);
+        let date = locked["lastModified"].as_u64();
+        let worry = if !is_nixpkgs(&id) {
+            None
+        } else if branch.as_deref().and_then(ends).is_some_and(|e| now > e) {
+            Some(Worry::Ended)
+        } else {
+            date.filter(|d| now.saturating_sub(*d) > OLD_DAYS * DAY)
+                .map(|_| Worry::Old)
+        };
+        inputs.push(Input {
+            name: printable(name),
+            from: from(o),
+            branch,
+            revision: string(&locked["rev"]),
+            date,
+            pinned: o["rev"].is_string(),
+            needs: needs.collect(),
+            line: line_of(text, name),
+            worry,
+        });
+    }
+    // As flake.nix has them.
+    inputs.sort_by_key(|i| (i.line.is_none(), i.line));
+    Ok(Flake {
+        copies: copies(&l, &yours),
+        inputs,
+        ..Flake::default()
+    })
+}
+
+/// Everything there are several versions of, at any depth.
+fn copies(l: &Lock, yours: &BTreeMap<String, String>) -> Vec<Copies> {
+    let mut seen = BTreeSet::from([l.root]);
+    let mut todo = std::collections::VecDeque::from([(l.root, Vec::<String>::new())]);
+    let mut by: BTreeMap<String, Vec<Copy>> = BTreeMap::new();
+    while let Some((node, path)) = todo.pop_front() {
+        for (name, to) in l.inputs(node) {
+            // What follows another is no copy of its own.
+            let Some(next) = to.as_str().filter(|n| seen.insert(n)) else {
+                continue;
+            };
+            let mut path = path.clone();
+            path.push(printable(name));
+            let locked = &l.nodes[next]["locked"];
+            let id = identity(locked);
+            let instead = match yours.get(&id) {
+                Some(y) if path.len() > 1 => Some(format!(
+                    "inputs.{}.follows = \"{y}\";",
+                    path.join(".inputs.")
+                )),
+                _ => None,
+            };
+            let version = |k: &str| locked[k].as_str().map(printable);
+            if !id.is_empty() {
+                by.entry(id).or_default().push(Copy {
+                    revision: version("rev").or(version("narHash")),
+                    date: locked["lastModified"].as_u64(),
+                    path: path.clone(),
+                    instead,
+                });
+            }
+            todo.push_back((next, path));
+        }
+    }
+    let several = by.into_iter().filter_map(|(id, mut all)| {
+        // The same version twice is stored once.
+        let mut versions = BTreeSet::new();
+        all.retain(|c| versions.insert(c.revision.clone()));
+        let what = printable(id.rsplit('/').next().unwrap_or(&id));
+        (all.len() > 1).then_some((!is_nixpkgs(&id), Copies { what, all }))
+    });
+    let mut several: Vec<_> = several.collect();
+    several.sort_by_key(|(other, _)| *other);
+    several.into_iter().map(|(_, c)| c).collect()
+}
+
+/// What something is, whichever way it is fetched: "nixos/nixpkgs".
+fn identity(locked: &Json) -> String {
+    let s = |k: &str| locked[k].as_str().unwrap_or_default();
+    let id = match (s("owner"), s("repo")) {
+        ("", _) | (_, "") => {
+            let url = if s("url").is_empty() {
+                s("path")
+            } else {
+                s("url")
+            };
+            if url.contains("channels.nixos.org") || url.contains("releases.nixos.org") {
+                return "nixos/nixpkgs".into();
+            }
+            let url = url.split("://").last().unwrap_or(url);
+            let url = url.trim_start_matches("git@");
+            let url = url.trim_end_matches(".git");
+            url.strip_prefix("github.com/").unwrap_or(url).to_string()
+        }
+        (owner, repo) => format!("{owner}/{repo}"),
+    };
+    id.to_lowercase()
+}
+
+fn is_nixpkgs(id: &str) -> bool {
+    id == "nixos/nixpkgs"
+}
+
+/// Where flake.nix says to get something.
+fn from(original: &Json) -> String {
+    let s = |k: &str| original[k].as_str().unwrap_or_default();
+    let what = match s("type") {
+        "indirect" => format!("the registry's {}", s("id")),
+        "path" => s("path").to_string(),
+        kind if !s("repo").is_empty() => format!("{kind}:{}/{}", s("owner"), s("repo")),
+        _ => s("url").to_string(),
+    };
+    printable(&what)
+}
+
+/// When a release stops getting updates: `nixos-25.11` at the end of June
+/// 2026, seven months after it came out.
+fn ends(branch: &str) -> Option<u64> {
+    let version = branch
+        .trim_end_matches("-small")
+        .trim_end_matches("-darwin")
+        .rsplit('-')
+        .next()?;
+    let (year, month) = version.split_once('.')?;
+    let year: u64 = year.parse().ok()?;
+    let day = match month {
+        "05" => format!("20{year:02}1231"),
+        "11" => format!("20{:02}0630", year + 1),
+        _ => return None,
+    };
+    days_from(&day).map(|d| (d + 1) * DAY)
+}
+
+/// Where flake.nix names an input.
+fn line_of(text: &str, name: &str) -> Option<u32> {
+    let quoted = format!("\"{name}\"");
+    let is = |l: &str| {
+        let l = l.trim_start();
+        let l = l.strip_prefix("inputs.").unwrap_or(l);
+        let rest = l.strip_prefix(name).or_else(|| l.strip_prefix(&quoted));
+        rest.is_some_and(|r| r.trim_start().starts_with(['.', '=']))
+    };
+    let at = text.lines().position(is)?;
+    Some(at as u32 + 1)
+}
+
+/// A flake with something wrong, for tests.
+pub fn sample() -> Flake {
+    let text = "{\n  inputs = {\n    nixpkgs.url = \"github:NixOS/nixpkgs/nixos-25.11\";\n    tool.url = \"github:x/tool\";\n  };\n}\n";
+    let lock = r#"{"root": "root", "nodes": {
+        "root": {"inputs": {"nixpkgs": "nixpkgs", "tool": "tool"}},
+        "nixpkgs": {
+            "original": {"type": "github", "owner": "NixOS", "repo": "nixpkgs", "ref": "nixos-25.11"},
+            "locked": {"owner": "NixOS", "repo": "nixpkgs", "rev": "abc1234", "lastModified": 1782847189}},
+        "tool": {"inputs": {"nixpkgs": "nixpkgs_2", "utils": "utils", "again": ["nixpkgs"]},
+            "original": {"type": "github", "owner": "x", "repo": "tool"},
+            "locked": {"owner": "x", "repo": "tool", "rev": "def5678", "lastModified": 1796087880}},
+        "nixpkgs_2": {"original": {"type": "indirect", "id": "nixpkgs"},
+            "locked": {"owner": "nixos", "repo": "nixpkgs", "rev": "fff9999", "lastModified": 1700000000}},
+        "utils": {"original": {}, "locked": {"owner": "u", "repo": "utils", "rev": "1"}}
+    }}"#;
+    Flake {
+        dir: "/home/me/cfg".into(),
+        text: text.into(),
+        ..parse(lock, text, 1_796_947_200).expect("it's a lock file")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inputs_say_where_they_come_from_and_what_is_wrong() {
+        let f = sample();
+        let names: Vec<&str> = f.inputs.iter().map(|i| i.name.as_str()).collect();
+        assert_eq!(names, ["nixpkgs", "tool"]);
+        let n = &f.inputs[0];
+        assert_eq!(n.from, "github:NixOS/nixpkgs");
+        assert_eq!(n.branch.as_deref(), Some("nixos-25.11"));
+        assert_eq!((n.line, n.worry), (Some(3), Some(Worry::Ended)));
+        let t = &f.inputs[1];
+        assert_eq!((t.line, t.worry), (Some(4), None));
+        let follows: Vec<_> = t
+            .needs
+            .iter()
+            .map(|n| (n.name.as_str(), n.follows.as_deref()))
+            .collect();
+        assert_eq!(
+            follows,
+            [
+                ("again", Some("nixpkgs")),
+                ("nixpkgs", None),
+                ("utils", None)
+            ]
+        );
+        // Two nixpkgs, one of them tool's.
+        assert_eq!(f.copies.len(), 1);
+        let c = &f.copies[0];
+        assert_eq!((c.what.as_str(), c.all.len()), ("nixpkgs", 2));
+        assert_eq!(c.all[0].instead, None);
+        assert_eq!(
+            c.all[1].instead.as_deref(),
+            Some("inputs.tool.inputs.nixpkgs.follows = \"nixpkgs\";")
+        );
+        assert_eq!(f.worries(), 2);
+    }
+
+    #[test]
+    fn releases_end() {
+        assert_eq!(
+            ends("nixos-25.11"),
+            Some((days_from("20260630").unwrap() + 1) * DAY)
+        );
+        assert_eq!(ends("nixpkgs-26.05-darwin"), ends("nixos-26.05-small"));
+        for never in ["nixos-unstable", "master", "release-1.2", ""] {
+            assert_eq!(ends(never), None, "{never}");
+        }
+    }
+
+    #[test]
+    fn the_same_thing_is_known_however_it_is_fetched() {
+        let id = |s: &str| identity(&serde_json::from_str(s).unwrap());
+        let all = [
+            r#"{"type": "github", "owner": "NixOS", "repo": "nixpkgs"}"#,
+            r#"{"type": "git", "url": "https://github.com/NixOS/nixpkgs"}"#,
+            r#"{"type": "git", "url": "ssh://git@github.com/nixos/nixpkgs.git"}"#,
+            r#"{"type": "tarball", "url": "https://channels.nixos.org/nixos-25.11/nixexprs.tar.xz"}"#,
+        ];
+        for s in all {
+            assert!(is_nixpkgs(&id(s)), "{s}");
+        }
+        assert_eq!(id("{}"), "");
+    }
+
+    #[test]
+    fn odd_lock_files_are_survived() {
+        let p = |s: &str| parse(s, "", 0);
+        assert!(p("nonsense").is_err());
+        assert!(p("{}").unwrap().inputs.is_empty());
+        // Follows itself, or nothing.
+        let round =
+            r#"{"root": "r", "nodes": {"r": {"inputs": {"a": ["b"], "b": ["a"], "c": ["x"]}}}}"#;
+        assert!(p(round).unwrap().inputs.is_empty());
+        let cycle = r#"{"root": "r", "nodes": {"r": {"inputs": {"a": "a"}}, "a": {"inputs": {"a": "a", "r": "r"}}}}"#;
+        assert_eq!(p(cycle).unwrap().inputs.len(), 1);
+        assert_eq!(
+            line_of("# nixpkgs.url\n  inputs.\"a\".url = x;", "a"),
+            Some(2)
+        );
+        assert_eq!(line_of("nixpkgs-unstable.url = 1;", "nixpkgs"), None);
+    }
+}

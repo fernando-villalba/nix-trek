@@ -1228,6 +1228,8 @@ pub struct ConfigDoc {
     pub nix_trek_version: &'static str,
     #[serde(flatten)]
     pub config: crate::config::YourConfig,
+    /// What a flake is made from.
+    pub flake: Option<crate::inputs::Flake>,
 }
 
 // --- cleanup --------------------------------------------------------------------

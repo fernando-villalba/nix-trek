@@ -1364,6 +1364,62 @@ mod tests {
     }
 
     #[test]
+    fn a_flake_shows_what_it_is_made_from() {
+        let mut a = app();
+        let dir = "/home/me/cfg".to_string();
+        let name = "pc".to_string();
+        a.config = Some(trek_core::installed::Config::Flake { dir, name });
+        a.yours.flake = Some(std::sync::Arc::new(trek_core::inputs::sample()));
+        press(&mut a, KeyCode::Char('5'));
+        // At once; the rest takes asking.
+        let s = render(&mut a, 137, 41);
+        for want in [
+            "▲ nixpkgs",
+            "gets no more updates",
+            "2 versions of it",
+            "what your flake is made from  2 inputs",
+            "nixos-25.11 · ",
+            "→ read your config",
+            " 3      nixpkgs.url = \"github:NixOS/nixpkgs/nixos-25.11\";",
+            "from            github:NixOS/nixpkgs",
+            "That NixOS release gets no more updates",
+        ] {
+            assert!(s.contains(want), "{want}:\n{s}");
+        }
+        press(&mut a, KeyCode::Down);
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("tool's          fff9999"), "{s}");
+        assert!(
+            s.contains("inputs.tool.inputs.nixpkgs.follows = \"nixpkgs\";"),
+            "{s}"
+        );
+        press(&mut a, KeyCode::Up);
+        press(&mut a, KeyCode::Enter);
+        assert_eq!(a.selected_row(), Some(&app::Row::Input(0)));
+        press(&mut a, KeyCode::Down);
+        let s = render(&mut a, 137, 41);
+        assert!(
+            s.contains("needs           again (your nixpkgs), nixpkgs, utils"),
+            "{s}"
+        );
+        press(&mut a, KeyCode::Char('c'));
+        let first = a.command.as_ref().unwrap().items[0].shown.command.clone();
+        assert!(
+            first
+                .unwrap()
+                .ends_with("nix flake update tool --flake /home/me/cfg")
+        );
+        press(&mut a, KeyCode::Esc);
+        for (w, h) in [(60, 16), (80, 24), (320, 75)] {
+            press(&mut a, KeyCode::Home);
+            for _ in 0..5 {
+                render(&mut a, w, h);
+                press(&mut a, KeyCode::Down);
+            }
+        }
+    }
+
+    #[test]
     fn an_update_can_fail_or_come_too_late() {
         let mut a = next_app();
         answer(&mut a, update::Answer::Check(Err("no network".into())));

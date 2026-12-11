@@ -457,6 +457,18 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, row: &Row) -> Line<'a> {
             Some((_, s)) => super::config::idle_row(t, s, w),
             None => Line::default(),
         },
+        Row::Input(i) | Row::Worry(i) => {
+            let flake = cx.app.yours.flake.as_ref();
+            match (flake.and_then(|f| f.inputs.get(*i)), row) {
+                (Some(i), Row::Worry(_)) => super::config::worry_row(t, i, w),
+                (Some(i), _) => super::config::input_row(t, i, w),
+                (None, _) => Line::default(),
+            }
+        }
+        Row::Copies(i) => match cx.app.yours.flake.as_ref().and_then(|f| f.copies.get(*i)) {
+            Some(c) => super::config::copies_row(t, c, w),
+            None => Line::default(),
+        },
         Row::Piece(i) => match cx.app.piece(*i) {
             Some(p) => super::update::piece_row(t, p, w),
             None => Line::default(),

@@ -75,6 +75,16 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
                 None => vec![],
             }
         }
+        Some(Row::Input(i) | Row::Worry(i)) => {
+            match app.yours.flake.as_ref().and_then(|f| f.inputs.get(*i)) {
+                Some(i) => super::config::input_card(&t, i, w),
+                None => vec![],
+            }
+        }
+        Some(Row::Copies(i)) => match app.yours.flake.as_ref().and_then(|f| f.copies.get(*i)) {
+            Some(c) => super::config::copies_card(&t, c, w),
+            None => vec![],
+        },
         Some(Row::Piece(i)) => match app.piece(*i) {
             Some(p) => super::update::piece_card(&t, p, app.comparing().is_some(), w),
             None => vec![],

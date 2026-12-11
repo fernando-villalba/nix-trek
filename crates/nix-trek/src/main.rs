@@ -493,13 +493,14 @@ fn your_config(run: &Run) -> ExitCode {
         return run.fail("no_config", "found no NixOS config: say where with --flake");
     };
     match trek_core::config::read_config(&config) {
-        Ok(config) => {
+        Ok(yours) => {
             let doc = report::ConfigDoc {
                 schema: report::SCHEMA,
                 nix_trek_version: report::VERSION,
-                config,
+                flake: trek_core::inputs::Flake::read(&config),
+                config: yours,
             };
-            run.print(&doc, || cli::config(&doc.config, &run.painter, run.plain));
+            run.print(&doc, || cli::config(&doc, &run.painter, run.plain));
             ExitCode::SUCCESS
         }
         Err(e) => run.fail("config", &format!("Nix can't read your config: {e}")),

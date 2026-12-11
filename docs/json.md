@@ -427,6 +427,21 @@ What each file of your NixOS config sets.
         "value": {"kind": "bool", "text": "false", "items": []}, "on": true, "force": null}
      ]}
   ],
+  "flake": {
+    "dir": "/home/me/config", "problem": null,
+    "inputs": [
+      {"name": "nixpkgs", "from": "github:NixOS/nixpkgs", "branch": "nixos-25.11",
+       "revision": "b6018f87da91…", "date": 1782847189, "pinned": false, "needs": [],
+       "line": 5, "worry": "ended"}
+    ],
+    "copies": [
+      {"what": "nixpkgs", "all": [
+        {"path": ["nixpkgs"], "revision": "b6018f87da91…", "date": 1782847189, "instead": null},
+        {"path": ["home-manager", "nixpkgs"], "revision": "687f05a9184c…", "date": 1780000000,
+         "instead": "inputs.home-manager.inputs.nixpkgs.follows = \"nixpkgs\";"}
+      ]}
+    ]
+  },
   "options": {
     "networking.useDHCP": {
       "description": "Whether to use DHCP…", "type": "boolean",
@@ -447,6 +462,9 @@ What each file of your NixOS config sets.
 | `settings[].as_normal` | it's set to what it would be anyway |
 | `value.kind` | `bool`, `int`, `string`, `list`, `package`, `null`…; `unknown` when it can't be looked at |
 | `value.items` | a list's, or its first 60 |
+| `flake` | `null` without one; `problem` says why there are no inputs |
+| `inputs[].worry` | `ended` (a NixOS release that gets no more updates), `old` (a nixpkgs from over 60 days ago) or `null` |
+| `copies` | what there are several versions of; `instead` is the line for flake.nix that makes do with yours |
 | `options.*.value` | what it comes to once every file has had its say; `null` unless it's simple |
 
 ## `nix-trek cleanup --json`

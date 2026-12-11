@@ -9,8 +9,10 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use trek_core::config::{File, Idle, Setting, Value, YourConfig, plain_text, read_config};
-use trek_core::format::{ellipsize, plural};
+use trek_core::format::{ago, ellipsize, plural};
+use trek_core::inputs::{Copies, Flake, Input, Worry};
 use trek_core::installed::Config;
+use trek_core::load::now;
 use unicode_width::UnicodeWidthStr;
 
 use super::app::{App, Asked, Link, Msg, Row, Tab};
@@ -24,6 +26,8 @@ pub struct Page {
     pub read: Option<Arc<YourConfig>>,
     pub error: Option<String>,
     pub reading: bool,
+    /// What it's made from, if it's a flake.
+    pub flake: Option<Arc<Flake>>,
 }
 
 impl App {
@@ -74,12 +78,16 @@ impl App {
 
     /// Called every couple of seconds: reads it again when it was edited.
     pub(super) fn watch_settings(&mut self) {
+        if self.tab != Tab::Config {
+            return;
+        }
+        if self.yours.flake.as_ref().is_some_and(|f| f.is_stale()) {
+            let flake = self.config.as_ref().and_then(Flake::read);
+            self.yours.flake = flake.map(Arc::new);
+            self.rebuild_rows();
+        }
         let stale = |c: &Arc<YourConfig>| c.is_stale();
-        // An edit can be what fixes it, too.
-        if self.tab == Tab::Config
-            && !self.yours.reading
-            && self.yours.read.as_ref().is_some_and(stale)
-        {
+        if !self.yours.reading && self.yours.read.as_ref().is_some_and(stale) {
             self.read_settings();
         }
     }
@@ -100,30 +108,61 @@ pub fn rows(page: &Page, has_config: bool, ask: bool) -> Vec<Row> {
         rows.push(Row::Link(Link::ReadConfig));
         rows.push(Row::Note(String::new()));
     }
+    // What's odd comes first, whatever it is.
+    let flake = page.flake.as_ref();
+    let idle = page.read.as_ref().map(|c| c.idles()).unwrap_or_default();
+    let mut odd = Vec::new();
+    if let Some(f) = flake {
+        let worries = f.inputs.iter().enumerate();
+        odd.extend(
+            worries
+                .filter(|(_, i)| i.worry.is_some())
+                .map(|(i, _)| Row::Worry(i)),
+        );
+        odd.extend((0..f.copies.len()).map(Row::Copies));
+    }
+    let of_flake = odd.len();
+    odd.extend(idle.iter().map(|&(f, s)| Row::Idle(f, s)));
+    if !odd.is_empty() {
+        let n = idle.len() as u64;
+        let nothing = match n {
+            1 => "1 setting seems to do nothing".to_string(),
+            _ => format!("{n} settings seem to do nothing"),
+        };
+        let note = match (of_flake, n) {
+            (0, _) => nothing,
+            (_, 0) => String::new(),
+            _ => plural(odd.len() as u64, "thing", "things"),
+        };
+        rows.push(Row::divider("worth a look", &note));
+        rows.extend(odd);
+    }
+    let gap = |rows: &mut Vec<Row>| {
+        if !rows.is_empty() {
+            rows.push(Row::Note(String::new()));
+        }
+    };
+    if let Some(f) = flake {
+        gap(&mut rows);
+        let n = plural(f.inputs.len() as u64, "input", "inputs");
+        rows.push(Row::divider("what your flake is made from", &n));
+        rows.extend(f.problem.clone().map(Row::Note));
+        rows.extend((0..f.inputs.len()).map(Row::Input));
+    }
     let Some(c) = &page.read else {
         if !has_config {
             rows.push(Row::Note("there is no NixOS config to read".into()));
         } else if page.reading {
+            gap(&mut rows);
             rows.push(Row::Note("reading your config…".into()));
         } else if page.error.is_none() && ask {
+            gap(&mut rows);
             rows.push(Row::Link(Link::ReadConfig));
         }
         return rows;
     };
-    let idle = c.idles();
-    if !idle.is_empty() {
-        let n = plural(idle.len() as u64, "setting", "settings");
-        let note = match idle.len() {
-            1 => format!("{n} seems to do nothing"),
-            _ => format!("{n} seem to do nothing"),
-        };
-        rows.push(Row::divider("worth a look", &note));
-        rows.extend(idle.into_iter().map(|(f, s)| Row::Idle(f, s)));
-    }
     for (i, f) in c.files.iter().enumerate() {
-        if !rows.is_empty() {
-            rows.push(Row::Note(String::new()));
-        }
+        gap(&mut rows);
         let n = plural(f.settings.len() as u64, "setting", "settings");
         // `nixos-generate-config` wrote it, and may again.
         let generated = f.name.ends_with("hardware-configuration.nix");
@@ -194,16 +233,56 @@ pub fn row(t: &Theme, s: &Setting, said: usize, w: usize) -> Line<'static> {
 
 /// "▲ networking.useDHCP      overruled by other.nix"
 pub fn idle_row(t: &Theme, s: &Setting, w: usize) -> Line<'static> {
-    let col = name_width(w);
-    let name = ellipsize(&s.name, col - 4);
-    let gap = col - 2 - name.width();
     let why = s.idle.as_ref().map(|i| i.short()).unwrap_or_default();
+    odd_row(t, &s.name, &why, w)
+}
+
+fn odd_row(t: &Theme, name: &str, why: &str, w: usize) -> Line<'static> {
+    let col = name_width(w);
+    let name = ellipsize(name, col - 4);
+    let gap = col - 2 - name.width();
     Line::from(vec![
         Span::styled("  ▲ ", t.warn()),
         Span::styled(name, t.heading()),
         Span::raw(" ".repeat(gap)),
-        Span::styled(cut(&why, w.saturating_sub(col + 2)), t.muted()),
+        Span::styled(cut(why, w.saturating_sub(col + 2)), t.muted()),
     ])
+}
+
+/// "nixpkgs           nixos-unstable · 3 weeks ago"
+pub fn input_row(t: &Theme, i: &Input, w: usize) -> Line<'static> {
+    // In a narrow list, level with nothing: names are short, dates aren't.
+    let col = if w < 60 { 20 } else { name_width(w) };
+    let name = ellipsize(&i.name, col - 2);
+    let gap = col - name.width();
+    let mut about: Vec<String> = Vec::new();
+    about.extend(i.branch.clone());
+    if i.pinned {
+        about.push("one version, on purpose".into());
+    }
+    about.extend(i.date.map(|d| ago(now().saturating_sub(d))));
+    if about.is_empty() {
+        about.push(i.from.clone());
+    }
+    Line::from(vec![
+        Span::raw("  "),
+        Span::styled(name, t.heading()),
+        Span::raw(" ".repeat(gap)),
+        Span::raw(cut(&about.join(" · "), w.saturating_sub(col + 2))),
+    ])
+}
+
+pub fn worry_row(t: &Theme, i: &Input, w: usize) -> Line<'static> {
+    let why = match i.worry {
+        Some(Worry::Ended) => "gets no more updates",
+        _ => "hasn't been updated for a while",
+    };
+    odd_row(t, &i.name, why, w)
+}
+
+pub fn copies_row(t: &Theme, c: &Copies, w: usize) -> Line<'static> {
+    let why = format!("{} versions of it", c.all.len());
+    odd_row(t, &c.what, &why, w)
 }
 
 /// As much as fits, from the start.
@@ -301,6 +380,118 @@ pub fn card(t: &Theme, c: &YourConfig, f: &File, s: &Setting, w: usize) -> Vec<L
     out
 }
 
+/// One of a flake's inputs, in full.
+pub fn input_card(t: &Theme, i: &Input, w: usize) -> Vec<Line<'static>> {
+    let mut out = vec![
+        Line::from(Span::styled(i.name.clone(), t.heading())),
+        Line::from(""),
+    ];
+    let room = w.saturating_sub(super::inspector::LABEL).max(8);
+    let mut row = |label: &str, text: &str| {
+        for (n, l) in wrap(text, room).into_iter().enumerate() {
+            out.push(kv(t, if n == 0 { label } else { "" }, l));
+        }
+    };
+    row("from", &i.from);
+    if let Some(b) = &i.branch {
+        row("branch", b);
+    }
+    if let Some(r) = &i.revision {
+        let short: String = r.chars().take(12).collect();
+        row("commit", &short);
+    }
+    if let Some(d) = i.date {
+        row("made", &ago(now().saturating_sub(d)));
+    }
+    if !i.needs.is_empty() {
+        let needs: Vec<String> = i
+            .needs
+            .iter()
+            .map(|n| match &n.follows {
+                Some(f) => format!("{} (your {f})", n.name),
+                None => n.name.clone(),
+            })
+            .collect();
+        row("needs", &needs.join(", "));
+    }
+    let mut say = |s: &str, style| {
+        out.push(Line::from(""));
+        out.extend(rich(t, s, style, w));
+    };
+    match i.worry {
+        Some(Worry::Ended) => say(
+            "That NixOS release gets no more updates, security fixes included. Time to move to \
+             a newer one: page 3, \"next\", shows what that would change.",
+            t.warn(),
+        ),
+        Some(Worry::Old) => say(
+            "Your packages are from then, and so are their security holes. c has the command to \
+             update it.",
+            t.warn(),
+        ),
+        None => {}
+    }
+    if i.pinned {
+        say(
+            "flake.nix says which version, so updating doesn't change it.",
+            t.muted(),
+        );
+    }
+    say(
+        "flake.lock keeps it at this version until you update it.",
+        t.muted(),
+    );
+    out
+}
+
+/// Several versions of one thing.
+pub fn copies_card(t: &Theme, c: &Copies, w: usize) -> Vec<Line<'static>> {
+    let title = format!("{} versions of {}", c.all.len(), c.what);
+    let mut out = vec![Line::from(Span::styled(title, t.heading())), Line::from("")];
+    for copy in &c.all {
+        let who = match copy.path.as_slice() {
+            [_] => "yours".to_string(),
+            [of @ .., _] => format!("{}'s", of.join("'s ")),
+            [] => String::new(),
+        };
+        let mut about: Vec<String> = Vec::new();
+        about.extend(copy.revision.as_ref().map(|r| r.chars().take(12).collect()));
+        about.extend(copy.date.map(|d| ago(now().saturating_sub(d))));
+        out.push(kv(
+            t,
+            &ellipsize(&who, super::inspector::LABEL - 1),
+            about.join(" · "),
+        ));
+    }
+    let mut say = |s: &str, style| {
+        out.push(Line::from(""));
+        out.extend(rich(t, s, style, w));
+    };
+    say(
+        match c.what.as_str() {
+            "nixpkgs" => {
+                "Each one Nix uses is another download and about 200 MiB, and makes reading \
+                 your config slower."
+            }
+            _ => "Each one Nix uses is another download.",
+        },
+        t.muted(),
+    );
+    let lines: Vec<&String> = c.all.iter().filter_map(|c| c.instead.as_ref()).collect();
+    if !lines.is_empty() {
+        say("To make do with yours, add to flake.nix:", t.muted());
+        out.push(Line::from(""));
+        for l in lines {
+            out.extend(wrap(l, w).into_iter().map(Line::from));
+        }
+        out.push(Line::from(""));
+        let but = "Not always better: whoever wrote it tested it with theirs, and may offer it \
+                   ready-built only that way.";
+        out.extend(rich(t, but, t.muted(), w));
+    }
+    out
+}
+
 /// A paragraph, with what is between ** in bold.
 fn rich(t: &Theme, s: &str, style: Style, w: usize) -> Vec<Line<'static>> {
     let marked = s.matches("**").count().is_multiple_of(2);
@@ -333,23 +524,37 @@ fn value_words(v: &Value) -> String {
 /// The file the selected setting is in, around it.
 pub fn source_panel(f: &mut Frame, app: &App, area: Rect) {
     let t = &app.theme;
-    let Some((file, s)) = app.setting() else {
-        f.render_widget(super::ui::block(t, Line::default()), area);
-        return;
+    let flake = app.yours.flake.as_ref();
+    let input = match app.selected_row() {
+        Some(Row::Input(i) | Row::Worry(i)) => flake.and_then(|f| f.inputs.get(*i)?.line),
+        _ => None,
     };
-    let title = format!(" {} ", ellipsize(&file.name, area.width as usize - 6));
+    let of_flake = matches!(
+        app.selected_row(),
+        Some(Row::Input(_) | Row::Worry(_) | Row::Copies(_))
+    );
+    let (name, text, line) = match (app.setting(), flake) {
+        (Some((file, s)), _) => (file.name.as_str(), file.text.as_str(), s.line),
+        (None, Some(f)) if of_flake => ("flake.nix", f.text.as_str(), input),
+        _ => {
+            f.render_widget(super::ui::block(t, Line::default()), area);
+            return;
+        }
+    };
+    let title = format!(" {} ", ellipsize(name, area.width as usize - 6));
     let b = super::ui::block(t, Line::from(Span::styled(title, t.heading())));
     let inner = b.inner(area);
     f.render_widget(b, area);
-    let lines = super::source::paint(t, &file.text);
+    let lines = super::source::paint(t, text);
     let (h, w) = (inner.height as usize, inner.width as usize);
-    let at = s.line.map_or(0, |l| l.saturating_sub(1) as usize);
+    let at = line.map_or(0, |l| l.saturating_sub(1) as usize);
     // A third of the way down, and never past either end.
     let first = at.saturating_sub(h / 3).min(lines.len().saturating_sub(h));
     let digits = lines.len().to_string().len().max(2);
     let shown = lines.into_iter().enumerate().skip(first).take(h);
+    let marked = line.is_some();
     let shown = shown.map(|(i, mut line)| {
-        let here = s.line.is_some() && i == at;
+        let here = marked && i == at;
         let style = if here { t.accent() } else { t.muted() };
         line.spans
             .insert(0, Span::styled(format!("{:>digits$}  ", i + 1), style));

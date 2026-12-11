@@ -953,6 +953,31 @@ pub fn setting(
     out
 }
 
+/// What to do about one of a flake's inputs: each with a label.
+pub fn input(flake: &crate::inputs::Flake, name: &str) -> Vec<(&'static str, Shown)> {
+    use std::os::unix::fs::MetadataExt;
+    let dir = quote(&flake.dir.to_string_lossy());
+    let mine =
+        std::fs::metadata(&flake.dir).is_ok_and(|m| m.uid() == crate::system::effective_uid());
+    let sudo = if mine { "" } else { "sudo " };
+    let mut update = shown(
+        format!("{sudo}nix flake update {} --flake {dir}", quote(name)),
+        None,
+        "Gets its latest version, and writes that into flake.lock. Nothing else changes until \
+         you rebuild.",
+        vec![],
+    );
+    update.changes = Some("changes your flake.lock");
+    update.needs_root = !mine;
+    let all = shown(
+        format!("nix flake metadata {dir}"),
+        None,
+        "Prints all the inputs as a tree, with the version of each.",
+        vec![],
+    );
+    vec![("update", update), ("all", all)]
+}
+
 /// Going back to a generation, or forward: each step with a label.
 /// Empty when there is no telling how.
 pub fn go_to(

@@ -615,6 +615,11 @@ config; it never edits one (`c` has the command).
   only *probably* nothing, since a few options are used without it. A
   setting that is what it would be anyway says "as normal". Never
   `system.stateVersion`: that has to stay.
+- **A flake's inputs** come from `flake.lock` alone, so they're there at
+  once, without asking or Nix. Worth a look: a NixOS release past its end (a
+  month and a year in its name say when), a nixpkgs over 60 days old, and
+  several versions of one thing, with the `follows` line that would leave
+  one. It says that `follows` isn't always better.
 - It's read again by itself when one of the files is edited.
 - Names that start the same, three or more in a row, share a heading.
 

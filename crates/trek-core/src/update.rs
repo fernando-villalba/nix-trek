@@ -703,7 +703,7 @@ pub fn made_from(l: &Loaded, history: &[Profile]) -> Option<u64> {
 }
 
 /// `20251201` → days since 1970.
-fn days_from(s: &str) -> Option<u64> {
+pub(crate) fn days_from(s: &str) -> Option<u64> {
     let n = |r: std::ops::Range<usize>| s.get(r)?.parse::<i64>().ok();
     let (y, m, d) = (n(0..4)?, n(4..6)?, n(6..8)?);
     if !(1..=12).contains(&m) || !(1..=31).contains(&d) {

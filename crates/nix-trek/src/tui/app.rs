@@ -262,6 +262,11 @@ pub enum Row {
     Setting(usize, usize, usize),
     /// A setting that does nothing: its file, and its place in it.
     Idle(usize, usize),
+    /// One of your flake's inputs; one that is worth a look; and several
+    /// versions of one thing.
+    Input(usize),
+    Worry(usize),
+    Copies(usize),
     /// Something Nix said; the inspector has all of it.
     Said(String),
     /// A package of nixpkgs a search found, and why it did.
@@ -399,6 +404,8 @@ pub struct Reading {
     /// Who asked for what is installed, if an earlier run found out.
     origins: Option<Origins>,
     config: Option<Config>,
+    /// What it's made from, if it's a flake.
+    flake: Option<trek_core::inputs::Flake>,
 }
 
 impl Reading {
@@ -411,6 +418,7 @@ impl Reading {
             data,
             origins: None,
             config: None,
+            flake: None,
         }
     }
 }
@@ -648,6 +656,7 @@ impl App {
             let r = load(&opts, sudo).map(|l| {
                 let mut r = Reading::new(l);
                 r.config = installed::find_config(&flake, r.data.system.nixos);
+                r.flake = r.config.as_ref().and_then(trek_core::inputs::Flake::read);
                 r.origins = installed::remembered(&r.data);
                 r
             });
@@ -709,6 +718,7 @@ impl App {
                         insights,
                         origins,
                         config,
+                        flake,
                     }) => {
                         let first = self.data.is_none();
                         if let Some(fp) = &mut self.last_fp {
@@ -746,6 +756,7 @@ impl App {
                         self.plan = None;
                         self.insights = insights;
                         self.config = config;
+                        self.yours.flake = flake.map(Arc::new);
                         // What the config said is about the system that was
                         // running then.
                         let system = |l: &Loaded| l.system.current_system.clone();
@@ -1010,7 +1021,16 @@ impl App {
                 Some(p) => down(d, p),
                 None => return,
             },
-            Row::Said(_) | Row::Piece(_) | Row::Setting(..) => return,
+            Row::Said(_) | Row::Piece(_) | Row::Setting(..) | Row::Input(_) | Row::Copies(_) => {
+                return;
+            }
+            Row::Worry(i) => {
+                let here = |r: &Row| *r == Row::Input(i);
+                if let Some(at) = self.level().rows.iter().position(here) {
+                    self.move_to(at);
+                }
+                return;
+            }
             // To where it's written.
             Row::Idle(f, s) => {
                 let here = |r: &Row| matches!(r, Row::Setting(a, b, _) if (*a, *b) == (f, s));
@@ -1169,7 +1189,9 @@ impl App {
             Row::Group(_) => self.sharing.is_some(),
             Row::Package(p) => p.path.is_some(),
             Row::Change(_, p) => p.is_some(),
-            Row::Said(_) | Row::Piece(_) | Row::Setting(..) => false,
+            Row::Said(_) | Row::Piece(_) | Row::Setting(..) | Row::Input(_) | Row::Copies(_) => {
+                false
+            }
             r => r.selectable(),
         })
     }

@@ -347,6 +347,21 @@ fn config_files() -> Topic {
     )
 }
 
+fn inputs() -> Topic {
+    text(
+        "What are a flake's inputs?",
+        vec![
+            "What it's made from: nixpkgs, and anything else you've added. flake.nix says where \
+             to get each one, and flake.lock exactly which version, so that nothing changes \
+             until you update."
+                .into(),
+            "An input can have inputs of its own. That's how you can end up with two versions of \
+             nixpkgs: yours, and the one another input asks for."
+                .into(),
+        ],
+    )
+}
+
 fn changing() -> Topic {
     text(
         "How do I change something?",
@@ -696,7 +711,7 @@ fn topics(t: &Theme, d: Option<&Loaded>, hist: &[Profile], view: &View) -> Vec<T
             View::AllRoots | View::Category(_) => vec![root(d), frees(d), generation(hist)],
             View::Group(..) | View::Shared | View::Frees(_) => vec![frees(d), root(d), garbage(d)],
             View::Next => vec![updating(d), previewing(), nixpkgs(), generation(hist)],
-            View::Config => vec![options(), config_files(), changing()],
+            View::Config => vec![options(), config_files(), changing(), inputs()],
             View::Compare(..) => vec![generation(hist), going_back(d)],
             View::Cleanup => vec![
                 garbage(d),
