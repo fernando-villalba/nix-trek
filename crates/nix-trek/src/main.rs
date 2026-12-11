@@ -525,7 +525,10 @@ fn main() -> ExitCode {
 fn your_config(run: &Run) -> ExitCode {
     let nixos = std::path::Path::new("/etc/NIXOS").exists();
     let Some(config) = trek_core::installed::find_config(run.settings.get("flake"), nixos) else {
-        return run.fail("no_config", "found no NixOS config: say where with --flake");
+        return run.fail(
+            "no_config",
+            "found no NixOS config: say where with --flake, or NIXOS_CONFIG",
+        );
     };
     match trek_core::config::read_config(&config) {
         Ok(yours) => {
@@ -741,7 +744,7 @@ fn preview(run: &Run, kind: Kind, cost: bool) -> ExitCode {
     let nixos = std::path::Path::new("/etc/NIXOS").exists();
     let Some(config) = installed::find_config(run.settings.get("flake"), nixos) else {
         let why = match nixos {
-            true => "found no NixOS config: say where with --flake",
+            true => "found no NixOS config: say where with --flake, or NIXOS_CONFIG",
             false => "previewing an update works on NixOS only, for now",
         };
         return run.fail("no_config", why);

@@ -121,7 +121,22 @@ pub fn find_config(flake: &str, nixos: bool) -> Option<Config> {
         return at(&dir.to_string_lossy(), host(), false);
     }
     let named = std::env::var_os("NIXOS_CONFIG").is_some();
-    (named || Path::new("/etc/nixos/configuration.nix").exists()).then_some(Config::File)
+    let found = named || Path::new("/etc/nixos/configuration.nix").exists() || in_nix_path();
+    found.then_some(Config::File)
+}
+
+/// Whether Nix finds a config by `<nixos-config>`, as `nixos-rebuild`
+/// does: `nix.nixPath` can have one elsewhere.
+fn in_nix_path() -> bool {
+    let mut c = Command::new("nix-instantiate");
+    c.args(["--find-file", "nixos-config"])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    crate::flake::no_network(&mut c);
+    c.output().is_ok_and(|o| {
+        let path = String::from_utf8_lossy(&o.stdout);
+        o.status.success() && Path::new(path.trim()).exists()
+    })
 }
 
 /// The folder of `nixos-rebuild`'s own flake: `flake.nix` there can be a
