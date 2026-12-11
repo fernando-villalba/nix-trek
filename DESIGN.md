@@ -497,10 +497,12 @@ definition of `environment.systemPackages`, the file it is in.
 - **Read-only.** Nothing is built: `--readonly-mode`, no build jobs and
   no remote builders, no substitutes. Import from derivation (Stylix's
   themes) reads what is built already; what would need building first
-  says so, and that `nixos-rebuild dry-build` builds it. An ordinary config is read when the page
-  opens (1.6 s on the dev VM). **A flake waits for Enter**, because Nix
-  copies its files into the store to read it (checked: one path, even with
-  `--read-only`), as a rebuild does; it runs offline.
+  says so, and that `nixos-rebuild dry-build` builds it. An ordinary
+  config is read when the page opens (1.6 s on the dev VM), and again on
+  `r`. **A flake waits for Enter**, because Nix copies its files into the
+  store to read it (checked: one path, even with `--read-only`), as a
+  rebuild does; it runs offline. Once read, `r` reads it again too, and
+  an answer remembered from before offers "read your config again".
 - **A flake is handed over as a rebuild hands it**: by its folder, so Nix
   finds the Git repo it's in and copies only what Git knows. Ignored
   secrets and `.git` stay out of the store, a flake in a folder of its repo
@@ -521,8 +523,9 @@ definition of `environment.systemPackages`, the file it is in.
   file Git doesn't know (`git add`, or, if Git ignores it, that it does), a
   repo that isn't yours (`safe.directory`), a file Nix can't copy from a
   folder outside Git.
-- **If it can't be read**, the system stays one group and Nix's error is on
-  the page. Never a guess. If only the settings can't be (looking at them
+- **If it can't be read**, the system stays one group and Nix's error is at
+  the top of the page, also when an earlier answer is still shown. Never a
+  guess. If only the settings can't be (looking at them
   walks every option, and one can break), the files still say who listed
   what; the page says why the rest counts as NixOS's, and that answer isn't
   remembered.

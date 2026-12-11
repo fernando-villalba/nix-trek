@@ -763,6 +763,16 @@ fn link_row<'a>(cx: &RowCtx<'a>, link: &Link) -> Line<'a> {
             ("try again", String::new())
         }
         Link::ReadConfig if *cx.view == View::Config => ("read your config", String::new()),
+        // Known from an earlier read: what's changed since isn't.
+        Link::ReadConfig
+            if cx
+                .app
+                .places
+                .iter()
+                .all(|p| p.kind != trek_core::installed::Kind::System) =>
+        {
+            ("read your config again", String::new())
+        }
         Link::ReadConfig => ("see which of these you asked for", String::new()),
         Link::AllFound(n) => ("show them all", count(*n as u64)),
         Link::InUse => (

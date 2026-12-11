@@ -4,7 +4,7 @@ use trek_core::build;
 use trek_core::explore::Explorer;
 use trek_core::format::{count, plural};
 use trek_core::history::Profile;
-use trek_core::installed;
+use trek_core::installed::Kind;
 use trek_core::load::Loaded;
 use trek_core::roots::Category;
 use trek_core::sharing::Sharing;
@@ -200,11 +200,23 @@ fn home(facts: &Facts) -> Listing {
 
 fn installed_rows(facts: &Facts) -> Listing {
     let mut rows = Vec::new();
-    if let Some(e) = facts.no_switches {
-        // Selectable, so the inspector shows all of it.
+    // Whatever the groups are: what was known can be out of date.
+    // Selectable, so the inspector shows all of it.
+    if let Asked::Failed(e) = facts.asked {
+        rows.push(Row::Said(format!("couldn't read your config: {e}")));
+        rows.push(Row::Link(Link::ReadConfig));
+    } else if let Some(e) = facts.no_switches {
         rows.push(Row::Said(format!(
             "couldn't tell which of your settings brought packages, so those count as NixOS's: {e}"
         )));
+    } else if facts.ask {
+        rows.push(Row::Link(Link::ReadConfig));
+    } else if *facts.asked == Asked::Reading && facts.places.iter().all(|p| p.kind != Kind::System)
+    {
+        // Read again: the heading that says so otherwise isn't there.
+        rows.push(Row::Note("reading your config…".into()));
+    }
+    if !rows.is_empty() && !facts.places.is_empty() {
         rows.push(Row::Note(String::new()));
     }
     for (place, p) in facts.places.iter().enumerate() {
@@ -212,15 +224,6 @@ fn installed_rows(facts: &Facts) -> Listing {
             rows.push(Row::Note(String::new()));
         }
         rows.push(Row::Place(place));
-        if p.kind == installed::Kind::System {
-            if let Asked::Failed(e) = facts.asked {
-                // Selectable, so the inspector shows all of it.
-                rows.push(Row::Said(format!("couldn't read your config: {e}")));
-                rows.push(Row::Link(Link::ReadConfig));
-            } else if facts.ask {
-                rows.push(Row::Link(Link::ReadConfig));
-            }
-        }
         rows.extend(p.items.iter().enumerate().map(|(index, i)| {
             Row::Package(PkgRow {
                 place,

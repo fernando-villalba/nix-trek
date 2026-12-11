@@ -2125,6 +2125,42 @@ mod tests {
     }
 
     #[test]
+    fn a_flake_read_before_stays_up_to_date() {
+        use trek_core::installed::{Config, Origin, Origins};
+        let mut a = app();
+        a.config = Some(Config::Flake {
+            dir: "/none".into(),
+            name: "x".into(),
+            exact: true,
+        });
+        press(&mut a, KeyCode::Char('2'));
+        let by = [("jq", "configuration.nix")];
+        let by = by.map(|(n, f)| (n.to_string(), Origin::Listed { file: f.into() }));
+        a.on_msg(app::Msg::Config(Ok(Origins {
+            system_path: "other".into(),
+            by: by.into_iter().collect(),
+            ..Default::default()
+        })));
+        // Known from before, it can be read again.
+        a.asked = app::Asked::No;
+        a.rebuild_rows();
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("→ read your config again"), "{s}");
+        // It can break after it was read: that is said too.
+        a.on_msg(app::Msg::Config(Err("undefined variable 'x'".into())));
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("couldn't read your config: undefined"), "{s}");
+        assert!(s.contains("→ try again"), "{s}");
+        // `r` reads it again, as it does a config that isn't a flake.
+        press(&mut a, KeyCode::Char('r'));
+        a.reload_with(trek_core::fixture::loaded());
+        assert_eq!(a.asked, app::Asked::Reading);
+        for (w, h) in [(60, 16), (80, 24), (100, 30), (320, 75)] {
+            render(&mut a, w, h);
+        }
+    }
+
+    #[test]
     fn a_generation_says_what_changed() {
         let mut a = app();
         press(&mut a, KeyCode::Char('3'));

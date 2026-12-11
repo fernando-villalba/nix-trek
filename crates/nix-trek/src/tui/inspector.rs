@@ -132,6 +132,12 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
                 &t,
                 if app.level().view == View::Config {
                     "Shows what each file of your config sets, so nix-trek has Nix read it."
+                } else if app
+                    .places
+                    .iter()
+                    .all(|p| p.kind != trek_core::installed::Kind::System)
+                {
+                    "Who asked for what is as your config said when it was last read. Reading it again shows what you've changed since and isn't applied yet."
                 } else {
                     "NixOS puts what you asked for and its own packages in one list. Your config says which is which, so nix-trek has Nix read it."
                 },

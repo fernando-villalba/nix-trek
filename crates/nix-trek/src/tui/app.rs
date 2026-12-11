@@ -528,6 +528,8 @@ pub struct App {
     /// The machine's config, and whether it has been read.
     pub config: Option<Config>,
     pub asked: Asked,
+    /// `r` on a flake that was read before: read it again once loaded.
+    read_again: bool,
     /// The `flake` setting.
     flake: String,
     /// The next generation, as far as it is known.
@@ -631,6 +633,7 @@ impl App {
             origins: None,
             config: None,
             asked: Asked::No,
+            read_again: false,
             sharing: None,
             data_seq: 0,
             load_seq: 0,
@@ -681,10 +684,10 @@ impl App {
     /// What a reload does, at once and without the sharing map (tests).
     #[cfg(test)]
     pub fn reload_with(&mut self, data: Loaded) {
-        self.on_msg(Msg::Loaded(
-            self.data_seq + 1,
-            Box::new(Ok(Reading::new(data))),
-        ));
+        // The config is where it was.
+        let mut r = Reading::new(data);
+        r.config = self.config.clone();
+        self.on_msg(Msg::Loaded(self.data_seq + 1, Box::new(Ok(r))));
     }
 
     #[cfg(test)]
@@ -696,7 +699,7 @@ impl App {
 
     /// Starts reading everything in the background.
     pub fn reload(&mut self) {
-        if self.loading {
+        if self.loading || self.offline {
             return;
         }
         self.loading = true;
@@ -876,8 +879,9 @@ impl App {
     /// On the installed page: reads the config, unless that takes asking
     /// first (reading a flake copies its files into the store).
     fn want_config(&mut self) {
-        let free = matches!(self.config, Some(Config::File));
+        let free = matches!(self.config, Some(Config::File)) || self.read_again;
         if self.tab == Tab::Installed && free && self.asked == Asked::No {
+            self.read_again = false;
             self.read_config();
         }
     }
@@ -887,15 +891,20 @@ impl App {
             return;
         };
         self.asked = Asked::Reading;
-        let tx = self.tx.clone();
-        std::thread::spawn(move || {
-            let _ = tx.send(Msg::Config(installed::read_config(&config)));
-        });
+        if !self.offline {
+            let tx = self.tx.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(Msg::Config(installed::read_config(&config)));
+            });
+        }
         self.rebuild_rows();
     }
 
-    /// `r`: everything again, the config too.
+    /// `r`: everything again, the config too. A flake is read again only
+    /// if it was read before: it takes asking first.
     pub fn refresh(&mut self) {
+        let before = self.origins.is_some() || matches!(self.asked, Asked::Done | Asked::Failed(_));
+        self.read_again = self.tab == Tab::Installed && before;
         if self.asked != Asked::Reading {
             self.asked = Asked::No;
         }
