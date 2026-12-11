@@ -12,6 +12,8 @@ let
   # Whether to look at what options come to. A config can have one that
   # breaks when looked at; the rest works without.
   values = env "NIX_TREK_VALUES" != "";
+  # Whether to look for modules written straight into flake.nix.
+  inline = dir != "" && env "NIX_TREK_INLINE" != "";
 
   attempt =
     default: x:
@@ -62,7 +64,9 @@ let
       within "" f && !within "/nix/store" f && !within nixpkgs f && !within "${nixpkgs}/nixos" f;
   unique = builtins.foldl' (l: f: if builtins.elem f l then l else l ++ [ f ]) [ ];
   file = f: if builtins.pathExists "${f}/default.nix" then "${f}/default.nix" else f;
-  files = unique (map file (builtins.filter mine all));
+  # One without a file goes by the file that brings it in: "x.nix:anon-1".
+  hasFile = f: builtins.match ".*:anon-[0-9]+" f == null;
+  files = unique (map file (builtins.filter (f: mine f && hasFile f) all));
 
   # --- what a file says ---------------------------------------------------------
 
@@ -76,12 +80,9 @@ let
     // {
       inherit (nixos) config options;
     };
+  module = it: if builtins.isFunction it || it ? __functor then it args else it;
   body =
-    f:
-    let
-      it = import (/. + f);
-      m = if builtins.isFunction it || it ? __functor then it args else it;
-    in
+    m:
     if m ? config || m ? options then
       m.config or { }
     else
@@ -94,6 +95,75 @@ let
         "_class"
         "meta"
       ];
+
+  # Modules without a file of their own have to be caught where they are
+  # handed over: in flake.nix, to a `nixosSystem` that only says what it was
+  # given.
+  given =
+    let
+      caught =
+        i:
+        if i ? lib.nixosSystem then
+          i // { lib = i.lib // { nixosSystem = given: { inherit given; }; }; }
+        else
+          i;
+      outputs = (import "${flake}/flake.nix").outputs (
+        builtins.mapAttrs (_: caught) flake.inputs // { self = flake; }
+      );
+      machines = outputs.nixosConfigurations or { };
+      machine = machines.${host} or machines.${builtins.head (builtins.attrNames machines)} or { };
+    in
+    if inline then attempt null (machine.given or null) else null;
+
+  # The file of yours a module is written in; `null` for somebody else's.
+  written =
+    m:
+    let
+      names = if builtins.isFunction m then builtins.functionArgs m else m;
+      places = map (n: builtins.unsafeGetAttrPos n names) (builtins.attrNames names);
+      first = builtins.head places;
+    in
+    if !(builtins.isFunction m || builtins.isAttrs m) || places == [ ] || first == null then
+      null
+    else if mine (plain first.file) then
+      plain first.file
+    else
+      null;
+  # Those in a list of modules, and in theirs.
+  loose =
+    list:
+    builtins.concatMap (
+      m:
+      let
+        f = attempt null (written m);
+        it = module m;
+      in
+      if f == null then
+        [ ]
+      else
+        [
+          {
+            file = f;
+            module = it;
+          }
+        ]
+        ++ loose (it.imports or [ ])
+    ) list;
+  modules =
+    builtins.concatMap (
+      f:
+      let
+        it = module (import (/. + f));
+      in
+      [
+        {
+          file = f;
+          module = it;
+        }
+      ]
+      ++ loose (it.imports or [ ])
+    ) files
+    ++ (if given == null then [ ] else loose (given.modules or [ ]));
 
   # `as` is how it was written: the option it belongs to, whether an `if`
   # around it holds, and where in the file it is.
@@ -259,8 +329,8 @@ let
     declared = attempt [ ] (map plain o.declarations);
   };
 
-  set = map (f: {
-    file = f;
+  set = map (m: {
+    inherit (m) file;
     settings = map (s: s // {
       name = lib.showOption s.path;
       option = if s.option == null then null else lib.showOption s.option;
@@ -270,11 +340,13 @@ let
       on = true;
       force = null;
       line = null;
-    } [ ] options (body f));
-  }) files;
+    } [ ] options (body m.module));
+  }) modules;
 in
 {
   inherit root nixpkgs;
+  missed_inline = dir != "" && given == null;
+  home_manager = options ? home-manager;
   files = map (f: f // { settings = map (s: removeAttrs s [ "path" "at" ]) f.settings; }) set;
   options = map about (unique (builtins.filter (p: p != null) (builtins.concatMap (f: map (s: s.at) f.settings) set)));
 }

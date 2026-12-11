@@ -799,6 +799,11 @@ pub fn config(doc: &report::ConfigDoc, p: &Painter, plain: bool) -> String {
             let _ = writeln!(o, "  {}  {value}", pad(&ellipsize(&s.name, w), w));
         }
     }
+    for m in c.missing.iter().filter(|_| !plain) {
+        o.push('\n');
+        let s = format!("not shown: {}", m.describe());
+        let _ = writeln!(o, "{}", p.paint(Token::Muted, s));
+    }
     o
 }
 

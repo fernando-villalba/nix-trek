@@ -605,8 +605,13 @@ config; it never edits one (`c` has the command).
 - **Only yours.** Looking at all of NixOS's options fails on options a
   machine doesn't use: some stop Nix outright, which can't be caught.
 - **With a flake** it asks first, like Installed: Nix copies its files into
-  the store. Modules written straight into flake.nix have no file to read,
-  so they're left out.
+  the store.
+- **Modules without a file**, written straight into flake.nix or an
+  `imports`, are known to NixOS only as "unknown file". Those in flake.nix
+  are caught by running it once more with a `nixosSystem` that does nothing
+  but return what it was given; where each was written says whether it's
+  yours. When that fails (a flake that builds its machines some other way)
+  the page says what's missing, as it does for Home Manager.
 - **Settings that seem to do nothing** come first, under "worth a look":
   inside an `if` that isn't true; overruled, when the file isn't among those
   NixOS still lists for the option once the louder ones have won

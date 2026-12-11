@@ -1311,6 +1311,8 @@ mod tests {
             "▲ services.openssh.enable",
             "▲ on",
             "hardware-configuration.nix  no settings of its own",
+            "not shown here",
+            "what Home Manager's own files set",
             // What it means.
         ] {
             assert!(s.contains(want), "{want}:\n{s}");

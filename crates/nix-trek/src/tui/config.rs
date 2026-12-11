@@ -182,6 +182,12 @@ pub fn rows(page: &Page, has_config: bool, ask: bool) -> Vec<Row> {
             rows.push(Row::Setting(i, s, said));
         }
     }
+    if !c.missing.is_empty() {
+        gap(&mut rows);
+        rows.push(Row::divider("not shown here", ""));
+        let missing = c.missing.iter();
+        rows.extend(missing.map(|m| Row::Note(m.describe().into())));
+    }
     rows
 }
 

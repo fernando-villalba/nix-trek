@@ -16,6 +16,27 @@ pub struct YourConfig {
     pub files: Vec<File>,
     /// The options they set, by name.
     pub options: BTreeMap<String, Meaning>,
+    /// What isn't here.
+    pub missing: Vec<Missing>,
+}
+
+/// What a config can have that isn't read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Missing {
+    /// Settings written straight into flake.nix.
+    FlakeNix,
+    /// Home Manager's files.
+    HomeManager,
+}
+
+impl Missing {
+    pub fn describe(&self) -> &'static str {
+        match self {
+            Missing::FlakeNix => "anything set in flake.nix itself",
+            Missing::HomeManager => "what Home Manager's own files set",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -121,6 +142,8 @@ pub struct Meaning {
 struct Read {
     root: String,
     nixpkgs: String,
+    missed_inline: bool,
+    home_manager: bool,
     files: Vec<ReadFile>,
     options: Vec<Meaning>,
 }
@@ -250,7 +273,10 @@ impl YourConfig {
         }
         let m = self.meaning(s)?;
         // Who sets it is who still does when all have had their say.
-        let has_say = m.set_by.is_empty() || m.set_by.iter().any(|by| by == file);
+        // Nix doesn't know which file a module without one is from, and
+        // "flake.nix" stands for all of those.
+        let is = |by: &String| by == file || by == "flake.nix";
+        let has_say = m.set_by.is_empty() || m.set_by.iter().any(is);
         if !has_say {
             return Some(Idle::Overruled(m.set_by.clone()));
         }
@@ -281,18 +307,22 @@ fn changed(p: &Path) -> Option<SystemTime> {
 
 /// Has Nix read it. Takes a second or so; builds nothing.
 pub fn read_config(config: &Config) -> Result<YourConfig, String> {
-    let ask = |values: bool| -> Result<Read, String> {
+    let yes = |b| if b { "1" } else { "" };
+    let ask = |values: bool, inline: bool| -> Result<Read, String> {
         let mut cmd = reader(config);
         if let Config::Flake { .. } = config {
             cmd.arg("--offline");
         }
         cmd.args(["--expr", include_str!("config.nix")])
             .args(["--option", "tarball-ttl", "4294967295"])
-            .env("NIX_TREK_VALUES", if values { "1" } else { "" });
+            .env("NIX_TREK_VALUES", yes(values))
+            .env("NIX_TREK_INLINE", yes(inline));
         read(cmd)
     };
     // What went wrong the first time is the thing to say.
-    let r = ask(true).or_else(|e| ask(false).map_err(|_| e))?;
+    let r = ask(true, true)
+        .or_else(|e| ask(true, false).map_err(|_| e))
+        .or_else(|e| ask(false, false).map_err(|_| e))?;
     let dir = match config {
         Config::File => "/etc/nixos",
         Config::Flake { dir, .. } => dir,
@@ -301,7 +331,22 @@ pub fn read_config(config: &Config) -> Result<YourConfig, String> {
 }
 
 fn assemble(r: Read, dir: &str) -> YourConfig {
-    let files = r.files.into_iter().map(|f| {
+    let mut missing = Vec::new();
+    if r.missed_inline {
+        missing.push(Missing::FlakeNix);
+    }
+    if r.home_manager {
+        missing.push(Missing::HomeManager);
+    }
+    // Several modules can be in one file.
+    let mut by_file: Vec<ReadFile> = Vec::new();
+    for f in r.files {
+        match by_file.iter_mut().find(|b| b.file == f.file) {
+            Some(b) => b.settings.extend(f.settings),
+            None => by_file.push(f),
+        }
+    }
+    let files = by_file.into_iter().map(|f| {
         let (name, path) = place(&f.file, &r.root, dir);
         let mut settings = f.settings;
         // Names come in alphabetical order.
@@ -335,6 +380,7 @@ fn assemble(r: Read, dir: &str) -> YourConfig {
     let mut c = YourConfig {
         files,
         options: options.collect(),
+        missing,
     };
     c.judge();
     c
@@ -480,6 +526,7 @@ pub fn sample() -> YourConfig {
             },
         )]
         .into(),
+        missing: vec![Missing::HomeManager],
     };
     c.judge();
     c
@@ -570,7 +617,12 @@ mod tests {
                 ),
                 file(
                     "sub/default.nix",
-                    vec![set("over", true), set("dead", true), set("who", true)],
+                    vec![
+                        set("over", true),
+                        set("dead", true),
+                        set("who", true),
+                        set("loose", true),
+                    ],
                 ),
             ],
             options: [
@@ -579,11 +631,13 @@ mod tests {
                 // A folder's name stands for the file in it.
                 ("over", meaning(&["sub"], None)),
                 ("dead", meaning(&["sub"], Some("dead.enable"))),
+                ("loose", meaning(&["flake.nix"], None)),
                 // Not known who.
                 ("who", meaning(&[], None)),
             ]
             .map(|(n, m)| (n.to_string(), m))
             .into(),
+            missing: vec![],
         };
         c.judge();
         let idle = |f: usize, s: usize| c.files[f].settings[s].idle.as_ref().map(|i| i.short());
@@ -593,11 +647,45 @@ mod tests {
         assert_eq!(idle(1, 0), None);
         assert_eq!(idle(1, 1).unwrap(), "dead.enable is off");
         assert_eq!(idle(1, 2), None);
+        assert_eq!(idle(1, 3), None);
         assert_eq!(c.idles(), [(0, 0), (0, 2), (1, 1)]);
         assert!(c.files[0].settings[1].as_normal);
         // Never to be taken out.
         assert!(!c.files[0].settings[3].as_normal);
         assert!(!c.files[0].settings[2].as_normal);
+    }
+
+    #[test]
+    fn modules_in_one_file_are_one_file() {
+        let file = |file: &str, lines: &[u32]| ReadFile {
+            file: file.into(),
+            settings: lines
+                .iter()
+                .map(|l| Setting {
+                    line: Some(*l),
+                    on: true,
+                    ..Setting::default()
+                })
+                .collect(),
+        };
+        let r = Read {
+            root: "/nix/store/a-source".into(),
+            nixpkgs: "/nix/store/b-source".into(),
+            missed_inline: true,
+            home_manager: false,
+            files: vec![
+                file("/nix/store/a-source/flake.nix", &[9]),
+                file("/nix/store/a-source/x.nix", &[1]),
+                file("/nix/store/a-source/flake.nix", &[4]),
+            ],
+            options: vec![],
+        };
+        let c = assemble(r, "/cfg");
+        let names: Vec<_> = c.files.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["flake.nix", "x.nix"]);
+        let lines: Vec<_> = c.files[0].settings.iter().filter_map(|s| s.line).collect();
+        assert_eq!(lines, [4, 9]);
+        assert_eq!(c.missing, [Missing::FlakeNix]);
     }
 
     #[test]
