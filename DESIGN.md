@@ -752,7 +752,8 @@ nix-trek                         the full-screen app
 nix-trek status [--watch]        the store at a glance: size, kept, shared, garbage, warnings
 nix-trek installed               what is installed, and who asked for it
 nix-trek find <words>            search the store and all of nixpkgs, and how to get what it finds
-nix-trek preview [--release]     what an update would change
+nix-trek preview [--release|--unstable]
+                                 what an update would change
 nix-trek cleanup                 what a cleanup would delete; asks before doing it
 nix-trek roots                   every GC root, with its cause and what it frees alone
 nix-trek shared                  shared space, grouped by the exact roots that keep it
@@ -1208,7 +1209,7 @@ An update is **your next generation**, so that's where it is: the row
 
 | Step | When | Cost (measured on the dev VM) |
 |---|---|---|
-| **Is there a newer one?** | on opening "next" | 2–5 requests to channels.nixos.org, about a second |
+| **Is there a newer one?** | on opening "next" | 2–6 requests to channels.nixos.org, about a second |
 | **What would change?** | Enter on one | 1 s once its nixpkgs is here; 12 s (shallow Git) to 24 s (tarball) with the download |
 
 - **How:** the same config, evaluated with another nixpkgs "just this
@@ -1216,7 +1217,8 @@ An update is **your next generation**, so that's where it is: the row
   `--no-write-lock-file` with a flake (`preview.nix`). Read-only: nothing
   is built, no import from derivation, no file of yours is written.
 - **Which nixpkgs:** the latest of what you follow, and, on a stable
-  release, the newest release that is out. A flake is fetched the way its
+  release, the newest release that is out and, last, unstable, with what
+  moving there means: it's an option, not the next step. A flake is fetched the way its
   own flake.nix says, so whoever uses shallow Git shares the cache their
   updates use (5 s and 3 MB instead of 16 s and 69 MB, for six days of
   changes). It has to follow the *branch*: asking for commits by hash

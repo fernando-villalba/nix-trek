@@ -10,6 +10,7 @@ use trek_core::format::ellipsize;
 use trek_core::load::Loaded;
 use trek_core::report;
 use trek_core::roots::Category;
+use trek_core::update::Kind;
 use unicode_width::UnicodeWidthStr;
 
 use super::app::{App, Bucket, CommandMenu, GenRow, MenuItem, Row, View};
@@ -297,10 +298,10 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
             "Everything installed, and who asked for it.",
         )),
         View::Next => Some(script(
-            if app.update.target().is_some_and(|t| t.release) {
-                "preview --release".into()
-            } else {
-                "preview".into()
+            match app.update.target().map(|t| t.kind) {
+                Some(Kind::Release) => "preview --release".into(),
+                Some(Kind::Unstable) => "preview --unstable".into(),
+                _ => "preview".into(),
             },
             "What an update would change.",
         )),

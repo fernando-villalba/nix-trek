@@ -43,14 +43,25 @@ pub struct Input {
     pub url: String,
 }
 
+/// What following a nixpkgs would mean.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    /// The latest of what you follow already.
+    Latest,
+    /// A newer NixOS.
+    Release,
+    /// Where the next release is made.
+    Unstable,
+}
+
 /// A nixpkgs to preview.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Target {
     /// "nixos-26.11", or what the flake follows.
     pub name: String,
     pub revision: Option<String>,
-    /// A newer NixOS, rather than the latest of the one you have.
-    pub release: bool,
+    pub kind: Kind,
     /// What to have Nix use as nixpkgs.
     #[serde(skip)]
     url: String,
@@ -136,14 +147,18 @@ impl Check {
             },
             latest: Some(false),
             ended: false,
-            targets: ["nixos-25.11", "nixos-26.11"]
-                .map(|c| Target {
-                    name: c.into(),
-                    revision: Some("4d32be5ef474".into()),
-                    release: c == "nixos-26.11",
-                    url: tarball(c),
-                })
-                .into(),
+            targets: [
+                ("nixos-25.11", Kind::Latest),
+                ("nixos-26.11", Kind::Release),
+                ("nixos-unstable", Kind::Unstable),
+            ]
+            .map(|(c, kind)| Target {
+                name: c.into(),
+                revision: Some("4d32be5ef474".into()),
+                kind,
+                url: tarball(c),
+            })
+            .into(),
         }
     }
 }
@@ -179,7 +194,7 @@ pub fn check(config: &Config) -> Result<Check, String> {
                 url: url(&name),
                 name,
                 revision: latest,
-                release: false,
+                kind: Kind::Latest,
             });
         }
     }
@@ -198,7 +213,12 @@ pub fn check(config: &Config) -> Result<Check, String> {
             }
         }
         ended = newer >= 2;
-        if let Some((c, r)) = newest {
+        let newest = newest.map(|(c, r)| (c, r, Kind::Release));
+        let unstable = match unstable(have_channel) {
+            Some(c) => revision(&c)?.map(|r| (c, r, Kind::Unstable)),
+            None => None,
+        };
+        for (c, r, kind) in newest.into_iter().chain(unstable) {
             let url = match &have.input {
                 Some(i) if i.url.contains(have_channel.as_str()) => {
                     Some(i.url.replace(have_channel.as_str(), &c))
@@ -210,7 +230,7 @@ pub fn check(config: &Config) -> Result<Check, String> {
                 targets.push(Target {
                     name: c,
                     revision: Some(r),
-                    release: true,
+                    kind,
                     url,
                 });
             }
@@ -281,6 +301,18 @@ fn releases_after(channel: &str) -> Vec<String> {
             format!("{kind}-{year:02}.{month}{small}")
         })
         .collect()
+}
+
+/// `nixos-25.11` → `nixos-unstable`. `None` for what isn't a release.
+fn unstable(channel: &str) -> Option<String> {
+    let newer = releases_after(channel).pop()?;
+    let (kind, _) = newer.split_once('-')?;
+    let small = if newer.ends_with("-small") {
+        "-small"
+    } else {
+        ""
+    };
+    Some(format!("{kind}-unstable{small}"))
 }
 
 /// The nixpkgs a config uses now.
@@ -671,6 +703,11 @@ mod tests {
 
     #[test]
     fn releases_come_twice_a_year() {
+        assert_eq!(unstable("nixos-25.11").as_deref(), Some("nixos-unstable"));
+        assert_eq!(
+            unstable("nixos-25.05-small").as_deref(),
+            Some("nixos-unstable-small")
+        );
         assert_eq!(
             releases_after("nixos-25.11"),
             ["nixos-26.05", "nixos-26.11", "nixos-27.05", "nixos-27.11"]
@@ -678,6 +715,8 @@ mod tests {
         assert_eq!(releases_after("nixos-25.05-small")[0], "nixos-25.11-small");
         for none in ["nixos-unstable", "master", "nixos-25.07", "nixos-x.05"] {
             assert!(releases_after(none).is_empty(), "{none}");
+            // Nor is there an unstable to move to.
+            assert_eq!(unstable(none), None);
         }
     }
 

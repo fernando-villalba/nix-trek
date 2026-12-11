@@ -68,7 +68,7 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
             None => vec![],
         },
         Some(Row::Said(s)) => super::update::said_card(s, w),
-        Some(Row::Link(Link::Next)) => super::update::next_card(&t, w),
+        Some(Row::Link(Link::Next)) => super::update::next_card(app, w),
         Some(Row::Link(Link::Preview(i))) => super::update::target_card(app, *i, w),
         Some(Row::Link(Link::LookForUpdate)) => super::update::look_card(&t, w),
         Some(Row::Link(Link::Cleanup)) => vec![para(

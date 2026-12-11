@@ -314,6 +314,11 @@ fn updating(d: &Loaded) -> Topic {
              versions of everything, and now and then a setting changes its name."
                 .into(),
         );
+        p.push(
+            "Unstable is where the next release is made: newer still, with no end date, but \
+             things break more often."
+                .into(),
+        );
     }
     p.push("If you don't like the result, go back to the generation before.".into());
     text("What is an update?", p)

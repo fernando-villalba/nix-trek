@@ -548,7 +548,11 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
     } else if doc.check.latest == Some(true) {
         let _ = writeln!(o, "{}", p.paint(Token::Live, "✓ that's the latest"));
     }
-    let waiting = doc.check.targets.iter().find(|t| t.release);
+    let waiting = doc
+        .check
+        .targets
+        .iter()
+        .find(|t| t.kind == trek_core::update::Kind::Release);
     if let Some(t) = waiting.filter(|t| Some(&t.name) != doc.previewed.as_ref()) {
         let _ = writeln!(
             o,

@@ -20,6 +20,7 @@ use trek_core::load::{Loaded, load};
 use trek_core::report::{self, Resolved};
 use trek_core::roots::Sudo;
 use trek_core::store::{LoadOptions, SourceChoice};
+use trek_core::update::Kind;
 use trek_core::watch::Watcher;
 
 use settings::{SETTINGS, Settings, env_name};
@@ -48,6 +49,7 @@ OPTIONS
   --build           needs and closure only: what it takes to build it, not to run it
   --no-config       installed only: don't read the config, so it can't say who asked
   --release         preview only: the newest NixOS release, rather than yours
+  --unstable        preview only: NixOS unstable, rather than yours
   --older-than <n>d cleanup only: also delete generations made over n days ago
   --yes             cleanup only: don't ask
   --update          find only: get the latest list of nixpkgs first (12 MB)
@@ -82,9 +84,7 @@ enum Cmd {
         query: String,
         update: bool,
     },
-    Preview {
-        release: bool,
-    },
+    Preview(Kind),
     /// `older_than`: days.
     Cleanup {
         older_than: Option<u64>,
@@ -119,7 +119,15 @@ struct Args {
 
 fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
     use lexopt::prelude::*;
-    const OF_ONE_COMMAND: [&str; 6] = ["watch", "build", "no-config", "yes", "update", "release"];
+    const OF_ONE_COMMAND: [&str; 7] = [
+        "watch",
+        "build",
+        "no-config",
+        "yes",
+        "update",
+        "release",
+        "unstable",
+    ];
     let mut words: Vec<String> = Vec::new();
     let mut switches: Vec<&'static str> = Vec::new();
     let mut older_than = None;
@@ -193,9 +201,12 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
             }
             Cmd::Find { query, update }
         }
-        "preview" => Cmd::Preview {
-            release: given("release"),
-        },
+        "preview" => Cmd::Preview(match (given("release"), given("unstable")) {
+            (true, true) => return Err("--release or --unstable, not both".into()),
+            (true, _) => Kind::Release,
+            (_, true) => Kind::Unstable,
+            _ => Kind::Latest,
+        }),
         "cleanup" => {
             let yes = given("yes");
             if yes && json {
@@ -403,7 +414,7 @@ fn main() -> ExitCode {
         Cmd::Status { watch: false } => status(&run),
         Cmd::Installed { config } => installed(&run, config),
         Cmd::Find { query, update } => find(&run, &query, update),
-        Cmd::Preview { release } => Ok(preview(&run, release)),
+        Cmd::Preview(kind) => Ok(preview(&run, kind)),
         Cmd::Cleanup { older_than, yes } => cleanup(&run, older_than, yes),
         Cmd::Roots => run.load_with_roots().map(|l| {
             run.print(&report::roots_doc(&l), || {
@@ -607,7 +618,7 @@ fn find(run: &Run, q: &str, update: bool) -> Result<ExitCode, ExitCode> {
     Ok(code)
 }
 
-fn preview(run: &Run, release: bool) -> ExitCode {
+fn preview(run: &Run, kind: Kind) -> ExitCode {
     use trek_core::{installed, update};
     let nixos = std::path::Path::new("/etc/NIXOS").exists();
     let Some(config) = installed::find_config(run.settings.get("flake"), nixos) else {
@@ -630,7 +641,7 @@ fn preview(run: &Run, release: bool) -> ExitCode {
             return run.fail("check", &e);
         }
     };
-    let target = check.targets.iter().find(|t| t.release == release);
+    let target = check.targets.iter().find(|t| t.kind == kind);
     let result = target.map(|t| {
         say("reading your config against it: this can take a minute…");
         update::preview(&config, &check, t)
@@ -641,15 +652,15 @@ fn preview(run: &Run, release: bool) -> ExitCode {
         Ok(p) => p,
         Err(e) => return run.fail("preview", &e),
     };
-    if previewed.is_none() && (release || run.plain) && !run.json {
+    if previewed.is_none() && (kind != Kind::Latest || run.plain) && !run.json {
         eprintln!(
             "nix-trek: {}",
-            match (release, check.latest) {
-                (true, _) if !check.is_release() => {
-                    "what you follow isn't a NixOS release, so there is no newer one"
+            match (kind, check.latest) {
+                (Kind::Release | Kind::Unstable, _) if !check.is_release() => {
+                    "this looks ahead from a NixOS release, and you don't follow one"
                 }
-                (true, _) => "there is no newer release",
-                (_, Some(true)) => "you have the latest",
+                (Kind::Release, _) => "there is no newer release",
+                (Kind::Latest, Some(true)) => "you have the latest",
                 _ => "there is nothing to preview",
             }
         );
@@ -843,7 +854,9 @@ mod tests {
                 build: true
             }
         );
-        assert_eq!(cmd("preview --release"), Cmd::Preview { release: true });
+        assert_eq!(cmd("preview"), Cmd::Preview(Kind::Latest));
+        assert_eq!(cmd("preview --release"), Cmd::Preview(Kind::Release));
+        assert_eq!(cmd("preview --unstable"), Cmd::Preview(Kind::Unstable));
         assert_eq!(cmd("cleanup --yes --help"), Cmd::Help);
         let a = parse("roots --json --sudo --color never --flake ~/x#y").unwrap();
         assert!(a.json && a.sudo);
@@ -854,6 +867,7 @@ mod tests {
     #[test]
     fn what_makes_no_sense_is_refused() {
         let err = |line: &str| parse(line).unwrap_err();
+        assert!(err("preview --release --unstable").contains("not both"));
         assert!(err("status --yes").contains("--yes doesn't go with `status`"));
         assert!(err("--older-than 3d roots").contains("--older-than doesn't go with"));
         assert!(err("--watch").contains("needs a command"));

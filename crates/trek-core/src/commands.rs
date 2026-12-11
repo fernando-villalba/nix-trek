@@ -708,7 +708,10 @@ pub fn update(
             ),
         ));
     }
-    let release = target.is_some_and(|t| t.release);
+    use crate::update::Kind;
+    let kind = target.map_or(Kind::Latest, |t| t.kind);
+    // It means following something else from now on.
+    let moves = kind != Kind::Latest;
     let apply = "map (p: p.name) config.environment.systemPackages";
     let mut preview = match config {
         Config::File => {
@@ -764,16 +767,19 @@ pub fn update(
     };
     match config {
         Config::File => {
-            if let (true, Some(c)) = (release, channel) {
+            if let (true, Some(c)) = (moves, channel) {
                 step(
                     "1",
                     format!("sudo nix-channel --add https://channels.nixos.org/{c} nixos"),
-                    "Has your system follow the newer release from now on.",
+                    match kind {
+                        Kind::Unstable => "Has your system follow unstable from now on.",
+                        _ => "Has your system follow the newer release from now on.",
+                    },
                     "changes which nixpkgs your system follows",
                 );
             }
             step(
-                if release { "2" } else { "1" },
+                if moves { "2" } else { "1" },
                 "sudo nixos-rebuild switch --upgrade".into(),
                 "Gets the latest nixpkgs of the channel you follow, and rebuilds your system \
                  with it.",
@@ -788,7 +794,7 @@ pub fn update(
                 std::fs::metadata(dir).is_ok_and(|m| m.uid() == crate::system::effective_uid());
             let sudo = if mine { "" } else { "sudo " };
             if let (true, Some(t), Some(old)) =
-                (release, target, have.and_then(|h| h.channel.as_ref()))
+                (moves, target, have.and_then(|h| h.channel.as_ref()))
             {
                 step(
                     "1",
@@ -797,21 +803,29 @@ pub fn update(
                         t.name,
                         quote(&format!("{dir}/flake.nix"))
                     ),
-                    "Has your flake follow the newer release. Look at the file afterwards: it \
-                     changes the name wherever it finds it.",
+                    match kind {
+                        Kind::Unstable => {
+                            "Has your flake follow unstable. Look at the file afterwards: it \
+                             changes the name wherever it finds it."
+                        }
+                        _ => {
+                            "Has your flake follow the newer release. Look at the file \
+                             afterwards: it changes the name wherever it finds it."
+                        }
+                    },
                     "changes your flake.nix",
                 );
             }
             let input = have.and_then(|h| h.input.as_ref());
             let input = input.map_or("nixpkgs", |i| i.name.as_str());
             step(
-                if release { "2" } else { "1" },
+                if moves { "2" } else { "1" },
                 format!("{sudo}nix flake update {} --flake {at}", quote(input)),
                 "Writes the latest nixpkgs into flake.lock.",
                 "changes your flake.lock",
             );
             step(
-                if release { "3" } else { "2" },
+                if moves { "3" } else { "2" },
                 format!(
                     "sudo nixos-rebuild switch --flake {}",
                     quote(&format!("{dir}#{name}"))

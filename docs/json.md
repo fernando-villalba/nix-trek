@@ -342,14 +342,14 @@ What matches in the store and in nixpkgs, at most 50 of each.
 What an update would change, on NixOS. Asks channels.nixos.org what the
 latest nixpkgs is and, if there is a newer one, has Nix download it and read
 your config against it. `--release` previews the newest NixOS release
-instead.
+instead, and `--unstable` NixOS unstable.
 
 ```json
 {
   "schema": 1,
   "have": {"channel": "nixos-25.11", "revision": "b6018f87da91", "date": null},
   "latest": true, "ended": true,
-  "targets": [{"name": "nixos-26.11", "revision": "4d32be5ef474bfdd57d7074c70e61e1f029b62af", "release": true}],
+  "targets": [{"name": "nixos-26.11", "revision": "4d32be5ef474bfdd57d7074c70e61e1f029b62af", "kind": "release"}],
   "previewed": "nixos-26.11",
   "preview": {
     "old_version": "25.11.12484.b6018f87da91", "new_version": "26.11.1731.4d32be5ef474",
@@ -367,6 +367,7 @@ instead.
 | `ended` | two newer releases are out, so yours gets no more updates |
 | `latest` | the one you have is the latest; `null` when there is no telling |
 | `targets` | what there is to preview |
+| `targets[].kind` | `latest` (of what you follow), `release` (a newer NixOS) or `unstable` |
 | `previewed`, `preview` | `null` when there was nothing to preview |
 | `changes[].old`, `.new` | `null`: not there before, or gone after |
 | `preview.machine` | which of a flake's machines it is about; `null` with channels |

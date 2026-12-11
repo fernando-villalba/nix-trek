@@ -1044,6 +1044,8 @@ mod tests {
         assert!(matches!(a.selected_row(), Some(app::Row::Gen(_))));
         press(&mut a, KeyCode::Up);
         assert_eq!(a.selected_row(), Some(&app::Row::Link(app::Link::Next)));
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("Press Enter to check for updates"), "{s}");
         press(&mut a, KeyCode::Enter);
         a
     }
@@ -1082,10 +1084,18 @@ mod tests {
             "nixos-25.11 · b6018f87da91",
             "→ the latest nixos-25.11   see what would change",
             "→ NixOS 26.11, a newer release",
+            "→ unstable, newest but less tested",
             "Nothing is built or installed",
         ] {
             assert!(s.contains(want), "{want}:\n{s}");
         }
+        // What unstable means, before choosing it.
+        press(&mut a, KeyCode::Down);
+        press(&mut a, KeyCode::Down);
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("Going back can be awkward"), "{s}");
+        press(&mut a, KeyCode::Up);
+        press(&mut a, KeyCode::Up);
         press(&mut a, KeyCode::Enter);
         let s = render(&mut a, 137, 41);
         assert!(s.contains("reading your config against it"), "{s}");

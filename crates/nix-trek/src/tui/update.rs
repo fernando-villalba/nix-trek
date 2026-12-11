@@ -6,7 +6,7 @@ use trek_core::format::{ago, ellipsize, plural};
 use trek_core::history::package;
 use trek_core::installed::{Origin, Place};
 use trek_core::load::now;
-use trek_core::update::{self, Change, Check, Preview, Target};
+use trek_core::update::{self, Change, Check, Kind, Preview, Target};
 use unicode_width::UnicodeWidthStr;
 
 use super::app::{App, Link, Msg, Row, View};
@@ -306,9 +306,10 @@ pub fn target_row(app: &App, i: usize, w: usize) -> Line<'static> {
     let Some(target) = u.targets().get(i) else {
         return Line::default();
     };
-    let what = match target.release {
-        true => format!("{}, a newer release", release_name(target)),
-        false => format!("the latest {}", target.name),
+    let what = match target.kind {
+        Kind::Release => format!("{}, a newer release", release_name(target)),
+        Kind::Unstable => "unstable, newest but less tested".into(),
+        Kind::Latest => format!("the latest {}", target.name),
     };
     let spinner = super::ui::SPINNER[app.spinner % super::ui::SPINNER.len()];
     let (mark, style, note) = if u.reading.as_ref() == Some(&target.name) {
@@ -443,15 +444,22 @@ fn paras(t: &Theme, all: &[&str], w: usize) -> Vec<Line<'static>> {
     out
 }
 
-pub fn next_card(t: &Theme, w: usize) -> Vec<Line<'static>> {
-    paras(
+pub fn next_card(app: &App, w: usize) -> Vec<Line<'static>> {
+    let t = &app.theme;
+    let enter = match app.update.check {
+        None => "Press Enter to check for updates",
+        Some(_) => "Press Enter to see what you could update to",
+    };
+    let mut out = vec![Line::from(Span::styled(enter, t.heading())), Line::from("")];
+    out.extend(paras(
         t,
         &[
             "The generation an update would make, before you make it: which packages would change, and to what.",
-            "Nothing is built, installed or changed.",
+            "Looking builds and installs nothing, and changes none of your files.",
         ],
         w,
-    )
+    ));
+    out
 }
 
 pub fn look_card(t: &Theme, w: usize) -> Vec<Line<'static>> {
@@ -473,6 +481,17 @@ pub fn target_card(app: &App, i: usize, w: usize) -> Vec<Line<'static>> {
         out.push(Line::from(Span::styled(format!("commit {r}"), t.muted())));
     }
     out.push(Line::from(""));
+    if target.kind == Kind::Unstable {
+        out.extend(paras(
+            t,
+            &[
+                "Where the next NixOS release is made. Packages get here within days, and it never ends, but things break more often.",
+                "Going back can be awkward: some apps change their data in ways an older version can't read.",
+            ],
+            w,
+        ));
+        out.push(Line::from(""));
+    }
     if let Some(Ok(p)) = app.update.result(&target.name) {
         out.push(super::inspector::kv(t, "now", p.old_version.clone()));
         out.push(super::inspector::kv(t, "after", p.new_version.clone()));
