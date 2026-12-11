@@ -260,6 +260,8 @@ pub enum Row {
     /// A setting of your config: its file, its place in it, and how much
     /// of its name the heading above it says.
     Setting(usize, usize, usize),
+    /// A setting that does nothing: its file, and its place in it.
+    Idle(usize, usize),
     /// Something Nix said; the inspector has all of it.
     Said(String),
     /// A package of nixpkgs a search found, and why it did.
@@ -925,7 +927,7 @@ impl App {
                 let t = d.analysis.holders.get(*h)?.target;
                 d.snapshot.base_name(t).to_string()
             }
-            Row::Setting(f, s, _) => {
+            Row::Setting(f, s, _) | Row::Idle(f, s) => {
                 let (f, s) = self.yours.read.as_ref()?.setting(*f, *s)?;
                 format!("{} {}", f.name, s.name)
             }
@@ -1009,6 +1011,14 @@ impl App {
                 None => return,
             },
             Row::Said(_) | Row::Piece(_) | Row::Setting(..) => return,
+            // To where it's written.
+            Row::Idle(f, s) => {
+                let here = |r: &Row| matches!(r, Row::Setting(a, b, _) if (*a, *b) == (f, s));
+                if let Some(at) = self.level().rows.iter().position(here) {
+                    self.move_to(at);
+                }
+                return;
+            }
             Row::Link(Link::GetList) => return self.get_list(),
             Row::Link(Link::AllFound(_)) => {
                 self.all_found = true;

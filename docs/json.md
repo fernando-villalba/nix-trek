@@ -443,6 +443,8 @@ What each file of your NixOS config sets.
 | `settings[].option` | the option it belongs to: `users.users` for `users.users.me.uid` |
 | `settings[].on` | false inside an `if` that doesn't hold |
 | `settings[].force` | how hard it insists: 50 for `mkForce`, 1000 for `mkDefault`; otherwise `null` |
+| `settings[].idle` | why it seems to do nothing: `"not_now"`, `{"overruled": [files]}` or `{"off": "services.nginx.enable"}`; otherwise `null` |
+| `settings[].as_normal` | it's set to what it would be anyway |
 | `value.kind` | `bool`, `int`, `string`, `list`, `package`, `null`…; `unknown` when it can't be looked at |
 | `value.items` | a list's, or its first 60 |
 | `options.*.value` | what it comes to once every file has had its say; `null` unless it's simple |

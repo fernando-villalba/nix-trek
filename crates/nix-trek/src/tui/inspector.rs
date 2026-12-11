@@ -68,7 +68,7 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
             Some(c) => super::update::change_card(&t, c, app.comparing(), w),
             None => vec![],
         },
-        Some(Row::Setting(i, j, _)) => {
+        Some(Row::Setting(i, j, _) | Row::Idle(i, j)) => {
             let c = app.yours.read.as_ref();
             match c.and_then(|c| Some((c, c.setting(*i, *j)?))) {
                 Some((c, (f, s))) => super::config::card(&t, c, f, s, w),

@@ -453,6 +453,10 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, row: &Row) -> Line<'a> {
                 None => Line::default(),
             }
         }
+        Row::Idle(f, s) => match cx.app.yours.read.as_ref().and_then(|c| c.setting(*f, *s)) {
+            Some((_, s)) => super::config::idle_row(t, s, w),
+            None => Line::default(),
+        },
         Row::Piece(i) => match cx.app.piece(*i) {
             Some(p) => super::update::piece_row(t, p, w),
             None => Line::default(),

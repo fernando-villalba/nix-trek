@@ -45,6 +45,45 @@ pub struct Setting {
     pub on: bool,
     /// How hard it insists: 50 for `mkForce`, 1000 for `mkDefault`.
     pub force: Option<i64>,
+    /// Why it does nothing, if it doesn't.
+    #[serde(skip_deserializing)]
+    pub idle: Option<Idle>,
+    /// It's set to what it would be anyway.
+    #[serde(skip_deserializing)]
+    pub as_normal: bool,
+}
+
+/// Why a setting does nothing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Idle {
+    /// It's inside an `if` that doesn't hold.
+    NotNow,
+    /// These files insist more.
+    Overruled(Vec<String>),
+    /// This switch is off, and it's about what that switches on.
+    Off(String),
+}
+
+impl Idle {
+    /// In a few words.
+    pub fn short(&self) -> String {
+        match self {
+            Idle::NotNow => "its `if` isn't true".into(),
+            Idle::Overruled(by) => match by.as_slice() {
+                [one] => format!("{one} overrules it"),
+                _ => format!("{} files overrule it", by.len()),
+            },
+            // The end of it tells, and fits.
+            Idle::Off(switch) => {
+                let parts: Vec<&str> = switch.rsplitn(3, '.').collect();
+                match parts.as_slice() {
+                    [enable, what, ..] => format!("{what}.{enable} is off"),
+                    _ => format!("{switch} is off"),
+                }
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -72,6 +111,9 @@ pub struct Meaning {
     #[serde(rename(deserialize = "files"))]
     pub set_by: Vec<String>,
     pub declared: Vec<String>,
+    /// The switch above it that is off.
+    #[serde(default)]
+    pub off: Option<String>,
 }
 
 /// What `config.nix` prints.
@@ -173,6 +215,60 @@ impl YourConfig {
         (s.option.as_ref() == Some(&s.name)).then_some(m.default.as_ref())?
     }
 
+    /// Works out which settings do nothing.
+    fn judge(&mut self) {
+        let names: Vec<String> = self.files.iter().map(|f| f.name.clone()).collect();
+        // A folder that is brought in goes by its default.nix.
+        for m in self.options.values_mut() {
+            for by in &mut m.set_by {
+                let file = format!("{by}/default.nix");
+                if names.contains(&file) {
+                    *by = file;
+                }
+            }
+        }
+        for f in 0..self.files.len() {
+            for i in 0..self.files[f].settings.len() {
+                let s = &self.files[f].settings[i];
+                let idle = self.idle(&names[f], s);
+                let simple = ["bool", "int", "float", "string", "null", "list"];
+                // What it's normally goes up with every release; this has to
+                // stay what it was when the machine was set up.
+                let stays = s.name.ends_with("stateVersion");
+                let same = !stays && self.normally(s) == Some(&s.value);
+                let as_normal = same && simple.contains(&s.value.kind.as_str());
+                let s = &mut self.files[f].settings[i];
+                s.as_normal = as_normal && idle.is_none();
+                s.idle = idle;
+            }
+        }
+    }
+
+    fn idle(&self, file: &str, s: &Setting) -> Option<Idle> {
+        if !s.on {
+            return Some(Idle::NotNow);
+        }
+        let m = self.meaning(s)?;
+        // Who sets it is who still does when all have had their say.
+        let has_say = m.set_by.is_empty() || m.set_by.iter().any(|by| by == file);
+        if !has_say {
+            return Some(Idle::Overruled(m.set_by.clone()));
+        }
+        m.off.clone().map(Idle::Off)
+    }
+
+    /// The settings that do nothing: their file, and place in it.
+    pub fn idles(&self) -> Vec<(usize, usize)> {
+        let files = self.files.iter().enumerate();
+        files
+            .flat_map(|(f, file)| {
+                let all = file.settings.iter().enumerate();
+                all.filter(|(_, s)| s.idle.is_some())
+                    .map(move |(i, _)| (f, i))
+            })
+            .collect()
+    }
+
     /// Whether a file has been edited since.
     pub fn is_stale(&self) -> bool {
         self.files.iter().any(|f| changed(&f.path) != f.changed)
@@ -236,10 +332,12 @@ fn assemble(r: Read, dir: &str) -> YourConfig {
         };
         (m.name.clone(), m)
     });
-    YourConfig {
+    let mut c = YourConfig {
         files,
         options: options.collect(),
-    }
+    };
+    c.judge();
+    c
 }
 
 /// What to call a file of yours, and where it is: a flake's is read from a
@@ -319,6 +417,8 @@ pub fn plain_text(s: &str) -> Vec<String> {
             }
         }
     }
+    // Each item of a list goes on a line of its own.
+    let out = out.replace("\n- ", "\n\n- ").replace("\n* ", "\n\n- ");
     out.split("\n\n")
         .map(|p| p.split_whitespace().collect::<Vec<_>>().join(" "))
         .map(|p| printable(&p))
@@ -339,11 +439,11 @@ pub fn sample() -> YourConfig {
                 items: items.iter().map(|i| i.to_string()).collect(),
             },
             on: name != "services.openssh.enable",
-            force: None,
+            ..Setting::default()
         };
     let dhcp = "networking.useDHCP";
     let users = "users.users";
-    YourConfig {
+    let mut c = YourConfig {
         files: vec![
             File {
                 name: "configuration.nix".into(),
@@ -376,10 +476,13 @@ pub fn sample() -> YourConfig {
                 value: None,
                 set_by: vec!["configuration.nix".into(), "NixOS (tasks/net)".into()],
                 declared: vec![],
+                off: None,
             },
         )]
         .into(),
-    }
+    };
+    c.judge();
+    c
 }
 
 #[cfg(test)]
@@ -428,6 +531,73 @@ mod tests {
         let f = file(&["a.\"b.c\".d", "a.\"b.c\".e", "a.\"b.c\".f"]);
         assert_eq!(f.groups(), [(0, 3, "a.\"b.c\"".to_string())]);
         assert!(file(&["a.b.c", "a.b.d"]).groups().is_empty());
+    }
+
+    #[test]
+    fn some_settings_do_nothing() {
+        let set = |name: &str, on| Setting {
+            name: name.into(),
+            option: Some(name.into()),
+            value: Value {
+                kind: "bool".into(),
+                text: "true".into(),
+                items: vec![],
+            },
+            on,
+            ..Setting::default()
+        };
+        let file = |name: &str, settings| File {
+            name: name.into(),
+            settings,
+            ..File::default()
+        };
+        let meaning = |by: &[&str], off: Option<&str>| Meaning {
+            set_by: by.iter().map(|b| b.to_string()).collect(),
+            off: off.map(String::from),
+            default: Some(set("x", true).value),
+            ..Meaning::default()
+        };
+        let mut c = YourConfig {
+            files: vec![
+                file(
+                    "a.nix",
+                    vec![
+                        set("not.now", false),
+                        set("fine", true),
+                        set("over", true),
+                        set("system.stateVersion", true),
+                    ],
+                ),
+                file(
+                    "sub/default.nix",
+                    vec![set("over", true), set("dead", true), set("who", true)],
+                ),
+            ],
+            options: [
+                ("fine", meaning(&["a.nix", "NixOS (x)"], None)),
+                ("system.stateVersion", meaning(&["a.nix"], None)),
+                // A folder's name stands for the file in it.
+                ("over", meaning(&["sub"], None)),
+                ("dead", meaning(&["sub"], Some("dead.enable"))),
+                // Not known who.
+                ("who", meaning(&[], None)),
+            ]
+            .map(|(n, m)| (n.to_string(), m))
+            .into(),
+        };
+        c.judge();
+        let idle = |f: usize, s: usize| c.files[f].settings[s].idle.as_ref().map(|i| i.short());
+        assert_eq!(idle(0, 0).unwrap(), "its `if` isn't true");
+        assert_eq!(idle(0, 1), None);
+        assert_eq!(idle(0, 2).unwrap(), "sub/default.nix overrules it");
+        assert_eq!(idle(1, 0), None);
+        assert_eq!(idle(1, 1).unwrap(), "dead.enable is off");
+        assert_eq!(idle(1, 2), None);
+        assert_eq!(c.idles(), [(0, 0), (0, 2), (1, 1)]);
+        assert!(c.files[0].settings[1].as_normal);
+        // Never to be taken out.
+        assert!(!c.files[0].settings[3].as_normal);
+        assert!(!c.files[0].settings[2].as_normal);
     }
 
     #[test]

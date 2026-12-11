@@ -904,8 +904,18 @@ pub fn setting(
         format!("{sudo}${{EDITOR:-nano}} {line}{path}"),
         None,
         "Opens the file where it's set. A change takes effect at the next rebuild.",
-        vec![],
+        vec![
+            part(
+                "${EDITOR:-nano}",
+                "your usual editor, or nano if you haven't set one",
+            ),
+            part(
+                line.trim(),
+                "the line to open it at (VS Code doesn't know this one)",
+            ),
+        ],
     );
+    edit.parts.retain(|p| !p.part.is_empty());
     edit.changes = Some("whatever you change in the file");
     edit.needs_root = !mine;
     out.push(("edit", edit));

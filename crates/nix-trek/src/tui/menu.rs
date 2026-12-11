@@ -81,7 +81,7 @@ pub(super) fn path_to_copy(app: &App) -> Option<String> {
         Row::Holder(i) | Row::Gen(GenRow { holder: i, .. }) => {
             Some(d.snapshot.full_path(d.analysis.holders[*i].target))
         }
-        Row::Setting(..) => Some(app.setting()?.1.name.clone()),
+        Row::Setting(..) | Row::Idle(..) => Some(app.setting()?.1.name.clone()),
         Row::Found(i, _) => Some(app.packages()?.get(*i).attr.to_string()),
         r => r.path().map(|p| d.snapshot.full_path(p)),
     }

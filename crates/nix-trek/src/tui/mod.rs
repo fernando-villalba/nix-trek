@@ -1307,11 +1307,20 @@ mod tests {
             "networking.useDHCP",
             "off",
             "wheel, audio",
-            "on, but not now",
+            "worth a look  1 setting seems to do nothing",
+            "▲ services.openssh.enable",
+            "▲ on",
             "hardware-configuration.nix  no settings of its own",
+            // What it means.
+        ] {
+            assert!(s.contains(want), "{want}:\n{s}");
+        }
+        // The first one is the odd one out; the rest are as they're written.
+        press(&mut a, KeyCode::Down);
+        let s = render(&mut a, 137, 41);
+        for want in [
             // The file, around it.
             " 4    networking.useDHCP = false; # no",
-            // What it means.
             "set to          off (false)",
             "normally        on",
             "in              configuration.nix, line 4",
@@ -1321,16 +1330,20 @@ mod tests {
         ] {
             assert!(s.contains(want), "{want}:\n{s}");
         }
+        // From the odd one to where it's written.
+        press(&mut a, KeyCode::Home);
+        press(&mut a, KeyCode::Enter);
+        assert!(matches!(a.selected_row(), Some(app::Row::Setting(0, 2, _))));
         for (w, h) in [(60, 16), (80, 24), (100, 30), (320, 75)] {
             press(&mut a, KeyCode::Home);
-            for _ in 0..4 {
+            for _ in 0..5 {
                 render(&mut a, w, h);
                 press(&mut a, KeyCode::Down);
             }
         }
         assert!(render(&mut a, 60, 16).contains("5 config"));
         let s = render(&mut a, 137, 41);
-        assert!(s.contains("`if` that doesn't hold now"), "{s}");
+        assert!(s.contains("`if` that isn't true now"), "{s}");
         press(&mut a, KeyCode::Char('c'));
         let first = a.command.as_ref().unwrap().items[0].shown.command.clone();
         let edit = "${EDITOR:-nano} +6 /etc/nixos/configuration.nix";

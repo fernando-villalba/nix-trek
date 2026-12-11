@@ -5,9 +5,10 @@ use std::sync::Arc;
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
+use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
-use trek_core::config::{File, Setting, Value, YourConfig, plain_text, read_config};
+use trek_core::config::{File, Idle, Setting, Value, YourConfig, plain_text, read_config};
 use trek_core::format::{ellipsize, plural};
 use trek_core::installed::Config;
 use unicode_width::UnicodeWidthStr;
@@ -85,7 +86,7 @@ impl App {
 
     pub fn setting(&self) -> Option<(&File, &Setting)> {
         match self.selected_row()? {
-            Row::Setting(f, s, _) => self.yours.read.as_ref()?.setting(*f, *s),
+            Row::Setting(f, s, _) | Row::Idle(f, s) => self.yours.read.as_ref()?.setting(*f, *s),
             _ => None,
         }
     }
@@ -109,8 +110,18 @@ pub fn rows(page: &Page, has_config: bool, ask: bool) -> Vec<Row> {
         }
         return rows;
     };
+    let idle = c.idles();
+    if !idle.is_empty() {
+        let n = plural(idle.len() as u64, "setting", "settings");
+        let note = match idle.len() {
+            1 => format!("{n} seems to do nothing"),
+            _ => format!("{n} seem to do nothing"),
+        };
+        rows.push(Row::divider("worth a look", &note));
+        rows.extend(idle.into_iter().map(|(f, s)| Row::Idle(f, s)));
+    }
     for (i, f) in c.files.iter().enumerate() {
-        if i > 0 {
+        if !rows.is_empty() {
             rows.push(Row::Note(String::new()));
         }
         let n = plural(f.settings.len() as u64, "setting", "settings");
@@ -156,16 +167,42 @@ pub fn row(t: &Theme, s: &Setting, said: usize, w: usize) -> Line<'static> {
     };
     let gap = col.saturating_sub(path.width() + last.width());
     let room = w.saturating_sub(col + indent.len());
-    let (value, style) = match s.on {
-        true => (s.value.short(), ratatui::style::Style::default()),
-        false => (format!("{}, but not now", s.value.short()), t.muted()),
+    let style = match s.idle {
+        None => Style::default(),
+        Some(_) => t.muted(),
+    };
+    let mut value = cut(&s.value.short(), room);
+    if s.idle.is_some() {
+        // Why is said at the top.
+        let tag = format!("▲ {value}");
+        value = cut(&tag, room);
+    }
+    let tag = if s.as_normal { "  as normal" } else { "" };
+    let tag = match value.width() + tag.width() <= room {
+        true => tag,
+        false => "",
     };
     Line::from(vec![
         Span::raw(indent),
         Span::styled(path, t.muted()),
         Span::styled(last, t.heading()),
         Span::raw(" ".repeat(gap)),
-        Span::styled(cut(&value, room), style),
+        Span::styled(value, style),
+        Span::styled(tag, t.muted()),
+    ])
+}
+
+/// "▲ networking.useDHCP      overruled by other.nix"
+pub fn idle_row(t: &Theme, s: &Setting, w: usize) -> Line<'static> {
+    let col = name_width(w);
+    let name = ellipsize(&s.name, col - 4);
+    let gap = col - 2 - name.width();
+    let why = s.idle.as_ref().map(|i| i.short()).unwrap_or_default();
+    Line::from(vec![
+        Span::styled("  ▲ ", t.warn()),
+        Span::styled(name, t.heading()),
+        Span::raw(" ".repeat(gap)),
+        Span::styled(cut(&why, w.saturating_sub(col + 2)), t.muted()),
     ])
 }
 
@@ -222,17 +259,30 @@ pub fn card(t: &Theme, c: &YourConfig, f: &File, s: &Setting, w: usize) -> Vec<L
     }
     let mut say = |s: &str, style| {
         out.push(Line::from(""));
-        out.extend(
-            wrap(s, w)
-                .into_iter()
-                .map(|l| Line::from(Span::styled(l, style))),
-        );
+        out.extend(rich(t, s, style, w));
     };
-    if !s.on {
-        say(
-            "It's inside an `if` that doesn't hold now, so it does nothing.",
+    match &s.idle {
+        Some(Idle::NotNow) => say(
+            "It's inside an `if` that isn't true now, so it does nothing.",
             t.warn(),
-        );
+        ),
+        Some(Idle::Overruled(by)) => say(
+            &format!(
+                "It does nothing: {} insists more. A setting with mkForce beats one without, and \
+                 any beats one with mkDefault.",
+                by.join(", ")
+            ),
+            t.warn(),
+        ),
+        Some(Idle::Off(switch)) => say(
+            &format!("{switch} is off, so this probably does nothing."),
+            t.warn(),
+        ),
+        None if s.as_normal => say(
+            "That's what it is normally, so you may not need this line.",
+            t.muted(),
+        ),
+        None => {}
     }
     match s.force {
         Some(n) if n < 100 => say(
@@ -249,6 +299,27 @@ pub fn card(t: &Theme, c: &YourConfig, f: &File, s: &Setting, w: usize) -> Vec<L
         say(&p, t.muted());
     }
     out
+}
+
+/// A paragraph, with what is between ** in bold.
+fn rich(t: &Theme, s: &str, style: Style, w: usize) -> Vec<Line<'static>> {
+    let marked = s.matches("**").count().is_multiple_of(2);
+    let mut bold = false;
+    let lines = wrap(s, w).into_iter();
+    lines
+        .map(|l| {
+            if !marked {
+                return Line::from(Span::styled(l, style));
+            }
+            let mut spans = Vec::new();
+            for (i, part) in l.split("**").enumerate() {
+                bold ^= i > 0;
+                let style = if bold { t.heading() } else { style };
+                spans.push(Span::styled(part.to_string(), style));
+            }
+            Line::from(spans)
+        })
+        .collect()
 }
 
 fn value_words(v: &Value) -> String {

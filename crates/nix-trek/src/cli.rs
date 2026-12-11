@@ -752,7 +752,10 @@ pub fn config(c: &trek_core::config::YourConfig, p: &Painter, plain: bool) -> St
         for s in &f.settings {
             let mut value = ellipsize(&s.value.short(), 60);
             match c.normally(s) {
-                _ if !s.on => value.push_str(&p.paint(Token::Muted, "  (not now)")),
+                _ if s.idle.is_some() => {
+                    let why = s.idle.as_ref().map(|i| i.short()).unwrap_or_default();
+                    value.push_str(&p.paint(Token::Warn, format!("  ▲ {why}")));
+                }
                 Some(d) if d.short() != s.value.short() => {
                     let d = format!("  normally {}", ellipsize(&d.short(), 30));
                     value.push_str(&p.paint(Token::Muted, d));

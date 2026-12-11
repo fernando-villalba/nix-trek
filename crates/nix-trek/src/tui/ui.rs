@@ -400,7 +400,9 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
     let level = app.stack.last_mut().unwrap();
     let selected = level.selected.min(rows.saturating_sub(1 + button));
     // No further than the end, unless it's to bring something to the top.
-    if selected < level.offset {
+    if rows <= height {
+        level.offset = 0;
+    } else if selected < level.offset {
         level.offset = selected;
     } else if selected >= level.offset + height {
         level.offset = selected + 1 - height;
@@ -516,6 +518,7 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
         let does = match app.selected_row() {
             Some(Row::Gen(_)) if cleanup => "tick",
             Some(Row::Link(Link::CleanNow)) => "clean up",
+            Some(Row::Idle(..)) => "go to it",
             Some(Row::Found(..)) => "how to get it",
             Some(Row::Link(Link::GetList)) => "download",
             Some(Row::Link(Link::Preview(_))) => "preview",

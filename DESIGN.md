@@ -607,6 +607,14 @@ config; it never edits one (`c` has the command).
 - **With a flake** it asks first, like Installed: Nix copies its files into
   the store. Modules written straight into flake.nix have no file to read,
   so they're left out.
+- **Settings that seem to do nothing** come first, under "worth a look":
+  inside an `if` that isn't true; overruled, when the file isn't among those
+  NixOS still lists for the option once the louder ones have won
+  (`mkForce`, `mkDefault`); or under a switch that is off
+  (`services.nginx.virtualHosts` without `services.nginx.enable`), which is
+  only *probably* nothing, since a few options are used without it. A
+  setting that is what it would be anyway says "as normal". Never
+  `system.stateVersion`: that has to stay.
 - It's read again by itself when one of the files is edited.
 - Names that start the same, three or more in a row, share a heading.
 

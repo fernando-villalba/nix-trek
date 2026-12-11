@@ -219,6 +219,7 @@ let
       d
     else
       d.text or "";
+  named = p: if p == null then null else lib.showOption p;
   about = path: let
     o = lib.attrByPath path { } options;
     simple = v: builtins.isBool v || builtins.isInt v || builtins.isString v || v == null;
@@ -227,16 +228,32 @@ let
     description = attempt "" (plain (doc (o.description or "")));
     type = attempt "" (plain (o.type.description or ""));
     default =
-      if o ? defaultText then
+      let
+        # What it works out to on this machine, if that says something.
+        real = if values && o ? default then show o.default else unknown;
+        clear = !(builtins.elem real.kind [ "unknown" "set" "function" ]) && !within "/nix/store" real.text;
+      in
+      if clear || !(o ? defaultText) then
+        (if real == unknown then (if o ? default then show o.default else null) else real)
+      else
         attempt null {
           kind = "text";
           text = cut (doc o.defaultText);
           items = [ ];
-        }
-      else if o ? default then
-        show o.default
-      else
-        null;
+        };
+    # The switch above it that is off: `services.nginx.enable`.
+    off =
+      let
+        switch = n: lib.take n path ++ [ "enable" ];
+        isOff =
+          p:
+          let
+            e = lib.attrByPath p { } options;
+          in
+          p != path && (e._type or "") == "option" && attempt false (e.value == false);
+        all = map switch (lib.reverseList (lib.range 1 (builtins.length path - 1)));
+      in
+      if values then attempt null (named (lib.findFirst isOff null all)) else null;
     value = if values then attempt null (if simple o.value then show o.value else null) else null;
     files = if values then attempt [ ] (map plain o.files) else [ ];
     declared = attempt [ ] (map plain o.declarations);
