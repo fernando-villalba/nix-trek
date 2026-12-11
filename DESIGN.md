@@ -479,7 +479,10 @@ definition of `environment.systemPackages`, the file it is in.
   by default when PipeWire is). So a module that nobody turned on goes by the
   folder all its own options are in, and the nearest `enable` there that
   somebody set. An option's default isn't somebody: NixOS lists it as set by
-  the file that declares it. What a package brings along (its manual, what
+  the file that declares it. Nor is a rename: a module turned on by the old
+  name of its switch (`services.xserver.desktopManager.gnome.enable`) has
+  the new one set by the file that renamed it, so a hidden `enable` of the
+  module's that you set (old names aren't in the manual) counts. What a package brings along (its manual, what
   its `propagated-user-env-packages` lists) is whose the package is. Only
   options with a value (set, or a default) are looked at: an old name for
   another option (Redis's, Grafana's) aborts when asked for its value.

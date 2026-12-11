@@ -39,6 +39,7 @@ let
   # name for another option aborts when asked for it, which `tryEval`
   # can't catch.
   on = v: attempt false (v.isDefined && v.value == true);
+  hidden = v: attempt false ((v.visible or true) == false);
 
   # The `….enable` options that are on, of the modules that add packages, and
   # any other switch of theirs (some have no `enable`). Only those are looked
@@ -66,6 +67,8 @@ let
               files = map plain v.files;
               # On for everybody, whoever else says so.
               always = !(v ? defaultText) && attempt false ((v.default or false) == true);
+              # Not in the manual: an old name for another option, mostly.
+              hidden = hidden v;
             }
           ]
         else
@@ -90,10 +93,14 @@ let
           if !builtins.isAttrs v then
             [ ]
           else if (v._type or "") == "option" then
-            map (f: {
-              file = plain f;
-              folder = path;
-            }) (builtins.filter (f: modules ? ${plain f}) v.declarations)
+            # An old name can be anywhere: it says nothing of the folder.
+            if hidden v then
+              [ ]
+            else
+              map (f: {
+                file = plain f;
+                folder = path;
+              }) (builtins.filter (f: modules ? ${plain f}) v.declarations)
           else
             collect (path ++ [ n ]) v
         ) (builtins.attrNames set);

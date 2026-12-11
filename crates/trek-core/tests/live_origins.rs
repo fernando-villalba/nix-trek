@@ -148,3 +148,27 @@ fn settings_that_cant_be_read_are_said_so() {
     let why = o.no_switches.expect("says the switches couldn't be read");
     assert!(why.contains("broken on purpose"), "{why}");
 }
+
+#[test]
+#[ignore]
+fn a_module_turned_on_by_its_old_name_is_yours() {
+    if !nixos() {
+        return;
+    }
+    let f = flake(
+        r#"
+  services.xserver.enable = true;
+  services.xserver.desktopManager.gnome.enable = true;
+  services.xserver.displayManager.gdm.enable = true;
+"#,
+        &[],
+    );
+    let o = read(&f, "pc").expect("read");
+    for name in ["gnome-shell", "nautilus"] {
+        assert!(
+            matches!(&o.by[name], Origin::Switch { option, .. } if option == "services.xserver.desktopManager.gnome.enable"),
+            "{name}: {:?}",
+            said(&o, &[name])
+        );
+    }
+}

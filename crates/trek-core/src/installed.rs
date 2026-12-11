@@ -168,6 +168,10 @@ struct Switched {
     /// Not the module's own: of the folder all its options are in.
     #[serde(default)]
     above: bool,
+    /// Not in the manual: mostly an old name for another option, which
+    /// then counts as set by the file that renamed it.
+    #[serde(default)]
+    hidden: bool,
 }
 
 pub(crate) fn base(path: &str) -> &str {
@@ -231,11 +235,16 @@ impl Evaluated {
         // A module can have several; the one with the shortest name is the
         // module's own.
         let all = || self.switches.iter().filter(of);
-        let own = all().filter(|s| !s.above && s.option.ends_with(".enable"));
+        let enable = |s: &&Switched| s.option.ends_with(".enable");
+        let own = all().filter(|s| !s.above && !s.hidden).filter(enable);
         let main = match own.min_by_key(|s| s.option.matches('.').count()) {
             // Not just on by default, which comes as its own file's doing.
             Some(main) if main.files.iter().any(|f| !main.declared.contains(f)) => main,
-            Some(_) => all().find(|s| s.above)?,
+            // Or turned on by an old name, which is the module's doing too.
+            Some(_) => match all().filter(|s| s.hidden).filter(enable).find_map(yours) {
+                Some(o) => return Some(o),
+                None => all().find(|s| s.above)?,
+            },
             None => match all().filter(|s| !s.above).find_map(yours) {
                 Some(o) => return Some(o),
                 None => all().find(|s| s.above)?,
@@ -882,6 +891,7 @@ mod tests {
             files: vec![file],
             always: false,
             above: false,
+            hidden: false,
         };
         Evaluated {
             system_path: p("system-path"),
@@ -969,6 +979,7 @@ mod tests {
                 files: vec![by],
                 always: false,
                 above: false,
+                hidden: false,
             });
         };
         add(
@@ -1008,6 +1019,41 @@ mod tests {
         assert_eq!(o.by["colord"].short(), "services.printing.enable");
         assert_eq!(o.by["fzf"].short(), "programs.fzf.keybindings");
         assert!(matches!(o.by["dbus"], Origin::Nixos { .. }));
+    }
+
+    #[test]
+    fn an_old_name_you_set_counts_as_asking() {
+        let nixos = |f: &str| format!("{}/nixos/modules/{f}", p("nixpkgs"));
+        let gnome = || nixos("services/desktop-managers/gnome.nix");
+        let mut e = evaluated();
+        e.packages.push(Defined {
+            file: gnome(),
+            paths: vec![p("gnome-shell-48.1")],
+        });
+        let switch = |option: &str, by: String, hidden| Switched {
+            option: option.into(),
+            declared: vec![gnome()],
+            files: vec![by],
+            always: false,
+            above: false,
+            hidden,
+        };
+        // The new name is set by the file that renamed it.
+        e.switches.push(switch(
+            "services.desktopManager.gnome.enable",
+            gnome(),
+            false,
+        ));
+        let old = "services.xserver.desktopManager.gnome.enable";
+        let mine = format!("{}/hosts/me.nix", p("source"));
+        e.switches.push(switch(old, mine.clone(), true));
+        assert_eq!(e.origins().by["gnome-shell"].short(), old);
+        // Hidden, but not yours: still NixOS's.
+        e.switches.last_mut().unwrap().files = vec![gnome()];
+        assert!(matches!(
+            e.origins().by["gnome-shell"],
+            Origin::Nixos { .. }
+        ));
     }
 
     #[test]
