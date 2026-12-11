@@ -101,6 +101,13 @@ fn names(c: &YourConfig) -> Vec<&str> {
     c.files.iter().map(|f| f.name.as_str()).collect()
 }
 
+/// The first setting called `name`, in whatever file.
+fn setting<'a>(c: &'a YourConfig, name: &str) -> &'a Setting {
+    let mut all = c.files.iter().flat_map(|f| &f.settings);
+    all.find(|s| s.name == name)
+        .unwrap_or_else(|| panic!("no {name}"))
+}
+
 /// Every setting, as "file: name".
 fn all(c: &YourConfig) -> Vec<String> {
     let each = |f: &trek_core::config::File| -> Vec<String> {
@@ -209,4 +216,20 @@ fn modules_get_the_lib_the_config_was_made_with() {
         all.contains(&"configuration.nix: networking.domain".to_string()),
         "{all:?}"
     );
+}
+
+#[test]
+#[ignore]
+fn a_line_is_one_of_the_files_own() {
+    if !nixos() {
+        return;
+    }
+    let f = flake(
+        "  system.activationScripts.y = lib.stringAfter [ \"users\" ] \"true\";\n  services.openssh.settings = import ./ssh.nix;\n",
+        &[("ssh.nix", "{\n\n\n  PermitRootLogin = \"no\";\n}\n")],
+    );
+    let c = read(&f).expect("read");
+    let line = |name: &str| setting(&c, name).line;
+    assert_eq!(line("system.activationScripts.y.text"), Some(5));
+    assert_eq!(line("services.openssh.settings.PermitRootLogin"), Some(6));
 }

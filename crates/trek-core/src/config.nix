@@ -108,9 +108,9 @@ let
     in
     if inline then attempt null (machine.given or null) else null;
 
-  # The file of yours a module is written in; `null` for somebody else's.
+  # The file a module is written in, as Nix has it: a link followed.
   # `args` are what NixOS calls it with.
-  written =
+  writtenIn =
     args: m:
     let
       named = builtins.functionArgs m;
@@ -127,12 +127,19 @@ let
     in
     if !(builtins.isFunction m || builtins.isAttrs m) || places == [ ] || first == null then
       null
-    else if mine (plain first.file) then
-      plain first.file
     else
-      null;
+      plain first.file;
+  # The file of yours a module is written in; `null` for somebody else's.
+  written =
+    args: m:
+    let
+      f = writtenIn args m;
+    in
+    if f != null && mine f then f else null;
   # `as` is how it was written: the option it belongs to, whether an `if`
-  # around it holds, and where in the file it is.
+  # around it holds, and where in the file it is. `as.own` are the names
+  # its file goes by: a line Nix gives in another file (a helper's, or one
+  # it imports) isn't one of this file's.
   walk =
     as: path: opt: v:
     let
@@ -226,7 +233,7 @@ let
               let
                 at = builtins.unsafeGetAttrPos k v;
               in
-              if at == null then here.line else at.line;
+              if at == null || !builtins.elem (plain at.file) as.own then here.line else at.line;
             type = inner here.type;
           }
         ) (path ++ [ k ]) (if here.option == null then opt.${k} or { } else { }) v.${k}
@@ -373,6 +380,7 @@ let
             [
               {
                 file = f;
+                own = [ f ];
                 module = it;
                 # Nix takes it for a part of the file that hands it over.
                 sure = false;
@@ -398,11 +406,17 @@ let
         builtins.concatMap (
           f:
           let
-            it = module (import (/. + f));
+            raw = import (/. + f);
+            it = module raw;
           in
           [
             {
               file = f;
+              # By the name NixOS has it, and by where it really is.
+              own = [
+                f
+                (attempt null (writtenIn args raw))
+              ];
               module = it;
               sure = true;
             }
@@ -499,6 +513,7 @@ let
             )
             (
               walk {
+                inherit (m) own;
                 option = null;
                 on = true;
                 force = null;
