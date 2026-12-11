@@ -776,7 +776,8 @@ config; it never edits one (`c` has the command).
 - **When it can't be read**, Nix's last error says why, with the file and
   line when Nix places it in a file of yours (Installed's says so too). A
   place in nixpkgs isn't given: a line of the module system says nothing of
-  where the mistake is.
+  where the mistake is. With no file to show (an error, a link), the
+  details take the file's place too, so the error is read whole at any size.
 - It's read again by itself when one of the files is edited (or was while
   it was read). When it can't be read, the error stays, without the page
   jumping, until a reading works: it's read again when a file is edited, and

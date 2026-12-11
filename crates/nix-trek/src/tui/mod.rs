@@ -1449,6 +1449,20 @@ mod tests {
     }
 
     #[test]
+    fn a_config_that_cant_be_read_says_why_whole() {
+        let e = "getting status of '/root/secret.nix': Permission denied, so it can't be read";
+        for (w, h) in [(60, 16), (80, 24), (137, 41)] {
+            let mut a = app();
+            a.config = Some(trek_core::installed::Config::File);
+            press(&mut a, KeyCode::Char('5'));
+            a.on_msg(app::Msg::Settings(Box::new(Err(e.into()))));
+            let s = render(&mut a, w, h);
+            // Where the file would be, there's none: the details take it.
+            assert!(s.contains("be read "), "{w}x{h}:\n{s}");
+        }
+    }
+
+    #[test]
     fn your_config_shows_what_it_sets() {
         let mut a = app();
         a.config = Some(trek_core::installed::Config::File);

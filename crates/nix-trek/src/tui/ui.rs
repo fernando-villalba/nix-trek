@@ -104,6 +104,16 @@ pub fn panes(area: Rect, inspector: Option<bool>) -> Panes {
 fn draw_page(f: &mut Frame, app: &mut App, area: Rect) {
     let p = panes(area, app.inspector);
     draw_main(f, app, p.list);
+    // The config page with no file to show (an error, a link): the details
+    // take the file's place too, so they're read whole.
+    let config = app.found().is_none() && app.level().view == View::Config;
+    if let Some(map) = p
+        .map
+        .filter(|_| config && super::config::source(app).is_none())
+    {
+        let all = p.about.map_or(map, |about| map.union(about));
+        return draw_inspector(f, app, all, true);
+    }
     if let Some(area) = p.map {
         match app.found() {
             Some(_) => super::find::ways_panel(f, app, area),

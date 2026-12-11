@@ -600,9 +600,8 @@ fn value_words(v: &Value) -> String {
     }
 }
 
-/// The file the selected setting is in, around it.
-pub fn source_panel(f: &mut Frame, app: &App, area: Rect) {
-    let t = &app.theme;
+/// The file the selection is in: its name, its text, and the line.
+pub fn source(app: &App) -> Option<(&str, &str, Option<u32>)> {
     let flake = app.yours.flake.as_ref();
     let input = match app.selected_row() {
         Some(Row::Input(i) | Row::Worry(i)) => flake.and_then(|f| f.inputs.get(*i)?.line),
@@ -612,13 +611,19 @@ pub fn source_panel(f: &mut Frame, app: &App, area: Rect) {
         app.selected_row(),
         Some(Row::Input(_) | Row::Worry(_) | Row::Copies(_))
     );
-    let (name, text, line) = match (app.setting(), flake) {
-        (Some((file, s)), _) => (file.name.as_str(), file.text.as_str(), s.line),
-        (None, Some(f)) if of_flake => ("flake.nix", f.text.as_str(), input),
-        _ => {
-            f.render_widget(super::ui::block(t, Line::default()), area);
-            return;
-        }
+    match (app.setting(), flake) {
+        (Some((file, s)), _) => Some((file.name.as_str(), file.text.as_str(), s.line)),
+        (None, Some(f)) if of_flake => Some(("flake.nix", f.text.as_str(), input)),
+        _ => None,
+    }
+}
+
+/// The file the selected setting is in, around it.
+pub fn source_panel(f: &mut Frame, app: &App, area: Rect) {
+    let t = &app.theme;
+    let Some((name, text, line)) = source(app) else {
+        f.render_widget(super::ui::block(t, Line::default()), area);
+        return;
     };
     let title = format!(" {} ", ellipsize(name, area.width as usize - 6));
     let b = super::ui::block(t, Line::from(Span::styled(title, t.heading())));
