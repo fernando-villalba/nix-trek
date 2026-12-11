@@ -64,9 +64,22 @@ let
           config.boot.kernelPackages.kernel.version
       );
       packages = names config.environment.systemPackages;
-      user_packages = builtins.concatMap (u: if u.enable or true then names (u.packages or [ ]) else [ ]) (
-        builtins.attrValues config.users.users
-      );
+      # Home Manager with `useUserPackages` gives each of its users one
+      # package of them all (`home-manager-path`): what's in it counts.
+      user_packages =
+        builtins.concatMap (
+          u:
+          if u.enable or true then
+            names (builtins.filter (p: (p.name or "") != "home-manager-path") (u.packages or [ ]))
+          else
+            [ ]
+        ) (builtins.attrValues config.users.users)
+        ++ attempt [ ] (
+          if config.home-manager.useUserPackages or false then
+            builtins.concatMap (h: names h.home.packages) (builtins.attrValues config.home-manager.users)
+          else
+            [ ]
+        );
       warnings = if checks then map toString config.warnings else [ ];
       problems = problems config;
       whole =

@@ -270,3 +270,42 @@ fn a_module_from_an_input_goes_by_its_name() {
     );
     assert_eq!(o.by.get("mtr"), Some(&module), "{:?}", said(&o, &["mtr"]));
 }
+
+#[test]
+#[ignore]
+fn a_rebuild_preview_names_what_home_manager_installs() {
+    if !nixos() {
+        return;
+    }
+    // Home Manager's NixOS module as it hands a user their packages, with
+    // `useUserPackages`: all in one, called home-manager-path.
+    let f = flake(
+        r#"
+  imports = [
+    ({ lib, ... }: {
+      options.home-manager = lib.mkOption { type = lib.types.attrs; default = { }; };
+    })
+  ];
+  home-manager = {
+    useUserPackages = true;
+    users.me.home.packages = [ pkgs.figlet ];
+  };
+  users.users.me = {
+    isNormalUser = true;
+    packages = [ (pkgs.buildEnv { name = "home-manager-path"; paths = [ pkgs.figlet ]; }) ];
+  };
+"#,
+        &[],
+    );
+    let config = Config::Flake {
+        dir: f.0.to_string_lossy().into_owned(),
+        name: "pc".into(),
+        exact: true,
+    };
+    let check = trek_core::update::Check::rebuild(&config);
+    let target = trek_core::update::Target::rebuild();
+    let p = trek_core::update::preview(&config, &check, &target).expect("preview");
+    let names: Vec<&str> = p.changes.iter().map(|c| c.name.as_str()).collect();
+    assert!(names.contains(&"figlet"), "{names:?}");
+    assert!(!names.contains(&"home-manager-path"), "{names:?}");
+}

@@ -1397,6 +1397,10 @@ An update is **your next generation**, so that's where it is: the row
   is nothing to rebuild, and the same goes for each service
   (`systemd.units`) and each file in /etc. Enter always reads it again, since
   a config can be edited at any time, and it works without a network.
+  What users are given counts too, with Home Manager's packages one by one
+  when it puts them in the system (`useUserPackages`), on both sides; when
+  it puts them in your profile instead, a rebuild shows as its service
+  changing.
   For a flake it also lists the `.nix` files Nix silently leaves out because
   Git doesn't know them, each with the `git add` that adds it; one the
   config uses stops the preview, and the error names it.
