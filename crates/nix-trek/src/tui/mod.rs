@@ -1376,6 +1376,27 @@ mod tests {
     }
 
     #[test]
+    fn a_setting_not_known_for_sure_isnt_said_to_be_in_flake_nix_too() {
+        let mut a = app();
+        a.config = Some(trek_core::installed::Config::File);
+        press(&mut a, KeyCode::Char('5'));
+        let mut c = trek_core::config::sample();
+        // As `home-manager.users.me = import ./home.nix` has it.
+        c.files[0].settings[0].sure = false;
+        let m = c.options.get_mut("networking.useDHCP").unwrap();
+        m.set_by.push("flake.nix".into());
+        a.on_msg(app::Msg::Settings(Box::new(Ok(c))));
+        press(&mut a, KeyCode::Down);
+        let s = render(&mut a, 137, 41);
+        assert!(
+            s.contains("in              configuration.nix, line 4"),
+            "{s}"
+        );
+        assert!(s.contains("also set in     NixOS (tasks/net)"), "{s}");
+        assert!(!s.contains("flake.nix"), "{s}");
+    }
+
+    #[test]
     fn your_config_shows_what_it_sets() {
         let mut a = app();
         a.config = Some(trek_core::installed::Config::File);

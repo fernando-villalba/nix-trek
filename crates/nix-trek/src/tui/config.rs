@@ -343,8 +343,10 @@ pub fn card(t: &Theme, c: &YourConfig, f: &File, s: &Setting, w: usize) -> Vec<L
         let others: Vec<&str> = others
             .into_iter()
             .filter(|o| *o != f.name)
-            // It may be this very setting, by the wrong name.
-            .filter(|o| s.sure || !c.files.iter().any(|f| f.name == *o))
+            // It may be this very setting, by the wrong name; and Nix
+            // calls the file of a module that has none "flake.nix", which
+            // can be this one brought in by `import`.
+            .filter(|o| s.sure || (*o != "flake.nix" && !c.files.iter().any(|f| f.name == *o)))
             .collect();
         let what = match s.option.as_ref() == Some(&s.name) {
             true => "also set in",
