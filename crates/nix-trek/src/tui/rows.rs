@@ -379,13 +379,14 @@ pub(super) fn columns_bar<'a>(
 
 /// The columns of the cleanup page.
 pub(super) fn clean_cols(w: usize) -> &'static [(&'static str, usize)] {
-    let cols = &[("made", 14), ("frees alone", 12)];
+    let cols = &[("made", 14), ("frees", 12)];
     if w >= 58 { cols } else { &cols[1..] }
 }
 
-/// A generation that could go, with its tick.
+/// A generation that could go, with its tick. Those in a group with others
+/// leave the size to it.
 fn clean_row<'a>(cx: &RowCtx<'a>, g: &GenRow) -> Line<'a> {
-    let RowCtx { t, d, w, .. } = *cx;
+    let RowCtx { t, w, .. } = *cx;
     let it = cx
         .app
         .history
@@ -394,6 +395,9 @@ fn clean_row<'a>(cx: &RowCtx<'a>, g: &GenRow) -> Line<'a> {
     let (Some(it), Some(c)) = (it, cx.app.choice(g)) else {
         return Line::default();
     };
+    let group = cx.app.group_of(g);
+    let inside = group.is_some_and(|g| g.members.len() > 1);
+    let indent = if inside { "    " } else { "" };
     let going = cx.app.ticked.contains(&c.link);
     let (mark, style) = match (c.kept, going) {
         (Some(_), _) => ("   ", t.muted()),
@@ -401,7 +405,7 @@ fn clean_row<'a>(cx: &RowCtx<'a>, g: &GenRow) -> Line<'a> {
         (None, false) => ("[ ]", t.muted()),
     };
     let mut left = vec![
-        Span::styled(format!("  {mark} "), style),
+        Span::styled(format!("  {indent}{mark} "), style),
         Span::styled(
             format!("{:<5}", it.number),
             if it.current { t.current() } else { t.heading() },
@@ -410,19 +414,17 @@ fn clean_row<'a>(cx: &RowCtx<'a>, g: &GenRow) -> Line<'a> {
     let cols = clean_cols(w);
     let frees = if c.kept.is_some() {
         Span::styled("can't delete", t.muted())
+    } else if inside {
+        Span::raw("")
     } else {
-        Span::raw(bytes(trek_core::cleanup::frees_alone(
-            d,
-            &cx.app.history,
-            c,
-        )))
+        Span::raw(bytes(group.map_or(0, |g| g.frees)))
     };
     let mut right = vec![(frees, 12)];
     if cols.len() > 1 {
         let when = super::cleanup::made(it.created);
         right.insert(0, (Span::styled(when, t.muted()), 14));
     }
-    let used: usize = right.iter().map(|(_, cw)| cw + 2).sum::<usize>() + 12;
+    let used: usize = right.iter().map(|(_, cw)| cw + 2).sum::<usize>() + 12 + indent.len();
     match c.kept {
         Some(k) => left.push(Span::styled(k.why(), t.muted())),
         None => left.extend(super::home::change_words(t, it, w.saturating_sub(used))),
@@ -440,7 +442,15 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, row: &Row) -> Line<'a> {
     let RowCtx { t, view, w, .. } = *cx;
     match row {
         Row::SharingHeading => sharing_heading(cx),
-        Row::Divider { title, note } => super::home::section(t, &format!("  {title}"), note, w),
+        Row::Divider { title, note } => {
+            // What comes last is worth least: it goes if there's no room.
+            let fits = |n: &str| title.width() + n.width() + 5 <= w;
+            let note = match note.rsplit_once(" · ") {
+                Some((most, _)) if !fits(note) => most,
+                _ => note,
+            };
+            super::home::section(t, &format!("  {title}"), note, w)
+        }
         Row::Group(g) => group_row(cx, g),
         Row::Insight(_) => Line::default(),
         Row::Change(i, _) => match cx.app.change(*i) {
@@ -500,6 +510,7 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, row: &Row) -> Line<'a> {
         Row::Place(i) => place_row(cx, i),
         Row::Package(r) => package_row(cx, r),
         Row::Gen(g) if *view == View::Cleanup => clean_row(cx, g),
+        Row::Gens(i) => super::cleanup::group_row(t, cx.app, *i, w),
         Row::Link(Link::CleanNow) => clean_button(cx),
         Row::Bucket(Bucket::Garbage) if *view == View::Cleanup => garbage_row(cx),
         Row::Gen(g) => generation_row(cx, g),

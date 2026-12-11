@@ -1587,6 +1587,48 @@ mod tests {
     }
 
     #[test]
+    fn cleanup_says_what_generations_free_together() {
+        let l = trek_core::fixture::with_shared_generations();
+        let mut a = App::new_with(l, Theme::new(true, true));
+        a.rebuild_rows();
+        press(&mut a, KeyCode::Char('3'));
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("both old ones: 105 MiB together"), "{s}");
+        press(&mut a, KeyCode::Char('x'));
+        let group = |r: &app::Row| matches!(r, app::Row::Gens(_));
+        let at = a.level().rows.iter().position(group).unwrap();
+        a.move_to(at);
+        a.ticked.clear();
+        a.plan = None;
+        let s = render(&mut a, 137, 41);
+        for want in [
+            "packages from 3 January",
+            "both go",
+            "⏎ ticks all 2",
+            "⏎ tick",
+        ] {
+            assert!(s.contains(want), "{want}:\n{s}");
+        }
+        press(&mut a, KeyCode::Enter);
+        assert_eq!(a.ticked.len(), 2);
+        assert_eq!(render(&mut a, 137, 41).matches("[x]").count(), 3);
+        // One of them not, then all again, then none.
+        press(&mut a, KeyCode::Down);
+        press(&mut a, KeyCode::Enter);
+        assert!(render(&mut a, 137, 41).contains("[-]"));
+        press(&mut a, KeyCode::Up);
+        press(&mut a, KeyCode::Enter);
+        assert_eq!(a.ticked.len(), 2);
+        press(&mut a, KeyCode::Enter);
+        assert!(a.ticked.is_empty());
+        a.toast = None;
+        for (w, h) in [(60, 16), (80, 24), (320, 75)] {
+            let s = render(&mut a, w, h);
+            assert!(s.contains("packages from"), "{w}x{h}:\n{s}");
+        }
+    }
+
+    #[test]
     fn cleanup_asks_and_enter_is_not_yes() {
         let mut a = cleanup_app();
         press(&mut a, KeyCode::Char('a'));

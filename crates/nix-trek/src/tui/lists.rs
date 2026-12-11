@@ -201,7 +201,7 @@ fn generations(facts: &Facts) -> Listing {
         if !rows.is_empty() {
             rows.push(Row::Note(String::new()));
         }
-        rows.push(Row::divider(&p.name, ""));
+        rows.push(Row::divider(&p.name, &super::cleanup::together(facts, i)));
         if facts.next && p.path == "/nix/var/nix/profiles/system" {
             rows.push(Row::Link(Link::Next));
         }

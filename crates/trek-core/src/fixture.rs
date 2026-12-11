@@ -96,9 +96,34 @@ pub fn with_two_profiles() -> Loaded {
     ])
 }
 
-fn with_roots(more: Vec<Root>) -> Loaded {
-    let snap = Snapshot::from_raw(
+/// Two old system generations that share python, and nothing booted.
+pub fn with_shared_generations() -> Loaded {
+    const OLD: [&str; 2] = [
+        "nixos-system-pc-25.11.20260103.abc",
+        "nixos-system-pc2-25.11.20260103.abc",
+    ];
+    let python = [('d', "python3-3.13.12")];
+    build(
         vec![
+            path('x', OLD[0], 10_000, &python),
+            path('y', OLD[1], 10_000, &python),
+        ],
+        vec![
+            root("/nix/var/nix/profiles/system-0-link", 'x', OLD[0]),
+            root("/nix/var/nix/profiles/system-1-link", 'y', OLD[1]),
+        ],
+        |r| r.link.contains("system-1-link") || r.link.contains("booted"),
+    )
+}
+
+fn with_roots(more: Vec<Root>) -> Loaded {
+    build(vec![], more, |_| false)
+}
+
+/// The store with more paths and roots, and without some of its own roots.
+fn build(paths: Vec<RawPath>, more: Vec<Root>, without: fn(&Root) -> bool) -> Loaded {
+    let snap = Snapshot::from_raw(
+        [
             path(
                 'a',
                 "nixos-system-1",
@@ -124,7 +149,10 @@ fn with_roots(more: Vec<Root>) -> Loaded {
             path('c', "cowsay-3.8.4", 120_000, &[('g', "glibc-2.40")]),
             path('d', "python3-3.13.12", 110_000_000, &[]),
             path('e', "gcc-15.3.0", 300_000_000, &[('g', "glibc-2.40")]),
-        ],
+        ]
+        .into_iter()
+        .chain(paths)
+        .collect(),
         &[],
     );
     let mut roots = vec![
@@ -140,6 +168,7 @@ fn with_roots(more: Vec<Root>) -> Loaded {
         root("/home/alice/src/moo/result", 'c', "cowsay-3.8.4"),
         root("{censored}", 'g', "glibc-2.40"),
     ];
+    roots.retain(|r| !without(r));
     roots.extend(more);
     Loaded::from_parts(snap, roots, system())
 }

@@ -89,6 +89,7 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
             Some(p) => super::update::piece_card(&t, p, app.comparing().is_some(), w),
             None => vec![],
         },
+        Some(Row::Gens(i)) => super::cleanup::group_card(&t, app, *i, w),
         Some(Row::Project(i)) => match app.projects.get(*i) {
             Some(p) => {
                 let ticked = app.ticked.contains(&p.dir);

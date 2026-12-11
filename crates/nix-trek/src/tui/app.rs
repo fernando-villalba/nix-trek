@@ -194,6 +194,7 @@ pub enum Asked {
 pub struct Facts<'a> {
     pub history: &'a [Profile],
     pub choices: &'a [Choice],
+    pub groups: &'a cleanup::Groups,
     pub projects: &'a [Project],
     pub insights: &'a [Insight],
     pub places: &'a [Place],
@@ -214,6 +215,7 @@ macro_rules! facts {
         Facts {
             history: &$app.history,
             choices: &$app.choices,
+            groups: &$app.groups,
             projects: &$app.projects,
             insights: &$app.insights,
             places: &$app.places,
@@ -239,6 +241,9 @@ pub enum Row {
     Insight(usize),
     /// A generation, in a profile's history.
     Gen(GenRow),
+    /// Old generations that share what they keep: their place in
+    /// `App::groups`.
+    Gens(usize),
     /// A way into a closer look, at the end of the space page.
     Link(Link),
     Bucket(Bucket),
@@ -409,6 +414,7 @@ pub struct Reading {
     data: Loaded,
     history: Vec<Profile>,
     choices: Vec<Choice>,
+    groups: cleanup::Groups,
     projects: Vec<Project>,
     insights: Vec<Insight>,
     /// Who asked for what is installed, if an earlier run found out.
@@ -421,9 +427,11 @@ pub struct Reading {
 impl Reading {
     fn new(data: Loaded) -> Reading {
         let history = trek_core::history::history(&data);
+        let choices = cleanup::choices(&data, &history);
         Reading {
             insights: trek_core::insights::insights(&data, &history),
-            choices: cleanup::choices(&data, &history),
+            groups: cleanup::groups(&data, &history, &choices),
+            choices,
             projects: trek_core::projects::projects(&data),
             history,
             data,
@@ -463,6 +471,7 @@ pub struct App {
     /// The generations a cleanup could delete, and the ones ticked (by
     /// link, which no reload changes).
     pub choices: Vec<Choice>,
+    pub groups: cleanup::Groups,
     /// The projects that keep things; ticked by folder.
     pub projects: Vec<Project>,
     pub ticked: BTreeSet<String>,
@@ -563,6 +572,7 @@ impl App {
             data: None,
             history: Vec::new(),
             choices: Vec::new(),
+            groups: Default::default(),
             projects: Vec::new(),
             ticked: BTreeSet::new(),
             plan: None,
@@ -626,6 +636,7 @@ impl App {
         App {
             history: r.history,
             choices: r.choices,
+            groups: r.groups,
             insights: r.insights,
             places: Arc::new(installed::places(&r.data, None)),
             sharing: Some(sharing(&r.data.snapshot, &r.data.analysis)),
@@ -729,6 +740,7 @@ impl App {
                         data: l,
                         history,
                         choices,
+                        groups,
                         projects,
                         insights,
                         origins,
@@ -770,6 +782,7 @@ impl App {
                                 || projects.iter().any(|p| p.dir == *l)
                         });
                         self.choices = choices;
+                        self.groups = groups;
                         self.projects = projects;
                         self.plan = None;
                         self.insights = insights;
@@ -961,6 +974,10 @@ impl App {
                 format!("{} {}", f.name, s.name)
             }
             Row::Project(i) => self.projects.get(*i)?.dir.clone(),
+            Row::Gens(i) => {
+                let g = self.groups.groups.get(*i)?;
+                format!("generations {} {:?} {}", g.profile, g.release, g.newer)
+            }
             // A group goes by what is biggest in it.
             Row::Group(g) => {
                 let g = self.sharing.as_ref()?.groups.get(*g as usize)?;
@@ -1032,6 +1049,7 @@ impl App {
         let view = match row {
             Row::Link(Link::CleanNow) => return self.ask_cleanup(),
             Row::Gen(_) if here => return self.tick_selected(),
+            Row::Gens(_) => return self.tick_selected(),
             Row::Project(_) => return self.tick_selected(),
             Row::Link(Link::Cleanup) => View::Cleanup,
             Row::Link(Link::Next) => return self.open_next(),

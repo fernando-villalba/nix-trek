@@ -508,6 +508,16 @@ definition of `environment.systemPackages`, the file it is in.
 | a project's `result` links and dev shells | goes if you tick it, or with `--projects` |
 | other people's profiles, or any whose current generation can't be seen | not listed |
 
+- **Sizes go on groups of generations** (2026-12-11), not on each one. It
+  first said what each frees alone, which was true and misleading: on the
+  Pixelbook seven rows added up to 420 MiB and freed 12.5 GiB together,
+  because old generations mostly share with each other. A running total
+  ("with all older ones") misled too: a tick box is about its own row. So
+  generations from the same nixpkgs (its date is in the system's name) are a
+  group, with a tick of its own and what it frees if all of it goes. Enter
+  on it ticks them all. A generation's own "frees alone" is in the
+  inspector. The profile's heading, here and on Generations, says what all
+  its old ones free.
 - **Nothing is deleted before you have seen it**: the map shows what would
   go, and the question shows every command. `y` is yes; Enter isn't, since
   Enter opened it.

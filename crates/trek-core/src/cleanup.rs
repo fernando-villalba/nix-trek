@@ -178,18 +178,122 @@ pub fn frees_alone(l: &Loaded, history: &[Profile], c: &Choice) -> u64 {
     }
 }
 
-/// What a cleanup deletes once these links are gone, biggest first.
-pub fn would_go(l: &Loaded, links: &HashSet<&str>) -> Vec<u32> {
-    let a = &l.analysis;
+/// Generations that were built from the same packages, and so keep mostly
+/// the same things: the space comes back when all of them go.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Group {
+    /// Where its profile is in the history.
+    pub profile: usize,
+    /// The NixOS release they're from: "26.11.20261119.0bb8272". Not known
+    /// for other profiles.
+    pub release: Option<String>,
+    /// The generation in use is from it too.
+    pub as_now: bool,
+    /// Newer than the one in use, so only ticked by hand.
+    pub newer: bool,
+    /// Which of the choices.
+    pub members: Vec<usize>,
+    /// What deleting all of them frees, beside the garbage.
+    pub frees: u64,
+}
+
+/// The generations that may go, grouped.
+#[derive(Debug, Clone, Default)]
+pub struct Groups {
+    pub groups: Vec<Group>,
+    /// By profile: how many older generations may go, and what that frees.
+    pub older: Vec<(usize, u64)>,
+}
+
+impl Groups {
+    /// The group a choice is in.
+    pub fn of(&self, choice: usize) -> Option<&Group> {
+        self.groups.iter().find(|g| g.members.contains(&choice))
+    }
+}
+
+/// The release in a system's name: what follows the host's.
+fn release(name: &str) -> Option<&str> {
+    let (_, r) = name.strip_prefix("nixos-system-")?.rsplit_once('-')?;
+    r.starts_with(|c: char| c.is_ascii_digit()).then_some(r)
+}
+
+/// The day in a release, as year, month and day.
+pub fn release_day(release: &str) -> Option<(u32, u32, u32)> {
+    let digits = |p: &&str| p.len() == 8 && p.bytes().all(|b| b.is_ascii_digit());
+    let n: u32 = release.split('.').find(digits)?.parse().ok()?;
+    let (y, m, d) = (n / 10_000, n / 100 % 100, n % 100);
+    (y >= 2000 && (1..=12).contains(&m) && (1..=31).contains(&d)).then_some((y, m, d))
+}
+
+pub fn groups(l: &Loaded, history: &[Profile], choices: &[Choice]) -> Groups {
+    let mut out = Groups::default();
+    let mut marks = Marks::new(l.snapshot.len());
+    let mut frees = |members: &[usize]| {
+        let links: HashSet<&str> = members.iter().map(|&i| choices[i].link.as_str()).collect();
+        let total: u64 = l.snapshot.nar_size.iter().sum();
+        let mut kept = 0;
+        marks.reach(&l.analysis.gc, &keepers(l, &links), |v| {
+            kept += l.snapshot.nar_size[v as usize];
+        });
+        total.saturating_sub(kept + l.analysis.garbage_bytes)
+    };
+    for (profile, p) in history.iter().enumerate() {
+        let from = |i: usize| {
+            let target = l.analysis.holders[p.generations[i].holder].target;
+            release(l.snapshot.display_name(target))
+        };
+        let now = p.generations.iter().position(|g| g.current).and_then(from);
+        let mine = || (0..choices.len()).filter(|&i| choices[i].profile == profile);
+        let first = out.groups.len();
+        for i in mine().filter(|&i| choices[i].may_go()) {
+            let c = &choices[i];
+            let release = from(c.index);
+            let same =
+                |g: &&mut Group| g.newer != c.older && (g.newer || g.release.as_deref() == release);
+            match out.groups[first..].iter_mut().find(same) {
+                Some(g) => g.members.push(i),
+                None => out.groups.push(Group {
+                    profile,
+                    release: release.map(String::from),
+                    as_now: release.is_some() && release == now,
+                    newer: !c.older,
+                    members: vec![i],
+                    frees: 0,
+                }),
+            }
+        }
+        for g in &mut out.groups[first..] {
+            g.frees = frees(&g.members);
+        }
+        let older: Vec<usize> = mine()
+            .filter(|&i| choices[i].may_go() && choices[i].older)
+            .collect();
+        let all = match &out.groups[first..] {
+            _ if older.is_empty() => 0,
+            [g] => g.frees,
+            _ => frees(&older),
+        };
+        out.older.push((older.len(), all));
+    }
+    out
+}
+
+/// What the roots keep once these links are gone, from the top.
+fn keepers(l: &Loaded, links: &HashSet<&str>) -> Vec<u32> {
     let stays = |&r: &usize| !links.contains(l.roots[r].link.as_str());
-    let keep: Vec<u32> = a
-        .holders
-        .iter()
+    let holders = l.analysis.holders.iter();
+    holders
         .filter(|h| h.roots.iter().any(stays))
         .map(|h| h.target)
-        .collect();
+        .collect()
+}
+
+/// What a cleanup deletes once these links are gone, biggest first.
+pub fn would_go(l: &Loaded, links: &HashSet<&str>) -> Vec<u32> {
+    let keep = keepers(l, links);
     let mut kept = vec![false; l.snapshot.len()];
-    Marks::new(l.snapshot.len()).reach(&a.gc, &keep, |v| kept[v as usize] = true);
+    Marks::new(l.snapshot.len()).reach(&l.analysis.gc, &keep, |v| kept[v as usize] = true);
     let mut go: Vec<u32> = (0..l.snapshot.len() as u32)
         .filter(|&v| !kept[v as usize])
         .collect();
@@ -670,6 +774,41 @@ mod tests {
     /// The fixture, with system generation 0 keeping python by itself.
     fn loaded() -> Loaded {
         fixture::with_old_generation()
+    }
+
+    #[test]
+    fn generations_from_one_release_go_together() {
+        let l = fixture::with_shared_generations();
+        let h = history(&l);
+        let c = choices(&l, &h);
+        let g = groups(&l, &h, &c);
+        assert_eq!(g.groups.len(), 1, "{:?}", g.groups);
+        let old = &g.groups[0];
+        let numbers: Vec<u32> = old.members.iter().map(|&i| c[i].number).collect();
+        assert_eq!(numbers, [1, 0]);
+        assert_eq!(old.release.as_deref(), Some("25.11.20260103.abc"));
+        assert!(!old.as_now && !old.newer);
+        // Next to nothing each, but python together: as a cleanup says.
+        let each: u64 = old
+            .members
+            .iter()
+            .map(|&i| frees_alone(&l, &h, &c[i]))
+            .sum();
+        assert!(each < 1_000_000 && old.frees > 110_000_000);
+        let ticked: Vec<&Choice> = old.members.iter().map(|&i| &c[i]).collect();
+        let plan = plan_full(&l, &h, &ticked, &[], Menu::None);
+        assert_eq!(plan.bytes, old.frees + l.analysis.garbage_bytes);
+        assert_eq!(g.older[old.profile], (2, old.frees));
+    }
+
+    #[test]
+    fn a_release_may_say_its_day() {
+        let r = release("nixos-system-my-pc-26.11.20261119.0bb8272").unwrap();
+        assert_eq!(r, "26.11.20261119.0bb8272");
+        assert_eq!(release_day(r), Some((2026, 11, 19)));
+        assert_eq!(release_day("26.05.1234.abcdef"), None);
+        assert_eq!(release("nixos-system-pc-mine"), None);
+        assert_eq!(release("user-environment"), None);
     }
 
     #[test]

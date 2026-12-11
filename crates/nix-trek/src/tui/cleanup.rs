@@ -10,7 +10,7 @@ use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Clear, Paragraph};
-use trek_core::cleanup::{self, Choice, Failure, Job, Plan, Progress, StepKind};
+use trek_core::cleanup::{self, Choice, Failure, Group, Job, Plan, Progress, StepKind};
 use trek_core::commands::Shown;
 use trek_core::format::{ago, bytes, ellipsize, plural};
 use trek_core::load::{Loaded, now};
@@ -35,6 +35,21 @@ impl App {
     /// The choice a generation's row stands for.
     pub fn choice(&self, g: &GenRow) -> Option<&Choice> {
         choice(&self.choices, g)
+    }
+
+    /// The group a generation's row is in.
+    pub fn group_of(&self, g: &GenRow) -> Option<&Group> {
+        let is = |c: &Choice| (c.profile, c.index) == (g.profile, g.index);
+        self.groups.of(self.choices.iter().position(is)?)
+    }
+
+    /// A group's links, and how many of them are ticked.
+    fn group_links(&self, i: usize) -> Option<(&Group, Vec<String>, usize)> {
+        let g = self.groups.groups.get(i)?;
+        let links = g.members.iter().filter_map(|&m| self.choices.get(m));
+        let links: Vec<String> = links.map(|c| c.link.clone()).collect();
+        let ticked = links.iter().filter(|l| self.ticked.contains(*l)).count();
+        Some((g, links, ticked))
     }
 
     /// The cleanup as ticked, worked out when first asked for.
@@ -64,6 +79,22 @@ impl App {
         {
             if !self.ticked.remove(&dir) {
                 self.ticked.insert(dir);
+            }
+            self.plan = None;
+            return;
+        }
+        if let Some(Row::Gens(i)) = self.selected_row() {
+            let Some((g, links, ticked)) = self.group_links(*i) else {
+                return;
+            };
+            if g.newer {
+                return self
+                    .toast("these are newer than the one in use: tick them one by one".into());
+            }
+            if ticked == links.len() {
+                self.ticked.retain(|t| !links.contains(t));
+            } else {
+                self.ticked.extend(links);
             }
             self.plan = None;
             return;
@@ -361,16 +392,34 @@ pub fn rows(d: &Loaded, facts: &Facts) -> Vec<Row> {
             rows.push(Row::Note(String::new()));
         }
         first = false;
-        let sudo = here().any(|c| c.sudo);
-        let note = if sudo { "asks for sudo" } else { "" };
-        rows.push(Row::divider(&p.name, note));
-        rows.extend(here().map(|c| {
+        // With one group, its own row says it.
+        let mine = facts.groups.groups.iter().enumerate();
+        let mine: Vec<(usize, &Group)> = mine.filter(|(_, g)| g.profile == profile).collect();
+        let mut note = match mine.len() {
+            0 | 1 => String::new(),
+            _ => together(facts, profile),
+        };
+        if here().any(|c| c.sudo) {
+            let dot = if note.is_empty() { "" } else { " · " };
+            note.push_str(dot);
+            note.push_str("asks for sudo");
+        }
+        rows.push(Row::divider(&p.name, &note));
+        let row = |c: &Choice| {
             Row::Gen(GenRow {
                 profile,
                 index: c.index,
                 holder: p.generations[c.index].holder,
             })
-        }));
+        };
+        rows.extend(here().filter(|c| !c.may_go()).map(row));
+        for (i, g) in mine {
+            if g.members.len() > 1 {
+                rows.push(Row::Note(String::new()));
+                rows.push(Row::Gens(i));
+            }
+            rows.extend(g.members.iter().map(|&m| row(&choices[m])));
+        }
     }
     if !facts.projects.is_empty() {
         if !first {
@@ -381,6 +430,131 @@ pub fn rows(d: &Loaded, facts: &Facts) -> Vec<Row> {
     }
     rows.push(Row::Link(Link::CleanNow));
     rows
+}
+
+/// "all 7 old ones: 12.5 GiB together", for a profile with several.
+pub fn together(facts: &Facts, profile: usize) -> String {
+    match facts.groups.older.get(profile) {
+        Some(&(n, frees)) if n > 1 && frees > 0 => {
+            let all = match n {
+                2 => "both".into(),
+                n => format!("all {n}"),
+            };
+            format!("{all} old ones: {} together", bytes(frees))
+        }
+        _ => String::new(),
+    }
+}
+
+/// "packages from 19 November"
+fn group_title(g: &Group) -> String {
+    const MONTHS: [&str; 12] = [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ];
+    if g.newer {
+        return "newer than the one in use".into();
+    }
+    if g.as_now {
+        return "same nixpkgs as now".into();
+    }
+    let Some(release) = &g.release else {
+        return "older generations".into();
+    };
+    let from = match cleanup::release_day(release) {
+        Some((y, m, d)) => {
+            let day = format!("{d} {}", MONTHS[m as usize - 1]);
+            // Near enough: it only says whether to name the year.
+            match u64::from(y) == 1970 + now() / 31_556_952 {
+                true => day,
+                false => format!("{day} {y}"),
+            }
+        }
+        None => format!("NixOS {release}"),
+    };
+    format!("packages from {from}")
+}
+
+fn all_go(n: usize) -> String {
+    match n {
+        2 => "both go".into(),
+        n => format!("all {n} go"),
+    }
+}
+
+/// "[ ] packages from 19 November    all 5 go   12.4 GiB"
+pub fn group_row(t: &Theme, app: &App, i: usize, w: usize) -> Line<'static> {
+    let Some((g, links, ticked)) = app.group_links(i) else {
+        return Line::default();
+    };
+    let (mark, style) = match ticked {
+        _ if g.newer => ("   ", t.muted()),
+        0 => ("[ ]", t.muted()),
+        n if n == links.len() => ("[x]", t.garbage()),
+        _ => ("[-]", t.garbage()),
+    };
+    let left = vec![
+        Span::styled(format!("  {mark} "), style),
+        Span::styled(group_title(g), t.heading()),
+    ];
+    let mut right = vec![(Span::raw(bytes(g.frees)), 12)];
+    if super::rows::clean_cols(w).len() > 1 {
+        right.insert(0, (Span::styled(all_go(links.len()), t.muted()), 9));
+    }
+    super::rows::columns(left, right, w)
+}
+
+/// A group of generations, in full.
+pub fn group_card(t: &Theme, app: &App, i: usize, w: usize) -> Vec<Line<'static>> {
+    use super::inspector::kv;
+    let Some((g, links, ticked)) = app.group_links(i) else {
+        return vec![];
+    };
+    let n = links.len();
+    let mut out = text(&group_title(g), t.heading(), w);
+    out.push(Line::from(match ticked {
+        0 if g.newer => Span::styled("tick them one by one", t.muted()),
+        0 => Span::styled(format!("⏎ ticks all {n}"), t.muted()),
+        k if k == n => Span::styled("ticked: they will all be deleted", t.garbage()),
+        k => Span::styled(format!("{k} of {n} ticked"), t.garbage()),
+    }));
+    out.push(Line::from(""));
+    let numbers = g.members.iter().filter_map(|&m| app.choices.get(m));
+    let numbers: Vec<String> = numbers.map(|c| c.number.to_string()).collect();
+    out.push(kv(
+        t,
+        "frees",
+        format!("{} if {}", bytes(g.frees), all_go(n)),
+    ));
+    out.push(kv(t, "generations", numbers.join(", ")));
+    out.push(Line::from(""));
+    out.extend(text(
+        "What generations share stays until the last one that needs it goes. So deleting a few \
+         of these can free much less than deleting them all. The button shows the total for \
+         what you have ticked.",
+        t.muted(),
+        w,
+    ));
+    if g.as_now {
+        out.push(Line::from(""));
+        out.extend(text(
+            "The generation in use comes from the same packages, so much of what these need \
+             stays anyway.",
+            t.muted(),
+            w,
+        ));
+    }
+    out
 }
 
 /// "free 3.2 GiB"
