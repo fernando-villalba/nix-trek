@@ -2070,11 +2070,21 @@ mod tests {
             ("jq", "configuration.nix"),
         ];
         let by = by.map(|(n, f)| (n.to_string(), Origin::Listed { file: f.into() }));
-        a.on_msg(app::Msg::Config(Ok(Origins {
+        let origins = Origins {
             system_path: "other".into(),
             by: by.into_iter().collect(),
+            no_switches: None,
+        };
+        // Not knowing which settings brought what is said.
+        a.on_msg(app::Msg::Config(Ok(Origins {
+            no_switches: Some("my.enable broke".into()),
+            ..origins.clone()
         })));
         let s = render(&mut a, 137, 41);
+        assert!(s.contains("couldn't tell which of your settings"), "{s}");
+        a.on_msg(app::Msg::Config(Ok(origins)));
+        let s = render(&mut a, 137, 41);
+        assert!(!s.contains("couldn't tell which"), "{s}");
         assert!(s.contains("not applied yet"), "{s}");
         assert!(!s.contains("try again"), "{s}");
         // Not installed: nothing to open, and a word on why.

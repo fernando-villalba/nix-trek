@@ -1446,6 +1446,10 @@ pub struct ConfigRead {
     pub applied: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Read, but not which settings of yours brought packages: those count
+    /// as NixOS's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub switches_error: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -1482,6 +1486,7 @@ pub fn installed_doc(
             read: origins.is_some(),
             applied: origins.map(|o| o.applied(l)),
             error: config.and_then(|c| c.as_ref().err()).cloned(),
+            switches_error: origins.and_then(|o| o.no_switches.clone()),
         },
         groups: crate::installed::places(l, origins)
             .into_iter()

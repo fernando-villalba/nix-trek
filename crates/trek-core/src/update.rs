@@ -872,6 +872,7 @@ mod tests {
             by: [("git", "configuration.nix"), ("jq", "configuration.nix")]
                 .map(|(n, f)| (n.to_string(), Origin::Listed { file: f.into() }))
                 .into(),
+            no_switches: None,
         };
         let p = compare(&now, &next, Some(&o));
         let c = |n: &str| p.changes.iter().find(|c| c.name == n).unwrap();

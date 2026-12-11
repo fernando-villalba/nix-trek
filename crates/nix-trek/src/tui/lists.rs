@@ -200,6 +200,13 @@ fn home(facts: &Facts) -> Listing {
 
 fn installed_rows(facts: &Facts) -> Listing {
     let mut rows = Vec::new();
+    if let Some(e) = facts.no_switches {
+        // Selectable, so the inspector shows all of it.
+        rows.push(Row::Said(format!(
+            "couldn't tell which of your settings brought packages, so those count as NixOS's: {e}"
+        )));
+        rows.push(Row::Note(String::new()));
+    }
     for (place, p) in facts.places.iter().enumerate() {
         if place > 0 {
             rows.push(Row::Note(String::new()));

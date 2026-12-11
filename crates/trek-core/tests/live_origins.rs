@@ -122,3 +122,29 @@ fn an_option_nobody_set_doesnt_hide_the_switches() {
         said(&o, &["git"])
     );
 }
+
+#[test]
+#[ignore]
+fn settings_that_cant_be_read_are_said_so() {
+    if !nixos() {
+        return;
+    }
+    // A switch of a module that adds packages, which breaks when looked at.
+    let f = flake(
+        r#"
+  imports = [ ./m.nix ];
+  my.enable = abort "broken on purpose";
+"#,
+        &[(
+            "m.nix",
+            r#"{ lib, pkgs, ... }: {
+  options.my.enable = lib.mkOption { type = lib.types.bool; };
+  config.environment.systemPackages = [ pkgs.hello ];
+}"#,
+        )],
+    );
+    let o = read(&f, "pc").expect("read");
+    assert!(matches!(&o.by["hello"], Origin::Listed { file } if file == "m.nix"));
+    let why = o.no_switches.expect("says the switches couldn't be read");
+    assert!(why.contains("broken on purpose"), "{why}");
+}

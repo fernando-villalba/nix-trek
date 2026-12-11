@@ -135,6 +135,11 @@ pub struct Origins {
     pub system_path: String,
     /// By package name.
     pub by: BTreeMap<String, Origin>,
+    /// Why the settings you turned on couldn't be read, when they
+    /// couldn't: then what they bring counts as NixOS's, which may not be
+    /// so. Such an answer isn't remembered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub no_switches: Option<String>,
 }
 
 /// What `origins.nix` prints.
@@ -285,6 +290,7 @@ impl Evaluated {
         Origins {
             system_path: base(&self.system_path).into(),
             by,
+            no_switches: None,
         }
     }
 }
@@ -301,11 +307,14 @@ pub fn read_config(config: &Config) -> Result<Origins, String> {
         Ok(e.origins())
     };
     // Looking for the switches walks every option, and a config can have
-    // one that breaks when looked at; the rest works without them. Asking
-    // for less doesn't help when something has to be downloaded.
+    // one that breaks when looked at; the rest works without them, and says
+    // so. Asking for less doesn't help when something has to be downloaded.
     let fewer = |e: String| match crate::update::is_fetching(&e) {
         true => Err(e),
-        false => evaluate(false),
+        false => evaluate(false).map(|o| Origins {
+            no_switches: Some(explain(config, &e, true)),
+            ..o
+        }),
     };
     evaluate(true)
         .or_else(fewer)
@@ -560,7 +569,7 @@ pub fn remembered(l: &Loaded) -> Option<Origins> {
 /// Keeps it for the next run. Only what is certain, and never as root.
 /// Failing to costs a few seconds next time, so it is not worth a word.
 pub fn remember(o: &Origins, l: &Loaded) {
-    if l.system.is_root || !o.applied(l) {
+    if l.system.is_root || !o.applied(l) || o.no_switches.is_some() {
         return;
     }
     let write = || -> Option<()> {

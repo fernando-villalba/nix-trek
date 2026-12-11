@@ -629,6 +629,11 @@ fn installed(run: &Run, config: bool) -> Result<ExitCode, ExitCode> {
             "nix-trek: could not read your config, so this can't say who asked for what: {e}"
         );
     }
+    if let (Some(e), false) = (&doc.config.switches_error, run.json) {
+        eprintln!(
+            "nix-trek: couldn't tell which of your settings brought packages, so those count as NixOS's: {e}"
+        );
+    }
     Ok(ExitCode::SUCCESS)
 }
 

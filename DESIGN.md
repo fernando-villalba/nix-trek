@@ -517,7 +517,10 @@ definition of `environment.systemPackages`, the file it is in.
   repo that isn't yours (`safe.directory`), a file Nix can't copy from a
   folder outside Git.
 - **If it can't be read**, the system stays one group and Nix's error is on
-  the page. Never a guess.
+  the page. Never a guess. If only the settings can't be (looking at them
+  walks every option, and one can break), the files still say who listed
+  what; the page says why the rest counts as NixOS's, and that answer isn't
+  remembered.
 - Home's "installed" uses the same groups once they are known.
 - The `flake` setting (`--flake`, `NIX_TREK_FLAKE`) says where the config is
   when it isn't in /etc/nixos.

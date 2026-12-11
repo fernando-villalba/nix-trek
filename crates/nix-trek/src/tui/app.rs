@@ -208,6 +208,8 @@ pub struct Facts<'a> {
     /// There is a config, and it takes a key press to read it.
     pub ask: bool,
     pub asked: &'a Asked,
+    /// Read, but not which settings of yours brought packages: why.
+    pub no_switches: Option<&'a str>,
     pub find: find::Facts<'a>,
     /// There is a config, so a next generation to look at.
     pub next: bool,
@@ -228,6 +230,7 @@ macro_rules! facts {
             places: &$app.places,
             ask: $app.config.is_some() && $app.asked == Asked::No,
             asked: &$app.asked,
+            no_switches: $app.origins.as_ref().and_then(|o| o.no_switches.as_deref()),
             next: $app.config.is_some(),
             update: &$app.update,
             compared: $app.compared.as_ref(),
