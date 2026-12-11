@@ -200,9 +200,31 @@ let
         [ ]
     ) (if attempt false (plainSet d.value) then builtins.attrNames d.value else [ ])
   ) (attempt [ ] options.users.users.definitionsWithLocations);
+
+  # The specialisation running now, if one is (`specialisation.<name>`):
+  # what is running is that. Only its config can be read, not who set
+  # what: what it adds goes by the file that makes it.
+  special = env "NIX_TREK_SPECIALISATION";
+  spec =
+    if special != "" && attempt false ((config.specialisation or { }) ? ${special}) then
+      config.specialisation.${special}.configuration
+    else
+      null;
+  making = builtins.filter (d: attempt false (plainSet d.value && d.value ? ${special})) (
+    attempt [ ] options.specialisation.definitionsWithLocations
+  );
 in
 {
-  system_path = plain config.system.path.outPath;
+  system_path = plain (if spec == null then config else spec).system.path.outPath;
+  specialisation =
+    if spec == null then
+      null
+    else
+      {
+        name = special;
+        file = if making == [ ] then null else plain (builtins.head making).file;
+        paths = paths spec.environment.systemPackages;
+      };
   # `<nixpkgs/nixos>` doesn't hand `_module` over, and its pkgs can be of
   # another nixpkgs (`nixpkgs.pkgs`): where NixOS declares the packages
   # option says which folder its modules are in.

@@ -164,6 +164,9 @@ struct Evaluated {
     switches: Vec<Switched>,
     #[serde(default)]
     users: Vec<UserDefined>,
+    /// The specialisation running now, when there is one.
+    #[serde(default)]
+    specialisation: Option<Special>,
     /// A flake's inputs, by name, and where each is in the store.
     #[serde(skip)]
     inputs: Vec<(String, String)>,
@@ -172,6 +175,14 @@ struct Evaluated {
 #[derive(Deserialize)]
 struct Defined {
     file: String,
+    paths: Vec<String>,
+}
+
+/// What a specialisation's own packages are, and the file that makes it.
+#[derive(Deserialize)]
+struct Special {
+    name: String,
+    file: Option<String>,
     paths: Vec<String>,
 }
 
@@ -354,6 +365,20 @@ impl Evaluated {
                 }
             }
         }
+        // What the specialisation running now adds is the doing of the file
+        // that makes it.
+        if let Some(sp) = &self.specialisation {
+            let option = printable(&format!("specialisation.{}", sp.name));
+            let origin = sp.file.as_deref().map(|f| match self.file(f) {
+                Origin::Listed { file } => Origin::Switch { option, file },
+                o => o,
+            });
+            if let Some(origin) = origin {
+                for p in &sp.paths {
+                    by.entry(package_of(p)).or_insert_with(|| origin.clone());
+                }
+            }
+        }
         // Some bring others along, and say so in a file.
         for d in &self.packages {
             for p in &d.paths {
@@ -463,6 +488,8 @@ pub(crate) fn reader(config: &Config) -> Command {
                 .args(["eval", "--json", "--read-only", "--no-write-lock-file"]);
         }
     }
+    let special = running_specialisation().unwrap_or_default();
+    c.env("NIX_TREK_SPECIALISATION", special);
     // Import from derivation reads what is built already and builds
     // nothing: no local build jobs, no remote builders.
     c.args(["--option", "max-jobs", "0"])
@@ -669,6 +696,16 @@ fn not_in_git(dir: &str, rel: &str) -> Option<Unknown> {
         name: rel.to_string(),
         add: (!ignored).then(|| format!("git -C {} add {}", quote(&top), quote(rel))),
     })
+}
+
+/// The specialisation of the system's current generation that is running
+/// now, if one is: what a config gives is then compared with that.
+pub(crate) fn running_specialisation() -> Option<String> {
+    let running = std::fs::canonicalize("/run/current-system").ok()?;
+    let all = std::fs::read_dir("/nix/var/nix/profiles/system/specialisation").ok()?;
+    let is = |e: &std::fs::DirEntry| std::fs::canonicalize(e.path()).is_ok_and(|p| p == running);
+    let e = all.flatten().find(is)?;
+    Some(e.file_name().to_string_lossy().into_owned())
 }
 
 /// The `system-path` (all its packages) of the running system.
@@ -1086,6 +1123,7 @@ mod tests {
             nixos_modules: nixos("").trim_end_matches('/').into(),
             source: Some(p("source")),
             inputs: vec![("ext".into(), p("source-ext"))],
+            specialisation: None,
             users: vec![UserDefined {
                 user: "me".into(),
                 file: format!("{}/hosts/me.nix", p("source")),
@@ -1370,6 +1408,22 @@ mod tests {
         assert_eq!(users[0].1[1].origin, None);
         // Applied: nothing is missing.
         assert!(by_user(&mut users, &o, true).is_empty());
+    }
+
+    #[test]
+    fn what_a_running_specialisation_adds_is_its_files() {
+        let mut e = evaluated();
+        e.specialisation = Some(Special {
+            name: "work".into(),
+            file: Some(format!("{}/hosts/me.nix", p("source"))),
+            paths: vec![p("htop-3.4"), p("jq-1.8.1")],
+        });
+        let o = e.origins();
+        let htop = &o.by["htop"];
+        assert_eq!(htop.short(), "specialisation.work");
+        assert!(matches!(htop, Origin::Switch { file, .. } if file == "hosts/me.nix"));
+        // What the rest of the config lists stays as it says.
+        assert_eq!(o.by["jq"].short(), "hosts/me.nix");
     }
 
     #[test]

@@ -489,6 +489,11 @@ definition of `environment.systemPackages`, the file it is in.
 - **"Takes up"** is a package with what only it needs, of all the system has
   (dominators from the system): what you'd be rid of without it. Its own
   size misled: firefox is a 1.5 MiB wrapper around 650.
+- **A specialisation running** (the current generation's
+  `specialisation/<name>` is `/run/current-system`) is what's compared:
+  its `system-path`, and the packages it adds, which count as asked for by
+  `specialisation.<name>` in the file that makes it (only its config can be
+  read, not who set what in it). Previews look at it too.
 - **It proves itself.** The evaluation also gives the `system-path`; when
   that is the running one, the answer is about exactly this system. Only
   then is anything remembered (`~/.cache/nix-trek`, never as root), and a
