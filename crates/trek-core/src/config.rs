@@ -468,17 +468,23 @@ fn read_settings(config: &Config) -> Result<YourConfig, String> {
         read(cmd)
     };
     // Asking for less: without Home Manager's part, then without what's
-    // written in flake.nix, then without what settings come to. What went
-    // wrong the first time is the thing to say. Asking for less doesn't
-    // help when something has to be downloaded.
+    // written in flake.nix (with Home Manager's, then without), then
+    // without what settings come to. What went wrong the first time is the
+    // thing to say. Asking for less doesn't help when something has to be
+    // downloaded.
     let (r, values, problem) = match ask(true, true, true) {
         Ok(r) => (r, true, None),
         Err(e) if crate::update::is_fetching(&e) => return Err(e),
         Err(e) => {
-            let less = [(true, true), (true, false), (false, false)];
-            let r = less
-                .iter()
-                .find_map(|&(values, inline)| ask(values, inline, false).ok().map(|r| (r, values)));
+            let less = [
+                (true, true, false),
+                (true, false, true),
+                (true, false, false),
+                (false, false, false),
+            ];
+            let r = less.iter().find_map(|&(values, inline, home)| {
+                ask(values, inline, home).ok().map(|r| (r, values))
+            });
             let (r, values) = r.ok_or_else(|| e.clone())?;
             (r, values, Some(e))
         }

@@ -248,3 +248,42 @@ fn as_normal_goes_by_the_value_not_its_text() {
     assert!(setting(&c, "networking.useDHCP").as_normal);
     assert!(!setting(&c, "services.openssh.hostKeys").as_normal);
 }
+
+#[test]
+#[ignore]
+fn home_managers_part_is_read_when_flake_nix_cant_be() {
+    if !nixos() {
+        return;
+    }
+    // The machine is used further, so flake.nix can't be read for what it
+    // hands over; and Home Manager's part, as NixOS hands it on.
+    let flake_nix = format!(
+        r#"{{
+  inputs.nixpkgs.url = "path:{}";
+  outputs = {{ nixpkgs, ... }}: {{
+    nixosConfigurations.pc = (nixpkgs.lib.nixosSystem {{
+      system = "{}-linux";
+      modules = [ ./configuration.nix ];
+    }}).extendModules {{ modules = [ ]; }};
+  }};
+}}
+"#,
+        nixpkgs(),
+        std::env::consts::ARCH,
+    );
+    let f = flake(
+        "  imports = [ ./users.nix ];\n  home-manager.users.me = import ./home.nix;\n",
+        &[
+            ("flake.nix", &flake_nix),
+            (
+                "users.nix",
+                "{ lib, ... }: { options.home-manager.users = lib.mkOption { type = lib.types.attrsOf (lib.types.submodule { options.my.shell = lib.mkOption { type = lib.types.str; }; }); }; }\n",
+            ),
+            ("home.nix", "{ ... }: { my.shell = \"fish\"; }\n"),
+        ],
+    );
+    let c = read(&f).expect("read");
+    let names: Vec<_> = c.missing.iter().map(|m| m.describe()).collect();
+    assert!(!names.contains(&"what Home Manager sets"), "{names:?}");
+    assert_eq!(setting(&c, "my.shell").home.as_deref(), Some("me"));
+}
