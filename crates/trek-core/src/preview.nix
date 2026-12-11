@@ -7,15 +7,12 @@
 # `null`: configuration.nix and channels.
 # `exact`: `host` was given. If not, it's the host's name, and a flake with
 # one machine means that one.
-# `special`: the specialisation running now, if one is (else `null`): what
-# is running is that, so that's what is looked at.
 # `checks`: what NixOS checks before it builds a system. Asking can fail
 # where the rest doesn't.
 # `whole`: everything a rebuild would change, rather than packages alone.
 {
   host,
   exact,
-  special,
   checks,
   whole,
 }:
@@ -53,12 +50,6 @@ let
     else
       [ ];
   look =
-    machine: m:
-    let
-      ofIt = special != null && attempt false ((m.config.specialisation or { }) ? ${special});
-    in
-    seen machine (if ofIt then { config = m.config.specialisation.${special}.configuration; } else m);
-  seen =
     machine:
     { config, ... }:
     {

@@ -490,10 +490,13 @@ definition of `environment.systemPackages`, the file it is in.
   (dominators from the system): what you'd be rid of without it. Its own
   size misled: firefox is a 1.5 MiB wrapper around 650.
 - **A specialisation running** (the current generation's
-  `specialisation/<name>` is `/run/current-system`) is what's compared:
-  its `system-path`, and the packages it adds, which count as asked for by
-  `specialisation.<name>` in the file that makes it (only its config can be
-  read, not who set what in it). Previews look at it too.
+  `specialisation/<name>` is `/run/current-system`) is what Installed
+  compares: its `system-path`, and the packages it adds, which count as
+  asked for by `specialisation.<name>` in the file that makes it (only its
+  config can be read, not who set what in it). Previews don't: the
+  `nixos-rebuild switch` they show activates the base system unless given
+  `--specialisation`, so they compare what is running with the base, and
+  what the specialisation adds shows as going.
 - **It proves itself.** The evaluation also gives the `system-path`; when
   that is the running one, and each user has all the packages the config
   lists for them, the answer is about exactly this system. Only then is

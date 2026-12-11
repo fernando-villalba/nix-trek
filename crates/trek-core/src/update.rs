@@ -584,11 +584,8 @@ fn evaluate(
         Config::File => ("null".to_string(), false),
         Config::Flake { name, exact, .. } => (crate::flake::string(name), *exact),
     };
-    let special = crate::installed::running_specialisation();
-    let special = special.map_or("null".into(), |s| crate::flake::string(&s));
     let expr = format!(
-        "({}) {{ host = {host}; exact = {exact}; special = {special}; checks = {checks}; \
-         whole = {whole}; }}",
+        "({}) {{ host = {host}; exact = {exact}; checks = {checks}; whole = {whole}; }}",
         include_str!("preview.nix")
     );
     let command = |impure: bool| {
