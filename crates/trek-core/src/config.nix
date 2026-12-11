@@ -329,7 +329,9 @@ let
     }:
     let
       inherit (from) options;
-      flat = g: [ (plain g.key) ] ++ builtins.concatMap flat g.imports;
+      # A module in `disabledModules` counts for nothing, nor do its imports.
+      flat =
+        g: if g.disabled or false then [ ] else [ (plain g.key) ] ++ builtins.concatMap flat g.imports;
       all = builtins.concatMap flat (
         from.graph or (throw "this needs the nixpkgs of NixOS 25.11 or newer")
       );

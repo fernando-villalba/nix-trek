@@ -718,9 +718,9 @@ config; it never edits one (`c` has the command).
 
 - **How:** NixOS merges every file into one set of options and forgets what
   came from where. So `config.nix` asks NixOS which files make up the config
-  (`graph`), then reads each of *yours* again the way NixOS does, with the
-  same arguments, and walks what it returns. That gives names, lines, and
-  which `mkIf` don't hold. 0.8 s.
+  (`graph`, less those in `disabledModules`), then reads each of *yours*
+  again the way NixOS does, with the same arguments, and walks what it
+  returns. That gives names, lines, and which `mkIf` don't hold. 0.8 s.
 - **Only yours.** Looking at all of NixOS's options fails on options a
   machine doesn't use: some stop Nix outright, which can't be caught.
 - **With a flake** it asks first, like Installed: Nix copies its files into

@@ -31,6 +31,6 @@ else
   step "tests (VM, NixOS)"
   scripts/vm.sh cargo test --quiet
   step "live store (VM): answers match Nix's own commands"
-  scripts/vm.sh cargo test --quiet --release -p trek-core --test live_store --test live_flake --test live_origins --test live_channels -- --ignored
+  scripts/vm.sh cargo test --quiet --release -p trek-core --test live_store --test live_flake --test live_origins --test live_channels --test live_config -- --ignored
 fi
 step "all checks passed"

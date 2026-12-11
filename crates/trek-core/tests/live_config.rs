@@ -1,0 +1,122 @@
+//! The config page, read from real configs with the real Nix. Ignored by
+//! default; run with `cargo test -- --ignored`. NixOS only, since reading a
+//! config copies its flake into the store: on other machines it says so and
+//! checks nothing.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use trek_core::config::{YourConfig, read_config};
+use trek_core::installed::Config;
+
+/// The nixpkgs this machine already has, so nothing is downloaded.
+fn nixpkgs() -> String {
+    let out = Command::new("nix")
+        .args(["--extra-experimental-features", "nix-command flakes"])
+        .args(["flake", "metadata", "--json", "--offline", "nixpkgs"])
+        .output()
+        .expect("run nix");
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    v["path"].as_str().expect("nixpkgs's path").to_string()
+}
+
+/// A folder of its own, gone when dropped.
+struct Flake(PathBuf);
+
+impl Drop for Flake {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A flake with one machine, `pc`, made of `configuration.nix` (what's
+/// given, inside `{ pkgs, lib, ... }: { … }`) and the other files given.
+/// Outside Git, so all of it is read.
+fn flake(configuration: &str, files: &[(&str, &str)]) -> Flake {
+    let unique = format!(
+        "{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    );
+    let dir = std::env::temp_dir().join(format!("trek-live-config-{unique}"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let dir = std::fs::canonicalize(&dir).unwrap();
+    let write = |name: &str, text: &str| {
+        let path = dir.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write(
+        "flake.nix",
+        &format!(
+            r#"{{
+  inputs.nixpkgs.url = "path:{}";
+  outputs = {{ nixpkgs, ... }}: {{
+    nixosConfigurations.pc = nixpkgs.lib.nixosSystem {{
+      system = "{}-linux";
+      modules = [ ./configuration.nix ];
+    }};
+  }};
+}}
+"#,
+            nixpkgs(),
+            std::env::consts::ARCH,
+        ),
+    );
+    let base = r#"
+  boot.loader.grub.enable = false;
+  fileSystems."/".device = "none";
+  system.stateVersion = "25.11";
+"#;
+    write(
+        "configuration.nix",
+        &format!("{{ pkgs, lib, ... }}: {{{base}{configuration}}}\n"),
+    );
+    for (name, text) in files {
+        write(name, text);
+    }
+    Flake(dir)
+}
+
+fn read(f: &Flake) -> Result<YourConfig, String> {
+    read_config(&Config::Flake {
+        dir: f.0.to_string_lossy().into_owned(),
+        name: "pc".into(),
+        exact: true,
+    })
+}
+
+fn nixos() -> bool {
+    let is = Path::new("/etc/NIXOS").exists();
+    if !is {
+        eprintln!("not NixOS: nothing checked");
+    }
+    is
+}
+
+fn names(c: &YourConfig) -> Vec<&str> {
+    c.files.iter().map(|f| f.name.as_str()).collect()
+}
+
+#[test]
+#[ignore]
+fn a_disabled_module_counts_for_nothing() {
+    if !nixos() {
+        return;
+    }
+    let f = flake(
+        "  imports = [ ./other.nix ];\n  disabledModules = [ ./off.nix ];\n",
+        &[
+            ("other.nix", "{ ... }: { imports = [ ./off.nix ]; }\n"),
+            (
+                "off.nix",
+                "{ ... }: { networking.nameservers = [ \"9.9.9.9\" ]; }\n",
+            ),
+        ],
+    );
+    let c = read(&f).expect("read");
+    assert!(!names(&c).contains(&"off.nix"), "{:?}", names(&c));
+}
