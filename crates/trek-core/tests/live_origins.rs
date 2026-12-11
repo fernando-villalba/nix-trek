@@ -172,3 +172,23 @@ fn a_module_turned_on_by_its_old_name_is_yours() {
         );
     }
 }
+
+#[test]
+#[ignore]
+fn a_store_path_given_as_a_string_is_yours() {
+    if !nixos() {
+        return;
+    }
+    let f = flake(
+        r#"
+  environment.systemPackages = [ "${pkgs.figlet}" ];
+"#,
+        &[],
+    );
+    let o = read(&f, "pc").expect("read");
+    let figlet = o.by.get("figlet");
+    assert!(
+        matches!(figlet, Some(Origin::Listed { file }) if file == "configuration.nix"),
+        "{figlet:?}"
+    );
+}

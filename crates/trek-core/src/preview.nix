@@ -21,15 +21,25 @@ let
     in
     if r.success then r.value else default;
   plain = s: builtins.unsafeDiscardStringContext "${s}";
+  # NixOS also takes a store path, given as a string: its name is what
+  # follows the hash.
   names = builtins.concatMap (
     p:
     if whole && p ? outPath then
       [ (plain p.outPath) ]
     else if p ? name then
       [ p.name ]
+    else if builtins.isString p then
+      [ (if whole then plain p else storeName (plain p)) ]
     else
       [ ]
   );
+  storeName =
+    p:
+    let
+      base = baseNameOf p;
+    in
+    builtins.substring 33 (builtins.stringLength base) base;
   problems =
     config:
     if checks then

@@ -179,7 +179,16 @@ in
   source = if url == "" then null else plain flake.sourceInfo.outPath;
   packages = map (d: {
     file = plain d.file;
-    paths = builtins.concatMap (p: if p ? outPath then all p else [ ]) d.value;
+    # NixOS also takes a store path, given as a string.
+    paths = builtins.concatMap (
+      p:
+      if p ? outPath then
+        all p
+      else if builtins.isString p then
+        [ (plain p) ]
+      else
+        [ ]
+    ) d.value;
   }) defs;
   switches = if env "NIX_TREK_SWITCHES" == "" then [ ] else switches;
 }
