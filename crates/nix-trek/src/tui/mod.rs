@@ -774,12 +774,12 @@ mod tests {
         press(&mut app, KeyCode::Char('a'));
         assert_eq!(app.stack.len(), 1);
         assert!(!bar(&render(&mut app, 160, 40)).contains("a every level"));
-        // The current system: 2 direct needs, 3 paths with itself.
+        // The current system: 2 direct needs, and no others.
         to_roots(&mut app);
         press(&mut app, KeyCode::Enter);
         let depth = app.stack.len();
         let out = render(&mut app, 160, 40);
-        assert!(out.contains("direct 2 · all 3"), "{out}");
+        assert!(out.contains("direct 2 · all 2"), "{out}");
         assert!(bar(&out).contains("a every level"), "{out}");
         // A running program's path isn't named twice.
         assert!(out.contains("glibc-2.40  (in use)"), "{out}");
@@ -788,7 +788,7 @@ mod tests {
         let on = app.selected_path();
         press(&mut app, KeyCode::Char('a'));
         assert_eq!(app.stack.len(), depth);
-        assert_eq!(app.level().rows.len(), 3);
+        assert_eq!(app.level().rows.len(), 2);
         assert_eq!(app.selected_path(), on);
         assert!(bar(&render(&mut app, 160, 40)).contains("a direct only"));
         press(&mut app, KeyCode::Char('c'));
@@ -797,7 +797,7 @@ mod tests {
         assert!(menu.contains("nix-trek closure"), "{menu}");
         press(&mut app, KeyCode::Esc);
         // Narrow still shows both modes.
-        assert!(render(&mut app, 80, 30).contains("all 3"));
+        assert!(render(&mut app, 80, 30).contains("all 2"));
         press(&mut app, KeyCode::Char('a'));
         assert_eq!(app.level().rows.len(), 2);
         press(&mut app, KeyCode::Esc);
@@ -1656,7 +1656,7 @@ mod tests {
         press(&mut a, KeyCode::Backspace);
         press(&mut a, KeyCode::Backspace);
         let s = render(&mut a, 137, 41);
-        for want in ["/ Firefox█", "1 match", "system ─", "● 2", "type to filter"] {
+        for want in ["/ Firefox█", "1 match", "system ─", "◉ 2", "type to filter"] {
             assert!(s.contains(want), "{want}:\n{s}");
         }
         assert!(!s.contains("alice's profile"), "{s}");
@@ -2078,10 +2078,6 @@ mod tests {
         press(&mut a, KeyCode::Char('a'));
         let s = render(&mut a, 137, 41);
         assert!(s.contains("everything system"), "{s}");
-        // Its own 10 KB are lost among 290 MB: the label finds them.
-        press(&mut a, KeyCode::End);
-        let s = render(&mut a, 137, 41);
-        assert!(s.contains("⌕ nixos-system-2"), "{s}");
         // A big box needs no label.
         press(&mut a, KeyCode::Home);
         let s = render(&mut a, 137, 41);
@@ -2089,5 +2085,13 @@ mod tests {
         for (w, h) in [(60, 16), (80, 34), (97, 36), (320, 75)] {
             render(&mut a, w, h);
         }
+        // The system's own 10 KB are lost among what removing it would free:
+        // the label finds them.
+        press(&mut a, KeyCode::Char('3'));
+        press(&mut a, KeyCode::Char('3'));
+        press(&mut a, KeyCode::Char('f'));
+        press(&mut a, KeyCode::End);
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("⌕ nixos-system-2"), "{s}");
     }
 }

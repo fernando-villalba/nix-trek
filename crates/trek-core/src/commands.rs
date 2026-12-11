@@ -588,7 +588,6 @@ pub fn ways(sys: &System, p: &crate::nixpkgs::Package, command: Option<&str>) ->
         .filter(|c| !c.is_empty())
         .or_else(|| p.commands().next());
 
-    const TRY: &str = "try it, without installing";
     if let Some(run) = run {
         let just = "Runs it, and leaves nothing installed.";
         let shown = if !flakes {
@@ -606,25 +605,30 @@ pub fn ways(sys: &System, p: &crate::nixpkgs::Package, command: Option<&str>) ->
             )];
             shown(c, None, just, parts)
         };
-        add(TRY, "run", STORE, shown);
+        add("run it, without installing", "run", STORE, shown);
     }
     let shell = "Opens a shell that has it. Leave the shell and it's gone.";
-    add(TRY, "shell", STORE, {
-        match flakes {
-            true => shown(
-                format!("{allow}nix shell{impure} {from}"),
-                None,
-                shell,
-                vec![],
-            ),
-            false => shown(
-                format!("{allow}nix-shell -p {old_attr}"),
-                old,
-                shell,
-                vec![],
-            ),
-        }
-    });
+    add(
+        "open a shell that has it, without installing",
+        "shell",
+        STORE,
+        {
+            match flakes {
+                true => shown(
+                    format!("{allow}nix shell{impure} {from}"),
+                    None,
+                    shell,
+                    vec![],
+                ),
+                false => shown(
+                    format!("{allow}nix-shell -p {old_attr}"),
+                    old,
+                    shell,
+                    vec![],
+                ),
+            }
+        },
+    );
 
     let keep = "Installs it for you, until you remove it.";
     add("install it, just for you", "profile", KEEP, {

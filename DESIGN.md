@@ -479,7 +479,12 @@ definition of `environment.systemPackages`, the file it is in.
   and who set it. If that was another module, who turned that one on
   (printing brings colord), unless it's on everywhere: by default, or by a
   module without a switch. A module without an `enable` goes by any switch of
-  its own that you set (fzf). What a package brings along (its manual, what
+  its own that you set (fzf). A feature can also be spread over several
+  modules with the switch in only one (the firewall; wireplumber, which is on
+  by default when PipeWire is). So a module that nobody turned on goes by the
+  folder all its own options are in, and the nearest `enable` there that
+  somebody set. An option's default isn't somebody: NixOS lists it as set by
+  the file that declares it. What a package brings along (its manual, what
   its `propagated-user-env-packages` lists) is whose the package is.
 - **"Takes up"** is a package with what only it needs, of all the system has
   (dominators from the system): what you'd be rid of without it. Its own
@@ -686,8 +691,11 @@ config; it never edits one (`c` has the command).
   (`services.nginx.virtualHosts` without `services.nginx.enable`), which is
   only *probably* nothing, since a few options are used without it (so
   `xdg.enable` and others that broad don't count). A
-  setting that is what it would be anyway says "as normal". Never
+  setting that is what it would be anyway says "as normal", a package too
+  (the very same one, unless the default depends on other settings). Never
   `system.stateVersion`: that has to stay.
+- **"Also set in"** leaves out modules whose part comes to nothing (an empty
+  list, an `if` that isn't true).
 - **A flake's inputs** come from `flake.lock` alone, so they're there at
   once, without asking or Nix. Worth a look: a NixOS release past its end (a
   month and a year in its name say when), a nixpkgs over 60 days old, and
@@ -998,6 +1006,8 @@ colours shown as plain swatches so they don't suggest a shape.
 |---|---|---|
 | `◆` | GC root | `profile-7-link`, `./result` |
 | `●` | store path (later: package) | `hello-2.12.3` |
+| `○` | package that isn't in the store | search results |
+| `◉` | generation | `◉ 6 current` |
 | `■` | group of paths | the overview's rows; later `glibc + 311 paths` |
 | `⚙` | systemd unit | `unit-save-hwclock.service` |
 | `◇` | data / source | a copied-in file, `ca` hash, no deriver |
@@ -1487,8 +1497,9 @@ the screens.
 - **What a generation changed** compares the packages in the environment
   itself (the system's `system-path`, a profile's own list), not all the
   hundreds of paths behind it, and treats a package's outputs (`-man`,
-  `-doc`) as one package. Same packages but different paths reads
-  "settings only".
+  `-doc`) as one package. With the same packages it names the services
+  and files in /etc that differ instead (`~ sshd`), and only when there are
+  none of those "settings only".
 - **Status** (`insights.rs`; on home): what can be cleaned up and its biggest
   piece, what the older generations cost, the one other thing holding the
   most, a pending restart, which generation it

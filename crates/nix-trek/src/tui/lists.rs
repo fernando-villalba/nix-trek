@@ -562,7 +562,9 @@ fn needs_all(d: &Loaded, ex: &mut Option<Explorer>, base: &str) -> Listing {
         return empty(GONE);
     };
     let e = ex.get_or_insert_with(|| Explorer::new(s));
-    // Never cut short: this is the list to copy or bundle from.
+    // Never cut short, as it's a list to copy from; but a thing isn't one of
+    // its own needs.
     let all = e.closure_list(s, p);
-    (all.into_iter().map(Row::Path).collect(), None)
+    let all = all.into_iter().filter(|&v| v != p);
+    (all.map(Row::Path).collect(), None)
 }

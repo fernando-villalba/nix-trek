@@ -578,6 +578,15 @@ pub(super) fn holder_card<'a>(t: &Theme, d: &Loaded, i: usize, w: usize) -> Vec<
         ),
         Line::from(""),
         Line::from(verdict(d, i)),
+    ]);
+    // Nix keeps what it was made from too, unless told not to.
+    if h.frees_alone_bytes > h.closure_bytes {
+        out.push(para(
+            t,
+            "It frees more than \"with deps\", as the recipe it was made from goes too.",
+        ));
+    }
+    out.extend([
         Line::from(""),
         Line::from(Span::styled(
             if h.roots.len() == 1 {

@@ -659,6 +659,8 @@ fn symbols(t: &Theme) -> Topic {
             Body::Text("The shape says what something is:".into()),
             shape("◆", "a root: something that keeps paths alive"),
             shape("●", "a store path"),
+            shape("○", "a package that isn't in your store"),
+            shape("◉", "a generation"),
             shape("■", "a group of paths"),
             Body::Text("The colour says how it's doing, on any shape:".into()),
             swatch(t.live(), "kept by one kind of root"),

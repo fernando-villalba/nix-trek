@@ -172,7 +172,7 @@ pub(super) fn view_heading<'a>(
     }
 }
 
-/// "WHAT hello NEEDS   direct 4 · all 5", the mode you are in standing out.
+/// "WHAT hello NEEDS   direct 4 · all 9", the mode you are in standing out.
 pub(super) fn needs_heading<'a>(
     t: &Theme,
     d: &Loaded,
@@ -189,8 +189,8 @@ pub(super) fn needs_heading<'a>(
             Some(p)
         }
     });
-    // A build page leaves the recipe itself out of its list.
-    let all = if build { all.saturating_sub(1) } else { all };
+    // Not the thing itself, which isn't in the list.
+    let all = all.saturating_sub(1);
     let direct = page.map_or(0, |p| {
         let refs = d.snapshot.refs.succ(p);
         refs.iter().filter(|&&c| c != p).count()
@@ -715,9 +715,9 @@ fn generation_row<'a>(cx: &RowCtx<'a>, g: &GenRow) -> Line<'a> {
     };
     let h = &a.holders[g.holder];
     let (dot, style) = if it.current {
-        ("●", t.current())
+        ("◉", t.current())
     } else {
-        ("○", t.muted())
+        ("◉", t.muted())
     };
     let mut right = vec![(Span::raw(bytes(h.frees_alone_bytes)), 11)];
     if with_deps(w) {
