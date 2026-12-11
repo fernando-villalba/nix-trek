@@ -15,7 +15,9 @@ scripts, agents and desktop widgets.
   `limits` explaining what nix-trek could not see.
 - **Errors are JSON too** when `--json` is set, usage errors included:
   `{"schema": 1, "error": {"kind": "not_found", "message": "…"}}`. Kinds:
-  `usage`, `load`, `roots_unavailable`, `not_found`, `ambiguous`.
+  `usage`, `load`, `roots_unavailable`, `not_found`, `ambiguous`,
+  `no_recipe`, `no_config`, `check` and `preview` (looking for an update),
+  `download`.
 - **No confident wrong answers.** If the GC roots can't be read, `roots`
   and `impact` fail with `roots_unavailable` instead of reporting the whole
   store as garbage; `status` still prints (its sizes are right) with a
@@ -331,7 +333,7 @@ What matches in the store and in nixpkgs, at most 50 of each.
 |---|---|
 | `list` | the list of nixpkgs that was searched; `null` when none is downloaded (`--update` does) |
 | `packages[].command` | the command that matched, if that's why it's here |
-| `packages[].here` | this very version is in the store, and kept |
+| `packages[].here` | this very version is in the store, and kept; `null` when the roots can't be read |
 | `packages[].unsupported` | made for other kinds of machine |
 | `install[].kind` | `run`, `shell`, `profile` or `config` |
 
@@ -346,12 +348,14 @@ instead.
 {
   "schema": 1,
   "have": {"channel": "nixos-25.11", "revision": "b6018f87da91", "date": null},
-  "latest": true,
+  "latest": true, "ended": true,
   "targets": [{"name": "nixos-26.11", "revision": "4d32be5ef474bfdd57d7074c70e61e1f029b62af", "release": true}],
   "previewed": "nixos-26.11",
   "preview": {
     "old_version": "25.11.12484.b6018f87da91", "new_version": "26.11.1731.4d32be5ef474",
-    "changes": [{"name": "git", "old": "2.51.2", "new": "2.56.1", "yours": true}],
+    "changes": [{"name": "git", "old": "2.51.2", "new": "2.56.1", "yours": true,
+                 "origin": {"kind": "switch", "option": "programs.git.enable", "file": "configuration.nix"}}],
+    "machine": null,
     "same": 20, "yours_same": 0, "kernel": ["6.18.66", "6.18.67"], "warnings": [], "problems": []
   }
 }
@@ -360,10 +364,13 @@ instead.
 | Field | Meaning |
 |---|---|
 | `have.date` | when that commit was made; `null` with channels |
+| `ended` | two newer releases are out, so yours gets no more updates |
 | `latest` | the one you have is the latest; `null` when there is no telling |
 | `targets` | what there is to preview |
 | `previewed`, `preview` | `null` when there was nothing to preview |
 | `changes[].old`, `.new` | `null`: not there before, or gone after |
+| `preview.machine` | which of a flake's machines it is about; `null` with channels |
+| `changes[].origin` | what asks for it, as in `installed`; `null` when that isn't known |
 | `changes[].yours` | your config asks for it; `null` when that isn't known |
 | `same`, `yours_same` | packages that stay as they are |
 | `warnings` | what NixOS would warn about, that it doesn't already |

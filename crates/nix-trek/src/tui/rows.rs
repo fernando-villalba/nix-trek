@@ -243,7 +243,8 @@ pub(super) fn columns<'a>(
         } else {
             let room = avail.saturating_sub(used);
             // The name, as much as fits. What follows it, if it can be read.
-            if room > 0 && (i < 2 || room >= 12) {
+            let name = i == 0 || spans.iter().all(|s: &Span| s.content.width() <= 4);
+            if room > 0 && (name || room >= 12) {
                 spans.push(Span::styled(ellipsize(&s.content, room), s.style));
                 used += room;
             }
@@ -442,7 +443,7 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, row: &Row) -> Line<'a> {
             Span::raw(ellipsize(s, w.saturating_sub(4))),
         ]),
         Row::Link(Link::Next) => super::update::next_row(t, w),
-        Row::Link(Link::Preview(i)) => super::update::target_row(cx.app, *i),
+        Row::Link(Link::Preview(i)) => super::update::target_row(cx.app, *i, w),
         Row::Link(Link::LookForUpdate) => {
             Line::from(Span::styled(super::update::look_label(cx.app), t.accent()))
         }
@@ -459,7 +460,7 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, row: &Row) -> Line<'a> {
         Row::Link(link) => link_row(cx, link),
         Row::Note(n) => Line::from(Span::styled(format!("  {n}"), t.muted())),
         Row::Section(sec) => Line::from(Span::styled(
-            format!("  {sec}"),
+            format!("  {}", super::find::cut(sec, w.saturating_sub(2))),
             if matches!(view, View::Space) {
                 t.muted()
             } else {
@@ -510,20 +511,27 @@ fn group_row<'a>(cx: &RowCtx<'a>, g: &u32) -> Line<'a> {
     let kw = kept_width(w);
     // Cut at the end: the roots that matter most come first.
     let who = super::find::cut(&report::describe_group(d, sh, g), kw);
-    // "systemd-258.7 + 133 paths": the count whole, the name as it fits.
+    // What `columns_bar` leaves the name: less when it draws a bar.
+    let avail = w.saturating_sub(kw + 14);
+    let name_w = (avail * 9 / 20).clamp(36, 64);
+    let room = match avail.saturating_sub(name_w) {
+        0..16 => avail.saturating_sub(4),
+        _ => name_w - 5,
+    };
     let name = report::group_name(d, gr);
-    let room = w.saturating_sub(kw + 20);
     let name = match name.split_once(" + ") {
+        _ if name.width() <= room => name,
         Some((n, more)) => {
-            let room = room.saturating_sub(more.width() + 3).max(8);
-            // Its version goes first.
-            let n = match n.width() <= room {
-                true => n.to_string(),
-                false => super::find::cut(&trek_core::history::package(n).0, room),
-            };
-            format!("{n} + {more}")
+            // Its version goes first, then how many more there are: that
+            // is in the inspector.
+            let n = trek_core::history::package(n).0;
+            let with = n.width() + more.width() + 3 <= room;
+            match with {
+                true => format!("{n} + {more}"),
+                false => ellipsize(&n, room),
+            }
         }
-        None => name,
+        None => ellipsize(&name, room),
     };
     columns_bar(
         t,

@@ -749,23 +749,22 @@ from rotting: it isn't a side feature someone has to remember to update. It
 
 ```
 nix-trek                         the full-screen app
-nix-trek status                  the pulse bar: store size, live/shared/garbage, current gen, warnings
+nix-trek status [--watch]        the store at a glance: size, kept, shared, garbage, warnings
+nix-trek installed               what is installed, and who asked for it
+nix-trek find <words>            search the store and all of nixpkgs, and how to get what it finds
+nix-trek preview [--release]     what an update would change
+nix-trek cleanup                 what a cleanup would delete; asks before doing it
 nix-trek roots                   every GC root, with its cause and what it frees alone
 nix-trek shared                  shared space, grouped by the exact roots that keep it
-nix-trek gens [profile]          generations, with what each frees alone
-nix-trek why <path|pkg>          direct users, as a tree
-nix-trek impact <path|pkg|gen>   removal estimate: frees alone, shared with whom, held by what
-nix-trek needs <x> [--build]     what it needs directly to run (or build), one level down
-nix-trek closure <x> [--build]   everything it needs to run (or build), each path once
-nix-trek which <program>         program → package
-nix-trek explain                 the plain-language story of the store (first milestone)
+nix-trek why <path|name>         every root that keeps it, the shortest route from one, its users
+nix-trek needs <x> [--build]     what it needs directly to run (or build)
+nix-trek closure <x> [--build]   everything it needs, at every level
+nix-trek impact <path|name>      what keeps it, and what removing that frees
+nix-trek config                  the settings, and where each came from
 ```
 
-**Built:** `status` (which also does the job planned for `explain`),
-`roots`, `shared` (the sharing map), `impact` (what keeps a path alive and what removing its holders
-frees), `why` (every root that keeps it, the shortest route from the most
-telling one, its direct users), `needs` (each direct dependency, with
-what only it brings in), `closure` (everything, every level) and `config`. The rest follow their views.
+An option that only one command has doesn't go with another: that is an
+error, never ignored.
 
 **How `why` picks its route.** The shortest route from *any* root is often
 useless: a running program that maps glibc "keeps" glibc in one step. So
@@ -822,8 +821,8 @@ built for the line-by-line case:
 
 ```
 $ nix-trek status --json --watch
-{"schema":1,"store_bytes":47029522432,"garbage_bytes":44775096320,"live_bytes":1503238553,"shared_bytes":751619276,"current_generation":7,"warning":{"kind":"gc_available","bytes":44775096320}}
-{"schema":1,"store_bytes":2254426112,"garbage_bytes":0, … }      ← printed only after a gc
+{"schema":1,"store":{"bytes":47029522432,"garbage_bytes":44775096320, …},"warnings":[{"kind":"gc_available", …}], …}
+{"schema":1,"store":{"bytes":2254426112,"garbage_bytes":0, …},"warnings":[], …}      ← printed only after a gc
 ```
 
 The plugin starts one long-running process and gets a new line only when
@@ -848,7 +847,7 @@ and nowhere to put a file.
   generated from it, so the three can't drift apart, and `--help` and the
   docs come from the same place.
 - **Naming is mechanical:** key `flake` → variable
-  `NIX_TREK_UPDATE_CHECK` → flag `--update-check` / `--flake ~/config`.
+  `NIX_TREK_FLAKE` → flag `--flake`.
 - **The config file is optional, never required.** No file means defaults.
   nix-trek never creates one unless you ask it to save something.
 - **`nix-trek config` shows the effective settings and where each value
@@ -860,8 +859,8 @@ and nowhere to put a file.
 - No secrets live in settings, so variables leaking into child processes
   is not a concern.
 
-Settings so far: `flake` (where your config lives), `theme`,
-`color`, `store` (a non-local store, through the CLI backend).
+Settings: `flake` (where your config lives), `color`, `source` (the
+database or the nix command) and `db` (where the database is).
 
 ---
 

@@ -106,10 +106,16 @@ fn breakdown_adds_up_on_the_real_store() {
     let only: u64 = a.categories.iter().map(|c| c.only_bytes).sum();
     assert_eq!(only + a.shared_bytes + a.garbage_bytes, a.total_bytes);
     assert_eq!(a.total_bytes, l.snapshot.total_bytes());
-    // Every holder's frees-alone is within its closure.
+    // Every holder's frees-alone is within all it keeps: what it needs, and
+    // the recipes for that.
+    let mut marks = trek_core::graph::Marks::new(l.snapshot.len());
     for h in &a.holders {
+        let mut keeps = 0;
+        marks.reach(&a.gc, &[h.target], |v| {
+            keeps += l.snapshot.nar_size[v as usize];
+        });
         assert!(
-            h.frees_alone_bytes <= h.closure_bytes,
+            h.frees_alone_bytes <= keeps,
             "{}",
             l.snapshot.display_name(h.target)
         );

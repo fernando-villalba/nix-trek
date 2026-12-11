@@ -260,12 +260,12 @@ fn group(d: &Loaded, sh: Option<&Sharing>, names: &[String], running: bool) -> L
     let run = sh.running(g).to_vec();
     let mut rows = Vec::new();
     rows.push(Row::Section(format!(
-        "kept by {}: removing all of them frees it{}",
+        "kept by {}: it goes when they all do{}",
         plural(hs.len() as u64, "root", "roots"),
         if run.is_empty() {
             ""
         } else {
-            ", once the programs below exit"
+            ", and programs exit"
         }
     )));
     rows.extend(hs.iter().map(|&h| Row::Holder(h)));

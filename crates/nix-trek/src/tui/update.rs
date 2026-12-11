@@ -300,7 +300,7 @@ fn release_name(t: &Target) -> String {
 }
 
 /// The row that previews a target.
-pub fn target_row(app: &App, i: usize) -> Line<'static> {
+pub fn target_row(app: &App, i: usize, w: usize) -> Line<'static> {
     let t = &app.theme;
     let u = &app.update;
     let Some(target) = u.targets().get(i) else {
@@ -321,10 +321,18 @@ pub fn target_row(app: &App, i: usize) -> Line<'static> {
             None => ("→", t.accent(), "see what would change"),
         }
     };
+    let what_w = what.width();
     Line::from(vec![
         Span::styled(format!("  {mark} "), style),
         Span::styled(what, t.heading()),
-        Span::styled(format!("   {note}"), t.muted()),
+        // All of it, or none.
+        Span::styled(
+            match what_w + note.width() + 7 <= w {
+                true => format!("   {note}"),
+                false => String::new(),
+            },
+            t.muted(),
+        ),
     ])
 }
 

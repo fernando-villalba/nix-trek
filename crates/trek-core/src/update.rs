@@ -474,11 +474,15 @@ pub fn preview(config: &Config, check: &Check, target: &Target) -> Result<Previe
 fn is_fetching(error: &str) -> bool {
     let e = error.to_lowercase();
     let signs = [
-        "fetch",
-        "download",
+        "unable to download",
+        "failed to fetch",
+        "failed to download",
+        "cannot fetch",
         "resolve host",
-        "connect to",
+        "could not connect",
+        "failed to connect",
         "http error",
+        "couldn't connect",
     ];
     signs.iter().any(|s| e.contains(s))
 }
@@ -792,6 +796,7 @@ mod tests {
             "unable to download 'https://x': Could not resolve host"
         ));
         assert!(!is_fetching("The option `foo' does not exist"));
+        assert!(!is_fetching("attribute 'fetchPypiLegacy' missing"));
     }
 
     #[test]

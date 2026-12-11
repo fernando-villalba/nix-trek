@@ -1038,8 +1038,9 @@ pub struct FindPackage {
     /// The command that matched, if that's why it is here.
     pub command: Option<String>,
     pub commands: Vec<String>,
-    /// This very version is in the store and something keeps it.
-    pub here: bool,
+    /// This very version is in the store and something keeps it; `null`
+    /// when the roots can't be read, so there is no telling.
+    pub here: Option<bool>,
     pub unfree: bool,
     pub broken: bool,
     pub insecure: bool,
@@ -1098,7 +1099,7 @@ pub fn find_doc(l: &Loaded, list: Option<&crate::nixpkgs::Packages>, query: &str
             version: p.version.into(),
             description: p.about.into(),
             commands: p.commands().map(String::from).collect(),
-            here: is_here(&have, &p),
+            here: l.roots_error.is_none().then(|| is_here(&have, &p)),
             unfree: p.unfree(),
             broken: p.broken(),
             insecure: p.insecure(),

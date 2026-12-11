@@ -1,9 +1,9 @@
 //! nix-trek: see what is on your Nix system, why it is there, and what
 //! removing it would free.
 //!
-//! One binary, two faces over the same queries: a full-screen TUI (no
-//! arguments) and a CLI (`status`, `roots`, `shared`, `why`, `needs`, `closure`, `impact`) with text and JSON
-//! output.
+//! One binary, two faces over the same queries: a full-screen app (no
+//! arguments) and a command line (`HELP` lists the commands), as text or
+//! JSON.
 
 mod cli;
 mod settings;
@@ -168,8 +168,9 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
     let mut words = words.into_iter();
     let name = words.next().unwrap_or("tui".into());
     let mut given = |switch: &str| {
-        let at = switches.iter().position(|s| *s == switch);
-        at.map(|i| switches.remove(i)).is_some()
+        let before = switches.len();
+        switches.retain(|s| *s != switch);
+        switches.len() < before
     };
     let mut what = || {
         words
@@ -352,7 +353,7 @@ fn main() -> ExitCode {
         Ok(a) => a,
         Err(e) => {
             // Usage errors are JSON too when --json was asked for.
-            let json = std::env::args().any(|a| a == "--json");
+            let json = std::env::args_os().any(|a| a == "--json");
             return fail(json, "usage", &e, 2);
         }
     };
@@ -597,13 +598,13 @@ fn find(run: &Run, q: &str, update: bool) -> Result<ExitCode, ExitCode> {
     if q.is_empty() {
         return Ok(ExitCode::SUCCESS);
     }
-    let l = run.load()?;
+    let (l, code) = run.load_anyway()?;
     let doc = report::find_doc(&l, list.as_ref(), q);
     run.print(&doc, || cli::find(&doc, &run.painter, run.plain));
     if run.plain && !run.json && list.is_none() {
         eprintln!("nix-trek: only the store was searched; --update gets the list of nixpkgs");
     }
-    Ok(ExitCode::SUCCESS)
+    Ok(code)
 }
 
 fn preview(run: &Run, release: bool) -> ExitCode {
@@ -808,7 +809,7 @@ mod tests {
     fn commands_and_their_options() {
         assert_eq!(cmd(""), Cmd::Tui);
         assert_eq!(cmd("status --watch"), Cmd::Status { watch: true });
-        assert_eq!(cmd("--watch status"), Cmd::Status { watch: true });
+        assert_eq!(cmd("--watch status --watch"), Cmd::Status { watch: true });
         assert_eq!(
             cmd("cleanup --older-than 30d --yes"),
             Cmd::Cleanup {

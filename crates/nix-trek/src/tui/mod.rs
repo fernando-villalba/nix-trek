@@ -700,7 +700,10 @@ mod tests {
         press(&mut app, KeyCode::Enter);
         let out = render(&mut app, 140, 40);
         assert!(out.contains("SHARED BY"), "{out}");
-        assert!(out.contains("removing all of them frees it"), "{out}");
+        assert!(
+            out.contains("it goes when they all do, and programs exit"),
+            "{out}"
+        );
         assert!(out.contains("biggest first"), "{out}");
         // c offers the roots of its biggest path and nix-trek shared.
         press(&mut app, KeyCode::Esc);
@@ -1048,6 +1051,21 @@ mod tests {
     fn answer(a: &mut App, x: update::Answer) {
         // The rounds so far: one, from opening the page.
         a.on_msg(app::Msg::Update(1, Box::new(x)));
+    }
+
+    #[test]
+    fn a_reload_leaves_the_cursor_on_the_sharing_map() {
+        let mut a = app();
+        to_roots(&mut a);
+        while !matches!(a.selected_row(), Some(app::Row::Group(_))) {
+            press(&mut a, KeyCode::Down);
+        }
+        let on = a.selected_row().cloned();
+        // The sharing map is worked out again, after the rest.
+        a.reload_with(trek_core::fixture::loaded());
+        assert_ne!(a.selected_row(), on.as_ref());
+        a.finish_sharing();
+        assert_eq!(a.selected_row(), on.as_ref());
     }
 
     #[test]

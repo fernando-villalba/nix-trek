@@ -349,6 +349,8 @@ pub struct Level {
     pub rows: Vec<Row>,
     /// Set when the list was cut short.
     pub truncated: Option<usize>,
+    /// What the cursor was on before a reload, until it's found again.
+    on: Option<String>,
 }
 
 impl Level {
@@ -359,6 +361,7 @@ impl Level {
             offset: 0,
             rows: Vec::new(),
             truncated: None,
+            on: None,
         }
     }
 }
@@ -577,6 +580,22 @@ impl App {
         }
     }
 
+    /// What a reload does, at once and without the sharing map (tests).
+    #[cfg(test)]
+    pub fn reload_with(&mut self, data: Loaded) {
+        self.on_msg(Msg::Loaded(
+            self.data_seq + 1,
+            Box::new(Ok(Reading::new(data))),
+        ));
+    }
+
+    #[cfg(test)]
+    pub fn finish_sharing(&mut self) {
+        let d = self.data.clone().unwrap();
+        let sh = sharing(&d.snapshot, &d.analysis);
+        self.on_msg(Msg::Sharing(self.data_seq, Box::new(sh)));
+    }
+
     /// Starts reading everything in the background.
     pub fn reload(&mut self) {
         if self.loading {
@@ -608,6 +627,8 @@ impl App {
                 if seq == self.data_seq {
                     self.sharing = Some(*sh);
                     self.rebuild_rows();
+                    // Back on the group a reload took away for a moment.
+                    self.select_named();
                 }
             }
             Msg::Update(round, a) => self.on_update(round, *a),
@@ -677,7 +698,7 @@ impl App {
                             }
                         }
                         let l = Arc::new(l);
-                        let on = self.selected_name();
+                        self.name_selections();
                         let before = self
                             .data
                             .as_ref()
@@ -716,7 +737,7 @@ impl App {
                         self.impact_cache.clear();
                         self.explorer = None;
                         self.rebuild_rows();
-                        self.select_named(on);
+                        self.select_named();
                         self.want_config();
                         if !first && self.cleaning.is_none() {
                             self.toast("refreshed".into());
@@ -860,22 +881,45 @@ impl App {
                 let t = d.analysis.holders.get(*h)?.target;
                 d.snapshot.base_name(t).to_string()
             }
+            // A group goes by what is biggest in it.
+            Row::Group(g) => {
+                let g = self.sharing.as_ref()?.groups.get(*g as usize)?;
+                format!("group {}", d.snapshot.base_name(g.biggest))
+            }
             r => d.snapshot.base_name(r.path()?).to_string(),
         })
     }
 
-    fn selected_name(&self) -> Option<String> {
-        self.row_name(self.selected_row()?)
+    /// Notes what the cursor is on, on every page of the trail.
+    fn name_selections(&mut self) {
+        let on: Vec<Option<String>> = self
+            .stack
+            .iter()
+            .map(|l| self.row_name(l.rows.get(l.selected)?))
+            .collect();
+        for (l, name) in self.stack.iter_mut().zip(on) {
+            // Not found again yet, maybe.
+            l.on = name.or(l.on.take());
+        }
     }
 
-    /// The same thing again, if it's still there.
-    fn select_named(&mut self, name: Option<String>) {
-        if name.is_none() || self.selected_name() == name {
-            return;
-        }
-        let mut rows = self.level().rows.iter();
-        if let Some(at) = rows.position(|r| self.row_name(r) == name) {
-            self.level_mut().selected = at;
+    /// Puts the cursors back, where what they were on is there.
+    fn select_named(&mut self) {
+        for i in 0..self.stack.len() {
+            let l = &self.stack[i];
+            let Some(name) = &l.on else { continue };
+            let is = |r: &Row| self.row_name(r).as_ref() == Some(name);
+            // The same thing can be in a list twice: stay if it's here.
+            let here = l.rows.get(l.selected).is_some_and(is);
+            let at = match here {
+                true => Some(l.selected),
+                false => l.rows.iter().position(is),
+            };
+            if let Some(at) = at {
+                let l = &mut self.stack[i];
+                l.selected = at;
+                l.on = None;
+            }
         }
     }
 
@@ -883,6 +927,7 @@ impl App {
 
     pub fn move_by(&mut self, delta: isize) {
         let l = self.level_mut();
+        l.on = None;
         if l.rows.is_empty() {
             return;
         }

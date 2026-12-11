@@ -473,7 +473,11 @@ pub fn find(doc: &report::FindDoc, p: &Painter, plain: bool) -> String {
             Some(c) => format!("has the command {c}"),
             None => f.description.clone(),
         };
-        let here = if f.here { "  (you have it)" } else { "" };
+        let here = if f.here == Some(true) {
+            "  (you have it)"
+        } else {
+            ""
+        };
         let _ = writeln!(
             o,
             "  {}  {}{}",
