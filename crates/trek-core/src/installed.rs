@@ -302,22 +302,20 @@ pub fn read_config(config: &Config) -> Result<Origins, String> {
 }
 
 /// A command that has Nix evaluate something of a config's, as JSON, and
-/// build or change nothing. Which something is for the caller to add.
+/// build or change nothing. Which something is for the caller to add: for
+/// a flake, of its `nixosConfigurations` on the command line, as a rebuild
+/// reads them (and as purely).
 pub(crate) fn reader(config: &Config) -> Command {
     let mut c;
     match config {
         Config::File => {
             c = Command::new("nix-instantiate");
-            c.args(["--eval", "--strict", "--json", "--readonly-mode"])
-                .env_remove("NIX_TREK_CONFIG_DIR");
+            c.args(["--eval", "--strict", "--json", "--readonly-mode"]);
         }
-        Config::Flake { dir, name } => {
+        Config::Flake { .. } => {
             c = Command::new("nix");
             c.args(["--extra-experimental-features", "nix-command flakes"])
-                .args(["eval", "--json", "--impure", "--read-only"])
-                .arg("--no-write-lock-file")
-                .env("NIX_TREK_CONFIG_DIR", dir)
-                .env("NIX_TREK_CONFIG_NAME", name);
+                .args(["eval", "--json", "--read-only", "--no-write-lock-file"]);
         }
     }
     c.args(["--option", "allow-import-from-derivation", "false"])
@@ -329,8 +327,8 @@ pub(crate) fn reader(config: &Config) -> Command {
 /// Makes `reader`s for what needs the flake itself, its inputs and where
 /// its files are, rather than only its systems: those take
 /// `builtins.getFlake` of the flake as Nix resolves it from its folder,
-/// asked once. They are kept offline: they can't download, and nothing
-/// they read can leave.
+/// asked once, which takes `--impure`. So they are kept offline: they
+/// can't download, and nothing they read can leave.
 pub(crate) struct Reader<'a> {
     config: &'a Config,
     /// `None` for `Config::File`.
@@ -348,12 +346,15 @@ impl<'a> Reader<'a> {
 
     pub fn command(&self) -> Command {
         let mut c = reader(self.config);
-        match &self.flake {
-            Some(f) => {
-                c.env("NIX_TREK_FLAKE_URL", &f.url);
+        match (self.config, &self.flake) {
+            (Config::Flake { dir, name }, Some(f)) => {
+                c.arg("--impure")
+                    .env("NIX_TREK_FLAKE_URL", &f.url)
+                    .env("NIX_TREK_CONFIG_DIR", dir)
+                    .env("NIX_TREK_CONFIG_NAME", name);
                 crate::flake::offline(&mut c);
             }
-            None => crate::flake::no_network(&mut c),
+            _ => crate::flake::no_network(&mut c),
         }
         c
     }

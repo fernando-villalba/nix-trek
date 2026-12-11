@@ -576,37 +576,68 @@ fn evaluate(
     target: Option<&Target>,
     checks: bool,
 ) -> Result<Look, String> {
-    let expr = include_str!("preview.nix");
-    let mut cmd = crate::installed::reader(config);
+    let whole = target.is_some_and(|t| t.kind == Kind::Rebuild);
     // An update downloads another nixpkgs. Your config as it is needs
     // nothing downloaded.
     let other = target.filter(|t| t.kind != Kind::Rebuild);
-    match config {
-        Config::File => {
-            if let Some(t) = other {
-                cmd.arg("-I").arg(format!("nixpkgs={}", t.url));
+    let host = match config {
+        Config::File => "null".to_string(),
+        Config::Flake { name, .. } => crate::flake::string(name),
+    };
+    let expr = format!(
+        "({}) {{ host = {host}; checks = {checks}; whole = {whole}; }}",
+        include_str!("preview.nix")
+    );
+    let command = |impure: bool| {
+        let mut cmd = crate::installed::reader(config);
+        match config {
+            Config::File => {
+                if let Some(t) = other {
+                    cmd.arg("-I").arg(format!("nixpkgs={}", t.url));
+                }
+                cmd.args(["--expr", &expr]);
             }
-            cmd.args(["--expr", expr]);
-        }
-        Config::Flake { dir, .. } => {
-            if let (Some(t), Some(i)) = (other, &check.have.input) {
-                cmd.args(["--override-input", &i.name, &t.url, "--refresh"]);
+            Config::Flake { dir, .. } => {
+                if let (Some(t), Some(i)) = (other, &check.have.input) {
+                    cmd.args(["--override-input", &i.name, &t.url]);
+                    // Got already, by the first try.
+                    if !impure {
+                        cmd.arg("--refresh");
+                    }
+                }
+                if impure {
+                    cmd.arg("--impure");
+                }
+                cmd.args(["--apply", &expr]).arg(crate::flake::systems(dir));
             }
-            cmd.args(["--apply", expr])
-                .arg(format!("{dir}#nixosConfigurations"));
         }
-    }
-    match config {
-        _ if other.is_some() => {
-            cmd.args(["--option", "connect-timeout", "20"]);
+        match config {
+            _ if other.is_some() && !impure => {
+                cmd.args(["--option", "connect-timeout", "20"]);
+            }
+            Config::File => crate::flake::no_network(&mut cmd),
+            // What --impure lets it read can't then leave the machine.
+            Config::Flake { .. } => crate::flake::offline(&mut cmd),
         }
-        Config::File => crate::flake::no_network(&mut cmd),
-        Config::Flake { .. } => crate::flake::offline(&mut cmd),
+        cmd
+    };
+    // As a rebuild reads it: a config that reads files outside its flake
+    // works only with --impure, and the rebuild has to say so too. If it
+    // fails with it as well, that is the next thing to put right.
+    match crate::installed::read(command(false)) {
+        Err(e) if matches!(config, Config::Flake { .. }) && needs_impure(&e) => {
+            let mut l: Look = crate::installed::read(command(true))?;
+            l.problems.push(format!("not without --impure: {e}"));
+            Ok(l)
+        }
+        r => r,
     }
-    let whole = target.is_some_and(|t| t.kind == Kind::Rebuild);
-    cmd.env("NIX_TREK_WHOLE", if whole { "1" } else { "" })
-        .env("NIX_TREK_CHECKS", if checks { "1" } else { "" });
-    crate::installed::read(cmd)
+}
+
+/// Whether Nix failed only for want of `--impure`.
+fn needs_impure(error: &str) -> bool {
+    // "pure evaluation mode", or Lix's "pure eval mode".
+    error.contains("in pure eval") || error.contains("attribute 'currentSystem' missing")
 }
 
 /// Safe to print, and one paragraph.
@@ -881,6 +912,21 @@ mod tests {
         ));
         assert!(!is_fetching("The option `foo' does not exist"));
         assert!(!is_fetching("attribute 'fetchPypiLegacy' missing"));
+    }
+
+    #[test]
+    fn a_config_that_needs_impure_is_told_apart() {
+        assert!(needs_impure(
+            "access to absolute path '/etc' is forbidden in pure evaluation mode (use '--impure' to override)"
+        ));
+        assert!(needs_impure(
+            "access to absolute path '/etc' is forbidden in pure eval mode (use '--impure' to override)"
+        ));
+        assert!(needs_impure(
+            "in pure evaluation mode, 'fetchTarball' requires a 'sha256' argument"
+        ));
+        assert!(needs_impure("attribute 'currentSystem' missing"));
+        assert!(!needs_impure("undefined variable 'foo'"));
     }
 
     #[test]

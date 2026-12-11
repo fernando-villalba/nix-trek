@@ -7,6 +7,20 @@ use std::process::{Command, Stdio};
 
 use serde::Deserialize;
 
+/// All of a flake's systems: `dir#nixosConfigurations`.
+pub fn systems(dir: &str) -> String {
+    format!("{dir}#nixosConfigurations")
+}
+
+/// Text as a Nix string, to put in an expression.
+pub fn string(s: &str) -> String {
+    let s = s
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace("${", "\\${");
+    format!("\"{s}\"")
+}
+
 /// A flake as Nix resolves its folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Resolved {
@@ -144,6 +158,12 @@ mod tests {
         );
         assert_eq!(r.folder, None);
         assert_eq!(file_path("file:///a%2"), None);
+    }
+
+    #[test]
+    fn text_becomes_a_nix_string() {
+        assert_eq!(string("my.pc"), "\"my.pc\"");
+        assert_eq!(string("a\"b${c}\\"), "\"a\\\"b\\${c}\\\\\"");
     }
 
     #[test]

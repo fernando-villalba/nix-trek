@@ -1,20 +1,25 @@
 # The packages a NixOS config gives, with whichever nixpkgs it is evaluated
-# against, and what NixOS has to say about it. Builds nothing. For a flake
-# this is a function of its nixosConfigurations. `update.rs` runs it and
-# reads the JSON.
+# against, and what NixOS has to say about it. Builds nothing. `update.rs`
+# runs it and reads the JSON.
+#
+# `host`: which of a flake's machines; then this is a function of its
+# nixosConfigurations, read as a rebuild reads them, without --impure.
+# `null`: configuration.nix and channels.
+# `checks`: what NixOS checks before it builds a system. Asking can fail
+# where the rest doesn't.
+# `whole`: everything a rebuild would change, rather than packages alone.
+{
+  host,
+  checks,
+  whole,
+}:
 let
-  host = builtins.getEnv "NIX_TREK_CONFIG_NAME";
-  # What NixOS checks before it builds a system. Asking can fail where the
-  # rest doesn't.
-  checks = builtins.getEnv "NIX_TREK_CHECKS" != "";
   attempt =
     default: x:
     let
       r = builtins.tryEval x;
     in
     if r.success then r.value else default;
-  # Everything a rebuild would change, rather than packages alone.
-  whole = builtins.getEnv "NIX_TREK_WHOLE" != "";
   plain = s: builtins.unsafeDiscardStringContext "${s}";
   names = builtins.concatMap (
     p:
@@ -80,4 +85,4 @@ let
     else
       throw "flake.nix has no configuration called `${host}' (it has: ${toString all})";
 in
-if builtins.getEnv "NIX_TREK_CONFIG_DIR" == "" then look null (import <nixpkgs/nixos> { }) else pick
+if host == null then look null (import <nixpkgs/nixos> { }) else pick

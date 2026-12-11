@@ -1346,6 +1346,15 @@ An update is **your next generation**, so that's where it is: the row
   once": `-I nixpkgs=…` with channels, `--override-input` and
   `--no-write-lock-file` with a flake (`preview.nix`). Read-only: nothing
   is built, no import from derivation, no file of yours is written.
+- **Pure, as a rebuild is.** A flake's systems are read as
+  `nixos-rebuild --flake` reads them, without `--impure`, so a config that
+  reads files outside its flake fails here as it would there. Then it is
+  read once more with `--impure`, offline. The rebuild preview lists "not
+  without --impure" among what would stop it building; an update's lists
+  only the problems the update brings, and this one is there before it
+  too. An update's first try downloads the new nixpkgs, and with it any
+  other input that isn't on this machine yet; your config as it is is read
+  offline.
 - **Which nixpkgs:** the latest of what you follow, and, on a stable
   release, the newest release that is out and, last, unstable, with what
   moving there means: it's an option, not the next step. A flake is fetched the way its
