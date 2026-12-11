@@ -5,49 +5,28 @@ A query engine for Nix systems with two faces: a TUI and a CLI (`--json`,
 
 ## Files
 
-- `~/repos/ai-memory/nix-trek/project.md` (private repo): live state, rules
-  the user set and the release plan, shared across machines. Read it at the
-  start; update and push it when a rule or the plan changes.
 - `DESIGN.md`: the product. Change it when a decision changes.
-- `wtf-nix.md`: the master list of Nix confusions, the tool's test corpus.
-  Sessions in `~/repos/learn-nix` append to it while teaching. Keep its
-  format: one `##` entry per confusion, dated, with "In fairness" where there
-  is a counter-argument.
+- Private notes, if they're on this machine: `~/repos/ai-memory/nix-trek/`.
+  Read `project.md` there at the start: live state, rules and machines.
 
-## Machines
+## Where to run things
 
-| Machine | Use | Rules |
-|---|---|---|
-| `nix-trek` VM (OrbStack) | build, test, gc, delete generations, seed fake history | anything goes; sees this repo at `/mnt/mac/Users/fernandovillalba/repos/nix-trek`; run with `orb -m nix-trek` |
-| Mac (plain Nix 2.35) | editing; checking the Mac build | read-only against its store; never change `nix.conf` or system Nix setup |
-| Pixelbook (NixOS, x86_64, flake in `~/repos/nixos-config`) | the user's own laptop: trying nix-trek for real | **look, don't touch**: see below |
-| `nix-tutorial` VM | the learner's course machine | **read-only; never gc, delete generations or install anything** |
-
-- The `nix-trek` VM's `/etc/nixos/configuration.nix` was edited for
-  development (flakes, git, sqlite, Ghostty terminfo so `less` works); the original is `configuration.nix.orig`.
-- `nixos-rebuild switch` there exits 4 because `sys-kernel-debug.mount`
-  can't mount in a container. Harmless; the switch still applies.
-
-### On the Pixelbook
-
-It's the machine the user works on, and the one the session runs on: 2
-cores, 8 GB, slow disk, no VM to break instead. (No `orb` command means
-you're there, not on the Mac.)
-
-- **Never, without being asked to in so many words:** run a cleanup or gc,
-  delete or switch generations, rebuild, use sudo, or edit
-  `~/repos/nixos-config`. Not even to test: if something takes that, say
-  what to run and let the user run it.
-- Safe: anything that only reads, `cargo test`, and snapshots (a cleanup in
-  one is only drawn).
-- `nix run .#quick -- --flake ~/repos/nixos-config` builds much sooner than
-  `nix run .`. While fixing something, `nix develop -c cargo build` and
-  `~/.cache/nix-trek/target/debug/nix-trek` is sooner still.
-- `scripts/check.sh --quick` before a commit; the Mac runs the rest.
-- `scripts/shot.py` needs a Mac: read snapshots as text, or ask for a
-  screenshot.
-- What to try first, and what has never run on a real machine:
-  `~/repos/ai-memory/nix-trek/project.md`.
+- **The dev VM** (`nix-trek`, OrbStack, on a Mac): anything goes. Build,
+  test, gc, delete generations. `scripts/vm.sh <cmd>` runs there.
+- **Any other machine is somebody's own: look, don't touch.** No `orb`
+  command means you're on one, or on the Mac without its VM.
+  - Never, without being asked to in so many words: run a cleanup or gc,
+    delete or switch generations, rebuild, use sudo, or edit Nix's settings
+    or a NixOS config. Not even to test: if something takes that, say what
+    to run and let the user run it.
+  - Safe: anything that only reads, `cargo test`, and snapshots (a cleanup
+    in one is only drawn).
+- `nix run .#quick` builds much sooner than `nix run .`. While fixing
+  something, `nix develop -c cargo build` is sooner still.
+- `scripts/check.sh --quick` before a commit where there's no VM; a Mac with
+  one runs the rest.
+- `scripts/shot.py` needs a Mac: elsewhere read snapshots as text, or ask
+  for a screenshot.
 
 ## Working on the code
 

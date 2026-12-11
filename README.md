@@ -136,3 +136,7 @@ scripts/check.sh            # format, lints, all tests, on the Mac and the dev V
 `NIX_TREK_SNAPSHOT=120x40 NIX_TREK_KEYS="enter,down,print" nix-trek`
 renders the app as text without a terminal, for reviews and tests.
 `NIX_TREK_TIMINGS=1` prints how long each phase took.
+
+## License
+
+[MIT](LICENSE)

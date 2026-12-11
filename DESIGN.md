@@ -4,9 +4,6 @@ A terminal app that makes a Nix system **legible**. You open it and see what is
 on the machine, why each thing is there, and what happens if you remove it.
 You don't have to piece that together from a dozen commands.
 
-Source material: [`wtf-nix.md`](wtf-nix.md) (confusions and gaps logged while
-learning Nix). This document turns them into a product.
-
 ---
 
 ## 1. The one question
@@ -23,7 +20,7 @@ flag.** The full-screen app is the face most people will see, but every
 answer it shows is also available as a command, in text or JSON, for
 scripts, agents and desktop widgets (section 8).
 
-The second tool from the notes, the **assertion tool** for agents and CI,
+A second tool, an **assertion tool** for agents and CI,
 asks a different question (*does this built config contain what I
 intended?*). It stays separate for now, but it will use the same query
 layer. Whether it becomes `nix-trek check` or its own binary is an open
@@ -44,8 +41,7 @@ explanations sit one key away, not on screen by default.
 
 ## 2. What makes it different
 
-Nothing else does these. They are the product (from the notes' "parts
-nobody does"):
+These are the product:
 
 1. **Sizes that add up.** Shared space goes to no single root, so the
    breakdown sums to the store total.
@@ -76,8 +72,8 @@ nobody does"):
 ### Closures and roots: what must be covered
 
 Browsing closures and finding what holds disk space are core jobs, so the
-coverage has to be complete. The confusions logged in `wtf-nix.md` while
-doing these jobs are the acceptance tests.
+coverage has to be complete. The confusions people run into while doing
+these jobs are the acceptance tests.
 
 #### Must do
 
@@ -140,7 +136,7 @@ root), then the shared space grouped by **exactly** which roots keep it.
 Each one is a test on the dev VM's seeded store: the screen must answer it
 in one look.
 
-| Logged confusion (`wtf-nix.md`) | Our answer |
+| Confusion | Our answer |
 |---|---|
 | why-depends as 53 full routes of ~200 characters, the deciding line last | direct users first, collapsed, verdict line on top |
 | "what is actually big across the store?" needed hand-written SQL | overview of the whole store, sizes that add up |
@@ -157,8 +153,7 @@ in one look.
 1. **New CLI first** (`nix path-info`, `nix store gc`, `nix why-depends`).
    **Old CLI only when the new one can't do the job** (`nix-store --gc
    --print-roots`, `--print-dead`, `-q --referrers`), with a note saying so:
-   *"no `nix` equivalent; this is the old command"*. Each of those notes is a
-   `wtf-nix.md` entry made visible.
+   *"no `nix` equivalent; this is the old command"*.
 2. **Runnable on this machine.** The new CLI is still behind
    `experimental-features = nix-command`. If it isn't enabled here, a copied
    `nix path-info …` just fails. So we check `nix config show
@@ -296,11 +291,11 @@ The UI ideas we're building on, and what each one becomes here.
 - **Calm by default, dense on demand.** First screen: under ten numbers. You
   drill in for the rest.
 - **One selection, many lenses.** Selecting something updates the Inspector,
-  the trail and the command behind `c` together. Same idea as the notes' "selected
+  the trail and the command behind `c` together. Same idea as the "selected
   item highlighted in all three columns".
 - **Colour encodes state, never decoration.** Live, shared, garbage, current
   and at risk each get a fixed colour. Nothing else is coloured.
-- **A shape never changes meaning** (rule from the notes). One glyph per
+- **A shape never changes meaning**. One glyph per
   kind, in every view.
 - **Motion means work.** Spinners turn, and boxes leave the map, only while
   Nix is doing something. Nothing moves when idle.
@@ -521,8 +516,8 @@ definition of `environment.systemPackages`, the file it is in.
 | other people's profiles, or any whose current generation can't be seen | not listed |
 
 - **Sizes go on groups of generations** (2026-12-11), not on each one. It
-  first said what each frees alone, which was true and misleading: on the
-  Pixelbook seven rows added up to 420 MiB and freed 12.5 GiB together,
+  first said what each frees alone, which was true and misleading: on a
+  real laptop seven rows added up to 420 MiB and freed 12.5 GiB together,
   because old generations mostly share with each other. A running total
   ("with all older ones") misled too: a tick box is about its own row. So
   generations from the same nixpkgs (its date is in the system's name) are a
@@ -651,8 +646,8 @@ every key, and what nix-trek can't see come last.
 The sections below are the original sketches, kept for the parts still to
 come.
 
-Five views for the MVP. Rebuild (view 6 in the notes) waits: `nh` and `nom`
-already cover it, and it is not part of the one question.
+Five views for the MVP. Rebuild isn't one: it is not part of the one
+question.
 
 ### The config page (2026-12-11)
 
@@ -728,7 +723,7 @@ config; it never edits one (`c` has the command).
 
 ### ² Generations: the three-layer picture
 
-The notes' own diagram becomes the view. Select a generation and all three
+The diagram becomes the view. Select a generation and all three
 columns light up.
 
 ```
@@ -824,7 +819,7 @@ not its immediate parents; those are "used directly by".
 **Search (`s`)** looks through the whole store by name as you type, live paths
 first, biggest first; Enter finishes typing, then `w` or Enter as anywhere.
 
-The original sketch of the why tab, from the notes' mockup, which the
+The original sketch of the why tab, which the
 view above grew from:
 
 ```
@@ -1052,7 +1047,7 @@ equally. What actually decides it:
 | | **Rust** (ratatui) | Go (bubbletea + lipgloss) | Haskell (brick) |
 |---|---|---|---|
 | Looks out of the box | very good; canvas, braille, gradients; you style it all | best defaults; polish comes free | plain |
-| Nix ecosystem | `nh`, `dix`, `nix-du`, `nix-btm` are Rust; `nix-compat` crate parses store paths, NARs, derivations | little | `nom`, `nix-tree` |
+| Nix ecosystem | `nix-compat` crate parses store paths, NARs, derivations | little | some |
 | Graph work (50k+ paths, shared-space credit, dominators) | `petgraph`, tight memory | fine | fine |
 | Shared core for the assertion tool | a library crate both binaries link | a package; also fine | fine |
 | Iteration speed | slower | fastest | slow |
@@ -1087,17 +1082,7 @@ read-only. Do everything else, and every change, through the `nix`
 command.** The tool never writes to the store or its database, so it cannot
 break anything that Nix would not break itself.
 
-#### What existing tools do (source read 2026-12-09)
-
-| Tool | How it gets the store graph |
-|---|---|
-| `dix` (Rust) | **SQLite, read-only**, with `nix` command fallback if the DB query fails |
-| `nix-du` (Rust) | **links Nix's C++ library** (`libnixstore`) through a C++ wrapper |
-| `nix-tree` (Haskell) | `nix path-info --json` subprocess |
-| `nix-sweep` (Rust) | `nix-store` subprocess, plus reading `/nix/var/nix/gcroots` symlinks |
-| `nh` (Rust) | `nix` subprocess |
-
-So there are three approaches in the wild, and a fourth possible one:
+There are four ways to get the store graph:
 
 | Approach | Speed | Breaks when… | Verdict |
 |---|---|---|---|
@@ -1249,20 +1234,17 @@ deletes it.
 
 ## 13. Development setup
 
-A dedicated VM for development, and the course VM as a read-only reality
-check.
+A dedicated VM for development.
 
 | Where | What runs there | Rules |
 |---|---|---|
 | **`nix-trek` VM** (OrbStack, NixOS 25.11, Nix 2.31, flakes on) | building, tests, gc, deleting generations, seeding fake history | anything goes; rebuild it from scratch whenever |
 | **Mac** (plain Nix 2.35) | editing; checking the Mac build works | read-only against the Mac's store |
-| **`nix-tutorial` VM** (the course) | occasional runs against a real, messy store | **read-only, never destructive** |
 
 - **Why a separate VM:** it can mount this repo (file sharing on), so
   `cargo` runs inside it on the real source with no syncing. It can hold the
   Rust toolchain. And the gc and delete features can be tested for real.
-  None of that is safe on the course VM: a gc there costs the 50-minute
-  Flox build, among other things.
+  None of that is safe on a machine somebody uses.
 - **Toolchain from a flake dev shell** (`nix develop`) in this repo, so the
   same toolchain works in the VM and on the Mac.
 - **A seed script** (`scripts/seed.sh`) builds a realistic store in the dev
@@ -1270,16 +1252,12 @@ check.
   dev shell root. A fresh VM's store is boring; a scripted one is
   reproducible, and gives tests known answers ("generation 3 frees 52 MiB
   alone").
-- **The course VM still matters:** its store holds every confusion logged in
-  `wtf-nix.md`, built by a real person learning. Run the finished binary there
-  read-only, copied over `ssh nix-tutorial@orb`, to check against reality.
 
 ---
 
 ## 14. Permissions and limits
 
-The rule from `wtf-nix.md` applies to the tool itself: **never fail
-silently.** If nix-trek can't see or do something, it says what, why, and
+**Never fail silently.** If nix-trek can't see or do something, it says what, why, and
 how to get it.
 
 ### Hidden data is marked, never dropped
@@ -1401,7 +1379,7 @@ An update is **your next generation**, so that's where it is: the row
 | Provenance | a set of origins per package, each with a confidence; file level first |
 | Name | `nix-trek` (provisional) |
 | Views (MVP) | overview, generations, packages, store, roots & garbage |
-| Rebuild view | not in MVP (`nh` + `nom` cover it) |
+| Rebuild view | not in MVP: not part of the one question |
 | Safety | read-only by default; every destructive action previews its effect and shows its command |
 | Platforms | NixOS first; Mac (plain Nix) works for everything not NixOS-specific |
 | Data | store graph from SQLite, read-only; roots, eval and every write through `nix`; automatic CLI fallback |
@@ -1411,7 +1389,7 @@ An update is **your next generation**, so that's where it is: the row
 | Permissions | never fail silently; mark hidden data; elevate Nix's one command (`sudo nix-store --gc --print-roots`), never nix-trek; running as root allowed, flagged, no files written |
 | Configuration | flags > environment (`NIX_TREK_*`) > optional config file > defaults; one table generates all three; `nix-trek config` shows where each value came from |
 | Update preview | the generation above the current one; nothing checked or fetched until asked; yours first |
-| Dev setup | dedicated `nix-trek` VM for building and destructive tests, seeded by script; Mac and `nix-tutorial` read-only |
+| Dev setup | dedicated `nix-trek` VM for building and destructive tests, seeded by script; the Mac's store is read-only |
 
 ### Open
 
@@ -1535,13 +1513,11 @@ the screens.
 5. ~~**Find anything**: search that also answers "which package gives me
    `pg_isready`?".~~ Done (section 7).
 6. ~~**Update preview**: what an update would change.~~ Done (section 15).
-7. ~~**After looking at what other tools do** (2026-12-11): preview your own
+7. ~~**More of the one question** (2026-12-11): preview your own
    edits; go back to a generation and compare any two; the config page
    (flakes, Home Manager); what an update would take; old projects and
    /boot in a cleanup.~~ Done.
-8. **Try it all on a real machine**: the user's Pixelbook. Everything so far
-   has only run in VMs.
-9. **Go public**: only when the user says so. Until then, not a next step.
+8. ~~**Try it all on a real machine**.~~ Done 2026-12-11.
 
 ### Later (ideas worth keeping)
 
@@ -1557,5 +1533,5 @@ the screens.
 - **Compare any two closures**: generations, a flake change, two hosts.
 - **Allocated disk size** with hard links counted once.
 
-Test corpus: every confusion logged in `wtf-nix.md`. Each one should be
-answerable from a single screen.
+The test of it all: each confusion in section 2 should be answerable from a
+single screen.
