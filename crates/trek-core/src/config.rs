@@ -8,7 +8,7 @@ use std::time::SystemTime;
 use serde::{Deserialize, Serialize};
 
 use crate::format::plural;
-use crate::installed::{Config, Reader, explain, read};
+use crate::installed::{Config, Reader, explain};
 use crate::roots::{Context, printable, tilde};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -497,7 +497,7 @@ fn read_settings(config: &Config) -> Result<YourConfig, String> {
             .env("NIX_TREK_VALUES", yes(values))
             .env("NIX_TREK_INLINE", yes(inline))
             .env("NIX_TREK_HOME", yes(home));
-        read(cmd)
+        reader.read(cmd)
     };
     // Asking for less: without Home Manager's part, then without what's
     // written in flake.nix (with Home Manager's, then without), then

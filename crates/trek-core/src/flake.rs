@@ -37,6 +37,8 @@ pub(crate) struct Resolved {
     /// The folder Nix copies into the store: the top of the Git repo, or
     /// the flake's own folder outside Git. `None`: it isn't on this machine.
     pub folder: Option<String>,
+    /// Where it's copied to.
+    pub store: Option<String>,
 }
 
 /// The flake in `dir`, as Nix resolves it from the command line.
@@ -89,6 +91,7 @@ struct Metadata {
     #[serde(rename = "resolvedUrl")]
     url: String,
     resolved: Place,
+    path: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -110,6 +113,7 @@ impl Metadata {
         Resolved {
             url: self.url,
             folder,
+            store: self.path,
         }
     }
 }
@@ -153,10 +157,11 @@ mod tests {
         assert_eq!(r.folder.as_deref(), Some("/home/me/my café"));
         // Outside Git, the flake's own folder.
         let r = parse(
-            r#"{"resolvedUrl":"path:/home/me/nixos",
+            r#"{"resolvedUrl":"path:/home/me/nixos","path":"/nix/store/a-source",
                 "resolved":{"path":"/home/me/nixos","type":"path"}}"#,
         );
         assert_eq!(r.folder.as_deref(), Some("/home/me/nixos"));
+        assert_eq!(r.store.as_deref(), Some("/nix/store/a-source"));
         // Not on this machine at all.
         let r = parse(
             r#"{"resolvedUrl":"github:me/cfg",

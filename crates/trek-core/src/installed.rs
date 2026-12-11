@@ -423,7 +423,7 @@ pub fn read_config(config: &Config) -> Result<Origins, String> {
         let mut cmd = reader.command();
         cmd.args(["--expr", include_str!("origins.nix")])
             .env("NIX_TREK_SWITCHES", if switches { "1" } else { "" });
-        let mut e: Evaluated = read(cmd)?;
+        let mut e: Evaluated = reader.read(cmd)?;
         if let Some(f) = &reader.flake {
             e.inputs = input_paths(&f.url);
         }
@@ -536,15 +536,51 @@ impl<'a> Reader<'a> {
         }
         c
     }
+
+    /// Runs one of its commands. What went wrong says the file and line,
+    /// when it's in a file of yours.
+    pub fn read<T: serde::de::DeserializeOwned>(&self, cmd: Command) -> Result<T, String> {
+        read_with(cmd, |stderr| self.complaint(stderr))
+    }
+
+    fn complaint(&self, stderr: &str) -> String {
+        let said = complaint(stderr);
+        match place(stderr).and_then(|(file, line)| Some((self.yours(&file)?, line))) {
+            Some((file, line)) => format!("{said} ({file}, line {line})"),
+            None => said,
+        }
+    }
+
+    /// What to call a file Nix names, if it's one of yours: in the copy of
+    /// your flake, or a file outside the store. Not one of nixpkgs': a
+    /// line in the module system says nothing of where the mistake is.
+    fn yours(&self, file: &str) -> Option<String> {
+        match &self.flake {
+            Some(f) => {
+                let rest = file.strip_prefix(f.store.as_deref()?)?.strip_prefix('/')?;
+                Some(printable(rest))
+            }
+            None => (!file.starts_with("/nix/store/"))
+                .then(|| crate::roots::tilde(file, &crate::roots::Context::detect())),
+        }
+    }
 }
 
 /// Runs a `reader`.
-pub(crate) fn read<T: serde::de::DeserializeOwned>(mut cmd: Command) -> Result<T, String> {
+pub(crate) fn read<T: serde::de::DeserializeOwned>(cmd: Command) -> Result<T, String> {
+    read_with(cmd, complaint)
+}
+
+/// Runs a command, and says what went wrong as `said` has it.
+fn read_with<T: serde::de::DeserializeOwned>(
+    mut cmd: Command,
+    said: impl Fn(&str) -> String,
+) -> Result<T, String> {
     let out = cmd
         .output()
         .map_err(|e| format!("could not run Nix: {e}"))?;
     if !out.status.success() {
-        return Err(complaint(&String::from_utf8_lossy(&out.stderr)));
+        return Err(said(&String::from_utf8_lossy(&out.stderr)));
     }
     serde_json::from_slice(&out.stdout).map_err(|e| format!("did not understand Nix's answer: {e}"))
 }
@@ -559,6 +595,17 @@ pub(crate) fn complaint(stderr: &str) -> String {
         .rfind(|l| !l.is_empty());
     let last = last.map(|l| l.trim_end_matches(" Definition values:"));
     printable(last.unwrap_or("Nix could not evaluate it"))
+}
+
+/// Where Nix says its last error is: the `at file:line:column:` after it.
+fn place(stderr: &str) -> Option<(String, u32)> {
+    let lines: Vec<&str> = stderr.lines().map(str::trim).collect();
+    let last = lines.iter().rposition(|l| l.starts_with("error:"))?;
+    let at = lines[last + 1..].iter().find(|l| !l.is_empty())?;
+    let at = at.strip_prefix("at ")?.strip_suffix(':')?;
+    let mut parts = at.rsplitn(3, ':');
+    let (_column, line, file) = (parts.next()?, parts.next()?, parts.next()?);
+    Some((file.to_string(), line.parse().ok()?))
 }
 
 /// Nix's complaint about a config, with what to do about it when it's one
@@ -1551,6 +1598,34 @@ mod tests {
         let v2 = format!(r#"{{"elements":[{{"storePaths":["{jq}"]}}],"version":2}}"#);
         assert_eq!(parse_manifest(&v2)["jq"], "a store path");
         assert!(parse_manifest("nonsense").is_empty());
+    }
+
+    #[test]
+    fn an_error_in_a_file_of_yours_says_where() {
+        let config = Config::Flake {
+            dir: "/home/me/cfg".into(),
+            name: "pc".into(),
+            exact: true,
+        };
+        let reader = Reader {
+            config: &config,
+            flake: Some(crate::flake::Resolved {
+                url: "path:/home/me/cfg".into(),
+                folder: Some("/home/me/cfg".into()),
+                store: Some("/nix/store/abc-source".into()),
+            }),
+        };
+        let said = |stderr: &str| reader.complaint(stderr);
+        let e = "error:\n       … while calling\n         at /nix/store/n-source/lib/modules.nix:1:2:\n\n       error: undefined variable 'foo'\n       at /nix/store/abc-source/hosts/pc.nix:5:17:\n            4| {\n";
+        assert_eq!(said(e), "undefined variable 'foo' (hosts/pc.nix, line 5)");
+        // Not where in nixpkgs.
+        let e = "error: infinite recursion encountered\n       at /nix/store/n-source/lib/modules.nix:809:9:\n";
+        assert_eq!(said(e), "infinite recursion encountered");
+        assert_eq!(
+            place("error: x\n  at a:b.nix:3:4:"),
+            Some(("a:b.nix".into(), 3))
+        );
+        assert_eq!(place("error: x"), None);
     }
 
     #[test]

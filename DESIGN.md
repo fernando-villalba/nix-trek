@@ -768,6 +768,10 @@ config; it never edits one (`c` has the command).
   month and a year in its name say when), a nixpkgs over 60 days old, and
   several versions of one thing, with the `follows` line that would leave
   one. It says that `follows` isn't always better.
+- **When it can't be read**, Nix's last error says why, with the file and
+  line when Nix places it in a file of yours (Installed's says so too). A
+  place in nixpkgs isn't given: a line of the module system says nothing of
+  where the mistake is.
 - It's read again by itself when one of the files is edited (or was while
   it was read). When it can't be read, the error stays, without the page
   jumping, until a reading works: it's read again when a file is edited, and
