@@ -620,15 +620,24 @@ fn place_row<'a>(cx: &RowCtx<'a>, i: &usize) -> Line<'a> {
         return Line::default();
     };
     use trek_core::installed::Kind;
-    let mut note = match p.kind {
-        Kind::Config => format!("what you listed or switched on · {}", place_note(p)),
-        Kind::Nixos => format!("what it adds by itself · {}", place_note(p)),
-        _ => place_note(p),
-    };
+    let mut note = place_note(p);
     if cx.app.asked == Asked::Reading && p.kind == Kind::System {
         note.push_str(" · reading your config…");
     }
-    super::home::section(t, &format!("  {}", p.title), &note, w)
+    let name = format!("  {}", p.title);
+    // What the group is, after the count, and only whole.
+    let why = match p.kind {
+        Kind::Config => Some("what you listed or switched on"),
+        Kind::Nixos => Some("what it adds by itself"),
+        _ => None,
+    };
+    let room = w.saturating_sub(name.width() + 3);
+    if let Some(why) = why.map(|why| format!("{note} · {why}"))
+        && why.width() <= room
+    {
+        note = why;
+    }
+    super::home::section(t, &name, &note, w)
 }
 
 fn package_row<'a>(cx: &RowCtx<'a>, r: &PkgRow) -> Line<'a> {

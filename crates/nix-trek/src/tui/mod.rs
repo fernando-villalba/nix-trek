@@ -2161,6 +2161,34 @@ mod tests {
     }
 
     #[test]
+    fn installed_headings_keep_their_count() {
+        use trek_core::installed::{Config, Origin, Origins};
+        let mut a = app();
+        a.config = Some(Config::File);
+        press(&mut a, KeyCode::Char('2'));
+        let by = [("firefox", "configuration.nix")];
+        let by = by.map(|(n, f)| (n.to_string(), Origin::Listed { file: f.into() }));
+        a.on_msg(app::Msg::Config(Ok(Origins {
+            system_path: "other".into(),
+            by: by.into_iter().collect(),
+            ..Default::default()
+        })));
+        for (w, h) in [(60, 16), (80, 24), (100, 30), (137, 41), (320, 75)] {
+            let s = render(&mut a, w, h);
+            let heading = s.lines().find(|l| l.contains("your system config"));
+            let heading = heading.unwrap_or_else(|| panic!("{w}x{h}:\n{s}"));
+            assert!(heading.contains("1 package"), "{w}x{h}: {heading}");
+            // Said whole, or not at all.
+            assert!(!heading.contains('…'), "{w}x{h}: {heading}");
+        }
+        let s = render(&mut a, 320, 75);
+        assert!(
+            s.contains("1 package · what you listed or switched on"),
+            "{s}"
+        );
+    }
+
+    #[test]
     fn a_generation_says_what_changed() {
         let mut a = app();
         press(&mut a, KeyCode::Char('3'));
