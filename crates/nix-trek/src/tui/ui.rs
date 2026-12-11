@@ -498,6 +498,11 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
     }
     // Only the keys that work on the selected row: a key that would just
     // say "select a root" is left out.
+    let compare = app
+        .compare_with()
+        .map_or(String::new(), |g| format!("compare with {}", g.number));
+    let selected = app.selected_generation();
+    let unmark = selected.is_some_and(|(_, g)| app.is_marked(g));
     let mut keys: Vec<(&str, &str)> = vec![("↑↓", "move")];
     let cleanup = app.level().view == View::Cleanup;
     let found = app.found().is_some();
@@ -528,7 +533,8 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
         View::Cleanup => keys.extend([("a", "all older"), ("d", "by date"), ("x", "clean up")]),
         View::Generations => {
             if app.compare_with().is_some() {
-                keys.push(("d", "compare"));
+                keys.push(("d", &compare));
+                keys.push(("space", if unmark { "unmark" } else { "mark" }));
             }
             keys.push(("x", "clean up"));
         }
@@ -566,7 +572,7 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
             + 1
     };
     for drop in [
-        "u", "y", "r", "1-4", "s", "i", "/", "b", "f", "c", "w", "a", "d",
+        "u", "y", "r", "1-4", "s", "space", "i", "/", "b", "f", "c", "w", "a", "d",
     ] {
         if width(&keys) <= area.width as usize {
             break;

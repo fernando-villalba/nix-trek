@@ -1256,8 +1256,10 @@ mod tests {
         press(&mut a, KeyCode::Down);
         press(&mut a, KeyCode::Char(' '));
         let s = render(&mut a, 137, 41);
-        assert!(s.contains("⇄ marked"), "{s}");
+        assert!(s.contains("⇄ marked") && s.contains("space unmark"), "{s}");
         press(&mut a, KeyCode::Up);
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("d compare with 0  space mark"), "{s}");
         press(&mut a, KeyCode::Char('d'));
         assert_eq!(a.comparing(), Some((0, 1)));
         press(&mut a, KeyCode::Esc);
