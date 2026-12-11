@@ -161,6 +161,11 @@ pub fn rows(page: &Page, has_config: bool, ask: bool) -> Vec<Row> {
         }
         return rows;
     };
+    if let Some(p) = &c.problem {
+        gap(&mut rows);
+        rows.push(Row::divider("Home Manager's part can't be read", ""));
+        rows.push(Row::Said(p.clone()));
+    }
     for (i, f) in c.files.iter().enumerate() {
         gap(&mut rows);
         let n = plural(f.settings.len() as u64, "setting", "settings");
@@ -170,6 +175,10 @@ pub fn rows(page: &Page, has_config: bool, ask: bool) -> Vec<Row> {
             (_, true) => "no settings of its own".into(),
             (true, _) => format!("{n}, found by NixOS's installer"),
             _ => n,
+        };
+        let note = match f.home() {
+            Some(who) => format!("{note}, Home Manager for {who}"),
+            None => note,
         };
         rows.push(Row::divider(&f.name, &note));
         let groups = f.groups();
@@ -325,10 +334,18 @@ pub fn card(t: &Theme, c: &YourConfig, f: &File, s: &Setting, w: usize) -> Vec<L
     }
     let at = s.line.map(|l| format!(", line {l}")).unwrap_or_default();
     row("in", &format!("{}{at}", f.name));
+    if let Some(who) = &s.home {
+        row("for", &format!("{who}, by Home Manager"));
+    }
     let meaning = c.meaning(s);
     if let Some(m) = meaning {
         let others: Vec<&str> = m.set_by.iter().map(|o| o.as_str()).collect();
-        let others: Vec<&str> = others.into_iter().filter(|o| *o != f.name).collect();
+        let others: Vec<&str> = others
+            .into_iter()
+            .filter(|o| *o != f.name)
+            // It may be this very setting, by the wrong name.
+            .filter(|o| s.sure || !c.files.iter().any(|f| f.name == *o))
+            .collect();
         let what = match s.option.as_ref() == Some(&s.name) {
             true => "also set in",
             false => "",

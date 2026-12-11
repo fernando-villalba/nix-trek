@@ -621,13 +621,20 @@ config; it never edits one (`c` has the command).
   are caught by running it once more with a `nixosSystem` that does nothing
   but return what it was given; where each was written says whether it's
   yours. When that fails (a flake that builds its machines some other way)
-  the page says what's missing, as it does for Home Manager.
+  the page says what's missing.
+- **Home Manager** (2026-12-11), when it's part of a NixOS config: each
+  person's modules are evaluated apart, and NixOS passes that on
+  (`valueMeta`, since 25.11), so they're read just like NixOS's own. Its
+  options share names with NixOS's, so they're kept under
+  `home-manager.users.<name>.`. On its own (`~/.config/home-manager`) it
+  isn't read; the page says so.
 - **Settings that seem to do nothing** come first, under "worth a look":
   inside an `if` that isn't true; overruled, when the file isn't among those
   NixOS still lists for the option once the louder ones have won
   (`mkForce`, `mkDefault`); or under a switch that is off
   (`services.nginx.virtualHosts` without `services.nginx.enable`), which is
-  only *probably* nothing, since a few options are used without it. A
+  only *probably* nothing, since a few options are used without it (so
+  `xdg.enable` and others that broad don't count). A
   setting that is what it would be anyway says "as normal". Never
   `system.stateVersion`: that has to stay.
 - **A flake's inputs** come from `flake.lock` alone, so they're there at

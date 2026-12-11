@@ -50,10 +50,6 @@ let
 
   # --- your files -------------------------------------------------------------
 
-  flat = g: [ (plain g.key) ] ++ builtins.concatMap flat g.imports;
-  all = builtins.concatMap flat (
-    nixos.graph or (throw "this needs the nixpkgs of NixOS 25.11 or newer")
-  );
   within = folder: f: lib.hasPrefix "${folder}/" f;
   root = if dir == "" then "" else plain flake.sourceInfo.outPath;
   mine =
@@ -61,26 +57,16 @@ let
     if dir != "" then
       within root f
     else
-      within "" f && !within "/nix/store" f && !within nixpkgs f && !within "${nixpkgs}/nixos" f;
+      within "" f
+      && !within "/nix/store" f
+      && !within "/nix/var" f
+      && !within nixpkgs f
+      && !within "${nixpkgs}/nixos" f;
   unique = builtins.foldl' (l: f: if builtins.elem f l then l else l ++ [ f ]) [ ];
   file = f: if builtins.pathExists "${f}/default.nix" then "${f}/default.nix" else f;
-  # One without a file goes by the file that brings it in: "x.nix:anon-1".
-  hasFile = f: builtins.match ".*:anon-[0-9]+" f == null;
-  files = unique (map file (builtins.filter (f: mine f && hasFile f) all));
 
   # --- what a file says ---------------------------------------------------------
 
-  args =
-    (nixos._module.args or { })
-    // {
-      inherit pkgs lib;
-      modulesPath = "${nixpkgs}/nixos/modules";
-    }
-    // (nixos._module.specialArgs or { })
-    // {
-      inherit (nixos) config options;
-    };
-  module = it: if builtins.isFunction it || it ? __functor then it args else it;
   body =
     m:
     if m ? config || m ? options then
@@ -104,7 +90,12 @@ let
       caught =
         i:
         if i ? lib.nixosSystem then
-          i // { lib = i.lib // { nixosSystem = given: { inherit given; }; }; }
+          i
+          // {
+            lib = i.lib // {
+              nixosSystem = given: { inherit given; };
+            };
+          }
         else
           i;
       outputs = (import "${flake}/flake.nix").outputs (
@@ -129,42 +120,6 @@ let
       plain first.file
     else
       null;
-  # Those in a list of modules, and in theirs.
-  loose =
-    list:
-    builtins.concatMap (
-      m:
-      let
-        f = attempt null (written m);
-        it = module m;
-      in
-      if f == null then
-        [ ]
-      else
-        [
-          {
-            file = f;
-            module = it;
-          }
-        ]
-        ++ loose (it.imports or [ ])
-    ) list;
-  modules =
-    builtins.concatMap (
-      f:
-      let
-        it = module (import (/. + f));
-      in
-      [
-        {
-          file = f;
-          module = it;
-        }
-      ]
-      ++ loose (it.imports or [ ])
-    ) files
-    ++ (if given == null then [ ] else loose (given.modules or [ ]));
-
   # `as` is how it was written: the option it belongs to, whether an `if`
   # around it holds, and where in the file it is.
   walk =
@@ -176,7 +131,12 @@ let
       leaf = [
         {
           inherit path;
-          inherit (here) option on force line;
+          inherit (here)
+            option
+            on
+            force
+            line
+            ;
           value = show v;
         }
       ];
@@ -195,10 +155,24 @@ let
       [
         {
           inherit path;
-          inherit (here) option on force line;
+          inherit (here)
+            option
+            on
+            force
+            line
+            ;
           value = unknown;
         }
       ]
+    else if
+      path == [
+        "home-manager"
+        "users"
+      ]
+      && homes != { }
+    then
+      # They're read by themselves.
+      [ ]
     else if !builtins.isAttrs v then
       leaf
     else if type == "if" then
@@ -283,70 +257,199 @@ let
 
   # --- what NixOS says of an option -------------------------------------------------
 
-  doc =
-    d:
-    if builtins.isString d then
-      d
-    else
-      d.text or "";
-  named = p: if p == null then null else lib.showOption p;
-  about = path: let
-    o = lib.attrByPath path { } options;
-    simple = v: builtins.isBool v || builtins.isInt v || builtins.isString v || v == null;
-  in {
-    name = lib.showOption path;
-    description = attempt "" (plain (doc (o.description or "")));
-    type = attempt "" (plain (o.type.description or ""));
-    default =
-      let
-        # What it works out to on this machine, if that says something.
-        real = if values && o ? default then show o.default else unknown;
-        clear = !(builtins.elem real.kind [ "unknown" "set" "function" ]) && !within "/nix/store" real.text;
-      in
-      if clear || !(o ? defaultText) then
-        (if real == unknown then (if o ? default then show o.default else null) else real)
-      else
-        attempt null {
-          kind = "text";
-          text = cut (doc o.defaultText);
-          items = [ ];
-        };
-    # The switch above it that is off: `services.nginx.enable`.
-    off =
-      let
-        switch = n: lib.take n path ++ [ "enable" ];
-        isOff =
-          p:
-          let
-            e = lib.attrByPath p { } options;
-          in
-          p != path && (e._type or "") == "option" && attempt false (e.value == false);
-        all = map switch (lib.reverseList (lib.range 1 (builtins.length path - 1)));
-      in
-      if values then attempt null (named (lib.findFirst isOff null all)) else null;
-    value = if values then attempt null (if simple o.value then show o.value else null) else null;
-    files = if values then attempt [ ] (map plain o.files) else [ ];
-    declared = attempt [ ] (map plain o.declarations);
-  };
+  doc = d: if builtins.isString d then d else d.text or "";
+  # --- one lot of modules ---------------------------------------------------------
 
-  set = map (m: {
-    inherit (m) file;
-    settings = map (s: s // {
-      name = lib.showOption s.path;
-      option = if s.option == null then null else lib.showOption s.option;
-      at = s.option;
-    }) (walk {
-      option = null;
-      on = true;
-      force = null;
-      line = null;
-    } [ ] options (body m.module));
-  }) modules;
+  # What is yours of NixOS's modules, or of Home Manager's for one person.
+  # `from` is what evaluating them gave, `given` are those without a file
+  # that it can't tell of, and `home` is whose they are.
+  scan =
+    {
+      from,
+      given,
+      home,
+    }:
+    let
+      inherit (from) options;
+      flat = g: [ (plain g.key) ] ++ builtins.concatMap flat g.imports;
+      all = builtins.concatMap flat (
+        from.graph or (throw "this needs the nixpkgs of NixOS 25.11 or newer")
+      );
+      # One without a file goes by the file that brings it in: "x.nix:anon-1".
+      hasFile = f: builtins.match ".*:anon-[0-9]+" f == null;
+      files = unique (map file (builtins.filter (f: mine f && hasFile f) all));
+      args =
+        (from._module.args or { })
+        // {
+          inherit pkgs lib;
+          modulesPath = "${nixpkgs}/nixos/modules";
+        }
+        // (from._module.specialArgs or { })
+        // {
+          inherit (from) config options;
+        };
+      module = it: if builtins.isFunction it || it ? __functor then it args else it;
+      # Those in a list of modules, and in theirs.
+      loose =
+        list:
+        builtins.concatMap (
+          m:
+          let
+            f = attempt null (written m);
+            it = module m;
+          in
+          if f == null then
+            [ ]
+          else
+            [
+              {
+                file = f;
+                module = it;
+                # Nix takes it for a part of the file that hands it over.
+                sure = false;
+              }
+            ]
+            ++ loose (it.imports or [ ])
+        ) list;
+      modules =
+        builtins.concatMap (
+          f:
+          let
+            it = module (import (/. + f));
+          in
+          [
+            {
+              file = f;
+              module = it;
+              sure = true;
+            }
+          ]
+          ++ loose (it.imports or [ ])
+        ) files
+        ++ loose given;
+
+      prefix = if home == null then "" else "home-manager.users.${home}.";
+      named = p: if p == null then null else lib.showOption p;
+      about =
+        path:
+        let
+          o = lib.attrByPath path { } options;
+          simple = v: builtins.isBool v || builtins.isInt v || builtins.isString v || v == null;
+        in
+        {
+          name = prefix + lib.showOption path;
+          description = attempt "" (plain (doc (o.description or "")));
+          type = attempt "" (plain (o.type.description or ""));
+          default =
+            let
+              # What it works out to on this machine, if that says something.
+              real = if values && o ? default then show o.default else unknown;
+              clear =
+                !(builtins.elem real.kind [
+                  "unknown"
+                  "set"
+                  "function"
+                ])
+                && !within "/nix/store" real.text;
+            in
+            if clear || !(o ? defaultText) then
+              (if real == unknown then (if o ? default then show o.default else null) else real)
+            else
+              attempt null {
+                kind = "text";
+                text = cut (doc o.defaultText);
+                items = [ ];
+              };
+          # The switch above it that is off: `services.nginx.enable`. Not one
+          # as broad as `xdg.enable`: half of what's under it works without.
+          off =
+            let
+              switch = n: lib.take n path ++ [ "enable" ];
+              isOff =
+                p:
+                let
+                  e = lib.attrByPath p { } options;
+                in
+                p != path && (e._type or "") == "option" && attempt false (e.value == false);
+              all = map switch (lib.reverseList (lib.range 2 (builtins.length path - 1)));
+            in
+            if values then attempt null (named (lib.findFirst isOff null all)) else null;
+          value = if values then attempt null (if simple o.value then show o.value else null) else null;
+          files = if values then attempt [ ] (map plain o.files) else [ ];
+          declared = attempt [ ] (map plain o.declarations);
+        };
+
+      set = map (m: {
+        inherit (m) file;
+        settings =
+          map
+            (
+              s:
+              s
+              // {
+                name = lib.showOption s.path;
+                option = if s.option == null then null else lib.showOption s.option;
+                inherit home;
+                inherit (m) sure;
+                at = s.option;
+              }
+            )
+            (
+              walk {
+                option = null;
+                on = true;
+                force = null;
+                line = null;
+              } [ ] options (body m.module)
+            );
+      }) modules;
+    in
+    {
+      files = map (
+        f:
+        f
+        // {
+          settings = map (
+            s:
+            removeAttrs s [
+              "path"
+              "at"
+            ]
+          ) f.settings;
+        }
+      ) set;
+      options = map about (
+        unique (builtins.filter (p: p != null) (builtins.concatMap (f: map (s: s.at) f.settings) set))
+      );
+    };
+
+  # Home Manager as a part of NixOS: each person's own lot.
+  people = options.home-manager.users or { };
+  homes = if env "NIX_TREK_HOME" != "" then attempt { } (people.valueMeta.attrs or { }) else { };
+  lots = [
+    (scan {
+      from = nixos;
+      given = if given == null then [ ] else given.modules or [ ];
+      home = null;
+    })
+  ]
+  ++ map (
+    who:
+    scan {
+      from = homes.${who}.configuration;
+      given = builtins.concatMap (d: if d.value ? ${who} then [ d.value.${who} ] else [ ]) (
+        attempt [ ] people.definitionsWithLocations
+      );
+      home = who;
+    }
+  ) (builtins.filter (who: homes.${who} ? configuration) (builtins.attrNames homes));
 in
 {
   inherit root nixpkgs;
   missed_inline = dir != "" && given == null;
   home_manager = options ? home-manager;
-  files = map (f: f // { settings = map (s: removeAttrs s [ "path" "at" ]) f.settings; }) set;
-  options = map about (unique (builtins.filter (p: p != null) (builtins.concatMap (f: map (s: s.at) f.settings) set)));
+  missed_home =
+    options ? home-manager && homes == { } && attempt true (nixos.config.home-manager.users != { });
+  files = builtins.concatMap (l: l.files) lots;
+  options = builtins.concatMap (l: l.options) lots;
 }

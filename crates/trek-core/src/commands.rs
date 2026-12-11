@@ -934,14 +934,19 @@ pub fn setting(
     edit.changes = Some("whatever you change in the file");
     edit.needs_root = !mine;
     out.push(("edit", edit));
-    let value = match config {
-        Config::File => format!("nixos-option {}", quote(&s.name)),
-        Config::Flake { dir, name } => format!(
+    let name = match &s.home {
+        Some(who) => format!("home-manager.users.{who}.{}", s.name),
+        None => s.name.clone(),
+    };
+    let value = match (config, &s.home) {
+        (Config::File, None) => format!("nixos-option {}", quote(&name)),
+        (Config::File, Some(_)) => format!(
+            "nix-instantiate --eval --strict '<nixpkgs/nixos>' -A {}",
+            quote(&format!("config.{name}"))
+        ),
+        (Config::Flake { dir, name: pc }, _) => format!(
             "nix eval {}",
-            quote(&format!(
-                "{dir}#nixosConfigurations.{name}.config.{}",
-                s.name
-            ))
+            quote(&format!("{dir}#nixosConfigurations.{pc}.config.{name}"))
         ),
     };
     out.push((
@@ -954,15 +959,19 @@ pub fn setting(
         ),
     ));
     if let Some(o) = &s.option {
-        let url = format!("https://search.nixos.org/options?query={o}");
+        let (url, whose) = match &s.home {
+            None => (
+                format!("https://search.nixos.org/options?query={o}"),
+                "Opens what NixOS says about it, with examples, in your browser.",
+            ),
+            Some(_) => (
+                format!("https://home-manager-options.extranix.com/?query={o}"),
+                "Opens what Home Manager says about it, with examples, in your browser.",
+            ),
+        };
         out.push((
             "docs",
-            shown(
-                format!("xdg-open {}", quote(&url)),
-                None,
-                "Opens what NixOS says about it, with examples, in your browser.",
-                vec![],
-            ),
+            shown(format!("xdg-open {}", quote(&url)), None, whose, vec![]),
         ));
     }
     out

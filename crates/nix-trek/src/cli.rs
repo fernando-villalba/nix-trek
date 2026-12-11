@@ -826,6 +826,10 @@ pub fn config(doc: &report::ConfigDoc, p: &Painter, plain: bool) -> String {
             let _ = writeln!(o, "  {}  {value}", pad(&ellipsize(&s.name, w), w));
         }
     }
+    if let Some(e) = c.problem.as_ref().filter(|_| !plain) {
+        let s = format!("\n▲ Home Manager's part can't be read: {e}");
+        let _ = writeln!(o, "{}", p.paint(Token::Warn, s));
+    }
     for m in c.missing.iter().filter(|_| !plain) {
         o.push('\n');
         let s = format!("not shown: {}", m.describe());

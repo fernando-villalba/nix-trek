@@ -18,6 +18,8 @@ pub struct YourConfig {
     pub options: BTreeMap<String, Meaning>,
     /// What isn't here.
     pub missing: Vec<Missing>,
+    /// What's wrong with Home Manager's part, when the rest can be read.
+    pub problem: Option<String>,
 }
 
 /// What a config can have that isn't read.
@@ -26,7 +28,7 @@ pub struct YourConfig {
 pub enum Missing {
     /// Settings written straight into flake.nix.
     FlakeNix,
-    /// Home Manager's files.
+    /// Home Manager's files, when it isn't a part of this config.
     HomeManager,
 }
 
@@ -34,7 +36,7 @@ impl Missing {
     pub fn describe(&self) -> &'static str {
         match self {
             Missing::FlakeNix => "anything set in flake.nix itself",
-            Missing::HomeManager => "what Home Manager's own files set",
+            Missing::HomeManager => "what Home Manager sets",
         }
     }
 }
@@ -58,6 +60,9 @@ pub struct File {
 pub struct Setting {
     /// `users.users.me.extraGroups`.
     pub name: String,
+    /// Whose Home Manager sets it; `None` for NixOS.
+    #[serde(default)]
+    pub home: Option<String>,
     /// The option it's part of: `users.users`.
     pub option: Option<String>,
     pub line: Option<u32>,
@@ -66,6 +71,10 @@ pub struct Setting {
     pub on: bool,
     /// How hard it insists: 50 for `mkForce`, 1000 for `mkDefault`.
     pub force: Option<i64>,
+    /// Nix names the file it's in. It doesn't for a module handed over
+    /// without a file of its own.
+    #[serde(skip_serializing)]
+    pub sure: bool,
     /// Why it does nothing, if it doesn't.
     #[serde(skip_deserializing)]
     pub idle: Option<Idle>,
@@ -144,6 +153,7 @@ struct Read {
     nixpkgs: String,
     missed_inline: bool,
     home_manager: bool,
+    missed_home: bool,
     files: Vec<ReadFile>,
     options: Vec<Meaning>,
 }
@@ -189,6 +199,13 @@ impl Setting {
 }
 
 impl File {
+    /// Whose Home Manager it's for, if that's all it's for.
+    pub fn home(&self) -> Option<&str> {
+        let first = self.settings.first()?.home.as_deref();
+        let all = self.settings.iter().all(|s| s.home.as_deref() == first);
+        first.filter(|_| all)
+    }
+
     /// Runs of settings whose names start the same: where each starts, how
     /// long it is, and what they start with.
     pub fn groups(&self) -> Vec<(usize, usize, String)> {
@@ -229,7 +246,11 @@ impl YourConfig {
     }
 
     pub fn meaning(&self, s: &Setting) -> Option<&Meaning> {
-        self.options.get(s.option.as_ref()?)
+        let option = s.option.as_ref()?;
+        match &s.home {
+            None => self.options.get(option),
+            Some(who) => self.options.get(&format!("{}{option}", home_prefix(who))),
+        }
     }
 
     /// What a setting is when nobody sets it; not of a part of an option.
@@ -276,11 +297,13 @@ impl YourConfig {
         // Nix doesn't know which file a module without one is from, and
         // "flake.nix" stands for all of those.
         let is = |by: &String| by == file || by == "flake.nix";
-        let has_say = m.set_by.is_empty() || m.set_by.iter().any(is);
+        let has_say = !s.sure || m.set_by.is_empty() || m.set_by.iter().any(is);
         if !has_say {
             return Some(Idle::Overruled(m.set_by.clone()));
         }
-        m.off.clone().map(Idle::Off)
+        // Wayland and the console use its keyboard settings too.
+        let off = m.off.clone().filter(|o| o != "services.xserver.enable");
+        off.map(Idle::Off)
     }
 
     /// The settings that do nothing: their file, and place in it.
@@ -308,7 +331,7 @@ fn changed(p: &Path) -> Option<SystemTime> {
 /// Has Nix read it. Takes a second or so; builds nothing.
 pub fn read_config(config: &Config) -> Result<YourConfig, String> {
     let yes = |b| if b { "1" } else { "" };
-    let ask = |values: bool, inline: bool| -> Result<Read, String> {
+    let ask = |values: bool, inline: bool, home: bool| -> Result<Read, String> {
         let mut cmd = reader(config);
         if let Config::Flake { .. } = config {
             cmd.arg("--offline");
@@ -316,18 +339,31 @@ pub fn read_config(config: &Config) -> Result<YourConfig, String> {
         cmd.args(["--expr", include_str!("config.nix")])
             .args(["--option", "tarball-ttl", "4294967295"])
             .env("NIX_TREK_VALUES", yes(values))
-            .env("NIX_TREK_INLINE", yes(inline));
+            .env("NIX_TREK_INLINE", yes(inline))
+            .env("NIX_TREK_HOME", yes(home));
         read(cmd)
     };
     // What went wrong the first time is the thing to say.
-    let r = ask(true, true)
-        .or_else(|e| ask(true, false).map_err(|_| e))
-        .or_else(|e| ask(false, false).map_err(|_| e))?;
+    let mut problem = None;
+    let r = ask(true, true, true)
+        .or_else(|e| {
+            let r = ask(true, true, false).map_err(|_| e.clone());
+            problem = r.is_ok().then_some(e);
+            r
+        })
+        .or_else(|e| ask(true, false, false).map_err(|_| e))
+        .or_else(|e| ask(false, false, false).map_err(|_| e))?;
     let dir = match config {
         Config::File => "/etc/nixos",
         Config::Flake { dir, .. } => dir,
     };
-    Ok(assemble(r, dir))
+    let alone = !r.home_manager && home_manager_alone();
+    let mut c = assemble(r, dir);
+    c.problem = problem;
+    if alone {
+        c.missing.push(Missing::HomeManager);
+    }
+    Ok(c)
 }
 
 fn assemble(r: Read, dir: &str) -> YourConfig {
@@ -335,14 +371,22 @@ fn assemble(r: Read, dir: &str) -> YourConfig {
     if r.missed_inline {
         missing.push(Missing::FlakeNix);
     }
-    if r.home_manager {
+    if r.missed_home {
         missing.push(Missing::HomeManager);
     }
     // Several modules can be in one file.
     let mut by_file: Vec<ReadFile> = Vec::new();
     for f in r.files {
         match by_file.iter_mut().find(|b| b.file == f.file) {
-            Some(b) => b.settings.extend(f.settings),
+            // One file can be several people's, or brought in twice.
+            Some(b) => {
+                for s in f.settings {
+                    let same = |o: &Setting| (&o.name, o.line) == (&s.name, s.line);
+                    if !b.settings.iter().any(|o| same(o) && o.home != s.home) {
+                        b.settings.push(s);
+                    }
+                }
+            }
             None => by_file.push(f),
         }
     }
@@ -360,19 +404,23 @@ fn assemble(r: Read, dir: &str) -> YourConfig {
         }
     });
     let files = files.collect();
-    let who = |v: Vec<String>| {
+    let who = |v: Vec<String>, home: bool| {
         let mut v: Vec<String> = v
             .iter()
-            .map(|f| who_is(f, &r.root, &r.nixpkgs, dir))
+            .map(|f| match home.then(|| home_module(f)).flatten() {
+                Some(m) => m,
+                None => who_is(f, &r.root, &r.nixpkgs, dir),
+            })
             .collect();
         v.sort();
         v.dedup();
         v
     };
     let options = r.options.into_iter().map(|m| {
+        let home = m.name.starts_with("home-manager.users.");
         let m = Meaning {
-            set_by: who(m.set_by),
-            declared: who(m.declared),
+            set_by: who(m.set_by, home),
+            declared: who(m.declared, home),
             ..m
         };
         (m.name.clone(), m)
@@ -381,9 +429,38 @@ fn assemble(r: Read, dir: &str) -> YourConfig {
         files,
         options: options.collect(),
         missing,
+        problem: None,
     };
     c.judge();
     c
+}
+
+/// What Home Manager's options are under, for one person.
+fn home_prefix(who: &str) -> String {
+    format!("home-manager.users.{who}.")
+}
+
+/// `/nix/store/…-source/modules/programs/git.nix` → "Home Manager
+/// (programs/git)".
+fn home_module(file: &str) -> Option<String> {
+    let rest = file.strip_prefix("/nix/store/")?;
+    let (_, module) = rest.split_once("/modules/")?;
+    let module = module.trim_end_matches(".nix").trim_end_matches("/default");
+    Some(format!("Home Manager ({module})"))
+}
+
+/// Whether there's a Home Manager config of its own.
+fn home_manager_alone() -> bool {
+    let dir = std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".config")));
+    let Some(dir) = dir.map(|d| d.join("home-manager")) else {
+        return false;
+    };
+    ["home.nix", "flake.nix"]
+        .iter()
+        .any(|f| dir.join(f).exists())
 }
 
 /// What to call a file of yours, and where it is: a flake's is read from a
@@ -485,6 +562,7 @@ pub fn sample() -> YourConfig {
                 items: items.iter().map(|i| i.to_string()).collect(),
             },
             on: name != "services.openssh.enable",
+            sure: true,
             ..Setting::default()
         };
     let dhcp = "networking.useDHCP";
@@ -527,6 +605,7 @@ pub fn sample() -> YourConfig {
         )]
         .into(),
         missing: vec![Missing::HomeManager],
+        problem: None,
     };
     c.judge();
     c
@@ -591,6 +670,7 @@ mod tests {
                 items: vec![],
             },
             on,
+            sure: name != "loose",
             ..Setting::default()
         };
         let file = |name: &str, settings| File {
@@ -631,13 +711,14 @@ mod tests {
                 // A folder's name stands for the file in it.
                 ("over", meaning(&["sub"], None)),
                 ("dead", meaning(&["sub"], Some("dead.enable"))),
-                ("loose", meaning(&["flake.nix"], None)),
+                ("loose", meaning(&["other.nix"], None)),
                 // Not known who.
                 ("who", meaning(&[], None)),
             ]
             .map(|(n, m)| (n.to_string(), m))
             .into(),
             missing: vec![],
+            problem: None,
         };
         c.judge();
         let idle = |f: usize, s: usize| c.files[f].settings[s].idle.as_ref().map(|i| i.short());
@@ -672,7 +753,8 @@ mod tests {
             root: "/nix/store/a-source".into(),
             nixpkgs: "/nix/store/b-source".into(),
             missed_inline: true,
-            home_manager: false,
+            home_manager: true,
+            missed_home: false,
             files: vec![
                 file("/nix/store/a-source/flake.nix", &[9]),
                 file("/nix/store/a-source/x.nix", &[1]),
@@ -686,6 +768,67 @@ mod tests {
         let lines: Vec<_> = c.files[0].settings.iter().filter_map(|s| s.line).collect();
         assert_eq!(lines, [4, 9]);
         assert_eq!(c.missing, [Missing::FlakeNix]);
+    }
+
+    #[test]
+    fn home_manager_has_options_of_its_own() {
+        let set = |home: Option<&str>| Setting {
+            name: "programs.git.enable".into(),
+            option: Some("programs.git.enable".into()),
+            home: home.map(String::from),
+            on: true,
+            ..Setting::default()
+        };
+        let meaning = |name: &str, description: &str, by: &str| Meaning {
+            name: name.into(),
+            description: description.into(),
+            set_by: vec![by.into()],
+            ..Meaning::default()
+        };
+        let r = Read {
+            root: "/nix/store/a-source".into(),
+            nixpkgs: "/nix/store/b-source".into(),
+            missed_inline: false,
+            home_manager: true,
+            missed_home: false,
+            files: vec![
+                ReadFile {
+                    file: "/nix/store/a-source/host.nix".into(),
+                    settings: vec![set(None), set(Some("me"))],
+                },
+                ReadFile {
+                    file: "/nix/store/a-source/home.nix".into(),
+                    settings: vec![set(Some("me"))],
+                },
+                // The same file for somebody else.
+                ReadFile {
+                    file: "/nix/store/a-source/home.nix".into(),
+                    settings: vec![set(Some("you"))],
+                },
+            ],
+            options: vec![
+                meaning(
+                    "programs.git.enable",
+                    "nixos",
+                    "/nix/store/a-source/host.nix",
+                ),
+                meaning(
+                    "home-manager.users.me.programs.git.enable",
+                    "home",
+                    "/nix/store/c-source/modules/programs/git.nix",
+                ),
+            ],
+        };
+        let c = assemble(r, "/cfg");
+        let means = |f: usize, s: usize| {
+            let m = c.meaning(&c.files[f].settings[s]).unwrap();
+            (m.description.as_str(), m.set_by[0].as_str())
+        };
+        assert_eq!(means(0, 0), ("nixos", "host.nix"));
+        assert_eq!(means(0, 1), ("home", "Home Manager (programs/git)"));
+        assert_eq!((c.files[0].home(), c.files[1].home()), (None, Some("me")));
+        assert_eq!(c.files[1].settings.len(), 1);
+        assert!(c.missing.is_empty());
     }
 
     #[test]
