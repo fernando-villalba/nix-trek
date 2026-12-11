@@ -19,10 +19,11 @@ use crate::history::{Profile, package};
 use crate::installed::{Config, Origin, Origins};
 use crate::load::Loaded;
 use crate::nixpkgs::curl;
+use crate::rebuild::{Rebuild, Whole};
 use crate::roots::printable;
 
 /// The nixpkgs a config uses, and where newer ones come from.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Source {
     /// "nixos-25.11"; `None` when it follows something without a name.
     pub channel: Option<String>,
@@ -47,6 +48,8 @@ pub struct Input {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
+    /// None: a rebuild with the nixpkgs you have, and your edits.
+    Rebuild,
     /// The latest of what you follow already.
     Latest,
     /// A newer NixOS.
@@ -68,13 +71,23 @@ pub struct Target {
 }
 
 impl Target {
+    /// A rebuild of the config as it is.
+    pub fn rebuild() -> Target {
+        Target {
+            name: "rebuild".into(),
+            revision: None,
+            kind: Kind::Rebuild,
+            url: String::new(),
+        }
+    }
+
     pub fn url(&self) -> &str {
         &self.url
     }
 }
 
 /// Where you stand.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Check {
     pub have: Source,
     /// The one you have is the latest. `None`: can't tell.
@@ -126,9 +139,20 @@ pub struct Preview {
     pub warnings: Vec<String>,
     /// Why your config wouldn't build with it.
     pub problems: Vec<String>,
+    /// The rest of what a rebuild would change.
+    pub rebuild: Option<Rebuild>,
 }
 
 impl Check {
+    /// What can be known without asking anybody.
+    pub fn rebuild(config: &Config) -> Check {
+        Check {
+            have: source(config).unwrap_or_default(),
+            targets: vec![Target::rebuild()],
+            ..Check::default()
+        }
+    }
+
     /// Whether it follows a release, rather than something that just goes
     /// on.
     pub fn is_release(&self) -> bool {
@@ -467,23 +491,29 @@ fn from_lock(text: &str) -> Result<Source, String> {
 // --- what it would change -------------------------------------------------------
 
 /// What `preview.nix` prints.
-#[derive(Debug, Deserialize)]
-struct Look {
-    machine: Option<String>,
-    version: String,
-    kernel: Option<String>,
-    packages: Vec<String>,
+#[derive(Debug, Default, Deserialize)]
+pub(crate) struct Look {
+    pub(crate) machine: Option<String>,
+    pub(crate) version: String,
+    pub(crate) kernel: Option<String>,
+    pub(crate) packages: Vec<String>,
     #[serde(default)]
-    user_packages: Vec<String>,
+    pub(crate) user_packages: Vec<String>,
     #[serde(default)]
-    warnings: Vec<String>,
+    pub(crate) warnings: Vec<String>,
     #[serde(default)]
-    problems: Vec<String>,
+    pub(crate) problems: Vec<String>,
+    #[serde(default)]
+    pub(crate) whole: Option<Whole>,
 }
 
 /// Evaluates the config as it is and with the target. Downloads nixpkgs;
-/// takes up to a minute.
+/// takes up to a minute. For a rebuild, what is running stands in for the
+/// config as it is, and nothing is downloaded.
 pub fn preview(config: &Config, check: &Check, target: &Target) -> Result<Preview, String> {
+    if target.kind == Kind::Rebuild {
+        return crate::rebuild::preview(config, target);
+    }
     std::thread::scope(|s| {
         // Which packages you ask for. Without knowing, it's still a preview.
         let origins = s.spawn(|| crate::installed::read_config(config).ok());
@@ -520,7 +550,11 @@ fn is_fetching(error: &str) -> bool {
 }
 
 /// The packages a config gives, and what NixOS has to say about it.
-fn look(config: &Config, check: &Check, target: Option<&Target>) -> Result<Look, String> {
+pub(crate) fn look(
+    config: &Config,
+    check: &Check,
+    target: Option<&Target>,
+) -> Result<Look, String> {
     let error = match evaluate(config, check, target, true) {
         Ok(l) => return Ok(l),
         Err(e) => e,
@@ -544,20 +578,24 @@ fn evaluate(
     let mut cmd = crate::installed::reader(config);
     match config {
         Config::File => {
-            if let Some(t) = target {
+            if let Some(t) = target.filter(|t| t.kind != Kind::Rebuild) {
                 cmd.arg("-I").arg(format!("nixpkgs={}", t.url));
             }
             cmd.args(["--expr", expr]);
         }
         Config::Flake { dir, .. } => {
-            if let (Some(t), Some(i)) = (target, &check.have.input) {
+            if let (Some(t), Some(i)) = (target, &check.have.input)
+                && t.kind != Kind::Rebuild
+            {
                 cmd.args(["--override-input", &i.name, &t.url, "--refresh"]);
             }
             cmd.args(["--apply", expr])
                 .arg(format!("{dir}#nixosConfigurations"));
         }
     }
+    let whole = target.is_some_and(|t| t.kind == Kind::Rebuild);
     cmd.args(["--option", "connect-timeout", "20"])
+        .env("NIX_TREK_WHOLE", if whole { "1" } else { "" })
         .env("NIX_TREK_CHECKS", if checks { "1" } else { "" });
     crate::installed::read(cmd)
 }
@@ -567,7 +605,7 @@ fn one_line(s: &str) -> String {
     printable(&s.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
-fn compare(now: &Look, next: &Look, origins: Option<&Origins>) -> Preview {
+pub(crate) fn compare(now: &Look, next: &Look, origins: Option<&Origins>) -> Preview {
     let by_name = |l: &Look| {
         let mut m: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         for p in l.packages.iter().chain(&l.user_packages) {
@@ -769,9 +807,7 @@ mod tests {
             version: "1".into(),
             kernel: Some(kernel.into()),
             packages: packages.iter().map(|p| p.to_string()).collect(),
-            user_packages: vec![],
-            warnings: vec![],
-            problems: vec![],
+            ..Look::default()
         }
     }
 

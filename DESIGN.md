@@ -752,7 +752,7 @@ nix-trek                         the full-screen app
 nix-trek status [--watch]        the store at a glance: size, kept, shared, garbage, warnings
 nix-trek installed               what is installed, and who asked for it
 nix-trek find <words>            search the store and all of nixpkgs, and how to get what it finds
-nix-trek preview [--release|--unstable]
+nix-trek preview [--rebuild|--release|--unstable]
                                  what an update would change
 nix-trek cleanup                 what a cleanup would delete; asks before doing it
 nix-trek roots                   every GC root, with its cause and what it frees alone
@@ -1210,6 +1210,7 @@ An update is **your next generation**, so that's where it is: the row
 | Step | When | Cost (measured on the dev VM) |
 |---|---|---|
 | **Is there a newer one?** | on opening "next" | 2–6 requests to channels.nixos.org, about a second |
+| **What would my own edits change?** | Enter on "rebuild now" | 6 s; no network |
 | **What would change?** | Enter on one | 1 s once its nixpkgs is here; 12 s (shallow Git) to 24 s (tarball) with the download |
 
 - **How:** the same config, evaluated with another nixpkgs "just this
@@ -1223,10 +1224,19 @@ An update is **your next generation**, so that's where it is: the row
   updates use (5 s and 3 MB instead of 16 s and 69 MB, for six days of
   changes). It has to follow the *branch*: asking for commits by hash
   leaves Git no branch to compare with, and it downloads everything again.
-- **What it shows:** packages, yours first; a new kernel, since that takes a
+- **What an update shows:** packages, yours first; a new kernel, since that takes a
   restart; what NixOS would newly warn about, such as renamed options; and
   what would stop it from building (`config.warnings`, `config.assertions`),
   in NixOS's words. Only what the update changes: not old news.
+- **Your own edits** ("rebuild now", the first row): the config as it is
+  against the system that is *running*, so it answers "what will this rebuild
+  do?" before it does it. Names settle it: NixOS names what it makes after
+  what goes into it, so if the config gives the running system's name there
+  is nothing to rebuild, and the same goes for each service
+  (`systemd.units`) and each file in /etc. Enter always reads it again, since
+  a config can be edited at any time, and it works without a network.
+  For a flake it also lists the files Nix silently leaves out because Git
+  doesn't know them.
 - **What it doesn't:** what packages need in turn, settings, download size,
   your own profile. Each needs much more of Nix.
 - **It doesn't update.** `c` has the commands, for channels or a flake.

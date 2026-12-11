@@ -50,7 +50,7 @@ impl App {
         let mut key = format!("{} {view:?} {:?}", self.data_seq, sel.filter(|_| follows));
         let mut plan = Vec::new();
         if view == View::Next {
-            key.push_str(&format!(" {:?}", self.update.target().map(|t| &t.name)));
+            key.push_str(&format!(" {:?}", self.update.shown_key()));
             key.push_str(&super::update::changing(self).len().to_string());
         }
         if view == View::Cleanup {

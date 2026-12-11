@@ -67,6 +67,10 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
             Some(c) => super::update::change_card(&t, c, w),
             None => vec![],
         },
+        Some(Row::Piece(i)) => match app.update.piece(*i) {
+            Some(p) => super::update::piece_card(&t, p, w),
+            None => vec![],
+        },
         Some(Row::Said(s)) => super::update::said_card(s, w),
         Some(Row::Link(Link::Next)) => super::update::next_card(app, w),
         Some(Row::Link(Link::Preview(i))) => super::update::target_card(app, *i, w),

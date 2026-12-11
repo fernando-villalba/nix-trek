@@ -1083,14 +1083,16 @@ mod tests {
         let s = render(&mut a, 137, 41);
         for want in [
             "nixos-25.11 · b6018f87da91",
-            "→ the latest nixos-25.11   see what would change",
+            "→ rebuild now, with your edits   see what would change",
+            "→ the latest nixos-25.11",
             "→ NixOS 26.11, a newer release",
             "→ unstable, newest but less tested",
-            "Nothing is built or installed",
+            "Nothing is built, installed or downloaded",
         ] {
             assert!(s.contains(want), "{want}:\n{s}");
         }
         // What unstable means, before choosing it.
+        press(&mut a, KeyCode::Down);
         press(&mut a, KeyCode::Down);
         press(&mut a, KeyCode::Down);
         let s = render(&mut a, 137, 41);
@@ -1160,12 +1162,75 @@ mod tests {
     }
 
     #[test]
+    fn your_edits_show_before_a_rebuild() {
+        use trek_core::rebuild::{Piece, PieceKind, Rebuild, What};
+        use trek_core::update::Preview;
+        let mut a = next_app();
+        // While it looks for updates, too.
+        press(&mut a, KeyCode::Enter);
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("reading your config…"), "{s}");
+        let piece = |kind, name: &str, what| Piece {
+            kind,
+            name: name.into(),
+            what,
+        };
+        let p = Preview {
+            rebuild: Some(Rebuild {
+                applied: Some(false),
+                pieces: vec![
+                    piece(PieceKind::Service, "sshd.service", What::Added),
+                    piece(PieceKind::File, "hosts", What::Changed),
+                ],
+                unknown_to_git: vec!["new.nix".into()],
+            }),
+            ..Preview::default()
+        };
+        answer(&mut a, update::Answer::Preview("rebuild".into(), Ok(p)));
+        let s = render(&mut a, 137, 41);
+        for want in [
+            "new.nix: Git doesn't know this file",
+            "services  1 would change",
+            "+ sshd.service",
+            "files in /etc  1 would change",
+            "~ hosts",
+        ] {
+            assert!(s.contains(want), "{want}:\n{s}");
+        }
+        for (w, h) in [(60, 16), (137, 41)] {
+            press(&mut a, KeyCode::Home);
+            for _ in 0..8 {
+                render(&mut a, w, h);
+                press(&mut a, KeyCode::Down);
+                press(&mut a, KeyCode::Char('c'));
+                press(&mut a, KeyCode::Esc);
+            }
+        }
+        // Asking again reads it again: it may have been edited.
+        press(&mut a, KeyCode::Home);
+        press(&mut a, KeyCode::Enter);
+        assert!(a.update.busy());
+        let p = Preview {
+            rebuild: Some(Rebuild {
+                applied: Some(true),
+                ..Rebuild::default()
+            }),
+            ..Preview::default()
+        };
+        answer(&mut a, update::Answer::Preview("rebuild".into(), Ok(p)));
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("nothing to rebuild"), "{s}");
+    }
+
+    #[test]
     fn an_update_can_fail_or_come_too_late() {
         let mut a = next_app();
         answer(&mut a, update::Answer::Check(Err("no network".into())));
         let s = render(&mut a, 137, 41);
         assert!(
-            s.contains("▲ no network") && s.contains("→ look again"),
+            s.contains("▲ no network")
+                && s.contains("→ rebuild now")
+                && s.contains("→ look for updates again"),
             "{s}"
         );
         press(&mut a, KeyCode::Up);
@@ -1179,7 +1244,7 @@ mod tests {
         // Without a config there is no next one.
         let mut a = app();
         press(&mut a, KeyCode::Char('3'));
-        assert!(!render(&mut a, 137, 41).contains("what an update would change"));
+        assert!(!render(&mut a, 137, 41).contains("what a rebuild or update changes"));
     }
 
     /// The cleanup page of a store with one old generation.

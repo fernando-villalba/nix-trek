@@ -9,6 +9,7 @@ use std::fmt::Write as _;
 use trek_core::commands::{self, Shown};
 use trek_core::format::{age, bytes, count, ellipsize, plural};
 use trek_core::load::Loaded;
+use trek_core::rebuild::{PieceKind, What};
 use trek_core::report::{self, Limit, Warning};
 use trek_core::roots::Category;
 use trek_core::sharing::Sharing;
@@ -525,9 +526,22 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
                 };
                 let _ = writeln!(o, "{}\t{old}\t{new}\t{yours}", c.name);
             }
+            for s in preview.rebuild.iter().flat_map(|r| &r.pieces) {
+                let (old, new) = match s.what {
+                    What::Added => ("", "here"),
+                    What::Removed => ("here", ""),
+                    What::Changed => ("here", "here"),
+                };
+                let kind = match s.kind {
+                    PieceKind::Service => "service",
+                    PieceKind::File => "file",
+                };
+                let _ = writeln!(o, "{}\t{old}\t{new}\t{kind}", s.name);
+            }
         }
         return o;
     }
+    let rebuild = doc.preview.as_ref().and_then(|p| p.rebuild.as_ref());
     let h = &doc.check.have;
     let mut have: Vec<String> = Vec::new();
     have.extend(
@@ -536,12 +550,10 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
             .or(h.input.as_ref().map(|i| i.url.clone())),
     );
     have.extend(h.revision.as_ref().map(|r| r.chars().take(12).collect()));
-    let _ = writeln!(
-        o,
-        "{}  {}",
-        p.paint(Token::Heading, "your nixpkgs"),
-        have.join(" · ")
-    );
+    if rebuild.is_none() {
+        let what = p.paint(Token::Heading, "your nixpkgs");
+        let _ = writeln!(o, "{what}  {}\n", have.join(" · "));
+    }
     if doc.check.ended {
         let s = "▲ that release gets no more updates";
         let _ = writeln!(o, "{}", p.paint(Token::Warn, s));
@@ -563,23 +575,29 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
     let (Some(name), Some(preview)) = (&doc.previewed, &doc.preview) else {
         return o;
     };
-    let _ = writeln!(
-        o,
-        "\n{}",
-        p.paint(
-            Token::Heading,
-            format!(
-                "with {name}, {} would change",
-                plural(preview.changes.len() as u64, "package", "packages")
-            )
-        )
-    );
+    if rebuild.is_some_and(|r| r.applied == Some(true)) {
+        let s = "✓ you're running what your config says: a rebuild would change nothing";
+        let _ = writeln!(o, "{}", p.paint(Token::Live, s));
+    } else {
+        let n = plural(preview.changes.len() as u64, "package", "packages");
+        let s = match rebuild {
+            Some(_) => format!("with a rebuild, {n} would change"),
+            None => format!("with {name}, {n} would change"),
+        };
+        let _ = writeln!(o, "{}", p.paint(Token::Heading, s));
+    }
     let w = preview.changes.iter().map(|c| c.name.width()).max();
     let w = w.unwrap_or(0).min(32);
     for (yours, title) in [
         (Some(true), "your system config"),
         (Some(false), "came with NixOS"),
-        (None, "new, or not known to be yours"),
+        (
+            None,
+            match rebuild {
+                Some(_) => "not in your config any more",
+                None => "new, or not known to be yours",
+            },
+        ),
     ] {
         let mut all = preview
             .changes
@@ -600,6 +618,27 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
             let _ = writeln!(o, "  {mark} {}  {what}", pad(&ellipsize(&c.name, w), w));
         }
     }
+    for (kind, title) in [
+        (PieceKind::Service, "services"),
+        (PieceKind::File, "files in /etc"),
+    ] {
+        let Some(r) = rebuild.filter(|r| r.of(kind).next().is_some()) else {
+            continue;
+        };
+        let _ = writeln!(o, "{}", p.paint(Token::Muted, title));
+        for (_, s) in r.of(kind) {
+            let mark = match s.what {
+                What::Added => p.paint(Token::Live, "+"),
+                What::Removed => p.paint(Token::Garbage, "−"),
+                What::Changed => p.paint(Token::Current, "~"),
+            };
+            let _ = writeln!(o, "  {mark} {}", s.name);
+        }
+    }
+    for f in rebuild.iter().flat_map(|r| &r.unknown_to_git) {
+        let s = format!("▲ Nix leaves out {f}: Git doesn't know it (git add)");
+        let _ = writeln!(o, "{}", p.paint(Token::Warn, s));
+    }
     if let Some((old, new)) = &preview.kernel {
         let s = format!("needs a restart: kernel {old} → {new}");
         let _ = writeln!(o, "{}", p.paint(Token::Warn, s));
@@ -612,7 +651,7 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
         );
     }
     for s in &preview.problems {
-        let s = format!("▲ your config wouldn't build with it yet: {s}");
+        let s = format!("▲ your config wouldn't build: {s}");
         let _ = writeln!(o, "{}", p.paint(Token::Warn, s));
     }
     o

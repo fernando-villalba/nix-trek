@@ -238,6 +238,8 @@ pub enum Row {
     /// What an update does to a package: its place in the preview, and
     /// where the package is now.
     Change(usize, Option<u32>),
+    /// A service or file a rebuild changes: its place in the preview.
+    Piece(usize),
     /// Something Nix said; the inspector has all of it.
     Said(String),
     /// A package of nixpkgs a search found, and why it did.
@@ -960,7 +962,7 @@ impl App {
                 Some(p) => down(d, p),
                 None => return,
             },
-            Row::Said(_) => return,
+            Row::Said(_) | Row::Piece(_) => return,
             Row::Link(Link::GetList) => return self.get_list(),
             Row::Link(Link::AllFound(_)) => {
                 self.all_found = true;
@@ -1110,7 +1112,7 @@ impl App {
             Row::Group(_) => self.sharing.is_some(),
             Row::Package(p) => p.path.is_some(),
             Row::Change(_, p) => p.is_some(),
-            Row::Said(_) => false,
+            Row::Said(_) | Row::Piece(_) => false,
             r => r.selectable(),
         })
     }

@@ -147,7 +147,7 @@ struct Switched {
     files: Vec<String>,
 }
 
-fn base(path: &str) -> &str {
+pub(crate) fn base(path: &str) -> &str {
     let p = path.strip_prefix("/nix/store/").unwrap_or(path);
     p.split('/').next().unwrap_or(p)
 }
@@ -295,6 +295,7 @@ fn complaint(stderr: &str) -> String {
         .filter_map(|l| l.trim().strip_prefix("error:"))
         .map(str::trim)
         .rfind(|l| !l.is_empty());
+    let last = last.map(|l| l.trim_end_matches(" Definition values:"));
     printable(last.unwrap_or("Nix could not evaluate it"))
 }
 

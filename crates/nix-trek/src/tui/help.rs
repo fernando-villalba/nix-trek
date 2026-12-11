@@ -145,11 +145,11 @@ fn page(view: &View) -> (&'static str, &'static str, Keys) {
         ),
         View::Next => (
             "next",
-            "The generation an update would make, before you make it. Your config, as Nix \
-             would read it with a newer nixpkgs.",
+            "The generation you would get, before you make it: with the edits you made to your \
+             config, or with a newer nixpkgs.",
             &[
                 ("⏎", "see what one would change"),
-                ("c", "the commands to update"),
+                ("c", "the commands to do it"),
                 BACK,
             ],
         ),
@@ -326,13 +326,16 @@ fn updating(d: &Loaded) -> Topic {
 
 fn previewing() -> Topic {
     text(
-        "How can it know before updating?",
+        "How can it know beforehand?",
         vec![
             "Nix can read your config with any nixpkgs, \"just this once\". That gives the \
              versions you would get, without building anything."
                 .into(),
+            "For your own edits, it also lists the services and the files in /etc that a \
+             rebuild would change."
+                .into(),
             "It lists packages you can use directly. What those need in turn changes too, \
-             and so can settings; the preview doesn't show that."
+             and an update can change settings; the preview doesn't show that."
                 .into(),
         ],
     )

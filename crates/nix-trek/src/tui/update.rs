@@ -1,4 +1,5 @@
-//! The next generation, before you make it: what an update would change.
+//! The next generation, before you make it: what a rebuild or an update
+//! would change.
 //! Working it out is `trek_core::update`'s job.
 
 use ratatui::text::{Line, Span};
@@ -6,6 +7,7 @@ use trek_core::format::{ago, ellipsize, plural};
 use trek_core::history::package;
 use trek_core::installed::{Origin, Place};
 use trek_core::load::now;
+use trek_core::rebuild::{Piece, PieceKind, What};
 use trek_core::update::{self, Change, Check, Kind, Preview, Target};
 use unicode_width::UnicodeWidthStr;
 
@@ -34,21 +36,29 @@ impl Update {
         self.checking || self.reading.is_some()
     }
 
-    fn targets(&self) -> &[Target] {
-        match &self.check {
-            Some(Ok(c)) => &c.targets,
-            _ => &[],
+    /// A rebuild is always there to preview; the rest, once found.
+    fn targets(&self) -> Vec<Target> {
+        let mut v = vec![Target::rebuild()];
+        if let Some(Ok(c)) = &self.check {
+            v.extend(c.targets.iter().cloned());
         }
+        v
     }
 
     fn result(&self, name: &str) -> Option<&Result<Preview, String>> {
         self.read.iter().find(|r| r.0 == name).map(|r| &r.1)
     }
 
+    /// Changes when what is listed does.
+    pub fn shown_key(&self) -> (Option<&str>, usize) {
+        let changes = self.preview().map_or(0, |p| p.changes.len());
+        (self.shown.as_deref(), changes)
+    }
+
     /// The target whose changes are listed.
-    pub fn target(&self) -> Option<&Target> {
+    pub fn target(&self) -> Option<Target> {
         let name = self.shown.as_ref()?;
-        self.targets().iter().find(|t| t.name == *name)
+        self.targets().into_iter().find(|t| t.name == *name)
     }
 
     fn preview(&self) -> Option<&Preview> {
@@ -62,6 +72,10 @@ impl Update {
 
     pub fn change(&self, i: usize) -> Option<&Change> {
         self.preview()?.changes.get(i)
+    }
+
+    pub fn piece(&self, i: usize) -> Option<&Piece> {
+        self.preview()?.rebuild.as_ref()?.pieces.get(i)
     }
 
     /// Starts over: the system isn't what it was.
@@ -110,19 +124,24 @@ impl App {
 
     /// Has Nix read the config against a target, or shows what came of it.
     pub fn preview_update(&mut self, target: usize) {
-        let (Some(config), Some(Ok(check))) = (self.config.clone(), self.update.check.clone())
-        else {
+        let Some(config) = self.config.clone() else {
             return;
         };
-        let Some(target) = check.targets.get(target).cloned() else {
+        let Some(target) = self.update.targets().get(target).cloned() else {
             return;
+        };
+        let check = match &self.update.check {
+            Some(Ok(c)) => c.clone(),
+            _ => Check::default(),
         };
         let name = target.name.clone();
-        if matches!(self.update.result(&name), Some(Ok(_))) {
+        // A config can be edited again at any time.
+        let again = target.kind == Kind::Rebuild;
+        if matches!(self.update.result(&name), Some(Ok(_))) && !again {
             self.update.shown = Some(name);
             return self.rebuild_rows();
         }
-        if self.update.busy() {
+        if self.update.reading.is_some() || self.update.checking && !again {
             return;
         }
         self.update.read.retain(|r| r.0 != name);
@@ -143,11 +162,11 @@ impl App {
         if round != self.update.round {
             return;
         }
-        // Stay on the same row; a first answer starts at the top.
-        let on = match a {
-            Answer::Check(_) => None,
-            Answer::Preview(..) => self.selected_row().cloned(),
-        };
+        // Stay on the same row, unless it was the one that asked.
+        let on = self
+            .selected_row()
+            .filter(|r| **r != Row::Link(Link::LookForUpdate))
+            .cloned();
         match a {
             Answer::Check(c) => {
                 self.update.checking = false;
@@ -169,45 +188,33 @@ impl App {
 
 pub fn rows(u: &Update, places: &[Place]) -> Vec<Row> {
     let mut rows = Vec::new();
-    let check = match &u.check {
-        None => {
-            rows.push(Row::divider("what you could update to", ""));
-            rows.push(Row::Link(Link::LookForUpdate));
-            return rows;
+    let check = u.check.as_ref().and_then(|c| c.as_ref().ok());
+    if let Some(check) = check {
+        rows.push(Row::divider("the nixpkgs you have", ""));
+        let h = &check.have;
+        let mut have: Vec<String> = Vec::new();
+        have.push(match (&h.channel, &h.input) {
+            (Some(c), _) => c.clone(),
+            (None, Some(i)) => i.url.clone(),
+            (None, None) => "not one nix-trek knows the name of".into(),
+        });
+        have.extend(h.revision.as_ref().map(|r| r.chars().take(12).collect()));
+        have.extend(h.date.map(|d| ago(now().saturating_sub(d))));
+        rows.push(Row::Note(have.join(" · ")));
+        match (check.latest, check.ended) {
+            (_, true) => rows.push(Row::Note("▲ that release gets no more updates".into())),
+            (Some(true), _) => rows.push(Row::Note("✓ that's the latest".into())),
+            (None, _) if check.targets.is_empty() => {
+                rows.push(Row::Note("no telling if there is a newer one".into()));
+            }
+            _ => {}
         }
-        Some(Err(e)) => {
-            rows.push(Row::divider("what you could update to", ""));
-            rows.push(Row::Said(e.clone()));
-            rows.push(Row::Link(Link::LookForUpdate));
-            return rows;
-        }
-        Some(Ok(c)) => c,
-    };
-    rows.push(Row::divider("the nixpkgs you have", ""));
-    let h = &check.have;
-    let mut have: Vec<String> = Vec::new();
-    have.push(match (&h.channel, &h.input) {
-        (Some(c), _) => c.clone(),
-        (None, Some(i)) => i.url.clone(),
-        (None, None) => "not one nix-trek knows the name of".into(),
-    });
-    have.extend(h.revision.as_ref().map(|r| r.chars().take(12).collect()));
-    have.extend(h.date.map(|d| ago(now().saturating_sub(d))));
-    rows.push(Row::Note(have.join(" · ")));
-    if check.latest == Some(true) {
-        rows.push(Row::Note(match check.ended {
-            true => "▲ that release gets no more updates".into(),
-            false => "✓ that's the latest".into(),
-        }));
+        rows.push(Row::Note(String::new()));
     }
-    rows.push(Row::Note(String::new()));
-    if check.targets.is_empty() {
-        if check.latest != Some(true) {
-            rows.push(Row::Note("no telling if there is a newer one".into()));
-        }
-    } else {
-        rows.push(Row::divider("what you could update to", ""));
-        rows.extend((0..check.targets.len()).map(|i| Row::Link(Link::Preview(i))));
+    rows.push(Row::divider("what you could do", ""));
+    rows.extend((0..u.targets().len()).map(|i| Row::Link(Link::Preview(i))));
+    if let Some(Err(e)) = &u.check {
+        rows.push(Row::Said(e.clone()));
     }
     rows.push(Row::Link(Link::LookForUpdate));
 
@@ -229,9 +236,36 @@ fn changes(p: &Preview, places: &[Place]) -> Vec<Row> {
         let mut items = places.iter().flat_map(|p| &p.items);
         items.find(|i| i.name == name).and_then(|i| i.path)
     };
+    let rebuild = p.rebuild.as_ref();
+    if let Some(r) = rebuild {
+        let nothing = p.changes.is_empty() && r.pieces.is_empty() && p.kernel.is_none();
+        let s = match r.applied {
+            Some(true) => "✓ nothing to rebuild: it's all running",
+            Some(false) if nothing => "something would change, but nothing nix-trek can name",
+            _ => "",
+        };
+        if !s.is_empty() {
+            rows.push(Row::Note(String::new()));
+            rows.push(Row::Note(s.into()));
+        }
+        if !r.unknown_to_git.is_empty() {
+            rows.push(Row::Note(String::new()));
+            rows.push(Row::divider("Nix leaves these out", ""));
+            rows.extend(r.unknown_to_git.iter().map(|f| {
+                Row::Said(format!(
+                    "{f}: Git doesn't know this file, and Nix only takes the ones it does. \
+                     To add it: git add {f}"
+                ))
+            }));
+        }
+    }
     if !p.problems.is_empty() {
         rows.push(Row::Note(String::new()));
-        rows.push(Row::divider("your config wouldn't build with it yet", ""));
+        let title = match rebuild {
+            Some(_) => "your config wouldn't build",
+            None => "your config wouldn't build with it yet",
+        };
+        rows.push(Row::divider(title, ""));
         rows.extend(p.problems.iter().cloned().map(Row::Said));
     }
     if let Some((old, new)) = &p.kernel {
@@ -239,6 +273,9 @@ fn changes(p: &Preview, places: &[Place]) -> Vec<Row> {
         rows.push(Row::Note(format!(
             "▲ needs a restart: kernel {old} → {new}"
         )));
+    }
+    if rebuild.is_some_and(|r| r.applied == Some(true)) {
+        return rows;
     }
     for (yours, title) in [
         (Some(true), "your system config"),
@@ -263,6 +300,7 @@ fn changes(p: &Preview, places: &[Place]) -> Vec<Row> {
         let known = p.changes.iter().any(|c| c.yours.is_some());
         let title = match yours {
             None if !known => "packages",
+            None if rebuild.is_some() => "not in your config any more",
             _ => title,
         };
         let counted = yours.is_some() == known;
@@ -282,6 +320,18 @@ fn changes(p: &Preview, places: &[Place]) -> Vec<Row> {
                 .into_iter()
                 .map(|i| Row::Change(i, here(&p.changes[i].name))),
         );
+    }
+    for (kind, title) in [
+        (PieceKind::Service, "services"),
+        (PieceKind::File, "files in /etc"),
+    ] {
+        let Some(r) = rebuild.filter(|r| r.of(kind).next().is_some()) else {
+            continue;
+        };
+        let note = format!("{} would change", r.of(kind).count());
+        rows.push(Row::Note(String::new()));
+        rows.push(Row::divider(title, &note));
+        rows.extend(r.of(kind).map(|(i, _)| Row::Piece(i)));
     }
     if !p.warnings.is_empty() {
         rows.push(Row::Note(String::new()));
@@ -303,20 +353,35 @@ fn release_name(t: &Target) -> String {
 pub fn target_row(app: &App, i: usize, w: usize) -> Line<'static> {
     let t = &app.theme;
     let u = &app.update;
-    let Some(target) = u.targets().get(i) else {
+    let Some(target) = &u.targets().get(i).cloned() else {
         return Line::default();
     };
     let what = match target.kind {
+        Kind::Rebuild => "rebuild now, with your edits".into(),
         Kind::Release => format!("{}, a newer release", release_name(target)),
         Kind::Unstable => "unstable, newest but less tested".into(),
         Kind::Latest => format!("the latest {}", target.name),
     };
     let spinner = super::ui::SPINNER[app.spinner % super::ui::SPINNER.len()];
     let (mark, style, note) = if u.reading.as_ref() == Some(&target.name) {
-        (spinner, t.accent(), "reading your config against it…")
+        let note = match target.kind {
+            Kind::Rebuild => "reading your config…",
+            _ => "reading your config against it…",
+        };
+        (spinner, t.accent(), note)
     } else {
         match u.result(&target.name) {
-            Some(Ok(_)) if u.shown.as_ref() == Some(&target.name) => ("▾", t.accent(), ""),
+            Some(Ok(p)) if u.shown.as_ref() == Some(&target.name) => {
+                let again = target.kind == Kind::Rebuild;
+                let applied = p.rebuild.as_ref().and_then(|r| r.applied);
+                let note = match again {
+                    // Here too: in a small window the rest is out of sight.
+                    true if applied == Some(true) => "✓ nothing to change",
+                    true => "⏎ looks again",
+                    false => "",
+                };
+                ("▾", t.accent(), note)
+            }
             Some(Ok(_)) => ("▸", t.accent(), ""),
             Some(Err(_)) => ("→", t.accent(), "try again"),
             None => ("→", t.accent(), "see what would change"),
@@ -344,8 +409,8 @@ pub fn look_label(app: &App) -> String {
         return format!("  {s} asking what the latest is…");
     }
     match u.check {
-        None => "  → look for something newer".into(),
-        Some(_) => "  → look again".into(),
+        None => "  → look for updates".into(),
+        Some(_) => "  → look for updates again".into(),
     }
 }
 
@@ -381,10 +446,29 @@ fn versions(c: &Change) -> String {
         Some(v) => v.to_string(),
     };
     match (&c.old, &c.new) {
+        (None, Some(new)) if new.is_empty() => "new".into(),
         (None, _) => format!("new, {}", v(&c.new)),
+        (Some(old), None) if old.is_empty() => "gone".into(),
         (_, None) => format!("{}, gone", v(&c.old)),
         _ => format!("{} → {}", v(&c.old), v(&c.new)),
     }
+}
+
+fn piece_mark(t: &Theme, p: &Piece) -> (&'static str, ratatui::style::Style) {
+    match p.what {
+        What::Added => ("+", t.live()),
+        What::Removed => ("−", t.garbage()),
+        What::Changed => ("~", t.current()),
+    }
+}
+
+/// "~ nginx.service"
+pub fn piece_row(t: &Theme, p: &Piece, w: usize) -> Line<'static> {
+    let (mark, style) = piece_mark(t, p);
+    Line::from(vec![
+        Span::styled(format!("  {mark} "), style),
+        Span::raw(ellipsize(&p.name, w.saturating_sub(4))),
+    ])
 }
 
 // --- the inspector ---------------------------------------------------------------
@@ -426,6 +510,29 @@ pub fn change_card(t: &Theme, c: &Change, w: usize) -> Vec<Line<'static>> {
     out
 }
 
+pub fn piece_card(t: &Theme, p: &Piece, w: usize) -> Vec<Line<'static>> {
+    let name = match p.kind {
+        PieceKind::Service => p.name.clone(),
+        PieceKind::File => format!("/etc/{}", p.name),
+    };
+    let mut out = vec![Line::from(Span::styled(name, t.heading())), Line::from("")];
+    out.extend(text(
+        t,
+        match (p.kind, p.what) {
+            (PieceKind::Service, What::Added) => "systemd doesn't have it. A rebuild would add it.",
+            (PieceKind::Service, What::Removed) => "A rebuild would stop it and take it out.",
+            (PieceKind::Service, What::Changed) => {
+                "Something it runs or is set to would change, so a rebuild usually restarts it."
+            }
+            (PieceKind::File, What::Added) => "Not there now. A rebuild would add it.",
+            (PieceKind::File, What::Removed) => "A rebuild would take it out.",
+            (PieceKind::File, What::Changed) => "A rebuild would change what's in it.",
+        },
+        w,
+    ));
+    out
+}
+
 fn text(t: &Theme, s: &str, w: usize) -> Vec<Line<'static>> {
     let style = t.muted();
     let lines = wrap(s, w).into_iter();
@@ -448,13 +555,13 @@ pub fn next_card(app: &App, w: usize) -> Vec<Line<'static>> {
     let t = &app.theme;
     let enter = match app.update.check {
         None => "Press Enter to check for updates",
-        Some(_) => "Press Enter to see what you could update to",
+        Some(_) => "Press Enter to see what would change",
     };
     let mut out = vec![Line::from(Span::styled(enter, t.heading())), Line::from("")];
     out.extend(paras(
         t,
         &[
-            "The generation an update would make, before you make it: which packages would change, and to what.",
+            "The generation you would get, before you make it: what your own edits would change, and what an update would.",
             "Looking builds and installs nothing, and changes none of your files.",
         ],
         w,
@@ -472,10 +579,15 @@ pub fn look_card(t: &Theme, w: usize) -> Vec<Line<'static>> {
 
 pub fn target_card(app: &App, i: usize, w: usize) -> Vec<Line<'static>> {
     let t = &app.theme;
-    let Some(target) = app.update.targets().get(i) else {
+    let Some(target) = &app.update.targets().get(i).cloned() else {
         return vec![];
     };
-    let mut out = vec![Line::from(Span::styled(target.name.clone(), t.heading()))];
+    let rebuild = target.kind == Kind::Rebuild;
+    let name = match rebuild {
+        true => "your config, as it is now".into(),
+        false => target.name.clone(),
+    };
+    let mut out = vec![Line::from(Span::styled(name, t.heading()))];
     if let Some(r) = &target.revision {
         let r: String = r.chars().take(12).collect();
         out.push(Line::from(Span::styled(format!("commit {r}"), t.muted())));
@@ -493,14 +605,36 @@ pub fn target_card(app: &App, i: usize, w: usize) -> Vec<Line<'static>> {
         out.push(Line::from(""));
     }
     if let Some(Ok(p)) = app.update.result(&target.name) {
-        out.push(super::inspector::kv(t, "now", p.old_version.clone()));
-        out.push(super::inspector::kv(t, "after", p.new_version.clone()));
+        if p.rebuild.as_ref().is_some_and(|r| r.applied == Some(true)) {
+            out.extend(text(t, "It gives exactly the system that is running.", w));
+            return out;
+        }
+        if p.old_version != p.new_version {
+            out.push(super::inspector::kv(t, "now", p.old_version.clone()));
+            out.push(super::inspector::kv(t, "after", p.new_version.clone()));
+        }
         let n = plural(p.changes.len() as u64, "package", "packages");
         out.push(super::inspector::kv(t, "would change", n));
+        if let Some(r) = &p.rebuild {
+            for (kind, one, many) in [
+                (PieceKind::Service, "service", "services"),
+                (PieceKind::File, "file in /etc", "files in /etc"),
+            ] {
+                let n = plural(r.of(kind).count() as u64, one, many);
+                out.push(super::inspector::kv(t, "", n));
+            }
+        }
         out.push(Line::from(""));
-        out.extend(text(
+        out.extend(text(t, "To do it yourself: c has the commands.", w));
+        return out;
+    }
+    if rebuild {
+        out.extend(paras(
             t,
-            "To make the update yourself: c has the commands.",
+            &[
+                "Has Nix read your config, and compares it with what is running: packages, services, and files in /etc.",
+                "Nothing is built, installed or downloaded. It takes a few seconds.",
+            ],
             w,
         ));
         return out;
@@ -539,7 +673,7 @@ pub fn changing(app: &App) -> Vec<u32> {
 
 /// The row that leads here.
 pub fn next_row(t: &Theme, w: usize) -> Line<'static> {
-    let what = "what an update would change";
+    let what = "what a rebuild or update changes";
     let room = w.saturating_sub(15);
     Line::from(vec![
         Span::styled("  ◌ ", t.accent()),

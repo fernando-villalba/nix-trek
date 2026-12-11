@@ -76,7 +76,7 @@ pub(super) fn view_heading<'a>(
             heading_cols(t, "WHERE THE SPACE IS", &cols, w)
         }
         View::Home => Line::default(),
-        View::Next => heading_cols(t, "IF YOU UPDATED NOW", &[], w),
+        View::Next => heading_cols(t, "WHAT WOULD CHANGE", &[], w),
         View::Installed => {
             let aw = asked_width(w);
             let mut cols = vec![("size", 9)];
@@ -438,9 +438,13 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, row: &Row) -> Line<'a> {
             Some(c) => super::update::change_row(t, c, w),
             None => Line::default(),
         },
+        Row::Piece(i) => match cx.app.update.piece(*i) {
+            Some(p) => super::update::piece_row(t, p, w),
+            None => Line::default(),
+        },
         Row::Said(s) => Line::from(vec![
             Span::styled("  ▲ ", t.warn()),
-            Span::raw(ellipsize(s, w.saturating_sub(4))),
+            Span::raw(super::find::cut(s, w.saturating_sub(4))),
         ]),
         Row::Link(Link::Next) => super::update::next_row(t, w),
         Row::Link(Link::Preview(i)) => super::update::target_row(cx.app, *i, w),

@@ -13,13 +13,31 @@ let
       r = builtins.tryEval x;
     in
     if r.success then r.value else default;
-  names = builtins.concatMap (p: if p ? name then [ p.name ] else [ ]);
+  # Everything a rebuild would change, rather than packages alone.
+  whole = builtins.getEnv "NIX_TREK_WHOLE" != "";
+  plain = s: builtins.unsafeDiscardStringContext "${s}";
+  names = builtins.concatMap (
+    p:
+    if whole && p ? outPath then
+      [ (plain p.outPath) ]
+    else if p ? name then
+      [ p.name ]
+    else
+      [ ]
+  );
+  problems =
+    config:
+    if checks then
+      map (a: toString a.message) (builtins.filter (a: !a.assertion) config.assertions)
+    else
+      [ ];
   look =
     machine:
     { config, ... }:
     {
       inherit machine;
-      version = config.system.nixos.version;
+      # What `nixos-version` prints, when that's what it is compared with.
+      version = if whole then config.system.nixos.label else config.system.nixos.version;
       # A container runs its host's kernel.
       kernel = attempt null (
         if config.boot.isContainer or false || !(config.boot.kernel.enable or true) then
@@ -32,11 +50,23 @@ let
         builtins.attrValues config.users.users
       );
       warnings = if checks then map toString config.warnings else [ ];
-      problems =
-        if checks then
-          map (a: toString a.message) (builtins.filter (a: !a.assertion) config.assertions)
+      problems = problems config;
+      whole =
+        if !whole then
+          null
         else
-          [ ];
+          {
+            # With a problem there is no telling.
+            system =
+              if checks && problems config == [ ] then plain config.system.build.toplevel.outPath else null;
+            units = builtins.mapAttrs (_: u: attempt "" (plain u.unit.outPath)) config.systemd.units;
+            files = builtins.listToAttrs (
+              map (e: {
+                name = plain e.target;
+                value = attempt "" (plain e.source);
+              }) (builtins.filter (e: e.enable) (builtins.attrValues config.environment.etc))
+            );
+          };
     };
   pick =
     machines:

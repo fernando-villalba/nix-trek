@@ -347,7 +347,9 @@ What matches in the store and in nixpkgs, at most 50 of each.
 What an update would change, on NixOS. Asks channels.nixos.org what the
 latest nixpkgs is and, if there is a newer one, has Nix download it and read
 your config against it. `--release` previews the newest NixOS release
-instead, and `--unstable` NixOS unstable.
+instead, and `--unstable` NixOS unstable. `--rebuild` previews a rebuild
+with the nixpkgs you have, so what your own edits would change: it compares
+with what is running, and downloads nothing.
 
 ```json
 {
@@ -372,13 +374,17 @@ instead, and `--unstable` NixOS unstable.
 | `ended` | two newer releases are out, so yours gets no more updates |
 | `latest` | the one you have is the latest; `null` when there is no telling |
 | `targets` | what there is to preview |
-| `targets[].kind` | `latest` (of what you follow), `release` (a newer NixOS) or `unstable` |
+| `targets[].kind` | `latest` (of what you follow), `release` (a newer NixOS), `unstable` or `rebuild` |
 | `previewed`, `preview` | `null` when there was nothing to preview |
 | `changes[].old`, `.new` | `null`: not there before, or gone after |
 | `preview.machine` | which of a flake's machines it is about; `null` with channels |
 | `changes[].origin` | what asks for it, as in `installed`; `null` when that isn't known |
 | `changes[].yours` | your config asks for it; `null` when that isn't known |
 | `same`, `yours_same` | packages that stay as they are |
+| `preview.rebuild` | with `--rebuild`, the rest of what would change; otherwise `null` |
+| `rebuild.applied` | your config gives exactly what is running; `null` when there is no telling |
+| `rebuild.pieces[]` | services and files in /etc: `kind` (`service`, `file`), `name`, `what` (`added`, `removed`, `changed`) |
+| `rebuild.unknown_to_git` | files of your flake that Nix leaves out, because Git doesn't know them |
 | `warnings` | what NixOS would warn about, that it doesn't already |
 | `problems` | why your config wouldn't build with it; empty when nothing says it wouldn't |
 | `kernel` | from and to, when it changes: that takes a restart |

@@ -48,6 +48,7 @@ OPTIONS
   --json            print JSON (schema 1) instead of text
   --build           needs and closure only: what it takes to build it, not to run it
   --no-config       installed only: don't read the config, so it can't say who asked
+  --rebuild         preview only: what your own edits would change, without updating
   --release         preview only: the newest NixOS release, rather than yours
   --unstable        preview only: NixOS unstable, rather than yours
   --older-than <n>d cleanup only: also delete generations made over n days ago
@@ -119,7 +120,7 @@ struct Args {
 
 fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
     use lexopt::prelude::*;
-    const OF_ONE_COMMAND: [&str; 7] = [
+    const OF_ONE_COMMAND: [&str; 8] = [
         "watch",
         "build",
         "no-config",
@@ -127,6 +128,7 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
         "update",
         "release",
         "unstable",
+        "rebuild",
     ];
     let mut words: Vec<String> = Vec::new();
     let mut switches: Vec<&'static str> = Vec::new();
@@ -201,12 +203,15 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
             }
             Cmd::Find { query, update }
         }
-        "preview" => Cmd::Preview(match (given("release"), given("unstable")) {
-            (true, true) => return Err("--release or --unstable, not both".into()),
-            (true, _) => Kind::Release,
-            (_, true) => Kind::Unstable,
-            _ => Kind::Latest,
-        }),
+        "preview" => Cmd::Preview(
+            match (given("rebuild"), given("release"), given("unstable")) {
+                (false, false, false) => Kind::Latest,
+                (true, false, false) => Kind::Rebuild,
+                (false, true, false) => Kind::Release,
+                (false, false, true) => Kind::Unstable,
+                _ => return Err("preview one thing: --rebuild, --release or --unstable".into()),
+            },
+        ),
         "cleanup" => {
             let yes = given("yes");
             if yes && json {
@@ -633,12 +638,16 @@ fn preview(run: &Run, kind: Kind) -> ExitCode {
             eprint!("\r\x1b[K{s}");
         }
     };
-    say("asking what the latest nixpkgs is…");
-    let check = match update::check(&config) {
-        Ok(c) => c,
-        Err(e) => {
-            say("");
-            return run.fail("check", &e);
+    let check = if kind == Kind::Rebuild {
+        update::Check::rebuild(&config)
+    } else {
+        say("asking what the latest nixpkgs is…");
+        match update::check(&config) {
+            Ok(c) => c,
+            Err(e) => {
+                say("");
+                return run.fail("check", &e);
+            }
         }
     };
     let target = check.targets.iter().find(|t| t.kind == kind);
@@ -855,6 +864,7 @@ mod tests {
             }
         );
         assert_eq!(cmd("preview"), Cmd::Preview(Kind::Latest));
+        assert_eq!(cmd("preview --rebuild"), Cmd::Preview(Kind::Rebuild));
         assert_eq!(cmd("preview --release"), Cmd::Preview(Kind::Release));
         assert_eq!(cmd("preview --unstable"), Cmd::Preview(Kind::Unstable));
         assert_eq!(cmd("cleanup --yes --help"), Cmd::Help);
@@ -867,7 +877,7 @@ mod tests {
     #[test]
     fn what_makes_no_sense_is_refused() {
         let err = |line: &str| parse(line).unwrap_err();
-        assert!(err("preview --release --unstable").contains("not both"));
+        assert!(err("preview --release --unstable").contains("preview one thing"));
         assert!(err("status --yes").contains("--yes doesn't go with `status`"));
         assert!(err("--older-than 3d roots").contains("--older-than doesn't go with"));
         assert!(err("--watch").contains("needs a command"));

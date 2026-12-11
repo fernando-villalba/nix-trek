@@ -1,0 +1,401 @@
+//! What a rebuild would change: your config as it is now, against the system
+//! that is running. Nothing is built or downloaded.
+//!
+//! NixOS names everything it makes after what goes into it, so the names
+//! tell: if the config gives the system that is running, by name, then a
+//! rebuild changes nothing, and the same goes for each service and file.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+use serde::{Deserialize, Serialize};
+
+use crate::history::{is_package_name, package};
+use crate::installed::{Config, Origin, Origins, base};
+use crate::roots::printable;
+use crate::store::name_of;
+use crate::update::{Check, Look, Preview, Target, compare, look};
+
+/// What a rebuild would change besides packages.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Rebuild {
+    /// It's what is running already; `None` when there is no telling.
+    pub applied: Option<bool>,
+    pub pieces: Vec<Piece>,
+    /// Files of your flake that Nix leaves out, because Git doesn't know
+    /// them.
+    pub unknown_to_git: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Piece {
+    pub kind: PieceKind,
+    /// "sshd.service", "ssh/sshd_config".
+    pub name: String,
+    pub what: What,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PieceKind {
+    /// Something systemd runs.
+    Service,
+    /// A file in /etc.
+    File,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum What {
+    Added,
+    Removed,
+    Changed,
+}
+
+impl Rebuild {
+    pub fn of(&self, kind: PieceKind) -> impl Iterator<Item = (usize, &Piece)> {
+        let all = self.pieces.iter().enumerate();
+        all.filter(move |(_, p)| p.kind == kind)
+    }
+}
+
+/// By name, the store path of each thing. Empty: not known.
+type Named = BTreeMap<String, String>;
+
+/// What `preview.nix` says of a whole system.
+#[derive(Debug, Default, Deserialize)]
+pub(crate) struct Whole {
+    system: Option<String>,
+    units: Named,
+    files: Named,
+}
+
+const SYSTEM: &str = "/run/current-system";
+
+pub(crate) fn preview(config: &Config, target: &Target) -> Result<Preview, String> {
+    std::thread::scope(|s| {
+        let origins = s.spawn(|| crate::installed::read_config(config).ok());
+        let next = look(config, &Check::default(), Some(target))
+            .map_err(|e| format!("Nix can't read your config: {e}"))?;
+        let origins = origins.join().ok().flatten();
+        let now = running()?;
+        Ok(difference(
+            now,
+            next,
+            origins.as_ref(),
+            unknown_to_git(config),
+        ))
+    })
+}
+
+fn difference(
+    now: Look,
+    mut next: Look,
+    origins: Option<&Origins>,
+    unknown_to_git: Vec<String>,
+) -> Preview {
+    for list in [&mut next.packages, &mut next.user_packages] {
+        *list = package_names(list);
+    }
+    let mut p = compare(&now, &next, origins);
+    // Two packages with a program of the same name: the system keeps only
+    // one's, and so nothing of the other. NixOS does that itself, so one
+    // of its own that isn't there may not be news.
+    p.changes
+        .retain(|c| c.old.is_some() || !matches!(c.origin, Some(Origin::Nixos { .. })));
+    let (mut was, mut will) = (
+        now.whole.unwrap_or_default(),
+        next.whole.unwrap_or_default(),
+    );
+    whole_folders(&mut was.files, &mut will.files);
+    let mut r = Rebuild {
+        applied: will.system.as_ref().map(|s| Some(s) == was.system.as_ref()),
+        unknown_to_git,
+        ..Rebuild::default()
+    };
+    if r.applied == Some(true) {
+        // The same system, whatever the comparison makes of its parts.
+        p.same += p.changes.len();
+        p.changes.clear();
+        p.kernel = None;
+    } else {
+        for (kind, was, will) in [
+            (PieceKind::Service, &was.units, &will.units),
+            (PieceKind::File, &was.files, &will.files),
+        ] {
+            r.pieces.extend(pieces(kind, was, will));
+        }
+    }
+    p.rebuild = Some(r);
+    p
+}
+
+/// NixOS can fill a folder from a pattern, `…-tmpfiles.d/*`: that counts as
+/// one thing.
+fn whole_folders(was: &mut Named, will: &mut Named) {
+    let patterns: Vec<(String, String)> = will
+        .iter()
+        .filter(|(_, v)| v.contains('*'))
+        .map(|(n, v)| (n.clone(), v.clone()))
+        .collect();
+    for (folder, from) in patterns {
+        let within = format!("{folder}/");
+        let start = from.split('*').next().unwrap_or_default();
+        let here: Vec<String> = was
+            .keys()
+            .filter(|n| n.starts_with(&within) && !will.contains_key(*n))
+            .cloned()
+            .collect();
+        let same = here.iter().all(|n| was[n].starts_with(start));
+        if !here.is_empty() {
+            let now = if same {
+                from
+            } else {
+                String::from("other files")
+            };
+            was.insert(folder, now);
+        }
+        was.retain(|n, _| !here.contains(n));
+    }
+}
+
+fn pieces(kind: PieceKind, was: &Named, will: &Named) -> Vec<Piece> {
+    // Couldn't be read: it can't all be new.
+    if was.is_empty() {
+        return vec![];
+    }
+    let names: BTreeSet<&String> = was.keys().chain(will.keys()).collect();
+    let what = |name: &String| match (was.get(name), will.get(name)) {
+        (None, _) => Some(What::Added),
+        (_, None) => Some(What::Removed),
+        (Some(a), Some(b)) if a != b && !b.is_empty() => Some(What::Changed),
+        _ => None,
+    };
+    // Those have lists of their own: services, and people's packages.
+    let listed = |name: &str| name != "systemd/system" && !name.starts_with("profiles/per-user");
+    names
+        .into_iter()
+        .filter(|n| listed(n))
+        .filter_map(|n| {
+            Some(Piece {
+                kind,
+                what: what(n)?,
+                name: printable(n),
+            })
+        })
+        .collect()
+}
+
+/// Store paths, or names, as names; only those of packages.
+fn package_names(paths: &[String]) -> Vec<String> {
+    let names = paths.iter().map(|p| match p.starts_with("/nix/store/") {
+        true => name_of(base(p)),
+        false => p.as_str(),
+    });
+    names
+        .filter(|n| is_package_name(n))
+        .map(String::from)
+        .collect()
+}
+
+// --- what is running ------------------------------------------------------------
+
+/// The running system, as `preview.nix` would put it.
+fn running() -> Result<Look, String> {
+    let sys = Path::new(SYSTEM);
+    let path = std::fs::canonicalize(sys).map_err(|e| format!("{SYSTEM}: {e}"))?;
+    let kernel = std::fs::canonicalize(sys.join("kernel")).ok();
+    let kernel = kernel.as_deref().and_then(Path::to_str);
+    let users = std::fs::read_dir(sys.join("etc/profiles/per-user"));
+    let user_packages = users
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|u| references(&u.path()).ok())
+        .flatten()
+        .collect::<Vec<_>>();
+    let version = std::fs::read_to_string(sys.join("nixos-version"));
+    let mut files = Named::new();
+    read_files(&sys.join("etc"), "", &mut files);
+    Ok(Look {
+        version: version.unwrap_or_default().trim().into(),
+        kernel: kernel.map(|k| package(name_of(base(k))).1),
+        packages: package_names(&references(&sys.join("sw"))?),
+        user_packages: package_names(&user_packages),
+        whole: Some(Whole {
+            system: Some(path.to_string_lossy().into_owned()),
+            units: read_units(&sys.join("etc/systemd/system")),
+            files,
+        }),
+        ..Look::default()
+    })
+}
+
+/// The store paths something in the store points at.
+fn references(path: &Path) -> Result<Vec<String>, String> {
+    let path = std::fs::canonicalize(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let out = Command::new("nix-store")
+        .args(["--query", "--references"])
+        .arg(&path)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("could not run nix-store: {e}"))?;
+    if !out.status.success() {
+        return Err(printable(String::from_utf8_lossy(&out.stderr).trim()));
+    }
+    let own = path.to_string_lossy();
+    let lines = String::from_utf8_lossy(&out.stdout).into_owned();
+    Ok(lines
+        .lines()
+        .filter(|l| *l != own)
+        .map(String::from)
+        .collect())
+}
+
+/// The units NixOS made: each is a store path of its own. The rest are
+/// systemd's and other packages'.
+fn read_units(dir: &Path) -> Named {
+    let mut out = Named::new();
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        // `foo.service.d` has NixOS's additions to somebody else's unit.
+        let (name, link) = match name.strip_suffix(".d") {
+            Some(n) => (n.to_string(), e.path().join("overrides.conf")),
+            None => (name, e.path()),
+        };
+        let Ok(to) = std::fs::read_link(link) else {
+            continue;
+        };
+        let to = to.to_string_lossy();
+        if to.starts_with("/nix/store/") && name_of(base(&to)).starts_with("unit-") {
+            out.insert(name, format!("/nix/store/{}", base(&to)));
+        }
+    }
+    out
+}
+
+/// The links of a system's `etc`, at any depth, and where they point.
+fn read_files(dir: &Path, within: &str, out: &mut Named) {
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = format!("{within}{}", e.file_name().to_string_lossy());
+        match std::fs::read_link(e.path()) {
+            Ok(to) => {
+                out.insert(name, to.to_string_lossy().into_owned());
+            }
+            Err(_) if e.path().is_dir() => read_files(&e.path(), &format!("{name}/"), out),
+            // What says who owns a file.
+            Err(_) => {}
+        }
+    }
+}
+
+/// Nix takes a flake's files from Git, and says nothing about the ones Git
+/// doesn't know.
+fn unknown_to_git(config: &Config) -> Vec<String> {
+    let Config::Flake { dir, .. } = config else {
+        return vec![];
+    };
+    let out = Command::new("git")
+        .args(["-C", dir, "-c", "core.fsmonitor=false"])
+        .args(["ls-files", "--others", "--exclude-standard", "--", "*.nix"])
+        .stdin(Stdio::null())
+        .output();
+    let Some(out) = out.ok().filter(|o| o.status.success()) else {
+        return vec![];
+    };
+    let files = String::from_utf8_lossy(&out.stdout).into_owned();
+    files.lines().take(20).map(printable).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn named(all: &[(&str, &str)]) -> Named {
+        let all = all.iter();
+        all.map(|(a, b)| (a.to_string(), b.to_string())).collect()
+    }
+
+    fn system(path: &str, packages: &[&str]) -> Look {
+        Look {
+            packages: packages.iter().map(|p| p.to_string()).collect(),
+            whole: Some(Whole {
+                system: Some(path.into()),
+                units: named(&[("nginx.service", "a"), ("old.service", "b")]),
+                files: named(&[("hosts", "a"), ("systemd/system", "a")]),
+            }),
+            ..Look::default()
+        }
+    }
+
+    #[test]
+    fn a_rebuild_changes_services_and_files_too() {
+        let store = |n: &str| format!("/nix/store/{}-{n}", "a".repeat(32));
+        let now = system("one", &["git-2.51.2"]);
+        let (git, jq, script) = (store("git-2.51.2"), store("jq-1.8.1"), store("x.sh"));
+        let mut next = system("two", &[&git, &jq, &script]);
+        let w = next.whole.as_mut().unwrap();
+        w.units = named(&[("nginx.service", "c"), ("sshd.service", "d")]);
+        // One that couldn't be worked out says nothing.
+        w.files = named(&[("hosts", ""), ("systemd/system", "z"), ("new", "y")]);
+        let p = difference(now, next, None, vec![]);
+        assert_eq!(p.changes.len(), 1);
+        assert_eq!(p.changes[0].name, "jq");
+        let r = p.rebuild.unwrap();
+        assert_eq!(r.applied, Some(false));
+        let got: Vec<_> = r.pieces.iter().map(|p| (p.name.as_str(), p.what)).collect();
+        assert_eq!(
+            got,
+            [
+                ("nginx.service", What::Changed),
+                ("old.service", What::Removed),
+                ("sshd.service", What::Added),
+                ("new", What::Added),
+            ]
+        );
+        assert_eq!(r.of(PieceKind::File).count(), 1);
+    }
+
+    #[test]
+    fn a_folder_filled_from_a_pattern_is_one_thing() {
+        let was = named(&[
+            ("t/a", "/x/a"),
+            ("t/b", "/x/b"),
+            ("t/mine", "/y"),
+            ("u", "/z"),
+        ]);
+        let with = |from: &str| {
+            let (mut was, mut will) = (was.clone(), named(&[("t", from), ("t/mine", "/y")]));
+            whole_folders(&mut was, &mut will);
+            let all = pieces(PieceKind::File, &was, &will);
+            all.into_iter()
+                .map(|p| (p.name, p.what))
+                .collect::<Vec<_>>()
+        };
+        let gone = ("u".to_string(), What::Removed);
+        assert_eq!(with("/x/*"), std::slice::from_ref(&gone));
+        assert_eq!(with("/new/*"), [("t".to_string(), What::Changed), gone]);
+    }
+
+    #[test]
+    fn the_same_system_has_nothing_to_change() {
+        let p = difference(
+            system("one", &["git-2.51.2"]),
+            // Nothing of its is in the system, so it looks new.
+            system("one", &["git-2.51.2", "empty-1"]),
+            None,
+            vec![],
+        );
+        assert!(p.changes.is_empty());
+        let r = p.rebuild.unwrap();
+        assert!(r.applied == Some(true) && r.pieces.is_empty());
+        // A config with a problem: no telling.
+        let mut next = system("", &[]);
+        next.whole.as_mut().unwrap().system = None;
+        let p = difference(system("one", &[]), next, None, vec![]);
+        assert_eq!(p.rebuild.unwrap().applied, None);
+        // Nor when the system can't be read: it isn't all new.
+        assert!(pieces(PieceKind::File, &Named::new(), &named(&[("a", "b")])).is_empty());
+    }
+}

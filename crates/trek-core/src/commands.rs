@@ -713,6 +713,33 @@ pub fn update(
     const DO: &str = "to update";
     const REBUILD: &str = "rebuilds your system, as a new generation";
     let mut out = Vec::new();
+    if target.is_some_and(|t| t.kind == crate::update::Kind::Rebuild) {
+        let of = match config {
+            Config::File => String::new(),
+            Config::Flake { dir, name } => {
+                let name = machine.unwrap_or(name);
+                format!(" --flake {}", quote(&format!("{dir}#{name}")))
+            }
+        };
+        let mut dry = shown(
+            format!("nixos-rebuild dry-build{of}"),
+            None,
+            "Lists what a rebuild would build and download. It doesn't say what that changes.",
+            vec![],
+        );
+        dry.changes = Some("leaves recipes in the store, as garbage");
+        out.push((LOOK, "preview", dry));
+        let mut switch = shown(
+            format!("sudo nixos-rebuild switch{of}"),
+            None,
+            "Rebuilds your system with your edits.",
+            vec![],
+        );
+        switch.needs_root = true;
+        switch.changes = Some(REBUILD);
+        out.push(("to do it", "rebuild", switch));
+        return out;
+    }
     let channel = target
         .map(|t| t.name.as_str())
         .or_else(|| have?.channel.as_deref());

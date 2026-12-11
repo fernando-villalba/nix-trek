@@ -122,9 +122,13 @@ pub fn environment(snap: &Snapshot, target: u32) -> u32 {
 
 /// Whether something an environment points at is a package.
 pub fn is_package(snap: &Snapshot, env: u32, p: u32) -> bool {
-    let name = snap.display_name(p);
+    p != env && is_package_name(snap.display_name(p))
+}
+
+/// Whether something with that name can be a package, not a lone file.
+pub fn is_package_name(name: &str) -> bool {
     let plain = [".nix", ".drv", ".sh", ".json", ".patch"];
-    p != env && !plain.iter().any(|e| name.ends_with(e))
+    !plain.iter().any(|e| name.ends_with(e))
 }
 
 /// What is installed in an environment (a profile or a whole system): each

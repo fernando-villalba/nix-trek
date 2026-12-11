@@ -268,7 +268,9 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
     {
         let (check, target) = (app.update.check.as_ref(), app.update.target());
         let have = check.and_then(|c| c.as_ref().ok()).map(|c| &c.have);
-        for (group, label, shown) in commands::update(config, have, target, app.update.machine()) {
+        for (group, label, shown) in
+            commands::update(config, have, target.as_ref(), app.update.machine())
+        {
             add(group, label, shown);
         }
     }
@@ -300,11 +302,12 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
         )),
         View::Next => Some(script(
             match app.update.target().map(|t| t.kind) {
+                Some(Kind::Rebuild) => "preview --rebuild".into(),
                 Some(Kind::Release) => "preview --release".into(),
                 Some(Kind::Unstable) => "preview --unstable".into(),
                 _ => "preview".into(),
             },
-            "What an update would change.",
+            "What a rebuild or an update would change.",
         )),
         View::Cleanup => Some(Shown {
             changes: Some("deletes all that, once you say yes"),
