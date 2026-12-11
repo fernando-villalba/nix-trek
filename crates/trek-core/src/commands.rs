@@ -48,6 +48,9 @@ pub const NOTE_NONE: &str =
 pub const STALE_LINKS: &str =
     "deletes root links whose target no longer exists (a `result` you removed, say)";
 
+/// Reading a flake takes a copy of it, as a rebuild does.
+const COPIES_FLAKE: &str = "copies the flake's files into the store (in Git, the ones Git knows)";
+
 const COMPUTED: &str = "Nix can list these, but not what only they keep alive: that needs every \
 root's closure at once, which nix-trek works out from the reference graph.";
 
@@ -794,8 +797,10 @@ pub fn update(
                 format!(
                     "nix eval --no-write-lock-file{} {} --apply 'map (p: p.name)'",
                     with.unwrap_or_default(),
-                    quote(&format!(
-                        "{dir}#nixosConfigurations.{name}.config.environment.systemPackages"
+                    quote(&crate::flake::system(
+                        dir,
+                        name,
+                        ".config.environment.systemPackages"
                     ))
                 ),
                 None,
@@ -949,19 +954,20 @@ pub fn setting(
             quote(&format!("config.{name}"))
         ),
         (Config::Flake { dir, name: pc }, _) => format!(
-            "nix eval {}",
-            quote(&format!("{dir}#nixosConfigurations.{pc}.config.{name}"))
+            "nix eval --no-write-lock-file {}",
+            quote(&crate::flake::system(dir, pc, &format!(".config.{name}")))
         ),
     };
-    out.push((
-        "value",
-        shown(
-            value,
-            None,
-            "Prints what it comes to, once every file has had its say.",
-            vec![],
-        ),
-    ));
+    let mut value = shown(
+        value,
+        None,
+        "Prints what it comes to, once every file has had its say.",
+        vec![],
+    );
+    if let Config::Flake { .. } = config {
+        value.changes = Some(COPIES_FLAKE);
+    }
+    out.push(("value", value));
     if let Some(o) = &s.option {
         let (url, whose) = match &s.home {
             None => (
@@ -997,12 +1003,13 @@ pub fn input(flake: &crate::inputs::Flake, name: &str) -> Vec<(&'static str, Sho
     );
     update.changes = Some("changes your flake.lock");
     update.needs_root = !mine;
-    let all = shown(
-        format!("nix flake metadata {dir}"),
+    let mut all = shown(
+        format!("nix flake metadata --no-write-lock-file {dir}"),
         None,
         "Prints all the inputs as a tree, with the version of each.",
         vec![],
     );
+    all.changes = Some(COPIES_FLAKE);
     vec![("update", update), ("all", all)]
 }
 
@@ -1206,6 +1213,47 @@ mod tests {
             off.parts[0]
                 .part
                 .starts_with("--extra-experimental-features")
+        );
+    }
+
+    #[test]
+    fn flake_commands_name_the_system_and_leave_flake_lock_alone() {
+        use crate::installed::Config;
+        let flake = Config::Flake {
+            dir: "/home/me/nixos".into(),
+            name: "my.pc".into(),
+        };
+        let mut file = crate::config::File::default();
+        file.path = "/nowhere/x.nix".into();
+        let s = crate::config::Setting {
+            name: "networking.hostName".into(),
+            ..Default::default()
+        };
+        let all = setting(&flake, &file, &s);
+        let (_, value) = all.iter().find(|(l, _)| *l == "value").unwrap();
+        assert_eq!(
+            value.command.as_deref(),
+            Some(
+                "nix eval --no-write-lock-file \
+                 '/home/me/nixos#nixosConfigurations.\"my.pc\".config.networking.hostName'"
+            )
+        );
+        assert_eq!(value.changes, Some(COPIES_FLAKE));
+        let mut f = crate::inputs::Flake::default();
+        f.dir = "/home/me/nixos".into();
+        let all = input(&f, "nixpkgs");
+        let (_, all) = all.iter().find(|(l, _)| *l == "all").unwrap();
+        assert_eq!(
+            all.command.as_deref(),
+            Some("nix flake metadata --no-write-lock-file /home/me/nixos")
+        );
+        assert_eq!(all.changes, Some(COPIES_FLAKE));
+        let look = update(&flake, None, None, None);
+        let (_, _, preview) = look.iter().find(|(_, l, _)| *l == "preview").unwrap();
+        let preview = preview.command.as_deref().unwrap();
+        assert!(
+            preview.contains("#nixosConfigurations.\"my.pc\".config"),
+            "{preview}"
         );
     }
 

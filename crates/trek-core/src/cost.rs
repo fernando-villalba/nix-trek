@@ -58,8 +58,10 @@ pub fn command(
             let name = machine.unwrap_or(name);
             add(&["nix", "--extra-experimental-features", "nix-command flakes"]);
             add(&["build", "--dry-run", "--no-link", "--no-write-lock-file"]);
-            add(&[&format!(
-                "{dir}#nixosConfigurations.\"{name}\".config.system.build.toplevel"
+            add(&[&crate::flake::system(
+                dir,
+                name,
+                ".config.system.build.toplevel",
             )]);
             if let Some(i) = check.have.input.as_ref().filter(|_| other) {
                 add(&["--override-input", &i.name, target.url(), "--refresh"]);

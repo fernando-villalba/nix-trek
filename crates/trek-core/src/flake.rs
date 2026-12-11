@@ -7,6 +7,12 @@ use std::process::{Command, Stdio};
 
 use serde::Deserialize;
 
+/// What `nixos-rebuild --flake dir#name` builds, or a part of it:
+/// `dir#nixosConfigurations."name"` followed by `rest` (".config.x").
+pub fn system(dir: &str, name: &str, rest: &str) -> String {
+    format!("{}.{}{rest}", systems(dir), string(name))
+}
+
 /// All of a flake's systems: `dir#nixosConfigurations`.
 pub fn systems(dir: &str) -> String {
     format!("{dir}#nixosConfigurations")
@@ -158,6 +164,14 @@ mod tests {
         );
         assert_eq!(r.folder, None);
         assert_eq!(file_path("file:///a%2"), None);
+    }
+
+    #[test]
+    fn names_a_system_as_a_rebuild_does() {
+        assert_eq!(
+            system("/etc/nixos", "my.pc", ".config.x"),
+            "/etc/nixos#nixosConfigurations.\"my.pc\".config.x"
+        );
     }
 
     #[test]
