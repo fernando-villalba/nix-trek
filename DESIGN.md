@@ -784,7 +784,10 @@ columns light up.
 switch to it, for a system, a profile, Home Manager, root's channels or your
 own. For a
 system "try it" comes first: it lasts until a restart. It says that the config
-stays as it is, so that the next rebuild undoes it.
+stays as it is, so that the next rebuild undoes it. Standalone Home Manager
+leaves a generation of your profile without its packages at each switch:
+going to one of those takes them away, the `home-manager` command too, so
+the row says "without Home Manager" and the command says so.
 
 **Comparing** (2026-12-11): `d` compares the selected generation with the one
 in use; `space` marks another to compare with instead. It shows packages, and

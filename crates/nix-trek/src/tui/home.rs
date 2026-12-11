@@ -638,6 +638,7 @@ mod tests {
                 new_paths: 3,
                 ..Change::default()
             }),
+            home_manager: false,
         };
         let words = |g: &Generation, w| Line::from(change_words(&t, g, w)).to_string();
         assert_eq!(words(&g, 40), "settings only");

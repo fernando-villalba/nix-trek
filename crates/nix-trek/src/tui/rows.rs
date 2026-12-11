@@ -714,11 +714,11 @@ fn garbage_row<'a>(cx: &RowCtx<'a>) -> Line<'a> {
 fn generation_row<'a>(cx: &RowCtx<'a>, g: &GenRow) -> Line<'a> {
     let RowCtx { t, d, w, .. } = *cx;
     let a = &d.analysis;
-    let Some(it) = cx
+    let Some((p, it)) = cx
         .app
         .history
         .get(g.profile)
-        .and_then(|p| p.generations.get(g.index))
+        .and_then(|p| Some((p, p.generations.get(g.index)?)))
     else {
         return Line::default();
     };
@@ -757,6 +757,9 @@ fn generation_row<'a>(cx: &RowCtx<'a>, g: &GenRow) -> Line<'a> {
     }
     if it.booted && room >= 30 {
         tags.push(Span::styled("booted here  ", t.muted()));
+    }
+    if p.leaves_home_manager(it) && room >= 40 {
+        tags.push(Span::styled("without Home Manager  ", t.warn()));
     }
     let tag_w: usize = tags.iter().map(|s| s.content.width()).sum();
     left.extend(tags);

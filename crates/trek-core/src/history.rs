@@ -36,6 +36,9 @@ pub struct Generation {
     pub same_as: Option<u32>,
     /// What changed from the generation before; `None` for the oldest.
     pub change: Option<Change>,
+    /// A profile Home Manager put its packages in, as one environment
+    /// (`home-manager-path`).
+    pub home_manager: bool,
 }
 
 /// A difference between two generations, in packages: what is in the
@@ -60,6 +63,12 @@ impl Change {
 }
 
 impl Profile {
+    /// Going to `g` takes Home Manager's packages away, the `home-manager`
+    /// command among them: the one in use has them, `g` hasn't.
+    pub fn leaves_home_manager(&self, g: &Generation) -> bool {
+        self.current().is_some_and(|c| c.home_manager) && !g.home_manager
+    }
+
     pub fn current(&self) -> Option<&Generation> {
         self.generations.iter().find(|g| g.current)
     }
@@ -152,6 +161,13 @@ pub fn package_paths(snap: &Snapshot, target: u32) -> Vec<u32> {
     out.sort_unstable();
     out.dedup();
     out
+}
+
+/// Whether a profile holds Home Manager's packages.
+fn holds_home_manager(snap: &Snapshot, target: u32) -> bool {
+    let mut refs = snap.refs.succ(target).iter();
+    environment(snap, target).is_none()
+        && refs.any(|&p| snap.display_name(p) == "home-manager-path")
 }
 
 /// Whether something with that name can be a package, not a file an
@@ -264,6 +280,7 @@ pub fn history(l: &Loaded) -> Vec<Profile> {
                 booted: is_system(l, holder, &RootKind::BootedSystem),
                 same_as: None,
                 change: None,
+                home_manager: holds_home_manager(&l.snapshot, l.analysis.holders[holder].target),
             };
             match sets.iter_mut().find(|(_, p)| p.path == path) {
                 Some((_, p)) => p.generations.push(g),
@@ -472,6 +489,11 @@ mod tests {
             ["backup.sh", "jq"]
         );
         assert_eq!(environment(&snap, id('u', "profile")), None);
+        assert!(holds_home_manager(&snap, id('u', "profile")));
+        assert!(!holds_home_manager(
+            &snap,
+            id('g', "home-manager-generation")
+        ));
     }
 
     #[test]

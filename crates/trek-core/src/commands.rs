@@ -1089,13 +1089,25 @@ pub fn go_to(
             } else {
                 "sudo "
             };
+            let to = profile.generations.iter().find(|g| g.number == generation);
+            let what = match to.is_some_and(|g| profile.leaves_home_manager(g)) {
+                true => {
+                    "Makes it the current generation. It is without Home Manager: what Home \
+                     Manager installed goes, the home-manager command too. To go back with \
+                     Home Manager, switch to one of its own generations instead. The others \
+                     stay, so you can switch again."
+                }
+                false => {
+                    "Makes it the current generation. The others stay, so you can switch again."
+                }
+            };
             vec![one(
                 "switch",
                 format!(
                     "{sudo}{} profile rollback{which} --to {generation}",
                     nix(sys)
                 ),
-                "Makes it the current generation. The others stay, so you can switch again.",
+                what,
                 for_profile,
             )]
         }
@@ -1404,6 +1416,28 @@ mod tests {
         let (p, root) = generation(dir, "profile", 3);
         let c = generations(&s, &p.path, &root.kind).command.unwrap();
         assert!(c.contains("profile history"), "{c}");
+    }
+
+    #[test]
+    fn going_back_to_a_profile_without_home_manager_says_so() {
+        let s = sys(true);
+        let (mut p, root) = generation("/home/me/.local/state/nix/profiles", "profile", 1);
+        let g = |number, current, home_manager| crate::history::Generation {
+            number,
+            holder: 0,
+            root: 0,
+            created: None,
+            current,
+            booted: false,
+            same_as: None,
+            change: None,
+            home_manager,
+        };
+        p.generations = vec![g(2, true, true), g(1, false, false)];
+        let what = |p: &crate::history::Profile| go_to(&s, p, 1, &root)[0].1.what.clone();
+        assert!(what(&p).contains("without Home Manager"), "{}", what(&p));
+        p.generations[1].home_manager = true;
+        assert!(!what(&p).contains("Home Manager"), "{}", what(&p));
     }
 
     #[test]
