@@ -207,7 +207,8 @@ fn installed_rows(facts: &Facts) -> Listing {
         rows.push(Row::Place(place));
         if p.kind == installed::Kind::System {
             if let Asked::Failed(e) = facts.asked {
-                rows.push(Row::Note(format!("couldn't read your config: {e}")));
+                // Selectable, so the inspector shows all of it.
+                rows.push(Row::Said(format!("couldn't read your config: {e}")));
                 rows.push(Row::Link(Link::ReadConfig));
             } else if facts.ask {
                 rows.push(Row::Link(Link::ReadConfig));

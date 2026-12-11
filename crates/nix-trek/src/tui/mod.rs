@@ -2038,10 +2038,24 @@ mod tests {
         let s = render(&mut a, 137, 41);
         assert!(s.contains("→ see which of these you asked for"), "{s}");
         // It can fail, and be tried again.
-        a.on_msg(app::Msg::Config(Err("undefined variable 'x'".into())));
+        let e = format!(
+            "undefined variable 'x' {}git add LAST",
+            "and so on ".repeat(30)
+        );
+        a.on_msg(app::Msg::Config(Err(e)));
         let s = render(&mut a, 137, 41);
         assert!(s.contains("config: undefined variable 'x'"), "{s}");
         assert!(s.contains("→ try again"), "{s}");
+        // All of a long error can be read: selected, it's in the inspector.
+        let said = a
+            .level()
+            .rows
+            .iter()
+            .position(|r| matches!(r, app::Row::Said(_)));
+        a.move_to(said.expect("the error is a row of its own"));
+        assert!(matches!(a.selected_row(), Some(app::Row::Said(_))));
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("git add LAST"), "{s}");
         // Read: the system's packages by who asked, and what isn't here yet.
         let by = [
             ("firefox", "configuration.nix"),
