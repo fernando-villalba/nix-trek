@@ -407,10 +407,19 @@ pub fn card(t: &Theme, c: &YourConfig, f: &File, s: &Setting, w: usize) -> Vec<L
         Some(n) if n > 100 => say("Any other file can overrule it (mkDefault).", t.muted()),
         _ => {}
     }
-    for p in meaning
+    // What it's for. When only its option's is known, that's said: it's
+    // about all of the option, not this part.
+    let (about, whole) = match c.about(s) {
+        Some(m) => (Some(m), true),
+        None => (meaning, s.option.as_ref() == Some(&s.name)),
+    };
+    let about = about
         .map(|m| plain_text(&m.description))
-        .unwrap_or_default()
-    {
+        .unwrap_or_default();
+    if let (false, Some(option), Some(_)) = (whole, &s.option, about.first()) {
+        say(&format!("What {option} is for:"), t.muted());
+    }
+    for p in about {
         say(&p, t.muted());
     }
     out

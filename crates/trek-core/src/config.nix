@@ -151,29 +151,45 @@ let
           // {
             option = path;
             type = attempt null (bare opt.type);
+            about = meant opt path (attempt null (bare opt.type)) false;
           }
         else
           as;
       # Its keys are names somebody chose, not options: what NixOS says
       # the option's type is (`attrs`, `attrsOf`, not a submodule).
       ownKeys = attempt false (here.type != null && here.type.name != "submodule");
+      said = {
+        inherit path;
+        inherit (here)
+          option
+          on
+          force
+          line
+          ;
+        # The option that says what it's for: its own, or one of its
+        # option's submodule's; `null` when only its option is known.
+        described_by =
+          if here.about == null then
+            null
+          else if here.about.deeper then
+            here.about.loc
+          else
+            here.option;
+        sub = if here.about != null && here.about.deeper then here.about.opt else null;
+      };
       leaf = [
-        {
-          inherit path;
-          inherit (here)
-            option
-            on
-            force
-            line
-            ;
-          value = show v;
-          # This line's own value is what the option is when nobody sets
-          # it. Not a package: config.rs has those by `same_package`. Only
-          # when what options come to is looked at: a default can take
-          # something built first, which stops Nix outright.
-          same =
-            values && isOption && attempt false (!builtins.isAttrs v && opt ? default && v == opt.default);
-        }
+        (
+          said
+          // {
+            value = show v;
+            # This line's own value is what the option is when nobody sets
+            # it. Not a package: config.rs has those by `same_package`. Only
+            # when what options come to is looked at: a default can take
+            # something built first, which stops Nix outright.
+            same =
+              values && isOption && attempt false (!builtins.isAttrs v && opt ? default && v == opt.default);
+          }
+        )
       ];
       # Not one a package set or a module could be: those go on for ever.
       # Nor a flake's inputs handed on (`inherit inputs;`, or one of them):
@@ -193,18 +209,7 @@ let
         );
     in
     if !(attempt false (builtins.seq v true)) then
-      [
-        {
-          inherit path;
-          inherit (here)
-            option
-            on
-            force
-            line
-            ;
-          value = unknown;
-        }
-      ]
+      [ (said // { value = unknown; }) ]
     else if
       path == [
         "home-manager"
@@ -241,9 +246,42 @@ let
               in
               if at == null || !builtins.elem (plain at.file) as.own then here.line else at.line;
             type = inner here.type;
+            about = below here.about k;
           }
         ) (path ++ [ k ]) (if here.option == null then opt.${k} or { } else { }) v.${k}
       ) (builtins.attrNames v);
+
+  # What says what a value is for: `opt`, an option at `loc` (`<name>` for
+  # the keys of an `attrsOf`), of type `t`, whose own options are `opts`.
+  # `deeper` once it's one of a submodule's own options.
+  meant = opt: loc: t: deeper: {
+    inherit
+      opt
+      loc
+      t
+      deeper
+      ;
+    opts = if t == null then { } else attempt { } (t.getSubOptions loc);
+  };
+  # Under key `k`: an entry of an `attrsOf` is what its option is for; in a
+  # submodule, the key is an option of its own. `null` when not known (a
+  # freeform part).
+  below =
+    a: k:
+    let
+      o = a.opts.${k} or null;
+    in
+    if a == null || a.t == null then
+      null
+    else if builtins.elem (a.t.name or "") [
+      "attrsOf"
+      "lazyAttrsOf"
+    ] then
+      meant a.opt (a.loc ++ [ "<name>" ]) (attempt null (bare a.t.nestedTypes.elemType)) a.deeper
+    else if attempt false ((o._type or "") == "option") then
+      meant o (a.loc ++ [ k ]) (attempt null (bare o.type)) true
+    else
+      null;
 
   # --- values, as text -----------------------------------------------------------
 
@@ -514,6 +552,7 @@ let
               // {
                 name = lib.showOption s.path;
                 option = if s.option == null then null else lib.showOption s.option;
+                described_by = if s.described_by == null then null else lib.showOption s.described_by;
                 inherit home;
                 inherit (m) sure;
                 at = s.option;
@@ -527,6 +566,7 @@ let
                 force = null;
                 line = null;
                 type = null;
+                about = null;
               } [ ] options (body m.module)
             );
       }) modules;
@@ -541,13 +581,30 @@ let
             removeAttrs s [
               "path"
               "at"
+              "sub"
             ]
           ) f.settings;
         }
       ) set;
-      options = map about (
-        unique (builtins.filter (p: p != null) (builtins.concatMap (f: map (s: s.at) f.settings) set))
-      );
+      options =
+        map about (
+          unique (builtins.filter (p: p != null) (builtins.concatMap (f: map (s: s.at) f.settings) set))
+        )
+        # A submodule's own options, by what they're for alone.
+        ++ builtins.attrValues (
+          builtins.listToAttrs (
+            map (s: {
+              name = s.described_by;
+              value = {
+                name = prefix + s.described_by;
+                description = attempt "" (plain (doc (s.sub.description or "")));
+                type = attempt "" (plain (s.sub.type.description or ""));
+                files = [ ];
+                declared = attempt [ ] (map plain s.sub.declarations);
+              };
+            }) (builtins.filter (s: s.sub != null) (builtins.concatMap (f: f.settings) set))
+          )
+        );
     };
 
   # Home Manager as a part of NixOS: each person's own lot.

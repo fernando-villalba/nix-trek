@@ -757,6 +757,10 @@ config; it never edits one (`c` has the command).
   your lines sets too. Nix doesn't show what a line beats (a desktop's
   `mkDefault` of the opposite), so the card never says a line isn't needed:
   only that it's the default unless a module changes that.
+- **What it's for** is NixOS's description of the setting itself: of a
+  part of an option, the option's own option (`users.users.<name>.extraGroups`,
+  from the type's `getSubOptions`). Where only the option is known (a
+  freeform part), the card says the text is what the option is for.
 - **"Also set in"** leaves out modules whose part comes to nothing (an empty
   list, an `if` that isn't true).
 - **A flake's inputs** come from `flake.lock` alone, so they're there at

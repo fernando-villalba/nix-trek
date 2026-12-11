@@ -71,6 +71,11 @@ pub struct Setting {
     pub home: Option<String>,
     /// The option it's part of: `users.users`.
     pub option: Option<String>,
+    /// The option whose description is about it: its own option's, or one
+    /// of that option's own (`users.users.<name>.extraGroups`). `None` when
+    /// only the option it's part of is known.
+    #[serde(default)]
+    pub described_by: Option<String>,
     pub line: Option<u32>,
     pub value: Value,
     /// False inside an `if` that doesn't hold.
@@ -330,6 +335,16 @@ impl YourConfig {
         match &s.home {
             None => self.options.get(option),
             Some(who) => self.options.get(&format!("{}{option}", home_prefix(who))),
+        }
+    }
+
+    /// What says what a setting is for, if that's known: its option's
+    /// description is about it, or one of that option's own options' is.
+    pub fn about(&self, s: &Setting) -> Option<&Meaning> {
+        let name = s.described_by.as_ref()?;
+        match &s.home {
+            None => self.options.get(name),
+            Some(who) => self.options.get(&format!("{}{name}", home_prefix(who))),
         }
     }
 

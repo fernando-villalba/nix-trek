@@ -435,7 +435,8 @@ What each file of your NixOS config sets.
   "files": [
     {"name": "configuration.nix", "path": "/etc/nixos/configuration.nix",
      "settings": [
-       {"name": "networking.useDHCP", "option": "networking.useDHCP", "line": 40,
+       {"name": "networking.useDHCP", "option": "networking.useDHCP",
+        "described_by": "networking.useDHCP", "line": 40,
         "value": {"kind": "bool", "text": "false", "items": []}, "on": true, "force": null}
      ]}
   ],
@@ -468,6 +469,7 @@ What each file of your NixOS config sets.
 | Field | Meaning |
 |---|---|
 | `settings[].option` | the option it belongs to: `users.users` for `users.users.me.uid` |
+| `settings[].described_by` | the option in `options` whose description is about it: its option, or one of that option's own (`users.users.<name>.extraGroups`, with only a description, type and where it's declared); `null` when only the option it's part of is known |
 | `settings[].on` | false inside an `if` that doesn't hold |
 | `settings[].force` | how hard it insists: 50 for `mkForce`, 1000 for `mkDefault`; otherwise `null` |
 | `settings[].idle` | why it seems to do nothing: `"not_now"`, `{"overruled": [files]}` or `{"off": "services.nginx.enable"}`; otherwise `null` |

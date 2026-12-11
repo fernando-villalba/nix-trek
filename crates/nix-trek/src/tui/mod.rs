@@ -1412,6 +1412,43 @@ mod tests {
     }
 
     #[test]
+    fn a_part_of_an_option_is_described_as_itself() {
+        let mut a = app();
+        a.config = Some(trek_core::installed::Config::File);
+        press(&mut a, KeyCode::Char('5'));
+        let mut c = trek_core::config::sample();
+        let meaning = |d: &str| {
+            let mut m = trek_core::config::Meaning::default();
+            m.description = d.into();
+            m
+        };
+        let users = "Additional user accounts to be created.";
+        c.options.insert("users.users".into(), meaning(users));
+        let groups = "The user's auxiliary groups.";
+        let sub = "users.users.<name>.extraGroups";
+        c.options.insert(sub.into(), meaning(groups));
+        let at_extra_groups = |a: &mut app::App| {
+            press(a, KeyCode::Down);
+            press(a, KeyCode::Down);
+            render(a, 137, 41)
+        };
+        // Only its option is known: said so.
+        let mut b = app();
+        b.config = a.config.clone();
+        press(&mut b, KeyCode::Char('5'));
+        b.on_msg(app::Msg::Settings(Box::new(Ok(c.clone()))));
+        let s = at_extra_groups(&mut b);
+        assert!(s.contains("What users.users is for:"), "{s}");
+        assert!(s.contains(users), "{s}");
+        // Its own.
+        c.files[0].settings[1].described_by = Some(sub.into());
+        a.on_msg(app::Msg::Settings(Box::new(Ok(c))));
+        let s = at_extra_groups(&mut a);
+        assert!(s.contains(groups), "{s}");
+        assert!(!s.contains(users) && !s.contains("is for:"), "{s}");
+    }
+
+    #[test]
     fn your_config_shows_what_it_sets() {
         let mut a = app();
         a.config = Some(trek_core::installed::Config::File);

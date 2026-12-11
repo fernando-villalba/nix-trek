@@ -287,3 +287,28 @@ fn home_managers_part_is_read_when_flake_nix_cant_be() {
     assert!(!names.contains(&"what Home Manager sets"), "{names:?}");
     assert_eq!(setting(&c, "my.shell").home.as_deref(), Some("me"));
 }
+
+#[test]
+#[ignore]
+fn a_part_of_an_option_has_its_own_description() {
+    if !nixos() {
+        return;
+    }
+    let f = flake(
+        "  users.users.me = { isNormalUser = true; extraGroups = [ \"wheel\" ]; };\n  services.openssh.settings.PermitRootLogin = \"no\";\n  services.openssh.settings.Mine = \"x\";\n",
+        &[],
+    );
+    let c = read(&f).expect("read");
+    let about = |name: &str| {
+        let s = setting(&c, name);
+        let m = c.about(s);
+        (s.described_by.as_deref(), m.map(|m| m.description.as_str()))
+    };
+    let (by, what) = about("users.users.me.extraGroups");
+    assert_eq!(by, Some("users.users.<name>.extraGroups"));
+    assert!(what.unwrap().contains("auxiliary groups"), "{what:?}");
+    let (by, _) = about("services.openssh.settings.PermitRootLogin");
+    assert_eq!(by, Some("services.openssh.settings.PermitRootLogin"));
+    // Freeform: only its option is known.
+    assert_eq!(about("services.openssh.settings.Mine"), (None, None));
+}
