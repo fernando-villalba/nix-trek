@@ -129,7 +129,18 @@ let
     let
       type = v._type or "";
       isOption = as.option == null && (opt._type or "") == "option";
-      here = if isOption then as // { option = path; } else as;
+      here =
+        if isOption then
+          as
+          // {
+            option = path;
+            type = attempt null (bare opt.type);
+          }
+        else
+          as;
+      # Its keys are names somebody chose, not options: what NixOS says
+      # the option's type is (`attrs`, `attrsOf`, not a submodule).
+      ownKeys = attempt false (here.type != null && here.type.name != "submodule");
       leaf = [
         {
           inherit path;
@@ -143,9 +154,9 @@ let
         }
       ];
       # Not one a package set or a module could be: those go on for ever.
-      # Nor a flake's inputs handed on (`inherit inputs;`): one setting, not
-      # one for each. One alone (`nix.registry.x = { flake = x; }`) is a
-      # row either way, and says more as it is.
+      # Nor a flake's inputs handed on (`inherit inputs;`, or one of them):
+      # one setting, not one for each. Where the keys are options
+      # (`nix.registry.x = { flake = x; }`), each is a setting of its own.
       folder =
         builtins.isAttrs v
         && v != { }
@@ -156,8 +167,7 @@ let
         && builtins.length path < 12
         && builtins.length (builtins.attrNames v) < 200
         && !(
-          builtins.length (builtins.attrNames v) > 1
-          && builtins.all (x: attempt false ((x._type or "") == "flake")) (builtins.attrValues v)
+          ownKeys && builtins.all (x: attempt false ((x._type or "") == "flake")) (builtins.attrValues v)
         );
     in
     if !(attempt false (builtins.seq v true)) then
@@ -208,6 +218,7 @@ let
                 at = builtins.unsafeGetAttrPos k v;
               in
               if at == null then here.line else at.line;
+            type = inner here.type;
           }
         ) (path ++ [ k ]) (if here.option == null then opt.${k} or { } else { }) v.${k}
       ) (builtins.attrNames v);
@@ -292,6 +303,19 @@ let
       && builtins.length (builtins.attrNames v) < 20
       && builtins.all (k: nothing (depth - 1) v.${k}) (builtins.attrNames v);
   doc = d: if builtins.isString d then d else d.text or "";
+  # A type without what only says it may be null, or must be set once: what
+  # its values are.
+  bare =
+    t: if builtins.elem (t.name or "") [ "nullOr" "unique" ] then bare t.nestedTypes.elemType else t;
+  # The type of what is under one of a value's keys, when it can be told:
+  # `attrsOf`'s elements, and more of the same in a value that isn't made of
+  # options (`attrs`). A submodule's would take its options, not looked up.
+  inner =
+    t:
+    if t == null || attempt true (t.name == "submodule") then
+      null
+    else
+      attempt null (bare (t.nestedTypes.elemType or t));
   # --- one lot of modules ---------------------------------------------------------
 
   # What is yours of NixOS's modules, or of Home Manager's for one person.
@@ -454,6 +478,7 @@ let
                 on = true;
                 force = null;
                 line = null;
+                type = null;
               } [ ] options (body m.module)
             );
       }) modules;

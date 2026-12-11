@@ -267,12 +267,18 @@ fn a_flakes_inputs_handed_on_are_one_setting() {
   imports = [
     ({ lib, ... }: {
       options.my.inputs = lib.mkOption { type = lib.types.attrs; };
+      options.my.input = lib.mkOption { type = lib.types.attrs; };
     })
   ];
 "#,
         &[(
             "inputs.nix",
-            "{ inputs, ... }: { my.inputs = { inherit (inputs) nixpkgs ext; }; }\n",
+            "{ inputs, ... }: {
+  my.inputs = { inherit (inputs) nixpkgs ext; };
+  my.input = { inherit (inputs) nixpkgs; };
+  # Its keys are options: each is a setting.
+  nix.registry.ext = { flake = inputs.ext; };
+}\n",
         )],
     );
     let ext = with_ext(&f);
@@ -292,8 +298,9 @@ fn a_flakes_inputs_handed_on_are_one_setting() {
         .find(|f| f.name == "inputs.nix")
         .expect("inputs.nix");
     let names: Vec<&str> = file.settings.iter().map(|s| s.name.as_str()).collect();
-    assert_eq!(names, ["my.inputs"]);
+    assert_eq!(names, ["my.inputs", "my.input", "nix.registry.ext.flake"]);
     assert_eq!(file.settings[0].value.short(), "{ ext nixpkgs }");
+    assert_eq!(file.settings[1].value.short(), "{ nixpkgs }");
 }
 
 #[test]
