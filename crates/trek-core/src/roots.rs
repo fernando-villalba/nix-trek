@@ -324,10 +324,23 @@ pub fn classify(link: &str, target: String, ctx: &Context) -> Root {
         root.kind = RootKind::DevShell;
     } else if link.contains("/.cache/nix/") {
         root.kind = RootKind::NixCache;
+    } else if named_build(path, ctx) {
+        root.kind = RootKind::BuildResult;
     } else {
         root.attribution = Attribution::Unknown;
     }
     root
+}
+
+/// A link a build was told to make by another name (`-o image.tar.gz`): in
+/// a folder of your home, and not a hidden one, where tools keep theirs
+/// (Home Manager's, direnv's).
+fn named_build(link: &Path, ctx: &Context) -> bool {
+    let Some(rest) = ctx.home.as_ref().and_then(|h| link.strip_prefix(h).ok()) else {
+        return false;
+    };
+    let hidden = |c: std::path::Component| c.as_os_str().to_string_lossy().starts_with('.');
+    !rest.components().any(hidden)
 }
 
 /// `profile-12-link` -> `("profile", 12)`.
@@ -578,6 +591,18 @@ removing stale link from '/nix/var/nix/gcroots/auto/x' to '/tmp/result'
         let other = classify("/somewhere/else", t(), &c);
         assert_eq!(other.kind, RootKind::Other);
         assert_eq!(other.attribution, Attribution::Unknown);
+        // Built with `-o` by another name, in your home.
+        let image = classify("/home/alice/os/image.tar.gz", t(), &c);
+        assert_eq!(image.kind, RootKind::BuildResult);
+        assert_eq!(image.attribution, Attribution::Inferred);
+        // A tool's, in a hidden folder; or somewhere not yours.
+        for link in [
+            "/home/alice/.local/state/home-manager/gcroots/current-home",
+            "/home/bob/os/image",
+            "/srv/os/image",
+        ] {
+            assert_eq!(classify(link, t(), &c).kind, RootKind::Other, "{link}");
+        }
         assert_eq!(
             classify("/home/alice/r/result", t(), &c).attribution,
             Attribution::Inferred

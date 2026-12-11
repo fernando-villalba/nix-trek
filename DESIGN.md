@@ -564,7 +564,10 @@ definition of `environment.systemPackages`, the file it is in.
   go, and the question shows every command. `y` is yes; Enter isn't, since
   Enter opened it.
 - **Projects** (2026-12-11): a `result` link, or direnv's, keeps all it
-  points at, and is soon forgotten. Ticking a project removes its links
+  points at, and is soon forgotten. So does a link a build was told to
+  make by another name (`-o image.tar.gz`): any link into the store in your
+  home, outside hidden folders (where tools such as Home Manager keep
+  theirs), counts as a build result of its folder. Ticking a project removes its links
   with `rm`, and nothing else of its: only symbolic links into the store, in
   folders you own, looked at again just before. Any that has become
   something else stops the step before it starts. It's the first step, so
