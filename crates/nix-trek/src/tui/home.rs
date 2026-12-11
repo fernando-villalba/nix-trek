@@ -339,7 +339,7 @@ fn history(t: &Theme, app: &App, w: usize, rows: usize) -> Words {
 /// A divider that names what's under it: "your profile  5 packages ────".
 pub fn section(t: &Theme, name: &str, note: &str, w: usize) -> Line<'static> {
     let mut v = vec![Span::styled(format!("{name} "), t.accent())];
-    let room = w.saturating_sub(name.width() + 3);
+    let room = section_room(name, w);
     if !note.is_empty() && room > 8 {
         let note = super::find::cut(note, room);
         v.push(Span::styled(format!(" {note} "), t.muted()));
@@ -347,6 +347,11 @@ pub fn section(t: &Theme, name: &str, note: &str, w: usize) -> Line<'static> {
     let used: usize = v.iter().map(|s| s.content.width()).sum();
     v.push(Span::styled("─".repeat(w.saturating_sub(used)), t.border()));
     Line::from(v)
+}
+
+/// How wide a note `section` shows whole after `name` can be.
+pub fn section_room(name: &str, w: usize) -> usize {
+    w.saturating_sub(name.width() + 3)
 }
 
 /// What is installed: yours, the system's, then everyone else's, in as

@@ -631,7 +631,7 @@ fn place_row<'a>(cx: &RowCtx<'a>, i: &usize) -> Line<'a> {
         Kind::Nixos => Some("what it adds by itself"),
         _ => None,
     };
-    let room = w.saturating_sub(name.width() + 3);
+    let room = super::home::section_room(&name, w);
     if let Some(why) = why.map(|why| format!("{note} · {why}"))
         && why.width() <= room
     {
