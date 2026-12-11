@@ -388,7 +388,11 @@ mod tests {
     fn a_rebuild_changes_services_and_files_too() {
         let store = |n: &str| format!("/nix/store/{}-{n}", "a".repeat(32));
         let now = system("one", &["git-2.51.2"]);
-        let (git, jq, script) = (store("git-2.51.2"), store("jq-1.8.1"), store("x.sh"));
+        let (git, jq, script) = (
+            store("git-2.51.2"),
+            store("jq-1.8.1"),
+            store("env-manifest.nix"),
+        );
         let mut next = system("two", &[&git, &jq, &script]);
         let w = next.whole.as_mut().unwrap();
         w.units = named(&[("nginx.service", "c"), ("sshd.service", "d")]);

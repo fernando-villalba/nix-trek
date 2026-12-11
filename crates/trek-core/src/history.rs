@@ -157,7 +157,7 @@ pub fn package_paths(snap: &Snapshot, target: u32) -> Vec<u32> {
 /// Whether something with that name can be a package, not a file an
 /// environment keeps about itself (`manifest.nix`, `manifest.json`).
 pub fn is_package_name(name: &str) -> bool {
-    let plain = [".nix", ".drv", ".sh", ".json", ".patch"];
+    let plain = [".nix", ".drv", ".json"];
     !plain.iter().any(|e| name.ends_with(e))
 }
 
@@ -445,7 +445,12 @@ mod tests {
                         ('j', "jq-1.8"),
                     ],
                 ),
-                raw('h', "home-manager-path", &[('j', "jq-1.8")]),
+                // A script package can be named like a file.
+                raw(
+                    'h',
+                    "home-manager-path",
+                    &[('j', "jq-1.8"), ('b', "backup.sh")],
+                ),
                 // A Home Manager generation: only what's in its environment.
                 raw(
                     'g',
@@ -455,13 +460,17 @@ mod tests {
                 raw('f', "home-manager-files", &[]),
                 raw('r', "ripgrep-15.1", &[]),
                 raw('j', "jq-1.8", &[]),
+                raw('b', "backup.sh", &[]),
             ],
             &[],
         );
         let id = |c: char, n: &str| snap.lookup(&name(c, n)).unwrap();
         let names = |t: u32| packages(&snap, t).into_keys().collect::<Vec<_>>();
-        assert_eq!(names(id('u', "profile")), ["jq", "ripgrep"]);
-        assert_eq!(names(id('g', "home-manager-generation")), ["jq"]);
+        assert_eq!(names(id('u', "profile")), ["backup.sh", "jq", "ripgrep"]);
+        assert_eq!(
+            names(id('g', "home-manager-generation")),
+            ["backup.sh", "jq"]
+        );
         assert_eq!(environment(&snap, id('u', "profile")), None);
     }
 
