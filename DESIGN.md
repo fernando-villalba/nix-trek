@@ -802,7 +802,7 @@ nix-trek                         the full-screen app
 nix-trek status [--watch]        the store at a glance: size, kept, shared, garbage, warnings
 nix-trek installed               what is installed, and who asked for it
 nix-trek find <words>            search the store and all of nixpkgs, and how to get what it finds
-nix-trek preview [--rebuild|--release|--unstable]
+nix-trek preview [--rebuild|--release|--unstable] [--cost]
                                  what an update would change
 nix-trek compare <a> [<b>]       what differs between two generations
 nix-trek cleanup                 what a cleanup would delete; asks before doing it
@@ -1289,8 +1289,15 @@ An update is **your next generation**, so that's where it is: the row
   a config can be edited at any time, and it works without a network.
   For a flake it also lists the files Nix silently leaves out because Git
   doesn't know them.
-- **What it doesn't:** what packages need in turn, settings, download size,
-  your own profile. Each needs much more of Nix.
+- **What it doesn't:** what packages need in turn, an update's
+  settings, your own profile. Each needs much more of Nix.
+- **What it would take** (2026-12-11), on request: how much to download, the
+  disk space against what's free, and what this machine would compile.
+  Nix's own `--dry-run` answers, with your caches. Of what it would build,
+  most is small files NixOS writes for every machine; a recipe with source
+  code that doesn't call itself quick (`preferLocalBuild`) is compiling, and
+  only that is listed. 15 s, and it leaves recipes in the store (4,500 of
+  them for a new release), which is why it asks first.
 - **It doesn't update.** `c` has the commands, for channels or a flake.
 - **Never by itself.** Not even the check: home only says how old your
   nixpkgs is, from its date, once that is a month.

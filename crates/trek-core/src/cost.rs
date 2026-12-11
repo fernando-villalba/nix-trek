@@ -178,7 +178,11 @@ fn what_kind(recipe: &str) -> Work {
         return Work::Download;
     }
     let source = says("src", "/nix/store/") || says("srcs", "/nix/store/");
-    match source && !says("preferLocalBuild", "1") {
+    // Quick by its own account, or only a file with names filled in.
+    let quick = ["preferLocalBuild", "dontUnpack"]
+        .iter()
+        .any(|k| says(k, "1") || has(&format!("\\\"{k}\\\":true")));
+    match source && !quick {
         true => Work::Compile,
         false => Work::Small,
     }
@@ -230,6 +234,8 @@ mod tests {
         assert_eq!(what_kind(json), Work::Compile);
         let local = r#"[("preferLocalBuild","1"),("src","/nix/store/s")]"#;
         assert_eq!(what_kind(local), Work::Small);
+        let json = r#"[("__json","{\"preferLocalBuild\":true,\"src\":\"/nix/store/s\"}")]"#;
+        assert_eq!(what_kind(json), Work::Small);
         assert_eq!(what_kind(r#"[("text","hi")]"#), Work::Small);
         let fetch = r#"[("outputHash","sha256-x"),("src","/nix/store/s")]"#;
         assert_eq!(what_kind(fetch), Work::Download);
