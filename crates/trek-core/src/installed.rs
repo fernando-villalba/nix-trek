@@ -230,7 +230,7 @@ struct Switched {
 /// `flake.nix#nixosModules.x`), and an imported folder is its default.nix.
 /// A `#` can be in a file's own name too: what's after it is cut only when
 /// what's before is a file and the whole isn't.
-fn file_of(name: &str) -> String {
+pub(crate) fn file_of(name: &str) -> String {
     let file = name.split_once(", via option ").map_or(name, |(f, _)| f);
     let file = match file.rsplit_once('#') {
         Some((f, _)) if Path::new(f).is_file() && !Path::new(file).exists() => f,
@@ -462,7 +462,7 @@ pub fn read_config(config: &Config) -> Result<Origins, String> {
 /// Where a flake's inputs are in the store, as its lock file has them,
 /// without fetching any. Only to name modules by: without it, they go by
 /// their store names.
-fn input_paths(url: &str) -> Vec<(String, String)> {
+pub(crate) fn input_paths(url: &str) -> Vec<(String, String)> {
     #[derive(Deserialize)]
     struct Archived {
         path: Option<String>,

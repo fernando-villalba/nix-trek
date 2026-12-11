@@ -231,6 +231,9 @@ struct Read {
     missed_home: bool,
     files: Vec<ReadFile>,
     options: Vec<Meaning>,
+    /// A flake's inputs, by name, and where each is in the store.
+    #[serde(skip)]
+    inputs: Vec<(String, String)>,
 }
 
 #[derive(Deserialize)]
@@ -491,6 +494,12 @@ fn read_settings(config: &Config) -> Result<YourConfig, String> {
             .ok_or_else(|| format!("{} isn't a folder on this machine", printable(dir)))?,
         _ => "/etc/nixos".to_string(),
     };
+    // Only to name their modules by, so while Nix reads the rest.
+    let url = reader.flake.as_ref().map(|f| f.url.clone());
+    let inputs = std::thread::spawn(move || {
+        url.map(|u| crate::installed::input_paths(&u))
+            .unwrap_or_default()
+    });
     let ask = |values: bool, inline: bool, home: bool| -> Result<Read, String> {
         let mut cmd = reader.command();
         cmd.args(["--expr", include_str!("config.nix")])
@@ -522,6 +531,10 @@ fn read_settings(config: &Config) -> Result<YourConfig, String> {
         }
     };
     let alone = !r.home_manager && home_manager_alone();
+    let r = Read {
+        inputs: inputs.join().unwrap_or_default(),
+        ..r
+    };
     let mut c = assemble(r, &dir);
     c.problem = problem;
     c.began = Some(began);
@@ -574,36 +587,70 @@ fn assemble(r: Read, dir: &str) -> YourConfig {
             settings,
         }
     });
-    let files = files.collect();
+    let files: Vec<File> = files.collect();
     // Your own files are yours, in whatever folder: Home Manager's are
     // in one called modules, and so can yours be.
     let yours = |f: &str| !r.root.is_empty() && f.starts_with(&format!("{}/", r.root));
-    let who = |v: Vec<String>, home: bool| {
+    let names = Names {
+        root: &r.root,
+        nixpkgs: &r.nixpkgs,
+        dir,
+        inputs: &r.inputs,
+    };
+    // A module handed over without a file of its own: Nix names none, or
+    // nixpkgs' flake.nix, where it was handed over. Yours are among those
+    // read without a file Nix knows; if none of them sets `option` and all
+    // of flake.nix was read, it's an input's. If not all, it may be in
+    // flake.nix.
+    let handed = |option: &str| -> Vec<String> {
+        let sets = |s: &Setting| {
+            let whole = |o: &String| match &s.home {
+                None => o == option,
+                Some(who) => format!("{}{o}", home_prefix(who)) == option,
+            };
+            !s.sure && s.option.as_ref().is_some_and(whole)
+        };
+        let mine = files.iter().filter(|f| f.settings.iter().any(sets));
+        let mine: Vec<String> = mine.map(|f| f.name.clone()).collect();
+        match (mine.is_empty(), r.missed_inline) {
+            (false, _) => mine,
+            (true, false) => vec!["an input of your flake".into()],
+            (true, true) => vec!["flake.nix".into()],
+        }
+    };
+    let unknown = |f: &str| f == "<unknown-file>" || f == format!("{}/flake.nix", r.nixpkgs);
+    let who = |v: Vec<String>, option: &str| {
+        let home = option.starts_with("home-manager.users.");
         let mut v: Vec<String> = v
             .iter()
-            .map(
-                |f| match (home && !yours(f)).then(|| home_module(f)).flatten() {
-                    Some(m) => m,
-                    None => who_is(f, &r.root, &r.nixpkgs, dir),
-                },
-            )
+            .flat_map(|f| {
+                if unknown(f) {
+                    return handed(option);
+                }
+                // Not how it was brought in (", via option …").
+                let f = &crate::installed::file_of(f);
+                match (home && !yours(f)).then(|| home_module(f)).flatten() {
+                    Some(m) => vec![m],
+                    None => vec![who_is(f, &names)],
+                }
+            })
             .collect();
         v.sort();
         v.dedup();
         v
     };
     let options = r.options.into_iter().map(|m| {
-        let home = m.name.starts_with("home-manager.users.");
         let m = Meaning {
-            set_by: who(m.set_by, home),
-            declared: who(m.declared, home),
+            set_by: who(m.set_by, &m.name),
+            declared: who(m.declared, &m.name),
             ..m
         };
         (m.name.clone(), m)
     });
+    let options = options.collect();
     let mut c = YourConfig {
         files,
-        options: options.collect(),
+        options,
         missing,
         problem: None,
         began: None,
@@ -654,23 +701,40 @@ fn place(file: &str, root: &str, dir: &str) -> (String, PathBuf) {
     (printable(&name), PathBuf::from(file))
 }
 
-/// "configuration.nix", "NixOS (services/networking/ssh/sshd)".
-fn who_is(file: &str, root: &str, nixpkgs: &str, dir: &str) -> String {
+/// What a config's files are named by.
+struct Names<'a> {
+    /// Where your flake is copied to; empty without one.
+    root: &'a str,
+    nixpkgs: &'a str,
+    /// Where your files are.
+    dir: &'a str,
+    /// A flake's inputs, by name, and where each is in the store.
+    inputs: &'a [(String, String)],
+}
+
+/// "configuration.nix", "NixOS (services/networking/ssh/sshd)", "sops-nix/
+/// modules/sops".
+fn who_is(file: &str, n: &Names) -> String {
     let modules = file
-        .strip_prefix(nixpkgs)
+        .strip_prefix(n.nixpkgs)
         .and_then(|f| f.split_once("/modules/"));
     if let Some((_, m)) = modules {
         let m = m.trim_end_matches(".nix").trim_end_matches("/default");
         return format!("NixOS ({m})");
     }
-    if file == "<unknown-file>" || file.ends_with("/flake.nix") {
-        return "flake.nix".into();
+    let within = |dir: &str| Some(file.strip_prefix(dir)?.strip_prefix('/')?.to_string());
+    if !n.root.is_empty() && within(n.root).is_some() {
+        return place(file, n.root, n.dir).0;
     }
-    match file.strip_prefix("/nix/store/") {
-        Some(_) if root.is_empty() || !file.starts_with(root) => printable(crate::store::name_of(
-            file.trim_start_matches("/nix/store/"),
-        )),
-        _ => place(file, root, dir).0,
+    // Nix calls nearly every input's copy `source`: its name says more.
+    for (name, path) in n.inputs {
+        if let Some(rest) = within(path) {
+            return printable(&format!("{name}/{rest}"));
+        }
+    }
+    match within("/nix/store") {
+        Some(rest) => printable(crate::store::name_of(&rest)),
+        None => place(file, n.root, n.dir).0,
     }
 }
 
@@ -1092,6 +1156,7 @@ mod tests {
                 file("/nix/store/a-source/flake.nix", &[4]),
             ],
             options: vec![],
+            inputs: vec![],
         };
         let c = assemble(r, "/cfg");
         let names: Vec<_> = c.files.iter().map(|f| f.name.as_str()).collect();
@@ -1174,6 +1239,7 @@ mod tests {
                     "/nix/store/a-source/modules/home/git.nix",
                 ),
             ],
+            inputs: vec![],
         };
         let c = assemble(r, "/cfg");
         let means = |f: usize, s: usize| {
@@ -1193,6 +1259,52 @@ mod tests {
     }
 
     #[test]
+    fn a_module_without_a_file_goes_by_where_it_is_written() {
+        let read = |missed_inline: bool| {
+            let set = |name: &str, sure| Setting {
+                name: name.into(),
+                option: Some(name.into()),
+                on: true,
+                sure,
+                ..Setting::default()
+            };
+            let meaning = |name: &str, by: &str| Meaning {
+                name: name.into(),
+                set_by: vec![by.into()],
+                ..Meaning::default()
+            };
+            let r = Read {
+                root: "/nix/store/a-source".into(),
+                nixpkgs: "/nix/store/b-source".into(),
+                missed_inline,
+                home_manager: false,
+                missed_home: false,
+                files: vec![ReadFile {
+                    // `import ./host.nix`, handed to nixosSystem.
+                    file: "/nix/store/a-source/host.nix".into(),
+                    settings: vec![set("networking.hostName", false), set("x", true)],
+                }],
+                options: vec![
+                    meaning("networking.hostName", "<unknown-file>"),
+                    // Where nixpkgs' nixosSystem hands it over.
+                    meaning("x", "/nix/store/b-source/flake.nix"),
+                ],
+                inputs: vec![],
+            };
+            let c = assemble(r, "/cfg");
+            let by = |o: &str| c.options[o].set_by.clone();
+            (by("networking.hostName"), by("x"))
+        };
+        let (host, x) = read(false);
+        assert_eq!(
+            (host[0].as_str(), x[0].as_str()),
+            ("host.nix", "an input of your flake")
+        );
+        // Not all of flake.nix was read: it may be there.
+        assert_eq!(read(true).1, ["flake.nix"]);
+    }
+
+    #[test]
     fn files_go_by_where_you_edit_them() {
         let (name, path) = place(
             "/nix/store/abc-source/hosts/me.nix",
@@ -1206,20 +1318,26 @@ mod tests {
             (name.as_str(), path.as_path()),
             ("x.nix", Path::new("/etc/nixos/x.nix"))
         );
-        let who = |f| {
-            who_is(
-                f,
-                "/nix/store/abc-source",
-                "/nix/store/def-source",
-                "/home/me/cfg",
-            )
+        let inputs = [("dep".to_string(), "/nix/store/ghi-source".to_string())];
+        let names = Names {
+            root: "/nix/store/abc-source",
+            nixpkgs: "/nix/store/def-source",
+            dir: "/home/me/cfg",
+            inputs: &inputs,
         };
+        let who = |f| who_is(f, &names);
         assert_eq!(
             who("/nix/store/def-source/nixos/modules/a/default.nix"),
             "NixOS (a)"
         );
         assert_eq!(who("/nix/store/abc-source/x.nix"), "x.nix");
-        assert_eq!(who("<unknown-file>"), "flake.nix");
+        assert_eq!(who("/nix/store/abc-source/flake.nix"), "flake.nix");
+        // Another flake's isn't yours.
+        assert_eq!(who("/nix/store/ghi-source/flake.nix"), "dep/flake.nix");
+        assert_eq!(
+            who("/nix/store/0123456789abcdfghijklmnpqrsvwxyz-source/p.nix"),
+            "source/p.nix"
+        );
     }
 
     #[test]
