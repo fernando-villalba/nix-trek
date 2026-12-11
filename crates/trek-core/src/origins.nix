@@ -225,12 +225,17 @@ in
         file = if making == [ ] then null else plain (builtins.head making).file;
         paths = paths spec.environment.systemPackages;
       };
-  # `<nixpkgs/nixos>` doesn't hand `_module` over, and its pkgs can be of
-  # another nixpkgs (`nixpkgs.pkgs`): where NixOS declares the packages
-  # option says which folder its modules are in.
+  # The folder NixOS's own modules are in. `<nixpkgs/nixos>` uses its
+  # nixpkgs's, whatever pkgs `nixpkgs.pkgs` gives; a machine made by
+  # `nixosSystem` hands it over as `modulesPath`. Any other goes by where
+  # NixOS declares the packages option: `config/system-path.nix`, one
+  # folder down.
   nixos_modules = plain (
-    nixos._module.specialArgs.modulesPath
-      or (dirOf (dirOf (builtins.head options.environment.systemPackages.declarations)))
+    if url == "" then
+      <nixpkgs/nixos/modules>
+    else
+      nixos._module.specialArgs.modulesPath
+        or (dirOf (dirOf (builtins.head options.environment.systemPackages.declarations)))
   );
   source = if url == "" then null else plain flake.sourceInfo.outPath;
   packages = map (d: {
