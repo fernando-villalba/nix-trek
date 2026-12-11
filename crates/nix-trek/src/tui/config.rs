@@ -2,6 +2,7 @@
 //! `trek_core::config`'s job.
 
 use std::sync::Arc;
+use std::time::{Duration, SystemTime};
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -24,10 +25,42 @@ use super::theme::Theme;
 #[derive(Default)]
 pub struct Page {
     pub read: Option<Arc<YourConfig>>,
+    /// Why the last reading failed. It stays until one works, so the page
+    /// doesn't jump while it's read again.
     pub error: Option<String>,
     pub reading: bool,
+    /// When the last reading began.
+    pub tried: Option<SystemTime>,
     /// What it's made from, if it's a flake.
     pub flake: Option<Arc<Flake>>,
+}
+
+/// How long a config that can't be read waits to be read again, when none
+/// of its files known has changed: the mistake may be in one it brings in
+/// that isn't known yet.
+const RETRY: Duration = Duration::from_secs(10);
+
+impl Page {
+    fn begin(&mut self, now: SystemTime) {
+        self.reading = true;
+        self.tried = Some(now);
+    }
+
+    /// Whether to read it again: a file was edited since it was read, or,
+    /// when that failed, since it was tried, or a while has passed.
+    pub fn due(&self, now: SystemTime) -> bool {
+        if self.reading {
+            return false;
+        }
+        match (&self.error, self.tried) {
+            (Some(_), Some(at)) => {
+                let edited = self.read.as_ref().is_some_and(|c| c.edited_since(at));
+                edited || now.duration_since(at).is_ok_and(|d| d >= RETRY)
+            }
+            (Some(_), None) => false,
+            (None, _) => self.read.as_ref().is_some_and(|c| c.is_stale()),
+        }
+    }
 }
 
 impl App {
@@ -53,8 +86,7 @@ impl App {
         if self.yours.reading || self.offline {
             return;
         }
-        self.yours.reading = true;
-        self.yours.error = None;
+        self.yours.begin(SystemTime::now());
         let tx = self.tx.clone();
         std::thread::spawn(move || {
             let _ = tx.send(Msg::Settings(Box::new(read_config(&config))));
@@ -86,8 +118,7 @@ impl App {
             self.yours.flake = flake.map(Arc::new);
             self.rebuild_rows();
         }
-        let stale = |c: &Arc<YourConfig>| c.is_stale();
-        if !self.yours.reading && self.yours.read.as_ref().is_some_and(stale) {
+        if self.yours.due(SystemTime::now()) {
             self.read_settings();
         }
     }
@@ -614,4 +645,30 @@ pub fn source_panel(f: &mut Frame, app: &App, area: Rect) {
         line
     });
     f.render_widget(Paragraph::new(shown.collect::<Vec<_>>()), inner);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_config_that_cant_be_read_is_tried_again_now_and_then() {
+        let now = SystemTime::now();
+        let mut p = Page {
+            read: Some(Arc::new(YourConfig::default())),
+            error: Some("syntax error".into()),
+            ..Page::default()
+        };
+        p.begin(now);
+        // The error stays while it's read again.
+        assert!(p.error.is_some());
+        assert!(!p.due(now));
+        p.reading = false;
+        // Not over and over, but in a while.
+        assert!(!p.due(now + Duration::from_secs(2)));
+        assert!(p.due(now + RETRY));
+        // Nor when it was never read.
+        p.read = None;
+        assert!(p.due(now + RETRY));
+    }
 }

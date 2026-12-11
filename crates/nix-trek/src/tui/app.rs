@@ -908,7 +908,7 @@ impl App {
         if self.asked != Asked::Reading {
             self.asked = Asked::No;
         }
-        if self.tab == Tab::Config && self.yours.read.is_some() {
+        if self.tab == Tab::Config && (self.yours.read.is_some() || self.yours.error.is_some()) {
             self.read_settings();
         }
         if self.level().view == View::Next {

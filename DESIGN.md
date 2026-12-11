@@ -768,7 +768,11 @@ config; it never edits one (`c` has the command).
   month and a year in its name say when), a nixpkgs over 60 days old, and
   several versions of one thing, with the `follows` line that would leave
   one. It says that `follows` isn't always better.
-- It's read again by itself when one of the files is edited.
+- It's read again by itself when one of the files is edited (or was while
+  it was read). When it can't be read, the error stays, without the page
+  jumping, until a reading works: it's read again when a file is edited, and
+  every 10 s, as the mistake may be in a file it brings in that isn't known
+  yet.
 - Names that start the same, three or more in a row, share a heading.
 
 ### ¹ Overview: the store at a glance

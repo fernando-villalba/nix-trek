@@ -22,6 +22,10 @@ pub struct YourConfig {
     /// Why part of it can't be read, when the rest can: `missing` says
     /// which part.
     pub problem: Option<String>,
+    /// When reading it began: a file changed after that may have been read
+    /// as it was before.
+    #[serde(skip)]
+    pub began: Option<SystemTime>,
 }
 
 /// What a config can have that isn't read.
@@ -448,9 +452,21 @@ impl YourConfig {
             .collect()
     }
 
-    /// Whether a file has been edited since.
+    /// Whether a file has been edited since it was read.
     pub fn is_stale(&self) -> bool {
-        self.files.iter().any(|f| changed(&f.path) != f.changed)
+        let during = |m: SystemTime| self.began.is_some_and(|b| m > b);
+        self.files.iter().any(|f| {
+            let now = changed(&f.path);
+            now != f.changed || now.is_some_and(during)
+        })
+    }
+
+    /// Whether a file has been edited since `t`, or is gone.
+    pub fn edited_since(&self, t: SystemTime) -> bool {
+        self.files.iter().any(|f| {
+            let now = changed(&f.path);
+            now != f.changed && now.is_none_or(|m| m > t)
+        })
     }
 }
 
@@ -465,6 +481,7 @@ pub fn read_config(config: &Config) -> Result<YourConfig, String> {
 
 fn read_settings(config: &Config) -> Result<YourConfig, String> {
     let yes = |b| if b { "1" } else { "" };
+    let began = SystemTime::now();
     let reader = Reader::new(config)?;
     // Where your files are: a flake's are named from the folder Nix copies.
     let dir = match (config, &reader.flake) {
@@ -507,6 +524,7 @@ fn read_settings(config: &Config) -> Result<YourConfig, String> {
     let alone = !r.home_manager && home_manager_alone();
     let mut c = assemble(r, &dir);
     c.problem = problem;
+    c.began = Some(began);
     if alone {
         c.missing.push(Missing::HomeManager);
     }
@@ -588,6 +606,7 @@ fn assemble(r: Read, dir: &str) -> YourConfig {
         options: options.collect(),
         missing,
         problem: None,
+        began: None,
     };
     c.judge();
     c
@@ -767,6 +786,7 @@ pub fn sample() -> YourConfig {
         .into(),
         missing: vec![Missing::HomeManager],
         problem: None,
+        began: None,
     };
     c.judge();
     c
@@ -807,6 +827,47 @@ mod tests {
         assert_eq!(v("list", "2", &["a\nb", "\u{1b}[31mred"]), "a …, ?[31mred");
         assert_eq!(v("list", "0", &[]), "none");
         assert_eq!(v("null", "null", &[]), "nothing");
+    }
+
+    #[test]
+    fn an_edit_after_a_time_is_told() {
+        let dir = std::env::temp_dir().join(format!("trek-edited-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("configuration.nix");
+        std::fs::write(&path, "{ }").unwrap();
+        let c = YourConfig {
+            files: vec![File {
+                changed: changed(&path),
+                path: path.clone(),
+                ..File::default()
+            }],
+            ..YourConfig::default()
+        };
+        let t = SystemTime::now() + std::time::Duration::from_secs(60);
+        assert!(!c.edited_since(t));
+        // Edited, but before then: the reading that failed had it.
+        let set = |at| {
+            let f = std::fs::File::options().write(true).open(&path).unwrap();
+            f.set_modified(at).unwrap();
+        };
+        set(t - std::time::Duration::from_secs(30));
+        assert!(c.is_stale() && !c.edited_since(t));
+        set(t + std::time::Duration::from_secs(1));
+        assert!(c.edited_since(t));
+        // Edited while it was read: Nix may have seen it as it was.
+        let mut c = YourConfig {
+            files: vec![File {
+                changed: changed(&path),
+                path: path.clone(),
+                ..File::default()
+            }],
+            began: Some(t),
+            ..YourConfig::default()
+        };
+        assert!(c.is_stale());
+        c.began = Some(t + std::time::Duration::from_secs(2));
+        assert!(!c.is_stale());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -900,6 +961,7 @@ mod tests {
             .into(),
             missing: vec![],
             problem: None,
+            began: None,
         };
         c.judge();
         let idle = |f: usize, s: usize| c.files[f].settings[s].idle.as_ref().map(|i| i.short());
