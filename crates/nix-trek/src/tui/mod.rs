@@ -2119,6 +2119,11 @@ mod tests {
         press(&mut a, KeyCode::Enter);
         assert_eq!(a.stack.len(), 1);
         assert!(render(&mut a, 137, 41).contains("nixos-rebuild switch"));
+        for key in ['w', 'b'] {
+            press(&mut a, KeyCode::Char(key));
+            let said = a.toast.as_ref().map(|t| t.0.clone()).unwrap_or_default();
+            assert!(said.contains("isn't on this machine yet"), "{key}: {said}");
+        }
         for (w, h) in [(60, 16), (80, 24), (100, 30), (320, 75)] {
             render(&mut a, w, h);
         }

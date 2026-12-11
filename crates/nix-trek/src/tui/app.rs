@@ -1310,7 +1310,7 @@ impl App {
     /// `b`: what it takes to build the selection.
     pub fn open_build(&mut self) {
         let (Some(d), Some(p)) = (&self.data, self.selected_path()) else {
-            self.toast("select a root or a path to see what building it takes".into());
+            self.toast(self.no_path("select a root or a path to see what building it takes"));
             return;
         };
         if build::recipe(&d.snapshot, p).is_none() {
@@ -1372,7 +1372,7 @@ impl App {
 
     fn open_with(&mut self, view: fn(String) -> View, hint: &str) {
         let (Some(d), Some(p)) = (&self.data, self.selected_path()) else {
-            self.toast(hint.into());
+            self.toast(self.no_path(hint));
             return;
         };
         let v = view(d.snapshot.base_name(p).to_string());
@@ -1380,6 +1380,17 @@ impl App {
             return;
         }
         self.push(v);
+    }
+
+    /// Why a key that needs a path has none to go by: a package selected
+    /// that isn't here yet, or nothing that is a path.
+    fn no_path(&self, hint: &str) -> String {
+        match self.selected_row() {
+            Some(Row::Package(PkgRow { path: None, .. }) | Row::Change(_, None)) => {
+                "it isn't on this machine yet, so there's nothing to show".into()
+            }
+            _ => hint.into(),
+        }
     }
 
     // --- search (`s`) ---------------------------------------------------------
