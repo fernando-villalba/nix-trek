@@ -627,6 +627,16 @@ columns light up.
 - `d` on two generations: diff, as added / removed / changed with sizes.
 - `x`: delete generation, with a preview of what it frees alone first.
 
+**Going back** (2026-12-11): `c` on a generation leads with the commands to
+switch to it, for a system, a profile, Home Manager or root's channels. For a
+system "try it" comes first: it lasts until a restart. It says that the config
+stays as it is, so that the next rebuild undoes it.
+
+**Comparing** (2026-12-11): `d` compares the selected generation with the one
+in use; `space` marks another to compare with instead. It shows packages, and
+for a system its services, files in /etc and kernel, worked out as for a
+rebuild preview (section 15). `nix-trek compare 3 5` is the same.
+
 ### ³ Packages: what you asked for, what you got
 
 | column | example |
@@ -754,6 +764,7 @@ nix-trek installed               what is installed, and who asked for it
 nix-trek find <words>            search the store and all of nixpkgs, and how to get what it finds
 nix-trek preview [--rebuild|--release|--unstable]
                                  what an update would change
+nix-trek compare <a> [<b>]       what differs between two generations
 nix-trek cleanup                 what a cleanup would delete; asks before doing it
 nix-trek roots                   every GC root, with its cause and what it frees alone
 nix-trek shared                  shared space, grouped by the exact roots that keep it
@@ -1386,7 +1397,7 @@ the screens.
 
 1. ~~**New frame and help**: home, Space, `?` per page.~~ Done.
 2. ~~**Generations**: what changed, in plain words.~~ Done against the
-   generation before; comparing *any* two is still to come.
+   generation before; `d` compares any two.
 3. ~~**Installed**: what you declared, your profiles, what came with NixOS.~~
    Done: `definitionsWithLocations` tells them apart (section 7).
 4. ~~**Cleanup**, inside Space: preview, then gc; chosen

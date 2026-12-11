@@ -1166,6 +1166,59 @@ pub struct PreviewDoc {
     pub preview: Option<crate::update::Preview>,
 }
 
+// --- two generations --------------------------------------------------------------
+
+/// `nix-trek compare`: what differs between two generations.
+#[derive(Debug, Serialize)]
+pub struct CompareDoc {
+    pub schema: u32,
+    pub nix_trek_version: &'static str,
+    /// "system", "your profile".
+    pub profile: String,
+    pub old: GenerationDoc,
+    pub new: GenerationDoc,
+    /// The very same thing.
+    pub identical: bool,
+    pub changes: Vec<crate::update::Change>,
+    /// Packages that are the same in both.
+    pub same: usize,
+    /// Services and files in /etc, of a system.
+    pub pieces: Vec<crate::rebuild::Piece>,
+    pub kernel: Option<(String, String)>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct GenerationDoc {
+    pub generation: u32,
+    pub path: String,
+    /// When it was made (Unix seconds).
+    pub created: Option<u64>,
+    pub current: bool,
+}
+
+pub fn compare_doc(l: &Loaded, pair: &crate::compare::Pair) -> CompareDoc {
+    let p = pair.compare(l);
+    let one = |g: &crate::history::Generation| GenerationDoc {
+        generation: g.number,
+        path: l.snapshot.full_path(pair.target(l, g)),
+        created: g.created,
+        current: g.current,
+    };
+    let rest = p.rebuild.unwrap_or_default();
+    CompareDoc {
+        schema: SCHEMA,
+        nix_trek_version: VERSION,
+        profile: pair.profile.name.clone(),
+        old: one(pair.old),
+        new: one(pair.new),
+        identical: rest.applied == Some(true),
+        changes: p.changes,
+        same: p.same,
+        pieces: rest.pieces,
+        kernel: p.kernel,
+    }
+}
+
 // --- cleanup --------------------------------------------------------------------
 
 #[derive(Debug, Serialize)]

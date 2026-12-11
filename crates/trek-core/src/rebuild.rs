@@ -71,6 +71,16 @@ pub(crate) struct Whole {
     files: Named,
 }
 
+impl Whole {
+    /// Known only by its name.
+    pub(crate) fn called(path: &str) -> Whole {
+        Whole {
+            system: Some(path.into()),
+            ..Whole::default()
+        }
+    }
+}
+
 const SYSTEM: &str = "/run/current-system";
 
 pub(crate) fn preview(config: &Config, target: &Target) -> Result<Preview, String> {
@@ -89,14 +99,15 @@ pub(crate) fn preview(config: &Config, target: &Target) -> Result<Preview, Strin
     })
 }
 
-fn difference(
-    now: Look,
+pub(crate) fn difference(
+    mut now: Look,
     mut next: Look,
     origins: Option<&Origins>,
     unknown_to_git: Vec<String>,
 ) -> Preview {
-    for list in [&mut next.packages, &mut next.user_packages] {
-        *list = package_names(list);
+    for look in [&mut now, &mut next] {
+        look.packages = package_names(&look.packages);
+        look.user_packages = package_names(&look.user_packages);
     }
     let mut p = compare(&now, &next, origins);
     // Two packages with a program of the same name: the system keeps only
@@ -205,31 +216,34 @@ fn package_names(paths: &[String]) -> Vec<String> {
 fn running() -> Result<Look, String> {
     let sys = Path::new(SYSTEM);
     let path = std::fs::canonicalize(sys).map_err(|e| format!("{SYSTEM}: {e}"))?;
+    let mut out = Look {
+        packages: package_names(&references(&sys.join("sw"))?),
+        whole: Some(Whole::called(&path.to_string_lossy())),
+        ..Look::default()
+    };
+    system_parts(sys, &mut out, &|p| references(p).ok());
+    Ok(out)
+}
+
+/// Everything about a built system that its own folder says. `refs` gives
+/// the store paths something points at.
+pub(crate) fn system_parts(
+    sys: &Path,
+    out: &mut Look,
+    refs: &dyn Fn(&Path) -> Option<Vec<String>>,
+) {
     let kernel = std::fs::canonicalize(sys.join("kernel")).ok();
     let kernel = kernel.as_deref().and_then(Path::to_str);
-    let users = std::fs::read_dir(sys.join("etc/profiles/per-user"));
-    let user_packages = users
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|u| references(&u.path()).ok())
-        .flatten()
-        .collect::<Vec<_>>();
+    out.kernel = kernel.map(|k| package(name_of(base(k))).1);
     let version = std::fs::read_to_string(sys.join("nixos-version"));
-    let mut files = Named::new();
-    read_files(&sys.join("etc"), "", &mut files);
-    Ok(Look {
-        version: version.unwrap_or_default().trim().into(),
-        kernel: kernel.map(|k| package(name_of(base(k))).1),
-        packages: package_names(&references(&sys.join("sw"))?),
-        user_packages: package_names(&user_packages),
-        whole: Some(Whole {
-            system: Some(path.to_string_lossy().into_owned()),
-            units: read_units(&sys.join("etc/systemd/system")),
-            files,
-        }),
-        ..Look::default()
-    })
+    out.version = version.unwrap_or_default().trim().into();
+    let users = std::fs::read_dir(sys.join("etc/profiles/per-user"));
+    let users = users.into_iter().flatten().flatten();
+    let packages: Vec<String> = users.filter_map(|u| refs(&u.path())).flatten().collect();
+    out.user_packages = package_names(&packages);
+    let w = out.whole.get_or_insert_default();
+    w.units = read_units(&sys.join("etc/systemd/system"));
+    read_files(&sys.join("etc"), "", &mut w.files);
 }
 
 /// The store paths something in the store points at.

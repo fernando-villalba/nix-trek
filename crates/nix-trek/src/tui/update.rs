@@ -93,6 +93,21 @@ pub enum Answer {
 }
 
 impl App {
+    /// The package a row of changes is about, on the page on screen.
+    pub fn change(&self, i: usize) -> Option<&Change> {
+        match (self.comparing(), &self.compared) {
+            (Some(_), Some(c)) => c.preview.changes.get(i),
+            _ => self.update.change(i),
+        }
+    }
+
+    pub fn piece(&self, i: usize) -> Option<&Piece> {
+        match (self.comparing(), &self.compared) {
+            (Some(_), Some(c)) => c.preview.rebuild.as_ref()?.pieces.get(i),
+            _ => self.update.piece(i),
+        }
+    }
+
     /// "next", on the generations page: shows the page, and looks for
     /// something newer the first time.
     pub fn open_next(&mut self) {
@@ -225,21 +240,25 @@ pub fn rows(u: &Update, places: &[Place]) -> Vec<Row> {
             rows.push(Row::Note(String::new()));
             rows.push(Row::Said(e.clone()));
         }
-        Some(Ok(p)) => rows.extend(changes(p, places)),
+        Some(Ok(p)) => rows.extend(changes(p, places, false)),
     }
     rows
 }
 
-fn changes(p: &Preview, places: &[Place]) -> Vec<Row> {
+/// `past`: they are there already, between two generations.
+pub fn changes(p: &Preview, places: &[Place], past: bool) -> Vec<Row> {
     let mut rows = Vec::new();
     let here = |name: &str| {
         let mut items = places.iter().flat_map(|p| &p.items);
         items.find(|i| i.name == name).and_then(|i| i.path)
     };
+    let changed_word = if past { "changed" } else { "would change" };
     let rebuild = p.rebuild.as_ref();
     if let Some(r) = rebuild {
         let nothing = p.changes.is_empty() && r.pieces.is_empty() && p.kernel.is_none();
         let s = match r.applied {
+            Some(true) if past => "✓ exactly the same",
+            Some(false) if nothing && past => "they differ, but in nothing nix-trek can name",
             Some(true) => "✓ nothing to rebuild: it's all running",
             Some(false) if nothing => "something would change, but nothing nix-trek can name",
             _ => "",
@@ -270,9 +289,10 @@ fn changes(p: &Preview, places: &[Place]) -> Vec<Row> {
     }
     if let Some((old, new)) = &p.kernel {
         rows.push(Row::Note(String::new()));
-        rows.push(Row::Note(format!(
-            "▲ needs a restart: kernel {old} → {new}"
-        )));
+        rows.push(Row::Note(match past {
+            true => format!("the kernel: {old} → {new}"),
+            false => format!("▲ needs a restart: kernel {old} → {new}"),
+        }));
     }
     if rebuild.is_some_and(|r| r.applied == Some(true)) {
         return rows;
@@ -310,8 +330,8 @@ fn changes(p: &Preview, places: &[Place]) -> Vec<Row> {
         }
         let all = changed.len() + same;
         let note = match changed.len() {
-            0 => format!("none of {all} would change"),
-            n => format!("{n} of {all} would change"),
+            0 => format!("none of {all} {changed_word}"),
+            n => format!("{n} of {all} {changed_word}"),
         };
         rows.push(Row::Note(String::new()));
         rows.push(Row::divider(title, &note));
@@ -328,7 +348,7 @@ fn changes(p: &Preview, places: &[Place]) -> Vec<Row> {
         let Some(r) = rebuild.filter(|r| r.of(kind).next().is_some()) else {
             continue;
         };
-        let note = format!("{} would change", r.of(kind).count());
+        let note = format!("{} {changed_word}", r.of(kind).count());
         rows.push(Row::Note(String::new()));
         rows.push(Row::divider(title, &note));
         rows.extend(r.of(kind).map(|(i, _)| Row::Piece(i)));
@@ -473,7 +493,13 @@ pub fn piece_row(t: &Theme, p: &Piece, w: usize) -> Line<'static> {
 
 // --- the inspector ---------------------------------------------------------------
 
-pub fn change_card(t: &Theme, c: &Change, w: usize) -> Vec<Line<'static>> {
+/// `between`: two generations that are being compared.
+pub fn change_card(
+    t: &Theme,
+    c: &Change,
+    between: Option<(u32, u32)>,
+    w: usize,
+) -> Vec<Line<'static>> {
     let mut out = vec![
         Line::from(Span::styled(c.name.clone(), t.heading())),
         Line::from(""),
@@ -486,13 +512,22 @@ pub fn change_card(t: &Theme, c: &Change, w: usize) -> Vec<Line<'static>> {
         };
         out.push(super::inspector::kv(t, k, v));
     };
-    row("now", &c.old, "not here");
-    row("after", &c.new, "gone");
+    match between {
+        Some((old, new)) => {
+            row(&format!("in {old}"), &c.old, "not there");
+            row(&format!("in {new}"), &c.new, "not there");
+        }
+        None => {
+            row("now", &c.old, "not here");
+            row("after", &c.new, "gone");
+        }
+    }
     out.push(Line::from(""));
     let mut say = |s: &str| out.extend(text(t, s, w));
     match (&c.old, &c.new) {
-        (None, _) => say("The update would add it."),
-        (_, None) => say("The update would take it out."),
+        (None, _) | (_, None) if between.is_some() => {}
+        (None, _) => say("It would be added."),
+        (_, None) => say("It would be taken out."),
         _ if c.major() => {
             say("The first number changes, which often means something works differently.")
         }
@@ -510,7 +545,7 @@ pub fn change_card(t: &Theme, c: &Change, w: usize) -> Vec<Line<'static>> {
     out
 }
 
-pub fn piece_card(t: &Theme, p: &Piece, w: usize) -> Vec<Line<'static>> {
+pub fn piece_card(t: &Theme, p: &Piece, past: bool, w: usize) -> Vec<Line<'static>> {
     let name = match p.kind {
         PieceKind::Service => p.name.clone(),
         PieceKind::File => format!("/etc/{}", p.name),
@@ -519,6 +554,12 @@ pub fn piece_card(t: &Theme, p: &Piece, w: usize) -> Vec<Line<'static>> {
     out.extend(text(
         t,
         match (p.kind, p.what) {
+            (_, What::Added) if past => "Only the newer one has it.",
+            (_, What::Removed) if past => "Only the older one has it.",
+            (PieceKind::Service, What::Changed) if past => {
+                "Both have it, but something it runs or is set to changed."
+            }
+            (PieceKind::File, What::Changed) if past => "Both have it, but what's in it changed.",
             (PieceKind::Service, What::Added) => "systemd doesn't have it. A rebuild would add it.",
             (PieceKind::Service, What::Removed) => "A rebuild would stop it and take it out.",
             (PieceKind::Service, What::Changed) => {
@@ -673,7 +714,7 @@ pub fn changing(app: &App) -> Vec<u32> {
 
 /// The row that leads here.
 pub fn next_row(t: &Theme, w: usize) -> Line<'static> {
-    let what = "what a rebuild or update changes";
+    let what = "see what would change";
     let room = w.saturating_sub(15);
     Line::from(vec![
         Span::styled("  ◌ ", t.accent()),

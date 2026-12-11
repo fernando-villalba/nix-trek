@@ -48,7 +48,8 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
     let Some(d) = &app.data else { return };
     let w = inner.width as usize;
     let lines = match &row {
-        None => vec![Line::from(Span::styled("nothing selected", t.muted()))],
+        None => super::compare::card(app)
+            .unwrap_or_else(|| vec![Line::from(Span::styled("nothing selected", t.muted()))]),
         Some(r) if !r.selectable() => vec![],
         Some(Row::Found(i, why)) => match app.packages() {
             Some(l) => {
@@ -63,12 +64,12 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
             .planned()
             .map(|p| super::cleanup::card(&t, p, w))
             .unwrap_or_default(),
-        Some(Row::Change(i, _)) => match app.update.change(*i) {
-            Some(c) => super::update::change_card(&t, c, w),
+        Some(Row::Change(i, _)) => match app.change(*i) {
+            Some(c) => super::update::change_card(&t, c, app.comparing(), w),
             None => vec![],
         },
-        Some(Row::Piece(i)) => match app.update.piece(*i) {
-            Some(p) => super::update::piece_card(&t, p, w),
+        Some(Row::Piece(i)) => match app.piece(*i) {
+            Some(p) => super::update::piece_card(&t, p, app.comparing().is_some(), w),
             None => vec![],
         },
         Some(Row::Said(s)) => super::update::said_card(s, w),
@@ -402,7 +403,7 @@ pub(super) fn verdict(d: &Loaded, i: usize) -> String {
             } else if roots.iter().any(|r| r.kind == RootKind::BootedSystem) {
                 "The system this machine booted. It stays until you boot another.".into()
             } else {
-                "An old system generation, kept so you can go back. x adds it to a cleanup.".into()
+                "An old system generation, kept so you can go back (c says how). x adds it to a cleanup.".into()
             }
         }
         RootKind::ProfileGeneration { profile, .. } => {
@@ -410,7 +411,7 @@ pub(super) fn verdict(d: &Loaded, i: usize) -> String {
                 "This profile as it is now: what is installed.".into()
             } else {
                 if profile.starts_with("your ") {
-                    "An old generation, kept so you can go back. x adds it to a cleanup.".into()
+                    "An old generation, kept so you can go back (c says how). x adds it to a cleanup.".into()
                 } else {
                     let dir = std::path::Path::new(&best.link)
                         .parent()
@@ -434,7 +435,7 @@ pub(super) fn verdict(d: &Loaded, i: usize) -> String {
             if current {
                 "Home Manager as it is now.".into()
             } else {
-                "An old Home Manager generation, kept so you can go back. x adds it to a cleanup."
+                "An old Home Manager generation, kept so you can go back (c says how). x adds it to a cleanup."
                     .into()
             }
         }

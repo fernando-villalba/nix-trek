@@ -3,6 +3,7 @@
 mod app;
 mod cleanup;
 mod clipboard;
+mod compare;
 mod find;
 mod help;
 mod home;
@@ -218,6 +219,8 @@ fn on_key(app: &mut App, k: KeyEvent) {
         KeyCode::Char('u') if find::can_update(app) => app.get_list(),
         KeyCode::Char(' ') if app.level().view == app::View::Cleanup => app.open(),
         KeyCode::Char('d') if app.level().view == app::View::Cleanup => app.tick_by_date(),
+        KeyCode::Char(' ') if app.level().view == app::View::Generations => app.mark(),
+        KeyCode::Char('d') => app.compare(),
         KeyCode::Char('/') => app.start_search(),
         // Home has neither a map to swap nor an inspector to hide.
         KeyCode::Char('i') if app.level().view == app::View::Home => {}
@@ -1223,6 +1226,68 @@ mod tests {
     }
 
     #[test]
+    fn generations_compare_and_say_how_to_go_back() {
+        let mut a = App::new_with(
+            trek_core::fixture::with_old_generation(),
+            Theme::new(true, true),
+        );
+        a.rebuild_rows();
+        press(&mut a, KeyCode::Char('3'));
+        // From the one in use: with the one before.
+        press(&mut a, KeyCode::Char('d'));
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("generations › 1 → 2"), "{s}");
+        assert!(s.contains("FROM GENERATION 1 TO 2"), "{s}");
+        assert!(s.contains("firefox") && s.contains("changed"), "{s}");
+        assert!(!s.contains("would"), "{s}");
+        press(&mut a, KeyCode::Char('c'));
+        let first = a.command.as_ref().unwrap().items[0].shown.command.clone();
+        assert!(first.unwrap().contains("store diff-closures /nix/store/"));
+        press(&mut a, KeyCode::Esc);
+        // It's still there after a reload, and goes with its generations.
+        a.reload_with(trek_core::fixture::with_old_generation());
+        assert!(a.comparing().is_some());
+        for (w, h) in [(60, 16), (80, 24), (320, 75)] {
+            render(&mut a, w, h);
+        }
+        press(&mut a, KeyCode::Esc);
+        // Any two: marks the oldest, then the one before the current.
+        press(&mut a, KeyCode::Down);
+        press(&mut a, KeyCode::Down);
+        press(&mut a, KeyCode::Char(' '));
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("⇄ marked"), "{s}");
+        press(&mut a, KeyCode::Up);
+        press(&mut a, KeyCode::Char('d'));
+        assert_eq!(a.comparing(), Some((0, 1)));
+        press(&mut a, KeyCode::Esc);
+        assert!(!render(&mut a, 137, 41).contains("⇄ marked"));
+        // How to go back to one, before anything else about it.
+        press(&mut a, KeyCode::Char('c'));
+        let m = a.command.as_ref().unwrap();
+        assert_eq!(m.items[0].group, "to go back to generation 1");
+        let commands: Vec<_> = m
+            .items
+            .iter()
+            .filter_map(|i| i.shown.command.clone())
+            .collect();
+        assert_eq!(
+            commands[..3],
+            [
+                "sudo /nix/var/nix/profiles/system-1-link/bin/switch-to-configuration test",
+                "sudo nix-env --profile /nix/var/nix/profiles/system --switch-generation 1",
+                "sudo /nix/var/nix/profiles/system/bin/switch-to-configuration switch",
+            ]
+        );
+        press(&mut a, KeyCode::Esc);
+        // Not to the one in use.
+        press(&mut a, KeyCode::Up);
+        press(&mut a, KeyCode::Char('c'));
+        let m = a.command.as_ref().unwrap();
+        assert!(!m.items[0].group.contains("go back"));
+    }
+
+    #[test]
     fn an_update_can_fail_or_come_too_late() {
         let mut a = next_app();
         answer(&mut a, update::Answer::Check(Err("no network".into())));
@@ -1244,7 +1309,7 @@ mod tests {
         // Without a config there is no next one.
         let mut a = app();
         press(&mut a, KeyCode::Char('3'));
-        assert!(!render(&mut a, 137, 41).contains("what a rebuild or update changes"));
+        assert!(!render(&mut a, 137, 41).contains("see what would change"));
     }
 
     /// The cleanup page of a store with one old generation.

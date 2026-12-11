@@ -391,6 +391,28 @@ with what is running, and downloads nothing.
 
 Only packages you can use directly are compared, not what they need in turn.
 
+## `nix-trek compare [<profile>] <a> [<b>] --json`
+
+What differs between two generations: of the system, or of the profile named
+(`system`, `profile` for your own, or its path). Without `<b>`, the one in
+use.
+
+```json
+{
+  "schema": 1,
+  "profile": "system",
+  "old": {"generation": 4, "path": "/nix/store/a15y…", "created": 1796864341, "current": false},
+  "new": {"generation": 6, "path": "/nix/store/7ylb…", "created": 1796889862, "current": true},
+  "identical": false,
+  "changes": [{"name": "ghostty", "old": null, "new": "1.3.1", "yours": null, "origin": null}],
+  "same": 64,
+  "pieces": [{"kind": "service", "name": "dbus.service", "what": "changed"}],
+  "kernel": null
+}
+```
+
+`old` is always the lower number. `changes` and `pieces` are as in `preview`.
+
 ## `nix-trek cleanup --json`
 
 What a cleanup would do. It never does it: with `--json` nothing is deleted.

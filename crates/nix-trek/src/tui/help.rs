@@ -122,6 +122,9 @@ fn page(view: &View) -> (&'static str, &'static str, Keys) {
              you can go back to. \"Next\" is the one an update would make.",
             &[
                 DOWN,
+                ("c", "how to go back to it"),
+                ("d", "compare it with the current one"),
+                ("space", "mark it, to compare another with it"),
                 ("f", "what removing it would free"),
                 ("x", "tick it for a cleanup"),
                 WHY,
@@ -152,6 +155,11 @@ fn page(view: &View) -> (&'static str, &'static str, Keys) {
                 ("c", "the commands to do it"),
                 BACK,
             ],
+        ),
+        View::Compare(..) => (
+            "two generations",
+            "What differs between them: packages, and for a system its services and files.",
+            &[DOWN, ("c", "the Nix command for it"), BACK],
         ),
         View::Cleanup => (
             "clean up",
@@ -608,6 +616,7 @@ fn all_keys(t: &Theme) -> Topic {
         ("w", "why this is here"),
         ("f", "what removing this root would free"),
         ("a", "switch between direct and all needs"),
+        ("d", "compare a generation with another (space: mark one)"),
         ("x", "clean up"),
         ("b", "what building this takes"),
         ("/", "search your store, and all of nixpkgs"),
@@ -638,6 +647,7 @@ fn topics(t: &Theme, d: Option<&Loaded>, hist: &[Profile], view: &View) -> Vec<T
             View::AllRoots | View::Category(_) => vec![root(d), frees(d), generation(hist)],
             View::Group(..) | View::Shared | View::Frees(_) => vec![frees(d), root(d), garbage(d)],
             View::Next => vec![updating(d), previewing(), nixpkgs(), generation(hist)],
+            View::Compare(..) => vec![generation(hist), going_back(d)],
             View::Cleanup => vec![
                 garbage(d),
                 what_stays(d),

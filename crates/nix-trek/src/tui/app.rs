@@ -73,6 +73,8 @@ pub enum View {
     Generations,
     /// The next one: what an update would change.
     Next,
+    /// Two generations of a profile (by its path), the older one first.
+    Compare(String, u32, u32),
     /// Where the space is: one row per bucket.
     Space,
     /// Every holder, biggest frees-alone first.
@@ -187,6 +189,7 @@ pub struct Facts<'a> {
     /// There is a config, so a next generation to look at.
     pub next: bool,
     pub update: &'a Update,
+    pub compared: Option<&'a super::compare::Compared>,
 }
 
 /// `Facts` from an app's fields, leaving the others free to change.
@@ -201,6 +204,7 @@ macro_rules! facts {
             asked: &$app.asked,
             next: $app.config.is_some(),
             update: &$app.update,
+            compared: $app.compared.as_ref(),
             find: find::Facts {
                 list: &$app.list,
                 fetching: $app.fetching.is_some(),
@@ -447,6 +451,9 @@ pub struct App {
     flake: String,
     /// The next generation, as far as it is known.
     pub update: Update,
+    /// The generation to compare others with, by link.
+    pub(super) marked: Option<String>,
+    pub(super) compared: Option<super::compare::Compared>,
     /// The list of nixpkgs, and a download of it under way.
     pub list: List,
     pub fetching: Option<Arc<trek_core::nixpkgs::Fetch>>,
@@ -517,6 +524,8 @@ impl App {
             plan: None,
             cleaning: None,
             update: Update::default(),
+            marked: None,
+            compared: None,
             list: List::default(),
             fetching: None,
             list_error: None,
@@ -834,6 +843,10 @@ impl App {
     // --- rows ---------------------------------------------------------------
 
     pub fn rebuild_rows(&mut self) {
+        let compare = |l: &&Level| matches!(l.view, View::Compare(..));
+        if let Some(view) = self.stack.iter().find(compare).map(|l| l.view.clone()) {
+            self.work_out(&view);
+        }
         let Some(d) = &self.data else { return };
         // Drop levels whose subject disappeared (a path was collected).
         let mut keep = self.stack.len();
@@ -844,6 +857,7 @@ impl App {
                 | View::Needs(b)
                 | View::NeedsAll(b)
                 | View::Build(b, _) => d.snapshot.lookup(b).is_none(),
+                View::Compare(..) => self.compared.is_none(),
                 _ => false,
             };
             if gone {
@@ -1303,6 +1317,7 @@ impl App {
                 View::Installed => "installed".into(),
                 View::Generations => "generations".into(),
                 View::Next => "next".into(),
+                View::Compare(_, old, new) => format!("{old} → {new}"),
                 View::Space => "space".into(),
                 View::AllRoots => "all roots".into(),
                 View::Category(c) => c.label().into(),

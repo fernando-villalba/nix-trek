@@ -35,6 +35,7 @@ USAGE
   nix-trek installed            what is installed, and who asked for it (reads your NixOS config)
   nix-trek find <words>         search your store and all of nixpkgs: by name, command or purpose
   nix-trek preview              what an update would change, without making it (NixOS)
+  nix-trek compare <a> [<b>]    what differs between two generations (or one and the current)
   nix-trek cleanup              what a cleanup would delete; asks before doing it
   nix-trek roots                every GC root, with what it frees alone
   nix-trek shared               shared space, grouped by the exact roots that share it
@@ -90,6 +91,13 @@ enum Cmd {
     Cleanup {
         older_than: Option<u64>,
         yes: bool,
+    },
+    /// Two generations of a profile; by default the system's, and the
+    /// one in use.
+    Compare {
+        profile: Option<String>,
+        a: u32,
+        b: Option<u32>,
     },
     Roots,
     Shared,
@@ -220,6 +228,38 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
             Cmd::Cleanup {
                 older_than: older_than.take(),
                 yes,
+            }
+        }
+        "compare" => {
+            let mut all: Vec<String> = words.by_ref().collect();
+            let number = |s: &String| s.parse::<u32>().ok();
+            let profile = all
+                .first()
+                .filter(|w| number(w).is_none())
+                .is_some()
+                .then(|| all.remove(0));
+            match (
+                all.len(),
+                all.first().and_then(number),
+                all.get(1).map(number),
+            ) {
+                (1, Some(a), _) => Cmd::Compare {
+                    profile,
+                    a,
+                    b: None,
+                },
+                (2, Some(a), Some(Some(b))) => Cmd::Compare {
+                    profile,
+                    a,
+                    b: Some(b),
+                },
+                _ => {
+                    return Err(
+                        "compare takes one or two generations: nix-trek compare 3 5, or \
+                         nix-trek compare profile 3 5 for your own profile"
+                            .into(),
+                    );
+                }
             }
         }
         "roots" => Cmd::Roots,
@@ -420,6 +460,7 @@ fn main() -> ExitCode {
         Cmd::Installed { config } => installed(&run, config),
         Cmd::Find { query, update } => find(&run, &query, update),
         Cmd::Preview(kind) => Ok(preview(&run, kind)),
+        Cmd::Compare { profile, a, b } => compare(&run, profile.as_deref(), a, b),
         Cmd::Cleanup { older_than, yes } => cleanup(&run, older_than, yes),
         Cmd::Roots => run.load_with_roots().map(|l| {
             run.print(&report::roots_doc(&l), || {
@@ -684,6 +725,29 @@ fn preview(run: &Run, kind: Kind) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+fn compare(run: &Run, profile: Option<&str>, a: u32, b: Option<u32>) -> Result<ExitCode, ExitCode> {
+    use trek_core::compare::{Pair, find_profile};
+    let l = run.load_with_roots()?;
+    let history = trek_core::history::history(&l);
+    let Some(p) = find_profile(&history, profile) else {
+        let known: Vec<&str> = history.iter().map(|p| p.name.as_str()).collect();
+        let e = format!("no such profile; there is: {}", known.join(", "));
+        return Err(run.fail("not_found", &e));
+    };
+    let b = match b.or(p.current().map(|g| g.number)) {
+        Some(b) => b,
+        None => return Err(run.fail("not_found", "say which two: it isn't known which is in use")),
+    };
+    let Some(pair) = Pair::new(p, a, b) else {
+        let all: Vec<String> = p.generations.iter().map(|g| g.number.to_string()).collect();
+        let e = format!("{} has generations {}", p.name, all.join(", "));
+        return Err(run.fail("not_found", &e));
+    };
+    let doc = report::compare_doc(&l, &pair);
+    run.print(&doc, || cli::compare(&doc, &run.painter, run.plain));
+    Ok(ExitCode::SUCCESS)
+}
+
 /// Gets the list of nixpkgs, saying so on stderr.
 fn update_list(quiet: bool) -> Result<trek_core::nixpkgs::Packages, String> {
     let nixos = std::path::Path::new("/etc/NIXOS").exists();
@@ -863,6 +927,17 @@ mod tests {
                 build: true
             }
         );
+        let compare = |profile: Option<&str>, a, b| Cmd::Compare {
+            profile: profile.map(String::from),
+            a,
+            b,
+        };
+        assert_eq!(cmd("compare 3"), compare(None, 3, None));
+        assert_eq!(cmd("compare 3 5"), compare(None, 3, Some(5)));
+        assert_eq!(
+            cmd("compare profile 3 5"),
+            compare(Some("profile"), 3, Some(5))
+        );
         assert_eq!(cmd("preview"), Cmd::Preview(Kind::Latest));
         assert_eq!(cmd("preview --rebuild"), Cmd::Preview(Kind::Rebuild));
         assert_eq!(cmd("preview --release"), Cmd::Preview(Kind::Release));
@@ -877,6 +952,9 @@ mod tests {
     #[test]
     fn what_makes_no_sense_is_refused() {
         let err = |line: &str| parse(line).unwrap_err();
+        for bad in ["compare", "compare profile", "compare 1 2 3", "compare 1 x"] {
+            assert!(err(bad).contains("one or two generations"), "{bad}");
+        }
         assert!(err("preview --release --unstable").contains("preview one thing"));
         assert!(err("status --yes").contains("--yes doesn't go with `status`"));
         assert!(err("--older-than 3d roots").contains("--older-than doesn't go with"));

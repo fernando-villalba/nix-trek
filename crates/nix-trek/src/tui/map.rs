@@ -152,6 +152,17 @@ impl App {
                     "what would change, as it is now".into(),
                     super::update::changing(self),
                 ),
+                View::Compare(..) => {
+                    let pair = self.pair(&view)?;
+                    let old = closure(pair.target(&d, pair.old));
+                    let mut paths = closure(pair.target(&d, pair.new));
+                    let old: std::collections::HashSet<u32> = old.into_iter().collect();
+                    paths.retain(|p| !old.contains(p));
+                    match paths.is_empty() {
+                        true => ("your Nix store".into(), self.store_map().to_vec()),
+                        false => one(format!("new in generation {}", pair.new.number), paths),
+                    }
+                }
                 View::Next => ("your Nix store".into(), self.store_map().to_vec()),
                 View::Search(_) | View::Generations if sel.is_none() => {
                     ("your Nix store".into(), self.store_map().to_vec())

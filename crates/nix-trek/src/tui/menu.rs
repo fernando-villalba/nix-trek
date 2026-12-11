@@ -139,7 +139,7 @@ pub(super) fn page_shown(d: &Loaded, view: &View, route: Option<u32>) -> Option<
         View::Shared => commands::shared(),
         View::Garbage => commands::garbage(),
         // Every step of it: `command_menu` lists them.
-        View::Cleanup | View::Next => return None,
+        View::Cleanup | View::Next | View::Compare(..) => return None,
         View::Frees(_) => return None,
         View::Why(b) => match route {
             Some(r) => commands::why_depends(&d.system, &s.full_path(r), &path(b)?),
@@ -196,6 +196,29 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
             });
         }
     };
+
+    // Going to another generation comes first, where that's the question.
+    if view == View::Generations
+        && let Some(Row::Gen(g)) = &row
+        && let Some(p) = app.history.get(g.profile)
+        && let Some(it) = p.generations.get(g.index).filter(|it| !it.current)
+    {
+        let newer = p.current().is_some_and(|c| c.number < it.number);
+        let group = match newer {
+            true => format!("to switch to generation {}", it.number),
+            false => format!("to go back to generation {}", it.number),
+        };
+        for (label, shown) in commands::go_to(sys, p, it.number, &d.roots[it.root]) {
+            add(&group, label, shown);
+        }
+    }
+    // Two of them.
+    let pair = app.pair(&view);
+    if let Some(p) = &pair {
+        let path = |g| s.full_path(p.target(d, g));
+        let shown = commands::diff(sys, &path(p.old), &path(p.new));
+        add("for this page", "compare", shown);
+    }
 
     // The selection.
     let sel_name = match &row {
@@ -309,6 +332,16 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
             },
             "What a rebuild or an update would change.",
         )),
+        View::Compare(_, old, new) => pair.map(|p| {
+            let which = match p.profile.name.as_str() {
+                "system" => String::new(),
+                _ => format!("{} ", commands::quote(&p.profile.path)),
+            };
+            script(
+                format!("compare {which}{old} {new}"),
+                "What differs between the two.",
+            )
+        }),
         View::Cleanup => Some(Shown {
             changes: Some("deletes all that, once you say yes"),
             ..script(

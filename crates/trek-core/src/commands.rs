@@ -40,6 +40,7 @@ pub struct Part {
 }
 
 pub const NOTE_OLD_ONLY: &str = "old CLI: the new `nix` command has no equivalent";
+const NOTE_OLD_CLI: &str = "old CLI, as NixOS itself does it";
 pub const NOTE_PIPELINE: &str = "no single Nix command; this is the pipeline";
 pub const NOTE_NONE: &str =
     "no Nix command answers this; nix-trek works it out from the reference graph";
@@ -883,6 +884,113 @@ pub fn update(
         }
     }
     out
+}
+
+/// Going back to a generation, or forward: each step with a label.
+/// Empty when there is no telling how.
+pub fn go_to(
+    sys: &System,
+    profile: &crate::history::Profile,
+    generation: u32,
+    root: &crate::roots::Root,
+) -> Vec<(&'static str, Shown)> {
+    use crate::roots::RootKind::*;
+    let p = quote(&profile.path);
+    let link = quote(&root.link);
+    let one = |label, command: String, what: &str, changes| {
+        let mut s = shown(command, None, what, vec![]);
+        s.needs_root = s.command.as_ref().is_some_and(|c| c.starts_with("sudo"));
+        s.changes = Some(changes);
+        (label, s)
+    };
+    let for_system = "switches your running system";
+    let for_profile = "changes what is installed in this profile";
+    match &root.kind {
+        SystemGeneration { .. } if sys.nixos => {
+            let undone = "Your config stays as it is, so the next rebuild brings back what you \
+                          left. To stay here, change your config too. A different kernel takes a \
+                          restart.";
+            let (try_label, try_it) = one(
+                "try it",
+                format!("sudo {link}/bin/switch-to-configuration test"),
+                "Switches to it until you restart: then you're back where you are now.",
+                for_system,
+            );
+            let (a, mut first) = one(
+                "1",
+                format!("sudo nix-env --profile {p} --switch-generation {generation}"),
+                "Makes it the one your machine starts with. Step 2 switches to it.",
+                "changes which generation is the current one",
+            );
+            first.note = Some(NOTE_OLD_CLI);
+            let (b, second) = one(
+                "2",
+                format!("sudo {p}/bin/switch-to-configuration switch"),
+                &format!("Switches to it now. {undone}"),
+                for_system,
+            );
+            vec![(try_label, try_it), (a, first), (b, second)]
+        }
+        ProfileGeneration { profile: name, .. } => {
+            // Yours is the one Nix means when it isn't told.
+            let which = match name == "your profile" && profile.name == *name {
+                true => String::new(),
+                false => format!(" --profile {p}"),
+            };
+            let sudo = if name.starts_with("your ") {
+                ""
+            } else {
+                "sudo "
+            };
+            vec![one(
+                "switch",
+                format!(
+                    "{sudo}{} profile rollback{which} --to {generation}",
+                    nix(sys)
+                ),
+                "Makes it the current generation. The others stay, so you can switch again.",
+                for_profile,
+            )]
+        }
+        HomeManagerGeneration { .. } => vec![one(
+            "switch",
+            format!("{link}/activate"),
+            "Switches your home to it. Your config stays as it is, so the next `home-manager \
+             switch` brings back what you left.",
+            "changes the files in your home that Home Manager looks after",
+        )],
+        ChannelsGeneration { .. } if profile.path.contains("/root/") => vec![one(
+            "switch",
+            format!("sudo nix-channel --rollback {generation}"),
+            "Goes back to the nixpkgs of then. Your system stays as it is until you rebuild it.",
+            "changes which nixpkgs a rebuild uses",
+        )],
+        _ => vec![],
+    }
+}
+
+/// What differs between two generations.
+pub fn diff(sys: &System, old: &str, new: &str) -> Shown {
+    let mut parts = flag_part(sys);
+    parts.push(part(
+        "store diff-closures",
+        "compares two things with all they need",
+    ));
+    shown(
+        format!(
+            "{} store diff-closures {} {}",
+            nix(sys),
+            quote(old),
+            quote(new)
+        ),
+        None,
+        "Lists every package whose version or size differs between the two.",
+        parts,
+    )
+    .differs(
+        "It counts what packages need in turn, so it lists far more; and it doesn't say which \
+         services and files differ.",
+    )
 }
 
 /// One step of a cleanup.

@@ -77,6 +77,10 @@ pub(super) fn view_heading<'a>(
         }
         View::Home => Line::default(),
         View::Next => heading_cols(t, "WHAT WOULD CHANGE", &[], w),
+        View::Compare(_, old, new) => {
+            let what = format!("FROM GENERATION {old} TO {new}");
+            heading_cols(t, &what, &[], w)
+        }
         View::Installed => {
             let aw = asked_width(w);
             let mut cols = vec![("size", 9)];
@@ -434,11 +438,11 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, row: &Row) -> Line<'a> {
         Row::Divider { title, note } => super::home::section(t, &format!("  {title}"), note, w),
         Row::Group(g) => group_row(cx, g),
         Row::Insight(_) => Line::default(),
-        Row::Change(i, _) => match cx.app.update.change(*i) {
+        Row::Change(i, _) => match cx.app.change(*i) {
             Some(c) => super::update::change_row(t, c, w),
             None => Line::default(),
         },
-        Row::Piece(i) => match cx.app.update.piece(*i) {
+        Row::Piece(i) => match cx.app.piece(*i) {
             Some(p) => super::update::piece_row(t, p, w),
             None => Line::default(),
         },
@@ -674,6 +678,9 @@ fn generation_row<'a>(cx: &RowCtx<'a>, g: &GenRow) -> Line<'a> {
     ];
     let room = w.saturating_sub(used);
     let mut tags = Vec::new();
+    if cx.app.is_marked(it) {
+        tags.push(super::compare::mark_span(t));
+    }
     if it.current {
         tags.push(Span::styled("current  ", t.current()));
     }

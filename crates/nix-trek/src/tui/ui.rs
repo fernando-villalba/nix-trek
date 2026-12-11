@@ -526,7 +526,13 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
     }
     match app.level().view {
         View::Cleanup => keys.extend([("a", "all older"), ("d", "by date"), ("x", "clean up")]),
-        View::Home | View::Space | View::Garbage | View::Generations => {
+        View::Generations => {
+            if app.compare_with().is_some() {
+                keys.push(("d", "compare"));
+            }
+            keys.push(("x", "clean up"));
+        }
+        View::Home | View::Space | View::Garbage => {
             keys.push(("x", "clean up"));
         }
         View::Needs(_) => keys.push(("a", "show all")),

@@ -132,6 +132,7 @@ pub(super) fn rows_for(
         View::Installed => installed_rows(&facts),
         View::Generations => generations(&facts),
         View::Next => (super::update::rows(facts.update, facts.places), None),
+        View::Compare(..) => (super::compare::rows(&facts), None),
         View::Space => space(d),
         View::AllRoots => all_roots(d, sh),
         View::Group(names, running) => group(d, sh, names, *running),

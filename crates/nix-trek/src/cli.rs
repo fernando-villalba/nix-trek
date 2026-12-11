@@ -9,7 +9,7 @@ use std::fmt::Write as _;
 use trek_core::commands::{self, Shown};
 use trek_core::format::{age, bytes, count, ellipsize, plural};
 use trek_core::load::Loaded;
-use trek_core::rebuild::{PieceKind, What};
+use trek_core::rebuild::{Piece, PieceKind, What};
 use trek_core::report::{self, Limit, Warning};
 use trek_core::roots::Category;
 use trek_core::sharing::Sharing;
@@ -527,16 +527,7 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
                 let _ = writeln!(o, "{}\t{old}\t{new}\t{yours}", c.name);
             }
             for s in preview.rebuild.iter().flat_map(|r| &r.pieces) {
-                let (old, new) = match s.what {
-                    What::Added => ("", "here"),
-                    What::Removed => ("here", ""),
-                    What::Changed => ("here", "here"),
-                };
-                let kind = match s.kind {
-                    PieceKind::Service => "service",
-                    PieceKind::File => "file",
-                };
-                let _ = writeln!(o, "{}\t{old}\t{new}\t{kind}", s.name);
+                let _ = writeln!(o, "{}", plain_piece(s));
             }
         }
         return o;
@@ -609,13 +600,7 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
             let _ = writeln!(o, "{}", p.paint(Token::Muted, title));
         }
         for c in all {
-            let (old, new) = versions(c);
-            let (mark, what) = match (&c.old, &c.new) {
-                (None, _) => (p.paint(Token::Live, "+"), new),
-                (_, None) => (p.paint(Token::Garbage, "−"), old),
-                _ => (p.paint(Token::Current, "↑"), format!("{old} → {new}")),
-            };
-            let _ = writeln!(o, "  {mark} {}  {what}", pad(&ellipsize(&c.name, w), w));
+            let _ = writeln!(o, "{}", change_line(c, p, w));
         }
     }
     for (kind, title) in [
@@ -627,12 +612,7 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
         };
         let _ = writeln!(o, "{}", p.paint(Token::Muted, title));
         for (_, s) in r.of(kind) {
-            let mark = match s.what {
-                What::Added => p.paint(Token::Live, "+"),
-                What::Removed => p.paint(Token::Garbage, "−"),
-                What::Changed => p.paint(Token::Current, "~"),
-            };
-            let _ = writeln!(o, "  {mark} {}", s.name);
+            let _ = writeln!(o, "{}", piece_line(s, p));
         }
     }
     for f in rebuild.iter().flat_map(|r| &r.unknown_to_git) {
@@ -653,6 +633,101 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
     for s in &preview.problems {
         let s = format!("▲ your config wouldn't build: {s}");
         let _ = writeln!(o, "{}", p.paint(Token::Warn, s));
+    }
+    o
+}
+
+fn version(v: &Option<String>) -> &str {
+    v.as_deref().unwrap_or_default()
+}
+
+fn change_line(c: &trek_core::update::Change, p: &Painter, w: usize) -> String {
+    let (old, new) = (version(&c.old), version(&c.new));
+    let (mark, what) = match (&c.old, &c.new) {
+        (None, _) => (p.paint(Token::Live, "+"), new.to_string()),
+        (_, None) => (p.paint(Token::Garbage, "−"), old.to_string()),
+        _ => (p.paint(Token::Current, "↑"), format!("{old} → {new}")),
+    };
+    let line = format!("  {mark} {}  {what}", pad(&ellipsize(&c.name, w), w));
+    line.trim_end().to_string()
+}
+
+fn piece_line(s: &Piece, p: &Painter) -> String {
+    let mark = match s.what {
+        What::Added => p.paint(Token::Live, "+"),
+        What::Removed => p.paint(Token::Garbage, "−"),
+        What::Changed => p.paint(Token::Current, "~"),
+    };
+    format!("  {mark} {}", s.name)
+}
+
+/// A service or file as the columns of a package: name, before, after, kind.
+fn plain_piece(s: &Piece) -> String {
+    let (old, new) = match s.what {
+        What::Added => ("", "here"),
+        What::Removed => ("here", ""),
+        What::Changed => ("here", "here"),
+    };
+    let kind = match s.kind {
+        PieceKind::Service => "service",
+        PieceKind::File => "file",
+    };
+    format!("{}\t{old}\t{new}\t{kind}", s.name)
+}
+
+/// What differs between two generations.
+pub fn compare(doc: &report::CompareDoc, p: &Painter, plain: bool) -> String {
+    let mut o = String::new();
+    if plain {
+        for c in &doc.changes {
+            let (old, new) = (version(&c.old), version(&c.new));
+            let _ = writeln!(o, "{}\t{old}\t{new}\tpackage", c.name);
+        }
+        for s in &doc.pieces {
+            let _ = writeln!(o, "{}", plain_piece(s));
+        }
+        return o;
+    }
+    let one = |g: &report::GenerationDoc| match g.current {
+        true => format!("{} (current)", g.generation),
+        false => g.generation.to_string(),
+    };
+    let title = format!(
+        "{}, from {} to {}",
+        doc.profile,
+        one(&doc.old),
+        one(&doc.new)
+    );
+    let _ = writeln!(o, "{}", p.paint(Token::Heading, title));
+    if doc.identical {
+        let _ = writeln!(o, "{}", p.paint(Token::Live, "✓ exactly the same"));
+        return o;
+    }
+    if doc.changes.is_empty() && doc.pieces.is_empty() && doc.kernel.is_none() {
+        let _ = writeln!(o, "they differ, but in nothing nix-trek can name");
+    }
+    if let Some((old, new)) = &doc.kernel {
+        let _ = writeln!(o, "the kernel: {old} → {new}");
+    }
+    let w = doc.changes.iter().map(|c| c.name.width()).max();
+    let w = w.unwrap_or(0).min(32);
+    if !doc.changes.is_empty() {
+        let _ = writeln!(o, "{}", p.paint(Token::Muted, "packages"));
+    }
+    for c in &doc.changes {
+        let _ = writeln!(o, "{}", change_line(c, p, w));
+    }
+    for (kind, title) in [
+        (PieceKind::Service, "services"),
+        (PieceKind::File, "files in /etc"),
+    ] {
+        let mut all = doc.pieces.iter().filter(|s| s.kind == kind).peekable();
+        if all.peek().is_some() {
+            let _ = writeln!(o, "{}", p.paint(Token::Muted, title));
+        }
+        for s in all {
+            let _ = writeln!(o, "{}", piece_line(s, p));
+        }
     }
     o
 }

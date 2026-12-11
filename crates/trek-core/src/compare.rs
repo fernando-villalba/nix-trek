@@ -1,0 +1,109 @@
+//! What differs between two generations: packages, and for a system its
+//! services, its files in /etc and its kernel.
+
+use std::path::Path;
+
+use crate::history::{Generation, Profile, environment};
+use crate::load::Loaded;
+use crate::rebuild::{Whole, difference, system_parts};
+use crate::store::name_of;
+use crate::update::{Look, Preview};
+
+/// Two generations of a profile, the older one first.
+#[derive(Debug, Clone)]
+pub struct Pair<'a> {
+    pub profile: &'a Profile,
+    pub old: &'a Generation,
+    pub new: &'a Generation,
+}
+
+impl<'a> Pair<'a> {
+    /// In whichever order; `None` unless both are there.
+    pub fn new(profile: &'a Profile, a: u32, b: u32) -> Option<Pair<'a>> {
+        let find = |n| profile.generations.iter().find(|g| g.number == n);
+        let (old, new) = (find(a.min(b))?, find(a.max(b))?);
+        Some(Pair { profile, old, new })
+    }
+
+    pub fn target(&self, l: &Loaded, g: &Generation) -> u32 {
+        l.analysis.holders[g.holder].target
+    }
+
+    /// Reads a few folders of the store.
+    pub fn compare(&self, l: &Loaded) -> Preview {
+        let look = |g| look(l, self.target(l, g));
+        let mut p = difference(look(self.old), look(self.new), None, vec![]);
+        // Nobody asked for one rather than another.
+        p.changes.iter_mut().for_each(|c| c.yours = None);
+        p.yours_same = 0;
+        p
+    }
+}
+
+/// The history to look in, by what it is called: "system", "profile" (yours),
+/// its full name or its path. `None` picks the first.
+pub fn find_profile<'a>(history: &'a [Profile], name: Option<&str>) -> Option<&'a Profile> {
+    let Some(name) = name else {
+        return history.first();
+    };
+    let exact = history.iter().find(|p| p.name == name || p.path == name);
+    let yours = || history.iter().find(|p| p.name.starts_with("your profile"));
+    exact.or_else(|| (name == "profile").then(yours).flatten())
+}
+
+fn look(l: &Loaded, target: u32) -> Look {
+    let s = &l.snapshot;
+    let path = s.full_path(target);
+    let names = |id: u32| -> Vec<String> {
+        let env = environment(s, id);
+        let refs = s.refs.succ(env).iter().filter(|&&p| p != env);
+        refs.map(|&p| name_of(s.base_name(p)).to_string()).collect()
+    };
+    let dir = Path::new(&path);
+    let mut out = Look {
+        packages: names(target),
+        whole: Some(Whole::called(&path)),
+        ..Look::default()
+    };
+    if dir.join("nixos-version").exists() {
+        system_parts(dir, &mut out, &|p| {
+            let p = std::fs::canonicalize(p).ok()?;
+            Some(names(s.lookup(p.to_str()?)?))
+        });
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn generations_compare_in_order() {
+        let l = crate::fixture::loaded();
+        let h = crate::history::history(&l);
+        let system = find_profile(&h, None).unwrap();
+        assert_eq!(system.name, "system");
+        let pair = Pair::new(system, 2, 1).unwrap();
+        assert_eq!((pair.old.number, pair.new.number), (1, 2));
+        let p = pair.compare(&l);
+        assert!(!p.changes.is_empty());
+        assert!(p.changes.iter().all(|c| c.yours.is_none()));
+        // With itself.
+        let p = Pair::new(system, 2, 2).unwrap().compare(&l);
+        assert!(p.changes.is_empty());
+        assert_eq!(p.rebuild.unwrap().applied, Some(true));
+        assert!(Pair::new(system, 1, 99).is_none());
+    }
+
+    #[test]
+    fn profiles_go_by_several_names() {
+        let l = crate::fixture::with_two_profiles();
+        let h = crate::history::history(&l);
+        let name = |n| find_profile(&h, Some(n)).map(|p| p.path.as_str());
+        assert_eq!(name("system"), Some("/nix/var/nix/profiles/system"));
+        assert!(name("profile").is_some_and(|p| p.contains("profile")));
+        assert_eq!(name("/nix/var/nix/profiles/system"), name("system"));
+        assert_eq!(name("nope"), None);
+    }
+}
