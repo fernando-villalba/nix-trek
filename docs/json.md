@@ -300,7 +300,7 @@ has Nix evaluate your config (a few seconds, nothing is built);
 | Field | Meaning |
 |---|---|
 | `config.read` | whether the config was read; without it the system is one group |
-| `config.applied` | the config gives exactly the packages that are running; absent when not read |
+| `config.applied` | the config gives exactly the packages that are running: the system's, and each user's it lists; absent when not read |
 | `config.error` | why it couldn't be read, in Nix's words |
 | `config.switches_error` | read, but not which of your settings brought packages: why, in Nix's words. Those packages then count as NixOS's; absent when all is known |
 | `groups[].kind` | `not_applied`, `config`, `yours`, `user`, `modules`, `gone`, `nixos`, `system` (who asked isn't known) or `others` |

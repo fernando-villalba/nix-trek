@@ -1441,7 +1441,8 @@ pub struct InstalledDoc {
 #[derive(Debug, Serialize)]
 pub struct ConfigRead {
     pub read: bool,
-    /// It gives exactly the packages that are running.
+    /// It gives exactly the packages that are running, the system's and
+    /// each user's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub applied: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]

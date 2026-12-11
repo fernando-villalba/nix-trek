@@ -495,10 +495,13 @@ definition of `environment.systemPackages`, the file it is in.
   `specialisation.<name>` in the file that makes it (only its config can be
   read, not who set what in it). Previews look at it too.
 - **It proves itself.** The evaluation also gives the `system-path`; when
-  that is the running one, the answer is about exactly this system. Only
-  then is anything remembered (`~/.cache/nix-trek`, never as root), and a
-  store path never changes, so it stays true. When it isn't, the two
-  groups about unapplied changes appear.
+  that is the running one, and each user has all the packages the config
+  lists for them, the answer is about exactly this system. Only then is
+  anything remembered (`~/.cache/nix-trek`, never as root), and a store
+  path never changes, so it stays true. When the `system-path` isn't the
+  running one, the two groups about unapplied changes appear. Users'
+  packages aren't in it, so theirs are compared on their own: one the
+  config lists that a user doesn't have is "not applied yet" either way.
 - **Read-only.** Nothing is built: `--readonly-mode`, no build jobs and
   no remote builders, no substitutes. Import from derivation (Stylix's
   themes) reads what is built already; what would need building first

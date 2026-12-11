@@ -716,10 +716,53 @@ pub fn system_path(l: &Loaded) -> Option<u32> {
 }
 
 impl Origins {
-    /// Whether the config gives exactly what is running.
-    pub fn applied(&self, l: &Loaded) -> bool {
+    /// Whether the config gives the system's packages that are running.
+    /// Users' packages aren't in `system-path`: see `applied`.
+    fn gives_system_path(&self, l: &Loaded) -> bool {
         system_path(l).is_some_and(|p| l.snapshot.base_name(p) == self.system_path)
     }
+
+    /// Whether the config gives exactly what is running: the system's
+    /// packages, and each user's that it lists.
+    pub fn applied(&self, l: &Loaded) -> bool {
+        self.gives_system_path(l) && self.users_have_theirs(&user_names(l))
+    }
+
+    /// Whether each user has every package of theirs the config lists, by
+    /// the names of what they have.
+    fn users_have_theirs(&self, have: &BTreeMap<String, BTreeSet<String>>) -> bool {
+        let has = |user: &str, name: &str| have.get(user).is_some_and(|n| n.contains(name));
+        not_given(self, has).is_empty()
+    }
+}
+
+/// The names of each user's packages that are running.
+fn user_names(l: &Loaded) -> BTreeMap<String, BTreeSet<String>> {
+    let s = &l.snapshot;
+    user_packages(l)
+        .into_iter()
+        .map(|(user, target)| {
+            let names = package_paths(s, target);
+            let names = names.into_iter().map(|p| package(s.display_name(p)).0);
+            (user, names.collect())
+        })
+        .collect()
+}
+
+/// What your config gives users that they don't have: `has(user, name)`
+/// says whether a user has a package now. Only what you asked for: a
+/// module's (Home Manager's one package of them all) isn't yours to apply.
+fn not_given(o: &Origins, has: impl Fn(&str, &str) -> bool) -> Vec<(&str, &Origin)> {
+    let mut out = Vec::new();
+    for (user, theirs) in &o.users {
+        for (name, origin) in theirs {
+            let yours = matches!(origin, Origin::Listed { .. } | Origin::Switch { .. });
+            if yours && !has(user, name) {
+                out.push((name.as_str(), origin));
+            }
+        }
+    }
+    out
 }
 
 // --- remembering it ---------------------------------------------------------
@@ -884,7 +927,7 @@ pub fn places(l: &Loaded, origins: Option<&Origins>) -> Vec<Place> {
             match origins {
                 None => add(Kind::System, SYSTEM.into(), None, all),
                 Some(o) => {
-                    for (kind, title, items) in split(all, o, o.applied(l)) {
+                    for (kind, title, items) in split(all, o, o.gives_system_path(l)) {
                         add(kind, title.into(), None, items);
                     }
                 }
@@ -912,7 +955,7 @@ pub fn places(l: &Loaded, origins: Option<&Origins>) -> Vec<Place> {
         .collect();
     let mut wanted = Vec::new();
     if let Some(o) = origins {
-        wanted = by_user(&mut users, o, o.applied(l));
+        wanted = by_user(&mut users, o);
     }
     for (user, items) in users {
         let me = std::env::var("USER").is_ok_and(|u| u == user);
@@ -945,29 +988,26 @@ pub fn places(l: &Loaded, origins: Option<&Origins>) -> Vec<Place> {
 
 const NOT_APPLIED: &str = "in your config, not applied yet";
 
-/// Who asked for each user's packages; and, unless the config is what is
-/// running, what it gives them that they don't have yet.
-fn by_user(users: &mut [(String, Vec<Item>)], o: &Origins, applied: bool) -> Vec<Item> {
+/// Who asked for each user's packages, and what the config gives them that
+/// they don't have yet. Each user's own packages are what tell: they aren't
+/// in `system-path`, so a running system's can be the config's while a
+/// user's aren't.
+fn by_user(users: &mut [(String, Vec<Item>)], o: &Origins) -> Vec<Item> {
     for (user, items) in users.iter_mut() {
         let theirs = o.users.get(user.as_str());
         for i in items.iter_mut() {
             i.origin = theirs.and_then(|t| t.get(&i.name)).cloned();
         }
     }
-    let mut wanted = Vec::new();
-    for (user, theirs) in o.users.iter().filter(|_| !applied) {
+    let has = |user: &str, name: &str| {
         let here = users.iter().find(|(u, _)| u == user);
-        let here = here.map_or(&[][..], |(_, items)| items.as_slice());
-        // Only what you asked for: a module's (Home Manager's one package
-        // of them all) isn't yours to apply.
-        let yours = |o: &&Origin| matches!(o, Origin::Listed { .. } | Origin::Switch { .. });
-        for (name, origin) in theirs.iter().filter(|(_, o)| yours(o)) {
-            if !here.iter().any(|i| &i.name == name) {
-                wanted.push(Item::wanted(name, origin));
-            }
-        }
-    }
+        here.is_some_and(|(_, items)| items.iter().any(|i| i.name == name))
+    };
+    let wanted = not_given(o, has);
     wanted
+        .into_iter()
+        .map(|(n, o)| Item::wanted(n, o))
+        .collect()
 }
 
 impl Item {
@@ -1412,15 +1452,30 @@ mod tests {
             origin: None,
         };
         let mut users = vec![("me".to_string(), vec![item("btop"), item("other")])];
-        let wanted = by_user(&mut users, &o, false);
+        let wanted = by_user(&mut users, &o);
         let names: Vec<_> = wanted.iter().map(|i| i.name.as_str()).collect();
         assert_eq!(names, ["hyfetch"]);
         assert_eq!(wanted[0].origin.as_ref().unwrap().short(), "hosts/me.nix");
         let btop = users[0].1[0].origin.as_ref().map(|o| o.short());
         assert_eq!(btop.as_deref(), Some("hosts/me.nix"));
         assert_eq!(users[0].1[1].origin, None);
-        // Applied: nothing is missing.
-        assert!(by_user(&mut users, &o, true).is_empty());
+        // Given all of it, nothing is missing.
+        users[0].1.push(item("hyfetch"));
+        assert!(by_user(&mut users, &o).is_empty());
+    }
+
+    #[test]
+    fn a_config_whose_user_package_is_missing_is_not_applied() {
+        // Users' packages aren't in `system-path`: one added to
+        // users.users.me.packages leaves the system's packages as they were.
+        let o = evaluated().origins();
+        let have = |names: &[&str]| {
+            let names = names.iter().map(|n| n.to_string()).collect();
+            BTreeMap::from([("me".to_string(), names)])
+        };
+        assert!(!o.users_have_theirs(&have(&["btop"])));
+        assert!(!o.users_have_theirs(&BTreeMap::new()));
+        assert!(o.users_have_theirs(&have(&["btop", "hyfetch", "other"])));
     }
 
     #[test]
