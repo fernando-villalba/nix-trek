@@ -312,19 +312,47 @@ fn unknown_to_git(config: &Config) -> Vec<String> {
     };
     let out = Command::new("git")
         .args(["-C", dir, "-c", "core.fsmonitor=false"])
-        .args(["ls-files", "--others", "--exclude-standard", "--", "*.nix"])
+        // -z: names as they are, not quoted the way Git quotes them.
+        .args(["ls-files", "-z", "--others", "--exclude-standard"])
+        .args(["--", "*.nix"])
         .stdin(Stdio::null())
         .output();
     let Some(out) = out.ok().filter(|o| o.status.success()) else {
         return vec![];
     };
     let files = String::from_utf8_lossy(&out.stdout).into_owned();
-    files.lines().take(20).map(printable).collect()
+    let files = files.split('\0').filter(|f| !f.is_empty());
+    files.take(20).map(printable).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn files_git_doesnt_know_are_named_as_they_are() {
+        let dir = std::env::temp_dir().join(format!("trek-not-in-git-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let ok = Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(["init", "-q"])
+            .status()
+            .is_ok_and(|s| s.success());
+        assert!(ok, "git init");
+        for f in ["café.nix", "my host.nix", "notes.txt"] {
+            std::fs::write(dir.join(f), "{}").unwrap();
+        }
+        let flake = Config::Flake {
+            dir: dir.to_string_lossy().into_owned(),
+            name: "pc".into(),
+        };
+        let mut files = unknown_to_git(&flake);
+        files.sort();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(files, ["café.nix", "my host.nix"]);
+    }
 
     fn named(all: &[(&str, &str)]) -> Named {
         let all = all.iter();

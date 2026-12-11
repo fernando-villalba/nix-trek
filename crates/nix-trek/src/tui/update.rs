@@ -461,7 +461,8 @@ pub fn changes(p: &Preview, places: &[Place], past: bool) -> Vec<Row> {
             rows.extend(r.unknown_to_git.iter().map(|f| {
                 Row::Said(format!(
                     "{f}: Git doesn't know this file, and Nix only takes the ones it does. \
-                     To add it: git add {f}"
+                     To add it: git add {}",
+                    trek_core::commands::quote(f)
                 ))
             }));
         }

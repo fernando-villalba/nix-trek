@@ -1234,10 +1234,18 @@ mod tests {
                     piece(PieceKind::Service, "sshd.service", What::Added),
                     piece(PieceKind::File, "hosts", What::Changed),
                 ],
-                unknown_to_git: vec!["new.nix".into()],
+                unknown_to_git: vec!["new.nix".into(), "my host.nix".into()],
             }),
             ..Preview::default()
         };
+        // The command to add one can be run as it is.
+        let said = update::changes(&p, &[], false);
+        let said = said.iter().filter_map(|r| match r {
+            app::Row::Said(s) => Some(s.as_str()),
+            _ => None,
+        });
+        assert!(said.clone().any(|s| s.ends_with("git add new.nix")));
+        assert!(said.clone().any(|s| s.ends_with("git add 'my host.nix'")));
         answer(&mut a, update::Answer::Preview("rebuild".into(), Ok(p)));
         let s = render(&mut a, 137, 41);
         for want in [

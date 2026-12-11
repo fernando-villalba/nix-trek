@@ -1379,8 +1379,9 @@ An update is **your next generation**, so that's where it is: the row
   is nothing to rebuild, and the same goes for each service
   (`systemd.units`) and each file in /etc. Enter always reads it again, since
   a config can be edited at any time, and it works without a network.
-  For a flake it also lists the files Nix silently leaves out because Git
-  doesn't know them.
+  For a flake it also lists the `.nix` files Nix silently leaves out because
+  Git doesn't know them, each with the `git add` that adds it; one the
+  config uses stops the preview, and the error names it.
 - **What it doesn't:** what packages need in turn, an update's
   settings, your own profile. Each needs much more of Nix.
 - **What it would take** (2026-12-11), on request: how much to download, the
