@@ -213,10 +213,12 @@ struct Switched {
 /// The file a module is in, from what Nix calls it: that can say how it
 /// was brought in (`x.nix, via option flake.modules.nixos.x`,
 /// `flake.nix#nixosModules.x`), and an imported folder is its default.nix.
+/// A `#` can be in a file's own name too: what's after it is cut only when
+/// what's before is a file and the whole isn't.
 fn file_of(name: &str) -> String {
     let file = name.split_once(", via option ").map_or(name, |(f, _)| f);
     let file = match file.rsplit_once('#') {
-        Some((f, attr)) if !attr.contains('/') => f,
+        Some((f, _)) if Path::new(f).is_file() && !Path::new(file).exists() => f,
         _ => file,
     };
     match Path::new(file).join("default.nix").is_file() {
@@ -1428,15 +1430,22 @@ mod tests {
         let dir = scratch("module-file");
         std::fs::create_dir_all(dir.join("system")).unwrap();
         std::fs::write(dir.join("system/default.nix"), "{ }").unwrap();
+        std::fs::write(dir.join("flake.nix"), "{ }").unwrap();
+        std::fs::write(dir.join("my#notes.nix"), "{ }").unwrap();
+        std::fs::write(dir.join("my"), "").unwrap();
         let d = dir.to_string_lossy();
         let folder = file_of(&format!("{d}/system"));
         let via = file_of("/s/modules/shell.nix, via option flake.modules.nixos.shell");
-        let attr = file_of("/s/flake.nix#nixosModules.default");
+        let attr = file_of(&format!("{d}/flake.nix#nixosModules.default"));
+        // A # of the file's own name stays, even with a file before it.
+        let own = file_of(&format!("{d}/my#notes.nix"));
+        let in_folder = file_of(&format!("{d}/system#x/default.nix"));
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(folder, format!("{d}/system/default.nix"));
         assert_eq!(via, "/s/modules/shell.nix");
-        assert_eq!(attr, "/s/flake.nix");
-        assert_eq!(file_of("/s/a#b/c.nix"), "/s/a#b/c.nix");
+        assert_eq!(attr, format!("{d}/flake.nix"));
+        assert_eq!(own, format!("{d}/my#notes.nix"));
+        assert_eq!(in_folder, format!("{d}/system#x/default.nix"));
     }
 
     #[test]
