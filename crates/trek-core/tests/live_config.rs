@@ -233,3 +233,18 @@ fn a_line_is_one_of_the_files_own() {
     assert_eq!(line("system.activationScripts.y.text"), Some(5));
     assert_eq!(line("services.openssh.settings.PermitRootLogin"), Some(6));
 }
+
+#[test]
+#[ignore]
+fn as_normal_goes_by_the_value_not_its_text() {
+    if !nixos() {
+        return;
+    }
+    let f = flake(
+        "  networking.useDHCP = true;\n  services.openssh.enable = true;\n  services.openssh.hostKeys = [ { bits = 2048; path = \"/a\"; type = \"rsa\"; } { path = \"/b\"; type = \"ed25519\"; } ];\n",
+        &[],
+    );
+    let c = read(&f).expect("read");
+    assert!(setting(&c, "networking.useDHCP").as_normal);
+    assert!(!setting(&c, "services.openssh.hostKeys").as_normal);
+}

@@ -80,6 +80,11 @@ pub struct Setting {
     /// without a file of its own.
     #[serde(skip_serializing)]
     pub sure: bool,
+    /// What this line says is what the option is when nobody sets it, as
+    /// Nix compares them (not their text, which can be alike when they
+    /// aren't).
+    #[serde(default, skip_serializing)]
+    pub same: bool,
     /// Why it does nothing, if it doesn't.
     #[serde(skip_deserializing)]
     pub idle: Option<Idle>,
@@ -343,7 +348,7 @@ impl YourConfig {
                 // stay what it was when the machine was set up.
                 let stays = s.name.ends_with("stateVersion");
                 let computed = self.meaning(s).is_some_and(|m| m.computed);
-                let same = !stays && !computed && self.normally(s) == Some(&s.value);
+                let same = !stays && !computed && s.same;
                 let package = || {
                     let m = self.meaning(s);
                     s.option.as_ref() == Some(&s.name)
@@ -784,6 +789,7 @@ mod tests {
             },
             on,
             sure: name != "loose",
+            same: true,
             ..Setting::default()
         };
         let file = |name: &str, settings| File {

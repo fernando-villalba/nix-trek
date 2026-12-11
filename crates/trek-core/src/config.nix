@@ -167,6 +167,12 @@ let
             line
             ;
           value = show v;
+          # This line's own value is what the option is when nobody sets
+          # it. Not a package: config.rs has those by `same_package`. Only
+          # when what options come to is looked at: a default can take
+          # something built first, which stops Nix outright.
+          same =
+            values && isOption && attempt false (!builtins.isAttrs v && opt ? default && v == opt.default);
         }
       ];
       # Not one a package set or a module could be: those go on for ever.

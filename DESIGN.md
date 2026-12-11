@@ -748,8 +748,9 @@ config; it never edits one (`c` has the command).
   only *probably* nothing, since a few options are used without it (so
   `xdg.enable` and others that broad don't count). A
   setting that is what it would be anyway says "as normal", a package too
-  (the very same one, unless the default depends on other settings). Never
-  `system.stateVersion`: that has to stay.
+  (the very same one, unless the default depends on other settings). Nix
+  compares the line's own value with the default, not their text (two lists
+  of sets can read alike). Never `system.stateVersion`: that has to stay.
 - **"Also set in"** leaves out modules whose part comes to nothing (an empty
   list, an `if` that isn't true).
 - **A flake's inputs** come from `flake.lock` alone, so they're there at
