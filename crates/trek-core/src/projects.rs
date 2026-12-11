@@ -93,13 +93,34 @@ fn folder(link: &str) -> String {
     }
 }
 
-/// A link to something in the store, in a folder of yours.
-fn removable(link: &str) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    let mine = |dir: &Path| {
-        std::fs::metadata(dir).is_ok_and(|m| m.uid() == crate::system::effective_uid())
+/// A link to something in the store, in a folder of yours that nobody else
+/// can change. Checked again just before it is removed.
+///
+/// Another user must not be able to make one of yours look like theirs, or
+/// theirs like yours: so no linked folder anywhere on the way (which
+/// `metadata` would follow), and every folder above belongs to you or root,
+/// and can't be written by others unless it's sticky like /tmp.
+pub(crate) fn removable(link: &str) -> bool {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let me = crate::system::effective_uid();
+    let Some(parent) = Path::new(link).parent() else {
+        return false;
     };
-    is_link_to_store(link) && Path::new(link).parent().is_some_and(mine)
+    // Nix's own links, and the running system's, are never a project's.
+    let nix = ["/nix/", "/run/", "/proc/"].iter().any(|d| link.starts_with(d));
+    let plain = std::fs::canonicalize(parent).is_ok_and(|c| c == parent);
+    let safe = |dir: &Path, own: bool| {
+        std::fs::symlink_metadata(dir).is_ok_and(|m| {
+            let mode = m.permissions().mode();
+            let others_write = mode & 0o022 != 0 && mode & 0o1000 == 0;
+            m.is_dir() && (m.uid() == me || (!own && m.uid() == 0)) && !others_write
+        })
+    };
+    is_link_to_store(link)
+        && !nix
+        && plain
+        && safe(parent, true)
+        && parent.ancestors().skip(1).all(|d| safe(d, false))
 }
 
 /// Nothing else may ever be removed: checked again just before it is.
@@ -163,6 +184,7 @@ mod tests {
     fn only_a_link_to_the_store_may_go() {
         let dir = std::env::temp_dir().join(format!("trek-projects-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
+        let dir = std::fs::canonicalize(dir).unwrap();
         let at = |n: &str| dir.join(n).to_string_lossy().into_owned();
         std::fs::write(at("file"), "mine").unwrap();
         let _ = std::os::unix::fs::symlink("/nix/store/abc-x", at("result"));
@@ -172,6 +194,18 @@ mod tests {
         assert!(!removable(&at("elsewhere")));
         assert!(!removable(&at("gone")));
         assert!(!is_link_to_store("result"));
+        // A folder of yours reached through a link isn't where it says.
+        let _ = std::os::unix::fs::symlink(&dir, at("through"));
+        assert!(!removable(&format!("{}/result", at("through"))));
+        // Nor is one others can write to.
+        std::fs::create_dir_all(at("open")).unwrap();
+        let _ = std::os::unix::fs::symlink("/nix/store/abc-x", at("open/result"));
+        assert!(removable(&at("open/result")));
+        use std::os::unix::fs::PermissionsExt;
+        let open = std::fs::Permissions::from_mode(0o777);
+        std::fs::set_permissions(at("open"), open).unwrap();
+        assert!(!removable(&at("open/result")));
+        assert!(!removable("/run/current-system"));
         assert!(made(&at("result")).is_some());
         std::fs::remove_dir_all(&dir).unwrap();
     }

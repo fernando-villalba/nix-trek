@@ -20,7 +20,7 @@ use serde::Serialize;
 use crate::graph::Marks;
 use crate::history::Profile;
 use crate::load::{Loaded, now};
-use crate::projects::{Project, is_link_to_store};
+use crate::projects::{Project, removable};
 use crate::roots::{Context, Root, RootKind, Sudo, printable};
 
 /// Why a generation is never offered for deletion.
@@ -133,10 +133,6 @@ pub fn choices(l: &Loaded, history: &[Profile]) -> Vec<Choice> {
             if how == Access::Theirs {
                 break;
             }
-            let is = |k: RootKind| {
-                let mut roots = l.analysis.holders[g.holder].roots.iter();
-                roots.any(|&r| l.roots[r].kind == k)
-            };
             // One of several exactly alike is enough to keep.
             let twin = p
                 .generations
@@ -148,7 +144,7 @@ pub fn choices(l: &Loaded, history: &[Profile]) -> Vec<Choice> {
                 None
             } else if g.booted {
                 Some(Kept::Booted)
-            } else if is(RootKind::CurrentSystem) {
+            } else if crate::history::is_system(l, g.holder, &RootKind::CurrentSystem) {
                 Some(Kept::Running)
             } else {
                 None
@@ -759,9 +755,9 @@ fn still_links(step: &Step) -> Result<Step, String> {
     let mut step = step.clone();
     let there = |l: &String| std::fs::symlink_metadata(l).is_ok();
     let links: Vec<String> = step.argv.drain(1..).filter(there).collect();
-    if let Some(odd) = links.iter().find(|l| !is_link_to_store(l)) {
+    if let Some(odd) = links.iter().find(|l| !removable(l)) {
         return Err(format!(
-            "{} isn't a link to the store any more, so nothing was removed",
+            "{} isn't a link to the store in a folder of yours any more, so nothing was removed",
             printable(odd)
         ));
     }
@@ -861,6 +857,8 @@ mod tests {
     fn a_link_that_is_something_else_by_now_stays() {
         let dir = std::env::temp_dir().join(format!("trek-rm-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
+        // Where it really is: on a Mac the temporary folder is reached by a link.
+        let dir = std::fs::canonicalize(dir).unwrap();
         let at = |n: &str| dir.join(n).to_string_lossy().into_owned();
         let (a, b, gone) = (at("result"), at("result-2"), at("gone"));
         std::os::unix::fs::symlink("/nix/store/abc-x", &a).unwrap();
@@ -907,6 +905,15 @@ mod tests {
         assert_eq!(p.generations, 1);
         let cmd = &p.steps[0].argv;
         assert_eq!(cmd[2..], [SYSTEM, "--delete-generations", "0"]);
+    }
+
+    #[test]
+    fn a_generation_booted_as_a_specialisation_stays() {
+        let l = fixture::with_a_specialisation();
+        let h = history(&l);
+        let kept: Vec<_> = choices(&l, &h).iter().map(|c| (c.number, c.kept)).collect();
+        assert!(kept.contains(&(0, Some(Kept::Booted))), "{kept:?}");
+        assert!(h[0].generations.iter().any(|g| g.number == 0 && g.booted));
     }
 
     #[test]

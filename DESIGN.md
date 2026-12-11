@@ -511,7 +511,7 @@ definition of `environment.systemPackages`, the file it is in.
 | the garbage: what nothing needs | always goes |
 | an older generation | goes if you tick it: one by one, by group, or `a` all older |
 | a generation newer than the one in use (you went back) | only by hand, one by one |
-| the one in use, the one running, the one booted | never; Nix itself only protects the first |
+| the one in use, the one running, the one booted (or one of its specialisations) | never; Nix itself only protects the first |
 | a project's `result` links and dev shells | goes if you tick it, or with `--projects` |
 | other people's profiles, or any whose current generation can't be seen | not listed |
 
@@ -571,7 +571,14 @@ definition of `environment.systemPackages`, the file it is in.
 - **"Garbage"**, one word everywhere, JSON included: it's what Nix people
   call it. "Unused" would be wrong, since old generations are unused and
   not garbage.
-- Not offered: deleting `result` links and dev shells. They are your files.
+- A project's links are offered only in a folder of yours that nobody else
+  can change: no linked folder on the way, every folder above yours or
+  root's, none writable by others unless sticky like /tmp. Otherwise another
+  user could make a link of yours look like theirs. Checked again just
+  before `rm`.
+- Pasted text is text, never keys: a `y` in a paste mustn't answer the
+  question. Ctrl or alt with a letter does nothing but ctrl-c. "Copy the
+  commands" joins them with `&&`, so a paste stops at the first that fails.
 
 ### Filter and sort (2026-12-11)
 

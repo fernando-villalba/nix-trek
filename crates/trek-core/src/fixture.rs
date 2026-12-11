@@ -116,6 +116,24 @@ pub fn with_shared_generations() -> Loaded {
     )
 }
 
+/// An old generation booted into one of its specialisations: the booted
+/// system is the specialisation, which the generation holds.
+pub fn with_a_specialisation() -> Loaded {
+    const OLD: &str = "nixos-system-pc-25.11.20260103.abc";
+    const GAMING: &str = "nixos-system-pc-gaming-25.11.20260103.abc";
+    build(
+        vec![
+            path('s', GAMING, 10_000, &[]),
+            path('x', OLD, 10_000, &[('s', GAMING)]),
+        ],
+        vec![
+            root("/nix/var/nix/profiles/system-0-link", 'x', OLD),
+            root("/run/booted-system", 's', GAMING),
+        ],
+        |r| r.link.contains("system-1-link") || r.link == "/run/booted-system",
+    )
+}
+
 /// What a build does to the roots: hundreds in use, and one of yours that
 /// keeps less than any of them.
 pub fn with_a_busy_nix() -> Loaded {

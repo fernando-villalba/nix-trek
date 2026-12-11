@@ -36,10 +36,23 @@ pub fn run(opts: LoadOptions, color: bool, sudo: bool, flake: &str) -> Result<()
     few_arenas();
     let theme = Theme::new(color, crate::style::truecolor());
     let mut app = App::new(opts, theme, sudo, flake);
-    let mut terminal = ratatui::init();
+    let mut terminal = start();
     let result = event_loop(&mut terminal, &mut app);
-    ratatui::restore();
+    stop();
     result
+}
+
+/// Takes the terminal. A paste comes as one piece of text, never as keys: a
+/// `y` in it mustn't answer a question.
+fn start() -> ratatui::DefaultTerminal {
+    let terminal = ratatui::init();
+    let _ = ratatui::crossterm::execute!(std::io::stdout(), event::EnableBracketedPaste);
+    terminal
+}
+
+fn stop() {
+    let _ = ratatui::crossterm::execute!(std::io::stdout(), event::DisableBracketedPaste);
+    ratatui::restore();
 }
 
 /// Each reading of the store happens on a thread of its own, and glibc would
@@ -77,11 +90,11 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<
         }
         if app.want_sudo {
             app.want_sudo = false;
-            ratatui::restore();
+            stop();
             println!("nix-trek: reading GC roots with sudo, to name the programs Nix hides.");
             println!("Only this runs elevated:  sudo nix-store --gc --print-roots\n");
             let ok = sudo_validate();
-            *terminal = ratatui::init();
+            *terminal = start();
             if ok {
                 app.sudo = Sudo::NoPrompt;
                 app.reload();
@@ -94,14 +107,14 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<
         }
         if app.want_sudo_cleanup {
             app.want_sudo_cleanup = false;
-            ratatui::restore();
+            stop();
             println!("\nnix-trek: part of the cleanup needs sudo. Only this runs elevated:\n");
             for c in app.sudo_commands() {
                 println!("  {c}");
             }
             println!("\nctrl-c goes back without deleting anything.\n");
             let ok = sudo_validate();
-            *terminal = ratatui::init();
+            *terminal = start();
             if ok {
                 app.start_cleanup();
             } else {
@@ -121,6 +134,10 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<
             match event::read().map_err(|e| e.to_string())? {
                 Event::Key(k) if k.kind != KeyEventKind::Release => {
                     on_key(app, k);
+                    dirty = true;
+                }
+                Event::Paste(text) => {
+                    on_paste(app, &text);
                     dirty = true;
                 }
                 Event::Resize(..) => dirty = true,
@@ -155,8 +172,23 @@ fn sudo_validate() -> bool {
     status.is_ok_and(|s| s.success())
 }
 
+/// Pasted text is something typed, where something is being typed; anywhere
+/// else it's nothing.
+fn on_paste(app: &mut App, text: &str) {
+    if app.typing && app.cleaning.is_none() && app.command.is_none() {
+        let line = text.lines().next().unwrap_or_default();
+        let printable: String = line.chars().filter(|c| !c.is_control()).collect();
+        app.edit_text(|q| q.push_str(&printable));
+    }
+}
+
 fn on_key(app: &mut App, k: KeyEvent) {
     let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+    // With ctrl or alt, a letter means something else; only ctrl-c is ours.
+    let other = k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+    if other && !(ctrl && k.code == KeyCode::Char('c')) {
+        return;
+    }
     if app.cleaning.is_some() {
         return app.cleaning_key(k.code, k.modifiers);
     }
@@ -1749,6 +1781,30 @@ mod tests {
         press(&mut a, KeyCode::Up);
         press(&mut a, KeyCode::Enter);
         assert!(a.want_sudo);
+    }
+
+    #[test]
+    fn pasted_text_and_ctrl_letters_press_nothing() {
+        let mut a = app();
+        press(&mut a, KeyCode::Char('3'));
+        let before = (a.stack.len(), a.level().view.clone());
+        // Ctrl or alt with a letter does nothing: ctrl-q isn't q.
+        for m in [KeyModifiers::CONTROL, KeyModifiers::ALT] {
+            for c in "qxy/s".chars() {
+                on_key(&mut a, KeyEvent::new(KeyCode::Char(c), m));
+            }
+        }
+        assert!(!a.quit && !a.typing && a.cleaning.is_none());
+        assert_eq!((a.stack.len(), a.level().view.clone()), before);
+        // A paste is no keys at all.
+        on_paste(&mut a, "xyq");
+        assert!(!a.quit && a.cleaning.is_none());
+        // While typing, it's text: one line, nothing odd.
+        press(&mut a, KeyCode::Char('/'));
+        on_paste(&mut a, "fire\u{1b}fox\nq");
+        assert_eq!(a.level().narrow.filter, "firefox");
+        on_key(&mut a, KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
+        assert!(a.quit);
     }
 
     #[test]

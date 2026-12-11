@@ -204,11 +204,25 @@ fn settings(l: &Loaded, c: &mut Change, old: u32, new: u32) {
     c.pieces = p.rebuild.map(|r| r.pieces).unwrap_or_default();
 }
 
+/// Whether a generation is the system booted, or the one running
+/// (`/run/booted-system`, `/run/current-system`): itself, or one of its
+/// specialisations, which it holds as systems of their own.
+pub fn is_system(l: &Loaded, holder: usize, kind: &RootKind) -> bool {
+    let h = &l.analysis.holders[holder];
+    let s = &l.snapshot;
+    l.roots.iter().filter(|r| r.kind == *kind).any(|r| {
+        let Some(t) = s.lookup(&r.target) else {
+            return false;
+        };
+        t == h.target
+            || (s.display_name(t).starts_with("nixos-system-") && s.refs.succ(h.target).contains(&t))
+    })
+}
+
 /// Every profile's history: the system first, then yours, then others.
 pub fn history(l: &Loaded) -> Vec<Profile> {
     let mut sets: Vec<(u8, Profile)> = Vec::new();
     for (holder, h) in l.analysis.holders.iter().enumerate() {
-        let has = |k: &RootKind| h.roots.iter().any(|&r| l.roots[r].kind == *k);
         for &r in &h.roots {
             let root = &l.roots[r];
             let Some((name, number)) = generation_of(&root.kind) else {
@@ -233,7 +247,7 @@ pub fn history(l: &Loaded) -> Vec<Profile> {
                 root: r,
                 created,
                 current: root.current,
-                booted: has(&RootKind::BootedSystem),
+                booted: is_system(l, holder, &RootKind::BootedSystem),
                 same_as: None,
                 change: None,
             };
