@@ -116,6 +116,25 @@ pub fn with_shared_generations() -> Loaded {
     )
 }
 
+/// What a build does to the roots: hundreds in use, and one of yours that
+/// keeps less than any of them.
+pub fn with_a_busy_nix() -> Loaded {
+    let busy = |i: usize| format!("busy-{i}");
+    let mut paths = Vec::new();
+    let mut roots = Vec::new();
+    for i in 0..600 {
+        let mut p = path('x', &busy(i), 10_000, &[]);
+        p.name = format!("{i:0>32}-{}", busy(i));
+        let mut r = root("{censored}", 'x', &busy(i));
+        r.target = format!("/nix/store/{}", p.name);
+        paths.push(p);
+        roots.push(r);
+    }
+    paths.push(path('t', "tiny-1.0", 10, &[]));
+    roots.push(root("/home/alice/tiny/result", 't', "tiny-1.0"));
+    build(paths, roots, |_| false)
+}
+
 fn with_roots(more: Vec<Root>) -> Loaded {
     build(vec![], more, |_| false)
 }

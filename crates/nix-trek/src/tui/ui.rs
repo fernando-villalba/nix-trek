@@ -429,16 +429,19 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
     }
     // The heading of what's on top stays in sight, over the first row.
     let above = |l: &super::app::Level| {
+        if !stays {
+            return None;
+        }
         let is = |r: &Row| matches!(r, Row::Place(_) | Row::Divider { .. });
         let at = l.rows[..=l.offset].iter().rposition(is);
         // Nothing of its own is left under it.
         let over = matches!(&l.rows[l.offset], Row::Note(s) if s.is_empty());
-        at.filter(|&h| stays && !over && h < l.offset)
+        at.filter(|&h| !over && h < l.offset)
     };
     if selected == level.offset && above(level).is_some() {
         level.offset -= 1;
     }
-    let stuck = if stays { above(level) } else { None };
+    let stuck = above(level);
     let level = app.level();
     let sharing = app.sharing.as_ref();
     let value = |r: &Row| row_value(d, sharing, r);
@@ -494,7 +497,7 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
     )];
     if let Some(total) = level.truncated {
         let shown = match level.view {
-            View::AllRoots => level
+            View::AllRoots | View::Category(_) => level
                 .rows
                 .iter()
                 .filter(|r| matches!(r, Row::Holder(_)))

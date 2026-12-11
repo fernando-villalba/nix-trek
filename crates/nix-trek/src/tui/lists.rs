@@ -266,23 +266,21 @@ fn space(d: &Loaded) -> Listing {
 
 fn all_roots(d: &Loaded, sh: Option<&Sharing>, limit: usize) -> Listing {
     let a = &d.analysis;
-    let (holders, mut truncated) = cap((0..a.holders.len()).map(Row::Holder).collect(), limit);
     let mut rows = Vec::new();
     if d.hidden_roots() > 0 {
         rows.push(Row::Link(Link::ShowPrograms));
     }
     // Hundreds of them, freeing nothing: a page of their own.
     const FEW: usize = 8;
-    let running = |r: &Row| {
-        let category = |h: usize| a.holders[h].category;
-        matches!(r, Row::Holder(h) if category(*h) == Category::RunningPrograms)
-    };
-    let all = limit == usize::MAX;
-    let fold = !all && holders.iter().filter(|r| running(r)).count() > FEW;
-    rows.extend(holders.into_iter().filter(|r| !(fold && running(r))));
+    let all = 0..a.holders.len();
+    let running = |&h: &usize| a.holders[h].category == Category::RunningPrograms;
+    let fold = limit != usize::MAX && all.clone().filter(running).count() > FEW;
+    // Before the list is cut short, or they'd push others off its end.
+    let holders = all.filter(|h| !(fold && running(h))).map(Row::Holder);
+    let (holders, truncated) = cap(holders.collect(), limit);
+    rows.extend(holders);
     if fold {
         rows.push(Row::Link(Link::InUse));
-        truncated = None;
     }
     rows.push(Row::Note(String::new()));
     rows.push(Row::SharingHeading);

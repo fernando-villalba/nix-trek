@@ -1752,6 +1752,25 @@ mod tests {
     }
 
     #[test]
+    fn a_busy_nix_pushes_no_roots_off_the_list() {
+        let l = trek_core::fixture::with_a_busy_nix();
+        let mut a = App::new_with(l, Theme::new(true, true));
+        a.rebuild_rows();
+        to_roots(&mut a);
+        let d = a.data.as_ref().unwrap();
+        let tiny = |r: &app::Row| match r {
+            app::Row::Holder(h) => {
+                d.snapshot.display_name(d.analysis.holders[*h].target) == "tiny-1.0"
+            }
+            _ => false,
+        };
+        let l = a.level();
+        assert!(l.rows.iter().any(tiny));
+        assert_eq!(l.truncated, None);
+        assert!(l.rows.contains(&app::Row::Link(app::Link::InUse)));
+    }
+
+    #[test]
     fn cleanup_says_what_generations_free_together() {
         let l = trek_core::fixture::with_shared_generations();
         let mut a = App::new_with(l, Theme::new(true, true));

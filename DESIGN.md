@@ -600,7 +600,8 @@ Nothing found: Enter searches everything for the same words. Esc clears it.
 Without sudo Nix says `{censored}` for whatever a program uses: libraries
 too, and while Nix builds or evaluates, thousands of recipes. So they're
 "things in use", never a number of programs, and in the list of roots they
-fold into one line. The menu of commands pins what the selected one does:
+fold into one line, before the list is cut short at 500, or they could push
+yours off its end unsaid. The menu of commands pins what the selected one does:
 on a small screen the list scrolls, the warnings don't go.
 
 ### Finding packages (built 2026-12-10)
