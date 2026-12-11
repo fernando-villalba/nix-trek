@@ -145,6 +145,22 @@ struct Whole {
 /// As much of a value as is worth showing.
 const SHOWN: usize = 300;
 
+impl Value {
+    /// A file of yours (`./motd.txt`) is read from the copy of your
+    /// config in the store: it goes by its name in your config instead.
+    fn name_files(&mut self, root: &str) {
+        if root.is_empty() {
+            return;
+        }
+        let root = format!("{root}/");
+        for t in std::iter::once(&mut self.text).chain(&mut self.items) {
+            if let Some(rest) = t.strip_prefix(&root) {
+                *t = rest.to_string();
+            }
+        }
+    }
+}
+
 impl From<Whole> for Value {
     fn from(w: Whole) -> Value {
         let cut = |s: &str| s.chars().take(SHOWN).collect::<String>();
@@ -463,6 +479,9 @@ fn assemble(r: Read, dir: &str) -> YourConfig {
     let files = by_file.into_iter().map(|f| {
         let (name, path) = place(&f.file, &r.root, dir);
         let mut settings = f.settings;
+        for s in &mut settings {
+            s.value.name_files(&r.root);
+        }
         // Names come in alphabetical order.
         settings.sort_by_key(|s| s.line);
         File {
@@ -888,7 +907,18 @@ mod tests {
             files: vec![
                 ReadFile {
                     file: "/nix/store/a-source/host.nix".into(),
-                    settings: vec![set(None), set(Some("me"))],
+                    settings: vec![
+                        Setting {
+                            // A file of yours, as Nix has it.
+                            value: Value {
+                                text: "/nix/store/a-source/secrets/all.yaml".into(),
+                                items: vec!["/etc/x".into(), "/nix/store/a-source/motd.txt".into()],
+                                ..Value::default()
+                            },
+                            ..set(None)
+                        },
+                        set(Some("me")),
+                    ],
                 },
                 ReadFile {
                     file: "/nix/store/a-source/home.nix".into(),
@@ -937,6 +967,8 @@ mod tests {
         assert_eq!((c.files[0].home(), c.files[1].home()), (None, Some("me")));
         assert_eq!(c.files[1].settings.len(), 1);
         assert!(c.missing.is_empty());
+        assert_eq!(c.files[0].settings[0].value.text, "secrets/all.yaml");
+        assert_eq!(c.files[0].settings[0].value.items, ["/etc/x", "motd.txt"]);
         assert_eq!(c.files[2].name, "modules/home/git.nix");
         assert_eq!(means(2, 0), ("lfs", "modules/home/git.nix"));
         assert_eq!(c.files[2].settings[0].idle, None);
