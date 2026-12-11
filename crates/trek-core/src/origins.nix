@@ -169,8 +169,12 @@ let
 in
 {
   system_path = plain config.system.path.outPath;
+  # `<nixpkgs/nixos>` doesn't hand `_module` over, and its pkgs can be of
+  # another nixpkgs (`nixpkgs.pkgs`): where NixOS declares the packages
+  # option says which folder its modules are in.
   nixos_modules = plain (
-    nixos._module.specialArgs.modulesPath or "${toString nixos.pkgs.path}/nixos/modules"
+    nixos._module.specialArgs.modulesPath
+      or (dirOf (dirOf (builtins.head options.environment.systemPackages.declarations)))
   );
   source = if url == "" then null else plain flake.sourceInfo.outPath;
   packages = map (d: {
