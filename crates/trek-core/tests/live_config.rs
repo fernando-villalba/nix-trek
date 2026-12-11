@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use trek_core::config::{YourConfig, read_config};
+use trek_core::config::{Setting, YourConfig, read_config};
 use trek_core::installed::Config;
 
 /// The nixpkgs this machine already has, so nothing is downloaded.
@@ -101,6 +101,15 @@ fn names(c: &YourConfig) -> Vec<&str> {
     c.files.iter().map(|f| f.name.as_str()).collect()
 }
 
+/// Every setting, as "file: name".
+fn all(c: &YourConfig) -> Vec<String> {
+    let each = |f: &trek_core::config::File| -> Vec<String> {
+        let say = |s: &Setting| format!("{}: {}", f.name, s.name);
+        f.settings.iter().map(say).collect()
+    };
+    c.files.iter().flat_map(each).collect()
+}
+
 #[test]
 #[ignore]
 fn a_disabled_module_counts_for_nothing() {
@@ -119,4 +128,21 @@ fn a_disabled_module_counts_for_nothing() {
     );
     let c = read(&f).expect("read");
     assert!(!names(&c).contains(&"off.nix"), "{:?}", names(&c));
+}
+
+#[test]
+#[ignore]
+fn a_module_that_names_no_arguments_is_read() {
+    if !nixos() {
+        return;
+    }
+    let f = flake(
+        "  imports = [ ({ ... }: { networking.domain = \"x.org\"; }) (_: { networking.search = [ \"a\" ]; }) ];\n",
+        &[],
+    );
+    let c = read(&f).expect("read");
+    let all = all(&c);
+    for s in ["networking.domain", "networking.search"] {
+        assert!(all.contains(&format!("configuration.nix: {s}")), "{all:?}");
+    }
 }

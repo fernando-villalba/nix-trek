@@ -109,10 +109,19 @@ let
     if inline then attempt null (machine.given or null) else null;
 
   # The file of yours a module is written in; `null` for somebody else's.
+  # `args` are what NixOS calls it with.
   written =
-    m:
+    args: m:
     let
-      names = if builtins.isFunction m then builtins.functionArgs m else m;
+      named = builtins.functionArgs m;
+      names =
+        if !builtins.isFunction m then
+          m
+        else if named != { } then
+          named
+        # `{ ... }:` or `_:` names nothing: what it gives is in the same file.
+        else
+          m args;
       places = map (n: builtins.unsafeGetAttrPos n names) (builtins.attrNames names);
       first = builtins.head places;
     in
@@ -355,7 +364,7 @@ let
         builtins.concatMap (
           m:
           let
-            f = attempt null (written m);
+            f = attempt null (written args m);
             it = module m;
           in
           if f == null then
