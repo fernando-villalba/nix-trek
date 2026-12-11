@@ -2099,7 +2099,7 @@ mod tests {
         let origins = Origins {
             system_path: "other".into(),
             by: by.into_iter().collect(),
-            no_switches: None,
+            ..Default::default()
         };
         // Not knowing which settings brought what is said.
         a.on_msg(app::Msg::Config(Ok(Origins {

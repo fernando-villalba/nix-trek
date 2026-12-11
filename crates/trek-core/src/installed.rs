@@ -136,7 +136,7 @@ fn default_flake(etc: &Path) -> Option<PathBuf> {
 }
 
 /// Who asked for each of the system's packages.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Origins {
     /// The base name of the `system-path` the config gives. When that is
     /// the running system's, this is about exactly what is running.
@@ -148,6 +148,10 @@ pub struct Origins {
     /// so. Such an answer isn't remembered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub no_switches: Option<String>,
+    /// Each user's packages (`users.users.<name>.packages`) by name, of
+    /// those written plainly enough to tell whose they are.
+    #[serde(default)]
+    pub users: BTreeMap<String, BTreeMap<String, Origin>>,
 }
 
 /// What `origins.nix` prints.
@@ -158,6 +162,8 @@ struct Evaluated {
     source: Option<String>,
     packages: Vec<Defined>,
     switches: Vec<Switched>,
+    #[serde(default)]
+    users: Vec<UserDefined>,
     /// A flake's inputs, by name, and where each is in the store.
     #[serde(skip)]
     inputs: Vec<(String, String)>,
@@ -165,6 +171,14 @@ struct Evaluated {
 
 #[derive(Deserialize)]
 struct Defined {
+    file: String,
+    paths: Vec<String>,
+}
+
+/// Packages a file gives a user.
+#[derive(Deserialize)]
+struct UserDefined {
+    user: String,
     file: String,
     paths: Vec<String>,
 }
@@ -355,10 +369,21 @@ impl Evaluated {
                 }
             }
         }
+        let mut users: BTreeMap<String, BTreeMap<String, Origin>> = BTreeMap::new();
+        for d in &self.users {
+            let origin = self.file(&d.file);
+            let theirs = users.entry(printable(&d.user)).or_default();
+            for p in &d.paths {
+                theirs
+                    .entry(package_of(p))
+                    .or_insert_with(|| origin.clone());
+            }
+        }
         Origins {
             system_path: base(&self.system_path).into(),
             by,
             no_switches: None,
+            users,
         }
     }
 }
@@ -829,17 +854,80 @@ pub fn places(l: &Loaded, origins: Option<&Origins>) -> Vec<Place> {
             .collect();
         add(kind, place.name, note, all);
     }
-    for (user, target) in user_packages(l) {
+    let mut users: Vec<(String, Vec<Item>)> = user_packages(l)
+        .into_iter()
+        .map(|(user, target)| (user, items(s, &preds, target)))
+        .collect();
+    let mut wanted = Vec::new();
+    if let Some(o) = origins {
+        wanted = by_user(&mut users, o, o.applied(l));
+    }
+    for (user, items) in users {
         let me = std::env::var("USER").is_ok_and(|u| u == user);
         let title = if me {
             "yours, from the system config".into()
         } else {
             format!("{user}'s, from the system config")
         };
-        add(Kind::User, title, None, items(s, &preds, target));
+        add(Kind::User, title, None, items);
+    }
+    // What users are given goes with what the system is.
+    if !wanted.is_empty() {
+        match out.iter_mut().find(|p| p.kind == Kind::NotApplied) {
+            Some(p) => {
+                wanted.retain(|w| !p.items.iter().any(|i| i.name == w.name));
+                p.items.extend(wanted);
+                p.items.sort_by(|a, b| a.name.cmp(&b.name));
+            }
+            None => out.push(Place {
+                kind: Kind::NotApplied,
+                title: NOT_APPLIED.into(),
+                note: None,
+                items: wanted,
+            }),
+        }
     }
     out.sort_by(|a, b| (a.kind, &a.title).cmp(&(b.kind, &b.title)));
     out
+}
+
+const NOT_APPLIED: &str = "in your config, not applied yet";
+
+/// Who asked for each user's packages; and, unless the config is what is
+/// running, what it gives them that they don't have yet.
+fn by_user(users: &mut [(String, Vec<Item>)], o: &Origins, applied: bool) -> Vec<Item> {
+    for (user, items) in users.iter_mut() {
+        let theirs = o.users.get(user.as_str());
+        for i in items.iter_mut() {
+            i.origin = theirs.and_then(|t| t.get(&i.name)).cloned();
+        }
+    }
+    let mut wanted = Vec::new();
+    for (user, theirs) in o.users.iter().filter(|_| !applied) {
+        let here = users.iter().find(|(u, _)| u == user);
+        let here = here.map_or(&[][..], |(_, items)| items.as_slice());
+        for (name, origin) in theirs {
+            if !here.iter().any(|i| &i.name == name) {
+                wanted.push(Item::wanted(name, origin));
+            }
+        }
+    }
+    wanted
+}
+
+impl Item {
+    /// In your config, but not installed yet.
+    fn wanted(name: &str, origin: &Origin) -> Item {
+        Item {
+            name: name.into(),
+            version: String::new(),
+            path: None,
+            paths: vec![],
+            bytes: 0,
+            takes: 0,
+            origin: Some(origin.clone()),
+        }
+    }
 }
 
 /// The system's packages by who asked for them.
@@ -850,15 +938,8 @@ fn split(all: Vec<Item>, o: &Origins, applied: bool) -> Vec<(Kind, &'static str,
         for (name, origin) in &o.by {
             let yours = matches!(origin, Origin::Listed { .. } | Origin::Switch { .. });
             if yours && !here.contains(name.as_str()) {
-                by.entry(Kind::NotApplied).or_default().push(Item {
-                    name: name.clone(),
-                    version: String::new(),
-                    path: None,
-                    paths: vec![],
-                    bytes: 0,
-                    takes: 0,
-                    origin: Some(origin.clone()),
-                });
+                let wanted = Item::wanted(name, origin);
+                by.entry(Kind::NotApplied).or_default().push(wanted);
             }
         }
     }
@@ -876,7 +957,7 @@ fn split(all: Vec<Item>, o: &Origins, applied: bool) -> Vec<(Kind, &'static str,
     by.into_iter()
         .map(|(kind, items)| {
             let title = match kind {
-                Kind::NotApplied => "in your config, not applied yet",
+                Kind::NotApplied => NOT_APPLIED,
                 Kind::Config => "your system config",
                 Kind::Modules => "from modules you import",
                 Kind::Gone => "running, but not in your config now",
@@ -992,6 +1073,11 @@ mod tests {
             nixos_modules: nixos("").trim_end_matches('/').into(),
             source: Some(p("source")),
             inputs: vec![("ext".into(), p("source-ext"))],
+            users: vec![UserDefined {
+                user: "me".into(),
+                file: format!("{}/hosts/me.nix", p("source")),
+                paths: vec![p("hyfetch-2.0"), p("btop-1.4")],
+            }],
             packages: vec![
                 def(format!("{}/hosts/me.nix", p("source")), &["jq-1.8.1-bin"]),
                 // Looks like NixOS's folder, but it's in your flake.
@@ -1247,6 +1333,30 @@ mod tests {
         assert_eq!(via, "/s/modules/shell.nix");
         assert_eq!(attr, "/s/flake.nix");
         assert_eq!(file_of("/s/a#b/c.nix"), "/s/a#b/c.nix");
+    }
+
+    #[test]
+    fn what_users_are_given_is_traced_too() {
+        let o = evaluated().origins();
+        let item = |name: &str| Item {
+            name: name.into(),
+            version: "1".into(),
+            path: Some(0),
+            paths: vec![0],
+            bytes: 1,
+            takes: 1,
+            origin: None,
+        };
+        let mut users = vec![("me".to_string(), vec![item("btop"), item("other")])];
+        let wanted = by_user(&mut users, &o, false);
+        let names: Vec<_> = wanted.iter().map(|i| i.name.as_str()).collect();
+        assert_eq!(names, ["hyfetch"]);
+        assert_eq!(wanted[0].origin.as_ref().unwrap().short(), "hosts/me.nix");
+        let btop = users[0].1[0].origin.as_ref().map(|o| o.short());
+        assert_eq!(btop.as_deref(), Some("hosts/me.nix"));
+        assert_eq!(users[0].1[1].origin, None);
+        // Applied: nothing is missing.
+        assert!(by_user(&mut users, &o, true).is_empty());
     }
 
     #[test]

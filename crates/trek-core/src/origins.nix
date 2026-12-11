@@ -166,6 +166,40 @@ let
     ++ builtins.concatMap (
       o: attempt [ ] (if p ? ${o} && p.${o} ? outPath then [ (plain p.${o}.outPath) ] else [ ])
     ) extra;
+  # NixOS also takes a store path, given as a string.
+  paths = builtins.concatMap (
+    p:
+    if p ? outPath then
+      all p
+    else if builtins.isString p then
+      [ (plain p) ]
+    else
+      [ ]
+  );
+
+  # Each user's packages (`users.users.<name>.packages`), with the file that
+  # lists them. Only those written as they are: in an `mkIf` or the like,
+  # whose they are takes merging to tell.
+  plainSet = v: builtins.isAttrs v && !(v ? _type);
+  users = builtins.concatMap (
+    d:
+    builtins.concatMap (
+      user:
+      let
+        u = attempt null d.value.${user};
+      in
+      if plainSet u && attempt false (builtins.isList (u.packages or null)) then
+        [
+          {
+            inherit user;
+            file = plain d.file;
+            paths = paths u.packages;
+          }
+        ]
+      else
+        [ ]
+    ) (if attempt false (plainSet d.value) then builtins.attrNames d.value else [ ])
+  ) (attempt [ ] options.users.users.definitionsWithLocations);
 in
 {
   system_path = plain config.system.path.outPath;
@@ -179,16 +213,8 @@ in
   source = if url == "" then null else plain flake.sourceInfo.outPath;
   packages = map (d: {
     file = plain d.file;
-    # NixOS also takes a store path, given as a string.
-    paths = builtins.concatMap (
-      p:
-      if p ? outPath then
-        all p
-      else if builtins.isString p then
-        [ (plain p) ]
-      else
-        [ ]
-    ) d.value;
+    paths = paths d.value;
   }) defs;
+  inherit users;
   switches = if env "NIX_TREK_SWITCHES" == "" then [ ] else switches;
 }
