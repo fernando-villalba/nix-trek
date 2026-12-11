@@ -117,6 +117,7 @@ impl Idle {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "Whole")]
 pub struct Value {
     /// "bool", "string", "list", "package"…
     pub kind: String,
@@ -126,6 +127,30 @@ pub struct Value {
     /// How many lines it has, if `text` is only its beginning.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lines: Option<usize>,
+}
+
+/// A value as Nix gives it, whole.
+#[derive(Deserialize)]
+struct Whole {
+    kind: String,
+    text: String,
+    items: Vec<String>,
+}
+
+/// As much of a value as is worth showing.
+const SHOWN: usize = 300;
+
+impl From<Whole> for Value {
+    fn from(w: Whole) -> Value {
+        let cut = |s: &str| s.chars().take(SHOWN).collect::<String>();
+        let long = w.text.chars().nth(SHOWN).is_some();
+        Value {
+            lines: long.then(|| w.text.trim_end_matches('\n').lines().count()),
+            text: cut(&w.text),
+            items: w.items.iter().map(|i| cut(i)).collect(),
+            kind: w.kind,
+        }
+    }
 }
 
 /// What NixOS says of an option.
@@ -660,6 +685,15 @@ mod tests {
         assert_eq!(v("bool", "false", &[]), "off");
         assert_eq!(v("string", "", &[]), "empty");
         assert_eq!(v("string", "one\ntwo\nthree\n", &[]), "one … +2 lines");
+        // Nix sends it whole; only so much is kept, by letters, not bytes.
+        let long = format!("{}\nzwei\ndrei", "ü".repeat(400));
+        let json =
+            serde_json::json!({"kind": "string", "text": long, "items": ["日本".repeat(200)]});
+        let got: Value = serde_json::from_value(json).unwrap();
+        assert_eq!(got.text.chars().count(), SHOWN);
+        assert_eq!(got.items[0].chars().count(), SHOWN);
+        assert_eq!(got.lines, Some(3));
+        assert!(got.short().ends_with("+2 lines"));
         assert_eq!(v("list", "2", &["a", "b"]), "a, b");
         assert_eq!(v("list", "0", &[]), "none");
         assert_eq!(v("null", "null", &[]), "nothing");

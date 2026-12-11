@@ -59,7 +59,7 @@ pub fn age(seconds: u64) -> String {
 /// A name in `w` columns. What's in brackets at its end goes first: it's
 /// said elsewhere too, and the rest is what tells it apart.
 pub fn brief(name: &str, w: usize) -> String {
-    if name.chars().count() <= w {
+    if unicode_width::UnicodeWidthStr::width(name) <= w {
         return name.to_string();
     }
     match name.strip_suffix(')').and_then(|n| n.rsplit_once(" (")) {
@@ -88,25 +88,60 @@ pub fn plural(n: u64, one: &str, many: &str) -> String {
 /// Shortens `s` to `max` columns by cutting the middle: `python3-…-3.12.8`.
 /// Numbers and names keep both ends, which carry the meaning.
 pub fn ellipsize(s: &str, max: usize) -> String {
-    let chars: Vec<char> = s.chars().collect();
-    if chars.len() <= max {
+    use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+    if s.width() <= max {
         return s.to_string();
     }
-    if max <= 1 {
-        return "…".chars().take(max).collect();
+    if max == 0 {
+        return String::new();
     }
     let keep = max - 1;
-    let head = keep.div_ceil(2);
-    let tail = keep - head;
-    let mut out: String = chars[..head].iter().collect();
+    let (head, tail) = (keep.div_ceil(2), keep / 2);
+    let w = |c: &char| c.width().unwrap_or(0);
+    // As many as fit in each end: a wide letter that doesn't leaves a space.
+    let fit = |chars: &mut dyn Iterator<Item = char>, room: usize| {
+        let mut used = 0;
+        let taken: Vec<char> = chars
+            .take_while(|c| {
+                used += w(c);
+                used <= room
+            })
+            .collect();
+        (taken.iter().map(w).sum::<usize>(), taken)
+    };
+    let (hw, head_chars) = fit(&mut s.chars(), head);
+    let (tw, mut tail_chars) = fit(&mut s.chars().rev(), tail);
+    tail_chars.reverse();
+    let mut out: String = head_chars.into_iter().collect();
     out.push('…');
-    out.extend(&chars[chars.len() - tail..]);
+    out.extend(tail_chars);
+    out.push_str(&" ".repeat(keep - hw - tw));
     out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wide_letters_are_cut_by_columns() {
+        use unicode_width::UnicodeWidthStr;
+        for name in [
+            "日本語の設定ファイル名前",
+            "a日b本c語d",
+            "ü".repeat(30).as_str(),
+            "x",
+        ] {
+            for max in 0..16 {
+                let e = ellipsize(name, max);
+                assert!(e.width() <= max, "{name} {max}: {e}");
+                if name.width() > max && max > 1 {
+                    assert!(e.width() == max && e.contains('…'), "{name} {max}: {e:?}");
+                }
+            }
+        }
+        assert_eq!(ellipsize("python3-3.12.8", 9), "pyth…12.8");
+    }
 
     #[test]
     fn sizes() {

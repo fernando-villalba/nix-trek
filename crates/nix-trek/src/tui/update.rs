@@ -631,7 +631,7 @@ pub fn change_row(t: &Theme, c: &Change, w: usize) -> Line<'static> {
     };
     let col = (w * 3 / 8).clamp(14, 30);
     let name = ellipsize(&c.name, col);
-    let gap = col + 2 - name.width();
+    let gap = (col + 2).saturating_sub(name.width());
     let mut spans = vec![
         Span::styled(format!("  {mark} "), style),
         Span::raw(name),

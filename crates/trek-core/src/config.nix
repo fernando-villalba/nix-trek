@@ -210,7 +210,9 @@ let
     text = "";
     items = [ ];
   };
-  cut = s: builtins.substring 0 300 (plain s);
+  # Whole: Nix counts bytes, so cutting here could split a letter, and then
+  # it can't write JSON at all. config.rs cuts it.
+  cut = plain;
   one =
     v:
     attempt "…" (
@@ -255,11 +257,6 @@ let
               builtins.typeOf v;
           text = one v;
           items = [ ];
-          lines =
-            if builtins.isString v && builtins.stringLength v > 300 then
-              builtins.length (lib.splitString "\n" (lib.removeSuffix "\n" v))
-            else
-              null;
         }
     );
 

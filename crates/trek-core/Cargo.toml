@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+unicode-width = "0.2"
 brotli-decompressor = "6.4.2"
 rusqlite = { version = "0.40.2", features = ["bundled"] }
 ruzstd = "0.9.1"

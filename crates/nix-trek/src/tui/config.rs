@@ -255,7 +255,7 @@ pub fn idle_row(t: &Theme, s: &Setting, w: usize) -> Line<'static> {
 fn odd_row(t: &Theme, name: &str, why: &str, w: usize) -> Line<'static> {
     let col = name_width(w);
     let name = ellipsize(name, col - 4);
-    let gap = col - 2 - name.width();
+    let gap = (col - 2).saturating_sub(name.width());
     Line::from(vec![
         Span::styled("  ▲ ", t.warn()),
         Span::styled(name, t.heading()),
@@ -269,7 +269,7 @@ pub fn input_row(t: &Theme, i: &Input, w: usize) -> Line<'static> {
     // In a narrow list, level with nothing: names are short, dates aren't.
     let col = if w < 60 { 20 } else { name_width(w) };
     let name = ellipsize(&i.name, col - 2);
-    let gap = col - name.width();
+    let gap = col.saturating_sub(name.width());
     let mut about: Vec<String> = Vec::new();
     about.extend(i.branch.clone());
     if i.pinned {
