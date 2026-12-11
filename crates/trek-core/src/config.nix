@@ -265,6 +265,26 @@ let
 
   # --- what NixOS says of an option -------------------------------------------------
 
+  # A definition that adds nothing: `optionals false [ … ]`.
+  nothing =
+    depth: v:
+    let
+      type = v._type or "";
+    in
+    if !builtins.isAttrs v then
+      v == [ ]
+    else if type == "if" then
+      !v.condition || nothing depth v.content
+    else if type == "merge" then
+      builtins.all (nothing depth) v.contents
+    else if type == "override" || type == "order" then
+      nothing depth v.content
+    else
+      type == ""
+      && !(v ? outPath)
+      && depth > 0
+      && builtins.length (builtins.attrNames v) < 20
+      && builtins.all (k: nothing (depth - 1) v.${k}) (builtins.attrNames v);
   doc = d: if builtins.isString d then d else d.text or "";
   # --- one lot of modules ---------------------------------------------------------
 
@@ -348,7 +368,13 @@ let
           name = prefix + lib.showOption path;
           description = attempt "" (plain (doc (o.description or "")));
           type = attempt "" (plain (o.type.description or ""));
-          computed = o ? defaultText;
+          # For a package that's nearly always said, but often only to name it.
+          computed =
+            o ? defaultText
+            && !(
+              attempt false ((o.type.name or "") == "package")
+              && attempt false (builtins.match ".*config[.].*" (plain (doc o.defaultText)) == null)
+            );
           default =
             let
               # What it works out to on this machine, if that says something.
@@ -384,7 +410,20 @@ let
             in
             if values then attempt null (named (lib.findFirst isOff null all)) else null;
           value = if values then attempt null (if simple o.value then show o.value else null) else null;
-          files = if values then attempt [ ] (map plain o.files) else [ ];
+          files =
+            if values then
+              attempt [ ] (
+                map (d: plain d.file) (
+                  builtins.filter (d: mine (plain d.file) || !attempt false (nothing 3 d.value)) o.definitionsWithLocations
+                )
+              )
+            else
+              [ ];
+          # The package it is anyway.
+          same_package =
+            values
+            && o ? default
+            && attempt false (o.value ? outPath && o.default ? outPath && plain o.value.outPath == plain o.default.outPath);
           declared = attempt [ ] (map plain o.declarations);
         };
 

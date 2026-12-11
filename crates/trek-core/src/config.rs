@@ -148,6 +148,9 @@ pub struct Meaning {
     /// long as they are.
     #[serde(default, skip_serializing)]
     pub computed: bool,
+    /// It's a package, and the one it would be anyway.
+    #[serde(default, skip_serializing)]
+    pub same_package: bool,
     /// The switch above it that is off.
     #[serde(default)]
     pub off: Option<String>,
@@ -295,7 +298,15 @@ impl YourConfig {
                 let stays = s.name.ends_with("stateVersion");
                 let computed = self.meaning(s).is_some_and(|m| m.computed);
                 let same = !stays && !computed && self.normally(s) == Some(&s.value);
-                let as_normal = same && simple.contains(&s.value.kind.as_str());
+                let package = || {
+                    let m = self.meaning(s);
+                    s.option.as_ref() == Some(&s.name)
+                        && m.is_some_and(|m| m.same_package && !m.computed)
+                };
+                let as_normal = match s.value.kind.as_str() {
+                    "package" => package(),
+                    kind => same && simple.contains(&kind),
+                };
                 let s = &mut self.files[f].settings[i];
                 s.as_normal = as_normal && idle.is_none();
                 s.idle = idle;
