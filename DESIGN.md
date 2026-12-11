@@ -463,7 +463,7 @@ definition of `environment.systemPackages`, the file it is in.
 | your system config | listed in your files, or brought by a setting you turned on | `configuration.nix` / `programs.firefox.enable` |
 | your profile | `nix profile` | what was typed: `nixpkgs#jq` |
 | yours, from the system config | `users.users.<you>.packages`; needs no evaluation | |
-| from modules you import | a module that is neither yours nor NixOS's adds it, or turns on the NixOS module that does (unless you turned that module on) | its file |
+| from modules you import | a module that is neither yours nor NixOS's adds it, or turns on the NixOS module that does (unless you turned that module on) | its file, after the flake input it's from: `ext/nix/extmod.nix` |
 | running, but not in your config now | taken out, not applied yet | |
 | came with NixOS | the rest | the part of NixOS that adds it |
 | other users' | last | |

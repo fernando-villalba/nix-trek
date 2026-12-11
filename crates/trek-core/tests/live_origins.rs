@@ -215,3 +215,58 @@ fn a_machine_name_given_must_be_there() {
     // The host's name, when the flake has one machine, means that one.
     assert!(read("my-host", false).is_ok());
 }
+
+#[test]
+#[ignore]
+fn a_module_from_an_input_goes_by_its_name() {
+    if !nixos() {
+        return;
+    }
+    let f = flake("", &[]);
+    let dir = f.0.to_string_lossy().into_owned();
+    let ext = format!("{dir}-ext");
+    std::fs::create_dir_all(format!("{ext}/nix")).unwrap();
+    std::fs::write(
+        format!("{ext}/flake.nix"),
+        "{ outputs = { self }: { nixosModules.default = ./nix/extmod.nix; }; }\n",
+    )
+    .unwrap();
+    // It turns on one of NixOS's modules, and lists one of its own.
+    std::fs::write(
+        format!("{ext}/nix/extmod.nix"),
+        "{ pkgs, ... }: { programs.mtr.enable = true; environment.systemPackages = [ pkgs.figlet ]; }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        format!("{dir}/flake.nix"),
+        format!(
+            r#"{{
+  inputs.nixpkgs.url = "path:{}";
+  inputs.ext.url = "path:{ext}";
+  outputs = {{ nixpkgs, ext, ... }}: {{
+    nixosConfigurations.pc = nixpkgs.lib.nixosSystem {{
+      system = "{}-linux";
+      modules = [ ./configuration.nix ext.nixosModules.default ];
+    }};
+  }};
+}}
+"#,
+            nixpkgs(),
+            std::env::consts::ARCH,
+        ),
+    )
+    .unwrap();
+    let o = read(&f, "pc");
+    let _ = std::fs::remove_dir_all(&ext);
+    let o = o.expect("read");
+    let module = Origin::Module {
+        file: "ext/nix/extmod.nix".into(),
+    };
+    assert_eq!(
+        o.by.get("figlet"),
+        Some(&module),
+        "{:?}",
+        said(&o, &["figlet"])
+    );
+    assert_eq!(o.by.get("mtr"), Some(&module), "{:?}", said(&o, &["mtr"]));
+}

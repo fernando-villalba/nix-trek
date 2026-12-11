@@ -158,6 +158,9 @@ struct Evaluated {
     source: Option<String>,
     packages: Vec<Defined>,
     switches: Vec<Switched>,
+    /// A flake's inputs, by name, and where each is in the store.
+    #[serde(skip)]
+    inputs: Vec<(String, String)>,
 }
 
 #[derive(Deserialize)]
@@ -248,6 +251,14 @@ impl Evaluated {
         let within = |dir: &str| Some(file.strip_prefix(dir)?.strip_prefix('/')?.to_string());
         if let Some(file) = self.source.as_deref().and_then(within) {
             return Origin::Listed { file };
+        }
+        // Nix calls nearly every input's copy `source`: its name says more.
+        for (name, path) in &self.inputs {
+            if let Some(rest) = within(path) {
+                return Origin::Module {
+                    file: format!("{name}/{rest}"),
+                };
+            }
         }
         match within("/nix/store") {
             Some(rest) => Origin::Module {
@@ -360,7 +371,10 @@ pub fn read_config(config: &Config) -> Result<Origins, String> {
         let mut cmd = reader.command();
         cmd.args(["--expr", include_str!("origins.nix")])
             .env("NIX_TREK_SWITCHES", if switches { "1" } else { "" });
-        let e: Evaluated = read(cmd)?;
+        let mut e: Evaluated = read(cmd)?;
+        if let Some(f) = &reader.flake {
+            e.inputs = input_paths(&f.url);
+        }
         Ok(e.origins())
     };
     // Looking for the switches walks every option, and a config can have
@@ -376,6 +390,35 @@ pub fn read_config(config: &Config) -> Result<Origins, String> {
     evaluate(true)
         .or_else(fewer)
         .map_err(|e| explain(config, &e, true))
+}
+
+/// Where a flake's inputs are in the store, as its lock file has them,
+/// without fetching any. Only to name modules by: without it, they go by
+/// their store names.
+fn input_paths(url: &str) -> Vec<(String, String)> {
+    #[derive(Deserialize)]
+    struct Archived {
+        path: Option<String>,
+        #[serde(default)]
+        inputs: BTreeMap<String, Archived>,
+    }
+    let mut c = Command::new("nix");
+    c.args(["--extra-experimental-features", "nix-command flakes"])
+        .args([
+            "flake",
+            "archive",
+            "--dry-run",
+            "--json",
+            "--no-write-lock-file",
+        ])
+        .arg(url)
+        .stdin(std::process::Stdio::null());
+    crate::flake::offline(&mut c);
+    let Ok(a) = read::<Archived>(c) else {
+        return vec![];
+    };
+    let all = a.inputs.into_iter();
+    all.filter_map(|(name, i)| Some((name, i.path?))).collect()
 }
 
 /// A command that has Nix evaluate something of a config's, as JSON, and
@@ -948,6 +991,7 @@ mod tests {
             system_path: p("system-path"),
             nixos_modules: nixos("").trim_end_matches('/').into(),
             source: Some(p("source")),
+            inputs: vec![("ext".into(), p("source-ext"))],
             packages: vec![
                 def(format!("{}/hosts/me.nix", p("source")), &["jq-1.8.1-bin"]),
                 // Looks like NixOS's folder, but it's in your flake.
@@ -965,6 +1009,10 @@ mod tests {
                     &["jq-1.8.1", "coreutils-9.8"],
                 ),
                 def(format!("{}/mod.nix", p("other-source")), &["sops-1.0"]),
+                def(
+                    format!("{}/nix/extmod.nix", p("source-ext")),
+                    &["figlet-2.2.5"],
+                ),
             ],
             switches: vec![
                 switch(
@@ -1012,6 +1060,9 @@ mod tests {
         is("sops", "other-source/mod.nix");
         assert!(matches!(o.by["sops"], Origin::Module { .. }));
         assert!(matches!(o.by["nixos-help"], Origin::Nixos { .. }));
+        // A flake input's module goes by the input's name.
+        is("figlet", "ext/nix/extmod.nix");
+        assert!(matches!(o.by["figlet"], Origin::Module { .. }));
     }
 
     #[test]
