@@ -662,7 +662,7 @@ fn versions(c: &Change) -> String {
     }
 }
 
-fn piece_mark(t: &Theme, p: &Piece) -> (&'static str, ratatui::style::Style) {
+pub(super) fn piece_mark(t: &Theme, p: &Piece) -> (&'static str, ratatui::style::Style) {
     match p.what {
         What::Added => ("+", t.live()),
         What::Removed => ("−", t.garbage()),

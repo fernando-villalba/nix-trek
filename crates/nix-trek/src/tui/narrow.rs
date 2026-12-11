@@ -183,7 +183,8 @@ fn words(r: &Row, d: &Loaded, sh: Option<&Sharing>, facts: &Facts) -> Option<Str
                 w.extend(c.added.iter().chain(&c.removed).cloned());
                 let updated = c.updated.iter();
                 w.extend(updated.map(|(name, old, new)| format!("{name} {old} {new}")));
-                if !c.packages_changed() {
+                w.extend(c.pieces.iter().map(|p| p.name.clone()));
+                if !c.packages_changed() && c.pieces.is_empty() {
                     w.push("settings only".into());
                 }
             }

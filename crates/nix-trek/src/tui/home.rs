@@ -7,9 +7,10 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use trek_core::format::{age, bytes, count, ellipsize, plural};
-use trek_core::history::{Generation, package};
+use trek_core::history::{Change, Generation, package};
 use trek_core::insights::Level;
 use trek_core::load::{Loaded, now};
+use trek_core::rebuild::PieceKind;
 use unicode_width::UnicodeWidthStr;
 
 use super::app::{App, GenRow, Row};
@@ -189,7 +190,7 @@ fn knowing(t: &Theme, app: &App, w: usize, details: usize) -> Words {
         let start = lines.len();
         let (mark, style) = match n.level {
             Level::Warn => ("▲", t.warn()),
-            Level::Info => ("●", t.current()),
+            Level::Info => ("→", t.current()),
             Level::Good => ("✓", t.live()),
         };
         let title = format!(
@@ -226,19 +227,14 @@ pub fn change_words(t: &Theme, g: &Generation, w: usize) -> Vec<Span<'static>> {
     let Some(c) = &g.change else {
         return vec![Span::styled("first one kept", t.muted())];
     };
-    if !c.packages_changed() {
+    if !c.packages_changed() && c.pieces.is_empty() {
         let s = match c.new_paths {
             0 if c.gone_paths == 0 => "no change".to_string(),
             _ => "settings only".to_string(),
         };
         return vec![Span::styled(ellipsize(&s, w), t.muted())];
     }
-    let mut items: Vec<(String, Style)> = Vec::new();
-    for (n, old, new) in &c.updated {
-        items.push((format!("↑ {n} {old} → {new}"), t.current()));
-    }
-    items.extend(c.added.iter().map(|n| (format!("+ {n}"), t.live())));
-    items.extend(c.removed.iter().map(|n| (format!("− {n}"), t.garbage())));
+    let items = change_items(t, c);
     let total = items.len();
     let mut out = Vec::new();
     let mut used = 0;
@@ -297,9 +293,9 @@ fn history(t: &Theme, app: &App, w: usize, rows: usize) -> Words {
                 _ => String::new(),
             };
             let (dot, style) = if g.current {
-                ("●", t.current())
+                ("◉", t.current())
             } else {
-                ("○", t.muted())
+                ("◉", t.muted())
             };
             let mut line = vec![
                 Span::styled(format!("{dot} "), style),
@@ -489,6 +485,26 @@ pub fn biggest_panel(f: &mut Frame, t: &Theme, d: &Loaded, title: &str, ids: &[u
     }
 }
 
+/// Everything that changed: packages, or with those the same, services and
+/// files in /etc.
+fn change_items(t: &Theme, c: &Change) -> Vec<(String, Style)> {
+    let mut items: Vec<(String, Style)> = Vec::new();
+    for (n, old, new) in &c.updated {
+        items.push((format!("↑ {n} {old} → {new}"), t.current()));
+    }
+    items.extend(c.added.iter().map(|n| (format!("+ {n}"), t.live())));
+    items.extend(c.removed.iter().map(|n| (format!("− {n}"), t.garbage())));
+    items.extend(c.pieces.iter().map(|p| {
+        let (mark, style) = super::update::piece_mark(t, p);
+        let name = match p.kind {
+            PieceKind::Service => p.name.trim_end_matches(".service").to_string(),
+            PieceKind::File => format!("/etc/{}", p.name),
+        };
+        (format!("{mark} {name}"), style)
+    }));
+    items
+}
+
 /// What a generation changed, for the inspector: at most `room` lines.
 pub fn change_card(t: &Theme, g: &Generation, w: usize, room: usize) -> Vec<Line<'static>> {
     let mut out = vec![
@@ -496,7 +512,7 @@ pub fn change_card(t: &Theme, g: &Generation, w: usize, room: usize) -> Vec<Line
         Line::from(Span::styled("what changed", t.heading())),
     ];
     let c = match &g.change {
-        Some(c) if g.same_as.is_none() && c.packages_changed() => c,
+        Some(c) if g.same_as.is_none() && (c.packages_changed() || !c.pieces.is_empty()) => c,
         _ => {
             out.push(Line::from(change_words(t, g, w)));
             if g.same_as.is_none() && g.change.is_some() && !g.current {
@@ -506,12 +522,7 @@ pub fn change_card(t: &Theme, g: &Generation, w: usize, room: usize) -> Vec<Line
             return out;
         }
     };
-    let mut items: Vec<(String, Style)> = Vec::new();
-    for (n, old, new) in &c.updated {
-        items.push((format!("↑ {n} {old} → {new}"), t.current()));
-    }
-    items.extend(c.added.iter().map(|n| (format!("+ {n}"), t.live())));
-    items.extend(c.removed.iter().map(|n| (format!("− {n}"), t.garbage())));
+    let items = change_items(t, c);
     let room = room.saturating_sub(3).max(2);
     let shown = if items.len() <= room {
         items.len()
@@ -551,6 +562,11 @@ pub fn change_panel(f: &mut Frame, t: &Theme, name: &str, g: &Generation, area: 
         }
         (Some(c), None) => c,
     };
+    let pieces = |kind| -> Vec<String> {
+        let of = c.pieces.iter().filter(|p| p.kind == kind);
+        of.map(|p| format!("{} {}", super::update::piece_mark(t, p).0, p.name))
+            .collect()
+    };
     let groups: Vec<(&str, Style, Vec<String>)> = [
         ("added", t.live(), c.added.clone()),
         (
@@ -562,6 +578,8 @@ pub fn change_panel(f: &mut Frame, t: &Theme, name: &str, g: &Generation, area: 
                 .collect(),
         ),
         ("removed", t.garbage(), c.removed.clone()),
+        ("services", t.heading(), pieces(PieceKind::Service)),
+        ("files in /etc", t.heading(), pieces(PieceKind::File)),
     ]
     .into_iter()
     .filter(|g| !g.2.is_empty())
@@ -574,7 +592,7 @@ pub fn change_panel(f: &mut Frame, t: &Theme, name: &str, g: &Generation, area: 
     );
     f.render_widget(Paragraph::new(Span::styled(summary, t.muted())), foot);
     if groups.is_empty() {
-        let s = "The same packages. What changed is settings, or what the packages need. To see services and files, select an older generation and press d.";
+        let s = "The same packages, services and files in /etc. What changed is another setting, or what the packages need.";
         return f.render_widget(plain(s.into()), top);
     }
     let cols = Layout::horizontal(vec![Constraint::Fill(1); groups.len()]).split(top);
@@ -597,5 +615,46 @@ pub fn change_panel(f: &mut Frame, t: &Theme, name: &str, g: &Generation, area: 
             )));
         }
         f.render_widget(Paragraph::new(lines), *at);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use trek_core::rebuild::{Piece, What};
+
+    #[test]
+    fn settings_say_what_they_changed() {
+        let t = Theme::new(false, false);
+        let mut g = Generation {
+            number: 2,
+            holder: 0,
+            root: 0,
+            created: None,
+            current: false,
+            booted: false,
+            same_as: None,
+            change: Some(Change {
+                new_paths: 3,
+                ..Change::default()
+            }),
+        };
+        let words = |g: &Generation, w| Line::from(change_words(&t, g, w)).to_string();
+        assert_eq!(words(&g, 40), "settings only");
+        let piece = |kind, name: &str, what| Piece {
+            kind,
+            name: name.into(),
+            what,
+        };
+        g.change.as_mut().unwrap().pieces = vec![
+            piece(PieceKind::Service, "sshd.service", What::Changed),
+            piece(PieceKind::File, "ssh/sshd_config", What::Added),
+        ];
+        assert_eq!(words(&g, 40).trim(), "~ sshd  + /etc/ssh/sshd_config");
+        let card: Vec<String> = change_card(&t, &g, 40, 9)
+            .iter()
+            .map(|l| l.to_string())
+            .collect();
+        assert!(card.contains(&"~ sshd".to_string()), "{card:?}");
     }
 }

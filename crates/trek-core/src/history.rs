@@ -5,6 +5,7 @@ use std::time::UNIX_EPOCH;
 
 use crate::graph::Marks;
 use crate::load::Loaded;
+use crate::rebuild::Piece;
 use crate::report::generation_of;
 use crate::roots::RootKind;
 use crate::store::Snapshot;
@@ -48,6 +49,8 @@ pub struct Change {
     /// Store paths that came and went, at any depth.
     pub new_paths: usize,
     pub gone_paths: usize,
+    /// A system's services and files in /etc, when its packages are the same.
+    pub pieces: Vec<Piece>,
 }
 
 impl Change {
@@ -184,6 +187,23 @@ pub fn change(snap: &Snapshot, marks: &mut Marks, old: u32, new: u32) -> Change 
     c
 }
 
+/// What else changed from one system to the next, with the same packages.
+fn settings(l: &Loaded, c: &mut Change, old: u32, new: u32) {
+    let p = crate::compare::systems(l, old, new);
+    // People's own packages, which NixOS keeps apart.
+    for p in p.changes {
+        match (p.old, p.new) {
+            (Some(old), Some(new)) => c.updated.push((p.name, old, new)),
+            (None, _) => c.added.push(p.name),
+            (_, None) => c.removed.push(p.name),
+        }
+    }
+    if let Some((old, new)) = p.kernel {
+        c.updated.push(("kernel".into(), old, new));
+    }
+    c.pieces = p.rebuild.map(|r| r.pieces).unwrap_or_default();
+}
+
 /// Every profile's history: the system first, then yours, then others.
 pub fn history(l: &Loaded) -> Vec<Profile> {
     let mut sets: Vec<(u8, Profile)> = Vec::new();
@@ -264,7 +284,11 @@ pub fn history(l: &Loaded) -> Vec<Profile> {
                 .find(|g| target(g) == me)
                 .map(|g| g.number);
             if let Some(before) = gens.get(i + 1).map(target) {
-                gens[i].change = Some(change(&l.snapshot, &mut marks, before, me));
+                let mut c = change(&l.snapshot, &mut marks, before, me);
+                if *rank == 0 && before != me && !c.packages_changed() {
+                    settings(l, &mut c, before, me);
+                }
+                gens[i].change = Some(c);
             }
         }
     }

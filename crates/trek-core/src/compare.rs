@@ -31,8 +31,7 @@ impl<'a> Pair<'a> {
 
     /// Reads a few folders of the store.
     pub fn compare(&self, l: &Loaded) -> Preview {
-        let look = |g| look(l, self.target(l, g));
-        let mut p = difference(look(self.old), look(self.new), None, vec![]);
+        let mut p = systems(l, self.target(l, self.old), self.target(l, self.new));
         // Nobody asked for one rather than another.
         p.changes.iter_mut().for_each(|c| c.yours = None);
         p.yours_same = 0;
@@ -49,6 +48,11 @@ pub fn find_profile<'a>(history: &'a [Profile], name: Option<&str>) -> Option<&'
     let exact = history.iter().find(|p| p.name == name || p.path == name);
     let yours = || history.iter().find(|p| p.name.starts_with("your profile"));
     exact.or_else(|| (name == "profile").then(yours).flatten())
+}
+
+/// What differs between two systems, or two profiles.
+pub(crate) fn systems(l: &Loaded, old: u32, new: u32) -> Preview {
+    difference(look(l, old), look(l, new), None, vec![])
 }
 
 fn look(l: &Loaded, target: u32) -> Look {
