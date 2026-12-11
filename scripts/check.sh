@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Every check, on this machine and in the dev VM if there is one:
 #   formatting, lints, unit tests, render tests, and the live-store tests
-#   that compare nix-trek's answers with Nix's own commands.
+#   that compare nix-trek's answers with Nix's own commands (and, in the
+#   VM, what reading a flake puts in the store).
 #
 #   scripts/check.sh            # here, and the VM
 #   scripts/check.sh --here     # here only
@@ -30,6 +31,6 @@ else
   step "tests (VM, NixOS)"
   scripts/vm.sh cargo test --quiet
   step "live store (VM): answers match Nix's own commands"
-  scripts/vm.sh cargo test --quiet --release -p trek-core --test live_store -- --ignored
+  scripts/vm.sh cargo test --quiet --release -p trek-core --test live_store --test live_flake -- --ignored
 fi
 step "all checks passed"

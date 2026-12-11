@@ -493,7 +493,15 @@ definition of `environment.systemPackages`, the file it is in.
   derivation, no substitutes. An ordinary config is read when the page
   opens (1.6 s on the dev VM). **A flake waits for Enter**, because Nix
   copies its files into the store to read it (checked: one path, even with
-  `--read-only`); it runs offline.
+  `--read-only`), as a rebuild does; it runs offline.
+- **A flake is handed over as a rebuild hands it**: by its folder, so Nix
+  finds the Git repo it's in and copies only what Git knows. Ignored
+  secrets and `.git` stay out of the store, a flake in a folder of its repo
+  can import files beside it, and `self.rev` works. What needs the flake
+  itself (its inputs, where its files are) takes `builtins.getFlake` of the
+  folder *as Nix resolves it* (`nix flake metadata`, `flake.rs`), never of
+  a bare folder, which would copy everything in it. Files are named from
+  the folder Nix copies: the top of the repo.
 - **If it can't be read**, the system stays one group and Nix's error is on
   the page. Never a guess.
 - Home's "installed" uses the same groups once they are known.

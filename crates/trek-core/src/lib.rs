@@ -16,6 +16,7 @@ pub mod config;
 pub mod cost;
 pub mod explore;
 pub mod fixture;
+pub mod flake;
 pub mod format;
 pub mod graph;
 pub mod history;

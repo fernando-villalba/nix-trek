@@ -74,7 +74,8 @@ pub enum Config {
     /// `configuration.nix` and channels.
     File,
     /// A flake's folder, and which of its machines. Reading one copies its
-    /// files into the store, as a rebuild does: ask first.
+    /// files into the store, as a rebuild does (in Git, the ones Git
+    /// knows): ask first.
     Flake { dir: String, name: String },
 }
 
@@ -279,22 +280,18 @@ impl Evaluated {
 
 /// Has Nix evaluate the config, read-only: nothing is built. Takes seconds.
 pub fn read_config(config: &Config) -> Result<Origins, String> {
+    let reader = Reader::new(config)?;
+    let evaluate = |switches: bool| -> Result<Origins, String> {
+        let mut cmd = reader.command();
+        cmd.args(["--expr", include_str!("origins.nix")])
+            .args(["--option", "substitute", "false"])
+            .env("NIX_TREK_SWITCHES", if switches { "1" } else { "" });
+        let e: Evaluated = read(cmd)?;
+        Ok(e.origins())
+    };
     // Looking for the switches walks every option, and a config can have
     // one that breaks when looked at; the rest works without them.
-    evaluate(config, true).or_else(|_| evaluate(config, false))
-}
-
-fn evaluate(config: &Config, switches: bool) -> Result<Origins, String> {
-    let mut cmd = reader(config);
-    if let Config::Flake { .. } = config {
-        cmd.arg("--offline");
-    }
-    cmd.args(["--expr", include_str!("origins.nix")])
-        .args(["--option", "substitute", "false"])
-        .args(["--option", "tarball-ttl", "4294967295"])
-        .env("NIX_TREK_SWITCHES", if switches { "1" } else { "" });
-    let e: Evaluated = read(cmd)?;
-    Ok(e.origins())
+    evaluate(true).or_else(|_| evaluate(false))
 }
 
 /// A command that has Nix evaluate something of a config's, as JSON, and
@@ -317,8 +314,38 @@ pub(crate) fn reader(config: &Config) -> Command {
         }
     }
     c.args(["--option", "allow-import-from-derivation", "false"])
+        .env_remove("NIX_TREK_FLAKE_URL")
         .stdin(std::process::Stdio::null());
     c
+}
+
+/// Makes `reader`s for what needs the flake itself, its inputs and where
+/// its files are, rather than only its systems: those take
+/// `builtins.getFlake` of the flake as Nix resolves it from its folder,
+/// asked once.
+pub(crate) struct Reader<'a> {
+    config: &'a Config,
+    /// `None` for `Config::File`.
+    pub flake: Option<crate::flake::Resolved>,
+}
+
+impl<'a> Reader<'a> {
+    pub fn new(config: &'a Config) -> Result<Self, String> {
+        let flake = match config {
+            Config::File => None,
+            Config::Flake { dir, .. } => Some(crate::flake::resolved(dir)?),
+        };
+        Ok(Reader { config, flake })
+    }
+
+    pub fn command(&self) -> Command {
+        let mut c = reader(self.config);
+        if let Some(f) = &self.flake {
+            c.arg("--offline").env("NIX_TREK_FLAKE_URL", &f.url);
+        }
+        c.args(["--option", "tarball-ttl", "4294967295"]);
+        c
+    }
 }
 
 /// Runs a `reader`.

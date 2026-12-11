@@ -4,11 +4,13 @@ let
   env = builtins.getEnv;
   dir = env "NIX_TREK_CONFIG_DIR";
   host = env "NIX_TREK_CONFIG_NAME";
-  flake = builtins.getFlake dir;
+  # The flake as Nix resolves its folder: in Git, only what Git knows.
+  url = env "NIX_TREK_FLAKE_URL";
+  flake = builtins.getFlake url;
   machines = flake.nixosConfigurations or (throw "${dir}/flake.nix has no nixosConfigurations");
   names = builtins.attrNames machines;
   nixos =
-    if dir == "" then
+    if url == "" then
       import <nixpkgs/nixos> { }
     else if machines ? ${host} then
       machines.${host}
@@ -158,7 +160,7 @@ in
   nixos_modules = plain (
     nixos._module.specialArgs.modulesPath or "${toString nixos.pkgs.path}/nixos/modules"
   );
-  source = if dir == "" then null else plain flake.sourceInfo.outPath;
+  source = if url == "" then null else plain flake.sourceInfo.outPath;
   packages = map (d: {
     file = plain d.file;
     paths = builtins.concatMap (p: if p ? outPath then all p else [ ]) d.value;

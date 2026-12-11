@@ -7,7 +7,7 @@ use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 
-use crate::installed::{Config, read, reader};
+use crate::installed::{Config, Reader, read};
 use crate::roots::{Context, printable, tilde};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -382,13 +382,18 @@ fn changed(p: &Path) -> Option<SystemTime> {
 /// Has Nix read it. Takes a second or so; builds nothing.
 pub fn read_config(config: &Config) -> Result<YourConfig, String> {
     let yes = |b| if b { "1" } else { "" };
+    let reader = Reader::new(config)?;
+    // Where your files are: a flake's are named from the folder Nix copies.
+    let dir = match (config, &reader.flake) {
+        (Config::Flake { dir, .. }, Some(f)) => f
+            .folder
+            .clone()
+            .ok_or_else(|| format!("{} isn't a folder on this machine", printable(dir)))?,
+        _ => "/etc/nixos".to_string(),
+    };
     let ask = |values: bool, inline: bool, home: bool| -> Result<Read, String> {
-        let mut cmd = reader(config);
-        if let Config::Flake { .. } = config {
-            cmd.arg("--offline");
-        }
+        let mut cmd = reader.command();
         cmd.args(["--expr", include_str!("config.nix")])
-            .args(["--option", "tarball-ttl", "4294967295"])
             .env("NIX_TREK_VALUES", yes(values))
             .env("NIX_TREK_INLINE", yes(inline))
             .env("NIX_TREK_HOME", yes(home));
@@ -404,12 +409,8 @@ pub fn read_config(config: &Config) -> Result<YourConfig, String> {
         })
         .or_else(|e| ask(true, false, false).map_err(|_| e))
         .or_else(|e| ask(false, false, false).map_err(|_| e))?;
-    let dir = match config {
-        Config::File => "/etc/nixos",
-        Config::Flake { dir, .. } => dir,
-    };
     let alone = !r.home_manager && home_manager_alone();
-    let mut c = assemble(r, dir);
+    let mut c = assemble(r, &dir);
     c.problem = problem;
     if alone {
         c.missing.push(Missing::HomeManager);

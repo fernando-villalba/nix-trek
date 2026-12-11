@@ -13,7 +13,7 @@ let
   # breaks when looked at; the rest works without.
   values = env "NIX_TREK_VALUES" != "";
   # Whether to look for modules written straight into flake.nix.
-  inline = dir != "" && env "NIX_TREK_INLINE" != "";
+  inline = url != "" && env "NIX_TREK_INLINE" != "";
 
   attempt =
     default: x:
@@ -22,7 +22,9 @@ let
     in
     if r.success then r.value else default;
 
-  flake = builtins.getFlake dir;
+  # The flake as Nix resolves its folder: in Git, only what Git knows.
+  url = env "NIX_TREK_FLAKE_URL";
+  flake = builtins.getFlake url;
   machines = flake.nixosConfigurations or (throw "${dir}/flake.nix has no nixosConfigurations");
   names = builtins.attrNames machines;
   start =
@@ -31,7 +33,7 @@ let
     else
       attempt /etc/nixos/configuration.nix <nixos-config>;
   nixos =
-    if dir == "" then
+    if url == "" then
       import <nixpkgs/nixos/lib/eval-config.nix> {
         system = builtins.currentSystem;
         modules = [ start ];
@@ -51,10 +53,10 @@ let
   # --- your files -------------------------------------------------------------
 
   within = folder: f: lib.hasPrefix "${folder}/" f;
-  root = if dir == "" then "" else plain flake.sourceInfo.outPath;
+  root = if url == "" then "" else plain flake.sourceInfo.outPath;
   mine =
     f:
-    if dir != "" then
+    if url != "" then
       within root f
     else
       within "" f
@@ -491,7 +493,7 @@ let
 in
 {
   inherit root nixpkgs;
-  missed_inline = dir != "" && given == null;
+  missed_inline = url != "" && given == null;
   home_manager = options ? home-manager;
   missed_home =
     options ? home-manager && homes == { } && attempt true (nixos.config.home-manager.users != { });
