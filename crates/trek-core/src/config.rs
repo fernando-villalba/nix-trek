@@ -112,6 +112,7 @@ impl Idle {
         match self {
             Idle::NotNow => "its `if` isn't true".into(),
             Idle::Overruled(by) => match by.as_slice() {
+                [] => "overruled".into(),
                 [one] => format!("overruled by {one}"),
                 _ => format!("overruled by {} files", by.len()),
             },
@@ -206,6 +207,9 @@ pub struct Meaning {
     /// The switch above it that is off.
     #[serde(default)]
     pub off: Option<String>,
+    /// How hard the settings that win insist, as `Setting::force` has it.
+    #[serde(default, skip_serializing)]
+    pub highest: Option<i64>,
 }
 
 /// What `config.nix` prints.
@@ -405,7 +409,11 @@ impl YourConfig {
         // "flake.nix" stands for all of those.
         let is = |by: &String| by == file || by == "flake.nix";
         let has_say = !s.sure || m.set_by.is_empty() || m.set_by.iter().any(is);
-        if !has_say {
+        // Nix knows how hard the winners insist, whatever their file. Of
+        // the option itself: what's under it has priorities of its own.
+        let whole = s.option.as_ref() == Some(&s.name);
+        let weaker = whole && m.highest.is_some_and(|h| s.force.unwrap_or(100) > h);
+        if !has_say || weaker {
             return Some(Idle::Overruled(m.set_by.clone()));
         }
         // Wayland and the console use its keyboard settings too.
@@ -886,6 +894,45 @@ mod tests {
         // Never to be taken out.
         assert!(!c.files[0].settings[3].as_normal);
         assert!(!c.files[0].settings[2].as_normal);
+    }
+
+    #[test]
+    fn a_setting_that_insists_less_than_the_winner_is_overruled() {
+        let set = |name: &str, force| Setting {
+            name: name.into(),
+            option: Some("networking.hostName".into()),
+            force,
+            on: true,
+            // Written in flake.nix, where Nix doesn't know the file.
+            sure: false,
+            ..Setting::default()
+        };
+        let mut c = YourConfig {
+            files: vec![File {
+                name: "flake.nix".into(),
+                settings: vec![
+                    set("networking.hostName", Some(1000)),
+                    set("networking.hostName", Some(50)),
+                    // A part of the option has priorities of its own.
+                    set("networking.hostName.x", Some(1000)),
+                ],
+                ..File::default()
+            }],
+            options: [(
+                "networking.hostName".to_string(),
+                Meaning {
+                    set_by: vec!["configuration.nix".into()],
+                    highest: Some(100),
+                    ..Meaning::default()
+                },
+            )]
+            .into(),
+            ..YourConfig::default()
+        };
+        c.judge();
+        let idle = |i: usize| c.files[0].settings[i].idle.as_ref().map(|i| i.short());
+        assert_eq!(idle(0).as_deref(), Some("overruled by configuration.nix"));
+        assert_eq!((idle(1), idle(2)), (None, None));
     }
 
     #[test]

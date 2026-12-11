@@ -374,7 +374,10 @@ pub fn card(t: &Theme, c: &YourConfig, f: &File, s: &Setting, w: usize) -> Vec<L
             &format!(
                 "It does nothing: {} insists more. A setting with mkForce beats one without, and \
                  any beats one with mkDefault.",
-                by.join(", ")
+                match by.is_empty() {
+                    true => "another setting".into(),
+                    false => by.join(", "),
+                }
             ),
             t.warn(),
         ),

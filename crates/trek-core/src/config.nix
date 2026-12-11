@@ -494,6 +494,8 @@ let
               )
             else
               [ ];
+          # How hard those that win insist: 50 for `mkForce`.
+          highest = if values then attempt null o.highestPrio else null;
           # The package it is anyway.
           same_package =
             values

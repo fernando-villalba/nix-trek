@@ -743,7 +743,9 @@ config; it never edits one (`c` has the command).
 - **Settings that seem to do nothing** come first, under "worth a look":
   inside an `if` that isn't true; overruled, when the file isn't among those
   NixOS still lists for the option once the louder ones have won
-  (`mkForce`, `mkDefault`); or under a switch that is off
+  (`mkForce`, `mkDefault`), or when the line insists less than the winners
+  do (`highestPrio`: so too in flake.nix, or a module brought in with
+  `import`, whose file Nix doesn't know); or under a switch that is off
   (`services.nginx.virtualHosts` without `services.nginx.enable`), which is
   only *probably* nothing, since a few options are used without it (so
   `xdg.enable` and others that broad don't count). A
