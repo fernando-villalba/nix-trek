@@ -148,6 +148,9 @@ struct Switched {
     files: Vec<String>,
     #[serde(default)]
     always: bool,
+    /// Not the module's own: of the folder all its options are in.
+    #[serde(default)]
+    above: bool,
 }
 
 pub(crate) fn base(path: &str) -> &str {
@@ -210,16 +213,16 @@ impl Evaluated {
         };
         // A module can have several; the one with the shortest name is the
         // module's own.
-        let own = |s: &&Switched| s.option.ends_with(".enable");
-        let mut own = self
-            .switches
-            .iter()
-            .filter(of)
-            .filter(own)
-            .collect::<Vec<_>>();
-        own.sort_by_key(|s| s.option.matches('.').count());
-        let Some(main) = own.first() else {
-            return self.switches.iter().filter(of).find_map(yours);
+        let all = || self.switches.iter().filter(of);
+        let own = all().filter(|s| !s.above && s.option.ends_with(".enable"));
+        let main = match own.min_by_key(|s| s.option.matches('.').count()) {
+            // Not just on by default, which comes as its own file's doing.
+            Some(main) if main.files.iter().any(|f| !main.declared.contains(f)) => main,
+            Some(_) => all().find(|s| s.above)?,
+            None => match all().filter(|s| !s.above).find_map(yours) {
+                Some(o) => return Some(o),
+                None => all().find(|s| s.above)?,
+            },
         };
         if let Some(o) = yours(main) {
             return Some(o);
@@ -368,7 +371,7 @@ pub(crate) fn cache_dir() -> Option<PathBuf> {
 }
 
 fn cache_file() -> Option<PathBuf> {
-    Some(cache_dir()?.join("origins-2.json"))
+    Some(cache_dir()?.join("origins-3.json"))
 }
 
 /// What an earlier run found out about the system running now. A store
@@ -694,6 +697,7 @@ mod tests {
             declared: vec![declared],
             files: vec![file],
             always: false,
+            above: false,
         };
         Evaluated {
             system_path: p("system-path"),
@@ -780,6 +784,7 @@ mod tests {
                 declared: vec![nixos(file)],
                 files: vec![by],
                 always: false,
+                above: false,
             });
         };
         add(
@@ -796,6 +801,13 @@ mod tests {
         );
         // No `enable`, only a switch of another name.
         add("fzf.nix", "fzf-0.70", "programs.fzf.keybindings", mine());
+        // Its options are all in the folder of a switch in another module.
+        add(
+            "firewall-nftables.nix",
+            "nixos-firewall-tool",
+            "networking.firewall.enable",
+            mine(),
+        );
         // By something that is always there.
         add(
             "dbus.nix",
@@ -803,7 +815,12 @@ mod tests {
             "services.dbus.enable",
             nixos("systemd.nix"),
         );
+        for s in &mut e.switches {
+            s.above = s.declared[0].contains("firewall");
+        }
         let o = e.origins();
+        let firewall = o.by["nixos-firewall-tool"].short();
+        assert_eq!(firewall, "networking.firewall.enable");
         assert_eq!(o.by["colord"].short(), "services.printing.enable");
         assert_eq!(o.by["fzf"].short(), "programs.fzf.keybindings");
         assert!(matches!(o.by["dbus"], Origin::Nixos { .. }));

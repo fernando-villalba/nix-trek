@@ -67,15 +67,82 @@ let
         walk modules here v
     ) (builtins.attrNames set);
 
+  # A feature can be spread over several modules, with one switch for all of
+  # them in only one (the firewall; PipeWire's wireplumber). The others' own
+  # options are then all in the folder that the switch is in.
+  above =
+    modules:
+    let
+      collect =
+        path: set:
+        builtins.concatMap (
+          n:
+          let
+            v = attempt null set.${n};
+          in
+          if !builtins.isAttrs v then
+            [ ]
+          else if (v._type or "") == "option" then
+            map (f: {
+              file = plain f;
+              folder = path;
+            }) (builtins.filter (f: modules ? ${plain f}) v.declarations)
+          else
+            collect (path ++ [ n ]) v
+        ) (builtins.attrNames set);
+      take = n: l: builtins.genList (builtins.elemAt l) n;
+      # As far as two paths are the same.
+      common =
+        a: b:
+        let
+          most = if builtins.length a < builtins.length b then builtins.length a else builtins.length b;
+          same =
+            n: if n < most && builtins.elemAt a n == builtins.elemAt b n then same (n + 1) else n;
+        in
+        take (same 0) a;
+      # The nearest that somebody turned on: what is only so by default goes
+      # by the file that has the default. Not one as broad as `nix.enable`.
+      find =
+        file: folder:
+        if builtins.length folder < 2 then
+          [ ]
+        else
+          let
+            s = builtins.foldl' (s: k: attempt { } (s.${k} or { })) options folder;
+            v = attempt { } (s.enable or { });
+          in
+          if (v._type or "") == "option" && attempt false (v.value == true) && builtins.any (f: !(builtins.elem f v.declarations)) v.files then
+            [
+              {
+                option = builtins.concatStringsSep "." (folder ++ [ "enable" ]);
+                declared = [ file ];
+                files = map plain v.files;
+                always = !(v ? defaultText) && attempt false ((v.default or false) == true);
+                above = true;
+              }
+            ]
+          else
+            find file (take (builtins.length folder - 1) folder);
+      folders = builtins.groupBy (x: x.file) (collect [ ] options);
+    in
+    builtins.concatMap (
+      file:
+      let
+        all = map (x: x.folder) folders.${file};
+      in
+      find file (builtins.foldl' common (builtins.head all) all)
+    ) (builtins.attrNames folders);
+
   # One module can turn another on. Those that did count as well.
   switches =
     let
+      of = modules: walk modules [ ] options ++ above modules;
       named = map (f: {
         name = f;
         value = true;
       });
     in
-    walk (modules // builtins.listToAttrs (named (builtins.concatMap (s: s.files) (walk modules [ ] options)))) [ ] options;
+    of (modules // builtins.listToAttrs (named (builtins.concatMap (s: s.files) (of modules))));
 
   # A package and what comes along with it: its manual can be one of its own.
   extra = attempt [ ] config.environment.extraOutputsToInstall;
