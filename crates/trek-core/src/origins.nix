@@ -35,6 +35,11 @@ let
     }) defs
   );
 
+  # Whether an option is on. One nobody set has no value to look at: an old
+  # name for another option aborts when asked for it, which `tryEval`
+  # can't catch.
+  on = v: attempt false (v.isDefined && v.value == true);
+
   # The `….enable` options that are on, of the modules that add packages, and
   # any other switch of theirs (some have no `enable`). Only those are looked
   # at: forcing just any option can fail.
@@ -52,7 +57,7 @@ let
         if
           (n == "enable" || attempt "" (v.type.name or "") == "bool")
           && builtins.any (f: modules ? ${plain f}) v.declarations
-          && attempt false (v.value == true)
+          && on v
         then
           [
             {
@@ -113,7 +118,7 @@ let
             s = builtins.foldl' (s: k: attempt { } (s.${k} or { })) options folder;
             v = attempt { } (s.enable or { });
           in
-          if (v._type or "") == "option" && attempt false (v.value == true) && builtins.any (f: !(builtins.elem f v.declarations)) v.files then
+          if (v._type or "") == "option" && on v && builtins.any (f: !(builtins.elem f v.declarations)) v.files then
             [
               {
                 option = builtins.concatStringsSep "." (folder ++ [ "enable" ]);

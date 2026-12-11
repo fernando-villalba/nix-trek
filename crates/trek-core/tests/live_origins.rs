@@ -1,0 +1,124 @@
+//! Who asked for each package, read from real configs with the real Nix.
+//! Ignored by default; run with `cargo test -- --ignored`. NixOS only, since
+//! reading a config copies its flake into the store: on other machines it
+//! says so and checks nothing.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use trek_core::installed::{Config, Origin, Origins, read_config};
+
+/// The nixpkgs this machine already has, so nothing is downloaded.
+fn nixpkgs() -> String {
+    let out = Command::new("nix")
+        .args(["--extra-experimental-features", "nix-command flakes"])
+        .args(["flake", "metadata", "--json", "--offline", "nixpkgs"])
+        .output()
+        .expect("run nix");
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    v["path"].as_str().expect("nixpkgs's path").to_string()
+}
+
+/// A folder of its own, gone when dropped.
+struct Flake(PathBuf);
+
+impl Drop for Flake {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A flake with one machine, `pc`, made of `configuration.nix` and the
+/// other files given. Outside Git, so all of it is read.
+fn flake(configuration: &str, files: &[(&str, &str)]) -> Flake {
+    let unique = format!(
+        "{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    );
+    let dir = std::env::temp_dir().join(format!("trek-live-origins-{unique}"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let dir = std::fs::canonicalize(&dir).unwrap();
+    let write = |name: &str, text: &str| {
+        let path = dir.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write(
+        "flake.nix",
+        &format!(
+            r#"{{
+  inputs.nixpkgs.url = "path:{}";
+  outputs = {{ nixpkgs, ... }}: {{
+    nixosConfigurations.pc = nixpkgs.lib.nixosSystem {{
+      system = "{}-linux";
+      modules = [ ./configuration.nix ];
+    }};
+  }};
+}}
+"#,
+            nixpkgs(),
+            std::env::consts::ARCH,
+        ),
+    );
+    let base = r#"
+  boot.loader.grub.enable = false;
+  fileSystems."/".device = "none";
+  system.stateVersion = "25.11";
+"#;
+    write(
+        "configuration.nix",
+        &format!("{{ pkgs, lib, ... }}: {{{base}{configuration}}}\n"),
+    );
+    for (name, text) in files {
+        write(name, text);
+    }
+    Flake(dir)
+}
+
+fn read(f: &Flake, name: &str) -> Result<Origins, String> {
+    read_config(&Config::Flake {
+        dir: f.0.to_string_lossy().into_owned(),
+        name: name.into(),
+    })
+}
+
+fn nixos() -> bool {
+    let is = Path::new("/etc/NIXOS").exists();
+    if !is {
+        eprintln!("not NixOS: nothing checked");
+    }
+    is
+}
+
+/// What it says of each of `names`, as `short()` has it.
+fn said(o: &Origins, names: &[&str]) -> Vec<String> {
+    let say = |n: &&str| o.by.get(*n).map_or("-".into(), |o| format!("{o:?}"));
+    names.iter().map(say).collect()
+}
+
+#[test]
+#[ignore]
+fn an_option_nobody_set_doesnt_hide_the_switches() {
+    if !nixos() {
+        return;
+    }
+    // Redis's module keeps an old option name, which aborts when asked for.
+    let f = flake(
+        r#"
+  services.redis.servers.x.enable = true;
+  programs.git.enable = true;
+"#,
+        &[],
+    );
+    let o = read(&f, "pc").expect("read");
+    let git = &o.by["git"];
+    assert!(
+        matches!(git, Origin::Switch { option, .. } if option == "programs.git.enable"),
+        "{:?}",
+        said(&o, &["git"])
+    );
+}

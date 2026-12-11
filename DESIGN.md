@@ -480,7 +480,9 @@ definition of `environment.systemPackages`, the file it is in.
   folder all its own options are in, and the nearest `enable` there that
   somebody set. An option's default isn't somebody: NixOS lists it as set by
   the file that declares it. What a package brings along (its manual, what
-  its `propagated-user-env-packages` lists) is whose the package is.
+  its `propagated-user-env-packages` lists) is whose the package is. Only
+  options with a value (set, or a default) are looked at: an old name for
+  another option (Redis's, Grafana's) aborts when asked for its value.
 - **"Takes up"** is a package with what only it needs, of all the system has
   (dominators from the system): what you'd be rid of without it. Its own
   size misled: firefox is a 1.5 MiB wrapper around 650.
