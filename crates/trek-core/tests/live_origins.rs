@@ -216,13 +216,10 @@ fn a_machine_name_given_must_be_there() {
     assert!(read("my-host", false).is_ok());
 }
 
-#[test]
-#[ignore]
-fn a_module_from_an_input_goes_by_its_name() {
-    if !nixos() {
-        return;
-    }
-    let f = flake("", &[]);
+/// Gives a flake made by `flake` another input, `ext`, beside it: a flake
+/// whose module turns on one of NixOS's and lists a package of its own.
+/// Its inputs are handed to the modules (`specialArgs`). The folder made.
+fn with_ext(f: &Flake) -> String {
     let dir = f.0.to_string_lossy().into_owned();
     let ext = format!("{dir}-ext");
     std::fs::create_dir_all(format!("{ext}/nix")).unwrap();
@@ -231,7 +228,6 @@ fn a_module_from_an_input_goes_by_its_name() {
         "{ outputs = { self }: { nixosModules.default = ./nix/extmod.nix; }; }\n",
     )
     .unwrap();
-    // It turns on one of NixOS's modules, and lists one of its own.
     std::fs::write(
         format!("{ext}/nix/extmod.nix"),
         "{ pkgs, ... }: { programs.mtr.enable = true; environment.systemPackages = [ pkgs.figlet ]; }\n",
@@ -243,9 +239,10 @@ fn a_module_from_an_input_goes_by_its_name() {
             r#"{{
   inputs.nixpkgs.url = "path:{}";
   inputs.ext.url = "path:{ext}";
-  outputs = {{ nixpkgs, ext, ... }}: {{
+  outputs = {{ nixpkgs, ext, ... }}@inputs: {{
     nixosConfigurations.pc = nixpkgs.lib.nixosSystem {{
       system = "{}-linux";
+      specialArgs = {{ inherit inputs; }};
       modules = [ ./configuration.nix ext.nixosModules.default ];
     }};
   }};
@@ -256,6 +253,57 @@ fn a_module_from_an_input_goes_by_its_name() {
         ),
     )
     .unwrap();
+    ext
+}
+
+#[test]
+#[ignore]
+fn a_flakes_inputs_handed_on_are_one_setting() {
+    if !nixos() {
+        return;
+    }
+    let f = flake(
+        r#"
+  imports = [
+    ({ lib, ... }: {
+      options.my.inputs = lib.mkOption { type = lib.types.attrs; };
+    })
+  ];
+"#,
+        &[(
+            "inputs.nix",
+            "{ inputs, ... }: { my.inputs = { inherit (inputs) nixpkgs ext; }; }\n",
+        )],
+    );
+    let ext = with_ext(&f);
+    let conf = std::fs::read_to_string(f.0.join("configuration.nix")).unwrap();
+    let conf = conf.replace("imports = [", "imports = [ ./inputs.nix");
+    std::fs::write(f.0.join("configuration.nix"), conf).unwrap();
+    let c = trek_core::config::read_config(&Config::Flake {
+        dir: f.0.to_string_lossy().into_owned(),
+        name: "pc".into(),
+        exact: true,
+    });
+    let _ = std::fs::remove_dir_all(&ext);
+    let c = c.expect("read");
+    let file = c
+        .files
+        .iter()
+        .find(|f| f.name == "inputs.nix")
+        .expect("inputs.nix");
+    let names: Vec<&str> = file.settings.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["my.inputs"]);
+    assert_eq!(file.settings[0].value.short(), "{ ext nixpkgs }");
+}
+
+#[test]
+#[ignore]
+fn a_module_from_an_input_goes_by_its_name() {
+    if !nixos() {
+        return;
+    }
+    let f = flake("", &[]);
+    let ext = with_ext(&f);
     let o = read(&f, "pc");
     let _ = std::fs::remove_dir_all(&ext);
     let o = o.expect("read");

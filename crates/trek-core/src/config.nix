@@ -143,6 +143,8 @@ let
         }
       ];
       # Not one a package set or a module could be: those go on for ever.
+      # Nor a flake's inputs handed on (`inherit inputs;`): one setting, not
+      # one for each.
       folder =
         builtins.isAttrs v
         && v != { }
@@ -151,7 +153,8 @@ let
         && !(v ? callPackage)
         && !(v ? extend)
         && builtins.length path < 12
-        && builtins.length (builtins.attrNames v) < 200;
+        && builtins.length (builtins.attrNames v) < 200
+        && !(builtins.all (x: attempt false ((x._type or "") == "flake")) (builtins.attrValues v));
     in
     if !(attempt false (builtins.seq v true)) then
       [
