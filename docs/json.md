@@ -574,6 +574,9 @@ it by, version, the command that matched, description.
 `nix-trek preview` piped: package, version now, version after, `yours` or
 `nixos`. Nothing at all means nothing would change (stderr says so).
 
+`nix-trek config` piped: file, line, setting, its value, and why it seems
+to do nothing (empty when it doesn't).
+
 `nix-trek compare` piped: name, before, after, `package`, `service` or
 `file`.
 

@@ -984,6 +984,27 @@ mod tests {
     }
 
     #[test]
+    fn piped_config_says_which_settings_do_nothing() {
+        let doc = trek_core::report::ConfigDoc {
+            schema: 1,
+            nix_trek_version: "0",
+            config: trek_core::config::sample(),
+            flake: None,
+        };
+        let p = Painter {
+            color: false,
+            truecolor: false,
+        };
+        let out = cli::config(&doc, &p, true);
+        let ssh = out.lines().find(|l| l.contains("services.openssh.enable"));
+        let ssh: Vec<&str> = ssh.expect(&out).split('\t').collect();
+        assert_eq!(ssh.len(), 5, "{ssh:?}");
+        assert!(!ssh[4].is_empty(), "{ssh:?}");
+        let dhcp = out.lines().find(|l| l.contains("networking.useDHCP"));
+        assert!(dhcp.expect(&out).ends_with('\t'), "{out}");
+    }
+
+    #[test]
     fn commands_and_their_options() {
         assert_eq!(cmd(""), Cmd::Tui);
         assert_eq!(cmd("status --watch"), Cmd::Status { watch: true });

@@ -820,7 +820,9 @@ pub fn config(doc: &report::ConfigDoc, p: &Painter, plain: bool) -> String {
         if plain {
             for s in &f.settings {
                 let line = s.line.map(|l| l.to_string()).unwrap_or_default();
-                let _ = writeln!(o, "{}\t{line}\t{}\t{}", f.name, s.name, s.value.short());
+                let idle = s.idle.as_ref().map(|i| i.short()).unwrap_or_default();
+                let (name, value) = (&s.name, s.value.short());
+                let _ = writeln!(o, "{}\t{line}\t{name}\t{value}\t{idle}", f.name);
             }
             continue;
         }
