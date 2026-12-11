@@ -163,7 +163,7 @@ pub fn rows(page: &Page, has_config: bool, ask: bool) -> Vec<Row> {
     };
     if let Some(p) = &c.problem {
         gap(&mut rows);
-        rows.push(Row::divider("Home Manager's part can't be read", ""));
+        rows.push(Row::divider("part of your config can't be read", ""));
         rows.push(Row::Said(p.clone()));
     }
     for (i, f) in c.files.iter().enumerate() {

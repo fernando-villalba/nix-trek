@@ -366,4 +366,5 @@ fn config_read_in_part_says_why() {
     .expect("read in part");
     let why = c.problem.expect("says why");
     assert!(why.contains("broken on purpose"), "{why}");
+    assert!(c.missing.contains(&trek_core::config::Missing::Values));
 }

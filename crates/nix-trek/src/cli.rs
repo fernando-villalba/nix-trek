@@ -845,7 +845,7 @@ pub fn config(doc: &report::ConfigDoc, p: &Painter, plain: bool) -> String {
         }
     }
     if let Some(e) = c.problem.as_ref().filter(|_| !plain) {
-        let s = format!("\n▲ Home Manager's part can't be read: {e}");
+        let s = format!("\n▲ part of your config can't be read: {e}");
         let _ = writeln!(o, "{}", p.paint(Token::Warn, s));
     }
     for m in c.missing.iter().filter(|_| !plain) {

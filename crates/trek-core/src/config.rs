@@ -18,7 +18,8 @@ pub struct YourConfig {
     pub options: BTreeMap<String, Meaning>,
     /// What isn't here.
     pub missing: Vec<Missing>,
-    /// What's wrong with Home Manager's part, when the rest can be read.
+    /// Why part of it can't be read, when the rest can: `missing` says
+    /// which part.
     pub problem: Option<String>,
 }
 
@@ -30,6 +31,9 @@ pub enum Missing {
     FlakeNix,
     /// Home Manager's files, when it isn't a part of this config.
     HomeManager,
+    /// What settings come to, and so which seem to do nothing: when only
+    /// what's written could be read.
+    Values,
 }
 
 impl Missing {
@@ -37,6 +41,7 @@ impl Missing {
         match self {
             Missing::FlakeNix => "anything set in flake.nix itself",
             Missing::HomeManager => "what Home Manager sets",
+            Missing::Values => "what each setting comes to, and so which seem to do nothing",
         }
     }
 }
@@ -403,25 +408,30 @@ fn read_settings(config: &Config) -> Result<YourConfig, String> {
             .env("NIX_TREK_HOME", yes(home));
         read(cmd)
     };
-    // What went wrong the first time is the thing to say. Asking for less
-    // doesn't help when something has to be downloaded.
-    let mut problem = None;
-    let less = |e: String, values, inline| match crate::update::is_fetching(&e) {
-        true => Err(e),
-        false => ask(values, inline, false).map_err(|_| e),
+    // Asking for less: without Home Manager's part, then without what's
+    // written in flake.nix, then without what settings come to. What went
+    // wrong the first time is the thing to say. Asking for less doesn't
+    // help when something has to be downloaded.
+    let (r, values, problem) = match ask(true, true, true) {
+        Ok(r) => (r, true, None),
+        Err(e) if crate::update::is_fetching(&e) => return Err(e),
+        Err(e) => {
+            let less = [(true, true), (true, false), (false, false)];
+            let r = less
+                .iter()
+                .find_map(|&(values, inline)| ask(values, inline, false).ok().map(|r| (r, values)));
+            let (r, values) = r.ok_or_else(|| e.clone())?;
+            (r, values, Some(e))
+        }
     };
-    let r = ask(true, true, true).or_else(|e| {
-        let r = less(e.clone(), true, true)
-            .or_else(|e| less(e, true, false))
-            .or_else(|e| less(e, false, false));
-        problem = r.is_ok().then_some(e);
-        r
-    })?;
     let alone = !r.home_manager && home_manager_alone();
     let mut c = assemble(r, &dir);
     c.problem = problem;
     if alone {
         c.missing.push(Missing::HomeManager);
+    }
+    if !values {
+        c.missing.push(Missing::Values);
     }
     Ok(c)
 }
