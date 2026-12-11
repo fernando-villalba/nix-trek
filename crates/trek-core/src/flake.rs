@@ -24,11 +24,44 @@ pub(crate) fn resolved(dir: &str) -> Result<Resolved, String> {
     let mut c = Command::new("nix");
     c.args(["--extra-experimental-features", "nix-command flakes"])
         .args(["flake", "metadata", "--json", "--no-write-lock-file"])
-        .args(["--offline", "--option", "tarball-ttl", "4294967295"])
         .arg(dir)
         .stdin(Stdio::null());
+    offline(&mut c);
     Ok(crate::installed::read::<Metadata>(c)?.resolved())
 }
+
+/// Keeps a `nix` command off the network. `--offline` alone doesn't: Nix
+/// still fetches what isn't here, a flake's inputs or a `fetchTarball`.
+/// With every proxy a closed port, those fail at once, and Git is let use
+/// local repos only (no password prompts either).
+pub(crate) fn offline(c: &mut Command) {
+    no_network(c);
+    c.arg("--offline");
+}
+
+/// The same for commands that don't take `--offline` (`nix-instantiate`):
+/// what was downloaded before counts as up to date, however old.
+pub(crate) fn no_network(c: &mut Command) {
+    for v in [
+        "http_proxy",
+        "https_proxy",
+        "all_proxy",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+    ] {
+        c.env(v, CLOSED);
+    }
+    c.env_remove("no_proxy")
+        .env_remove("NO_PROXY")
+        .env("GIT_ALLOW_PROTOCOL", "file")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .args(["--option", "download-attempts", "1"])
+        .args(["--option", "substitute", "false"])
+        .args(["--option", "tarball-ttl", "4294967295"]);
+}
+
+/// A port nothing listens on.
+const CLOSED: &str = "http://127.0.0.1:9";
 
 /// What of `nix flake metadata --json` says where the flake is.
 #[derive(Deserialize)]
@@ -111,5 +144,17 @@ mod tests {
         );
         assert_eq!(r.folder, None);
         assert_eq!(file_path("file:///a%2"), None);
+    }
+
+    #[test]
+    fn offline_closes_every_way_out() {
+        let mut c = Command::new("nix");
+        offline(&mut c);
+        let env: Vec<_> = c.get_envs().collect();
+        let set = |k: &str| env.iter().find(|(n, _)| *n == k).map(|(_, v)| *v);
+        assert_eq!(set("https_proxy"), Some(Some(CLOSED.as_ref())));
+        assert_eq!(set("no_proxy"), Some(None));
+        assert_eq!(set("GIT_ALLOW_PROTOCOL"), Some(Some("file".as_ref())));
+        assert!(c.get_args().any(|a| a == "--offline"));
     }
 }

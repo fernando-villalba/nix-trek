@@ -502,6 +502,12 @@ definition of `environment.systemPackages`, the file it is in.
   folder *as Nix resolves it* (`nix flake metadata`, `flake.rs`), never of
   a bare folder, which would copy everything in it. Files are named from
   the folder Nix copies: the top of the repo.
+- **Offline, really.** `--offline` alone still lets Nix fetch what isn't
+  here, so every read of your config (Config, Installed, the rebuild
+  preview and an update's "now") also gets proxies on a closed port and Git
+  only local repos: a config that needs something not on this machine yet
+  fails at once and says what, and that `nixos-rebuild dry-build` gets it.
+  Nothing it reads can leave the machine either.
 - **If it can't be read**, the system stays one group and Nix's error is on
   the page. Never a guess.
 - Home's "installed" uses the same groups once they are known.

@@ -7,7 +7,7 @@ use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 
-use crate::installed::{Config, Reader, read};
+use crate::installed::{Config, Reader, explain, read};
 use crate::roots::{Context, printable, tilde};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -379,8 +379,12 @@ fn changed(p: &Path) -> Option<SystemTime> {
     std::fs::metadata(p).and_then(|m| m.modified()).ok()
 }
 
-/// Has Nix read it. Takes a second or so; builds nothing.
+/// Has Nix read it. Takes a second or so; builds and downloads nothing.
 pub fn read_config(config: &Config) -> Result<YourConfig, String> {
+    read_settings(config).map_err(|e| explain(config, &e, true))
+}
+
+fn read_settings(config: &Config) -> Result<YourConfig, String> {
     let yes = |b| if b { "1" } else { "" };
     let reader = Reader::new(config)?;
     // Where your files are: a flake's are named from the folder Nix copies.
@@ -399,16 +403,21 @@ pub fn read_config(config: &Config) -> Result<YourConfig, String> {
             .env("NIX_TREK_HOME", yes(home));
         read(cmd)
     };
-    // What went wrong the first time is the thing to say.
+    // What went wrong the first time is the thing to say. Asking for less
+    // doesn't help when something has to be downloaded.
     let mut problem = None;
+    let less = |e: String, values, inline| match crate::update::is_fetching(&e) {
+        true => Err(e),
+        false => ask(values, inline, false).map_err(|_| e),
+    };
     let r = ask(true, true, true)
         .or_else(|e| {
-            let r = ask(true, true, false).map_err(|_| e.clone());
+            let r = less(e.clone(), true, true);
             problem = r.is_ok().then_some(e);
             r
         })
-        .or_else(|e| ask(true, false, false).map_err(|_| e))
-        .or_else(|e| ask(false, false, false).map_err(|_| e))?;
+        .or_else(|e| less(e, true, false))
+        .or_else(|e| less(e, false, false))?;
     let alone = !r.home_manager && home_manager_alone();
     let mut c = assemble(r, &dir);
     c.problem = problem;

@@ -533,7 +533,7 @@ pub fn preview(config: &Config, check: &Check, target: &Target) -> Result<Previe
 }
 
 /// Whether Nix failed at getting something, rather than at reading it.
-fn is_fetching(error: &str) -> bool {
+pub(crate) fn is_fetching(error: &str) -> bool {
     let e = error.to_lowercase();
     let signs = [
         "unable to download",
@@ -559,12 +559,14 @@ pub(crate) fn look(
         Ok(l) => return Ok(l),
         Err(e) => e,
     };
+    let offline = target.is_none_or(|t| t.kind == Kind::Rebuild);
+    let said = crate::installed::explain(config, &error, offline);
     if is_fetching(&error) {
-        return Err(error);
+        return Err(said);
     }
     // NixOS's own checks can be what fails. The rest is still worth knowing.
-    let mut l = evaluate(config, check, target, false).map_err(|_| error.clone())?;
-    l.problems.push(error);
+    let mut l = evaluate(config, check, target, false).map_err(|_| said.clone())?;
+    l.problems.push(said);
     Ok(l)
 }
 
@@ -576,26 +578,33 @@ fn evaluate(
 ) -> Result<Look, String> {
     let expr = include_str!("preview.nix");
     let mut cmd = crate::installed::reader(config);
+    // An update downloads another nixpkgs. Your config as it is needs
+    // nothing downloaded.
+    let other = target.filter(|t| t.kind != Kind::Rebuild);
     match config {
         Config::File => {
-            if let Some(t) = target.filter(|t| t.kind != Kind::Rebuild) {
+            if let Some(t) = other {
                 cmd.arg("-I").arg(format!("nixpkgs={}", t.url));
             }
             cmd.args(["--expr", expr]);
         }
         Config::Flake { dir, .. } => {
-            if let (Some(t), Some(i)) = (target, &check.have.input)
-                && t.kind != Kind::Rebuild
-            {
+            if let (Some(t), Some(i)) = (other, &check.have.input) {
                 cmd.args(["--override-input", &i.name, &t.url, "--refresh"]);
             }
             cmd.args(["--apply", expr])
                 .arg(format!("{dir}#nixosConfigurations"));
         }
     }
+    match config {
+        _ if other.is_some() => {
+            cmd.args(["--option", "connect-timeout", "20"]);
+        }
+        Config::File => crate::flake::no_network(&mut cmd),
+        Config::Flake { .. } => crate::flake::offline(&mut cmd),
+    }
     let whole = target.is_some_and(|t| t.kind == Kind::Rebuild);
-    cmd.args(["--option", "connect-timeout", "20"])
-        .env("NIX_TREK_WHOLE", if whole { "1" } else { "" })
+    cmd.env("NIX_TREK_WHOLE", if whole { "1" } else { "" })
         .env("NIX_TREK_CHECKS", if checks { "1" } else { "" });
     crate::installed::read(cmd)
 }

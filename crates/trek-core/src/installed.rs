@@ -278,20 +278,27 @@ impl Evaluated {
     }
 }
 
-/// Has Nix evaluate the config, read-only: nothing is built. Takes seconds.
+/// Has Nix evaluate the config, read-only and offline: nothing is built or
+/// downloaded. Takes seconds.
 pub fn read_config(config: &Config) -> Result<Origins, String> {
-    let reader = Reader::new(config)?;
+    let reader = Reader::new(config).map_err(|e| explain(config, &e, true))?;
     let evaluate = |switches: bool| -> Result<Origins, String> {
         let mut cmd = reader.command();
         cmd.args(["--expr", include_str!("origins.nix")])
-            .args(["--option", "substitute", "false"])
             .env("NIX_TREK_SWITCHES", if switches { "1" } else { "" });
         let e: Evaluated = read(cmd)?;
         Ok(e.origins())
     };
     // Looking for the switches walks every option, and a config can have
-    // one that breaks when looked at; the rest works without them.
-    evaluate(true).or_else(|_| evaluate(false))
+    // one that breaks when looked at; the rest works without them. Asking
+    // for less doesn't help when something has to be downloaded.
+    let fewer = |e: String| match crate::update::is_fetching(&e) {
+        true => Err(e),
+        false => evaluate(false),
+    };
+    evaluate(true)
+        .or_else(fewer)
+        .map_err(|e| explain(config, &e, true))
 }
 
 /// A command that has Nix evaluate something of a config's, as JSON, and
@@ -322,7 +329,8 @@ pub(crate) fn reader(config: &Config) -> Command {
 /// Makes `reader`s for what needs the flake itself, its inputs and where
 /// its files are, rather than only its systems: those take
 /// `builtins.getFlake` of the flake as Nix resolves it from its folder,
-/// asked once.
+/// asked once. They are kept offline: they can't download, and nothing
+/// they read can leave.
 pub(crate) struct Reader<'a> {
     config: &'a Config,
     /// `None` for `Config::File`.
@@ -340,10 +348,13 @@ impl<'a> Reader<'a> {
 
     pub fn command(&self) -> Command {
         let mut c = reader(self.config);
-        if let Some(f) = &self.flake {
-            c.arg("--offline").env("NIX_TREK_FLAKE_URL", &f.url);
+        match &self.flake {
+            Some(f) => {
+                c.env("NIX_TREK_FLAKE_URL", &f.url);
+                crate::flake::offline(&mut c);
+            }
+            None => crate::flake::no_network(&mut c),
         }
-        c.args(["--option", "tarball-ttl", "4294967295"]);
         c
     }
 }
@@ -369,6 +380,42 @@ pub(crate) fn complaint(stderr: &str) -> String {
         .rfind(|l| !l.is_empty());
     let last = last.map(|l| l.trim_end_matches(" Definition values:"));
     printable(last.unwrap_or("Nix could not evaluate it"))
+}
+
+/// Nix's complaint about a config, with what to do about it when it's one
+/// of the usual ones.
+/// `offline`: read so, and so not able to download what it needs.
+pub(crate) fn explain(config: &Config, error: &str, offline: bool) -> String {
+    let quoted = |after: &str| {
+        let rest = &error[error.find(after)? + after.len()..];
+        Some(rest[..rest.find('\'')?].to_string())
+    };
+    // Nothing goes over the network: see `flake::offline`.
+    let needs = quoted("unable to download '").or_else(|| {
+        let (_, rest) = error.split_once("Failed to fetch git repository ")?;
+        let url = rest.split_whitespace().next()?;
+        error.contains("not allowed").then(|| url.to_string())
+    });
+    if let Some(url) = needs.filter(|_| offline) {
+        let of = match config {
+            Config::File => String::new(),
+            Config::Flake { dir, name } => format!(
+                " --flake {}",
+                crate::commands::quote(&format!("{dir}#{name}"))
+            ),
+        };
+        return format!(
+            "it needs {}, which isn't on this machine yet, and nix-trek doesn't download \
+             anything to read it. `nixos-rebuild dry-build{of}` gets it.",
+            printable(&url)
+        );
+    }
+    complaint_line(error)
+}
+
+/// Nix's complaint, made one printable line.
+fn complaint_line(error: &str) -> String {
+    printable(&error.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
 /// The `system-path` (all its packages) of the running system.
@@ -908,6 +955,34 @@ mod tests {
         let s = "error:\n  … while evaluating\n   at x.nix\n\n   error: undefined variable 'foo'\n   at y.nix:1:2";
         assert_eq!(complaint(s), "undefined variable 'foo'");
         assert_eq!(complaint(""), "Nix could not evaluate it");
+    }
+
+    #[test]
+    fn errors_say_what_to_do() {
+        let flake = Config::Flake {
+            dir: "/home/me/nixos".into(),
+            name: "pc".into(),
+        };
+        let e = "Failed to open archive (Source threw exception: error: unable to download \
+                 'https://x.org/m.tar.gz': Could not connect to server (7) Failed to connect \
+                 to x.org port 443 via 127.0.0.1 after 0 ms)";
+        let said = explain(&flake, e, true);
+        assert!(
+            said.starts_with("it needs https://x.org/m.tar.gz, which isn't"),
+            "{said}"
+        );
+        assert!(
+            said.contains("nixos-rebuild dry-build --flake '/home/me/nixos#pc'"),
+            "{said}"
+        );
+        assert!(!explain(&Config::File, e, true).contains("--flake"));
+        // Online, a failed download is just that.
+        assert!(explain(&flake, e, false).starts_with("Failed to open archive"));
+        let e =
+            "Failed to fetch git repository ssh://git@x.org/m : fatal: transport 'ssh' not allowed";
+        assert!(explain(&flake, e, true).starts_with("it needs ssh://git@x.org/m,"));
+        let e = "opening file '/etc/shadow': Permission denied";
+        assert_eq!(explain(&flake, e, true), e);
     }
 
     #[test]
