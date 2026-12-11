@@ -1092,6 +1092,13 @@ pub fn go_to(
             "Goes back to the nixpkgs of then. Your system stays as it is until you rebuild it.",
             "changes which nixpkgs a rebuild uses",
         )],
+        ChannelsGeneration { profile: name, .. } if name.starts_with("your ") => vec![one(
+            "switch",
+            format!("nix-channel --rollback {generation}"),
+            "Goes back to the nixpkgs of then. What you installed stays as it is until you \
+             install, or switch Home Manager, again.",
+            "changes which nixpkgs your own nix-env, nix-shell and home-manager use",
+        )],
         _ => vec![],
     }
 }
@@ -1345,5 +1352,35 @@ mod tests {
             .unwrap(),
             "nix profile history --profile /home/u/.local/state/nix/profiles/profile"
         );
+    }
+
+    /// A generation of the profile at `dir/name`, as nix-trek finds it.
+    fn generation(dir: &str, name: &str, n: u32) -> (crate::history::Profile, crate::roots::Root) {
+        let ctx = crate::roots::Context {
+            home: Some("/home/me".into()),
+            ..Default::default()
+        };
+        let link = format!("{dir}/{name}-{n}-link");
+        let target = format!("/nix/store/{}-x", "a".repeat(32));
+        let root = crate::roots::classify(&link, target, &ctx);
+        let p = crate::history::Profile {
+            name: crate::report::generation_of(&root.kind).unwrap().0,
+            path: format!("{dir}/{name}"),
+            generations: vec![],
+        };
+        (p, root)
+    }
+
+    #[test]
+    fn your_own_channels_can_go_back() {
+        let s = sys(true);
+        let (p, root) = generation("/home/me/.local/state/nix/profiles", "channels", 1);
+        let steps = go_to(&s, &p, 1, &root);
+        let command = steps[0].1.command.as_deref();
+        assert_eq!(command, Some("nix-channel --rollback 1"));
+        assert!(!steps[0].1.needs_root);
+        let (p, root) = generation("/nix/var/nix/profiles/per-user/root", "channels", 1);
+        let command = go_to(&s, &p, 1, &root)[0].1.command.clone();
+        assert_eq!(command.as_deref(), Some("sudo nix-channel --rollback 1"));
     }
 }

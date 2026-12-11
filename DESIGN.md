@@ -781,7 +781,8 @@ columns light up.
 - `x`: delete generation, with a preview of what it frees alone first.
 
 **Going back** (2026-12-11): `c` on a generation leads with the commands to
-switch to it, for a system, a profile, Home Manager or root's channels. For a
+switch to it, for a system, a profile, Home Manager, root's channels or your
+own. For a
 system "try it" comes first: it lasts until a restart. It says that the config
 stays as it is, so that the next rebuild undoes it.
 
