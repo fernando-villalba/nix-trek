@@ -509,8 +509,10 @@ let
                 ])
                 && !within "/nix/store" real.text;
             in
+            # Not looked at when what options come to isn't: a default can
+            # take something built first, which stops Nix outright.
             if clear || !(o ? defaultText) then
-              (if real == unknown then (if o ? default then show o.default else null) else real)
+              (if real == unknown then null else real)
             else
               attempt null {
                 kind = "text";

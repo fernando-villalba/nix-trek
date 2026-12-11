@@ -312,3 +312,25 @@ fn a_part_of_an_option_has_its_own_description() {
     // Freeform: only its option is known.
     assert_eq!(about("services.openssh.settings.Mine"), (None, None));
 }
+
+#[test]
+#[ignore]
+fn a_default_built_first_leaves_the_rest_readable() {
+    if !nixos() {
+        return;
+    }
+    // Never built: a name of its own.
+    let unique = format!("trek-ifd-{}", std::process::id());
+    let f = flake(
+        "  imports = [ ./my.nix ];\n  my.x = \"a\";\n",
+        &[(
+            "my.nix",
+            &format!(
+                "{{ lib, pkgs, ... }}: {{ options.my.x = lib.mkOption {{ type = lib.types.str; default = builtins.readFile (pkgs.runCommand \"{unique}\" {{ }} \"echo > $out\"); }}; }}\n"
+            ),
+        )],
+    );
+    let c = read(&f).expect("read in part");
+    assert!(c.problem.is_some());
+    assert!(all(&c).contains(&"configuration.nix: my.x".to_string()));
+}
