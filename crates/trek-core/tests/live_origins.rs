@@ -309,3 +309,33 @@ fn a_rebuild_preview_names_what_home_manager_installs() {
     assert!(names.contains(&"figlet"), "{names:?}");
     assert!(!names.contains(&"home-manager-path"), "{names:?}");
 }
+
+#[test]
+#[ignore]
+fn what_is_built_already_can_be_read_from() {
+    if !nixos() {
+        return;
+    }
+    // Import from derivation (Stylix's themes), of something built already.
+    let unique = format!("trek-live-ifd-{}", std::process::id());
+    let text = format!(
+        r#"(import {} {{ }}).writeText "{unique}" "{unique}""#,
+        nixpkgs()
+    );
+    let built = Command::new("nix-build")
+        .args(["--no-out-link", "--expr", &text])
+        .output()
+        .expect("run nix-build");
+    assert!(built.status.success(), "{built:?}");
+    let f = flake(
+        &format!(
+            r#"
+  environment.systemPackages =
+    lib.optional (builtins.readFile (pkgs.writeText "{unique}" "{unique}") == "{unique}") pkgs.figlet;
+"#
+        ),
+        &[],
+    );
+    let o = read(&f, "pc").expect("read");
+    assert!(o.by.contains_key("figlet"));
+}

@@ -494,8 +494,10 @@ definition of `environment.systemPackages`, the file it is in.
   then is anything remembered (`~/.cache/nix-trek`, never as root), and a
   store path never changes, so it stays true. When it isn't, the two
   groups about unapplied changes appear.
-- **Read-only.** Nothing is built: `--readonly-mode`, no import from
-  derivation, no substitutes. An ordinary config is read when the page
+- **Read-only.** Nothing is built: `--readonly-mode`, no build jobs and
+  no remote builders, no substitutes. Import from derivation (Stylix's
+  themes) reads what is built already; what would need building first
+  says so, and that `nixos-rebuild dry-build` builds it. An ordinary config is read when the page
   opens (1.6 s on the dev VM). **A flake waits for Enter**, because Nix
   copies its files into the store to read it (checked: one path, even with
   `--read-only`), as a rebuild does; it runs offline.
@@ -1369,7 +1371,8 @@ An update is **your next generation**, so that's where it is: the row
 - **How:** the same config, evaluated with another nixpkgs "just this
   once": `-I nixpkgs=…` with channels, `--override-input` and
   `--no-write-lock-file` with a flake (`preview.nix`). Read-only: nothing
-  is built, no import from derivation, no file of yours is written.
+  is built (import from derivation reads only what is built already), no
+  file of yours is written.
 - **Pure, as a rebuild is.** A flake's systems are read as
   `nixos-rebuild --flake` reads them, without `--impure`, so a config that
   reads files outside its flake fails here as it would there. Then it is

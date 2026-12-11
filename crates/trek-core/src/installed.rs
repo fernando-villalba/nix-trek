@@ -463,7 +463,10 @@ pub(crate) fn reader(config: &Config) -> Command {
                 .args(["eval", "--json", "--read-only", "--no-write-lock-file"]);
         }
     }
-    c.args(["--option", "allow-import-from-derivation", "false"])
+    // Import from derivation reads what is built already and builds
+    // nothing: no local build jobs, no remote builders.
+    c.args(["--option", "max-jobs", "0"])
+        .args(["--option", "builders", ""])
         .env_remove("NIX_TREK_FLAKE_URL")
         .stdin(std::process::Stdio::null());
     c
@@ -549,13 +552,23 @@ pub(crate) fn explain(config: &Config, error: &str, offline: bool) -> String {
         let url = rest.split_whitespace().next()?;
         error.contains("not allowed").then(|| url.to_string())
     });
+    let of = match config {
+        Config::File => String::new(),
+        Config::Flake { dir, name, .. } => {
+            format!(" --flake {}", quote(&format!("{dir}#{name}")))
+        }
+    };
+    // A file read while evaluating that has to be built first (import from
+    // derivation): Nix says it can't build, or that the recipe isn't in
+    // the store, when it's read-only.
+    let recipe = quoted("path '").filter(|p| p.ends_with(".drv") && error.contains("is not valid"));
+    if error.contains("nable to start any build") || recipe.is_some() {
+        return format!(
+            "reading it takes something built first (import from derivation), and nix-trek \
+             builds nothing to read it. `nixos-rebuild dry-build{of}` builds it."
+        );
+    }
     if let Some(url) = needs.filter(|_| offline) {
-        let of = match config {
-            Config::File => String::new(),
-            Config::Flake { dir, name, .. } => {
-                format!(" --flake {}", quote(&format!("{dir}#{name}")))
-            }
-        };
         return format!(
             "it needs {}, which isn't on this machine yet, and nix-trek doesn't download \
              anything to read it. `nixos-rebuild dry-build{of}` gets it.",
@@ -1478,6 +1491,15 @@ mod tests {
         // Not in the flake's folder: Nix's word alone.
         let e = "opening file '/etc/shadow': Permission denied";
         assert_eq!(explain(&flake, e, true), e);
+        // Something to build first, which nix-trek doesn't.
+        for e in [
+            "Unable to start any build; either increase '--max-jobs' or enable remote builds.",
+            "path '/nix/store/1zqm-trek-ifd.drv' is not valid",
+        ] {
+            let said = explain(&flake, e, true);
+            assert!(said.contains("import from derivation"), "{said}");
+            assert!(said.contains("nixos-rebuild dry-build --flake"), "{said}");
+        }
     }
 
     #[test]
