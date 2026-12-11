@@ -1306,6 +1306,10 @@ the screens.
   generation, and a root that frees nothing alone.
 - `nix-trek why`, `nix-trek needs` and `nix-trek closure` (section 8),
   with `--json`.
+- The inspector says where a path **came from**: the cache that signed it,
+  built on this machine, files put in as they are, or copied here unsigned.
+  It is never a warning: what came with an installer or a machine image is
+  unsigned and fine. `c` has `nix store verify` for whoever wants to check.
 - The inspector shows where a path sits, each line with its direction:
   `↑ kept alive by` N roots at any depth, `↑ used by` N paths directly
   (its parents), `↓ needs` N paths directly (its children). Three

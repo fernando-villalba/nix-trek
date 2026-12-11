@@ -155,6 +155,7 @@ argument can be a store path, a path inside one, a symlink into the store
   "name": "python3-3.13.12",
   "size_bytes": 115343360,
   "closure_bytes": 199229440, "closure_paths": 22,
+  "came_from": {"kind": "cache", "cache": "cache.nixos.org"},
   "garbage": false,
   "held_by": [ { "description": "system, generation 3 (current)", "…": "a holder, as in roots" } ],
   "direct_users": [ {"path": "/nix/store/…-git-2.51.2", "name": "git-2.51.2", "size_bytes": 56540160} ],
@@ -172,6 +173,10 @@ argument can be a store path, a path inside one, a symlink into the store
   ]
 }
 ```
+
+`came_from.kind` is `cache` (signed by the one named), `built` (on this
+machine), `files` (put in the store as they are) or `copied` (unsigned, and
+not from here: what came with an installer or a machine image, say).
 
 Each entry in `commands` is what the TUI's `c` dialog shows: `command`
 (null when Nix has nothing close), `note`, `what` (one sentence), `parts`

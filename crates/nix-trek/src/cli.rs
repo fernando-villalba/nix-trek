@@ -860,6 +860,7 @@ pub fn impact(l: &Loaded, id: u32, p: &Painter, plain: bool) -> String {
             "frees_if_holders_removed_bytes\t{}",
             d.frees_if_holders_removed_bytes
         );
+        let _ = writeln!(o, "came_from\t{}", l.snapshot.came_from(id).describe());
         for h in &d.held_by {
             let _ = writeln!(o, "held_by\t{}\t{}", h.target, h.description);
         }
@@ -881,6 +882,10 @@ pub fn impact(l: &Loaded, id: u32, p: &Painter, plain: bool) -> String {
         bytes(d.closure_bytes),
         plural(d.closure_paths as u64, "path", "paths")
     );
+    if !l.snapshot.is_derivation(id) {
+        let from = l.snapshot.came_from(id).describe();
+        let _ = writeln!(o, "came from: {from}");
+    }
     let _ = writeln!(o);
     if d.garbage {
         let _ = writeln!(

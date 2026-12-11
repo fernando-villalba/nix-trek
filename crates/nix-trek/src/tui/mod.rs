@@ -792,6 +792,7 @@ mod tests {
         use trek_core::store::{RawPath, Snapshot};
         let name = |c: char, n: &str| format!("{}-{n}", c.to_string().repeat(32));
         let raw = |c: char, n: &str, refs: Vec<String>| RawPath {
+            came_from: Default::default(),
             name: name(c, n),
             nar_size: 2048,
             registration_time: 0,

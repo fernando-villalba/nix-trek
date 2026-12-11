@@ -235,6 +235,7 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
             add(&group, "all", commands::requisites(&full));
             add(&group, "size", commands::closure(sys, &full));
             add(&group, "roots", commands::roots_of(&full));
+            add(&group, "check", commands::verify(sys, &full));
             if let Some(drv) = trek_core::build::recipe(s, p) {
                 add(
                     &group,

@@ -579,6 +579,11 @@ pub(super) fn path_card<'a>(
             format!("{} ago", age(now().saturating_sub(reg as u64))),
         ));
     }
+    // Nix writes recipes itself: that says nothing.
+    if !s.is_derivation(p) {
+        let from = s.came_from(p).describe().to_string();
+        out.push(kv(t, "came from", from));
+    }
     // Where it sits in the graph, each line with its direction: up to the
     // roots (any depth), up one step to its parents, down one step to its
     // children. These are three different counts; labelling the direction

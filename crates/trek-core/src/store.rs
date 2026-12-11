@@ -64,6 +64,61 @@ pub fn name_of(base: &str) -> &str {
     base.get(33..).unwrap_or(base)
 }
 
+/// How a path got here, as far as Nix wrote down.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum CameFrom {
+    /// Signed by a cache: "cache.nixos.org".
+    Cache(String),
+    /// Built on this machine.
+    Built,
+    /// Files put in the store as they are: a config, a copy of nixpkgs.
+    Files,
+    /// None of that: unsigned, and not from here.
+    #[default]
+    Copied,
+}
+
+impl CameFrom {
+    /// From the columns of Nix's database, or the fields of its JSON.
+    fn new(built: bool, signature: Option<&str>, files: bool) -> CameFrom {
+        match signature.and_then(signer) {
+            _ if built => CameFrom::Built,
+            Some(s) => CameFrom::Cache(crate::roots::printable(s)),
+            None if files => CameFrom::Files,
+            None => CameFrom::Copied,
+        }
+    }
+
+    pub fn describe(&self) -> &str {
+        match self {
+            CameFrom::Cache(s) => s,
+            CameFrom::Built => "built on this machine",
+            CameFrom::Files => "files, not a build",
+            CameFrom::Copied => "copied here, unsigned",
+        }
+    }
+
+    /// What JSON calls it.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            CameFrom::Cache(_) => "cache",
+            CameFrom::Built => "built",
+            CameFrom::Files => "files",
+            CameFrom::Copied => "copied",
+        }
+    }
+}
+
+/// `cache.nixos.org-1:base64…` → `cache.nixos.org`.
+fn signer(signature: &str) -> Option<&str> {
+    let key = signature.split_once(':')?.0;
+    let name = match key.rsplit_once('-') {
+        Some((n, v)) if !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()) => n,
+        _ => key,
+    };
+    (!name.is_empty()).then_some(name)
+}
+
 /// Every valid store path, as dense ids `0..len()`.
 #[derive(Debug, Default)]
 pub struct Snapshot {
@@ -78,6 +133,9 @@ pub struct Snapshot {
     pub refs: Csr,
     /// `(drv, output)` pairs where both are valid: what each `.drv` builds.
     pub drv_outputs: Vec<(u32, u32)>,
+    /// How each path got here: an index into `origins`.
+    came_from: Vec<u8>,
+    origins: Vec<CameFrom>,
     by_hash: HashMap<[u8; 32], u32>,
     pub source: Option<Source>,
     /// Set when the database could not be used and the nix command was.
@@ -98,6 +156,7 @@ pub struct RawPath {
     pub registration_time: i64,
     pub deriver: Option<String>,
     pub references: Vec<String>,
+    pub came_from: CameFrom,
 }
 
 impl Snapshot {
@@ -142,6 +201,23 @@ impl Snapshot {
     /// Whether `display_name` isn't what Nix calls it.
     pub fn renamed(&self, id: u32) -> bool {
         self.labels.contains_key(&id)
+    }
+
+    pub fn came_from(&self, id: u32) -> &CameFrom {
+        let i = self.came_from[id as usize];
+        self.origins.get(i as usize).unwrap_or(&CameFrom::Copied)
+    }
+
+    fn push_came_from(&mut self, c: CameFrom) {
+        let i = match self.origins.iter().position(|o| *o == c) {
+            Some(i) => i,
+            None => {
+                self.origins.push(c);
+                self.origins.len() - 1
+            }
+        };
+        // A few caches at most; past that, it isn't worth knowing.
+        self.came_from.push(u8::try_from(i).unwrap_or(u8::MAX));
     }
 
     /// Copies of nixpkgs go by "source" or "nixos-25.11…": says what they
@@ -270,6 +346,7 @@ impl Snapshot {
             s.names.push(p.name.clone().into_boxed_str());
             s.nar_size.push(p.nar_size);
             s.registration_time.push(p.registration_time);
+            s.push_came_from(p.came_from.clone());
         }
         let mut edges = Vec::new();
         for (i, p) in raw.iter().enumerate() {
@@ -336,8 +413,10 @@ fn read_database(conn: &rusqlite::Connection) -> rusqlite::Result<Snapshot> {
     let mut deriver_hash: Vec<Option<[u8; 32]>> = Vec::with_capacity(cap);
     let mut id_to_index: Vec<u32> = Vec::new();
     {
-        let mut stmt =
-            tx.prepare("SELECT id, path, narSize, registrationTime, deriver FROM ValidPaths")?;
+        let mut stmt = tx.prepare(
+            "SELECT id, path, narSize, registrationTime, deriver, ultimate, sigs, ca
+                 FROM ValidPaths",
+        )?;
         let mut rows = stmt.query([])?;
         while let Some(row) = rows.next()? {
             let id = row.get::<_, i64>(0)? as usize;
@@ -345,6 +424,14 @@ fn read_database(conn: &rusqlite::Connection) -> rusqlite::Result<Snapshot> {
             let nar: Option<i64> = row.get(2)?;
             let reg: Option<i64> = row.get(3)?;
             let deriver = row.get_ref(4)?.as_str_or_null()?;
+            let built = row.get::<_, Option<i64>>(5)?.unwrap_or(0) != 0;
+            let signature = row.get_ref(6)?.as_str_or_null()?;
+            let ca = row.get_ref(7)?.as_str_or_null()?;
+            s.push_came_from(CameFrom::new(
+                built,
+                signature,
+                ca.is_some_and(|c| !c.is_empty()),
+            ));
             if id >= id_to_index.len() {
                 id_to_index.resize(id + 1, NONE);
             }
@@ -407,7 +494,18 @@ pub fn parse_path_info_json(bytes: &[u8]) -> Result<Vec<RawPath>, String> {
         serde_json::from_slice(bytes).map_err(|e| format!("bad JSON from nix path-info: {e}"))?;
     let record = |name: &str, obj: &Value| -> Option<RawPath> {
         let obj = obj.as_object()?;
+        // Text, or since format 3 an object.
+        let first = obj.get("signatures").and_then(|s| s.get(0));
+        let signature = first.and_then(|s| match s.get("keyName") {
+            Some(k) => k.as_str().map(|k| format!("{k}:")),
+            None => s.as_str().map(String::from),
+        });
         Some(RawPath {
+            came_from: CameFrom::new(
+                obj.get("ultimate").and_then(Value::as_bool) == Some(true),
+                signature.as_deref(),
+                obj.get("ca").is_some_and(|c| !c.is_null()),
+            ),
             name: base_of(name).to_string(),
             nar_size: obj.get("narSize").and_then(Value::as_u64).unwrap_or(0),
             registration_time: obj
@@ -475,8 +573,8 @@ mod tests {
              CREATE TABLE DerivationOutputs (drv integer not null, id text not null,
                path text not null, primary key (drv, id));
              INSERT INTO ValidPaths VALUES
-               (3, '{hello}', '', 1700000000, '{drv}', 100, 0, '', ''),
-               (7, '{glibc}', '', 0, NULL, 2000, 0, '', ''),
+               (3, '{hello}', '', 1700000000, '{drv}', 100, 1, '', 'fixed:x'),
+               (7, '{glibc}', '', 0, NULL, 2000, NULL, 'cache.nixos.org-1:ab== me-1:cd==', NULL),
                (9, '{drv}', '', 0, '/nix/store/{gone}-x.drv', NULL, 0, '', '');
              INSERT INTO Refs VALUES (3, 3), (3, 7), (9, 7), (3, 1000);
              INSERT INTO DerivationOutputs VALUES (9, 'out', '{hello}'), (9, 'doc', '{missing}');",
@@ -500,6 +598,12 @@ mod tests {
         assert_eq!(s.refs.succ(hello), [glibc]);
         assert_eq!(s.drv_outputs, [(drv, hello)]);
         assert_eq!(s.registration_time[hello as usize], 1_700_000_000);
+        assert_eq!(*s.came_from(hello), CameFrom::Built);
+        assert_eq!(
+            *s.came_from(glibc),
+            CameFrom::Cache("cache.nixos.org".into())
+        );
+        assert_eq!(*s.came_from(drv), CameFrom::Copied);
     }
 
     const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-hello-2.12.3";
@@ -556,6 +660,31 @@ mod tests {
     }
 
     #[test]
+    fn what_nix_wrote_says_where_a_path_came_from() {
+        let new = CameFrom::new;
+        let cache = |s: &str| CameFrom::Cache(s.into());
+        assert_eq!(
+            new(false, Some("a-b.cachix.org-1:x"), false),
+            cache("a-b.cachix.org")
+        );
+        assert_eq!(new(false, Some("mine:x"), true), cache("mine"));
+        // Signed with your own key, perhaps, but built here.
+        assert_eq!(new(true, Some("mine:x"), true), CameFrom::Built);
+        assert_eq!(new(false, Some(""), true), CameFrom::Files);
+        assert_eq!(new(false, None, false), CameFrom::Copied);
+        // As the nix command says it, old and new.
+        for sig in [r#""k-1:x""#, r#"{"keyName":"k-1","sig":"x"}"#] {
+            let json = format!(
+                r#"{{"/nix/store/{A}":{{"signatures":[{sig}],"ca":null}},
+                    "/nix/store/{B}":{{"ultimate":true,"signatures":[]}}}}"#
+            );
+            let s = Snapshot::from_raw(parse_path_info_json(json.as_bytes()).unwrap(), &[]);
+            assert_eq!(*s.came_from(s.lookup(A).unwrap()), cache("k"));
+            assert_eq!(*s.came_from(s.lookup(B).unwrap()), CameFrom::Built);
+        }
+    }
+
+    #[test]
     fn uri_escaping() {
         assert_eq!(
             uri_escape("/nix/var/nix/db/db.sqlite"),
@@ -568,6 +697,7 @@ mod tests {
     fn lookup_accepts_subpaths() {
         let s = Snapshot::from_raw(
             vec![RawPath {
+                came_from: Default::default(),
                 name: A.into(),
                 nar_size: 1,
                 registration_time: 0,

@@ -445,6 +445,7 @@ pub struct ImpactDoc {
     pub size_bytes: u64,
     pub closure_bytes: u64,
     pub closure_paths: u32,
+    pub came_from: CameFromDoc,
     /// Nothing keeps it; gc would delete it.
     pub garbage: bool,
     /// The roots keeping it alive.
@@ -461,6 +462,15 @@ pub struct ImpactDoc {
     pub commands: Vec<Shown>,
 }
 
+/// How a path got here.
+#[derive(Debug, Serialize)]
+pub struct CameFromDoc {
+    /// "cache", "built", "files" or "copied".
+    pub kind: &'static str,
+    /// Who signed it.
+    pub cache: Option<String>,
+}
+
 pub fn impact_doc(l: &Loaded, path: u32) -> ImpactDoc {
     let i: Impact = impact(&l.snapshot, &l.analysis, path);
     let full = l.snapshot.full_path(path);
@@ -472,6 +482,16 @@ pub fn impact_doc(l: &Loaded, path: u32) -> ImpactDoc {
         size_bytes: l.snapshot.nar_size[path as usize],
         closure_bytes: i.closure_bytes,
         closure_paths: i.closure_paths,
+        came_from: {
+            let c = l.snapshot.came_from(path);
+            CameFromDoc {
+                kind: c.kind(),
+                cache: match c {
+                    crate::store::CameFrom::Cache(s) => Some(s.clone()),
+                    _ => None,
+                },
+            }
+        },
         garbage: i.garbage,
         held_by: i.held_by.iter().map(|&h| holder_doc(l, h)).collect(),
         direct_users: i
@@ -490,6 +510,7 @@ pub fn impact_doc(l: &Loaded, path: u32) -> ImpactDoc {
             commands::roots_of(&full),
             commands::referrers(&full),
             commands::closure(&l.system, &full),
+            commands::verify(&l.system, &full),
         ],
         path: full,
     }

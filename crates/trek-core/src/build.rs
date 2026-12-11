@@ -79,6 +79,7 @@ mod tests {
 
     fn raw(c: char, n: &str, size: u64, refs: &[(char, &str)]) -> RawPath {
         RawPath {
+            came_from: Default::default(),
             name: name(c, n),
             nar_size: size,
             registration_time: 0,

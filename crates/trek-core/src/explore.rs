@@ -360,6 +360,7 @@ mod tests {
                 let k = next() % 4;
                 let refs = (0..k).map(|_| name(next() % n)).collect();
                 crate::store::RawPath {
+                    came_from: Default::default(),
                     name: name(i),
                     nar_size: 1 + (next() % 1000) as u64,
                     registration_time: 0,

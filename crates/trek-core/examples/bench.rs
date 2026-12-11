@@ -66,7 +66,7 @@ fn build(n: usize, dir: &std::path::Path, db: &std::path::Path) {
     };
     let tx = conn.transaction().unwrap();
     {
-        let mut ins = tx.prepare("INSERT INTO ValidPaths (id, path, hash, registrationTime, narSize) VALUES (?1, ?2, '', 0, ?3)").unwrap();
+        let mut ins = tx.prepare("INSERT INTO ValidPaths (id, path, hash, registrationTime, narSize, sigs) VALUES (?1, ?2, '', 0, ?3, 'cache.nixos.org-1:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef012345==')").unwrap();
         let mut refs = tx
             .prepare("INSERT OR IGNORE INTO Refs VALUES (?1, ?2)")
             .unwrap();

@@ -336,6 +336,7 @@ mod tests {
             .map(|i| {
                 let k = next() % 3;
                 crate::store::RawPath {
+                    came_from: Default::default(),
                     name: name(i),
                     nar_size: 1 + (next() % 1000) as u64,
                     registration_time: 0,

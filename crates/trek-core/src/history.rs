@@ -359,6 +359,7 @@ mod tests {
     fn a_generation_says_what_it_changed() {
         let name = |c: char, n: &str| format!("{}-{n}", c.to_string().repeat(32));
         let raw = |c: char, n: &str, refs: &[(char, &str)]| RawPath {
+            came_from: Default::default(),
             name: name(c, n),
             nar_size: 100,
             registration_time: 0,

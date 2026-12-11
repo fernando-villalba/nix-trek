@@ -172,6 +172,26 @@ pub fn profile_packages(sys: &System) -> Shown {
     )
 }
 
+/// Whether a path is what it should be.
+pub fn verify(sys: &System, path: &str) -> Shown {
+    let mut parts = flag_part(sys);
+    parts.push(part(
+        "store verify",
+        "checks its contents haven't changed, and who vouches for it",
+    ));
+    shown(
+        format!("{} store verify {}", nix(sys), quote(path)),
+        None,
+        "Complains if something is wrong. All is well when its contents are intact and it was built here, or signed \
+         by a cache you trust.",
+        parts,
+    )
+    .differs(
+        "It calls what came with an installer or a machine image \"untrusted\": only that nobody \
+         signed it.",
+    )
+}
+
 /// The paths gc would delete.
 pub fn garbage() -> Shown {
     shown(
