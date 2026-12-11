@@ -347,13 +347,15 @@ let
       # One without a file goes by the file that brings it in: "x.nix:anon-1".
       hasFile = f: builtins.match ".*:anon-[0-9]+" f == null;
       files = unique (map file (builtins.filter (f: mine f && hasFile f) all));
-      args =
-        (from._module.args or { })
-        // {
-          inherit pkgs lib;
-          modulesPath = "${nixpkgs}/nixos/modules";
-        }
-        // (from._module.specialArgs or { })
+      # As NixOS calls them: with the lib the config was made with (an
+      # extended one too), and Home Manager's own pkgs when it has one.
+      args = {
+        inherit pkgs;
+        lib = from.lib or lib;
+        modulesPath = "${nixpkgs}/nixos/modules";
+      }
+      // (from._module.args or { })
+      // (from._module.specialArgs or { })
         // {
           inherit (from) config options;
         };

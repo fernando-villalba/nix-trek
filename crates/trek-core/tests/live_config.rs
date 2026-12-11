@@ -175,3 +175,38 @@ fn a_module_in_a_wrapper_is_read() {
         assert!(all.contains(&s.to_string()), "{all:?}");
     }
 }
+
+#[test]
+#[ignore]
+fn modules_get_the_lib_the_config_was_made_with() {
+    if !nixos() {
+        return;
+    }
+    let flake_nix = format!(
+        r#"{{
+  inputs.nixpkgs.url = "path:{}";
+  outputs = {{ nixpkgs, ... }}:
+    let lib = nixpkgs.lib.extend (f: p: {{ mine = "x.org"; }});
+    in {{
+      nixosConfigurations.pc = lib.nixosSystem {{
+        system = "{}-linux";
+        modules = [ ./configuration.nix ];
+      }};
+    }};
+}}
+"#,
+        nixpkgs(),
+        std::env::consts::ARCH,
+    );
+    let f = flake(
+        "  networking.domain = lib.mine;\n",
+        &[("flake.nix", &flake_nix)],
+    );
+    let c = read(&f).expect("read");
+    assert_eq!(c.problem, None);
+    let all = all(&c);
+    assert!(
+        all.contains(&"configuration.nix: networking.domain".to_string()),
+        "{all:?}"
+    );
+}
