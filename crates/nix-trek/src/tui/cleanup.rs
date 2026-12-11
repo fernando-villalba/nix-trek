@@ -335,10 +335,11 @@ pub fn rows(d: &Loaded, facts: &Facts) -> Vec<Row> {
     }
     // Read downwards: what goes, what else could, and the button.
     let mut rows = vec![Row::Bucket(super::app::Bucket::Garbage)];
-    if d.system.boot.as_ref().is_some_and(|b| b.nearly_full()) {
-        rows.push(Row::Note(
-            "▲ /boot is nearly full: old generations take room there".into(),
-        ));
+    if let Some(b) = d.system.boot.as_ref().filter(|b| b.nearly_full()) {
+        rows.push(Row::Note(format!(
+            "▲ {} is nearly full: old generations take room there",
+            b.path
+        )));
     }
     match (
         choices.iter().any(|c| c.may_go()),

@@ -49,7 +49,9 @@ pub struct Boot {
 
 impl Boot {
     fn detect() -> Option<Boot> {
-        let boot = ["/boot", "/efi", "/boot/efi"];
+        let switch = std::fs::read("/run/current-system/bin/switch-to-configuration");
+        let switch = switch.unwrap_or_default();
+        let boot = kernel_folders(&String::from_utf8_lossy(&switch));
         let (path, free_bytes) = boot.iter().find_map(|p| Some((*p, free_on(p)?)))?;
         let size = |f: &str| {
             let m = std::fs::metadata(format!("/run/current-system/{f}"));
@@ -66,6 +68,17 @@ impl Boot {
     /// ones that are there.
     pub fn nearly_full(&self) -> bool {
         self.kernel_bytes > 0 && self.free_bytes < self.kernel_bytes * 3 / 2
+    }
+}
+
+/// Where kernels may be copied to, going by the bootloader the system's
+/// `switch-to-configuration` installs. GRUB keeps them in /boot: an EFI
+/// partition at /boot/efi or /efi holds only GRUB itself.
+fn kernel_folders(switch: &str) -> &'static [&'static str] {
+    if switch.contains("install-grub") {
+        &["/boot"]
+    } else {
+        &["/boot", "/efi", "/boot/efi"]
     }
 }
 
@@ -277,6 +290,15 @@ unsafe extern "C" {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grubs_efi_partition_holds_no_kernels() {
+        let grub = "export INSTALL_BOOTLOADER='/nix/store/clnf-install-grub.sh'";
+        assert_eq!(kernel_folders(grub), ["/boot"]);
+        let other = "export INSTALL_BOOTLOADER='/nix/store/abcd-systemd-boot'";
+        assert!(kernel_folders(other).contains(&"/boot/efi"));
+        assert!(kernel_folders("").contains(&"/boot/efi"));
+    }
 
     #[test]
     fn a_boot_partition_is_one_of_its_own() {

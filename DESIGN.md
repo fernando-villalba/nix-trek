@@ -520,6 +520,9 @@ definition of `environment.systemPackages`, the file it is in.
 - **/boot** (2026-12-11): with a boot partition of its own, home warns when
   a new kernel and its initrd (going by the ones there are) wouldn't fit
   one and a half times over. Deleting old generations is what makes room.
+  With GRUB only /boot counts: its EFI partition holds no kernels. Which
+  bootloader it is comes from the system's `switch-to-configuration`, which
+  anyone can read.
 - **The steps**, each one command: `nix-env --delete-generations` per
   profile, then on NixOS the boot menu, then `nix store gc`. Never `-d`,
   which deletes all but the current one, newer ones included.
