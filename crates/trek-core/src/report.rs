@@ -896,8 +896,8 @@ pub fn describe_group(l: &Loaded, sh: &crate::sharing::Sharing, g: usize) -> Str
             s.push_str(", ");
         }
         s.push_str(&match running.len() {
-            1 => "1 running program".to_string(),
-            n => format!("{n} running programs"),
+            1 => "1 thing in use".to_string(),
+            n => format!("{n} things in use"),
         });
     }
     s

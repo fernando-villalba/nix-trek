@@ -111,13 +111,17 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
             &t,
             "A root tells Nix to keep something. This lists them all, with what you would get back by removing each.",
         )],
+        Some(Row::Link(Link::InUse)) => vec![para(
+            &t,
+            "Nix never deletes what a program is using, and while Nix is at work, what it's working on. Each of these can go once nothing uses it.",
+        )],
         Some(Row::Link(Link::SearchFor)) => vec![para(
             &t,
             "The filter only looks at this page. A search looks through everything in your store, and all of nixpkgs.",
         )],
         Some(Row::Link(Link::ShowPrograms)) => vec![para(
             &t,
-            "Nix keeps whatever a running program uses, but names other people's programs only to the administrator. This asks for your password, then has Nix list them. Nothing else runs with it.",
+            "Nix keeps whatever a running program uses, but only tells the administrator which program it is. This asks for your password, then has Nix list them. Nothing else runs with it.",
         )],
         Some(Row::Link(Link::Sharing)) => vec![para(
             &t,
@@ -198,6 +202,12 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
                     None => ("⏎ ticks it".into(), t.muted()),
                 };
                 card.insert(1, Line::from(Span::styled(s, style)));
+                for l in &mut card {
+                    let words = l.to_string();
+                    if let Some(s) = words.strip_suffix(" (c says how). x adds it to a cleanup.") {
+                        *l = Line::from(format!("{s} (c says how)."));
+                    }
+                }
                 // Not what the keys do here.
                 if card.last().is_some_and(|l| l.to_string().starts_with('⏎')) {
                     card.pop();
@@ -364,7 +374,7 @@ pub(super) fn group_card<'a>(
         out.push(kv(
             t,
             "in use by",
-            plural(run.len() as u64, "running program", "running programs"),
+            plural(run.len() as u64, "running thing", "running things"),
         ));
     }
     out.push(Line::from(""));
@@ -560,7 +570,7 @@ pub(super) fn holder_card<'a>(t: &Theme, d: &Loaded, i: usize, w: usize) -> Vec<
     for &r in h.roots.iter().take(6) {
         let root = &d.roots[r];
         let link = match root.hidden {
-            true => "a running program (s names it, with sudo)".into(),
+            true => "a running program, which Nix doesn't name".into(),
             false => tilde(&root.link, &d.ctx),
         };
         let mut spans = vec![Span::raw(ellipsize(&link, w.saturating_sub(2)))];

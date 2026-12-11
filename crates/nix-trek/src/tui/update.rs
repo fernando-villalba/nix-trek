@@ -855,7 +855,7 @@ pub fn target_card(app: &App, i: usize, w: usize) -> Vec<Line<'static>> {
             t,
             &[
                 "Has Nix read your config, and compares it with what is running: packages, services, and files in /etc.",
-                "Nothing is built, installed or downloaded. It takes a few seconds.",
+                "Nothing is built, installed or downloaded. It takes some seconds, up to a minute on a slow machine.",
             ],
             w,
         ));

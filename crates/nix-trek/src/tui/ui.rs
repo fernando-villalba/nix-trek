@@ -136,7 +136,10 @@ fn draw_map(f: &mut Frame, app: &mut App, area: Rect) {
     let gone = app.gone();
     let (Some(d), Some(m)) = (data, app.page_map()) else {
         // The pane stays, so nothing jumps when there is a map again.
-        return f.render_widget(block(&t, Line::default()), area);
+        let b = block(&t, Line::default());
+        let words = Line::from(Span::styled("nothing to draw here", t.muted()));
+        f.render_widget(Paragraph::new(words).block(b), area);
+        return;
     };
     let mut bytes_in: u64 = m.groups.iter().map(|g| g.bytes).sum();
     let mut name = m.title.as_str();
@@ -374,7 +377,7 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
     let heading = if app.filtering() || !filter.is_empty() {
         super::narrow::heading(&t, filter, app.filtering(), &level.rows, w)
     } else {
-        view_heading(&t, d, &level.view, app.typing, all, w)
+        view_heading(&t, d, &level.view, app.typing, all, app.order(), w)
     };
     f.render_widget(Paragraph::new(heading), head_area);
 
@@ -399,7 +402,14 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
 
     // Scroll so the selection stays visible.
     let height = list_area.height as usize;
-    app.page = height.max(1);
+    let long = rows > height && height > 3;
+    let stays = long
+        && matches!(
+            app.level().view,
+            View::Installed | View::Config | View::Generations
+        );
+    // The heading on top covers a row.
+    app.page = height.saturating_sub(usize::from(stays)).max(1);
     let level = app.stack.last_mut().unwrap();
     let selected = level.selected.min(rows.saturating_sub(1 + button));
     // No further than the end, unless it's to bring something to the top.
@@ -414,16 +424,12 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
         level.offset = selected + 1 - height;
     }
     // The heading of what's on top stays in sight, over the first row.
-    let long = rows > height && height > 3;
-    let stays = long
-        && matches!(
-            level.view,
-            View::Installed | View::Config | View::Generations
-        );
     let above = |l: &super::app::Level| {
         let is = |r: &Row| matches!(r, Row::Place(_) | Row::Divider { .. });
         let at = l.rows[..=l.offset].iter().rposition(is);
-        at.filter(|&h| stays && h < l.offset)
+        // Nothing of its own is left under it.
+        let over = matches!(&l.rows[l.offset], Row::Note(s) if s.is_empty());
+        at.filter(|&h| stays && !over && h < l.offset)
     };
     if selected == level.offset && above(level).is_some() {
         level.offset -= 1;
@@ -483,12 +489,21 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
         t.muted(),
     )];
     if let Some(total) = level.truncated {
+        let shown = match level.view {
+            View::AllRoots => level
+                .rows
+                .iter()
+                .filter(|r| matches!(r, Row::Holder(_)))
+                .count(),
+            View::Group(..) | View::Why(_) => level
+                .rows
+                .iter()
+                .filter(|r| matches!(r, Row::Path(_)))
+                .count(),
+            _ => level.rows.iter().filter(|r| r.selectable()).count(),
+        };
         foot.push(Span::styled(
-            format!(
-                " · biggest {} of {} shown",
-                level.rows.len(),
-                count(total as u64)
-            ),
+            format!(" · biggest {} of {} shown", shown, count(total as u64)),
             t.muted(),
         ));
     }
@@ -569,7 +584,7 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
     }
     if !app.level().narrow.filter.is_empty() {
         keys.retain(|(k, _)| *k != "esc");
-        keys.push(("esc", "show all"));
+        keys.push(("esc", "clear filter"));
     }
     if app.can_why() {
         keys.push(("w", "why"));
@@ -592,8 +607,7 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
         View::Home | View::Space | View::Garbage => {
             keys.push(("x", "clean up"));
         }
-        View::Needs(_) => keys.push(("a", "show all")),
-        View::Build(_, false) => keys.push(("a", "show all")),
+        View::Needs(_) | View::Build(_, false) => keys.push(("a", "every level")),
         View::NeedsAll(_) | View::Build(_, true) => keys.push(("a", "direct only")),
         _ => {}
     }

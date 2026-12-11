@@ -539,6 +539,9 @@ fn rich(t: &Theme, s: &str, style: Style, w: usize) -> Vec<Line<'static>> {
 fn value_words(v: &Value) -> String {
     match v.kind.as_str() {
         "bool" => format!("{} ({})", v.short(), v.text),
+        "list" if v.items.len() == 1 && v.items[0].starts_with("a ") => {
+            format!("1 thing: {}", v.short())
+        }
         "list" if v.items.len() > 1 => format!("{} things: {}", v.text, v.short()),
         _ => v.short(),
     }

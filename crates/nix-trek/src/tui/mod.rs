@@ -758,14 +758,14 @@ mod tests {
         };
         press(&mut app, KeyCode::Char('a'));
         assert_eq!(app.stack.len(), 1);
-        assert!(!bar(&render(&mut app, 160, 40)).contains("a show all"));
+        assert!(!bar(&render(&mut app, 160, 40)).contains("a every level"));
         // The current system: 2 direct needs, 3 paths with itself.
         to_roots(&mut app);
         press(&mut app, KeyCode::Enter);
         let depth = app.stack.len();
         let out = render(&mut app, 160, 40);
         assert!(out.contains("direct 2 · all 3"), "{out}");
-        assert!(bar(&out).contains("a show all"), "{out}");
+        assert!(bar(&out).contains("a every level"), "{out}");
         // A running program's path isn't named twice.
         assert!(out.contains("glibc-2.40  (in use)"), "{out}");
         // glibc, which both lists have: the cursor stays on it.
@@ -1626,7 +1626,7 @@ mod tests {
         press(&mut a, KeyCode::Esc);
         let s = render(&mut a, 137, 41);
         assert!(
-            s.contains("/ Firefox ") && s.contains("esc show all"),
+            s.contains("/ Firefox ") && s.contains("esc clear filter"),
             "{s}"
         );
         // Esc clears it, with the cursor on the same thing.

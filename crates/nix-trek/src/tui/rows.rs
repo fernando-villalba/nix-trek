@@ -11,6 +11,7 @@ use trek_core::sharing::Sharing;
 use unicode_width::UnicodeWidthStr;
 
 use super::app::{App, Asked, Bucket, GenRow, Link, PkgRow, Row, View};
+use super::narrow::Order;
 use super::theme::Theme;
 use trek_core::explore::Dep;
 
@@ -42,8 +43,12 @@ pub(super) fn kept_by_fits(w: usize) -> bool {
 }
 
 /// The width of the "comes from" column of the installed page.
-pub(super) fn asked_width(w: usize) -> usize {
-    if w < 54 { 0 } else { (w * 3 / 8).min(40) }
+pub(super) fn asked_width(w: usize, order: Option<Order>) -> usize {
+    if w < 54 && order != Some(Order::From) {
+        0
+    } else {
+        (w * 3 / 8).min(40)
+    }
 }
 
 pub(super) fn size_kept(w: usize) -> &'static [(&'static str, usize)] {
@@ -62,6 +67,7 @@ pub(super) fn view_heading<'a>(
     view: &View,
     typing: bool,
     all: u32,
+    order: Option<Order>,
     w: usize,
 ) -> Line<'a> {
     match view {
@@ -87,7 +93,7 @@ pub(super) fn view_heading<'a>(
             heading_cols(t, &what, &[], w)
         }
         View::Installed => {
-            let aw = asked_width(w);
+            let aw = asked_width(w, order);
             let mut cols = vec![("size", 9)];
             let head = format!("{:<aw$}", "comes from");
             if aw > 0 {
@@ -97,7 +103,9 @@ pub(super) fn view_heading<'a>(
         }
         View::AllRoots | View::Category(_) | View::Generations => {
             let mut cols = vec![("frees alone", 11)];
-            if with_deps(w) {
+            if !with_deps(w) && order == Some(Order::WithDeps) {
+                cols = vec![("with deps", 11)];
+            } else if with_deps(w) {
                 cols.push(("with deps", 9));
             }
             if matches!(view, View::Generations) && w >= GEN_AGE_WIDTH {
@@ -642,7 +650,7 @@ fn package_row<'a>(cx: &RowCtx<'a>, r: &PkgRow) -> Line<'a> {
         None => (t.muted(), Span::styled("—", t.muted())),
     };
     let mut right = vec![(size, 9)];
-    let aw = asked_width(w);
+    let aw = asked_width(w, cx.app.order());
     if aw > 0 {
         let asked = i.origin.as_ref().map(|o| o.short()).unwrap_or_default();
         let asked = format!("{:<aw$}", ellipsize(&asked, aw));
@@ -757,6 +765,17 @@ fn link_row<'a>(cx: &RowCtx<'a>, link: &Link) -> Line<'a> {
         Link::ReadConfig if *cx.view == View::Config => ("read your config", String::new()),
         Link::ReadConfig => ("see which of these you asked for", String::new()),
         Link::AllFound(n) => ("show them all", count(*n as u64)),
+        Link::InUse => (
+            "what running programs use",
+            plural(
+                a.holders
+                    .iter()
+                    .filter(|h| h.category == trek_core::roots::Category::RunningPrograms)
+                    .count() as u64,
+                "path",
+                "paths",
+            ),
+        ),
         Link::SearchFor => ("search your store and nixpkgs for it", String::new()),
         Link::ShowPrograms => {
             let name = "  → name hidden programs";
@@ -791,7 +810,10 @@ fn link_row<'a>(cx: &RowCtx<'a>, link: &Link) -> Line<'a> {
     };
     columns(
         vec![Span::raw(format!("  → {name}"))],
-        vec![(Span::styled(n, t.muted()), 16)],
+        vec![(
+            Span::styled(n.clone(), t.muted()),
+            if w < 58 { n.width() } else { 16 },
+        )],
         w,
     )
 }
@@ -818,7 +840,12 @@ fn bucket_row<'a>(cx: &RowCtx<'a>, b: &Bucket) -> Line<'a> {
         Bucket::Shared => (
             "■",
             t.shared(),
-            "shared by 2+ kinds of root".into(),
+            if w < 50 {
+                "shared by several"
+            } else {
+                "shared by 2+ kinds of root"
+            }
+            .into(),
             a.shared_bytes,
             a.shared_paths,
         ),
@@ -887,6 +914,9 @@ fn holder_row<'a>(cx: &RowCtx<'a>, i: &usize) -> Line<'a> {
             ),
             (Span::styled(bytes(h.closure_bytes), t.muted()), 9),
         ];
+        if !with_deps(w) && cx.app.order() == Some(Order::WithDeps) {
+            v = vec![(Span::raw(bytes(h.closure_bytes)), 11)];
+        }
         v.truncate(if with_deps(w) { 2 } else { 1 });
         v
     };

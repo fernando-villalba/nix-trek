@@ -183,6 +183,9 @@ let
       walk (as // { force = v.priority; }) path opt v.content
     else if type == "order" then
       walk as path opt v.content
+    else if path == [ ] && v == { } then
+      # A file that only brings in others.
+      [ ]
     else if type != "" || !folder then
       leaf
     else
@@ -252,6 +255,11 @@ let
               builtins.typeOf v;
           text = one v;
           items = [ ];
+          lines =
+            if builtins.isString v && builtins.stringLength v > 300 then
+              builtins.length (lib.splitString "\n" (lib.removeSuffix "\n" v))
+            else
+              null;
         }
     );
 
@@ -340,6 +348,7 @@ let
           name = prefix + lib.showOption path;
           description = attempt "" (plain (doc (o.description or "")));
           type = attempt "" (plain (o.type.description or ""));
+          computed = o ? defaultText;
           default =
             let
               # What it works out to on this machine, if that says something.

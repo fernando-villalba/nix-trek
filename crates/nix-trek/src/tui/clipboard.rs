@@ -7,6 +7,10 @@ use std::process::{Command, Stdio};
 
 /// Returns how the text was copied.
 pub fn copy(text: &str) -> &'static str {
+    // A picture of the app copies nothing.
+    if cfg!(test) || std::env::var_os("NIX_TREK_SNAPSHOT").is_some() {
+        return "a picture: not really";
+    }
     let tools: &[(&str, &[&str])] = &[
         ("pbcopy", &[]),
         ("wl-copy", &[]),

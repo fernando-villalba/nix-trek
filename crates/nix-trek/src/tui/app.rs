@@ -173,6 +173,8 @@ pub enum Link {
     ReadConfig,
     /// Look everywhere for what a filter didn't find.
     SearchFor,
+    /// What running programs use.
+    InUse,
     /// Name the running programs Nix hides, which takes sudo.
     ShowPrograms,
 }
@@ -1080,6 +1082,7 @@ impl App {
             Row::Gens(_) => return self.tick_selected(),
             Row::Project(_) => return self.tick_selected(),
             Row::Link(Link::Cleanup) => View::Cleanup,
+            Row::Link(Link::InUse) => View::Category(Category::RunningPrograms),
             Row::Link(Link::Next) => return self.open_next(),
             Row::Link(Link::LookForUpdate) => return self.look_for_update(),
             Row::Link(Link::Preview(i)) => return self.preview_update(i),

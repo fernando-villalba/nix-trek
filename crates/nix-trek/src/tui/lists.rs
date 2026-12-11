@@ -251,12 +251,24 @@ fn space(d: &Loaded) -> Listing {
 
 fn all_roots(d: &Loaded, sh: Option<&Sharing>, limit: usize) -> Listing {
     let a = &d.analysis;
-    let (holders, truncated) = cap((0..a.holders.len()).map(Row::Holder).collect(), limit);
+    let (holders, mut truncated) = cap((0..a.holders.len()).map(Row::Holder).collect(), limit);
     let mut rows = Vec::new();
     if d.hidden_roots() > 0 {
         rows.push(Row::Link(Link::ShowPrograms));
     }
-    rows.extend(holders);
+    // Hundreds of them, freeing nothing: a page of their own.
+    const FEW: usize = 8;
+    let running = |r: &Row| {
+        let category = |h: usize| a.holders[h].category;
+        matches!(r, Row::Holder(h) if category(*h) == Category::RunningPrograms)
+    };
+    let all = limit == usize::MAX;
+    let fold = !all && holders.iter().filter(|r| running(r)).count() > FEW;
+    rows.extend(holders.into_iter().filter(|r| !(fold && running(r))));
+    if fold {
+        rows.push(Row::Link(Link::InUse));
+        truncated = None;
+    }
     rows.push(Row::Note(String::new()));
     rows.push(Row::SharingHeading);
     match sh {
@@ -307,8 +319,8 @@ fn group(
     if !run.is_empty() {
         rows.push(Row::Note(String::new()));
         rows.push(Row::Section(format!(
-            "in use by {}",
-            plural(run.len() as u64, "running program", "running programs")
+            "{} in use by running programs",
+            plural(run.len() as u64, "path", "paths")
         )));
         rows.extend(run.iter().map(|&h| Row::Holder(h)));
     }
@@ -384,10 +396,7 @@ fn frees(d: &Loaded, base: &str, limit: usize) -> Listing {
         .collect();
     owned.sort_by_key(|&v| std::cmp::Reverse(s.nar_size[v as usize]));
     if owned.is_empty() {
-        empty(
-            "removing this root frees nothing: other roots keep everything in it.  \
-             esc, then ⏎: what it needs · w: why it's here",
-        )
+        empty("frees nothing: other roots keep it all")
     } else {
         cap(owned.into_iter().map(Row::Path).collect(), limit)
     }

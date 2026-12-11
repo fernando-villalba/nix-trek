@@ -31,8 +31,8 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
 
     let (list, w) = (p.list, p.list.width as usize - 4);
     let know = knowing(&t, app, w, if list.height < 12 { 1 } else { usize::MAX });
-    let hist = history(&t, app, &d, w, 1);
-    let spaced = history(&t, app, &d, w, 2);
+    let hist = history(&t, app, w, 1);
+    let spaced = history(&t, app, w, 2);
     let room = list.height as usize;
     let mut installed = false;
     let places = app.places.clone();
@@ -263,7 +263,7 @@ pub fn change_words(t: &Theme, g: &Generation, w: usize) -> Vec<Span<'static>> {
     out
 }
 
-fn history(t: &Theme, app: &App, d: &Loaded, w: usize, rows: usize) -> Words {
+fn history(t: &Theme, app: &App, w: usize, rows: usize) -> Words {
     let selected = app.selected_row();
     let mut lines = Vec::new();
     let mut sel = None;
@@ -274,6 +274,11 @@ fn history(t: &Theme, app: &App, d: &Loaded, w: usize, rows: usize) -> Words {
         let older = match profile.older() {
             0 => String::new(),
             n => format!("{} to go back to", plural(n as u64, "version", "versions")),
+        };
+        let free = super::cleanup::frees_together(&app.groups, p);
+        let older = match free.is_empty() || w < 56 {
+            true => older,
+            false => format!("{older} · {free}"),
         };
         lines.push(section(t, &profile.name, &older, w));
         let last = profile.generations.len() - 1;
@@ -322,16 +327,10 @@ fn history(t: &Theme, app: &App, d: &Loaded, w: usize, rows: usize) -> Words {
             } else {
                 line
             });
-            if rows > 1 && i < last && g.current {
-                // It can't go, so what that would free is no use.
+            // Not what removing it frees: that's next to nothing for each
+            // of several that share, and a lot for all of them.
+            if rows > 1 && i < last {
                 lines.push(Line::from(Span::styled("│", t.border())));
-            } else if rows > 1 && i < last {
-                let h = &d.analysis.holders[g.holder];
-                let cost = format!("removing it frees {}", bytes(h.frees_alone_bytes));
-                lines.push(Line::from(vec![
-                    Span::styled("│", t.border()),
-                    Span::styled(format!("     {cost}"), t.border()),
-                ]));
             }
             if on {
                 sel = Some((at, lines.len() - 1));
@@ -344,7 +343,9 @@ fn history(t: &Theme, app: &App, d: &Loaded, w: usize, rows: usize) -> Words {
 /// A divider that names what's under it: "your profile  5 packages ────".
 pub fn section(t: &Theme, name: &str, note: &str, w: usize) -> Line<'static> {
     let mut v = vec![Span::styled(format!("{name} "), t.accent())];
-    if !note.is_empty() {
+    let room = w.saturating_sub(name.width() + 3);
+    if !note.is_empty() && room > 8 {
+        let note = super::find::cut(note, room);
         v.push(Span::styled(format!(" {note} "), t.muted()));
     }
     let used: usize = v.iter().map(|s| s.content.width()).sum();

@@ -52,6 +52,23 @@ impl App {
         Some((g, links, ticked))
     }
 
+    /// The generation the selected row is, on whatever page.
+    pub fn generation_row(&self) -> Option<GenRow> {
+        let h = match self.selected_row()? {
+            Row::Gen(g) => return Some(*g),
+            Row::Holder(h) => *h,
+            _ => return None,
+        };
+        self.history.iter().enumerate().find_map(|(profile, p)| {
+            let index = p.generations.iter().position(|g| g.holder == h)?;
+            Some(GenRow {
+                profile,
+                index,
+                holder: h,
+            })
+        })
+    }
+
     /// The cleanup as ticked, worked out when first asked for.
     pub fn plan(&mut self) -> Option<&Plan> {
         let d = self.data.as_ref()?;
@@ -140,10 +157,7 @@ impl App {
         if self.level().view == View::Cleanup {
             return self.ask_cleanup();
         }
-        let on = match self.selected_row() {
-            Some(Row::Gen(g)) => Some(*g),
-            _ => None,
-        };
+        let on = self.generation_row();
         let project = self.selected_project();
         self.push(View::Cleanup);
         if let Some(i) = project {
@@ -403,7 +417,11 @@ pub fn rows(d: &Loaded, facts: &Facts) -> Vec<Row> {
 
 /// "all 7 old ones: 12.5 GiB together", for a profile with several.
 pub fn together(facts: &Facts, profile: usize) -> String {
-    match facts.groups.older.get(profile) {
+    frees_together(facts.groups, profile)
+}
+
+pub fn frees_together(groups: &cleanup::Groups, profile: usize) -> String {
+    match groups.older.get(profile) {
         Some(&(n, frees)) if n > 1 && frees > 0 => {
             let all = match n {
                 2 => "both".into(),

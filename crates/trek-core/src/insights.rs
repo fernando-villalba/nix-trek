@@ -44,6 +44,7 @@ pub fn old_generations(l: &Loaded) -> (u64, usize) {
     let mut keep = Vec::new();
     for h in &a.holders {
         let mut stays = false;
+        let mut may_go = 0;
         for &r in &h.roots {
             let root = &l.roots[r];
             // Another user's may be the one they use: no knowing.
@@ -51,13 +52,14 @@ pub fn old_generations(l: &Loaded) -> (u64, usize) {
                 && !root.current
                 && !crate::roots::private(&root.link)
             {
-                old += 1;
+                may_go += 1;
             } else {
                 stays = true;
             }
         }
-        if stays {
-            keep.push(h.target);
+        match stays {
+            true => keep.push(h.target),
+            false => old += may_go,
         }
     }
     let mut kept = 0u64;
@@ -139,10 +141,14 @@ pub fn insights(l: &Loaded, history: &[Profile]) -> Vec<Insight> {
         add(
             Level::Info,
             format!(
-                "{} to go back to",
+                "{} you could do without",
                 plural(old as u64, "older generation", "older generations")
             ),
-            format!("Keeping them costs {}.", bytes(old_bytes)),
+            format!(
+                "Deleting {} frees {}.",
+                if old == 1 { "it" } else { "them all" },
+                bytes(old_bytes)
+            ),
             Goto::Generations,
         );
     }
@@ -228,7 +234,8 @@ mod tests {
         // generation that no other root holds: your profile's.
         let l = crate::fixture::loaded();
         let (cost, n) = old_generations(&l);
-        assert_eq!(n, 3);
+        // The others are running or booted: they can't go.
+        assert_eq!(n, 1);
         let yours = l
             .analysis
             .holders

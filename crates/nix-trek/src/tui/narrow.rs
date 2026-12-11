@@ -207,7 +207,8 @@ fn words(r: &Row, d: &Loaded, sh: Option<&Sharing>, facts: &Facts) -> Option<Str
         }
         Row::Setting(f, i, _) | Row::Idle(f, i) => {
             let (f, i) = facts.yours.read.as_ref()?.setting(*f, *i)?;
-            format!("{} {}", f.name, i.name)
+            let v = &i.value;
+            format!("{} {} {} {}", f.name, i.name, v.text, v.items.join(" "))
         }
         Row::Input(i) | Row::Worry(i) => {
             let i = facts.yours.flake.as_ref()?.inputs.get(*i)?;
@@ -263,6 +264,13 @@ fn key(r: &Row, d: &Loaded, facts: &Facts, o: Order) -> (std::cmp::Reverse<u64>,
 }
 
 impl App {
+    /// The order the list is in, if it isn't how it comes.
+    pub fn order(&self) -> Option<Order> {
+        let l = self.level();
+        let o = orders(&l.view).get(l.narrow.order).copied();
+        o.filter(|_| l.narrow.order > 0)
+    }
+
     /// `/` is being typed, rather than a search.
     pub fn filtering(&self) -> bool {
         self.typing && can_filter(&self.level().view)

@@ -199,8 +199,8 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
     };
 
     // Going to another generation comes first, where that's the question.
-    if view == View::Generations
-        && let Some(Row::Gen(g)) = &row
+    if !matches!(view, View::Compare(..))
+        && let Some(g) = app.generation_row()
         && let Some(p) = app.history.get(g.profile)
         && let Some(it) = p.generations.get(g.index).filter(|it| !it.current)
     {
@@ -470,21 +470,7 @@ pub(super) fn command_details<'a>(t: &Theme, s: &'a Shown, inner: usize) -> Vec<
     if let Some(n) = s.note {
         lines.push(Line::from(Span::styled(n, t.muted())));
     }
-    lines.push(Line::from(""));
-    lines.push(Line::from(s.what.clone()));
-    if !s.parts.is_empty() {
-        lines.push(Line::from(""));
-        let pw = s.parts.iter().map(|p| p.part.width()).max().unwrap_or(0);
-        let pw = pw.min(inner / 2);
-        for p in &s.parts {
-            lines.push(Line::from(vec![
-                Span::styled(format!("  {:<pw$}  ", ellipsize(&p.part, pw)), t.accent()),
-                Span::styled(p.meaning, t.muted()),
-            ]));
-        }
-    }
     if s.command.is_some() {
-        lines.push(Line::from(""));
         lines.push(match s.changes {
             None => Line::from(vec![
                 Span::styled("✓ ", t.live()),
@@ -510,6 +496,19 @@ pub(super) fn command_details<'a>(t: &Theme, s: &'a Shown, inner: usize) -> Vec<
             ]));
         }
     }
+    lines.push(Line::from(""));
+    lines.push(Line::from(s.what.clone()));
+    if !s.parts.is_empty() {
+        lines.push(Line::from(""));
+        let pw = s.parts.iter().map(|p| p.part.width()).max().unwrap_or(0);
+        let pw = pw.min(inner / 2);
+        for p in &s.parts {
+            lines.push(Line::from(vec![
+                Span::styled(format!("  {:<pw$}  ", ellipsize(&p.part, pw)), t.accent()),
+                Span::styled(p.meaning, t.muted()),
+            ]));
+        }
+    }
     if let Some(d) = &s.differs {
         lines.push(Line::from(""));
         lines.push(Line::from(Span::styled(
@@ -525,15 +524,21 @@ pub(super) fn command_details<'a>(t: &Theme, s: &'a Shown, inner: usize) -> Vec<
 pub(super) fn draw_command(f: &mut Frame, t: &Theme, m: &CommandMenu, area: Rect) {
     let w = 84.min(area.width.saturating_sub(4));
     let inner = w.saturating_sub(4) as usize;
-    let mut lines: Vec<Line> = Vec::new();
+    let mut list: Vec<Line> = Vec::new();
+    // The selected line, and its group's heading.
+    let (mut at, mut head) = (0, 0);
     let mut group = "";
     for (i, it) in m.items.iter().enumerate() {
         if it.group != group {
             if !group.is_empty() {
-                lines.push(Line::from(""));
+                list.push(Line::from(""));
             }
             group = &it.group;
-            lines.push(Line::from(Span::styled(group.to_string(), t.heading())));
+            if i <= m.selected {
+                head = list.len();
+            }
+            let name = ellipsize(group, inner);
+            list.push(Line::from(Span::styled(name, t.heading())));
         }
         let cmd = it
             .shown
@@ -546,7 +551,8 @@ pub(super) fn draw_command(f: &mut Frame, t: &Theme, m: &CommandMenu, area: Rect
             it.label,
             ellipsize(&short_hashes(&cmd), inner.saturating_sub(10))
         );
-        lines.push(if i == m.selected {
+        list.push(if i == m.selected {
+            at = list.len();
             Line::from(Span::styled(
                 format!("{text:<inner$}"),
                 t.selected().add_modifier(Modifier::BOLD),
@@ -555,11 +561,10 @@ pub(super) fn draw_command(f: &mut Frame, t: &Theme, m: &CommandMenu, area: Rect
             Line::from(Span::raw(text))
         });
     }
-    lines.push(Line::from(Span::styled("─".repeat(inner), t.border())));
-    if let Some(cur) = m.current() {
-        lines.extend(command_details(t, &cur.shown, inner));
-    }
-    lines.push(Line::from(""));
+    let details = m
+        .current()
+        .map(|c| command_details(t, &c.shown, inner))
+        .unwrap_or_default();
     let can_copy = m.current().is_some_and(|c| c.shown.command.is_some());
     let mut foot = vec![
         Span::styled("↑↓", t.accent()),
@@ -571,22 +576,48 @@ pub(super) fn draw_command(f: &mut Frame, t: &Theme, m: &CommandMenu, area: Rect
     }
     foot.push(Span::styled("esc", t.accent()));
     foot.push(Span::styled(" close", t.muted()));
-    lines.push(Line::from(foot));
-    let h = (wrapped_rows(&lines, inner) as u16 + 3).min(area.height.saturating_sub(2));
+
+    // With too little room the list gives way first: what a command does is
+    // what must be seen before it's copied.
+    const FEW: usize = 4;
+    let room = (area.height.saturating_sub(2) as usize).saturating_sub(2);
+    let words = wrapped_rows(&details, inner) + 1;
+    let rest = room.saturating_sub(2);
+    let words = words.min(rest.saturating_sub(list.len().min(FEW)));
+    let shown = list.len().min(rest.saturating_sub(words));
+    let h = (shown + words + 4) as u16;
     let popup = Rect {
         x: area.x + (area.width - w) / 2,
-        y: area.y + (area.height - h) / 2,
+        y: area.y + area.height.saturating_sub(h) / 2,
         width: w,
-        height: h,
+        height: h.min(area.height),
     };
     f.render_widget(Clear, popup);
-    f.render_widget(
-        Paragraph::new(lines)
-            .wrap(Wrap { trim: false })
-            .block(block(
-                t,
-                Line::from(Span::styled(" the Nix commands ", t.accent())),
-            )),
-        popup,
-    );
+    let title = Line::from(Span::styled(" the Nix commands ", t.accent()));
+    let frame = block(t, title);
+    let inside = frame.inner(popup);
+    f.render_widget(frame, popup);
+    let mut y = inside.y;
+    let mut part = |f: &mut Frame, h: usize, p: Paragraph| {
+        let area = Rect {
+            y,
+            height: h as u16,
+            ..inside
+        }
+        .intersection(inside);
+        f.render_widget(p, area);
+        y += h as u16;
+    };
+    // The selected one in sight, with its heading if that fits too.
+    let skip = match () {
+        _ if at < shown => 0,
+        _ if at - head < shown => head.min(list.len() - shown),
+        _ => at + 1 - shown,
+    };
+    let seen: Vec<Line> = list.into_iter().skip(skip).take(shown).collect();
+    part(f, shown, Paragraph::new(seen));
+    let rule = Line::from(Span::styled("─".repeat(inner), t.border()));
+    part(f, 1, Paragraph::new(rule));
+    part(f, words, Paragraph::new(details).wrap(Wrap { trim: false }));
+    part(f, 1, Paragraph::new(Line::from(foot)));
 }

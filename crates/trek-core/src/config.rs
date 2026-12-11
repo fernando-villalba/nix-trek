@@ -101,8 +101,8 @@ impl Idle {
         match self {
             Idle::NotNow => "its `if` isn't true".into(),
             Idle::Overruled(by) => match by.as_slice() {
-                [one] => format!("{one} overrules it"),
-                _ => format!("{} files overrule it", by.len()),
+                [one] => format!("overruled by {one}"),
+                _ => format!("overruled by {} files", by.len()),
             },
             // The end of it tells, and fits.
             Idle::Off(switch) => {
@@ -123,6 +123,9 @@ pub struct Value {
     pub text: String,
     /// A list's, or its first ones.
     pub items: Vec<String>,
+    /// How many lines it has, if `text` is only its beginning.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lines: Option<usize>,
 }
 
 /// What NixOS says of an option.
@@ -141,6 +144,10 @@ pub struct Meaning {
     #[serde(rename(deserialize = "files"))]
     pub set_by: Vec<String>,
     pub declared: Vec<String>,
+    /// Its default comes from other settings, so it's only what it is as
+    /// long as they are.
+    #[serde(default, skip_serializing)]
+    pub computed: bool,
     /// The switch above it that is off.
     #[serde(default)]
     pub off: Option<String>,
@@ -176,7 +183,10 @@ impl Value {
             _ => {
                 let mut lines = self.text.trim().lines();
                 let first = printable(lines.next().unwrap_or("").trim());
-                match lines.count() {
+                match self
+                    .lines
+                    .map_or_else(|| lines.count(), |n| n.saturating_sub(1))
+                {
                     0 if first.is_empty() => "empty".into(),
                     0 => first,
                     n => format!("{first} … +{n} lines"),
@@ -255,6 +265,10 @@ impl YourConfig {
 
     /// What a setting is when nobody sets it; not of a part of an option.
     pub fn normally(&self, s: &Setting) -> Option<&Value> {
+        // Nobody should go by that: it stays what it was at the start.
+        if s.name.ends_with("stateVersion") {
+            return None;
+        }
         let m = self.meaning(s)?;
         (s.option.as_ref() == Some(&s.name)).then_some(m.default.as_ref())?
     }
@@ -279,7 +293,8 @@ impl YourConfig {
                 // What it's normally goes up with every release; this has to
                 // stay what it was when the machine was set up.
                 let stays = s.name.ends_with("stateVersion");
-                let same = !stays && self.normally(s) == Some(&s.value);
+                let computed = self.meaning(s).is_some_and(|m| m.computed);
+                let same = !stays && !computed && self.normally(s) == Some(&s.value);
                 let as_normal = same && simple.contains(&s.value.kind.as_str());
                 let s = &mut self.files[f].settings[i];
                 s.as_normal = as_normal && idle.is_none();
@@ -560,6 +575,7 @@ pub fn sample() -> YourConfig {
                 kind: kind.into(),
                 text: text.into(),
                 items: items.iter().map(|i| i.to_string()).collect(),
+                ..Default::default()
             },
             on: name != "services.openssh.enable",
             sure: true,
@@ -596,11 +612,13 @@ pub fn sample() -> YourConfig {
                     kind: "bool".into(),
                     text: "true".into(),
                     items: vec![],
+                    ..Default::default()
                 }),
                 value: None,
                 set_by: vec!["configuration.nix".into(), "NixOS (tasks/net)".into()],
                 declared: vec![],
                 off: None,
+                ..Default::default()
             },
         )]
         .into(),
@@ -620,7 +638,13 @@ mod tests {
         let v = |kind: &str, text: &str, items: &[&str]| {
             let items = items.iter().map(|i| i.to_string()).collect();
             let (kind, text) = (kind.into(), text.into());
-            Value { kind, text, items }.short()
+            Value {
+                kind,
+                text,
+                items,
+                lines: None,
+            }
+            .short()
         };
         assert_eq!(v("bool", "false", &[]), "off");
         assert_eq!(v("string", "", &[]), "empty");
@@ -668,6 +692,7 @@ mod tests {
                 kind: "bool".into(),
                 text: "true".into(),
                 items: vec![],
+                ..Default::default()
             },
             on,
             sure: name != "loose",
@@ -724,7 +749,7 @@ mod tests {
         let idle = |f: usize, s: usize| c.files[f].settings[s].idle.as_ref().map(|i| i.short());
         assert_eq!(idle(0, 0).unwrap(), "its `if` isn't true");
         assert_eq!(idle(0, 1), None);
-        assert_eq!(idle(0, 2).unwrap(), "sub/default.nix overrules it");
+        assert_eq!(idle(0, 2).unwrap(), "overruled by sub/default.nix");
         assert_eq!(idle(1, 0), None);
         assert_eq!(idle(1, 1).unwrap(), "dead.enable is off");
         assert_eq!(idle(1, 2), None);
