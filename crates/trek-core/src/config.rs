@@ -7,6 +7,7 @@ use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 
+use crate::format::plural;
 use crate::installed::{Config, Reader, explain, read};
 use crate::roots::{Context, printable, tilde};
 
@@ -233,7 +234,18 @@ impl Value {
             "null" => "nothing".into(),
             "unknown" => "?".into(),
             "list" if self.items.is_empty() => "none".into(),
-            "list" => self.items.join(", "),
+            // Each by its first line, as a string is.
+            "list" => {
+                let one = |i: &String| {
+                    let mut lines = i.trim().lines();
+                    let first = printable(lines.next().unwrap_or("").trim());
+                    match lines.next() {
+                        Some(_) => format!("{first} …"),
+                        None => first,
+                    }
+                };
+                self.items.iter().map(one).collect::<Vec<_>>().join(", ")
+            }
             _ => {
                 let mut lines = self.text.trim().lines();
                 let first = printable(lines.next().unwrap_or("").trim());
@@ -243,7 +255,7 @@ impl Value {
                 {
                     0 if first.is_empty() => "empty".into(),
                     0 => first,
-                    n => format!("{first} … +{n} lines"),
+                    n => format!("{first} … +{}", plural(n as u64, "line", "lines")),
                 }
             }
         }
@@ -761,6 +773,9 @@ mod tests {
         assert_eq!(got.lines, Some(3));
         assert!(got.short().ends_with("+2 lines"));
         assert_eq!(v("list", "2", &["a", "b"]), "a, b");
+        assert_eq!(v("string", "one\ntwo", &[]), "one … +1 line");
+        // On one line, and nothing a terminal would act on.
+        assert_eq!(v("list", "2", &["a\nb", "\u{1b}[31mred"]), "a …, ?[31mred");
         assert_eq!(v("list", "0", &[]), "none");
         assert_eq!(v("null", "null", &[]), "nothing");
     }
