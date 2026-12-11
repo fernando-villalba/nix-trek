@@ -410,14 +410,13 @@ fn read_settings(config: &Config) -> Result<YourConfig, String> {
         true => Err(e),
         false => ask(values, inline, false).map_err(|_| e),
     };
-    let r = ask(true, true, true)
-        .or_else(|e| {
-            let r = less(e.clone(), true, true);
-            problem = r.is_ok().then_some(e);
-            r
-        })
-        .or_else(|e| less(e, true, false))
-        .or_else(|e| less(e, false, false))?;
+    let r = ask(true, true, true).or_else(|e| {
+        let r = less(e.clone(), true, true)
+            .or_else(|e| less(e, true, false))
+            .or_else(|e| less(e, false, false));
+        problem = r.is_ok().then_some(e);
+        r
+    })?;
     let alone = !r.home_manager && home_manager_alone();
     let mut c = assemble(r, &dir);
     c.problem = problem;

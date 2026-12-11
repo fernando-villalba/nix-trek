@@ -339,3 +339,31 @@ fn what_is_built_already_can_be_read_from() {
     let o = read(&f, "pc").expect("read");
     assert!(o.by.contains_key("figlet"));
 }
+
+#[test]
+#[ignore]
+fn config_read_in_part_says_why() {
+    if !nixos() {
+        return;
+    }
+    // What it comes to can't be looked at; what's written can.
+    let f = flake(
+        r#"
+  imports = [
+    ({ lib, ... }: {
+      options.my.y = lib.mkOption { apply = _: abort "broken on purpose"; };
+    })
+  ];
+  my.y = 1;
+"#,
+        &[],
+    );
+    let c = trek_core::config::read_config(&Config::Flake {
+        dir: f.0.to_string_lossy().into_owned(),
+        name: "pc".into(),
+        exact: true,
+    })
+    .expect("read in part");
+    let why = c.problem.expect("says why");
+    assert!(why.contains("broken on purpose"), "{why}");
+}
