@@ -870,4 +870,102 @@ mod tests {
         let text: String = buf.content.iter().map(|c| c.symbol()).collect();
         assert!(text.contains("kept · 117 KiB"), "{text}");
     }
+
+    /// A store of 600 paths, `busy-0` to `busy-599`, as two sides: garbage
+    /// from `busy-0` and kept from `busy-300`. Each is its first path's
+    /// size and then `n` paths of `each`.
+    fn two_sides(garbage: (u64, usize, u64), kept: (u64, usize, u64)) -> (Loaded, Vec<Group>) {
+        let mut d = trek_core::fixture::with_a_busy_nix();
+        let s = &d.snapshot;
+        let busy = |i: usize| {
+            let name = format!("-busy-{i}");
+            (0..s.len() as u32).find(|&p| s.base_name(p).ends_with(&name))
+        };
+        let ids: Vec<u32> = (0..600).map(|i| busy(i).unwrap()).collect();
+        let mut side = |from: usize, (first, n, each): (u64, usize, u64)| {
+            let paths = &ids[from..=from + n];
+            for (i, &p) in paths.iter().enumerate() {
+                d.snapshot.nar_size[p as usize] = if i == 0 { first } else { each };
+            }
+            paths.to_vec()
+        };
+        let (g, k) = (side(0, garbage), side(300, kept));
+        let groups = vec![
+            group(&d, "garbage", true, g.into_iter()),
+            group(&d, "kept", false, k.into_iter()),
+        ];
+        (d, groups)
+    }
+
+    /// The map without colour, row by row.
+    fn drawn(d: &Loaded, groups: &[Group], w: u16, h: u16) -> Vec<Vec<String>> {
+        use ratatui::Terminal;
+        use ratatui::backend::TestBackend;
+        let t = Theme::new(false, false);
+        let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+        term.draw(|f| draw(f, &t, d, f.area(), groups, Highlight::default()))
+            .unwrap();
+        let buf = term.backend().buffer();
+        let cell = |x, y| buf[(x, y)].symbol().to_string();
+        (0..h)
+            .map(|y| (0..w).map(|x| cell(x, y)).collect())
+            .collect()
+    }
+
+    /// For each side, side by side under headings on the first row: the
+    /// cells its boxes cover for each byte they show. A side's boxes show
+    /// its total less the line at its bottom ("+ 12 …"), which counts paths
+    /// of `smaller[i]` each.
+    fn cells_per_byte(rows: &[Vec<String>], groups: &[Group], smaller: [u64; 2]) -> [f64; 2] {
+        let line = |r: &[String]| r.concat();
+        let top = line(&rows[0]);
+        assert!(top.starts_with("garbage"), "{top}");
+        let kept = top.find("kept").expect(&top);
+        let kept = top[..kept].chars().count();
+        let mut out = [0.0; 2];
+        for (i, cols) in [0..kept, kept..rows[0].len()].into_iter().enumerate() {
+            let mut cells = 0;
+            let mut left = 0;
+            for row in &rows[1..] {
+                let part = line(&row[cols.clone()]);
+                if let Some(more) = part.trim().strip_prefix("+ ") {
+                    let n = more.split(' ').next().unwrap().replace(',', "");
+                    left = n.parse::<u64>().unwrap();
+                    continue;
+                }
+                cells += row[cols.clone()].iter().filter(|c| *c != " ").count();
+            }
+            out[i] = cells as f64 / (groups[i].bytes - left * smaller[i]) as f64;
+        }
+        out
+    }
+
+    fn assert_to_scale(rows: &[Vec<String>], groups: &[Group], smaller: [u64; 2]) {
+        let [g, k] = cells_per_byte(rows, groups, smaller);
+        let map: Vec<String> = rows.iter().map(|r| r.concat()).collect();
+        let map = map.join("\n");
+        assert!(
+            g / k < 1.3 && k / g < 1.3,
+            "{g:e} and {k:e} cells a byte:\n{map}"
+        );
+    }
+
+    #[test]
+    fn a_box_is_to_scale_with_the_other_sides_boxes() {
+        // Garbage is mostly small paths the map only counts; kept is one.
+        let (d, groups) = two_sides((40_000_000, 200, 1_000_000), (30_000_000, 0, 0));
+        let rows = drawn(&d, &groups, 100, 20);
+        assert_to_scale(&rows, &groups, [1_000_000, 0]);
+    }
+
+    #[test]
+    fn a_side_that_is_one_box_keeps_its_share() {
+        // Kept is too narrow to name anything until the sides are laid
+        // out by what they show; it stays one box for all of it.
+        let (d, groups) = two_sides((40_000_000, 200, 1_000_000), (10_000_000, 20, 1_000_000));
+        let rows = drawn(&d, &groups, 60, 16);
+        assert_to_scale(&rows, &groups, [1_000_000, 1_000_000]);
+        let map: String = rows.iter().map(|r| r.concat()).collect();
+        assert!(map.contains("21 things"), "{map}");
+    }
 }
