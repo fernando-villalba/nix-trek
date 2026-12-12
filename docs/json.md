@@ -495,7 +495,9 @@ What each file of your NixOS config sets.
 
 What a cleanup would do. It never does it: with `--json` nothing is deleted.
 `--older-than 30d` also selects the older generations made at least that
-many days ago.
+many days ago, but for the newest of those in each profile: it was the one
+in use then, so it stays to go back to. `--older-than 0d` selects every
+older generation.
 
 ```json
 {

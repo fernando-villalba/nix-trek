@@ -557,7 +557,7 @@ definition of `environment.systemPackages`, the file it is in.
 | What | How |
 |---|---|
 | the garbage: what nothing needs | always goes |
-| an older generation | goes if you tick it: one by one, by group, or `a` all older |
+| an older generation | goes if you tick it: one by one, by group, or `a` all older; with `--older-than 30d`, those made over 30 days ago but the one in use then |
 | a generation newer than the one in use (you went back) | only by hand, one by one |
 | the one in use, the one that starts next, the one running, the one booted (or one of its specialisations) | never, labelled as on Generations; Nix itself only protects the profile's |
 | a project's `result` links and dev shells | goes if you tick it, or with `--projects` |

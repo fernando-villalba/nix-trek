@@ -131,14 +131,10 @@ impl App {
         self.plan = None;
     }
 
-    fn links(&self, pick: impl Fn(&Choice) -> bool) -> std::collections::BTreeSet<String> {
-        let picked = self.choices.iter().filter(|c| pick(c));
-        picked.map(|c| c.link.clone()).collect()
-    }
-
     /// `a`: every older generation, or none.
     pub fn tick_all(&mut self) {
-        let all = self.links(|c| c.older_than(0));
+        let all = cleanup::older_than(&self.choices, 0).into_iter();
+        let all: std::collections::BTreeSet<String> = all.map(|c| c.link.clone()).collect();
         let none = all.is_empty() || all.is_subset(&self.ticked);
         self.tick_generations(if none { Default::default() } else { all });
     }

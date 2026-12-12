@@ -1459,8 +1459,8 @@ pub fn cleanup_doc(
     use crate::cleanup::{choices, frees_alone, plan};
     let history = crate::history::history(l);
     let all = choices(l, &history);
-    let picked = |c: &crate::cleanup::Choice| older_than.is_some_and(|d| c.older_than(d));
-    let ticked: Vec<_> = all.iter().filter(|c| picked(c)).collect();
+    let ticked = older_than.map_or(vec![], |d| crate::cleanup::older_than(&all, d));
+    let picked = |c: &crate::cleanup::Choice| ticked.iter().any(|t| t.link == c.link);
     let projects = crate::projects::projects(l);
     let going =
         |p: &crate::projects::Project| with_projects && p.older_than(older_than.unwrap_or(0));

@@ -54,7 +54,8 @@ OPTIONS
   --release         preview only: the newest NixOS release, rather than yours
   --cost            preview only: also what it would download and compile
   --unstable        preview only: NixOS unstable, rather than yours
-  --older-than <n>d cleanup only: also delete generations made over n days ago
+  --older-than <n>d cleanup only: also delete older generations made over n days ago,
+                    but the one in use then
   --projects        cleanup only: also let go of what your projects built (of those --older-than)
   --yes             cleanup only: don't ask
   --update          find only: get the latest list of nixpkgs first (12 MB)

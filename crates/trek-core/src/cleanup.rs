@@ -82,10 +82,28 @@ impl Choice {
         self.kept.is_none()
     }
 
-    pub fn older_than(&self, days: u64) -> bool {
+    /// Made at least `days` ago; with 0, whenever.
+    fn made_before(&self, days: u64) -> bool {
         let made = |c: u64| now().saturating_sub(c) >= days.saturating_mul(86_400);
-        self.may_go() && self.older && (days == 0 || self.created.is_some_and(made))
+        days == 0 || self.created.is_some_and(made)
     }
+}
+
+/// What `--older-than` deletes: the older generations made at least `days`
+/// ago, but for the newest of each profile's made by then. That one was in
+/// use `days` ago, so it stays to go back to, as with Nix's own
+/// `--delete-generations 30d`. With 0 that one is the newest there is, so
+/// every older generation goes.
+pub fn older_than(choices: &[Choice], days: u64) -> Vec<&Choice> {
+    let mut then: HashMap<usize, u32> = HashMap::new();
+    for c in choices.iter().filter(|c| c.made_before(days)) {
+        let n = then.entry(c.profile).or_insert(c.number);
+        *n = (*n).max(c.number);
+    }
+    let goes = |c: &&Choice| {
+        c.may_go() && c.older && c.made_before(days) && then.get(&c.profile) != Some(&c.number)
+    };
+    choices.iter().filter(goes).collect()
 }
 
 /// Who may change a generation's profile: one rule for cleanups, going back
@@ -1189,13 +1207,42 @@ mod tests {
 
     #[test]
     fn older_than_counts_days() {
-        let mut c = choices(&loaded(), &history(&loaded())).remove(2);
-        c.created = Some(now() - 10 * 86_400);
-        assert!(c.older_than(0) && c.older_than(10));
-        assert!(!c.older_than(11) && !c.older_than(u64::MAX));
+        let mut c = choices(&loaded(), &history(&loaded()));
+        let days = |n: u64| Some(now() - n * 86_400);
+        // 2 is in use, 1 booted: only 0 may go.
+        c[0].created = days(1);
+        c[1].created = days(2);
+        c[2].created = days(10);
+        assert_eq!(going(&c, 0), [0]);
+        assert_eq!(going(&c, 2), [0]);
+        // Five days ago 0 was the newest: it stays.
+        assert!(going(&c, 5).is_empty());
+        assert!(going(&c, 11).is_empty() && going(&c, u64::MAX).is_empty());
         // Newer than the one in use: only by hand.
-        c.older = false;
-        assert!(!c.older_than(0) && c.may_go());
+        c[2].older = false;
+        assert!(going(&c, 0).is_empty() && c[2].may_go());
+    }
+
+    #[test]
+    fn older_than_keeps_the_one_in_use_then() {
+        // Made 1, 60 and 90 days ago; 3 is in use. 30 days ago 2 was.
+        let mut c = choices(&loaded(), &history(&loaded()));
+        for (c, (number, days)) in c.iter_mut().zip([(3, 1), (2, 60), (1, 90)]) {
+            (c.number, c.created, c.kept) = (number, Some(now() - days * 86_400), None);
+            c.older = number < 3;
+        }
+        c[0].kept = Some(Kept::InUse);
+        assert_eq!(going(&c, 30), [1]);
+        assert!(going(&c, 70).is_empty());
+        // The one in use was made before: then it is the one that stays.
+        assert_eq!(going(&c, 0), [2, 1]);
+        // Each profile on its own: alone in another, 1 was its newest then.
+        c[2].profile = 9;
+        assert!(going(&c, 30).is_empty());
+    }
+
+    fn going(c: &[Choice], days: u64) -> Vec<u32> {
+        older_than(c, days).iter().map(|c| c.number).collect()
     }
 
     fn sh(kind: StepKind, script: &str) -> Step {
