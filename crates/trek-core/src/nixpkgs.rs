@@ -42,6 +42,8 @@ pub struct Packages {
     pub checked: u64,
     /// Whether it knows packages' commands.
     pub commands: bool,
+    /// What an update couldn't do: get the commands, say.
+    pub note: Option<String>,
     /// The set `python3Packages` stands for, in lower case and with its
     /// dot: `python313packages.`.
     python: Option<String>,
@@ -186,6 +188,7 @@ impl Packages {
             channel,
             checked,
             commands,
+            note: None,
             starts,
             text,
             python: None,
@@ -547,60 +550,105 @@ impl Fetch {
             found.ok_or("channels.nixos.org has no list for this version of NixOS")?;
         // Without the commands it's still worth having.
         let index_url = index_url();
-        let index_there = look(&index_url).ok().flatten();
+        let index_there = look(&index_url);
         let stamp = |index: bool| {
-            let i = index.then_some(index_there.as_ref()).flatten();
+            let i = index_there.as_ref().ok().and_then(Option::as_ref);
+            let i = i.filter(|_| index);
             format!("{} {}", there.when, i.map_or("", |i| i.when.as_str()))
         };
         let latest = stamp(true);
 
         // Is that the one we have?
         let old = std::fs::read_to_string(&file).ok();
-        if let Some((head, rest)) = old.as_deref().and_then(|o| o.split_once('\n')) {
-            let mut h = head.split('\t');
-            let same = h.next() == Some(MAGIC)
-                && h.next() == Some(&channel)
-                && h.nth(2) == Some(latest.as_str());
-            if same {
-                let commands = head.split('\t').nth(3) == Some("commands");
-                let text = format!("{}\n{rest}", head_line(&channel, commands, &latest));
-                return save(&file, text);
-            }
+        let old = old.as_deref().and_then(|o| o.split_once('\n'));
+        let old = old.filter(|(head, _)| head.split('\t').next() == Some(MAGIC));
+        let old_commands = old.is_some_and(|(head, _)| head.split('\t').nth(3) == Some("commands"));
+        let old_stamp = old.and_then(|(head, _)| head.split('\t').nth(4));
+        // Its packages still are, though GitHub didn't say about commands.
+        let packages_same = old_stamp.is_some_and(|s| s.starts_with(&format!("{} ", there.when)));
+        let unasked = index_there.as_ref().err();
+        if let Some((head, rest)) = old
+            && head.split('\t').nth(1) == Some(&channel)
+            && (old_stamp == Some(latest.as_str()) || unasked.is_some() && packages_same)
+        {
+            let stamp = old_stamp.unwrap_or_default();
+            let text = format!("{}\n{rest}", head_line(&channel, old_commands, stamp));
+            let mut l = save(&file, text)?;
+            l.note = unasked.map(|e| commands_note(e, old_commands));
+            return Ok(l);
         }
 
-        self.total.store(
-            there.bytes + index_there.as_ref().map_or(0, |i| i.bytes),
-            Ordering::Relaxed,
-        );
+        let index_bytes = index_there
+            .as_ref()
+            .ok()
+            .and_then(Option::as_ref)
+            .map_or(0, |i| i.bytes);
+        self.total
+            .store(there.bytes + index_bytes, Ordering::Relaxed);
         let part = |n: &str| dir.join(format!("{n}.{}.part", std::process::id()));
         let (json, idx) = (part("packages"), part("commands"));
         *self.parts.lock().unwrap() = vec![json.clone(), idx.clone()];
         let made = (|| {
             get(&url, &json)?;
-            let commands = match index_there.is_some() && get(&index_url, &idx).is_ok() {
-                true => File::open(&idx).ok().and_then(|f| read_index(f).ok()),
-                false => None,
+            let commands = match &index_there {
+                Ok(Some(_)) => get(&index_url, &idx)
+                    .and_then(|_| read_index(File::open(&idx).map_err(|e| e.to_string())?))
+                    .map(Some),
+                // None for this kind of machine.
+                Ok(None) => Ok(None),
+                Err(e) => Err(e.clone()),
+            };
+            // The last list's, rather than none.
+            let (commands, note) = match commands {
+                Ok(c) => (c, None),
+                Err(e) => {
+                    let kept = old
+                        .filter(|_| old_commands)
+                        .map(|(_, rest)| commands_of(rest));
+                    let note = commands_note(&e, kept.is_some());
+                    (kept, Some(note))
+                }
             };
             let packed = File::open(&json).map_err(|e| e.to_string())?;
             let lines = read_packages(packed, commands.as_ref())?;
             if lines.is_empty() {
                 return Err("the list came back empty".to_string());
             }
-            // Without the commands, the next update tries for them again.
-            let got = commands.is_some() || index_there.is_none();
-            let mut text = head_line(&channel, commands.is_some(), &stamp(got));
+            // Without new commands, the next update tries for them again.
+            let mut text = head_line(&channel, commands.is_some(), &stamp(note.is_none()));
             text.push('\n');
             for l in &lines {
                 text.push_str(l);
                 text.push('\n');
             }
-            save(&file, text)
+            let mut l = save(&file, text)?;
+            l.note = note;
+            Ok(l)
         })();
         for p in [&json, &idx] {
             let _ = std::fs::remove_file(p);
         }
         made
     }
+}
+
+/// What to say when the commands couldn't be had, and whether the last
+/// list's were kept.
+fn commands_note(why: &str, kept: bool) -> String {
+    match kept {
+        true => format!("the commands are the last list's: {why}"),
+        false => format!("no commands to search: {why}"),
+    }
+}
+
+/// The commands of each package in a list's lines.
+fn commands_of(lines: &str) -> Commands {
+    lines
+        .lines()
+        .map(Package::parse)
+        .filter(|p| !p.main.is_empty() || !p.commands.is_empty())
+        .map(|p| (p.attr.to_string(), p.commands().map(String::from).collect()))
+        .collect()
 }
 
 fn head_line(channel: &str, commands: bool, stamp: &str) -> String {
@@ -1115,6 +1163,30 @@ mod tests {
         let imv =
             |platform| Package::parse(&line("imv", &entry("imv"), None, platform)).elsewhere();
         assert!(imv("aarch64-darwin") && !imv("aarch64-linux"));
+    }
+
+    #[test]
+    fn a_lists_commands_can_be_kept_for_the_next() {
+        let e: Entry = serde_json::from_str(r#"{"meta": {"mainProgram": "psql"}}"#).unwrap();
+        let all = vec!["psql".to_string(), "pg_isready".to_string()];
+        let lines = [
+            line("postgresql", &e, Some(&all), "x"),
+            line(
+                "hello",
+                &Entry::deserialize(serde_json::json!({})).unwrap(),
+                None,
+                "x",
+            ),
+        ]
+        .join("\n");
+        let kept = commands_of(&lines);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept["postgresql"], all);
+        // Made again with them, the line is the same.
+        assert_eq!(
+            line("postgresql", &e, kept.get("postgresql"), "x"),
+            lines.lines().next().unwrap()
+        );
     }
 
     #[test]

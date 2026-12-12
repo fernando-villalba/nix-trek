@@ -723,6 +723,9 @@ can look for it.
   or, once it offers a newer one, beside that row, where it fits at any
   size. After a week it offers a newer one; `u` gets it any time. The server is asked when its
   lists changed first, so nothing is downloaded twice. Never by itself.
+  When GitHub can't be reached for the commands, the last list's are
+  kept (and it says so, above the row that tries again), rather than
+  losing them; the next update asks for them again.
 - **Ranking**: its name, its main command, any command, a prefix, part of
   a name, then what it's for. Libraries inside sets (`python3Packages.…`)
   and packages for other machines come later. A version after a name

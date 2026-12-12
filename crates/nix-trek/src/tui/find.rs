@@ -83,6 +83,8 @@ impl App {
                 if asked {
                     let n = count(l.len() as u64);
                     self.toast(format!("{n} packages to search"));
+                    // Shown above the row that tries again.
+                    self.list_error = l.note.clone();
                 }
                 self.list = List::Ready(Arc::from(l));
             }

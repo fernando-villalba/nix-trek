@@ -1035,6 +1035,9 @@ fn update_list(quiet: bool) -> Result<trek_core::nixpkgs::Packages, String> {
             l.channel,
             trek_core::format::count(l.len() as u64)
         );
+        if let Some(note) = &l.note {
+            eprintln!("{note}");
+        }
     }
     r
 }
