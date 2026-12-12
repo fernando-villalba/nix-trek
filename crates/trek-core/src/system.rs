@@ -108,8 +108,12 @@ impl Boot {
     }
 }
 
-/// The files in GRUB's /boot/kernels that no system generation, nor any
-/// of their specialisations, starts with.
+/// The kernels and initrds in GRUB's /boot/kernels that nothing GRUB's
+/// menu is made from starts with: no generation of the system or of a
+/// profile of its own (`nixos-rebuild --profile-name`), none of their
+/// specialisations, nor what runs or was booted. Only those two kinds of
+/// file: the menu also needs others there (an initrd's `-secrets`, Xen),
+/// which are never offered.
 fn unused_kernels() -> Vec<String> {
     let dir = "/boot/kernels";
     let Ok(files) = std::fs::read_dir(dir) else {
@@ -119,20 +123,34 @@ fn unused_kernels() -> Vec<String> {
         .flatten()
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .collect();
-    let profiles = "/nix/var/nix/profiles";
-    let mut systems = Vec::new();
-    for e in std::fs::read_dir(profiles).into_iter().flatten().flatten() {
-        let name = e.file_name().to_string_lossy().into_owned();
-        if name.starts_with("system-") && name.ends_with("-link") {
-            systems.push(e.path());
-            let specs = std::fs::read_dir(e.path().join("specialisation"));
-            systems.extend(specs.into_iter().flatten().flatten().map(|s| s.path()));
-        }
-    }
+    let links = |folder: &str, prefix: &str| -> Vec<std::path::PathBuf> {
+        let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+        entries
+            .filter(|e| {
+                let name = e.file_name().to_string_lossy().into_owned();
+                name.starts_with(prefix) && name.ends_with("-link")
+            })
+            .map(|e| e.path())
+            .collect()
+    };
+    let mut systems = links("/nix/var/nix/profiles", "system-");
+    systems.extend(links("/nix/var/nix/profiles/system-profiles", ""));
     // Nothing to go by: keep everything.
     if systems.is_empty() {
         return Vec::new();
     }
+    systems.extend(["/run/current-system", "/run/booted-system"].map(Into::into));
+    let specs: Vec<std::path::PathBuf> = systems
+        .iter()
+        .flat_map(|s| {
+            std::fs::read_dir(s.join("specialisation"))
+                .into_iter()
+                .flatten()
+                .flatten()
+        })
+        .map(|e| e.path())
+        .collect();
+    systems.extend(specs);
     let used: Vec<String> = systems
         .iter()
         .flat_map(|s| ["kernel", "initrd"].map(|f| s.join(f)))
@@ -147,14 +165,24 @@ fn unused_kernels() -> Vec<String> {
 
 /// GRUB's installer names its copy of a store file by the file's path
 /// without `/nix/store/`, `/` made `-`; a copy cut short ends in `.tmp`.
+/// Only kernels and initrds are judged; any other file is kept.
 fn unused_of(files: &[String], used: &[String]) -> Vec<String> {
     let copies: std::collections::HashSet<String> = used
         .iter()
         .filter_map(|p| p.strip_prefix("/nix/store/"))
         .map(|p| p.replace('/', "-"))
         .collect();
+    const KINDS: [&str; 6] = [
+        "-bzImage", "-Image", "-zImage", "-vmlinux", "-vmlinuz", "-initrd",
+    ];
+    let judged = |f: &str| {
+        let f = f.strip_suffix(".tmp").unwrap_or(f);
+        let hash = f.split('-').next().unwrap_or("");
+        hash.len() == 32 && KINDS.iter().any(|k| f.ends_with(k))
+    };
     let mut out: Vec<String> = files
         .iter()
+        .filter(|f| judged(f))
         .filter(|f| f.ends_with(".tmp") || !copies.contains(f.as_str()))
         .cloned()
         .collect();
@@ -558,22 +586,26 @@ mod tests {
 
     #[test]
     fn grub_kernels_no_generation_starts_with_are_unused() {
+        let h = |c: char| c.to_string().repeat(32);
         let used = [
-            "/nix/store/aaa-linux-6.12/bzImage".to_string(),
-            "/nix/store/bbb-initrd-linux-6.12/initrd".to_string(),
+            format!("/nix/store/{}-linux-6.12/bzImage", h('a')),
+            format!("/nix/store/{}-initrd-linux-6.12/initrd", h('b')),
         ];
         let files = [
-            "aaa-linux-6.12-bzImage",
-            "bbb-initrd-linux-6.12-initrd",
-            "ccc-linux-7.1.2-bzImage",
-            "ddd-initrd-linux-7.1.2-initrd.tmp",
-        ]
-        .map(String::from);
+            format!("{}-linux-6.12-bzImage", h('a')),
+            format!("{}-initrd-linux-6.12-initrd", h('b')),
+            format!("{}-linux-7.1.2-bzImage", h('c')),
+            format!("{}-initrd-linux-7.1.2-initrd.tmp", h('d')),
+            // What else GRUB keeps there is never offered.
+            format!("{}-nixos-system-pc-26.05-secrets", h('e')),
+            format!("{}-xen-4.19-xen.gz", h('f')),
+            "grub.cfg".to_string(),
+        ];
         assert_eq!(
             unused_of(&files, &used),
             [
-                "ccc-linux-7.1.2-bzImage",
-                "ddd-initrd-linux-7.1.2-initrd.tmp"
+                format!("{}-linux-7.1.2-bzImage", h('c')),
+                format!("{}-initrd-linux-7.1.2-initrd.tmp", h('d')),
             ]
         );
     }
