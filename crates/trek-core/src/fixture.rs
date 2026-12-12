@@ -179,6 +179,16 @@ pub fn with_root_at(link: &str) -> Loaded {
     with_roots(vec![root(link, 'd', "python3-3.13.12")])
 }
 
+/// A `nixos-rebuild build` then a switch: ./result is the running system,
+/// a build result listed as a system generation.
+pub fn with_a_result_of_the_running_system() -> Loaded {
+    with_roots(vec![root(
+        "/home/alice/nixos/result",
+        'b',
+        "nixos-system-2",
+    )])
+}
+
 /// What a build does to the roots: hundreds in use, and one of yours that
 /// keeps less than any of them.
 pub fn with_a_busy_nix() -> Loaded {

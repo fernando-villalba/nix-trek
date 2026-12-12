@@ -368,7 +368,7 @@ fn group(
 fn category(d: &Loaded, c: Category, limit: usize) -> Listing {
     let a = &d.analysis;
     let rows: Vec<Row> = (0..a.holders.len())
-        .filter(|&i| a.holders[i].category == c)
+        .filter(|&i| a.holders[i].is(c))
         .map(Row::Holder)
         .collect();
     if rows.is_empty() {
@@ -586,4 +586,27 @@ fn needs_all(d: &Loaded, ex: &mut Option<Explorer>, base: &str) -> Listing {
     let all = e.closure_list(s, p);
     let all = all.into_iter().filter(|&v| v != p);
     (all.map(Row::Path).collect(), None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_kind_lists_every_root_with_a_link_of_it() {
+        let d = trek_core::fixture::with_a_result_of_the_running_system();
+        let a = &d.analysis;
+        let (rows, _) = category(&d, Category::BuildResults, 100);
+        let held: Vec<usize> = rows
+            .iter()
+            .filter_map(|r| match r {
+                Row::Holder(h) => Some(*h),
+                _ => None,
+            })
+            .collect();
+        // Cowsay's result, and the system's, listed as a generation.
+        assert_eq!(held.len(), 2, "{rows:?}");
+        let system = |&h: &usize| a.holders[h].category == Category::SystemGenerations;
+        assert!(held.iter().any(system));
+    }
 }

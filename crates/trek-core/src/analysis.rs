@@ -28,7 +28,10 @@ pub struct Holder {
     pub target: u32,
     /// Indices into the roots list.
     pub roots: Vec<usize>,
+    /// The kind it is listed as, of its links' kinds.
     pub category: Category,
+    /// Its links' kinds, as `Category::bit`s.
+    pub kinds: u8,
     /// What deleting every link in `roots` would let gc delete.
     pub frees_alone_bytes: u64,
     pub frees_alone_paths: u32,
@@ -134,6 +137,9 @@ pub fn analyse(snap: &Snapshot, roots: &[Root], sys: &System) -> Analysis {
                 .map(|&i| roots[i].kind.category())
                 .min_by_key(|&c| (c == Category::RunningPrograms, c))
                 .unwrap(),
+            kinds: links
+                .iter()
+                .fold(0, |k, &i| k | roots[i].kind.category().bit()),
             roots: links,
             frees_alone_bytes: 0,
             frees_alone_paths: 0,
@@ -295,6 +301,13 @@ pub fn analyse(snap: &Snapshot, roots: &[Root], sys: &System) -> Analysis {
     a.gc = gc;
     a.gc_preds = preds;
     a
+}
+
+impl Holder {
+    /// Whether one of its links is of this kind.
+    pub fn is(&self, c: Category) -> bool {
+        self.kinds & c.bit() != 0
+    }
 }
 
 /// What keeps one store path alive, and what removing those holders frees.
@@ -600,6 +613,12 @@ mod tests {
         assert!(builds.is_some(), "the build-results row must not vanish");
         let link_total: usize = a.categories.iter().map(|c| c.roots).sum();
         assert_eq!(link_total, roots.len());
+        // Listed as a profile, it is a build result too.
+        let p = snap.lookup(&name('p', "profile")).unwrap();
+        let h = a.holders.iter().find(|h| h.target == p).unwrap();
+        assert_eq!(h.category, Category::ProfileGenerations);
+        assert!(h.is(Category::BuildResults) && h.is(Category::ProfileGenerations));
+        assert!(!h.is(Category::SystemGenerations));
     }
 
     #[test]

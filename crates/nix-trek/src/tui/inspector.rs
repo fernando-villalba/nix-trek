@@ -325,7 +325,7 @@ pub(super) fn bucket_card<'a>(t: &Theme, d: &Loaded, b: Bucket, w: usize) -> Vec
                 ),
             ));
             let top: Vec<usize> = (0..a.holders.len())
-                .filter(|&i| a.holders[i].category == c)
+                .filter(|&i| a.holders[i].is(c))
                 .take(4)
                 .collect();
             if !top.is_empty() {
