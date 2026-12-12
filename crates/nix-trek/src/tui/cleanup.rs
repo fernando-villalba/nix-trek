@@ -1004,7 +1004,7 @@ fn running(
     let full = (w as f64 * k).round() as usize;
     let count = format!(
         "{} of {}",
-        now.paths,
+        trek_core::format::count(now.paths as u64),
         plural(p.paths.len() as u64, "path", "paths")
     );
     let mut out = vec![
@@ -1226,4 +1226,25 @@ pub fn project_row(t: &Theme, d: &Loaded, p: &Project, ticked: bool, w: usize) -
         right.insert(0, (Span::styled(made(p.made), t.muted()), 14));
     }
     super::rows::columns(left, right, w)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_progress_counts_with_thousands_marked() {
+        let t = Theme::new(true, true);
+        let mut plan = Plan::default();
+        plan.paths = vec![0; 13_266];
+        let now = Progress {
+            step: 0,
+            bytes: 0,
+            paths: 5_306,
+            gone: vec![],
+        };
+        let lines = running(&t, &plan, &now, 0, 80, 20);
+        let text: String = lines.iter().map(|l| l.to_string() + "\n").collect();
+        assert!(text.contains("5,306 of 13,266 paths"), "{text}");
+    }
 }

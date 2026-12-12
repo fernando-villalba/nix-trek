@@ -1081,7 +1081,7 @@ fn run_cleanup(plan: &trek_core::cleanup::Plan) -> ExitCode {
                     "\r\x1b[K{} of {} freed, {} of {}",
                     bytes(p.bytes),
                     bytes(plan.bytes),
-                    p.paths,
+                    trek_core::format::count(p.paths as u64),
                     plural(plan.paths.len() as u64, "path", "paths")
                 );
             }
