@@ -1323,7 +1323,8 @@ through the CLI, and still well under a second through SQLite.
   fingerprint is taken before a reading, so a change while it reads is
   read again. A few `stat` calls every two seconds, nothing measurable.
   Running programs leave no trace there, so every view shows when its
-  roots were read.
+  roots were read. A reading nobody asked for says nothing (a build can
+  bring one every few seconds); `r` is answered with "refreshed".
 - **Fall back automatically** for unreadable DBs or unknown schemas.
   The rest of the engine sees one normalised snapshot (paths, sizes,
   references, derivers, derivation outputs) and never knows which backend
@@ -1502,7 +1503,7 @@ normal user).
 Built in iteration 1: hidden roots are marked (CLI, JSON, TUI); a line in the list of roots / `--sudo`
 elevates only `nix-store --gc --print-roots`; the header shows "running as
 root" and a count of limits; a failed refresh keeps the last good reading
-instead of showing everything as garbage. It says so once, the header says
+instead of showing everything as garbage. It says so once (and to each `r`), the header says
 "couldn't refresh" while it lasts, and it's tried again by itself after 5 s,
 then less often, up to once a minute.
 

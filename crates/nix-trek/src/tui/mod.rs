@@ -53,6 +53,9 @@ pub fn run(
     result
 }
 
+/// How long a message stays.
+const TOAST: Duration = Duration::from_millis(2600);
+
 /// Takes the terminal. A paste comes as one piece of text, never as keys: a
 /// `y` in it mustn't answer a question.
 fn start() -> ratatui::DefaultTerminal {
@@ -88,7 +91,7 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<
             dirty = true;
         }
         if let Some((_, at)) = &app.toast
-            && at.elapsed() > Duration::from_millis(2600)
+            && at.elapsed() >= TOAST
         {
             app.toast = None;
             dirty = true;
@@ -108,7 +111,7 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<
             *terminal = start();
             if ok {
                 app.sudo = Sudo::NoPrompt;
-                app.reload();
+                app.reload_asked();
                 app.toast("reading roots with sudo…".into());
             } else {
                 app.toast("sudo did not succeed; nothing changed".into());
@@ -141,13 +144,20 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<
             dirty = true;
             continue;
         }
-        // Wake often only while something moves (spinner, toast).
-        let animating = app.busy() || app.toast.is_some();
+        // Wake often only while something moves (a spinner), or an answer
+        // is on its way; a message only needs taking away when its time is
+        // up.
+        let animating = app.busy();
         let timeout = if animating || app.waiting() {
             Duration::from_millis(90)
         } else {
             Duration::from_secs(2)
         };
+        let toast_left = app
+            .toast
+            .as_ref()
+            .map(|(_, at)| TOAST.saturating_sub(at.elapsed()));
+        let timeout = toast_left.map_or(timeout, |left| timeout.min(left));
         if event::poll(timeout).map_err(|e| e.to_string())? {
             match event::read().map_err(|e| e.to_string())? {
                 Event::Key(k) if k.kind != KeyEventKind::Release => {
@@ -1695,13 +1705,37 @@ mod tests {
             said,
             Some("cowsay-3.8.4 isn't a root any more, so its page closed")
         );
-        // Read again with nothing gone: no page closes, so it's refreshed.
+        // Read again with nothing gone, as asked: no page closes, so it's
+        // refreshed.
         let l = trek_core::fixture::loaded();
         let roots = l.roots.into_iter().filter(|r| !r.link.ends_with("/result"));
         let l = trek_core::load::Loaded::from_parts(l.snapshot, roots.collect(), l.system);
+        press(&mut a, KeyCode::Char('r'));
         a.reload_with(l);
         let said = a.toast.as_ref().map(|(s, _)| s.as_str());
         assert_eq!(said, Some("refreshed"));
+    }
+
+    #[test]
+    fn only_a_reading_someone_asked_for_says_so() {
+        let mut a = app();
+        // A build changes the store every second: each reading it brings
+        // says nothing, nor covers what was said before.
+        a.toast("copied the command (pbcopy)".into());
+        a.reload_with(trek_core::fixture::loaded());
+        let said = a.toast.as_ref().map(|(s, _)| s.as_str());
+        assert_eq!(said, Some("copied the command (pbcopy)"));
+        a.toast = None;
+        a.reload_with(trek_core::fixture::loaded());
+        assert!(a.toast.is_none());
+        // r is answered once, by the reading it asked for.
+        press(&mut a, KeyCode::Char('r'));
+        a.reload_with(trek_core::fixture::loaded());
+        let said = a.toast.as_ref().map(|(s, _)| s.as_str());
+        assert_eq!(said, Some("refreshed"));
+        a.toast = None;
+        a.reload_with(trek_core::fixture::loaded());
+        assert!(a.toast.is_none());
     }
 
     #[test]

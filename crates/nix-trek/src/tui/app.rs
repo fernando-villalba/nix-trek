@@ -604,6 +604,10 @@ pub struct App {
     /// The last refresh failed, and what was read before stays: when to try
     /// again, and how long it waited this time.
     pub retry: Option<(Instant, Duration)>,
+    /// Someone asked for a reading (`r`): the reading with this number or
+    /// a later one says how it went. One nobody asked for, as while a build
+    /// changes the store every second, says nothing.
+    told: Option<u64>,
 }
 
 pub const ROW_LIMIT: usize = 500;
@@ -684,6 +688,7 @@ impl App {
             last_fp: None,
             last_check: Instant::now(),
             retry: None,
+            told: None,
         }
     }
 
@@ -825,7 +830,7 @@ impl App {
                                 // A failed refresh must not replace good data
                                 // with "everything is garbage".
                                 let e = format!("could not re-read GC roots: {e}");
-                                return self.refresh_failed(e);
+                                return self.refresh_failed(seq, e);
                             }
                         }
                         self.retry = None;
@@ -880,9 +885,10 @@ impl App {
                         self.error = None;
                         self.impact_cache.clear();
                         self.explorer = None;
+                        let asked = self.answers_ask(seq);
                         match self.rebuild() {
                             Some(closed) => self.toast(closed),
-                            None if !first && self.cleaning.is_none() => {
+                            None if asked && !first && self.cleaning.is_none() => {
                                 self.toast("refreshed".into())
                             }
                             None => {}
@@ -893,7 +899,7 @@ impl App {
                         self.want_settings();
                     }
                     Err(e) if self.data.is_some() => {
-                        self.refresh_failed(format!("could not read the store again: {e}"))
+                        self.refresh_failed(seq, format!("could not read the store again: {e}"))
                     }
                     Err(e) => self.error = Some(e),
                 }
@@ -902,9 +908,10 @@ impl App {
     }
 
     /// What was read before stays, which the header says. It's read again
-    /// by itself: soon, then less and less often.
-    fn refresh_failed(&mut self, why: String) {
-        if self.retry.is_none() {
+    /// by itself: soon, then less and less often. Said the first time, and
+    /// whenever someone asked.
+    fn refresh_failed(&mut self, seq: u64, why: String) {
+        if self.answers_ask(seq) || self.retry.is_none() {
             self.toast(format!("{why}; keeping the last reading"));
         }
         let wait = trek_core::watch::retry_after(self.retry.map(|(_, w)| w));
@@ -951,6 +958,22 @@ impl App {
         self.rebuild_rows();
     }
 
+    /// Whether reading `seq` answers someone who asked for one; if so,
+    /// they have their answer.
+    fn answers_ask(&mut self, seq: u64) -> bool {
+        let answers = self.told.is_some_and(|n| seq >= n);
+        if answers {
+            self.told = None;
+        }
+        answers
+    }
+
+    /// A reading that says how it went when it arrives.
+    pub fn reload_asked(&mut self) {
+        self.reload();
+        self.told = Some(self.load_seq);
+    }
+
     /// `r`: everything again, the config too. A flake is read again only
     /// if it was read before: it takes asking first.
     pub fn refresh(&mut self) {
@@ -967,7 +990,7 @@ impl App {
         } else {
             self.update.reset();
         }
-        self.reload();
+        self.reload_asked();
     }
 
     /// Something is going on that shows a spinner.
