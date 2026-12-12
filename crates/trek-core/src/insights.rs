@@ -83,6 +83,25 @@ pub fn insights(l: &Loaded, history: &[Profile]) -> Vec<Insight> {
             Goto::Generations,
         );
     }
+    // After `nixos-rebuild boot`: the update isn't running yet.
+    for p in history {
+        let Some(next) = p.current().filter(|g| g.starts_next) else {
+            continue;
+        };
+        let running = match p.running() {
+            Some(r) => format!("Until then it runs generation {}.", r.number),
+            // `nixos-rebuild test`: tried, never made a generation.
+            None => "What runs until then was only tried: it isn't a generation, and goes at \
+                     the restart."
+                .into(),
+        };
+        add(
+            Level::Warn,
+            format!("Generation {} starts at the next restart", next.number),
+            running,
+            Goto::Generations,
+        );
+    }
     if let Some(b) = l.system.boot.as_ref().filter(|b| b.nearly_full()) {
         add(
             Level::Warn,
@@ -177,23 +196,9 @@ pub fn insights(l: &Loaded, history: &[Profile]) -> Vec<Insight> {
         );
     }
     for p in history {
-        let Some(now) = p.current() else { continue };
-        if now.starts_next {
-            let running = match p.running() {
-                Some(r) => format!("Until then it runs generation {}.", r.number),
-                // `nixos-rebuild test`: tried, never made a generation.
-                None => "What runs until then was only tried: it isn't a generation, and goes \
-                         at the restart."
-                    .into(),
-            };
-            add(
-                Level::Warn,
-                format!("Generation {} starts at the next restart", now.number),
-                running,
-                Goto::Generations,
-            );
+        let Some(now) = p.current().filter(|g| !g.starts_next) else {
             continue;
-        }
+        };
         let booted = p.generations.iter().find(|g| g.booted);
         if let Some(b) = booted
             && p.generations.iter().all(|g| !(g.current && g.booted))
@@ -247,6 +252,9 @@ mod tests {
             !all.iter().any(|i| i.detail.contains("No restart needed")),
             "{all:?}"
         );
+        // With the warnings, before what's only worth knowing.
+        let mut warnings = all.iter().take_while(|i| i.level == Level::Warn);
+        assert!(warnings.any(|i| i.title.contains("starts at")), "{all:?}");
     }
 
     #[test]
