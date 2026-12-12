@@ -476,8 +476,12 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
                     (at.y1 / 2).saturating_sub(at.y0.div_ceil(2)),
                 );
                 let line = bytes(size(want));
-                let carries =
-                    w >= name.width() && rows >= 2 || w > name.width() + line.width() && rows >= 1;
+                // Labelled already: one of the names a box goes by fits
+                // whole, with its size.
+                let fits = |n: &String| {
+                    w >= n.width() && rows >= 2 || w > n.width() + line.width() && rows >= 1
+                };
+                let carries = names(&trek_core::report::called(d, want)).iter().any(fits);
                 if within {
                     let k = count((g.paths - n) as u64);
                     callout = Some((at, name.into(), format!("{line}, one of {k} things")));
