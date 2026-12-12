@@ -538,14 +538,10 @@ pub fn find(doc: &report::FindDoc, p: &Painter, plain: bool) -> String {
 /// What an update would change.
 pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
     let mut o = String::new();
-    let versions = |c: &trek_core::update::Change| {
-        let v = |v: &Option<String>| v.clone().unwrap_or_default();
-        (v(&c.old), v(&c.new))
-    };
     if plain {
         if let Some(preview) = &doc.preview {
             for c in &preview.changes {
-                let (old, new) = versions(c);
+                let (old, new) = plain_versions(c);
                 let yours = match c.yours {
                     Some(true) => "yours",
                     Some(false) => "nixos",
@@ -555,6 +551,17 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
             }
             for s in preview.rebuild.iter().flat_map(|r| &r.pieces) {
                 let _ = writeln!(o, "{}", plain_piece(s));
+            }
+            if let Some((old, new)) = &preview.kernel {
+                let _ = writeln!(o, "kernel\t{old}\t{new}\tkernel");
+            }
+            for (kind, said) in [
+                ("warning", &preview.warnings),
+                ("problem", &preview.problems),
+            ] {
+                for s in said {
+                    let _ = writeln!(o, "{}\t\t\t{kind}", one_line(s));
+                }
             }
             if let Some(c) = &doc.cost {
                 let _ = writeln!(o, "download_bytes\t\t{}\tcost", c.download_bytes);
@@ -698,6 +705,24 @@ fn version(v: &Option<String>) -> &str {
     v.as_deref().unwrap_or_default()
 }
 
+/// A package's before and after as columns: one without a version is
+/// "added" or "removed", as a service or file is, so the two differ.
+fn plain_versions(c: &trek_core::update::Change) -> (&str, &str) {
+    fn or<'a>(v: &'a str, word: &'a str) -> &'a str {
+        if v.is_empty() { word } else { v }
+    }
+    match (&c.old, &c.new) {
+        (None, Some(new)) => ("", or(new, "added")),
+        (Some(old), None) => (or(old, "removed"), ""),
+        (old, new) => (version(old), version(new)),
+    }
+}
+
+/// Text from Nix on one line of a column: no tabs or line breaks.
+fn one_line(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 fn change_line(c: &trek_core::update::Change, p: &Painter, w: usize) -> String {
     let (old, new) = (version(&c.old), version(&c.new));
     let (mark, what) = match (&c.old, &c.new) {
@@ -737,11 +762,14 @@ pub fn compare(doc: &report::CompareDoc, p: &Painter, plain: bool) -> String {
     let mut o = String::new();
     if plain {
         for c in &doc.changes {
-            let (old, new) = (version(&c.old), version(&c.new));
+            let (old, new) = plain_versions(c);
             let _ = writeln!(o, "{}\t{old}\t{new}\tpackage", c.name);
         }
         for s in &doc.pieces {
             let _ = writeln!(o, "{}", plain_piece(s));
+        }
+        if let Some((old, new)) = &doc.kernel {
+            let _ = writeln!(o, "kernel\t{old}\t{new}\tkernel");
         }
         return o;
     }
@@ -1559,4 +1587,39 @@ pub fn closure(
         let _ = writeln!(o, "{}", shown(p, c));
     }
     o
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn piped_compare_tells_added_from_removed_and_names_the_kernel() {
+        let l = trek_core::fixture::loaded();
+        let h = trek_core::history::history(&l);
+        let pair = trek_core::compare::Pair::new(&h[0], 1, 2).unwrap();
+        let mut doc = report::compare_doc(&l, &pair);
+        let change = |old: Option<&str>, new: Option<&str>| trek_core::update::Change {
+            name: "nixos-help".into(),
+            old: old.map(String::from),
+            new: new.map(String::from),
+            yours: None,
+            origin: None,
+        };
+        doc.changes = vec![change(None, Some("")), change(Some(""), None)];
+        doc.kernel = Some(("6.12.1".into(), "6.12.2".into()));
+        let p = Painter {
+            color: false,
+            truecolor: false,
+        };
+        let lines: Vec<String> = compare(&doc, &p, true).lines().map(String::from).collect();
+        assert_eq!(
+            lines,
+            [
+                "nixos-help\t\tadded\tpackage",
+                "nixos-help\tremoved\t\tpackage",
+                "kernel\t6.12.1\t6.12.2\tkernel",
+            ]
+        );
+    }
 }

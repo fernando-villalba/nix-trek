@@ -574,13 +574,18 @@ comes from, path.
 it by, version, the command that matched, description.
 
 `nix-trek preview` piped: package, version now, version after, `yours` or
-`nixos`. Nothing at all means nothing would change (stderr says so).
+`nixos`; a package without a version says `added` or `removed` instead.
+Then services and files as `compare` has them, `kernel` (before, after),
+what NixOS would newly warn about (`warning`) and why it wouldn't build
+(`problem`), each with its text first, and with `--cost` the cost lines.
+Nothing at all means nothing would change (stderr says so).
 
 `nix-trek config` piped: file, line, setting, its value, and why it seems
 to do nothing (empty when it doesn't).
 
-`nix-trek compare` piped: name, before, after, `package`, `service` or
-`file`.
+`nix-trek compare` piped: name, before, after, `package`, `service`,
+`file` or `kernel`. Something added or removed without a version says
+`added` or `removed` in its column.
 
 `nix-trek status` piped: a name and a number; then `bucket`, its name, bytes
 and paths. `why`: `path`, `garbage`, `kept_by`, `route` and `used_by` lines.
