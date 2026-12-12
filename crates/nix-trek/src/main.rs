@@ -396,8 +396,13 @@ impl Run {
     }
 
     fn load(&self) -> Result<Loaded, ExitCode> {
+        self.try_load().map_err(|e| self.fail("load", &e))
+    }
+
+    /// `load`, for a command that has something to say without it.
+    fn try_load(&self) -> Result<Loaded, String> {
         let sudo = if self.sudo { Sudo::Ask } else { Sudo::No };
-        let l = load(&self.opts, sudo).map_err(|e| self.fail("load", &e))?;
+        let l = load(&self.opts, sudo)?;
         timings(&l);
         Ok(l)
     }
@@ -777,14 +782,16 @@ fn preview(run: &Run, kind: Kind, cost: bool) -> ExitCode {
         Ok(p) => p,
         Err(e) => return run.fail("preview", &e),
     };
+    // As the app does: what takes nothing isn't worked out, and the preview
+    // stands whatever happens to the cost.
+    let nothing = preview.as_ref().and_then(|p| p.takes_nothing());
     let cost = match (target, &preview) {
+        (Some(_), Some(_)) if cost && nothing.is_some() => nothing.map(|why| Err(why.into())),
         (Some(t), Some(p)) if cost => {
             say("working out what it would take…");
-            let here = match run.load() {
-                Ok(l) => l,
-                Err(e) => return e,
-            };
-            let r = trek_core::cost::cost(&config, &check, t, p.machine.as_deref(), &here);
+            let r = run.try_load().and_then(|here| {
+                trek_core::cost::cost(&config, &check, t, p.machine.as_deref(), &here)
+            });
             say("");
             Some(r)
         }
@@ -800,7 +807,10 @@ fn preview(run: &Run, kind: Kind, cost: bool) -> ExitCode {
     if let Some(e) = &doc.cost_error
         && !run.json
     {
-        eprintln!("nix-trek: couldn't work out what it would take: {e}");
+        match nothing {
+            Some(_) => eprintln!("nix-trek: {e}"),
+            None => eprintln!("nix-trek: couldn't work out what it would take: {e}"),
+        }
     }
     ExitCode::SUCCESS
 }

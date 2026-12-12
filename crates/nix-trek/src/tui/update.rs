@@ -312,8 +312,7 @@ pub fn rows(u: &Update, places: &[Place], others: &[String]) -> Vec<Row> {
 /// What the one on screen would take.
 fn costs(u: &Update, p: &Preview) -> Vec<Row> {
     // Nothing to do, or nothing that can be done.
-    let applied = p.rebuild.as_ref().and_then(|r| r.applied);
-    if applied == Some(true) || !p.problems.is_empty() {
+    if p.takes_nothing().is_some() {
         return vec![];
     }
     let mut rows = vec![

@@ -165,6 +165,20 @@ pub enum Outcome {
 }
 
 impl Preview {
+    /// Why there is no cost to work out, if there isn't: what it comes to
+    /// takes nothing.
+    pub fn takes_nothing(&self) -> Option<&'static str> {
+        let running = self
+            .rebuild
+            .as_ref()
+            .is_some_and(|r| r.applied == Some(true));
+        match self.outcome() {
+            Outcome::WouldNotBuild => Some("your config wouldn't build, so it would take nothing"),
+            _ if running => Some("it gives what is running, so it would take nothing"),
+            _ => None,
+        }
+    }
+
     pub fn outcome(&self) -> Outcome {
         if !self.problems.is_empty() {
             return Outcome::WouldNotBuild;
@@ -1040,12 +1054,16 @@ mod tests {
             what: crate::rebuild::What::Changed,
         };
         assert_eq!(rebuild(Some(true), vec![]).outcome(), Outcome::Nothing);
+        assert!(rebuild(Some(true), vec![]).takes_nothing().is_some());
+        assert!(rebuild(Some(false), vec![]).takes_nothing().is_none());
         assert_eq!(rebuild(Some(false), vec![piece]).outcome(), Outcome::Listed);
         // A user or a group: the system changes, but nothing is listed.
         assert_eq!(rebuild(Some(false), vec![]).outcome(), Outcome::Unnamed);
         let mut broken = rebuild(None, vec![]);
         broken.problems = vec!["my assertion".into()];
         assert_eq!(broken.outcome(), Outcome::WouldNotBuild);
+        // Nothing to work out the cost of.
+        assert!(broken.takes_nothing().unwrap().contains("wouldn't build"));
         // An update compares packages.
         let mut update = Preview::default();
         assert_eq!(update.outcome(), Outcome::Nothing);

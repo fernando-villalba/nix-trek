@@ -390,7 +390,7 @@ it would take.
 | `changes[].yours` | your config asks for it; `null` when that isn't known |
 | `same`, `yours_same` | packages that stay as they are |
 | `cost` | with `--cost`; otherwise `null` |
-| `cost_error` | why `cost` is `null` although `--cost` asked for it (the preview is still there); otherwise `null` |
+| `cost_error` | why `cost` is `null` although `--cost` asked for it: it couldn't be worked out, or there is nothing to work out (your config wouldn't build, or gives what is running). The preview is still there. Otherwise `null` |
 | `cost.disk_bytes` | the download, unpacked |
 | `cost.after_cleanup_bytes` | about how much of that is left once old generations are deleted and cleaned up; `null` for `--rebuild` |
 | `cost.compile` | what this machine would have to compile, since no cache has it ready-made |
