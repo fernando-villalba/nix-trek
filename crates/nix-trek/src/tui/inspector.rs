@@ -501,6 +501,9 @@ pub(super) fn verdict(d: &Loaded, i: usize) -> String {
             use trek_core::cleanup::{Access, access};
             if current {
                 "This profile as it is now: what is installed.".into()
+            } else if trek_core::roots::private(&best.link) {
+                // Its profile link can't be read, so neither can which is in use.
+                "A generation of somebody else's profile: which one they use is private.".into()
             } else {
                 let how = access(best, &d.ctx, d.system.is_root);
                 if how == Access::Mine {
@@ -825,6 +828,27 @@ mod tests {
                 .unwrap();
             let v = verdict(&d, i);
             assert!(v.contains(says), "{link}: {v}");
+        }
+    }
+
+    #[test]
+    fn somebody_elses_hidden_profile_isnt_called_old() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("trek-private-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let link = dir.join("profile-2-link").to_string_lossy().into_owned();
+        let d = trek_core::fixture::with_profile_at(&link);
+        let i = (0..d.analysis.holders.len())
+            .find(|&i| report::best_root(&d, i).link == link)
+            .unwrap();
+        let v = verdict(&d, i);
+        // Root reads anything: nothing is private to it.
+        let private = trek_core::roots::private(&link);
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        if private {
+            assert!(v.contains("which one they use is private"), "{v}");
         }
     }
 }
