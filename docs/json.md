@@ -398,7 +398,7 @@ it would take.
 | `cost.written` | small files NixOS makes for this machine alone |
 | `preview.rebuild` | with `--rebuild`, the rest of what would change; otherwise `null` |
 | `rebuild.applied` | your config gives exactly what is running; `null` when there is no telling |
-| `rebuild.pieces[]` | services and files in /etc: `kind` (`service`, `file`), `name`, `what` (`added`, `removed`, `changed`) |
+| `rebuild.pieces[]` | services and files in /etc: `kind` (`service`, `file`), `name`, `what` (`added`, `removed`, `changed`), and for a service that changes `on_change`: what a rebuild does to it, as your config says (`restart`, `reload` or `nothing`); `null` otherwise |
 | `rebuild.unknown_to_git` | files of your flake that Nix leaves out, because Git doesn't know them |
 | `warnings` | what NixOS would warn about, that it doesn't already |
 | `problems` | why your config wouldn't build with it; empty when nothing says it wouldn't. An update lists them all, including those there before it; needing `--impure` only when the update brings that |

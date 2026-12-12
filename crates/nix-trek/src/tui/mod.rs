@@ -1233,6 +1233,7 @@ mod tests {
             kind,
             name: name.into(),
             what,
+            on_change: None,
         };
         let p = Preview {
             rebuild: Some(Rebuild {

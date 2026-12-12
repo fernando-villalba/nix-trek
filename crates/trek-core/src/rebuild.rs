@@ -34,6 +34,20 @@ pub struct Piece {
     /// "sshd.service", "ssh/sshd_config".
     pub name: String,
     pub what: What,
+    /// What a rebuild does to a service that changes, as your config says;
+    /// `None` when that isn't known, or it's no such thing.
+    pub on_change: Option<OnChange>,
+}
+
+/// What `switch-to-configuration` does to a running service that changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OnChange {
+    Restart,
+    /// `reloadIfChanged`: told to read its settings again, as D-Bus is.
+    Reload,
+    /// `restartIfChanged = false`: left running as it is.
+    Nothing,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -81,6 +95,12 @@ pub(crate) struct Whole {
     /// not known.
     #[serde(default)]
     links: Vec<String>,
+    /// Services a rebuild reloads rather than restarts, and those it
+    /// leaves running: known of a config.
+    #[serde(default)]
+    reloads: BTreeSet<String>,
+    #[serde(default)]
+    stays: BTreeSet<String>,
 }
 
 impl Whole {
@@ -158,6 +178,18 @@ pub(crate) fn difference(
             (PieceKind::File, &was.files, &will.files, &none),
         ] {
             r.pieces.extend(pieces(kind, was, will, shipped));
+        }
+        // Known only of a config: what is read from two systems leaves it.
+        let known = !(will.reloads.is_empty() && will.stays.is_empty());
+        let changed = |p: &&mut Piece| p.kind == PieceKind::Service && p.what == What::Changed;
+        for p in r.pieces.iter_mut().filter(changed).filter(|_| known) {
+            p.on_change = Some(
+                match (will.reloads.contains(&p.name), will.stays.contains(&p.name)) {
+                    (_, true) => OnChange::Nothing,
+                    (true, _) => OnChange::Reload,
+                    _ => OnChange::Restart,
+                },
+            );
         }
     }
     p.rebuild = Some(r);
@@ -255,6 +287,7 @@ fn pieces(kind: PieceKind, was: &Named, will: &Named, shipped: &BTreeSet<String>
                 kind,
                 what: what(n)?,
                 name: printable(n),
+                on_change: None,
             })
         })
         .collect()
@@ -492,6 +525,7 @@ mod tests {
         let mut next = system("two", &[&git, &jq, &script]);
         let w = next.whole.as_mut().unwrap();
         w.units = named(&[("nginx.service", "c"), ("sshd.service", "d")]);
+        w.reloads = ["dbus.service".to_string()].into();
         // One that couldn't be worked out says nothing.
         w.files = named(&[("hosts", ""), ("systemd/system", "z"), ("new", "y")]);
         let p = difference(now, next, None, vec![]);
@@ -510,6 +544,33 @@ mod tests {
             ]
         );
         assert_eq!(r.of(PieceKind::File).count(), 1);
+        // nginx is restarted: it doesn't ask to be reloaded.
+        assert_eq!(r.pieces[0].on_change, Some(OnChange::Restart));
+        assert_eq!(r.pieces[1].on_change, None);
+    }
+
+    #[test]
+    fn dbus_is_reloaded_not_restarted() {
+        let mut now = system("one", &[]);
+        now.whole.as_mut().unwrap().units = named(&[("dbus.service", "a"), ("nginx.service", "a")]);
+        let mut next = system("two", &[]);
+        let w = next.whole.as_mut().unwrap();
+        w.units = named(&[("dbus.service", "b"), ("nginx.service", "b")]);
+        w.reloads = ["dbus.service".to_string()].into();
+        w.stays = ["nginx.service".to_string()].into();
+        let r = difference(now, next, None, vec![]).rebuild.unwrap();
+        let how: Vec<_> = r
+            .pieces
+            .iter()
+            .map(|p| (p.name.as_str(), p.on_change))
+            .collect();
+        assert_eq!(
+            how,
+            [
+                ("dbus.service", Some(OnChange::Reload)),
+                ("nginx.service", Some(OnChange::Nothing)),
+            ]
+        );
     }
 
     #[test]

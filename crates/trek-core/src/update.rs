@@ -1113,6 +1113,7 @@ mod tests {
             kind: crate::rebuild::PieceKind::File,
             name: "hosts".into(),
             what: crate::rebuild::What::Changed,
+            on_change: None,
         };
         assert_eq!(rebuild(Some(true), vec![]).outcome(), Outcome::Nothing);
         assert!(rebuild(Some(true), vec![]).takes_nothing().is_some());

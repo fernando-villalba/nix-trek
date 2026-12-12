@@ -1489,7 +1489,9 @@ An update is **your next generation**, so that's where it is: the row
   bring along); the same `sw` means the same packages, and a package `sw`
   would link nothing of (a font in `systemPackages`) is in neither. A file
   in /etc that is a folder of `sw` (terminfo) changes with the packages,
-  which say so already: it isn't listed apart. Enter
+  which say so already: it isn't listed apart. A service that changes
+  says what the rebuild does to it, as the config has it: restarts it,
+  reloads it (`reloadIfChanged`, as D-Bus) or leaves it running. Enter
   always reads it again, since
   a config can be edited at any time, and it works without a network.
   What users are given counts too, with Home Manager's packages one by one

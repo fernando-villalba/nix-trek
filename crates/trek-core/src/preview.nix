@@ -66,6 +66,15 @@ let
       };
     in
     map (x: x.key) all ++ map plain (builtins.filter builtins.isString packages);
+  # The services whose settings say so, as unit names.
+  services =
+    says: config:
+    let
+      all = map (n: "${n}.service") (
+        builtins.filter (n: says config.systemd.services.${n}) (builtins.attrNames config.systemd.services)
+      );
+    in
+    attempt [ ] (builtins.deepSeq all all);
   storeName =
     p:
     let
@@ -140,6 +149,10 @@ let
             # What of a package `sw` links: one with none of it is in no
             # system's `sw`.
             links = attempt [ ] config.environment.pathsToLink;
+            # What a rebuild does to a service that changed, besides
+            # restarting it.
+            reloads = services (s: s.reloadIfChanged or false) config;
+            stays = services (s: !(s.restartIfChanged or true)) config;
             # One switched off is linked to /dev/null, as on a built system.
             units = builtins.mapAttrs (
               _: u: if u.enable or true then attempt "" (plain u.unit.outPath) else "/dev/null"

@@ -689,6 +689,7 @@ mod tests {
             kind,
             name: name.into(),
             what,
+            on_change: None,
         };
         g.change.as_mut().unwrap().pieces = vec![
             piece(PieceKind::Service, "sshd.service", What::Changed),

@@ -8,7 +8,7 @@ use trek_core::format::{ago, bytes, ellipsize, plural};
 use trek_core::history::package;
 use trek_core::installed::{Origin, Place};
 use trek_core::load::now;
-use trek_core::rebuild::{Piece, PieceKind, What};
+use trek_core::rebuild::{OnChange, Piece, PieceKind, What};
 use trek_core::update::{self, Change, Check, Kind, Outcome, Preview, Target};
 use unicode_width::UnicodeWidthStr;
 
@@ -819,9 +819,23 @@ pub fn piece_card(t: &Theme, p: &Piece, past: bool, w: usize) -> Vec<Line<'stati
             (PieceKind::File, What::Changed) if past => "Both have it, but what's in it changed.",
             (PieceKind::Service, What::Added) => "systemd doesn't have it. A rebuild would add it.",
             (PieceKind::Service, What::Removed) => "A rebuild would stop it and take it out.",
-            (PieceKind::Service, What::Changed) => {
-                "Something it runs or is set to would change, so a rebuild usually restarts it."
-            }
+            (PieceKind::Service, What::Changed) => match p.on_change {
+                Some(OnChange::Reload) => {
+                    "Something it runs or is set to would change. A rebuild has it read its \
+                     settings again rather than restarting it."
+                }
+                Some(OnChange::Nothing) => {
+                    "Something it runs or is set to would change, but a rebuild leaves it \
+                     running as it is: it changes when it next starts."
+                }
+                Some(OnChange::Restart) => {
+                    "Something it runs or is set to would change, so a rebuild restarts it."
+                }
+                None => {
+                    "Something it runs or is set to would change, so a rebuild usually restarts \
+                     it."
+                }
+            },
             (PieceKind::File, What::Added) => "Not there now. A rebuild would add it.",
             (PieceKind::File, What::Removed) => "A rebuild would take it out.",
             (PieceKind::File, What::Changed) => "A rebuild would change what's in it.",
