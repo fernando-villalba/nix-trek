@@ -479,8 +479,14 @@ fn unknown_to_git(config: &Config) -> Vec<String> {
     let Config::Flake { dir, .. } = config else {
         return vec![];
     };
+    // What Nix fails to find is the flake's to say, not this hint's.
+    let Ok(Some(dir)) = crate::flake::folder(dir) else {
+        return vec![];
+    };
     let out = Command::new("git")
-        .args(["-C", dir, "-c", "core.fsmonitor=false"])
+        .arg("-C")
+        .arg(dir)
+        .args(["-c", "core.fsmonitor=false"])
         // -z: names as they are, not quoted the way Git quotes them.
         .args(["ls-files", "-z", "--others", "--exclude-standard"])
         .args(["--", "*.nix"])
@@ -510,18 +516,25 @@ mod tests {
             .status()
             .is_ok_and(|s| s.success());
         assert!(ok, "git init");
-        for f in ["café.nix", "my host.nix", "notes.txt"] {
+        std::fs::create_dir_all(dir.join("hosts")).unwrap();
+        for f in ["flake.nix", "café.nix", "my host.nix", "notes.txt"] {
             std::fs::write(dir.join(f), "{}").unwrap();
         }
-        let flake = Config::Flake {
-            dir: dir.to_string_lossy().into_owned(),
-            name: "pc".into(),
-            exact: true,
+        let files = |given: &Path| {
+            let flake = Config::Flake {
+                dir: given.to_string_lossy().into_owned(),
+                name: "pc".into(),
+                exact: true,
+            };
+            let mut files = unknown_to_git(&flake);
+            files.sort();
+            files
         };
-        let mut files = unknown_to_git(&flake);
-        files.sort();
+        let all = ["café.nix", "flake.nix", "my host.nix"];
+        assert_eq!(files(&dir), all);
+        // Given a folder in the flake, still the flake's own.
+        assert_eq!(files(&dir.join("hosts")), all);
         let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(files, ["café.nix", "my host.nix"]);
     }
 
     fn named(all: &[(&str, &str)]) -> Named {
