@@ -14,7 +14,12 @@
         default = pkgs.rustPlatform.buildRustPackage {
           pname = "nix-trek";
           inherit (workspace.package) version;
-          src = pkgs.lib.cleanSource ./.;
+          # Only what the build reads: a change to the docs, pictures or
+          # scripts is no reason to build again.
+          src = pkgs.lib.fileset.toSource {
+            root = ./.;
+            fileset = pkgs.lib.fileset.unions [ ./Cargo.toml ./Cargo.lock ./crates ];
+          };
           cargoLock.lockFile = ./Cargo.lock;
           # rusqlite bundles SQLite, but on some platforms the build links the
           # system library anyway; provide it so the sandboxed build finds one.
