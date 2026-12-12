@@ -813,10 +813,16 @@ fn link_row<'a>(cx: &RowCtx<'a>, link: &Link) -> Line<'a> {
             );
         }
         Link::GetList => {
-            let label = super::find::get_label(&cx.app.list, cx.app.fetching.as_deref());
+            let fetching = cx.app.fetching.as_deref();
+            let label = super::find::get_label(&cx.app.list, fetching);
+            let age = super::find::get_age(&cx.app.list, fetching);
+            let right = age.map(|a| {
+                let n = a.width();
+                (Span::styled(a, t.muted()), n)
+            });
             return columns(
                 vec![Span::styled(format!("  → {label}"), t.accent())],
-                vec![],
+                right.into_iter().collect(),
                 w,
             );
         }

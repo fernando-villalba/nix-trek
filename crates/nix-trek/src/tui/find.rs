@@ -215,16 +215,23 @@ pub fn rows(d: &Loaded, f: &Facts, q: &str) -> (Vec<Row>, Option<usize>) {
         }
         List::Ready(l) => {
             let (hits, total) = l.search(q, MANY);
-            let when = match l.age_days() {
-                0 => "today's list".to_string(),
-                _ => format!("list from {}", ago(now().saturating_sub(l.checked))),
+            let found = match asked {
+                true => plural(total as u64, "result", "results"),
+                false => format!("{} packages", count(l.len() as u64)),
             };
-            let note = match asked {
-                true => format!("{} · {when}", plural(total as u64, "result", "results")),
-                false => format!("{} packages · {when}", count(l.len() as u64)),
+            let get_row = l.stale() || f.fetching || f.error.is_some();
+            // How old it is: here, or beside the row that gets a newer one
+            // (`get_age`), which has room for it when this hasn't.
+            let note = match l.age_days() {
+                _ if get_row && !f.fetching => found,
+                0 => format!("{found} · today's list"),
+                _ => format!(
+                    "{found} · list from {}",
+                    ago(now().saturating_sub(l.checked))
+                ),
             };
             rows.push(Row::divider("all of nixpkgs", &note));
-            if l.stale() || f.fetching || f.error.is_some() {
+            if get_row {
                 get(&mut rows);
             }
             let shown = hits.len();
@@ -247,9 +254,21 @@ pub fn get_label(app_list: &List, fetching: Option<&Fetch>) -> String {
     match (fetching.map(Fetch::progress), app_list) {
         (Some(k), _) if k >= 1.0 => "unpacking the list…".into(),
         (Some(k), _) => format!("downloading the list… {:.0}%", k * 100.0),
-        (None, List::Ready(_)) => "get the latest list".into(),
+        (None, List::Ready(_)) => "update the list".into(),
         // Whole in the narrowest list beside a map (46 columns at 100).
         (None, _) => format!("search nixpkgs too: downloads {DOWNLOAD}, once"),
+    }
+}
+
+/// How old the list is, beside the row that gets a newer one: the heading
+/// loses it first when there's no room, and an old list is when it counts.
+pub fn get_age(app_list: &List, fetching: Option<&Fetch>) -> Option<String> {
+    match (fetching, app_list) {
+        (None, List::Ready(l)) => Some(format!(
+            "list from {}",
+            ago(now().saturating_sub(l.checked))
+        )),
+        _ => None,
     }
 }
 

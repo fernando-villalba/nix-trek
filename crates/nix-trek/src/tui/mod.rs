@@ -1145,7 +1145,14 @@ mod tests {
         a.on_msg(app::Msg::List(Ok(Box::new(l))));
         let s = render(&mut a, 137, 41);
         assert!(s.contains("list from 9 days ago"), "{s}");
-        assert!(s.contains("→ get the latest list"), "{s}");
+        assert!(s.contains("→ update the list"), "{s}");
+        // Narrow, the heading has no room for it: the row that gets a newer
+        // one says it.
+        let s = render(&mut a, 100, 30);
+        let row = s.lines().find(|l| l.contains("→ update the list")).unwrap();
+        assert!(row.contains("list from 9 days ago"), "{s}");
+        let row = s.lines().find(|l| l.contains("all of nixpkgs")).unwrap();
+        assert!(!row.contains("9 days"), "said once:\n{s}");
     }
 
     /// The next page, with a config to preview.

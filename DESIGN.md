@@ -711,8 +711,9 @@ can look for it.
   more than 30 MB (Mac, 152,677 packages).
 - **Which nixpkgs**: `nixos-<version>` on NixOS, else `nixpkgs-unstable`,
   so versions match what `nixpkgs#…` means there.
-- **Staying fresh**: the search says how old its list is. After a week it
-  offers a newer one; `u` gets it any time. The server is asked when its
+- **Staying fresh**: the search says how old its list is: in the heading,
+  or, once it offers a newer one, beside that row, where it fits at any
+  size. After a week it offers a newer one; `u` gets it any time. The server is asked when its
   lists changed first, so nothing is downloaded twice. Never by itself.
 - **Ranking**: its name, its main command, any command, a prefix, part of
   a name, then what it's for. Libraries inside sets (`python3Packages.…`)
