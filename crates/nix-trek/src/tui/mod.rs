@@ -2379,6 +2379,34 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_refresh_is_tried_again_and_said() {
+        let mut a = App::new_with(trek_core::fixture::loaded(), Theme::new(true, true));
+        a.rebuild_rows();
+        let failed = || {
+            let mut l = trek_core::fixture::loaded();
+            l.roots_error = Some("connection refused".into());
+            l
+        };
+        a.reload_with(failed());
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("couldn't refresh"), "{s}");
+        assert!(
+            a.toast
+                .as_ref()
+                .is_some_and(|(t, _)| t.contains("connection refused"))
+        );
+        let (_, first) = a.retry.unwrap();
+        // Again: no second toast, and a longer wait.
+        a.toast = None;
+        a.reload_with(failed());
+        assert!(a.toast.is_none());
+        assert!(a.retry.unwrap().1 > first);
+        a.reload_with(trek_core::fixture::loaded());
+        assert!(a.retry.is_none());
+        assert!(!render(&mut a, 137, 41).contains("couldn't refresh"));
+    }
+
+    #[test]
     fn the_question_pages_too() {
         let mut a = cleanup_app();
         press(&mut a, KeyCode::Char('a'));

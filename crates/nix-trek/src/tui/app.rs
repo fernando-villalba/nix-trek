@@ -586,6 +586,9 @@ pub struct App {
     watcher: Watcher,
     last_fp: Option<Fingerprint>,
     last_check: Instant,
+    /// The last refresh failed, and what was read before stays: when to try
+    /// again, and how long it waited this time.
+    pub retry: Option<(Instant, Duration)>,
 }
 
 pub const ROW_LIMIT: usize = 500;
@@ -663,6 +666,7 @@ impl App {
             watcher,
             last_fp: None,
             last_check: Instant::now(),
+            retry: None,
         }
     }
 
@@ -797,12 +801,11 @@ impl App {
                             if self.data.is_some() {
                                 // A failed refresh must not replace good data
                                 // with "everything is garbage".
-                                self.toast(format!(
-                                    "could not re-read GC roots, keeping the last reading: {e}"
-                                ));
-                                return;
+                                let e = format!("could not re-read GC roots: {e}");
+                                return self.refresh_failed(e);
                             }
                         }
+                        self.retry = None;
                         self.watcher.follow(&l.roots);
                         if let Some(fp) = &mut self.last_fp {
                             fp.follow_new(&self.watcher.fingerprint());
@@ -863,10 +866,26 @@ impl App {
                         self.want_config();
                         self.want_settings();
                     }
+                    Err(e) if self.data.is_some() => {
+                        self.refresh_failed(format!("could not read the store again: {e}"))
+                    }
                     Err(e) => self.error = Some(e),
                 }
             }
         }
+    }
+
+    /// What was read before stays, which the header says. It's read again
+    /// by itself: soon, then less and less often.
+    fn refresh_failed(&mut self, why: String) {
+        let wait = match self.retry {
+            None => {
+                self.toast(format!("{why}; keeping the last reading"));
+                Duration::from_secs(5)
+            }
+            Some((_, w)) => (w * 2).min(Duration::from_secs(60)),
+        };
+        self.retry = Some((Instant::now() + wait, wait));
     }
 
     /// Called every couple of seconds: reload when anything changed.
@@ -879,7 +898,8 @@ impl App {
         self.last_check = Instant::now();
         self.watch_settings();
         let fp = self.watcher.fingerprint();
-        if self.last_fp.as_ref() != Some(&fp) {
+        let again = self.retry.is_some_and(|(at, _)| at <= Instant::now());
+        if again || self.last_fp.as_ref() != Some(&fp) {
             self.reload();
         }
     }

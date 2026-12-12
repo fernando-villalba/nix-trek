@@ -1429,7 +1429,9 @@ normal user).
 Built in iteration 1: hidden roots are marked (CLI, JSON, TUI); a line in the list of roots / `--sudo`
 elevates only `nix-store --gc --print-roots`; the header shows "running as
 root" and a count of limits; a failed refresh keeps the last good reading
-instead of showing everything as garbage.
+instead of showing everything as garbage. It says so once, the header says
+"couldn't refresh" while it lasts, and it's tried again by itself after 5 s,
+then less often, up to once a minute.
 
 ### If you run the whole app with sudo
 

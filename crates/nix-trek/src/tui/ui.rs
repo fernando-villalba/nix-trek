@@ -258,15 +258,25 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
     let read = age(now().saturating_sub(d.roots_read_at));
     let fresh = if app.loading {
         format!("{spinner} refreshing")
+    } else if app.retry.is_some() {
+        let when = match read.as_str() {
+            "just now" => read.clone(),
+            _ => format!("{read} ago"),
+        };
+        format!("▲ couldn't refresh: read {when}")
     } else if read == "just now" {
         "just read".to_string()
     } else {
         format!("read {read} ago")
     };
+    let fresh_style = match app.retry {
+        Some(_) if !app.loading => t.warn(),
+        _ => t.muted(),
+    };
     let a = &d.analysis;
     let mut right: Vec<Span> = vec![
         Span::styled(platform(d).trim().to_string(), t.muted()),
-        Span::styled(fresh, t.muted()),
+        Span::styled(fresh, fresh_style),
     ];
     if app.level().view != View::Home {
         right.push(Span::styled(
