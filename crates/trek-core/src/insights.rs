@@ -317,6 +317,14 @@ mod tests {
     }
 
     #[test]
+    fn a_generation_newer_than_the_one_in_use_isnt_older() {
+        // Back at 2, with 3 and 4 newer: only 0 counts (1 was booted).
+        let l = crate::fixture::rolled_back();
+        let h = crate::history::history(&l);
+        assert_eq!(old_generations(&l, &h).1, 1);
+    }
+
+    #[test]
     fn other_peoples_generations_arent_counted() {
         let l = crate::fixture::with_root_at("/nix/var/nix/profiles/per-user/bob/profile-3-link");
         let h = crate::history::history(&l);
