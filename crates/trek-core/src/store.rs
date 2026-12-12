@@ -18,6 +18,10 @@ use serde::Serialize;
 use crate::graph::{Csr, NONE};
 
 pub const STORE_DIR: &str = "/nix/store";
+pub const DEFAULT_DB: &str = "/nix/var/nix/db/db.sqlite";
+/// The database schema version this reader understands. Nix has used 10
+/// for years; Lix uses it too.
+pub const KNOWN_SCHEMA: &str = "10";
 
 /// Reads a small file that anyone may have made, like one in somebody's
 /// store path: a link in it can lead anywhere. Only a plain file of at most
@@ -40,10 +44,6 @@ pub fn read_small_file(path: &Path, max: u64) -> std::io::Result<String> {
     file.take(max).read_to_string(&mut text)?;
     Ok(text)
 }
-pub const DEFAULT_DB: &str = "/nix/var/nix/db/db.sqlite";
-/// The database schema version this reader understands. Nix has used 10
-/// for years; Lix uses it too.
-pub const KNOWN_SCHEMA: &str = "10";
 
 /// Whether a store path, by its path or its name, is a recipe (`.drv`).
 pub fn is_derivation(path: &str) -> bool {
