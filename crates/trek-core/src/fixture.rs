@@ -247,10 +247,13 @@ pub fn with_parts() -> Loaded {
     build(paths, roots, |_| false)
 }
 
-/// The same, with the recipe of a package that isn't here, left behind as
-/// garbage.
+/// The same, with the recipes of packages that aren't here, left behind as
+/// garbage: one with a name too long for its column.
 pub fn with_a_lone_recipe() -> Loaded {
-    let paths = vec![path('3', "vimpager-2.06.drv", 3_000, &[])];
+    let paths = vec![
+        path('3', "vimpager-2.06.drv", 3_000, &[]),
+        path('4', "xdg-desktop-portal-hyprland-1.3.11.drv", 3_000, &[]),
+    ];
     build(paths, vec![], |_| false)
 }
 

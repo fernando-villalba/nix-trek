@@ -1098,6 +1098,25 @@ mod tests {
     }
 
     #[test]
+    fn a_recipe_with_a_long_name_still_says_so() {
+        let mut a = App::new_with(
+            trek_core::fixture::with_a_lone_recipe(),
+            Theme::new(true, true),
+        );
+        a.rebuild_rows();
+        press(&mut a, KeyCode::Char('s'));
+        "hyprland"
+            .chars()
+            .for_each(|c| press(&mut a, KeyCode::Char(c)));
+        press(&mut a, KeyCode::Enter);
+        for (w, h) in [(60, 16), (80, 24), (100, 30), (137, 41)] {
+            let s = render(&mut a, w, h);
+            let row = s.lines().find(|l| l.contains("● xdg-")).expect(&s);
+            assert!(row.contains(".drv  recipe"), "{w}x{h}:\n{s}");
+        }
+    }
+
+    #[test]
     fn search_says_what_would_stop_a_package() {
         let mut a = search_for("xnest");
         while !matches!(a.selected_row(), Some(app::Row::Found(..))) {

@@ -248,17 +248,34 @@ pub(super) fn columns<'a>(
     right: Vec<(Span<'a>, usize)>,
     w: usize,
 ) -> Line<'a> {
+    columns_tagged(left, None, right, w)
+}
+
+/// The least a name keeps beside a tag: with less, the tag goes instead.
+const NAME_BESIDE_A_TAG: usize = 12;
+
+/// `columns`, with a short tag after the left text ("recipe") that is always
+/// whole: the text gives way to it, as long as the text keeps some room.
+pub(super) fn columns_tagged<'a>(
+    left: Vec<Span<'a>>,
+    tag: Option<Span<'a>>,
+    right: Vec<(Span<'a>, usize)>,
+    w: usize,
+) -> Line<'a> {
     let right_w: usize = right.iter().map(|(_, cw)| cw + 2).sum();
     let avail = w.saturating_sub(right_w + 1);
+    let tag = tag.filter(|s| s.content.width() + NAME_BESIDE_A_TAG <= avail);
+    let tag_w = tag.as_ref().map_or(0, |s| s.content.width());
+    let room = avail - tag_w;
     let mut spans = Vec::new();
     let mut used = 0;
     for (i, s) in left.into_iter().enumerate() {
         let sw = s.content.width();
-        if used + sw <= avail {
+        if used + sw <= room {
             used += sw;
             spans.push(s);
         } else {
-            let room = avail.saturating_sub(used);
+            let room = room.saturating_sub(used);
             // The name, as much as fits. What follows it, if it can be read.
             let name = i == 0 || spans.iter().all(|s: &Span| s.content.width() <= 4);
             if room > 0 && (name || room >= 12) {
@@ -268,6 +285,8 @@ pub(super) fn columns<'a>(
             break;
         }
     }
+    spans.extend(tag);
+    used += tag_w;
     spans.push(Span::raw(" ".repeat(avail.saturating_sub(used) + 1)));
     for (s, cw) in right {
         let c = ellipsize(&s.content, cw);
@@ -368,14 +387,27 @@ pub(super) fn columns_bar<'a>(
     right: Vec<(Span<'a>, usize)>,
     w: usize,
 ) -> Line<'a> {
+    columns_bar_tagged(t, left, None, parts, right, w)
+}
+
+/// `columns_bar`, with a tag after the name that is always whole, as in
+/// `columns_tagged`.
+pub(super) fn columns_bar_tagged<'a>(
+    t: &Theme,
+    left: Vec<Span<'a>>,
+    tag: Option<Span<'a>>,
+    parts: &[(f64, Style)],
+    right: Vec<(Span<'a>, usize)>,
+    w: usize,
+) -> Line<'a> {
     let right_w: usize = right.iter().map(|(_, cw)| cw + 2).sum();
     let avail = w.saturating_sub(right_w + 1);
     let name_w = (avail * 9 / 20).clamp(36, 64);
     let bar_w = avail.saturating_sub(name_w);
     if bar_w < 16 {
-        return columns(left, right, w);
+        return columns_tagged(left, tag, right, w);
     }
-    let mut spans = columns(left, vec![], name_w).spans;
+    let mut spans = columns_tagged(left, tag, vec![], name_w).spans;
     spans.extend(super::home::bar(t, parts, bar_w));
     spans.push(Span::raw(" "));
     for (s, cw) in right {
@@ -985,13 +1017,14 @@ fn path_row<'a>(cx: &RowCtx<'a>, p: &u32) -> Line<'a> {
     }
     let mut left = vec![Span::styled(format!("  {glyph} "), style)];
     left.extend(path_name(t, d, *p));
-    // Among what you were looking for, it isn't that.
-    if matches!(view, View::Search(_)) && s.is_derivation(*p) {
-        left.push(Span::styled("  recipe", t.muted()));
-    }
-    columns_bar(
+    // Among what you were looking for, it isn't that: whatever the name's
+    // length, the row says so.
+    let recipe = (matches!(view, View::Search(_)) && s.is_derivation(*p))
+        .then(|| Span::styled("  recipe", t.muted()));
+    columns_bar_tagged(
         t,
         left,
+        recipe,
         &[(cx.frac(s.nar_size[*p as usize]), style)],
         right,
         w,
