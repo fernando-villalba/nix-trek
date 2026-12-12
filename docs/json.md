@@ -378,7 +378,7 @@ it would take.
 | Field | Meaning |
 |---|---|
 | `have.date` | when that commit was made; `null` with channels |
-| `ended` | two newer releases are out, so yours gets no more updates |
+| `ended` | your release gets no more updates: its support ended, about a month after the next release came out |
 | `latest` | the one you have is the latest; `null` when there is no telling |
 | `targets` | what there is to preview |
 | `targets[].kind` | `latest` (of what you follow), `release` (a newer NixOS), `unstable` or `rebuild` |

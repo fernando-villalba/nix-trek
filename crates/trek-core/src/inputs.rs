@@ -303,7 +303,7 @@ fn from(original: &Json) -> String {
 
 /// When a release stops getting updates: `nixos-25.11` at the end of June
 /// 2026, seven months after it came out.
-fn ends(branch: &str) -> Option<u64> {
+pub(crate) fn ends(branch: &str) -> Option<u64> {
     let version = branch
         .trim_end_matches("-small")
         .trim_end_matches("-darwin")

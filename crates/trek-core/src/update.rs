@@ -92,7 +92,8 @@ pub struct Check {
     pub have: Source,
     /// The one you have is the latest. `None`: can't tell.
     pub latest: Option<bool>,
-    /// Two newer releases are out: this one gets no more fixes.
+    /// This release gets no more fixes: its support ended, about a month
+    /// after the next release came out.
     pub ended: bool,
     /// What there is to preview.
     pub targets: Vec<Target>,
@@ -182,8 +183,13 @@ impl Preview {
 impl Check {
     /// What can be known without asking anybody.
     pub fn rebuild(config: &Config) -> Check {
+        let have = source(config).unwrap_or_default();
         Check {
-            have: source(config).unwrap_or_default(),
+            ended: have
+                .channel
+                .as_deref()
+                .is_some_and(|c| ended(c, None, crate::load::now())),
+            have,
             targets: vec![Target::rebuild()],
             ..Check::default()
         }
@@ -272,7 +278,7 @@ pub fn check(config: &Config) -> Result<Check, String> {
                 Err(e) => return Err(e),
             }
         }
-        ended = newer >= 2;
+        ended = self::ended(have_channel, Some(newer), crate::load::now());
         let newest = newest.map(|(c, r)| (c, r, Kind::Release));
         let unstable = match unstable(have_channel) {
             Some(c) => revision(&c)?.map(|r| (c, r, Kind::Unstable)),
@@ -302,6 +308,17 @@ pub fn check(config: &Config) -> Result<Check, String> {
         ended,
         targets,
     })
+}
+
+/// Whether a release gets no more fixes at `now`: by the date its support
+/// ends. `newer`: how many newer releases are out, when that is known; a
+/// release whose successor is late goes on until it's out.
+pub(crate) fn ended(channel: &str, newer: Option<usize>, now: u64) -> bool {
+    let past = crate::inputs::ends(channel).is_some_and(|e| now > e);
+    match newer {
+        None => past,
+        Some(n) => n >= 2 || n >= 1 && past,
+    }
 }
 
 fn tarball(channel: &str) -> String {
@@ -939,6 +956,22 @@ mod tests {
         assert_eq!(p.warnings, ["foo has been renamed"]);
         assert_eq!(p.problems, ["bar is gone"]);
         assert_eq!(p.changes[0].yours, Some(true));
+    }
+
+    #[test]
+    fn a_release_ends_by_its_date() {
+        let day = |d: &str| days_from(d).unwrap() * 86_400;
+        // 25.11's fixes stop at the end of June 2026, with only 26.05 out.
+        let (june, july) = (day("20260615"), day("20260715"));
+        assert!(!ended("nixos-25.11", Some(1), june));
+        assert!(ended("nixos-25.11", Some(1), july));
+        assert!(ended("nixos-25.11-small", Some(1), july));
+        // 26.05 late: 25.11 goes on until it's out.
+        assert!(!ended("nixos-25.11", Some(0), july));
+        assert!(ended("nixos-25.11", Some(2), june));
+        // Without asking: the date alone.
+        assert!(ended("nixos-25.11", None, july));
+        assert!(!ended("nixos-unstable", None, july));
     }
 
     #[test]
