@@ -1184,8 +1184,8 @@ pub fn cleanup_done(
 
 /// Said when a cleanup ends before the boot menu is written, with
 /// generations of the system already deleted.
-pub const MENU_LEFT: &str = "The boot menu still lists the generations deleted: they start \
-     until Nix collects their files. The next cleanup brings the menu up to date first.";
+pub const MENU_LEFT: &str = "The boot menu still lists the generations deleted: they still \
+     boot until Nix collects their files. The next cleanup brings the menu up to date first.";
 
 /// What a cleanup that didn't get to the end did, and what's left: for
 /// stderr, from the command line or once the app has closed.

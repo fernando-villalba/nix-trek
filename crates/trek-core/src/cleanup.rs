@@ -532,7 +532,7 @@ impl Plan {
 
     /// The boot menu step a cleanup that ended before step `at` didn't
     /// get to, when generations of the system were deleted by then: the
-    /// menu still lists them, and they start only until Nix collects their
+    /// menu still lists them, and they still boot until Nix collects their
     /// files (the next cleanup does this step first).
     pub fn menu_left(&self, at: usize) -> Option<&Step> {
         let (done, left) = self.steps.split_at(at.min(self.steps.len()));
