@@ -79,13 +79,18 @@ pub fn projects(l: &Loaded) -> Vec<Project> {
     all
 }
 
-/// `~/x/.direnv/flake-profile-a` and `~/x/result` are both `~/x`'s.
+/// `~/x/.direnv/flake-profile-a` and `~/x/result` are both `~/x`'s. Under
+/// direnv's `layouts`, each folder is one project's, by a name direnv made.
 fn folder(link: &str) -> String {
-    let inside = ["/.direnv/", "/.devenv/"]
+    let inside = crate::roots::SHELLS
         .iter()
-        .find_map(|d| link.split_once(d));
+        .find_map(|d| Some((d, link.split_once(d)?)));
     match inside {
-        Some((dir, _)) => dir.to_string(),
+        Some((&"/direnv/layouts/", (dir, rest))) => {
+            let name = rest.split('/').next().unwrap_or(rest);
+            format!("{dir}/direnv/layouts/{name}")
+        }
+        Some((_, (dir, _))) => dir.to_string(),
         None => link
             .rsplit_once('/')
             .map_or("/", |(dir, _)| dir)
@@ -173,6 +178,14 @@ mod tests {
         assert_eq!(folder("/home/a/x/result-man"), "/home/a/x");
         assert_eq!(folder("/home/a/x/.direnv/flake-profile-1"), "/home/a/x");
         assert_eq!(folder("/home/a/x/.direnv/inputs/abc"), "/home/a/x");
+        assert_eq!(
+            folder("/home/a/x/.devbox/nix/profile/default-1-link"),
+            "/home/a/x"
+        );
+        assert_eq!(
+            folder("/home/a/.cache/direnv/layouts/x/flake-inputs/abc"),
+            "/home/a/.cache/direnv/layouts/x"
+        );
         let p = |builds, shells| Project {
             builds,
             shells,

@@ -45,7 +45,8 @@ pub enum RootKind {
     CurrentHome,
     /// A `result` link left by `nix build` or `nix-build`.
     BuildResult,
-    /// A development shell kept alive by direnv or `nix develop --profile`.
+    /// A development shell kept by direnv, devenv or devbox. (`nix develop
+    /// --profile` makes a profile.)
     DevShell,
     /// Held by a running program.
     RunningProgram,
@@ -354,7 +355,7 @@ pub fn classify(link: &str, target: String, ctx: &Context) -> Root {
         return root;
     }
     // A dev shell's own profile is no history to go back to.
-    let shell = link.contains("/.direnv/") || link.contains("/.devenv/");
+    let shell = SHELLS.iter().any(|d| link.contains(d));
     if let Some((profile, generation)) = generation_link(file).filter(|_| !shell) {
         let dir = path.parent().unwrap_or(Path::new("/"));
         root.current = std::fs::read_link(dir.join(profile))
@@ -401,6 +402,10 @@ fn home_manager_roots(link: &Path) -> bool {
     dir.ends_with("home-manager/gcroots")
         || dir.parent() == Some(Path::new("/nix/var/nix/gcroots/per-user"))
 }
+
+/// Folders dev shell tools keep their roots in: a project's own, or, for
+/// direnv's `direnv_layout_dir`, one per project under `layouts`.
+pub(crate) const SHELLS: [&str; 4] = ["/.direnv/", "/.devenv/", "/.devbox/", "/direnv/layouts/"];
 
 /// A link a build was told to make by another name (`-o image.tar.gz`): in
 /// a folder of your home, and not a hidden one, where tools keep theirs
@@ -607,6 +612,20 @@ mod tests {
         // Any other file of that name is no more than that.
         let r = classify("/home/alice/src/current-home", t(), &c);
         assert_ne!(r.kind, RootKind::CurrentHome);
+    }
+
+    #[test]
+    fn other_dev_shell_tools_keep_dev_shells() {
+        let c = ctx();
+        let t = || "/nix/store/x".to_string();
+        for link in [
+            "/home/alice/.cache/direnv/layouts/x/flake-inputs/abc-source",
+            "/home/alice/.cache/direnv/layouts/x/nix-profile-25.11-k3",
+            "/home/alice/.cache/direnv/layouts/x/flake-profile-a5-1-link",
+            "/home/alice/proj/.devbox/nix/profile/default-1-link",
+        ] {
+            assert_eq!(classify(link, t(), &c).kind, RootKind::DevShell, "{link}");
+        }
     }
 
     #[test]
