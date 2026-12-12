@@ -3668,6 +3668,13 @@ mod tests {
         );
         assert!(s.contains("permission denied"), "{s}");
         assert!(s.contains("Nothing was deleted from the store"), "{s}");
+        // What nix-trek concludes comes before Nix's own words, which on a
+        // small screen are what's cut; the first line wraps.
+        let at = |w: &str| s.find(w).unwrap();
+        assert!(at("Nothing was deleted") < at("permission denied"), "{s}");
+        let s = render(&mut a, 60, 16);
+        assert!(s.contains("Nothing was deleted"), "{s}");
+        assert!(s.contains("system.") || s.contains("the system"), "{s}");
     }
 
     #[test]

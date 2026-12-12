@@ -1114,14 +1114,7 @@ fn over(
     if f.stopped {
         out.push(Line::from(Span::styled("Stopped.", t.heading())));
     } else {
-        out.push(Line::from(Span::styled(
-            format!("▲ It couldn't {}.", step.what),
-            t.warn(),
-        )));
-        out.push(Line::from(""));
-        for l in f.message.lines() {
-            out.extend(text(l, t.muted(), w));
-        }
+        out.extend(text(&format!("▲ It couldn't {}.", step.what), t.warn(), w));
     }
     out.push(Line::from(""));
     let steps: Vec<&str> = p.steps[..f.step].iter().map(|s| s.what.as_str()).collect();
@@ -1174,6 +1167,14 @@ fn over(
         );
     } else if step.kind != StepKind::Collect {
         out.extend(text("Nothing was deleted from the store.", Style::new(), w));
+    }
+    // What Nix said comes last: on a small screen it's what is cut.
+    if !f.message.trim().is_empty() {
+        out.push(Line::from(""));
+        out.extend(text("What Nix said:", t.muted(), w));
+        for l in f.message.lines() {
+            out.extend(text(l, t.muted(), w));
+        }
     }
     out
 }
