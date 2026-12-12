@@ -461,8 +461,9 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
     // headings and the bottom lines keep the totals.
     let many = groups.len() > 1;
     let mut shown = sizes.clone();
-    // Whether a group got boxes of its own the first time: if not, one box
-    // stands for all of it, and its share stays its total.
+    // Whether a group got boxes of its own the first time: if not, its
+    // share stays its total, so its boxes must show all of it, or one box
+    // stands for everything.
     let mut named_any = vec![true; groups.len()];
     if many {
         for (i, (g, b)) in groups.iter().zip(squarify(&sizes, whole)).enumerate() {
@@ -499,7 +500,7 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
         let size = |p: u32| d.snapshot.nar_size[p as usize];
         let place = |b: Box2| spot.place(b);
         let (mut n, mut boxes) = arrange(d, g, &spot);
-        if !named_any[i] {
+        if !named_any[i] && n < g.top.len() {
             (n, boxes) = (0, Vec::new());
         }
         let mut tiles: Vec<(u64, Option<u32>)> =
@@ -967,5 +968,16 @@ mod tests {
         assert_to_scale(&rows, &groups, [1_000_000, 1_000_000]);
         let map: String = rows.iter().map(|r| r.concat()).collect();
         assert!(map.contains("21 things"), "{map}");
+    }
+
+    #[test]
+    fn a_side_named_whole_on_the_second_layout_keeps_its_name() {
+        // Kept is too narrow for its one path's name until the sides are
+        // laid out by what they show; then its box is all of it.
+        let (d, groups) = two_sides((40_000_000, 200, 1_000_000), (30_000_000, 0, 0));
+        let rows = drawn(&d, &groups, 60, 16);
+        assert_to_scale(&rows, &groups, [1_000_000, 0]);
+        let map: String = rows.iter().map(|r| r.concat()).collect();
+        assert!(map.contains("busy-300"), "{map}");
     }
 }
