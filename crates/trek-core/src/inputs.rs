@@ -347,7 +347,7 @@ fn copies(l: &Lock, yours: &BTreeMap<String, Vec<Yours>>) -> Vec<Copies> {
 }
 
 /// What something is, whichever way it is fetched: "nixos/nixpkgs".
-fn identity(locked: &Json) -> String {
+pub(crate) fn identity(locked: &Json) -> String {
     let s = |k: &str| locked[k].as_str().unwrap_or_default();
     let id = match (s("owner"), s("repo")) {
         ("", _) | (_, "") => {
@@ -382,7 +382,7 @@ fn identity(locked: &Json) -> String {
     id.to_lowercase()
 }
 
-fn is_nixpkgs(id: &str) -> bool {
+pub(crate) fn is_nixpkgs(id: &str) -> bool {
     id == "nixos/nixpkgs"
 }
 

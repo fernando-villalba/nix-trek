@@ -410,7 +410,8 @@ fn releases_after(channel: &str) -> Vec<String> {
         return vec![];
     };
     let mut month = month;
-    (0..4)
+    // As many as could be out: the check stops at the first that isn't.
+    (0..20)
         .map(|_| {
             (year, month) = match month {
                 "05" => (year, "11"),
@@ -517,13 +518,24 @@ fn from_lock(text: &str, running: Option<&str>) -> Result<Source, String> {
     let s = |v: &serde_json::Value, k: &str| v[k].as_str().map(printable);
     let root = raw(&lock, "root").unwrap_or("root".into());
     let inputs = lock["nodes"][&root]["inputs"].as_object();
-    let is = |node: &serde_json::Value| {
+    // How surely an input is nixpkgs: NixOS's own however fetched, then a
+    // fork (a repository called nixpkgs), then any address that says
+    // nixpkgs (a registry name, FlakeHub). `None`: it isn't (nixpkgs-wayland
+    // and the like are other repositories).
+    let rank = |node: &serde_json::Value| -> Option<u8> {
+        if crate::inputs::is_nixpkgs(&crate::inputs::identity(&node["locked"])) {
+            return Some(0);
+        }
         let o = &node["original"];
+        if s(o, "repo").is_some_and(|r| r.eq_ignore_ascii_case("nixpkgs")) {
+            return Some(1);
+        }
         let repo = s(o, "repo")
             .or(s(o, "id"))
             .or(s(o, "url"))
             .unwrap_or_default();
-        repo.to_lowercase().contains("nixpkgs") || repo.contains("channels.nixos.org")
+        let named = s(o, "repo").is_none() && repo.to_lowercase().contains("nixpkgs");
+        (named || repo.contains("channels.nixos.org")).then_some(2)
     };
     let at = |name: &str| {
         let mut left = crate::inputs::FOLLOW_STEPS;
@@ -533,13 +545,17 @@ fn from_lock(text: &str, running: Option<&str>) -> Result<Source, String> {
     // address says they're nixpkgs, the nearest first. Several that follow
     // one are that one.
     let mut found: Vec<(Vec<String>, String)> = at("nixpkgs").into_iter().collect();
-    let mut by_address: Vec<(Vec<String>, String)> = inputs
+    let mut by_address: Vec<(u8, Vec<String>, String)> = inputs
         .into_iter()
         .flatten()
-        .filter_map(|(name, _)| at(name).filter(|(_, node)| is(&lock["nodes"][node])))
+        .filter_map(|(name, _)| {
+            let (path, node) = at(name)?;
+            Some((rank(&lock["nodes"][&node])?, path, node))
+        })
         .collect();
-    by_address.sort_by_key(|(path, _)| path.len());
-    for f in by_address {
+    by_address.sort_by_key(|(rank, path, _)| (*rank, path.len()));
+    for (_, path, node) in by_address {
+        let f = (path, node);
         if !found.iter().any(|(_, node)| *node == f.1) {
             found.push(f);
         }
@@ -1073,9 +1089,11 @@ mod tests {
             Some("nixos-unstable-small")
         );
         assert_eq!(
-            releases_after("nixos-25.11"),
+            releases_after("nixos-25.11")[..4],
             ["nixos-26.05", "nixos-26.11", "nixos-27.05", "nixos-27.11"]
         );
+        // Not only two years on: an old release still finds the newest.
+        assert!(releases_after("nixos-24.05").contains(&"nixos-26.11".to_string()));
         assert_eq!(releases_after("nixos-25.05-small")[0], "nixos-25.11-small");
         for none in ["nixos-unstable", "master", "nixos-25.07", "nixos-x.05"] {
             assert!(releases_after(none).is_empty(), "{none}");
@@ -1203,6 +1221,24 @@ mod tests {
         let s = source(&config).unwrap();
         assert_eq!(s.channel.as_deref(), Some("nixos-25.11"));
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn nixpkgs_is_chosen_by_what_it_is_not_its_name_length() {
+        let s = from_lock(
+            r#"{"root": "root", "nodes": {
+                "root": {"inputs": {"lib": "lib", "pkgs": "pkgs", "w": "w"}},
+                "w": {"original": {"type": "github", "owner": "nix-community", "repo": "nixpkgs-wayland"},
+                    "locked": {"owner": "nix-community", "repo": "nixpkgs-wayland", "rev": "1"}},
+                "lib": {"original": {"type": "github", "owner": "nix-community", "repo": "nixpkgs.lib"},
+                    "locked": {"owner": "nix-community", "repo": "nixpkgs.lib", "rev": "2"}},
+                "pkgs": {"original": {"type": "github", "owner": "NixOS", "repo": "nixpkgs", "ref": "nixos-25.11"},
+                    "locked": {"owner": "NixOS", "repo": "nixpkgs", "rev": "abc1234"}}
+            }}"#,
+            None,
+        )
+        .unwrap();
+        assert_eq!(s.input.unwrap().name, "pkgs");
     }
 
     #[test]
