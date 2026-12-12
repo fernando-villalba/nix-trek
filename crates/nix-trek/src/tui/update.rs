@@ -572,43 +572,61 @@ pub fn target_row(app: &App, i: usize, w: usize) -> Line<'static> {
         Kind::Latest => format!("the latest {}", target.name),
     };
     let spinner = super::ui::SPINNER[app.spinner % super::ui::SPINNER.len()];
-    let (mark, style, note) = if u.reading.as_ref() == Some(&target.name) {
+    let shown = u.shown.as_ref() == Some(&target.name);
+    // Its answer, since in a small window the rest is out of sight; then,
+    // room allowing, what Enter does again.
+    let (mark, notes): (&str, Vec<String>) = if u.reading.as_ref() == Some(&target.name) {
         let note = match target.kind {
             Kind::Rebuild => "reading your config…",
             _ => "reading your config against it…",
         };
-        (spinner, t.accent(), note)
+        (spinner, vec![note.into()])
     } else {
+        let again = (target.kind == Kind::Rebuild).then_some("⏎ looks again");
         match u.result(&target.name) {
-            Some(Ok(p)) if u.shown.as_ref() == Some(&target.name) => {
-                let again = target.kind == Kind::Rebuild;
-                let applied = p.rebuild.as_ref().and_then(|r| r.applied);
-                let note = match again {
-                    // Here too: in a small window the rest is out of sight.
-                    true if applied == Some(true) => "✓ nothing to change",
-                    true => "⏎ looks again",
-                    false => "",
-                };
-                ("▾", t.accent(), note)
+            Some(Ok(p)) if shown => {
+                let answer = answer(p);
+                let both = again.map(|a| format!("{answer} · {a}"));
+                ("▾", both.into_iter().chain([answer]).collect())
             }
-            Some(Ok(_)) => ("▸", t.accent(), ""),
-            Some(Err(_)) => ("→", t.accent(), "try again"),
-            None => ("→", t.accent(), ""),
+            Some(Ok(_)) => ("▸", vec![]),
+            Some(Err(_)) if shown => (
+                "→",
+                vec![
+                    "▲ couldn't read it ↓ · ⏎ tries again".into(),
+                    "▲ couldn't read it ↓".into(),
+                ],
+            ),
+            Some(Err(_)) => ("→", vec!["try again".into()]),
+            None => ("→", vec![]),
         }
     };
     let what_w = what.width();
+    // All of a note, or none.
+    let note = notes.into_iter().find(|n| what_w + n.width() + 7 <= w);
     Line::from(vec![
-        Span::styled(format!("  {mark} "), style),
+        Span::styled(format!("  {mark} "), t.accent()),
         Span::styled(what, t.heading()),
-        // All of it, or none.
         Span::styled(
-            match what_w + note.width() + 7 <= w {
-                true => format!("   {note}"),
-                false => String::new(),
-            },
+            note.map(|n| format!("   {n}")).unwrap_or_default(),
             t.muted(),
         ),
     ])
+}
+
+/// What a preview came to, in a few words for its row: "4 changes ↓".
+fn answer(p: &Preview) -> String {
+    match p.outcome() {
+        Outcome::WouldNotBuild => "▲ wouldn't build ↓".into(),
+        Outcome::Nothing if p.rebuild.is_some() => "✓ nothing to change".into(),
+        Outcome::Nothing => "✓ no package would change".into(),
+        Outcome::Unnamed => "something changes ↓".into(),
+        Outcome::Listed => {
+            let pieces = p.rebuild.as_ref().map_or(0, |r| r.pieces.len());
+            let n = p.changes.len() + pieces + usize::from(p.kernel.is_some());
+            format!("{} ↓", plural(n as u64, "change", "changes"))
+        }
+    }
 }
 
 pub fn look_label(app: &App) -> String {

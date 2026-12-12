@@ -1312,6 +1312,47 @@ mod tests {
     }
 
     #[test]
+    fn a_previews_answer_is_on_its_row_in_a_small_window() {
+        use trek_core::rebuild::Rebuild;
+        use trek_core::update::Preview;
+        let mut a = next_app();
+        press(&mut a, KeyCode::Enter);
+        let rebuild = |applied, problems: &[&str]| Preview {
+            problems: problems.iter().map(|s| s.to_string()).collect(),
+            rebuild: Some(Rebuild {
+                applied,
+                ..Rebuild::default()
+            }),
+            ..Preview::default()
+        };
+        let broken = rebuild(None, &["my assertion"]);
+        answer(
+            &mut a,
+            update::Answer::Preview("rebuild".into(), Ok(broken)),
+        );
+        let s = render(&mut a, 80, 24);
+        assert!(s.contains("your config edits   ▲ wouldn't build ↓"), "{s}");
+        // Room allowing, what Enter does too.
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("▲ wouldn't build ↓ · ⏎ looks again"), "{s}");
+        press(&mut a, KeyCode::Home);
+        press(&mut a, KeyCode::Enter);
+        let err = Err("undefined variable 'foo'".to_string());
+        answer(&mut a, update::Answer::Preview("rebuild".into(), err));
+        let s = render(&mut a, 80, 24);
+        assert!(
+            s.contains("your config edits   ▲ couldn't read it ↓"),
+            "{s}"
+        );
+        press(&mut a, KeyCode::Home);
+        press(&mut a, KeyCode::Enter);
+        let group = rebuild(Some(false), &[]);
+        answer(&mut a, update::Answer::Preview("rebuild".into(), Ok(group)));
+        let s = render(&mut a, 60, 16);
+        assert!(s.contains("something changes ↓"), "{s}");
+    }
+
+    #[test]
     fn a_page_whose_root_went_closes_and_says_why() {
         let l = trek_core::fixture::loaded();
         let cowsay = (0..l.snapshot.len() as u32)
