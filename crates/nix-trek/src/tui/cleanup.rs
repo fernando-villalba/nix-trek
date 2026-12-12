@@ -276,6 +276,7 @@ impl App {
             self.quit = true;
         } else if !self.pretend {
             self.reload();
+            self.after_cleanup = self.load_seq + u64::from(self.again);
         }
     }
 
@@ -779,8 +780,14 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
             )
         }
         Some(Cleaning::Over(p, job, r)) => {
-            let left = app.data.as_ref().filter(|_| !app.loading);
-            let left = left.map(|d| d.analysis.total_bytes);
+            // Measured by a reading made since; while one fails, not known.
+            let left = match &app.data {
+                Some(d) if !app.loading && app.data_seq >= app.after_cleanup => {
+                    Left::Is(d.analysis.total_bytes)
+                }
+                _ if app.retry.is_some() && !app.loading => Left::Unknown,
+                _ => Left::Measuring,
+            };
             let done = job.progress();
             (
                 "clean up",
@@ -1010,12 +1017,20 @@ fn running(
     out
 }
 
+/// How big the store is after a cleanup, as far as is known.
+enum Left {
+    Is(u64),
+    Measuring,
+    /// Reading it again failed.
+    Unknown,
+}
+
 fn over(
     t: &Theme,
     p: &Plan,
     r: &Result<Progress, Failure>,
     done: &Progress,
-    store: Option<u64>,
+    store: Left,
     w: usize,
 ) -> Vec<Line<'static>> {
     let f = match r {
@@ -1032,8 +1047,9 @@ fn over(
                 what = format!("{g} and {what}");
             }
             let now = match store {
-                Some(b) => format!("Your Nix store is {} now.", bytes(b)),
-                None => "Measuring your Nix store…".into(),
+                Left::Is(b) => Some(format!("Your Nix store is {} now.", bytes(b))),
+                Left::Measuring => Some("Measuring your Nix store…".into()),
+                Left::Unknown => None,
             };
             // What Nix had half deleted can't be counted.
             let head = match done.paths {
@@ -1047,8 +1063,10 @@ fn over(
                 ]),
                 Line::from(""),
                 Line::from(format!("{what} deleted.")),
-                Line::from(now),
-            ];
+            ]
+            .into_iter()
+            .chain(now.map(Line::from))
+            .collect();
         }
         Err(f) => f,
     };

@@ -578,7 +578,7 @@ pub struct App {
     pub(super) peek: Option<Peek>,
     /// Which reading `data` is.
     pub(super) data_seq: u64,
-    load_seq: u64,
+    pub(super) load_seq: u64,
     pub error: Option<String>,
     pub loading: bool,
     pub load_started: Instant,
@@ -618,7 +618,10 @@ pub struct App {
     /// changes the store every second, says nothing.
     told: Option<u64>,
     /// A reading was asked for while one was under way: another follows it.
-    again: bool,
+    pub(super) again: bool,
+    /// The first reading made after the last cleanup ended: one before
+    /// would give the store's size from before it.
+    pub(super) after_cleanup: u64,
     /// How long the last reading took to be read, by when it was.
     read_took: (Duration, Instant),
     /// When the last reading was done, sharing map and all, and how long
@@ -706,6 +709,7 @@ impl App {
             retry: None,
             told: None,
             again: false,
+            after_cleanup: 0,
             read_took: (Duration::ZERO, Instant::now()),
             rest: (Instant::now(), Duration::ZERO),
         }

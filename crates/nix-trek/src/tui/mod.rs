@@ -2782,6 +2782,31 @@ mod tests {
     }
 
     #[test]
+    fn the_size_after_a_cleanup_is_one_read_since() {
+        let mut a = cleanup_app();
+        a.pretend = false;
+        let job = std::sync::Arc::new(trek_core::cleanup::Job::default());
+        let mut plan = trek_core::cleanup::Plan::default();
+        plan.paths = vec![1, 2];
+        a.cleaning = Some(cleanup::Cleaning::Running(plan, job));
+        // A reading started before it ended is under way.
+        a.loading = true;
+        a.on_msg(app::Msg::Cleaned(Box::new(Ok(Default::default()))));
+        a.reload_with(trek_core::fixture::loaded());
+        let s = render(&mut a, 100, 30);
+        assert!(s.contains("Measuring your Nix store"), "{s}");
+        // The one after fails: the size isn't known.
+        a.loading = true;
+        a.on_msg(app::Msg::Loaded(9, Box::new(Err("locked".into()))));
+        let s = render(&mut a, 100, 30);
+        assert!(!s.contains("Measuring") && !s.contains("store is"), "{s}");
+        // One works.
+        a.reload_with(trek_core::fixture::loaded());
+        let s = render(&mut a, 100, 30);
+        assert!(s.contains("Your Nix store is"), "{s}");
+    }
+
+    #[test]
     fn leaving_waits_for_a_cleanup_to_stop() {
         let mut a = cleanup_app();
         a.pretend = false;
