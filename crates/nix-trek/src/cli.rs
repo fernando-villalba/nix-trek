@@ -11,7 +11,7 @@ use trek_core::format::{age, bytes, count, ellipsize, plural};
 use trek_core::load::Loaded;
 use trek_core::rebuild::{Piece, PieceKind, What};
 use trek_core::report::{self, Limit, Warning};
-use trek_core::roots::Category;
+use trek_core::roots::{Category, RootKind};
 use trek_core::sharing::Sharing;
 use unicode_width::UnicodeWidthStr;
 
@@ -420,19 +420,30 @@ pub fn roots(l: &Loaded, p: &Painter, plain: bool) -> String {
             );
         }
     }
-    if !a.unresolved_roots.is_empty() {
-        let _ = writeln!(o);
-        let _ = writeln!(
-            o,
-            "{}",
-            p.paint(
-                Token::Muted,
-                format!(
-                    "{} roots point at paths that are not in the store (stale links)",
-                    a.unresolved_roots.len()
-                )
-            )
-        );
+    // A running program's: Nix keeps what it is building or fetching before
+    // it is in the store.
+    let (busy, stale): (Vec<usize>, Vec<usize>) = a
+        .unresolved_roots
+        .iter()
+        .partition(|&&r| l.roots[r].kind == RootKind::RunningProgram);
+    let said = [
+        match busy.len() {
+            0 => None,
+            1 => Some("1 root points at a path being built or fetched right now".to_string()),
+            n => Some(format!(
+                "{n} roots point at paths being built or fetched right now"
+            )),
+        },
+        match stale.len() {
+            0 => None,
+            1 => Some("1 root points at a path that isn't in the store: a stale link".to_string()),
+            n => Some(format!(
+                "{n} roots point at paths that aren't in the store: stale links"
+            )),
+        },
+    ];
+    for s in said.into_iter().flatten() {
+        let _ = writeln!(o, "\n{}", p.paint(Token::Muted, s));
     }
     let _ = writeln!(o);
     let _ = writeln!(o, "{}", p.paint(Token::Muted, "frees alone: what gc could delete if that root's links were removed. Shared space is credited to no single root."));
@@ -1595,6 +1606,38 @@ pub fn closure(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn roots_being_built_arent_called_stale() {
+        let l = trek_core::fixture::loaded();
+        let ctx = trek_core::roots::Context::default();
+        let mut roots = l.roots;
+        let not_yet = |n: &str| format!("/nix/store/{}-{n}", "z".repeat(32));
+        roots.push(trek_core::roots::classify(
+            "{censored}",
+            not_yet("building"),
+            &ctx,
+        ));
+        roots.push(trek_core::roots::classify(
+            "/home/a/x/result",
+            not_yet("gone"),
+            &ctx,
+        ));
+        let l = Loaded::from_parts(l.snapshot, roots, l.system);
+        let p = Painter {
+            color: false,
+            truecolor: false,
+        };
+        let s = super::roots(&l, &p, false);
+        assert!(
+            s.contains("1 root points at a path being built or fetched right now"),
+            "{s}"
+        );
+        assert!(
+            s.contains("1 root points at a path that isn't in the store: a stale link"),
+            "{s}"
+        );
+    }
 
     #[test]
     fn piped_compare_tells_added_from_removed_and_names_the_kernel() {
