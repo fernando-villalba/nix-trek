@@ -74,6 +74,13 @@ pub(crate) struct Whole {
     #[serde(default)]
     shipped: BTreeSet<String>,
     files: Named,
+    /// Its packages, all in one (`sw`).
+    #[serde(default)]
+    path: Option<String>,
+    /// What of a package `sw` links (`environment.pathsToLink`); empty:
+    /// not known.
+    #[serde(default)]
+    links: Vec<String>,
 }
 
 impl Whole {
@@ -110,6 +117,14 @@ pub(crate) fn difference(
     origins: Option<&Origins>,
     unknown_to_git: Vec<String>,
 ) -> Preview {
+    let path = |l: &Look| l.whole.as_ref().and_then(|w| w.path.clone());
+    if path(&now).is_some() && path(&now) == path(&next) {
+        // The same packages, whatever their names make of them.
+        now.packages = next.packages.clone();
+    } else if let Some(w) = &next.whole {
+        // Something with nothing `sw` links isn't in any system's `sw`.
+        next.packages.retain(|p| linked(p, &w.links));
+    }
     for look in [&mut now, &mut next] {
         look.packages = package_names(&look.packages);
         look.user_packages = package_names(&look.user_packages);
@@ -222,6 +237,18 @@ fn pieces(kind: PieceKind, was: &Named, will: &Named, shipped: &BTreeSet<String>
         .collect()
 }
 
+/// Whether an environment would link anything of a package: always, as
+/// far as can be told, unless it's here and has none of `links`.
+fn linked(path: &str, links: &[String]) -> bool {
+    let p = Path::new(path);
+    if links.is_empty() || !p.is_absolute() || !p.exists() {
+        return true;
+    }
+    links
+        .iter()
+        .any(|l| p.join(l.trim_start_matches('/')).exists())
+}
+
 /// Store paths, or names, as names; only those of packages.
 fn package_names(paths: &[String]) -> Vec<String> {
     let names = paths.iter().map(|p| match p.starts_with("/nix/store/") {
@@ -240,9 +267,13 @@ fn package_names(paths: &[String]) -> Vec<String> {
 fn running() -> Result<Look, String> {
     let sys = Path::new(SYSTEM);
     let path = std::fs::canonicalize(sys).map_err(|e| format!("{SYSTEM}: {e}"))?;
+    let sw = std::fs::canonicalize(sys.join("sw")).ok();
     let mut out = Look {
-        packages: package_names(&references(&sys.join("sw"))?),
-        whole: Some(Whole::called(&path.to_string_lossy())),
+        packages: references(&sys.join("sw"))?,
+        whole: Some(Whole {
+            path: sw.map(|p| p.to_string_lossy().into_owned()),
+            ..Whole::called(&path.to_string_lossy())
+        }),
         ..Look::default()
     };
     system_parts(sys, &mut out, &|p| packages_in(p).ok());
@@ -499,6 +530,48 @@ mod tests {
         // Nor when the system can't be read: it isn't all new.
         let none = BTreeSet::new();
         assert!(pieces(PieceKind::File, &Named::new(), &named(&[("a", "b")]), &none).is_empty());
+    }
+
+    #[test]
+    fn the_same_sw_has_the_same_packages() {
+        let store = |n: &str| format!("/nix/store/{}-{n}", "a".repeat(32));
+        let with_sw = |packages: &[&str], sw: &str| {
+            let mut l = system("one", &[]);
+            l.packages = packages.iter().map(|p| store(p)).collect();
+            l.whole.as_mut().unwrap().path = Some(sw.into());
+            l
+        };
+        // What `sw` refers to, and what the config lists: python's manual
+        // is an output of its own, and a theme brings others along.
+        let now = with_sw(
+            &[
+                "python3-3.13.12",
+                "python3.13-3.13.12-doc",
+                "gtk-engine-murrine-0.98.2",
+            ],
+            "sw1",
+        );
+        let mut next = with_sw(&["python3-3.13.12", "arc-theme-20221218"], "sw1");
+        next.whole.as_mut().unwrap().system = Some("two".into());
+        let p = difference(now, next, None, vec![]);
+        assert!(p.changes.is_empty(), "{:?}", p.changes);
+        assert_eq!(p.rebuild.unwrap().applied, Some(false));
+    }
+
+    #[test]
+    fn a_package_sw_links_nothing_of_isnt_new() {
+        let dir = std::env::temp_dir().join(format!("trek-linked-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("fonts/share/fonts")).unwrap();
+        std::fs::create_dir_all(dir.join("tool/bin")).unwrap();
+        let links = ["/bin".to_string(), "/share/icons".to_string()];
+        let at = |n: &str| dir.join(n).to_string_lossy().into_owned();
+        assert!(!linked(&at("fonts"), &links));
+        assert!(linked(&at("tool"), &links));
+        // Not built yet, or no telling: it may be.
+        assert!(linked(&at("missing"), &links));
+        assert!(linked(&at("fonts"), &[]));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

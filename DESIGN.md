@@ -1483,7 +1483,12 @@ An update is **your next generation**, so that's where it is: the row
   what goes into it, so if the config gives the running system's name there
   is nothing to rebuild, and the same goes for each service
   (`systemd.units`) and each file in /etc. A unit switched off is linked
-  to /dev/null, so it goes. Enter always reads it again, since
+  to /dev/null, so it goes. Packages are compared like with like: what the
+  running system's `sw` refers to, against what the config's would (each
+  package's outputs as `buildEnv` picks them, `doc` and all, and what they
+  bring along); the same `sw` means the same packages, and a package `sw`
+  would link nothing of (a font in `systemPackages`) is in neither. Enter
+  always reads it again, since
   a config can be edited at any time, and it works without a network.
   What users are given counts too, with Home Manager's packages one by one
   when it puts them in the system (`useUserPackages`), on both sides; when

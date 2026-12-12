@@ -37,6 +37,35 @@ let
     else
       [ ]
   );
+  # What an environment of these packages refers to, as `buildEnv` makes
+  # it: the outputs it installs, and what they bring along
+  # (propagated-user-env-packages). So the system that is running, whose
+  # `sw` is read, is compared with the same kind of thing.
+  installed =
+    extra: packages:
+    let
+      # As buildEnv chooses: an extra output is any attribute of that
+      # name, so python3's `doc` comes along too.
+      outputs =
+        p:
+        (
+          if !(p.outputSpecified or false) && p.meta.outputsToInstall or null != null then
+            map (o: p.${o}) p.meta.outputsToInstall
+          else
+            [ p ]
+        )
+        ++ builtins.filter (x: x ? outPath) (map (o: p.${o} or null) extra);
+      item = p: {
+        key = plain p.outPath;
+        inherit p;
+      };
+      derivations = builtins.filter (p: p ? outPath) packages;
+      all = builtins.genericClosure {
+        startSet = map item (builtins.concatMap outputs derivations);
+        operator = x: map item (builtins.filter (q: q ? outPath) (x.p.propagatedUserEnvPkgs or [ ]));
+      };
+    in
+    map (x: x.key) all ++ map plain (builtins.filter builtins.isString packages);
   storeName =
     p:
     let
@@ -63,20 +92,35 @@ let
         else
           config.boot.kernelPackages.kernel.version
       );
-      packages = names config.environment.systemPackages;
+      packages =
+        if whole then
+          installed config.environment.extraOutputsToInstall config.environment.systemPackages
+        else
+          names config.environment.systemPackages;
       # Home Manager with `useUserPackages` gives each of its users one
       # package of them all (`home-manager-path`): what's in it counts.
       user_packages =
         builtins.concatMap (
           u:
-          if u.enable or true then
-            names (builtins.filter (p: (p.name or "") != "home-manager-path") (u.packages or [ ]))
-          else
+          let
+            packages = builtins.filter (p: (p.name or "") != "home-manager-path") (u.packages or [ ]);
+          in
+          if !(u.enable or true) then
             [ ]
+          else if whole then
+            installed config.environment.extraOutputsToInstall packages
+          else
+            names packages
         ) (builtins.attrValues config.users.users)
         ++ attempt [ ] (
           if config.home-manager.useUserPackages or false then
-            builtins.concatMap (h: names h.home.packages) (builtins.attrValues config.home-manager.users)
+            builtins.concatMap (
+              h:
+              if whole then
+                installed (h.home.extraOutputsToInstall or [ ]) h.home.packages
+              else
+                names h.home.packages
+            ) (builtins.attrValues config.home-manager.users)
           else
             [ ]
         );
@@ -90,6 +134,12 @@ let
             # With a problem there is no telling.
             system =
               if checks && problems config == [ ] then plain config.system.build.toplevel.outPath else null;
+            # The system's packages, all in one: the same path, the same
+            # packages.
+            path = attempt null (plain config.system.path.outPath);
+            # What of a package `sw` links: one with none of it is in no
+            # system's `sw`.
+            links = attempt [ ] config.environment.pathsToLink;
             # One switched off is linked to /dev/null, as on a built system.
             units = builtins.mapAttrs (
               _: u: if u.enable or true then attempt "" (plain u.unit.outPath) else "/dev/null"
