@@ -713,10 +713,6 @@ fn open_app(run: Run) -> ExitCode {
     }
 }
 
-/// Why the full-screen app can't be drawn, if it can't: keys must come
-/// from a terminal and the screen go to one that can move its cursor. Not
-/// `Run::plain`, which asking for colour turns off: the app still can't be
-/// drawn into a file.
 /// Whether the app draws in colour. The Linux text console has 16
 /// colours: with the theme's, the selection and the map's states can't be
 /// told apart, while without colour the app marks them by fill and
@@ -725,6 +721,10 @@ fn app_colour(color: bool, asked: bool, term: Option<&std::ffi::OsStr>) -> bool 
     color && (asked || term.is_none_or(|t| t != "linux"))
 }
 
+/// Why the full-screen app can't be drawn, if it can't: keys must come
+/// from a terminal and the screen go to one that can move its cursor. Not
+/// `Run::plain`, which asking for colour turns off: the app still can't be
+/// drawn into a file.
 fn cant_draw(stdin: bool, stdout: bool, term: Option<&std::ffi::OsStr>) -> Option<&'static str> {
     if !(stdin && stdout) {
         Some("the full-screen app needs a terminal; try `nix-trek status` (or --help)")

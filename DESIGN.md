@@ -1333,7 +1333,7 @@ Plain Unicode only.
 | token | meaning |
 |---|---|
 | `live` | held by a root |
-| `shared` | held by 2+ roots; nobody alone frees it |
+| `shared` | held by 2+ kinds of root; no one kind alone frees it |
 | `garbage` | a cleanup would delete it |
 | `current` | the generation its profile points to now. Every profile has one, so the label says whose: "(current system)", "(current profile)", "(current channels)". A system the profile points to that isn't running (after `nixos-rebuild boot`) is "starts next", and the one running instead "running" |
 | `warn` | needs your attention, with `▲`: orange, apart from shared's amber and garbage's red |

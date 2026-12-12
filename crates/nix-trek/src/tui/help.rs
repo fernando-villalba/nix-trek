@@ -141,8 +141,6 @@ fn page(view: &View, nixos: bool) -> (&'static str, &'static str, Keys) {
             &[
                 ("⏎", "open a row"),
                 ("x", "clean up"),
-                ("space", "tick or untick, on Clean up"),
-                ("e", "open or close every group"),
                 ("c", "the Nix command for it"),
             ],
         ),
@@ -211,6 +209,7 @@ fn page(view: &View, nixos: bool) -> (&'static str, &'static str, Keys) {
              until you have seen every command and said yes.",
             &[
                 ("⏎", "tick a generation, a group or a project, or not"),
+                ("space", "tick or untick"),
                 ("a", "tick every older generation"),
                 ("x", "clean up (it asks first)"),
             ],
@@ -763,7 +762,7 @@ fn all_keys(t: &Theme, nixos: bool) -> Topic {
         ("d", "compare a generation with another (space: mark one)"),
         ("x", "clean up"),
         ("space", "tick or untick, on Clean up"),
-        ("e", "open or close every group"),
+        ("e", "open or close every group, on Config"),
         ("b", "what building this takes"),
         ("/", "filter the list on screen"),
         ("o", "sort it another way"),
