@@ -922,22 +922,21 @@ pub fn update(
     // It means following something else from now on.
     let moves = kind != Kind::Latest;
     let apply = "map (p: p.name) config.environment.systemPackages";
-    let mut preview = match config {
-        Config::File => {
-            let with = channel.map_or(String::new(), |c| {
-                let at = format!("nixpkgs=https://channels.nixos.org/{c}/nixexprs.tar.xz");
-                format!(" -I {}", quote(&at))
-            });
+    // Only with another nixpkgs to use: without, it lists what you have.
+    let preview = match config {
+        Config::File => channel.map(|c| {
+            let at = format!("nixpkgs=https://channels.nixos.org/{c}/nixexprs.tar.xz");
             shown(
                 format!(
-                    "nix-instantiate --eval --strict{with} --expr 'with import <nixpkgs/nixos> {{}}; {apply}'"
+                    "nix-instantiate --eval --strict -I {} --expr 'with import <nixpkgs/nixos> {{}}; {apply}'",
+                    quote(&at)
                 ),
                 None,
                 "Lists the packages your config would give with another nixpkgs. Compare it with \
                  what you get without -I.",
                 vec![part("-I nixpkgs=…", "the nixpkgs to use, just this once")],
             )
-        }
+        }),
         Config::Flake { dir, name, .. } => {
             let name = machine.unwrap_or(name);
             let with = target.and_then(|t| {
@@ -948,31 +947,34 @@ pub fn update(
                     quote(t.url())
                 ))
             });
-            let mut parts = flakes_part(sys);
-            parts.extend([
-                part("--override-input", "the nixpkgs to use, just this once"),
-                part("--no-write-lock-file", "leaves flake.lock as it is"),
-            ]);
-            shown(
-                format!(
-                    "{} eval --no-write-lock-file{} {} --apply 'map (p: p.name)'",
-                    nix_flakes(sys),
-                    with.unwrap_or_default(),
-                    quote(&crate::flake::system(
-                        dir,
-                        name,
-                        ".config.environment.systemPackages"
-                    ))
-                ),
-                None,
-                "Lists the packages your config would give with another nixpkgs. Compare it with \
-                 what you get without --override-input.",
-                parts,
-            )
+            with.map(|with| {
+                let mut parts = flakes_part(sys);
+                parts.extend([
+                    part("--override-input", "the nixpkgs to use, just this once"),
+                    part("--no-write-lock-file", "leaves flake.lock as it is"),
+                ]);
+                shown(
+                    format!(
+                        "{} eval --no-write-lock-file{with} {} --apply 'map (p: p.name)'",
+                        nix_flakes(sys),
+                        quote(&crate::flake::system(
+                            dir,
+                            name,
+                            ".config.environment.systemPackages"
+                        ))
+                    ),
+                    None,
+                    "Lists the packages your config would give with another nixpkgs. Compare it \
+                     with what you get without --override-input.",
+                    parts,
+                )
+            })
         }
     };
-    preview.changes = Some("downloads that nixpkgs, and leaves a copy in the store as garbage");
-    out.push((LOOK, "preview", preview));
+    if let Some(mut preview) = preview {
+        preview.changes = Some("downloads that nixpkgs, and leaves a copy in the store as garbage");
+        out.push((LOOK, "preview", preview));
+    }
     if let (Some(t), Some(have)) = (target, have) {
         let check = crate::update::Check {
             have: have.clone(),
@@ -1592,13 +1594,46 @@ mod tests {
             Some("nix flake metadata --no-write-lock-file /home/me/nixos")
         );
         assert_eq!(all.changes, Some(COPIES_FLAKE));
-        let look = update(&sys(true), &flake, None, None, None);
+        let mut check = crate::update::Check::sample();
+        check.have.input = Some(crate::update::Input {
+            name: "nixpkgs".into(),
+            url: "github:NixOS/nixpkgs/nixos-25.11".into(),
+        });
+        let t = &check.targets[1];
+        let look = update(&sys(true), &flake, Some(&check.have), Some(t), None);
         let (_, _, preview) = look.iter().find(|(_, l, _)| *l == "preview").unwrap();
         let preview = preview.command.as_deref().unwrap();
         assert!(
             preview.contains("#nixosConfigurations.\"my.pc\".config"),
             "{preview}"
         );
+        assert!(preview.contains("--override-input nixpkgs "), "{preview}");
+    }
+
+    #[test]
+    fn a_preview_is_offered_only_with_another_nixpkgs_to_use() {
+        use crate::installed::Config;
+        let flake = Config::Flake {
+            dir: "/home/me/nixos".into(),
+            name: "pc".into(),
+            exact: true,
+        };
+        let labels = |all: Vec<(&str, &'static str, Shown)>| -> Vec<&'static str> {
+            all.into_iter().map(|(_, l, _)| l).collect()
+        };
+        // Nothing checked yet, or nixpkgs from somewhere nix-trek can't follow.
+        let check = crate::update::Check::sample();
+        let t = &check.targets[1];
+        assert!(!labels(update(&sys(true), &flake, None, None, None)).contains(&"preview"));
+        let none = update(&sys(true), &flake, Some(&check.have), Some(t), None);
+        assert!(!labels(none).contains(&"preview"));
+        // A channel config with the channel known has one.
+        let file = update(&sys(true), &Config::File, Some(&check.have), Some(t), None);
+        assert!(labels(file).contains(&"preview"));
+        let mut have = check.have.clone();
+        have.channel = None;
+        let file = update(&sys(true), &Config::File, Some(&have), None, None);
+        assert!(!labels(file).contains(&"preview"));
     }
 
     #[test]

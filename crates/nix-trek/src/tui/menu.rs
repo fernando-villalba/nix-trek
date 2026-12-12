@@ -13,7 +13,7 @@ use trek_core::roots::Category;
 use trek_core::update::Kind;
 use unicode_width::UnicodeWidthStr;
 
-use super::app::{App, Bucket, CommandMenu, GenRow, MenuItem, Row, View};
+use super::app::{App, Bucket, CommandMenu, GenRow, Link, MenuItem, Row, View};
 use super::theme::Theme;
 
 use super::ui::block;
@@ -319,10 +319,16 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
             );
         }
     }
+    // On the next page, what the commands are about: the selected thing to
+    // preview, else the one whose changes are listed.
+    let next = match &row {
+        Some(Row::Link(Link::Preview(i))) => app.update.target_at(*i),
+        _ => app.update.target(),
+    };
     if view == View::Next
         && let Some(config) = &app.config
     {
-        let (check, target) = (app.update.check.as_ref(), app.update.target());
+        let (check, target) = (app.update.check.as_ref(), next.clone());
         let have = check.and_then(|c| c.as_ref().ok()).map(|c| &c.have);
         for (group, label, shown) in
             commands::update(sys, config, have, target.as_ref(), app.machine())
@@ -357,7 +363,7 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
             "Everything installed, and who asked for it.",
         )),
         View::Next => Some(script(
-            match app.update.target().map(|t| t.kind) {
+            match next.map(|t| t.kind) {
                 Some(Kind::Rebuild) => "preview --rebuild",
                 Some(Kind::Release) => "preview --release",
                 Some(Kind::Unstable) => "preview --unstable",

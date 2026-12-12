@@ -69,6 +69,11 @@ impl Update {
         (self.shown.as_deref(), changes)
     }
 
+    /// The `i`th there is to preview (`Link::Preview(i)`).
+    pub fn target_at(&self, i: usize) -> Option<Target> {
+        self.targets().get(i).cloned()
+    }
+
     /// The target whose changes are listed.
     pub fn target(&self) -> Option<Target> {
         let name = self.shown.as_ref()?;

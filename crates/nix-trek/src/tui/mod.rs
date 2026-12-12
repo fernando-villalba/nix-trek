@@ -1442,6 +1442,45 @@ mod tests {
     }
 
     #[test]
+    fn the_next_pages_commands_are_about_the_selected_row() {
+        let mut a = next_app();
+        answer(
+            &mut a,
+            update::Answer::Check(Ok(trek_core::update::Check::sample())),
+        );
+        let commands = |a: &mut App, i: usize| -> Vec<String> {
+            let row = app::Row::Link(app::Link::Preview(i));
+            let at = a.level().rows.iter().position(|r| *r == row).unwrap();
+            a.move_to(at);
+            press(a, KeyCode::Char('c'));
+            let items = a.command.take().map(|m| m.items).unwrap_or_default();
+            items.into_iter().filter_map(|i| i.shown.command).collect()
+        };
+        // Nothing previewed yet: "your config edits" is a rebuild.
+        let all = commands(&mut a, 0);
+        assert!(
+            all.contains(&"sudo nixos-rebuild switch".to_string()),
+            "{all:?}"
+        );
+        assert!(
+            all.contains(&"nix-trek preview --rebuild".to_string()),
+            "{all:?}"
+        );
+        assert!(!all.iter().any(|c| c.contains("nix-channel")), "{all:?}");
+        // A newer release: follow it, and preview with it.
+        let all = commands(&mut a, 2);
+        assert!(
+            all.iter().any(|c| c.contains("nix-channel --add")),
+            "{all:?}"
+        );
+        assert!(all.iter().any(|c| c.contains("-I nixpkgs=")), "{all:?}");
+        assert!(
+            all.contains(&"nix-trek preview --release".to_string()),
+            "{all:?}"
+        );
+    }
+
+    #[test]
     fn a_previews_answer_is_on_its_row_in_a_small_window() {
         use trek_core::rebuild::Rebuild;
         use trek_core::update::Preview;
