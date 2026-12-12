@@ -2851,6 +2851,27 @@ mod tests {
         assert!(l.rows.iter().any(tiny));
         assert_eq!(l.truncated, None);
         assert!(l.rows.contains(&app::Row::Link(app::Link::InUse)));
+        // Sorted, they stay folded, the line for them after the roots.
+        let holders = |a: &App| {
+            a.level()
+                .rows
+                .iter()
+                .filter(|r| matches!(r, app::Row::Holder(_)))
+                .count()
+        };
+        let before = holders(&a);
+        press(&mut a, KeyCode::Char('o'));
+        assert_eq!(holders(&a), before);
+        let rows = &a.level().rows;
+        let link = rows
+            .iter()
+            .position(|r| *r == app::Row::Link(app::Link::InUse));
+        let last = rows.iter().rposition(|r| matches!(r, app::Row::Holder(_)));
+        assert_eq!(link, last.map(|i| i + 1));
+        // Filtered, they're looked through.
+        press(&mut a, KeyCode::Char('/'));
+        typed(&mut a, "in use");
+        assert!(!a.level().rows.contains(&app::Row::Link(app::Link::InUse)));
     }
 
     #[test]

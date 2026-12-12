@@ -130,10 +130,12 @@ pub(super) fn rows_for(
     n: &Narrow,
 ) -> Listing {
     if !n.active() {
-        return all_rows(d, ex, sh, &facts, view, ROW_LIMIT);
+        return all_rows(d, ex, sh, &facts, view, (ROW_LIMIT, true));
     }
-    // All of them: what is looked for may be among the ones left out.
-    let (rows, truncated) = all_rows(d, ex, sh, &facts, view, usize::MAX);
+    // All of them: what is looked for may be among the ones left out. Only
+    // a filter looks among the folded ones; sorting leaves them folded.
+    let fold = n.filter.trim().is_empty();
+    let (rows, truncated) = all_rows(d, ex, sh, &facts, view, (usize::MAX, fold));
     let rows = super::narrow::narrow(rows, d, sh, &facts, view, n);
     (rows, truncated)
 }
@@ -144,7 +146,7 @@ fn all_rows(
     sh: Option<&Sharing>,
     facts: &Facts,
     view: &View,
-    limit: usize,
+    (limit, fold): (usize, bool),
 ) -> Listing {
     match view {
         View::Home => home(facts),
@@ -160,7 +162,7 @@ fn all_rows(
             let rows = super::config::rows(facts.yours, facts.next, facts.next);
             (rows, None)
         }
-        View::AllRoots => all_roots(d, sh, limit),
+        View::AllRoots => all_roots(d, sh, limit, fold),
         View::Group(names, running) => group(d, sh, names, *running, limit),
         View::Category(c) => category(d, *c, limit),
         View::Shared => shared(d, limit),
@@ -281,7 +283,9 @@ fn space(d: &Loaded) -> Listing {
     (rows, None)
 }
 
-fn all_roots(d: &Loaded, sh: Option<&Sharing>, limit: usize) -> Listing {
+/// Every root, with what running programs use folded into one line
+/// (`fold`) when there are many.
+fn all_roots(d: &Loaded, sh: Option<&Sharing>, limit: usize, fold: bool) -> Listing {
     let a = &d.analysis;
     let mut rows = Vec::new();
     if d.hidden_roots() > 0 && d.can_name_programs() {
@@ -291,7 +295,7 @@ fn all_roots(d: &Loaded, sh: Option<&Sharing>, limit: usize) -> Listing {
     const FEW: usize = 8;
     let all = 0..a.holders.len();
     let running = |&h: &usize| a.holders[h].category == Category::RunningPrograms;
-    let fold = limit != usize::MAX && all.clone().filter(running).count() > FEW;
+    let fold = fold && all.clone().filter(running).count() > FEW;
     // Before the list is cut short, or they'd push others off its end.
     let holders = all.filter(|h| !(fold && running(h))).map(Row::Holder);
     let (holders, truncated) = cap(holders.collect(), limit);
