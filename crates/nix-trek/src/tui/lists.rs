@@ -216,6 +216,9 @@ fn installed_rows(facts: &Facts) -> Listing {
         )));
     } else if facts.ask {
         rows.push(Row::Link(Link::ReadConfig));
+    } else if !facts.no_config.is_empty() {
+        let lead = "so it can't say who asked for what. Say where yours is:";
+        rows.extend(super::config::no_config_rows(facts.no_config, lead));
     } else if *facts.asked == Asked::Reading && facts.places.iter().all(|p| p.kind != Kind::System)
     {
         // Read again: the heading that says so otherwise isn't there.

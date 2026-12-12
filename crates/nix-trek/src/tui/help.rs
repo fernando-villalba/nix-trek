@@ -572,6 +572,12 @@ fn who_asked() -> Topic {
             "If your config has changed since you last applied it, packages you added show \
              as \"not applied yet\", and ones you took out as \"not in your config now\"."
                 .into(),
+            format!(
+                "nix-trek looks for your config in /etc/nixos. If yours is somewhere else, \
+                 such as a flake in ~/nixos, say where: {}, or put {}.",
+                crate::settings::NAME_CONFIG[0],
+                crate::settings::NAME_CONFIG[1],
+            ),
         ],
     )
 }

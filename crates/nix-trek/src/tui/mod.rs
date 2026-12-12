@@ -3394,6 +3394,11 @@ mod tests {
         let s = render(&mut a, 137, 41);
         assert!(s.contains("▲ found no NixOS config in /etc/nixos"), "{s}");
         assert!(s.contains("nix-trek --flake ~/nixos"), "{s}");
+        // Installed says it too: it's why who asked for what isn't there.
+        press(&mut a, KeyCode::Char('2'));
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("so it can't say who asked for what"), "{s}");
+        assert!(s.contains("nix-trek --flake ~/nixos"), "{s}");
     }
 
     #[test]

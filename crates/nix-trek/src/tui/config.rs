@@ -395,12 +395,13 @@ impl App {
     }
 }
 
-/// Why there's no config, and how to say where it is.
-pub fn no_config_rows(why: &str) -> Vec<Row> {
+/// Why there's no config, and how to say where it is: `lead` comes
+/// before the ways.
+pub fn no_config_rows(why: &str, lead: &str) -> Vec<Row> {
     let [flag, setting] = crate::settings::NAME_CONFIG;
     vec![
         Row::Said(why.into()),
-        Row::Note("  say where yours is:".into()),
+        Row::Note(format!("  {lead}")),
         Row::Note(format!("    {flag}")),
         Row::Note(format!("    or {setting}")),
     ]
@@ -483,7 +484,7 @@ pub fn rows(page: &Page, no_config: &str, ask: bool, fold: bool) -> Vec<Row> {
     }
     let Some(c) = &page.read else {
         if !no_config.is_empty() {
-            rows.extend(no_config_rows(no_config));
+            rows.extend(no_config_rows(no_config, "say where yours is:"));
         } else if page.reading && page.error.is_none() {
             gap(&mut rows);
             rows.push(Row::Note(reading_note(page).into()));
