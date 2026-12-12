@@ -2786,15 +2786,27 @@ mod tests {
         let mut a = cleanup_app();
         a.pretend = false;
         let job = std::sync::Arc::new(trek_core::cleanup::Job::default());
-        a.cleaning = Some(cleanup::Cleaning::Running(Default::default(), job.clone()));
+        let mut plan = trek_core::cleanup::Plan::default();
+        plan.paths = vec![1, 2];
+        a.cleaning = Some(cleanup::Cleaning::Running(plan, job.clone()));
         on_key(
             &mut a,
             KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
         );
         assert!(job.stopping() && !a.quit);
-        a.on_msg(app::Msg::Cleaned(Box::new(Ok(Default::default()))));
+        // It got to the end all the same, and says so once the app is gone.
+        let done = trek_core::cleanup::Progress {
+            step: 1,
+            bytes: 3 << 20,
+            paths: 2,
+            gone: vec![],
+        };
+        a.on_msg(app::Msg::Cleaned(Box::new(Ok(done))));
         assert!(a.quit);
-        assert_eq!(a.cleanup_left(), None);
+        assert_eq!(
+            a.cleanup_left().as_deref(),
+            Some("Freed 3.0 MiB: deleted 2 paths.\n")
+        );
     }
 
     #[test]

@@ -381,12 +381,16 @@ impl App {
         Some(v)
     }
 
-    /// What a cleanup that didn't get to the end did, to say once the
-    /// screen is given back: after leaving while it ran, nothing else would.
+    /// What a cleanup did, to say once the screen is given back: one that
+    /// didn't get to the end, and one that did after leaving while it ran.
+    /// Nothing else would.
     pub fn cleanup_left(&self) -> Option<String> {
         match &self.cleaning {
             Some(Cleaning::Over(plan, job, Err(f))) if !self.pretend => {
                 Some(crate::cli::cleanup_failure(plan, f, &job.progress()))
+            }
+            Some(Cleaning::Over(plan, _, Ok(done))) if self.leaving && !self.pretend => {
+                Some(crate::cli::cleanup_done(plan, done))
             }
             _ => None,
         }
