@@ -351,18 +351,17 @@ fn history(t: &Theme, app: &App, w: usize, rows: usize) -> Words {
                 ),
             ];
             let room = w.saturating_sub(6 + when.width() + 1);
-            let mut change = change_words(t, g, room);
             let state = match () {
-                _ if g.starts_next => Some("  starts next"),
-                _ if g.running && !g.current => Some("  running"),
-                _ if g.booted && !g.current => Some("  booted here"),
-                _ => None,
+                _ if g.starts_next => "  starts next",
+                _ if g.running && !g.current => "  running",
+                _ if g.booted && !g.current && room >= 30 => "  booted here",
+                _ if g.booted && !g.current => "  booted",
+                _ => "",
             };
-            if let Some(state) = state {
-                let used: usize = change.iter().map(|s| s.content.width()).sum();
-                if used + state.width() <= room {
-                    change.push(Span::styled(state, t.muted()));
-                }
+            // The state always shows: the changes get what's left.
+            let mut change = change_words(t, g, room.saturating_sub(state.width()));
+            if !state.is_empty() {
+                change.push(Span::styled(state, t.muted()));
             }
             let used: usize = change.iter().map(|s| s.content.width()).sum();
             line.extend(change);

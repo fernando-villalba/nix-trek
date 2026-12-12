@@ -813,8 +813,14 @@ fn generation_row<'a>(cx: &RowCtx<'a>, g: &GenRow) -> Line<'a> {
     if it.running && !it.current {
         tags.push(Span::styled("running  ", t.current()));
     }
-    if it.booted && room >= 30 {
-        tags.push(Span::styled("booted here  ", t.muted()));
+    // Always: home says which generation the machine booted.
+    if it.booted {
+        let tag = if room >= 30 {
+            "booted here  "
+        } else {
+            "booted  "
+        };
+        tags.push(Span::styled(tag, t.muted()));
     }
     if p.leaves_home_manager(it) && room >= 40 {
         tags.push(Span::styled("without Home Manager  ", t.warn()));

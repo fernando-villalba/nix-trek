@@ -2230,6 +2230,30 @@ mod tests {
     }
 
     #[test]
+    fn the_generation_booted_is_marked_at_every_size() {
+        let mut a = app();
+        for page in ['3', '1'] {
+            press(&mut a, KeyCode::Char(page));
+            // Home at 60x16 scrolls: the generations are below.
+            for (w, h) in [
+                (60, 24),
+                (80, 24),
+                (100, 30),
+                (137, 41),
+                (200, 50),
+                (320, 75),
+            ] {
+                let s = render(&mut a, w, h);
+                let row = s
+                    .lines()
+                    .find(|l| l.contains("◉ 1 "))
+                    .unwrap_or_else(|| panic!("{page} {w}"));
+                assert!(row.contains("booted"), "{page} {w}: {row}");
+            }
+        }
+    }
+
+    #[test]
     fn an_inspector_cut_short_says_there_is_more() {
         let mut a = app();
         press(&mut a, KeyCode::Char('3'));
