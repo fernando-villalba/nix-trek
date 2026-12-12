@@ -383,9 +383,23 @@ fn say(s: &str) {
 
 /// Errors in JSON mode are JSON too.
 fn fail(json: bool, kind: &str, message: &str, code: u8) -> ExitCode {
+    fail_with(json, kind, message, serde_json::Map::new(), code)
+}
+
+/// `fail`, with more for scripts: `extra`'s fields join `kind` and
+/// `message` in the JSON error.
+fn fail_with(
+    json: bool,
+    kind: &str,
+    message: &str,
+    extra: serde_json::Map<String, serde_json::Value>,
+    code: u8,
+) -> ExitCode {
     if json {
+        let mut error = serde_json::json!({"kind": kind, "message": message});
+        error.as_object_mut().expect("an object").extend(extra);
         print_json(
-            &serde_json::json!({"schema": report::SCHEMA, "error": {"kind": kind, "message": message}}),
+            &serde_json::json!({"schema": report::SCHEMA, "error": error}),
             false,
         );
     } else {
@@ -777,23 +791,26 @@ fn resolve(run: &Run, l: &Loaded, q: &str) -> Result<u32, ExitCode> {
         Resolved::Found(id) => Ok(id),
         Resolved::NotFound => Err(run.fail("not_found", &format!("nothing in your store is called `{q}`. To search by part of a name, and all of nixpkgs: nix-trek find {}", trek_core::commands::quote(q)))),
         Resolved::Ambiguous(ids) => {
-            let names: Vec<String> = ids
-                .iter()
-                .take(10)
-                .map(|&i| l.snapshot.full_path(i))
-                .collect();
-            let more = match ids.len().saturating_sub(10) {
-                0 => String::new(),
-                n => format!("\n  … and {n} more"),
-            };
-            let message = format!(
-                "`{q}` matches {} store paths; give the full path:\n  {}{more}",
-                ids.len(),
-                names.join("\n  ")
-            );
-            Err(run.fail("ambiguous", &message))
+            let paths: Vec<String> = ids.iter().map(|&i| l.snapshot.full_path(i)).collect();
+            let message = ambiguous(q, &paths);
+            // Every one, for scripts: the message shows the first ten.
+            let extra = serde_json::Map::from_iter([("candidates".into(), paths.into())]);
+            Err(fail_with(run.json, "ambiguous", &message, extra, 1))
         }
     }
+}
+
+/// What to say when `q` names several store paths: the first ten.
+fn ambiguous(q: &str, paths: &[String]) -> String {
+    let more = match paths.len().saturating_sub(10) {
+        0 => String::new(),
+        n => format!("\n  … and {n} more"),
+    };
+    format!(
+        "`{q}` matches {} store paths; give the full path:\n  {}{more}",
+        paths.len(),
+        paths[..paths.len().min(10)].join("\n  ")
+    )
 }
 
 fn why(run: &Run, q: &str) -> Result<ExitCode, ExitCode> {
@@ -1146,6 +1163,18 @@ mod tests {
         // --json, or nothing to do: never, --yes or not.
         assert_eq!(go(true, true, TTY, TTY), Go::No);
         assert_eq!(go(true, false, PIPE, PIPE), Go::No);
+    }
+
+    #[test]
+    fn an_ambiguous_name_shows_ten_and_counts_the_rest() {
+        let paths: Vec<String> = (0..12).map(|i| format!("/nix/store/{i}-zlib")).collect();
+        let m = ambiguous("zlib", &paths);
+        assert!(m.starts_with(
+            "`zlib` matches 12 store paths; give the full path:\n  /nix/store/0-zlib\n"
+        ));
+        assert!(m.contains("/nix/store/9-zlib\n  … and 2 more"), "{m}");
+        assert!(!m.contains("10-zlib"));
+        assert!(!ambiguous("zlib", &paths[..2]).contains("more"));
     }
 
     #[test]

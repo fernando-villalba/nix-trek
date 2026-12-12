@@ -202,7 +202,13 @@ rebuilding can differ, because something else in the new system may still
 use it. That's why `estimate` is `true`.
 
 A name that matches several paths, none of them uniquely alive, is an
-error of kind `ambiguous` listing the candidates.
+error of kind `ambiguous`. Its `candidates` are every path it matches, kept
+ones and then the biggest first; the `message` shows the first ten:
+
+```json
+{"schema": 1, "error": {"kind": "ambiguous", "message": "`zlib` matches 2 store paths; give the full path:\n  …",
+  "candidates": ["/nix/store/…-zlib-1.3.1", "/nix/store/…-zlib-1.3.1"]}}
+```
 
 ## `nix-trek why <path|name> --json`
 
