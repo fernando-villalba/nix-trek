@@ -67,15 +67,27 @@ pub fn run(
 const TOAST: Duration = Duration::from_millis(2600);
 
 /// Takes the terminal. A paste comes as one piece of text, never as keys: a
-/// `y` in it mustn't answer a question.
+/// `y` in it mustn't answer a question. Drawing only draws what changed, so
+/// the screen starts blank: a terminal with no screen of its own for apps
+/// (GNU screen as it comes, tmux with `alternate-screen off`) would show
+/// what was there before through every gap.
 fn start() -> ratatui::DefaultTerminal {
-    let terminal = ratatui::init();
+    let mut terminal = ratatui::init();
+    let _ = terminal.clear();
     let _ = ratatui::crossterm::execute!(std::io::stdout(), event::EnableBracketedPaste);
     terminal
 }
 
+/// Gives the terminal back, blank, for the same terminals: the prompt
+/// mustn't come back in the middle of the app's last frame.
 fn stop() {
-    let _ = ratatui::crossterm::execute!(std::io::stdout(), event::DisableBracketedPaste);
+    use ratatui::crossterm::{cursor::MoveTo, terminal::Clear, terminal::ClearType};
+    let _ = ratatui::crossterm::execute!(
+        std::io::stdout(),
+        event::DisableBracketedPaste,
+        Clear(ClearType::All),
+        MoveTo(0, 0)
+    );
     ratatui::restore();
 }
 
