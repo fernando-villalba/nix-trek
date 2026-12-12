@@ -156,7 +156,7 @@ fn all_rows(
             super::update::rows(facts.update, facts.places, &other_inputs(facts)),
             None,
         ),
-        View::Compare(..) => (super::compare::rows(facts), None),
+        View::Compare(..) => (super::compare::rows(facts, view), None),
         View::Space => space(d),
         View::Config => {
             let rows = super::config::rows(facts.yours, facts.next, facts.next);

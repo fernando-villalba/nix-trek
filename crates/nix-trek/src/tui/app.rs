@@ -215,7 +215,8 @@ pub struct Facts<'a> {
     /// There is a config, so a next generation to look at.
     pub next: bool,
     pub update: &'a Update,
-    pub compared: Option<&'a super::compare::Compared>,
+    /// The comparisons of the pages in the trail.
+    pub compared: &'a [super::compare::Compared],
     pub yours: &'a super::config::Page,
 }
 
@@ -234,7 +235,7 @@ macro_rules! facts {
             no_switches: $app.origins.as_ref().and_then(|o| o.no_switches.as_deref()),
             next: $app.config.is_some(),
             update: &$app.update,
-            compared: $app.compared.as_ref(),
+            compared: &$app.compared,
             yours: &$app.yours,
             find: find::Facts {
                 list: &$app.list,
@@ -566,7 +567,8 @@ pub struct App {
     pub update: Update,
     /// The generation to compare others with, by link.
     pub(super) marked: Option<String>,
-    pub(super) compared: Option<super::compare::Compared>,
+    /// What each comparison in the trail found.
+    pub(super) compared: Vec<super::compare::Compared>,
     /// What your config sets.
     pub yours: super::config::Page,
     /// The list of nixpkgs, and a download of it under way.
@@ -663,7 +665,7 @@ impl App {
             cleaning: None,
             update: Update::default(),
             marked: None,
-            compared: None,
+            compared: Vec::new(),
             yours: super::config::Page::default(),
             list: List::default(),
             fetching: None,
@@ -1114,9 +1116,9 @@ impl App {
     /// collected, a root or a generation deleted) close, and what's
     /// returned says why.
     fn rebuild(&mut self) -> Option<String> {
-        let compare = |l: &&Level| matches!(l.view, View::Compare(..));
-        if let Some(view) = self.stack.iter().find(compare).map(|l| l.view.clone()) {
-            self.work_out(&view);
+        let views: Vec<View> = self.stack.iter().map(|l| l.view.clone()).collect();
+        for view in &views {
+            self.work_out(view);
         }
         let d = self.data.as_ref()?;
         let mut keep = self.stack.len();
@@ -1136,7 +1138,7 @@ impl App {
                 View::Why(b) | View::Needs(b) | View::NeedsAll(b) | View::Build(b, _) => {
                     gone_from_store(b)
                 }
-                View::Compare(path, old, new) if self.compared.is_none() => {
+                View::Compare(path, old, new) if self.compared_for(&lvl.view).is_none() => {
                     let p = self.history.iter().find(|p| p.path == *path);
                     let here =
                         |n: &u32| p.is_some_and(|p| p.generations.iter().any(|g| g.number == *n));

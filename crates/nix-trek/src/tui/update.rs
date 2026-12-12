@@ -164,16 +164,16 @@ pub enum Answer {
 impl App {
     /// The package a row of changes is about, on the page on screen.
     pub fn change(&self, i: usize) -> Option<&Change> {
-        match (self.comparing(), &self.compared) {
-            (Some(_), Some(c)) => c.preview.changes.get(i),
-            _ => self.update.change(i),
+        match self.comparing().and(self.compared_for(&self.level().view)) {
+            Some(c) => c.preview.changes.get(i),
+            None => self.update.change(i),
         }
     }
 
     pub fn piece(&self, i: usize) -> Option<&Piece> {
-        match (self.comparing(), &self.compared) {
-            (Some(_), Some(c)) => c.preview.rebuild.as_ref()?.pieces.get(i),
-            _ => self.update.piece(i),
+        match self.comparing().and(self.compared_for(&self.level().view)) {
+            Some(c) => c.preview.rebuild.as_ref()?.pieces.get(i),
+            None => self.update.piece(i),
         }
     }
 

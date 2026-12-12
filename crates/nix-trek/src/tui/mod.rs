@@ -2163,6 +2163,36 @@ mod tests {
     }
 
     #[test]
+    fn each_comparison_in_the_trail_keeps_its_own_changes() {
+        let mut a = App::new_with(
+            trek_core::fixture::with_old_generation(),
+            Theme::new(true, true),
+        );
+        a.rebuild_rows();
+        press(&mut a, KeyCode::Char('3'));
+        press(&mut a, KeyCode::Char('d'));
+        let first = (a.level().view.clone(), a.level().rows.clone());
+        // Another, from the cleanup page: generation 0 with the current.
+        press(&mut a, KeyCode::Char('x'));
+        let gen0 = a.level().rows.iter().position(|r| {
+            matches!(r, app::Row::Gen(g) if a.history[g.profile].generations[g.index].number == 0)
+        });
+        a.move_to(gen0.unwrap());
+        press(&mut a, KeyCode::Char('d'));
+        assert_ne!(a.level().view, first.0);
+        let second = a.level().rows.clone();
+        assert_ne!(second, first.1);
+        // Read again with both in the trail: each its own.
+        a.reload_with(trek_core::fixture::with_old_generation());
+        assert_eq!(a.level().rows, second);
+        press(&mut a, KeyCode::Esc);
+        press(&mut a, KeyCode::Esc);
+        assert_eq!((a.level().view.clone(), a.level().rows.clone()), first);
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("firefox"), "{s}");
+    }
+
+    #[test]
     fn generations_compare_and_say_how_to_go_back() {
         let mut a = App::new_with(
             trek_core::fixture::with_old_generation(),
