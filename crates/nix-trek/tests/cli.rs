@@ -63,3 +63,29 @@ fn nowhere_to_print_is_said_not_a_crash() {
         assert!(err.contains("couldn't print the answer"), "{args:?}: {err}");
     }
 }
+
+/// Linux lets a folder's name be any bytes; macOS doesn't.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_config_file_whose_path_isnt_utf8_is_shown() {
+    use std::os::unix::ffi::OsStrExt;
+    let mut name = format!("nix-trek-test-{}-", std::process::id()).into_bytes();
+    name.push(0xff);
+    let dir = std::env::temp_dir().join(std::ffi::OsStr::from_bytes(&name));
+    std::fs::create_dir_all(dir.join("nix-trek")).unwrap();
+    std::fs::write(dir.join("nix-trek/config.toml"), "color = \"never\"\n").unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_nix-trek"))
+        .env("XDG_CONFIG_HOME", &dir)
+        .args(["settings", "--json"])
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(o.status.success(), "{o:?}");
+    let doc: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert!(
+        doc["file"]
+            .as_str()
+            .unwrap()
+            .ends_with("\u{fffd}/nix-trek/config.toml")
+    );
+}

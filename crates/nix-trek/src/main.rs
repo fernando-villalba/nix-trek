@@ -567,7 +567,7 @@ fn show_settings(run: &Run) -> ExitCode {
             })
             .collect();
         print_json(
-            &serde_json::json!({"schema": report::SCHEMA, "file": settings.file, "settings": v}),
+            &serde_json::json!({"schema": report::SCHEMA, "file": settings.file.as_ref().map(|f| f.to_string_lossy()), "settings": v}),
             true,
         );
         return ExitCode::SUCCESS;
