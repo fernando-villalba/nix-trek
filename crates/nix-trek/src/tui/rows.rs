@@ -542,58 +542,57 @@ pub(super) fn kept_width(w: usize) -> usize {
     (w * 3 / 8).clamp(16, 52)
 }
 
-/// While a filter is on, how many of the rows under a heading match: its
-/// own words count all of them. `row` is one of the page's rows.
-fn matched_under(cx: &RowCtx, row: &Row) -> Option<String> {
+/// While a filter is on, how many of the rows under the heading at `at`
+/// match: its own words count all of them.
+fn matched_under(cx: &RowCtx, at: usize) -> Option<String> {
     let level = cx.app.level();
     if level.narrow.filter.trim().is_empty() || !super::narrow::can_filter(&level.view) {
         return None;
     }
-    let at = level.rows.iter().position(|r| std::ptr::eq(r, row))?;
-    let heading = |r: &Row| {
-        matches!(
-            r,
-            Row::Divider { .. } | Row::Place(_) | Row::Section(_) | Row::SharingHeading
-        )
-    };
-    let under = level.rows[at + 1..].iter().take_while(|r| !heading(r));
+    let under = level
+        .rows
+        .get(at + 1..)?
+        .iter()
+        .take_while(|r| !r.is_heading());
     let n = under.filter(|r| r.selectable()).count();
     Some(plural(n as u64, "match", "matches"))
 }
 
 /// A heading's note, after how many under it match while a filter is on.
-fn with_matches(cx: &RowCtx, row: &Row, note: &str) -> String {
-    match (matched_under(cx, row), note.is_empty()) {
+fn with_matches(cx: &RowCtx, at: usize, note: &str) -> String {
+    match (matched_under(cx, at), note.is_empty()) {
         (Some(m), true) => m,
         (Some(m), false) => format!("{m} · {note}"),
         (None, _) => note.to_string(),
     }
 }
 
-/// A heading over roots on a group's page, whose column is the paths'.
-fn over_roots(cx: &RowCtx, row: &Row) -> bool {
-    let rows = &cx.app.level().rows;
-    let at = rows.iter().position(|r| std::ptr::eq(r, row));
-    let next = at.and_then(|i| rows.get(i + 1));
+/// The heading at `at` is over roots on a group's page, whose column is
+/// the paths'.
+fn over_roots(cx: &RowCtx, at: usize) -> bool {
+    let next = cx.app.level().rows.get(at + 1);
     matches!(cx.view, View::Group(..)) && matches!(next, Some(Row::Holder(_)))
 }
 
 /// A heading's own words, then how many under it match.
-fn heading_matches(cx: &RowCtx, row: &Row, words: &str) -> String {
-    match matched_under(cx, row) {
+fn heading_matches(cx: &RowCtx, at: usize, words: &str) -> String {
+    match matched_under(cx, at) {
         Some(m) => format!("{words} · {m}"),
         None => words.to_string(),
     }
 }
 
-/// One row of a list.
-pub(super) fn row_line<'a>(cx: &RowCtx<'a>, row: &Row) -> Line<'a> {
+/// The row at `at` of the page's list.
+pub(super) fn row_line<'a>(cx: &RowCtx<'a>, at: usize) -> Line<'a> {
     let RowCtx { t, view, w, .. } = *cx;
+    let Some(row) = cx.app.level().rows.get(at) else {
+        return Line::default();
+    };
     match row {
         Row::SharingHeading => sharing_heading(cx),
         Row::Divider { title, note } => {
             // What comes last is worth least: it goes if there's no room.
-            let note = with_matches(cx, row, note);
+            let note = with_matches(cx, at, note);
             super::home::section(t, &format!("  {title}"), &note, w)
         }
         Row::Group(g) => group_row(cx, g),
@@ -652,7 +651,7 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, row: &Row) -> Line<'a> {
             Some(l) => super::find::row(t, l, *i, why, super::find::here(cx.have, l, *i), w),
             None => Line::default(),
         },
-        Row::Place(i) => place_row(cx, row, i),
+        Row::Place(i) => place_row(cx, at, i),
         Row::Package(r) => package_row(cx, r),
         Row::Gen(g) if *view == View::Cleanup => clean_row(cx, g),
         Row::Gens(i) => super::cleanup::group_row(t, cx.app, *i, w),
@@ -664,11 +663,11 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, row: &Row) -> Line<'a> {
         // Over the column that says "size" for the paths below: what the
         // roots' number is, where the heading's words leave room.
         Row::Section(sec)
-            if over_roots(cx, row)
-                && heading_matches(cx, row, sec).width() + "frees alone".width() + 4 <= w =>
+            if over_roots(cx, at)
+                && heading_matches(cx, at, sec).width() + "frees alone".width() + 4 <= w =>
         {
             let label = "frees alone";
-            let words = heading_matches(cx, row, sec);
+            let words = heading_matches(cx, at, sec);
             let gap = w.saturating_sub(2 + words.width() + label.width());
             Line::from(vec![
                 Span::styled(format!("  {words}"), t.heading()),
@@ -679,7 +678,7 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, row: &Row) -> Line<'a> {
         Row::Section(sec) => Line::from(Span::styled(
             format!(
                 "  {}",
-                super::find::cut(&heading_matches(cx, row, sec), w.saturating_sub(2))
+                super::find::cut(&heading_matches(cx, at, sec), w.saturating_sub(2))
             ),
             if matches!(view, View::Space) {
                 t.muted()
@@ -768,13 +767,14 @@ fn group_row<'a>(cx: &RowCtx<'a>, g: &u32) -> Line<'a> {
     )
 }
 
-fn place_row<'a>(cx: &RowCtx<'a>, row: &Row, i: &usize) -> Line<'a> {
+/// The heading of a group of packages, at `at`.
+fn place_row<'a>(cx: &RowCtx<'a>, at: usize, i: &usize) -> Line<'a> {
     let RowCtx { t, w, .. } = *cx;
     let Some(p) = cx.app.places.get(*i) else {
         return Line::default();
     };
     use trek_core::installed::Kind;
-    let mut note = with_matches(cx, row, &place_note(p));
+    let mut note = with_matches(cx, at, &place_note(p));
     if cx.app.asked == Asked::Reading && p.kind == Kind::System {
         note.push_str(" · reading your config…");
     }

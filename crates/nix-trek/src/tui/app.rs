@@ -322,6 +322,15 @@ impl Row {
         }
     }
 
+    /// A heading over the rows below it, up to the next heading: a filter
+    /// keeps it over the rows it keeps.
+    pub fn is_heading(&self) -> bool {
+        matches!(
+            self,
+            Row::Divider { .. } | Row::Place(_) | Row::Section(_) | Row::SharingHeading
+        )
+    }
+
     pub fn selectable(&self) -> bool {
         !matches!(
             self,

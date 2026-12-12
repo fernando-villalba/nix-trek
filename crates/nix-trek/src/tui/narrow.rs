@@ -129,10 +129,11 @@ fn only(rows: Vec<Row>, matches: impl Fn(&Row) -> bool) -> Vec<Row> {
     // The heading above, and the smaller one under it, until they're needed.
     let (mut heading, mut group) = (None, None);
     for r in rows {
+        if r.is_heading() {
+            (heading, group) = (Some(r), None);
+            continue;
+        }
         match r {
-            Row::Divider { .. } | Row::Place(_) | Row::Section(_) | Row::SharingHeading => {
-                (heading, group) = (Some(r), None);
-            }
             Row::Note(ref s) => group = (!s.is_empty()).then_some(r),
             r => {
                 // It says its whole name: the group above isn't its own.

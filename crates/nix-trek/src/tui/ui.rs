@@ -539,7 +539,7 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
         },
     };
     let draw_row = |i: usize| {
-        let mut line = row_line(&ctx, &level.rows[i]);
+        let mut line = row_line(&ctx, i);
         if i == level.selected && level.rows[i].selectable() {
             // The highlight goes to the edge.
             let short = w.saturating_sub(line.width());
