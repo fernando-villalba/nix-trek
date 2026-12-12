@@ -679,6 +679,15 @@ pub(super) fn holder_card<'a>(t: &Theme, d: &Loaded, i: usize, w: usize) -> Vec<
     if !desc.contains(name) {
         out.push(Line::from(Span::styled(ellipsize(name, w), t.muted())));
     }
+    // Whether it can go comes first: on a short pane it's what is read.
+    out.push(Line::from(verdict(d, i)));
+    // Nix keeps what it was made from too, unless told not to.
+    if h.frees_alone_bytes > h.closure_bytes {
+        out.push(para(
+            t,
+            "It frees more than \"with deps\", as the recipe it was made from goes too.",
+        ));
+    }
     out.extend([
         Line::from(""),
         kv(t, "frees alone", frees_alone(d, h)),
@@ -692,17 +701,6 @@ pub(super) fn holder_card<'a>(t: &Theme, d: &Loaded, i: usize, w: usize) -> Vec<
             ),
         ),
         kv(t, "shares", bytes(h.shares_bytes)),
-        Line::from(""),
-        Line::from(verdict(d, i)),
-    ]);
-    // Nix keeps what it was made from too, unless told not to.
-    if h.frees_alone_bytes > h.closure_bytes {
-        out.push(para(
-            t,
-            "It frees more than \"with deps\", as the recipe it was made from goes too.",
-        ));
-    }
-    out.extend([
         Line::from(""),
         Line::from(Span::styled(
             if h.roots.len() == 1 {

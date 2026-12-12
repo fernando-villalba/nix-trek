@@ -2222,6 +2222,9 @@ mod tests {
         assert!(s.contains("↓ more"), "{s}");
         let tall = render(&mut a, 100, 60);
         assert!(!tall.contains("↓ more"), "{tall}");
+        // What is read first is whether it can go.
+        let s = render(&mut a, 100, 18);
+        assert!(s.contains("you boot another."), "{s}");
     }
 
     #[test]
