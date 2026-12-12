@@ -1748,7 +1748,7 @@ mod tests {
         assert!(s.contains("`if` that isn't true now"), "{s}");
         press(&mut a, KeyCode::Char('c'));
         let first = a.command.as_ref().unwrap().items[0].shown.command.clone();
-        let edit = "${EDITOR:-nano} +6 /etc/nixos/configuration.nix";
+        let edit = " +6 /etc/nixos/configuration.nix";
         assert!(first.unwrap().ends_with(edit));
         press(&mut a, KeyCode::Esc);
         // Read again: the cursor stays, and a mistake takes nothing away.

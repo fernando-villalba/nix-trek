@@ -998,15 +998,13 @@ pub fn setting(
     let sudo = if mine { "" } else { "sudo " };
     let line = s.line.map(|l| format!("+{l} ")).unwrap_or_default();
     let path = quote(&file.path.to_string_lossy());
+    let (editor, which) = editor(std::env::var("EDITOR").ok());
     let mut edit = shown(
-        format!("{sudo}${{EDITOR:-nano}} {line}{path}"),
+        format!("{sudo}{editor} {line}{path}"),
         None,
         "Opens the file where it's set. A change takes effect at the next rebuild.",
         vec![
-            part(
-                "${EDITOR:-nano}",
-                "your usual editor, or nano if you haven't set one",
-            ),
+            part(&editor, which),
             part(
                 line.trim(),
                 "the line to open it at (VS Code doesn't know this one)",
@@ -1080,6 +1078,16 @@ pub fn setting(
         ));
     }
     out
+}
+
+/// The editor to open a file with, written out: `${EDITOR:-nano}` isn't
+/// understood by every shell (fish), nor run when EDITOR has arguments
+/// (zsh). EDITOR's own value is left unquoted, as it can have arguments.
+fn editor(var: Option<String>) -> (String, &'static str) {
+    match var.map(|v| v.trim().to_string()).filter(|v| !v.is_empty()) {
+        Some(e) => (e, "your editor, from EDITOR"),
+        None => ("nano".into(), "an editor; EDITOR would name yours"),
+    }
 }
 
 /// What to do about one of a flake's inputs: each with a label.
@@ -1368,6 +1376,24 @@ mod tests {
                 .part
                 .starts_with("--extra-experimental-features")
         );
+    }
+
+    #[test]
+    fn the_editor_is_written_out() {
+        assert_eq!(editor(None).0, "nano");
+        assert_eq!(editor(Some(" ".into())).0, "nano");
+        assert_eq!(editor(Some("code --wait".into())).0, "code --wait");
+        let mut file = crate::config::File::default();
+        file.path = "/nowhere/x.nix".into();
+        let s = crate::config::Setting {
+            name: "a".into(),
+            line: Some(3),
+            ..Default::default()
+        };
+        let all = setting(&sys(true), &crate::installed::Config::File, &file, &s, None);
+        let edit = all[0].1.command.clone().unwrap();
+        assert!(!edit.contains('$'), "{edit}");
+        assert!(edit.ends_with(" +3 /nowhere/x.nix"), "{edit}");
     }
 
     #[test]
