@@ -198,7 +198,22 @@ pub fn list_roots(sudo: Sudo) -> Result<Vec<Root>, String> {
         ));
     }
     let ctx = Context::detect();
-    Ok(parse_roots(&String::from_utf8_lossy(&out.stdout), &ctx))
+    read_roots(&String::from_utf8_lossy(&out.stdout), &ctx)
+}
+
+/// The roots Nix printed, or why there's no reading them: if it said
+/// something and none of it is a root, the way it says them has changed, and
+/// taking that for "no roots" would call the whole store garbage. Nothing at
+/// all can be true (a fresh machine).
+fn read_roots(text: &str, ctx: &Context) -> Result<Vec<Root>, String> {
+    let roots = parse_roots(text, ctx);
+    match text.lines().find(|l| !l.trim().is_empty()) {
+        Some(first) if roots.is_empty() => Err(format!(
+            "nix-store --gc --print-roots said something nix-trek can't read: {}",
+            printable(first.trim())
+        )),
+        _ => Ok(roots),
+    }
 }
 
 /// What classification needs to know about the machine.
@@ -491,6 +506,14 @@ mod tests {
             home: Some("/home/alice".into()),
             read_proc: false,
         }
+    }
+
+    #[test]
+    fn roots_that_cant_be_read_are_an_error_not_none() {
+        assert!(read_roots("garbled output\n", &ctx()).is_err());
+        assert!(read_roots("", &ctx()).is_ok_and(|r| r.is_empty()));
+        let one = "/nix/var/nix/profiles/system-3-link -> /nix/store/w27grslaqfxbz8bnsjd39ha13p23fmyr-x\n";
+        assert!(read_roots(one, &ctx()).is_ok_and(|r| r.len() == 1));
     }
 
     #[test]
