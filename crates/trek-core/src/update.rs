@@ -477,9 +477,9 @@ pub fn source(config: &Config) -> Result<Source, String> {
                 _ => format!("{}: {e}", file.display()),
             })?;
             // Running now: the commit it was made from says which nixpkgs
-            // it is, if it's this machine's config.
-            let host = std::fs::read_to_string("/proc/sys/kernel/hostname");
-            let this_one = !exact || host.is_ok_and(|h| h.trim() == name);
+            // it is, if it's this machine's config. A name not given is
+            // this machine's already; one given may be another's.
+            let this_one = !exact || *name == crate::installed::hostname();
             let running = std::fs::read_to_string("/run/current-system/nixos-version")
                 .ok()
                 .filter(|_| this_one)

@@ -92,12 +92,6 @@ pub fn find_config(flake: &str, nixos: bool) -> Option<Config> {
     if !nixos {
         return None;
     }
-    let host = || {
-        std::fs::read_to_string("/proc/sys/kernel/hostname")
-            .unwrap_or_default()
-            .trim()
-            .to_string()
-    };
     let at = |dir: &str, name: String, exact: bool| {
         // `/etc/nixos` is often a link into someone's home.
         let dir = match dir.strip_prefix("~/") {
@@ -115,16 +109,25 @@ pub fn find_config(flake: &str, nixos: bool) -> Option<Config> {
         // `folder#` names no machine, as for `nixos-rebuild`: the host's.
         return match flake.split_once('#') {
             Some((dir, name)) if !name.is_empty() => at(dir, name.to_string(), true),
-            Some((dir, _)) => at(dir, host(), false),
-            None => at(flake, host(), false),
+            Some((dir, _)) => at(dir, hostname(), false),
+            None => at(flake, hostname(), false),
         };
     }
     if let Some(dir) = default_flake(Path::new("/etc/nixos")) {
-        return at(&dir.to_string_lossy(), host(), false);
+        return at(&dir.to_string_lossy(), hostname(), false);
     }
     let named = std::env::var_os("NIXOS_CONFIG").is_some();
     let found = named || Path::new("/etc/nixos/configuration.nix").exists() || in_nix_path();
     found.then_some(Config::File)
+}
+
+/// This machine's name, which a flake's machine goes by unless one is
+/// named: empty if it can't be read.
+pub(crate) fn hostname() -> String {
+    std::fs::read_to_string("/proc/sys/kernel/hostname")
+        .unwrap_or_default()
+        .trim()
+        .to_string()
 }
 
 /// Whether Nix finds a config by `<nixos-config>`, as `nixos-rebuild`
