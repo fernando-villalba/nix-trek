@@ -457,16 +457,9 @@ pub fn ways_panel(f: &mut Frame, app: &App, area: Rect) {
         Span::styled(" how to get ", t.muted()),
         Span::styled(format!("{} ", l.get(i).attr), t.heading()),
     ]);
-    let foot = Line::from(vec![
-        Span::raw(" "),
-        Span::styled("⏎", t.accent()),
-        Span::styled(" copy one of these ", t.muted()),
-    ]);
-    let b = block(t, title).title_bottom(foot);
+    let b = block(t, title);
     let inner = b.inner(area);
     let (w, mut room) = (inner.width as usize, inner.height as usize);
-    f.render_widget(Clear, area);
-    f.render_widget(b, area);
     // What would stop the commands working, first: on a small screen this
     // is all there is of the details. (That it isn't free, they say.)
     let mut out: Vec<Line> = Vec::new();
@@ -499,6 +492,8 @@ pub fn ways_panel(f: &mut Frame, app: &App, area: Rect) {
     let said: usize = ways.iter().map(|x| what(x).len() + 1).sum();
     let explained = room >= lines + groups(&ways) * 2 + said;
     let mut last = "";
+    // Where each way ends, to tell how many are seen whole.
+    let mut ends = Vec::new();
     for way in &ways {
         if headed && way.group != last {
             if airy && !explained && !last.is_empty() {
@@ -521,7 +516,21 @@ pub fn ways_panel(f: &mut Frame, app: &App, area: Rect) {
             }
             out.push(Line::from(""));
         }
+        ends.push(out.len());
     }
+    let seen = ends.iter().filter(|&&e| e <= inner.height as usize).count();
+    // Those that don't fit are in the menu ⏎ opens: it says how many.
+    let these = match seen < ways.len() {
+        true => format!(" copy one of all {} ", ways.len()),
+        false => " copy one of these ".into(),
+    };
+    let foot = Line::from(vec![
+        Span::raw(" "),
+        Span::styled("⏎", t.accent()),
+        Span::styled(these, t.muted()),
+    ]);
+    f.render_widget(Clear, area);
+    f.render_widget(b.title_bottom(foot), area);
     f.render_widget(Paragraph::new(out), inner);
 }
 

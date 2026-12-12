@@ -1346,6 +1346,9 @@ mod tests {
             let s = render(&mut a, w, h);
             assert!(s.contains("nixpkgs#postgresql"), "{w}x{h}:\n{s}");
         }
+        // Where not all of them fit, it says how many there are.
+        assert!(render(&mut a, 60, 16).contains("copy one of all 5"));
+        assert!(render(&mut a, 137, 41).contains("copy one of these"));
     }
 
     #[test]
