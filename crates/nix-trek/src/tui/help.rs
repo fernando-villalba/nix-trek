@@ -110,7 +110,7 @@ fn page(view: &View, nixos: bool) -> (&'static str, &'static str, Keys) {
                 ("s", "search"),
             ],
         ),
-        View::Installed => (
+        View::Installed if nixos => (
             "installed",
             "The packages on this machine, and who asked for each: you, or NixOS by itself.",
             &[
@@ -120,6 +120,18 @@ fn page(view: &View, nixos: bool) -> (&'static str, &'static str, Keys) {
                 ("o", "sort by name, size or where it comes from"),
                 ("b", "what building it takes"),
                 ("r", "read your config again"),
+            ],
+        ),
+        // No NixOS config, so nobody to tell apart: the profiles say it.
+        View::Installed => (
+            "installed",
+            "The packages on this machine, by the profile each is installed in.",
+            &[
+                DOWN,
+                WHY,
+                ("/", "filter by name"),
+                ("o", "sort by name, size or where it comes from"),
+                ("b", "what building it takes"),
             ],
         ),
         View::Space => (
@@ -749,7 +761,10 @@ fn topics(
         None => vec![],
         Some(d) => match view {
             View::Home => vec![store(d), generation(hist), root(d), garbage(d)],
-            View::Installed => vec![who_asked(), add_remove(d, rebuild), not_all(d), profile()],
+            View::Installed if d.system.nixos => {
+                vec![who_asked(), add_remove(d, rebuild), not_all(d), profile()]
+            }
+            View::Installed => vec![add_remove(d, rebuild), not_all(d), profile()],
             View::Space => vec![root(d), garbage(d), frees(d), store(d)],
             View::Generations => vec![generation(hist), profile(), going_back(d), frees(d)],
             View::AllRoots | View::Category(_) => vec![root(d), frees(d), generation(hist)],

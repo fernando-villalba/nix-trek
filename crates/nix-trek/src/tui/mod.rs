@@ -2862,7 +2862,7 @@ mod tests {
     }
 
     #[test]
-    fn off_nixos_there_is_no_config_page() {
+    fn off_nixos_there_is_no_config_page_nor_help_about_one() {
         let mut l = trek_core::fixture::loaded();
         l.system.nixos = false;
         let mut a = App::new_with(l, Theme::new(true, true));
@@ -2880,6 +2880,20 @@ mod tests {
         press(&mut a, KeyCode::Char('?'));
         let s = render(&mut a, 130, 40);
         assert!(s.contains("1-4") && !s.contains("1-5"), "{s}");
+        press(&mut a, KeyCode::Esc);
+        // Installed: nothing about a NixOS config.
+        press(&mut a, KeyCode::Char('2'));
+        press(&mut a, KeyCode::Char('?'));
+        let s = render(&mut a, 130, 40);
+        assert!(s.contains("by the profile each is installed in"), "{s}");
+        for nixos_only in [
+            "NixOS by itself",
+            "read your config",
+            "who asked",
+            "setting",
+        ] {
+            assert!(!s.contains(nixos_only), "{nixos_only}: {s}");
+        }
         press(&mut a, KeyCode::Esc);
         // On NixOS it's there.
         let mut a = app();
