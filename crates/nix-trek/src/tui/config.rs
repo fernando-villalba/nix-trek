@@ -10,7 +10,7 @@ use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
-use trek_core::config::{File, Idle, Setting, Value, YourConfig, plain_text, read_config};
+use trek_core::config::{File, Idle, Setting, Value, YourConfig, plain_text, read_config_with};
 use trek_core::format::{ago, ellipsize, plural};
 use trek_core::inputs::{Copies, Flake, Input, Worry};
 use trek_core::installed::Config;
@@ -178,6 +178,12 @@ impl App {
 
     /// Reads it, or reads it again.
     pub(super) fn read_settings(&mut self) {
+        self.read_settings_with(false);
+    }
+
+    /// `downloads`: Nix may download what it needs, this once (asked for
+    /// after a read said what it needs).
+    pub(super) fn read_settings_with(&mut self, downloads: bool) {
         let Some(config) = self.config.clone() else {
             return;
         };
@@ -187,7 +193,8 @@ impl App {
         self.yours.begin(SystemTime::now());
         let tx = self.tx.clone();
         std::thread::spawn(move || {
-            let _ = tx.send(Msg::Settings(Box::new(read_config(&config))));
+            let read = read_config_with(&config, downloads);
+            let _ = tx.send(Msg::Settings(Box::new(read)));
         });
         self.rebuild_rows();
     }
@@ -353,6 +360,9 @@ pub fn rows(page: &Page, has_config: bool, ask: bool, fold: bool) -> Vec<Row> {
     let mut rows = Vec::new();
     if let Some(e) = &page.error {
         rows.push(Row::Said(e.clone()));
+        if trek_core::installed::needs_download(e) {
+            rows.push(Row::Link(Link::FetchAndRead));
+        }
         rows.push(Row::Link(Link::ReadConfig));
         rows.push(Row::Note(String::new()));
     }

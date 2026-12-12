@@ -82,8 +82,10 @@ Nix doesn't name them even to root.
 Searching nixpkgs takes a list of what is in it, which nix-trek downloads
 (12 MB, with `curl`) when you ask it to, and offers again after a week.
 Opening "next" asks channels.nixos.org what the latest nixpkgs is, and a
-preview has Nix download it. Nothing else goes over the network, and none
-of it happens by itself.
+preview has Nix download it. When reading your config needs something that
+isn't on this machine yet, it says what, and offers to let Nix fetch it for
+that read (`--fetch` on the command line). Nothing else goes over the
+network, and none of it happens by itself.
 
 ### Settings
 

@@ -505,16 +505,22 @@ fn item_lines(text: &str, s: &Setting) -> Vec<u32> {
 }
 
 pub fn read_config(config: &Config) -> Result<YourConfig, String> {
-    let mut c = read_settings(config).map_err(|e| explain(config, &e, true))?;
+    read_config_with(config, false)
+}
+
+/// The same, letting Nix download what it needs: only when asked, after
+/// a read that said what it needs (`installed::needs_download`).
+pub fn read_config_with(config: &Config, downloads: bool) -> Result<YourConfig, String> {
+    let mut c = read_settings(config, downloads).map_err(|e| explain(config, &e, !downloads))?;
     // Why part of it can't be is said the same way.
-    c.problem = c.problem.map(|e| explain(config, &e, true));
+    c.problem = c.problem.map(|e| explain(config, &e, !downloads));
     Ok(c)
 }
 
-fn read_settings(config: &Config) -> Result<YourConfig, String> {
+fn read_settings(config: &Config, downloads: bool) -> Result<YourConfig, String> {
     let yes = |b| if b { "1" } else { "" };
     let began = SystemTime::now();
-    let reader = Reader::new(config)?;
+    let reader = Reader::with_downloads(config, downloads)?;
     // Where your files are: a flake's are named from the folder Nix copies.
     let dir = match (config, &reader.flake) {
         (Config::Flake { dir, .. }, Some(f)) => f

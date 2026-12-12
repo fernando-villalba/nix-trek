@@ -190,6 +190,12 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
             &t,
             "Much of the store is needed by several roots at once. This shows which roots share what: none of it can go until all of them do.",
         )],
+        Some(Row::Link(Link::FetchAndRead)) => vec![para(
+            &t,
+            "Lets Nix download what reading your config needs, which the message above names, \
+             and anything that needs in turn. Nix can't say how much before it starts. Only \
+             this once: reading stays offline after.",
+        )],
         Some(Row::Link(Link::ReadConfig)) => vec![
             para(
                 &t,

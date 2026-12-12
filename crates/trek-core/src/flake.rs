@@ -46,14 +46,17 @@ pub(crate) struct Resolved {
 }
 
 /// The flake in `dir`, as Nix resolves it from the command line.
-pub(crate) fn resolved(dir: &str) -> Result<Resolved, String> {
+/// `downloads`: Nix may fetch what locking it takes.
+pub(crate) fn resolved_with(dir: &str, downloads: bool) -> Result<Resolved, String> {
     let flake_nix = folder(dir)?;
     let mut c = Command::new("nix");
     c.args(["--extra-experimental-features", "nix-command flakes"])
         .args(["flake", "metadata", "--json", "--no-write-lock-file"])
         .arg(dir)
         .stdin(Stdio::null());
-    offline(&mut c);
+    if !downloads {
+        offline(&mut c);
+    }
     let resolved = crate::installed::read::<Metadata>(c)?.resolved();
     Ok(Resolved {
         flake_nix,
@@ -221,7 +224,7 @@ mod tests {
 
     #[test]
     fn a_folder_without_a_flake_is_said_before_nix_is_asked() {
-        let e = resolved("/nonexistent/nix-trek-test").unwrap_err();
+        let e = resolved_with("/nonexistent/nix-trek-test", false).unwrap_err();
         assert_eq!(e, "there is no folder /nonexistent/nix-trek-test");
         assert_eq!(folder("github:me/cfg"), Ok(None));
     }

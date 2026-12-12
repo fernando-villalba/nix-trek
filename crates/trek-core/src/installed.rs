@@ -456,7 +456,15 @@ impl Evaluated {
 /// Has Nix evaluate the config, read-only and offline: nothing is built or
 /// downloaded. Takes seconds.
 pub fn read_config(config: &Config) -> Result<Origins, String> {
-    let reader = Reader::new(config).map_err(|e| explain(config, &e, true))?;
+    read_config_with(config, false)
+}
+
+/// The same, letting Nix download what it needs (`downloads`): only when
+/// asked, after a read that said what it needs.
+pub fn read_config_with(config: &Config, downloads: bool) -> Result<Origins, String> {
+    let offline = !downloads;
+    let reader =
+        Reader::with_downloads(config, downloads).map_err(|e| explain(config, &e, offline))?;
     let evaluate = |switches: bool| -> Result<Origins, String> {
         let mut cmd = reader.command();
         cmd.args(["--expr", include_str!("origins.nix")])
@@ -473,13 +481,22 @@ pub fn read_config(config: &Config) -> Result<Origins, String> {
     let fewer = |e: String| match crate::update::is_fetching(&e) {
         true => Err(e),
         false => evaluate(false).map(|o| Origins {
-            no_switches: Some(explain(config, &e, true)),
+            no_switches: Some(explain(config, &e, offline)),
             ..o
         }),
     };
     evaluate(true)
         .or_else(fewer)
-        .map_err(|e| explain(config, &e, true))
+        .map_err(|e| explain(config, &e, offline))
+}
+
+/// What `explain` says when a read needs something that isn't here.
+const NOT_HERE: &str = "which isn't on this machine yet";
+
+/// Whether a read failed only for something to download: reading it again
+/// with downloads (`read_config_with`) could work.
+pub fn needs_download(said: &str) -> bool {
+    said.contains(NOT_HERE)
 }
 
 /// Where a flake's inputs are in the store, as its lock file has them,
@@ -548,15 +565,22 @@ pub(crate) struct Reader<'a> {
     config: &'a Config,
     /// `None` for `Config::File`.
     pub flake: Option<crate::flake::Resolved>,
+    /// Nix may download what the read needs: only when asked, this once.
+    pub downloads: bool,
 }
 
 impl<'a> Reader<'a> {
-    pub fn new(config: &'a Config) -> Result<Self, String> {
+    /// `downloads`: Nix may download what reading it needs, this once.
+    pub fn with_downloads(config: &'a Config, downloads: bool) -> Result<Self, String> {
         let flake = match config {
             Config::File => None,
-            Config::Flake { dir, .. } => Some(crate::flake::resolved(dir)?),
+            Config::Flake { dir, .. } => Some(crate::flake::resolved_with(dir, downloads)?),
         };
-        Ok(Reader { config, flake })
+        Ok(Reader {
+            config,
+            flake,
+            downloads,
+        })
     }
 
     pub fn command(&self) -> Command {
@@ -571,8 +595,11 @@ impl<'a> Reader<'a> {
                     .env("NIX_TREK_CONFIG_DIR", flake_nix)
                     .env("NIX_TREK_CONFIG_NAME", name)
                     .env("NIX_TREK_CONFIG_EXACT", if *exact { "1" } else { "" });
-                crate::flake::offline(&mut c);
+                if !self.downloads {
+                    crate::flake::offline(&mut c);
+                }
             }
+            _ if self.downloads => {}
             _ => crate::flake::no_network(&mut c),
         }
         c
@@ -694,8 +721,8 @@ pub(crate) fn explain(config: &Config, error: &str, offline: bool) -> String {
     }
     if let Some(url) = needs.filter(|_| offline) {
         return format!(
-            "it needs {}, which isn't on this machine yet, and nix-trek doesn't download \
-             anything to read it. `nixos-rebuild dry-build{of}` gets it.",
+            "it needs {}, {NOT_HERE}, and nix-trek doesn't download anything to read it \
+             unless you say so. `nixos-rebuild dry-build{of}` gets it too.",
             printable(&url)
         );
     }
@@ -1708,6 +1735,7 @@ mod tests {
                 store: Some("/nix/store/abc-source".into()),
                 flake_nix: None,
             }),
+            downloads: false,
         };
         let said = |stderr: &str| reader.complaint(stderr);
         let e = "error:\n       … while calling\n         at /nix/store/n-source/lib/modules.nix:1:2:\n\n       error: undefined variable 'foo'\n       at /nix/store/abc-source/hosts/pc.nix:5:17:\n            4| {\n";
@@ -1720,6 +1748,40 @@ mod tests {
             Some(("a:b.nix".into(), 3))
         );
         assert_eq!(place("error: x"), None);
+    }
+
+    #[test]
+    fn a_read_is_offline_unless_downloads_are_let() {
+        for config in [
+            Config::File,
+            Config::Flake {
+                dir: "/c".into(),
+                name: "pc".into(),
+                exact: true,
+            },
+        ] {
+            let flake = matches!(config, Config::Flake { .. }).then(|| crate::flake::Resolved {
+                url: "path:/c".into(),
+                folder: Some("/c".into()),
+                store: None,
+                flake_nix: None,
+            });
+            let mut reader = Reader {
+                config: &config,
+                flake,
+                downloads: false,
+            };
+            let proxied =
+                |c: &Command| c.get_envs().any(|(k, v)| k == "https_proxy" && v.is_some());
+            assert!(proxied(&reader.command()));
+            reader.downloads = true;
+            let c = reader.command();
+            assert!(!proxied(&c));
+            assert!(!c.get_args().any(|a| a == "--offline"));
+        }
+        let said = "it needs github:a/b, which isn't on this machine yet, and so on";
+        assert!(needs_download(said));
+        assert!(!needs_download("undefined variable 'foo'"));
     }
 
     #[test]
@@ -1738,6 +1800,7 @@ mod tests {
                     store: None,
                     flake_nix: flake_nix.map(PathBuf::from),
                 }),
+                downloads: false,
             };
             let c = reader.command();
             let mut envs = c.get_envs();

@@ -557,6 +557,14 @@ definition of `environment.systemPackages`, the file it is in.
   only local repos: a config that needs something not on this machine yet
   fails at once and says what, and that `nixos-rebuild dry-build` gets it.
   Nothing it reads can leave the machine either.
+- **Unless you say so** (2026-12-12). A read that failed only for something
+  to download offers "fetch what it needs, then read it again" (Config,
+  Installed; `--fetch` on `nix-trek config` and `installed`): the same
+  read, once, with Nix free to download, finding the flake included. Copying
+  the command was tedious when you just wanted the page. Nix can't say how
+  much it fetches before it starts, so the offer says what, not how much.
+  The lock file stays as it was (`--no-write-lock-file`); reads after are
+  offline again.
 - **Errors say what to do** for the usual ones (`installed::explain`): a
   file Git doesn't know (`git add`, or, if Git ignores it, that it does), a
   repo that isn't yours (`safe.directory`), a file Nix can't copy from a

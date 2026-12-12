@@ -173,6 +173,8 @@ pub enum Link {
     Sharing,
     /// Have Nix read the system config, to say who asked for what.
     ReadConfig,
+    /// Read it again, letting Nix download what it said it needs.
+    FetchAndRead,
     /// Look everywhere for what a filter didn't find.
     SearchFor,
     /// What running programs use.
@@ -1053,6 +1055,11 @@ impl App {
     }
 
     fn read_config(&mut self) {
+        self.read_config_with(false);
+    }
+
+    /// `downloads`: Nix may download what it needs, this once.
+    fn read_config_with(&mut self, downloads: bool) {
         let Some(config) = self.config.clone() else {
             return;
         };
@@ -1060,7 +1067,8 @@ impl App {
         if !self.offline {
             let tx = self.tx.clone();
             std::thread::spawn(move || {
-                let _ = tx.send(Msg::Config(installed::read_config(&config)));
+                let read = installed::read_config_with(&config, downloads);
+                let _ = tx.send(Msg::Config(read));
             });
         }
         self.rebuild_rows();
@@ -1393,6 +1401,10 @@ impl App {
             Row::Insight(i) => return self.follow(i),
             Row::Link(Link::ReadConfig) if self.tab == Tab::Config => return self.read_settings(),
             Row::Link(Link::ReadConfig) => return self.read_config(),
+            Row::Link(Link::FetchAndRead) if self.tab == Tab::Config => {
+                return self.read_settings_with(true);
+            }
+            Row::Link(Link::FetchAndRead) => return self.read_config_with(true),
             Row::Link(link) => {
                 self.push(View::AllRoots);
                 if link == Link::Sharing {
