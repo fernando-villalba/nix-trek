@@ -444,6 +444,28 @@ fn main() -> ExitCode {
             return fail(json, "usage", &e, 2);
         }
     };
+    if args.cmd != Cmd::Tui {
+        // Rust ignores SIGPIPE, so printing into a closed pipe (`nix-trek
+        // roots | head`) would panic. Restore the default: end quietly, like
+        // any Unix tool. SIGPIPE is 13 and SIG_DFL is 0 on Linux and macOS.
+        // SAFETY: setting a signal disposition to the default is always
+        // sound.
+        unsafe {
+            signal(13, 0);
+        }
+    }
+    // Neither needs a setting, so a bad one mustn't hide them.
+    match args.cmd {
+        Cmd::Help => {
+            println!("{HELP}");
+            return ExitCode::SUCCESS;
+        }
+        Cmd::Version => {
+            println!("nix-trek {}", report::VERSION);
+            return ExitCode::SUCCESS;
+        }
+        _ => {}
+    }
     let settings = match Settings::resolve(&args.flags) {
         Ok(s) => s,
         Err(e) => return fail(args.json, "usage", &e, 2),
@@ -470,29 +492,12 @@ fn main() -> ExitCode {
         opts: load_options(&settings),
         settings,
     };
-    if args.cmd != Cmd::Tui {
-        // Rust ignores SIGPIPE, so printing into a closed pipe (`nix-trek
-        // roots | head`) would panic. Restore the default: end quietly, like
-        // any Unix tool. SIGPIPE is 13 and SIG_DFL is 0 on Linux and macOS.
-        // SAFETY: setting a signal disposition to the default is always
-        // sound.
-        unsafe {
-            signal(13, 0);
-        }
-    }
     if args.cmd == Cmd::Tui && run.json {
         let why = "--json goes with a command: nix-trek status --json";
         return fail(true, "usage", why, 2);
     }
     let done = match args.cmd {
-        Cmd::Help => {
-            println!("{HELP}");
-            Ok(ExitCode::SUCCESS)
-        }
-        Cmd::Version => {
-            println!("nix-trek {}", report::VERSION);
-            Ok(ExitCode::SUCCESS)
-        }
+        Cmd::Help | Cmd::Version => unreachable!("answered before reading the settings"),
         Cmd::Config => Ok(your_config(&run)),
         Cmd::Settings => Ok(show_settings(&run)),
         Cmd::Tui => Ok(open_app(run)),
