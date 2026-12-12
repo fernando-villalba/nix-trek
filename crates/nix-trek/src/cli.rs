@@ -614,19 +614,33 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
     let (Some(name), Some(preview)) = (&doc.previewed, &doc.preview) else {
         return o;
     };
-    if rebuild.is_some_and(|r| r.applied == Some(true)) {
-        let s = "✓ you're running what your config says: a rebuild would change nothing";
-        let _ = writeln!(o, "{}", p.paint(Token::Live, s));
-    } else if preview.outcome() == Outcome::Unnamed {
-        let s = format!("with a rebuild, {UNNAMED}: a user, a group or a startup script, say");
-        let _ = writeln!(o, "{}", p.paint(Token::Heading, s));
-    } else {
-        let n = plural(preview.changes.len() as u64, "package", "packages");
-        let s = match rebuild {
-            Some(_) => format!("with a rebuild, {n} would change"),
-            None => format!("with {name}, {n} would change"),
-        };
-        let _ = writeln!(o, "{}", p.paint(Token::Heading, s));
+    let running = rebuild.is_some_and(|r| r.applied == Some(true));
+    match preview.outcome() {
+        // No count: what would change can't be told of a config that
+        // wouldn't build.
+        Outcome::WouldNotBuild => {
+            let s = format!("▲ {}", preview.would_not_build());
+            let _ = writeln!(o, "{}", p.paint(Token::Warn, s));
+            for s in &preview.problems {
+                let _ = writeln!(o, "{}", p.paint(Token::Warn, format!("  {s}")));
+            }
+        }
+        Outcome::Nothing if running => {
+            let s = "✓ you're running what your config says: a rebuild would change nothing";
+            let _ = writeln!(o, "{}", p.paint(Token::Live, s));
+        }
+        Outcome::Unnamed => {
+            let s = format!("with a rebuild, {UNNAMED}: a user, a group or a startup script, say");
+            let _ = writeln!(o, "{}", p.paint(Token::Heading, s));
+        }
+        Outcome::Nothing | Outcome::Listed => {
+            let n = plural(preview.changes.len() as u64, "package", "packages");
+            let s = match rebuild {
+                Some(_) => format!("with a rebuild, {n} would change"),
+                None => format!("with {name}, {n} would change"),
+            };
+            let _ = writeln!(o, "{}", p.paint(Token::Heading, s));
+        }
     }
     if let Some(c) = &doc.cost {
         let free = c.free_bytes.map(|f| format!(" ({} free)", bytes(f)));
@@ -711,10 +725,6 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
             "{}",
             p.paint(Token::Warn, format!("NixOS would warn: {s}"))
         );
-    }
-    for s in &preview.problems {
-        let s = format!("▲ your config wouldn't build: {s}");
-        let _ = writeln!(o, "{}", p.paint(Token::Warn, s));
     }
     o
 }
@@ -1820,6 +1830,12 @@ mod tests {
         let broken = rebuild_doc(None, &["my assertion"]);
         assert_eq!(notes(&broken), ["your config wouldn't build"]);
         assert_eq!(preview(&broken, &p, true), "my assertion\t\t\tproblem\n");
+        let s = preview(&broken, &p, false);
+        assert!(
+            s.contains("▲ your config wouldn't build\n  my assertion\n"),
+            "{s}"
+        );
+        assert!(!s.contains("would change"), "{s}");
         // A new group: something changes, though nothing can be named.
         let group = rebuild_doc(Some(false), &[]);
         assert_eq!(notes(&group), [UNNAMED]);

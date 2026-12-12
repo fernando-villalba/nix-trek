@@ -165,6 +165,17 @@ pub enum Outcome {
 }
 
 impl Preview {
+    /// How to say that the config wouldn't build, as a heading over
+    /// `problems`: whether it's the update's doing. For an outcome of
+    /// `WouldNotBuild`.
+    pub fn would_not_build(&self) -> &'static str {
+        match (&self.rebuild, self.broken_already) {
+            (Some(_), _) => "your config wouldn't build",
+            (None, true) => "your config wouldn't build, with it or without",
+            (None, false) => "your config wouldn't build with it yet",
+        }
+    }
+
     /// Why there is no cost to work out, if there isn't: what it comes to
     /// takes nothing.
     pub fn takes_nothing(&self) -> Option<&'static str> {

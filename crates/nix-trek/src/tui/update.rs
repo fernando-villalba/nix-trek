@@ -515,12 +515,7 @@ pub fn changes(p: &Preview, places: &[Place], past: bool) -> Vec<Row> {
     }
     if !p.problems.is_empty() {
         rows.push(Row::Note(String::new()));
-        let title = match (rebuild, p.broken_already) {
-            (Some(_), _) => "your config wouldn't build",
-            (None, true) => "your config wouldn't build, with it or without",
-            (None, false) => "your config wouldn't build with it yet",
-        };
-        rows.push(Row::divider(title, ""));
+        rows.push(Row::divider(p.would_not_build(), ""));
         rows.extend(p.problems.iter().cloned().map(Row::Said));
     }
     if let Some((old, new)) = &p.kernel {
