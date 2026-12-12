@@ -1283,7 +1283,11 @@ mod tests {
             written: 9,
             free_bytes: Some(1 << 30),
         };
-        answer(&mut a, update::Answer::Cost("rebuild".into(), Ok(c)));
+        let asked = a.update.cost_asked();
+        answer(
+            &mut a,
+            update::Answer::Cost("rebuild".into(), asked, Ok(c.clone())),
+        );
         let s = render(&mut a, 137, 41);
         for want in [
             "download       5.0 MiB and 1 file from elsewhere",
@@ -1310,6 +1314,55 @@ mod tests {
         answer(&mut a, update::Answer::Preview("rebuild".into(), Ok(p)));
         let s = render(&mut a, 137, 41);
         assert!(s.contains("nothing to rebuild"), "{s}");
+    }
+
+    #[test]
+    fn a_cost_of_the_config_before_an_edit_is_dropped() {
+        use trek_core::rebuild::Rebuild;
+        use trek_core::update::Preview;
+        let mut a = next_app();
+        let p = Preview {
+            changes: vec![trek_core::update::Change {
+                name: "jq".into(),
+                old: None,
+                new: Some("1.8".into()),
+                yours: Some(true),
+                origin: None,
+            }],
+            rebuild: Some(Rebuild {
+                applied: Some(false),
+                ..Rebuild::default()
+            }),
+            ..Preview::default()
+        };
+        press(&mut a, KeyCode::Enter);
+        answer(
+            &mut a,
+            update::Answer::Preview("rebuild".into(), Ok(p.clone())),
+        );
+        let at = a
+            .level()
+            .rows
+            .iter()
+            .position(|r| *r == app::Row::Link(app::Link::Cost));
+        a.move_to(at.unwrap());
+        press(&mut a, KeyCode::Enter);
+        let asked = a.update.cost_asked();
+        // Edited, and read again while the cost is worked out.
+        press(&mut a, KeyCode::Home);
+        press(&mut a, KeyCode::Enter);
+        answer(&mut a, update::Answer::Preview("rebuild".into(), Ok(p)));
+        let old = trek_core::cost::Cost {
+            compile: vec!["cuda-12".into()],
+            ..Default::default()
+        };
+        answer(
+            &mut a,
+            update::Answer::Cost("rebuild".into(), asked, Ok(old)),
+        );
+        let s = render(&mut a, 137, 41);
+        assert!(!s.contains("cuda-12"), "{s}");
+        assert!(s.contains("see what it would download and compile"), "{s}");
     }
 
     #[test]

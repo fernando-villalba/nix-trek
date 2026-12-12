@@ -31,12 +31,21 @@ pub struct Update {
     /// name.
     costing: Option<String>,
     costs: Vec<(String, Result<Cost, String>)>,
+    /// Counts the costs asked for: an answer to an older question, about
+    /// a config read again since, is thrown away.
+    cost_asked: u64,
     /// Goes up when the system changes: an answer about the one before is
     /// thrown away.
     round: u64,
 }
 
 impl Update {
+    /// Which cost was asked for last.
+    #[cfg(test)]
+    pub fn cost_asked(&self) -> u64 {
+        self.cost_asked
+    }
+
     pub fn busy(&self) -> bool {
         self.checking || self.reading.is_some() || self.costing.is_some()
     }
@@ -98,7 +107,8 @@ impl Update {
 }
 
 pub enum Answer {
-    Cost(String, Result<Cost, String>),
+    /// The target, by name, and which question it answers.
+    Cost(String, u64, Result<Cost, String>),
     Check(Result<Check, String>),
     Preview(String, Result<Preview, String>),
 }
@@ -171,6 +181,10 @@ impl App {
             return;
         }
         self.update.read.retain(|r| r.0 != name);
+        // The cost being worked out is of the config before.
+        if self.update.costing.as_ref() == Some(&name) {
+            self.update.costing = None;
+        }
         self.update.shown = Some(name.clone());
         self.update.reading = Some(name.clone());
         self.rebuild_rows();
@@ -195,6 +209,8 @@ impl App {
         let name = target.name.clone();
         self.update.costs.retain(|c| c.0 != name);
         self.update.costing = Some(name.clone());
+        self.update.cost_asked += 1;
+        let asked = self.update.cost_asked;
         self.rebuild_rows();
         if self.offline {
             return;
@@ -210,7 +226,7 @@ impl App {
         let (tx, round) = (self.tx.clone(), self.update.round);
         std::thread::spawn(move || {
             let r = cost::cost(&config, &check, &target, machine.as_deref(), &here);
-            let _ = tx.send(Msg::Update(round, Box::new(Answer::Cost(name, r))));
+            let _ = tx.send(Msg::Update(round, Box::new(Answer::Cost(name, asked, r))));
         });
     }
 
@@ -228,7 +244,10 @@ impl App {
                 self.update.checking = false;
                 self.update.check = Some(c);
             }
-            Answer::Cost(name, c) => {
+            Answer::Cost(name, asked, c) => {
+                if asked != self.update.cost_asked || self.update.costing.is_none() {
+                    return;
+                }
                 self.update.costing = None;
                 self.update.costs.push((name, c));
             }
