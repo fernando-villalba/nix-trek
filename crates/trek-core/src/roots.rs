@@ -253,10 +253,13 @@ pub struct Context {
     pub profiles: Option<PathBuf>,
     /// Read `/proc/<pid>/comm` for running programs (Linux only).
     pub read_proc: bool,
-    /// Read a profile's link to tell its generation in use. Only for this
+    /// Look at this machine's files: a profile's link, to tell its
+    /// generation in use, and who owns a profiles folder. Only for this
     /// machine's roots (`detect`): a made-up store in a test isn't this
     /// machine's, whatever its links are called.
     pub read_links: bool,
+    /// Your user name (`USER`): `per-user/<name>` is yours.
+    pub user: Option<String>,
 }
 
 impl Context {
@@ -266,6 +269,7 @@ impl Context {
             profiles: your_profiles(),
             read_proc: Path::new("/proc/self/comm").exists(),
             read_links: true,
+            user: std::env::var("USER").ok().filter(|u| !u.is_empty()),
         }
     }
 }
@@ -516,7 +520,7 @@ fn whose(dir: &Path, ctx: &Context) -> Option<String> {
     let dir = dir.to_string_lossy();
     let user = match dir.strip_prefix("/nix/var/nix/profiles/per-user/") {
         Some(user) => {
-            if std::env::var("USER").is_ok_and(|me| me == user) {
+            if ctx.user.as_deref() == Some(user) {
                 return Some("your".into());
             }
             user

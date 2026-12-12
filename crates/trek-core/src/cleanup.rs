@@ -135,16 +135,16 @@ pub fn access(root: &Root, ctx: &Context, is_root: bool) -> Access {
         // of them the boot menu should start is not ours to guess.
         (Some("system-profiles"), _) => return Access::Theirs,
         (Some("per-user"), Some("root")) => {}
-        (Some("per-user"), who) => {
-            let me = std::env::var("USER").ok();
-            if is_root || who.is_none() || who != me.as_deref() {
-                return Access::Theirs;
-            }
+        (Some("per-user"), who) if is_root || who.is_none() || who != ctx.user.as_deref() => {
+            return Access::Theirs;
         }
         _ => {}
     }
     use std::os::unix::fs::MetadataExt;
-    let mine = || std::fs::metadata(dir).is_ok_and(|m| m.uid() == crate::system::effective_uid());
+    let mine = || {
+        let m = std::fs::metadata(dir);
+        ctx.read_links && m.is_ok_and(|m| m.uid() == crate::system::effective_uid())
+    };
     if is_root || mine() {
         Access::Mine
     } else if rest.starts_with("per-user") && !rest.starts_with("per-user/root") {

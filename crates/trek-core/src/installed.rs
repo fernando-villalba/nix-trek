@@ -1171,7 +1171,7 @@ pub fn places(l: &Loaded, origins: Option<&Origins>) -> Vec<Place> {
         wanted = by_user(&mut users, o);
     }
     for (user, items) in users {
-        let me = std::env::var("USER").is_ok_and(|u| u == user);
+        let me = l.ctx.user.as_deref() == Some(user.as_str());
         let title = if me {
             "yours, from the system config".into()
         } else {
