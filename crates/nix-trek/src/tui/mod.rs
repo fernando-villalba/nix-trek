@@ -2182,6 +2182,38 @@ mod tests {
     }
 
     #[test]
+    fn the_trail_and_filter_fit_the_panels_title() {
+        let mut a = app();
+        press(&mut a, KeyCode::Char('3'));
+        press(&mut a, KeyCode::Enter);
+        let d = a.data.clone().unwrap();
+        let first = a.level().rows.iter().find_map(|r| r.path()).unwrap();
+        let name = d.snapshot.display_name(first).to_string();
+        press(&mut a, KeyCode::Char('/'));
+        typed(&mut a, &name);
+        press(&mut a, KeyCode::Enter);
+        assert!(!a.level().narrow.filter.is_empty());
+        for (w, h) in [(60, 16), (80, 24), (100, 30)] {
+            let s = render(&mut a, w, h);
+            let title = s
+                .lines()
+                .find(|l| l.contains("╭") && l.contains("/ "))
+                .unwrap();
+            assert!(
+                title.contains("1 match ╮") || title.contains("1 match ─"),
+                "{w}: {title}"
+            );
+        }
+        // A page name too long for the title alone is shortened, never cut.
+        let mut a = app();
+        press(&mut a, KeyCode::Char('3'));
+        press(&mut a, KeyCode::Char('w'));
+        let s = render(&mut a, 60, 16);
+        let title = s.lines().find(|l| l.contains("why")).unwrap();
+        assert!(title.contains(" ─") || title.contains(" ╮"), "{title}");
+    }
+
+    #[test]
     fn the_headers_warnings_are_read_whole_at_every_width() {
         let mut l = trek_core::fixture::loaded();
         l.roots_error = Some("cannot connect to the daemon".into());

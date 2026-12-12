@@ -389,14 +389,29 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
         return;
     };
 
-    // The trail is the panel's title.
+    // The trail is the panel's title: the filter whole, then as many of
+    // the last pages as fit, the one on screen shortened if it must be.
+    let level = app.level();
+    let filter = match !app.filtering() && !level.narrow.filter.is_empty() {
+        true => super::narrow::crumb(&t, &level.narrow.filter, &level.rows),
+        false => Vec::new(),
+    };
+    let filter_w: usize = filter.iter().map(|s| s.content.width()).sum();
+    // The corners, and a space at each end.
+    let room = (area.width as usize).saturating_sub(4 + filter_w);
     let mut trail = app.trail();
     let mut dropped = false;
-    while trail.len() > 1
-        && trail.iter().map(|c| c.width() + 3).sum::<usize>() + 2 > area.width as usize
-    {
+    let wide = |trail: &[String], dropped: bool| {
+        let names: usize = trail.iter().map(|c| c.width()).sum();
+        names + 3 * trail.len().saturating_sub(1) + if dropped { 4 } else { 0 }
+    };
+    while trail.len() > 1 && wide(&trail, dropped) > room {
         trail.remove(0);
         dropped = true;
+    }
+    if let Some(last) = trail.last_mut() {
+        let rest = room.saturating_sub(wide(&[], dropped));
+        *last = ellipsize(last, rest);
     }
     let mut crumbs = vec![Span::raw(" ")];
     if dropped {
@@ -413,10 +428,7 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
         };
         crumbs.push(Span::styled(c.clone(), style));
     }
-    let level = app.level();
-    if !app.filtering() && !level.narrow.filter.is_empty() {
-        crumbs.extend(super::narrow::crumb(&t, &level.narrow.filter, &level.rows));
-    }
+    crumbs.extend(filter);
     crumbs.push(Span::raw(" "));
     let frame = block(&t, Line::from(crumbs));
     let inner = frame.inner(area);
