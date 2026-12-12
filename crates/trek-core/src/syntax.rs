@@ -52,32 +52,6 @@ impl Lists {
     }
 }
 
-/// What each binding in a file is written as, by its whole name, nested
-/// sets joined (`services.openssh.enable`, from `services.openssh = {
-/// enable = …; }` too): to tell which settings an edit touched.
-pub fn bindings(text: &str) -> HashMap<String, String> {
-    let root = rnix::Root::parse(text).tree();
-    let mut out = HashMap::new();
-    for a in root
-        .syntax()
-        .descendants()
-        .filter_map(ast::AttrpathValue::cast)
-    {
-        let Some(path) = a.attrpath() else { continue };
-        let mut names = vec![path.syntax().text().to_string()];
-        let above = a
-            .syntax()
-            .ancestors()
-            .skip(1)
-            .filter_map(ast::AttrpathValue::cast);
-        names.extend(above.filter_map(|p| Some(p.attrpath()?.syntax().text().to_string())));
-        names.reverse();
-        let name: String = names.join(".").split_whitespace().collect();
-        out.insert(name, a.syntax().text().to_string());
-    }
-    out
-}
-
 /// What a module file sets, as written, before Nix has read it: each
 /// setting by its whole name, the line it starts on, and its value's first
 /// line. Only the module's own: not `let` bindings, `imports` or the
@@ -193,6 +167,69 @@ pub fn brought_in(text: &str, folder: &std::path::Path) -> Vec<std::path::PathBu
     out
 }
 
+/// A file as settings and the rest: each setting's own text by its whole
+/// name (all of them, should a name be set twice), and the text around
+/// them, where `let`, `if`s and imports are. Two readings of a file with
+/// the same rest differ only in the settings whose text differs.
+pub struct Shape {
+    pub rest: String,
+    pub leaves: HashMap<String, Vec<String>>,
+}
+
+pub fn shape(text: &str) -> Shape {
+    let root = rnix::Root::parse(text).tree();
+    let mut leaves: HashMap<String, Vec<String>> = HashMap::new();
+    let mut cut: Vec<(usize, usize)> = Vec::new();
+    for a in root
+        .syntax()
+        .descendants()
+        .filter_map(ast::AttrpathValue::cast)
+    {
+        // A set's own text is its settings and the rest; a `let`'s
+        // bindings are the rest.
+        let in_let = a.syntax().parent().and_then(ast::LetIn::cast).is_some();
+        if in_let || matches!(a.value(), Some(Expr::AttrSet(_))) {
+            continue;
+        }
+        let Some(name) = whole_name(&a) else { continue };
+        let range = a.syntax().text_range();
+        let (from, to): (usize, usize) = (range.start().into(), range.end().into());
+        // Not one inside another's text (a set in a list, say).
+        if cut.last().is_some_and(|&(_, end)| from < end) {
+            continue;
+        }
+        cut.push((from, to));
+        leaves
+            .entry(name)
+            .or_default()
+            .push(text[from..to].to_string());
+    }
+    let mut rest = String::new();
+    let mut at = 0;
+    for (from, to) in cut {
+        rest.push_str(&text[at..from]);
+        at = to;
+    }
+    rest.push_str(&text[at..]);
+    // Spacing alone changes nothing.
+    let rest = rest.split_whitespace().collect::<Vec<_>>().join(" ");
+    Shape { rest, leaves }
+}
+
+/// A binding's whole name, nested sets joined.
+fn whole_name(a: &ast::AttrpathValue) -> Option<String> {
+    let path = a.attrpath()?;
+    let mut names = vec![path.syntax().text().to_string()];
+    let above = a
+        .syntax()
+        .ancestors()
+        .skip(1)
+        .filter_map(ast::AttrpathValue::cast);
+    names.extend(above.filter_map(|p| Some(p.attrpath()?.syntax().text().to_string())));
+    names.reverse();
+    Some(names.join(".").split_whitespace().collect())
+}
+
 /// The list an expression is, through `with pkgs;` and brackets.
 fn list_in(e: Expr) -> Option<ast::List> {
     match e {
@@ -244,12 +281,25 @@ mod tests {
     }
 
     #[test]
-    fn bindings_are_named_whole() {
-        let b = bindings("{\n  services.openssh = {\n    enable = true;\n  };\n  a.b = 1;\n}\n");
-        assert_eq!(
-            b.get("services.openssh.enable").map(String::as_str),
-            Some("enable = true;")
+    fn a_shape_tells_a_setting_from_what_is_around_it() {
+        let a = shape(
+            "let p = 22; in {\n  services.openssh = {\n    enable = true;\n  };\n  a.b = 1;\n}\n",
         );
-        assert_eq!(b.get("a.b").map(String::as_str), Some("a.b = 1;"));
+        assert_eq!(a.leaves["services.openssh.enable"], ["enable = true;"]);
+        assert_eq!(a.leaves["a.b"], ["a.b = 1;"]);
+        // A setting changes: the rest stays.
+        let b = shape(
+            "let p = 22; in {\n  services.openssh = {\n    enable = false;\n  };\n  a.b = 1;\n}\n",
+        );
+        assert_eq!(a.rest, b.rest);
+        assert_ne!(
+            a.leaves["services.openssh.enable"],
+            b.leaves["services.openssh.enable"]
+        );
+        // A let changes: the rest doesn't stay.
+        let c = shape(
+            "let p = 23; in {\n  services.openssh = {\n    enable = true;\n  };\n  a.b = 1;\n}\n",
+        );
+        assert_ne!(a.rest, c.rest);
     }
 }

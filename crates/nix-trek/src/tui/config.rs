@@ -252,6 +252,18 @@ impl App {
             self.yours.flake = flake.map(Arc::new);
             self.rebuild_rows();
         }
+        // On a kept reading, what an edit since touched, again: files can
+        // be edited while it's on screen.
+        if let Some(c) = self.yours.read.clone()
+            && self.yours.kept_at.is_some()
+            && let Some(edited) = trek_core::config::edited_now(&c)
+            && Some(&edited) != c.edited.as_ref()
+        {
+            let mut c = (*c).clone();
+            c.edited = Some(edited);
+            self.yours.read = Some(Arc::new(c));
+            self.rebuild_rows();
+        }
         if self.yours.due(SystemTime::now()) {
             self.read_settings();
         }
@@ -396,12 +408,9 @@ pub fn rows(page: &Page, has_config: bool, ask: bool, fold: bool) -> Vec<Row> {
             rows.push(Row::Link(Link::ReadConfig));
         }
     }
-    if let Some(at) = page.kept_at {
-        let ago = ago(now().saturating_sub(at));
-        rows.push(Row::Note(match page.reading {
-            true => format!("as it was {ago} · reading it again…"),
-            false => format!("as it was {ago}"),
-        }));
+    if page.kept_at.is_some() {
+        // Said when it's drawn: how long ago grows.
+        rows.push(Row::Kept);
         if !page.reading && page.error.is_none() {
             rows.push(Row::Link(Link::ReadConfig));
         }
@@ -523,6 +532,18 @@ pub fn rows(page: &Page, has_config: bool, ask: bool, fold: bool) -> Vec<Row> {
         rows.extend(missing.map(|m| Row::Note(m.describe().into())));
     }
     rows
+}
+
+/// "as it was 2 hours ago · reading it again…": worked out when drawn.
+pub fn kept_note(page: &Page) -> String {
+    let Some(at) = page.kept_at else {
+        return String::new();
+    };
+    let ago = ago(now().saturating_sub(at));
+    match page.reading {
+        true => format!("as it was {ago} · reading it again…"),
+        false => format!("as it was {ago}"),
+    }
 }
 
 /// What a reading under way says: one that downloads first can take a

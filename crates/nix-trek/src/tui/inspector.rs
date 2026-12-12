@@ -133,10 +133,37 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
         },
         Some(Row::Setting(i, j, _) | Row::Idle(i, j) | Row::Item(i, j, _)) => {
             let c = app.yours.read.as_ref();
-            match c.and_then(|c| Some((c, c.setting(*i, *j)?))) {
+            let mut card = match c.and_then(|c| Some((c, c.setting(*i, *j)?))) {
                 Some((c, (f, s))) => super::config::card(&t, c, f, s, w),
                 None => vec![],
+            };
+            // Not what it comes to now: said where it's looked at.
+            let edited = c
+                .and_then(|c| c.edited.as_ref())
+                .is_some_and(|e| e.contains(&(*i, *j)));
+            let said = match (
+                app.yours.kept_at.is_some(),
+                edited,
+                c.is_some_and(|c| c.written_only),
+            ) {
+                (_, _, true) => {
+                    Some("As written: Nix hasn't read it yet, so not what it comes to.".to_string())
+                }
+                (true, true, false) => Some(format!(
+                    "{}. Edited since, so it may be something else now.",
+                    first_up(&super::config::kept_note(&app.yours))
+                )),
+                (true, false, false) => Some(format!(
+                    "{}.",
+                    first_up(&super::config::kept_note(&app.yours))
+                )),
+                _ => None,
+            };
+            if let Some(said) = said {
+                card.insert(card.len().min(1), CardLine::from(""));
+                card.insert(card.len().min(1), para(&t, &said));
             }
+            card
         }
         Some(Row::Input(i) | Row::Worry(i)) => {
             match app.yours.flake.as_ref().and_then(|f| f.inputs.get(*i)) {
@@ -1002,6 +1029,13 @@ pub(super) fn path_card<'a>(
         "estimate: what gc could delete. A rebuild without it may keep some.",
     ));
     out
+}
+
+/// "As it was …": a note begun as a sentence.
+fn first_up(s: &str) -> String {
+    let mut c = s.chars();
+    c.next()
+        .map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
 }
 
 #[cfg(test)]

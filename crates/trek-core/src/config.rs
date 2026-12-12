@@ -596,7 +596,7 @@ fn read_settings(config: &Config, downloads: bool) -> Result<YourConfig, String>
         inputs: r.inputs.clone(),
         texts: Vec::new(),
     };
-    let mut c = finish(r, kept.problem.clone(), &dir, alone, values);
+    let mut c = finish(r, kept.problem.clone(), &dir, (alone, values), &[]);
     c.began = Some(began);
     // After each file's time is taken, so an edit before then is in.
     c.ended = Some(SystemTime::now());
@@ -605,8 +605,14 @@ fn read_settings(config: &Config, downloads: bool) -> Result<YourConfig, String>
     Ok(c)
 }
 
-fn finish(r: Read, problem: Option<String>, dir: &str, alone: bool, values: bool) -> YourConfig {
-    let mut c = assemble(r, dir);
+fn finish(
+    r: Read,
+    problem: Option<String>,
+    dir: &str,
+    (alone, values): (bool, bool),
+    texts: &[String],
+) -> YourConfig {
+    let mut c = assemble(r, dir, texts);
     c.problem = problem;
     if alone {
         c.missing.push(Missing::HomeManager);
@@ -643,23 +649,46 @@ struct Kept {
 /// nix-trek kept isn't read.
 const KEPT: u32 = 1;
 
+/// Everything that decides which config is read, and how: a reading kept
+/// under another isn't this one's.
 fn kept_key(config: &Config) -> String {
+    let env = |k: &str| std::env::var(k).unwrap_or_default();
     format!(
-        "{config:?} on {} by nix-trek {}",
+        "{config:?} on {} by nix-trek {} ({:016x}); NIXOS_CONFIG={} NIX_PATH={} specialisation={}",
         crate::installed::hostname(),
-        crate::report::VERSION
+        crate::report::VERSION,
+        fnv(include_str!("config.nix")),
+        env("NIXOS_CONFIG"),
+        env("NIX_PATH"),
+        crate::installed::running_specialisation().unwrap_or_default(),
     )
+}
+
+/// FNV-1a: the same number from one run to the next.
+fn fnv(s: &str) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in s.bytes() {
+        h = (h ^ b as u64).wrapping_mul(0x100000001b3);
+    }
+    h
+}
+
+/// The folder kept readings are in, if it's yours alone: a reading in a
+/// folder others can write to could be one they made.
+fn kept_dir() -> Option<PathBuf> {
+    use std::os::unix::fs::MetadataExt;
+    let dir = crate::installed::cache_dir()?;
+    let _ = std::fs::create_dir_all(&dir);
+    let m = std::fs::symlink_metadata(&dir).ok()?;
+    let mine = m.is_dir() && m.uid() == crate::system::effective_uid() && m.mode() & 0o022 == 0;
+    mine.then_some(dir)
 }
 
 /// Where it's kept: one file a config, readable by you only. It holds
 /// what your settings are, as your config's files do.
 fn kept_file(config: &Config) -> Option<PathBuf> {
-    // FNV-1a: the same name from one run to the next.
-    let mut h: u64 = 0xcbf29ce484222325;
-    for b in kept_key(config).bytes() {
-        h = (h ^ b as u64).wrapping_mul(0x100000001b3);
-    }
-    Some(crate::installed::cache_dir()?.join(format!("config-{h:016x}.json")))
+    let h = fnv(&kept_key(config));
+    Some(kept_dir()?.join(format!("config-{h:016x}.json")))
 }
 
 fn keep(config: &Config, kept: &Kept) {
@@ -675,8 +704,8 @@ fn keep(config: &Config, kept: &Kept) {
     let Ok(text) = serde_json::to_vec(kept) else {
         return;
     };
-    let _ = std::fs::create_dir_all(path.with_file_name(""));
-    let tmp = path.with_extension("tmp");
+    // Its own name: two nix-trek at once don't write into one.
+    let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
     let _ = std::fs::remove_file(&tmp);
     let written = std::fs::OpenOptions::new()
         .write(true)
@@ -701,8 +730,10 @@ pub fn kept(config: &Config) -> Option<(YourConfig, u64)> {
         inputs: k.inputs,
         ..r
     };
-    let mut c = finish(r, k.problem, &k.dir, k.alone, k.values);
-    c.edited = Some(edited_since(&c, &k.texts));
+    // Its problem said as a reading now says it.
+    let problem = k.problem.map(|p| explain(config, &p, true));
+    let mut c = finish(r, problem, &k.dir, (k.alone, k.values), &k.texts);
+    c.edited = Some(edited_since(&c));
     Some((c, k.at))
 }
 
@@ -787,25 +818,22 @@ pub fn written(config: &Config) -> Option<YourConfig> {
     })
 }
 
-/// The settings an edit since it was read may have changed: in a file
-/// whose text isn't as it was, each whose binding reads otherwise now, or
-/// that can't be found to tell (set with `let`, `inherit` or a function).
-fn edited_since(c: &YourConfig, texts: &[String]) -> std::collections::HashSet<(usize, usize)> {
+/// The settings an edit since it was read may have changed, going by
+/// each file's text as it was read (`kept`) and as it is now: in a file
+/// whose text is the same, none; where only settings' own lines changed,
+/// those whose lines read otherwise now; where anything else changed (a
+/// `let`, an `if` around them, a file brought in), all of the file's, as
+/// any of them may come to something else.
+fn edited_since(c: &YourConfig) -> std::collections::HashSet<(usize, usize)> {
     let mut out = std::collections::HashSet::new();
     for (i, f) in c.files.iter().enumerate() {
-        let before = texts.get(i).map(String::as_str);
-        if before == Some(f.text.as_str()) {
+        let now = std::fs::read_to_string(&f.path).unwrap_or_default();
+        if now == f.text {
             continue;
         }
-        let (was, is) = (
-            crate::syntax::bindings(before.unwrap_or("")),
-            crate::syntax::bindings(&f.text),
-        );
+        let (was, is) = (crate::syntax::shape(&f.text), crate::syntax::shape(&now));
         for (j, s) in f.settings.iter().enumerate() {
-            let same = match (was.get(&s.name), is.get(&s.name)) {
-                (Some(a), Some(b)) => a == b,
-                _ => false,
-            };
+            let same = was.rest == is.rest && was.leaves.get(&s.name) == is.leaves.get(&s.name);
             if !same {
                 out.insert((i, j));
             }
@@ -814,7 +842,15 @@ fn edited_since(c: &YourConfig, texts: &[String]) -> std::collections::HashSet<(
     out
 }
 
-fn assemble(r: Read, dir: &str) -> YourConfig {
+/// What an edit since a kept reading touched, worked out again: files can
+/// be edited while the kept reading is on screen.
+pub fn edited_now(c: &YourConfig) -> Option<std::collections::HashSet<(usize, usize)>> {
+    c.edited.as_ref().map(|_| edited_since(c))
+}
+
+/// `texts`: each file's text as it was read, when it's replayed from what
+/// was kept (empty: read them now), so lines are those Nix gave.
+fn assemble(r: Read, dir: &str, texts: &[String]) -> YourConfig {
     let mut missing = Vec::new();
     if r.missed_inline {
         missing.push(Missing::FlakeNix);
@@ -840,7 +876,7 @@ fn assemble(r: Read, dir: &str) -> YourConfig {
             None => by_file.push(f),
         }
     }
-    let files = by_file.into_iter().map(|f| {
+    let files = by_file.into_iter().enumerate().map(|(i, f)| {
         let (name, path) = place(&f.file, &r.root, dir);
         let mut settings = f.settings;
         for s in &mut settings {
@@ -848,7 +884,10 @@ fn assemble(r: Read, dir: &str) -> YourConfig {
         }
         // Names come in alphabetical order.
         settings.sort_by_key(|s| s.line);
-        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        let text = match texts.get(i) {
+            Some(t) => t.clone(),
+            None => std::fs::read_to_string(&path).unwrap_or_default(),
+        };
         let lists = crate::syntax::Lists::of(&text);
         for s in &mut settings {
             s.item_lines = item_lines(&lists, s);
@@ -1223,17 +1262,27 @@ mod tests {
 
     #[test]
     fn an_edit_since_marks_only_what_it_touched() {
+        let dir = std::env::temp_dir().join(format!("nix-trek-edited-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("configuration.nix");
         let mut c = sample();
         let before = c.files[0].text.clone();
-        // The DHCP line changes; the others stay as they were.
-        c.files[0].text =
-            before.replace("networking.useDHCP = false;", "networking.useDHCP = true;");
-        let edited = edited_since(&c, &[before.clone(), c.files[1].text.clone()]);
-        assert!(edited.contains(&(0, 0)), "{edited:?}");
-        assert!(!edited.contains(&(0, 1)), "{edited:?}");
-        // Unchanged files: nothing.
-        c.files[0].text = before.clone();
-        assert!(edited_since(&c, &[before, c.files[1].text.clone()]).is_empty());
+        c.files[0].path = path.clone();
+        c.files[1].path = dir.join("none.nix");
+        c.files[1].text = String::new();
+        let now = |text: &str| {
+            std::fs::write(&path, text).unwrap();
+            edited_since(&c)
+        };
+        // As it was: nothing.
+        assert!(now(&before).is_empty());
+        // One setting's line changes: that one only.
+        let edited = now(&before.replace("useDHCP = false;", "useDHCP = true;"));
+        assert_eq!(edited, [(0, 0)].into());
+        // Something around them changes: all of the file's.
+        let edited = now(&before.replace("{ pkgs, ... }:", "{ pkgs, lib, ... }:"));
+        assert_eq!(edited.len(), c.files[0].settings.len());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -1472,7 +1521,7 @@ mod tests {
             options: vec![],
             inputs: vec![],
         };
-        let c = assemble(r, "/cfg");
+        let c = assemble(r, "/cfg", &[]);
         let names: Vec<_> = c.files.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(names, ["flake.nix", "x.nix"]);
         let lines: Vec<_> = c.files[0].settings.iter().filter_map(|s| s.line).collect();
@@ -1556,7 +1605,7 @@ mod tests {
             ],
             inputs: vec![],
         };
-        let c = assemble(r, "/cfg");
+        let c = assemble(r, "/cfg", &[]);
         let means = |f: usize, s: usize| {
             let m = c.meaning(&c.files[f].settings[s]).unwrap();
             (m.description.as_str(), m.set_by[0].as_str())
@@ -1607,7 +1656,7 @@ mod tests {
                 ],
                 inputs: vec![],
             };
-            let c = assemble(r, "/cfg");
+            let c = assemble(r, "/cfg", &[]);
             let by = |o: &str| c.options[o].set_by.clone();
             (by("networking.hostName"), by("x"))
         };

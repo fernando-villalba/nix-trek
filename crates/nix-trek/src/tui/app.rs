@@ -294,6 +294,8 @@ pub enum Row {
     Item(usize, usize, usize),
     /// After an open list's things: how many more Nix didn't give.
     More(usize),
+    /// The config shown was kept from an earlier run: since when.
+    Kept,
     /// A setting that does nothing: its file, and its place in it.
     Idle(usize, usize),
     /// One of your flake's inputs; one that is worth a look; and several
@@ -346,6 +348,7 @@ impl Row {
             self,
             Row::Note(_)
                 | Row::More(_)
+                | Row::Kept
                 | Row::Section(_)
                 | Row::Divider { .. }
                 | Row::SharingHeading
@@ -1370,6 +1373,7 @@ impl App {
             | Row::Bunch(..)
             | Row::Item(..)
             | Row::More(_)
+            | Row::Kept
             | Row::Input(_)
             | Row::Copies(_) => {
                 return;

@@ -722,6 +722,10 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, at: usize) -> Line<'a> {
         Row::Gen(g) => generation_row(cx, g),
         Row::Link(link) => link_row(cx, link),
         Row::Note(n) => Line::from(Span::styled(format!("  {n}"), t.muted())),
+        Row::Kept => Line::from(Span::styled(
+            format!("  {}", super::config::kept_note(&cx.app.yours)),
+            t.muted(),
+        )),
         Row::More(n) => Line::from(Span::styled(format!("        … and {n} more"), t.muted())),
         // Over the column that says "size" for the paths below: what the
         // roots' number is, where the heading's words leave room.

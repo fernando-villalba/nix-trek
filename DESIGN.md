@@ -930,11 +930,17 @@ config; it never edits one (`c` has the command).
   every time nix-trek starts. What Nix printed for the last good reading is
   kept (`~/.cache/nix-trek/config-*.json`, readable by you only; never as
   root) and replayed through the same code when the page opens, marked
-  "as it was 2 hours ago" while it's read again, which replaces it. A
-  setting an edit since may have changed (its binding reads otherwise now,
-  by `rnix`) is dim and says "edited since". If the reading now fails, the
-  kept one stays, as of then, under the error. It is only ever shown as of
-  when it was read; the command line always reads now.
+  "as it was 2 hours ago" while it's read again, which replaces it; each
+  setting's card says so too. It's replayed with the files' text as it was
+  read, so lines are Nix's. A setting an edit since may have changed is dim
+  and says "edited since": by `rnix`, a file whose settings' own text
+  changed marks those; one where anything else changed (a `let`, an `if`
+  around them) marks all of its settings. Edits while the page is open
+  count. If the reading now fails, the kept one stays, as of then, under
+  the error. A reading is kept for one config, machine, specialisation,
+  `NIXOS_CONFIG`, `NIX_PATH` and nix-trek, in a folder only you can write
+  to. It is only ever shown as of when it was read; the command line
+  always reads now.
 - **What the files say, at once** (2026-12-12). With nothing kept (the
   first time, or after a cache is cleared), the page opens on what the
   files write, read with `rnix` in a moment: from the file the config
