@@ -868,7 +868,7 @@ mod tests {
         press(&mut a, KeyCode::Char('w'));
         let s = render(&mut a, 130, 40);
         // A root's target: it is a root itself, not "kept alive by 1 root".
-        assert!(s.contains("it is a GC root itself"), "{s}");
+        assert!(s.contains("it is a root itself"), "{s}");
         assert!(!s.contains("kept alive by 1 root"), "{s}");
     }
 

@@ -287,7 +287,7 @@ fn root(d: &Loaded) -> Topic {
     let mut p = vec![
         "Something that tells Nix \"keep this\". A cleanup only deletes what no root \
          needs. The usual ones are your generations, the `result` link a build leaves \
-         behind, development shells, and programs running right now."
+         behind, dev shells, and programs running right now."
             .into(),
     ];
     let mut yours = format!("You have {}.", count(d.roots.len() as u64));

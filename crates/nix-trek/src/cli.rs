@@ -459,7 +459,7 @@ pub fn roots(l: &Loaded, p: &Painter, plain: bool) -> String {
         let _ = writeln!(o, "\n{}", p.paint(Token::Muted, s));
     }
     let _ = writeln!(o);
-    let _ = writeln!(o, "{}", p.paint(Token::Muted, "frees alone: what gc could delete if that root's links were removed. Shared space is credited to no single root."));
+    let _ = writeln!(o, "{}", p.paint(Token::Muted, "frees alone: what a cleanup could delete if that root's links were removed. Shared space is credited to no single root."));
     let _ = writeln!(o, "{}", shown(p, &commands::roots()));
     o
 }
@@ -1489,7 +1489,7 @@ pub fn impact(l: &Loaded, id: u32, p: &Painter, plain: bool) -> String {
             let _ = writeln!(o);
             let _ = writeln!(
                 o,
-                "removing {} would let gc free {} ({})",
+                "removing {} would let a cleanup free {} ({})",
                 if d.held_by.len() == 1 {
                     "that root"
                 } else {
@@ -1498,7 +1498,7 @@ pub fn impact(l: &Loaded, id: u32, p: &Painter, plain: bool) -> String {
                 p.paint(Token::Heading, bytes(d.frees_if_holders_removed_bytes)),
                 plural(d.frees_if_holders_removed_paths as u64, "path", "paths"),
             );
-            let _ = writeln!(o, "{}", p.paint(Token::Muted, "estimate of GC impact only: removing it from your configuration and rebuilding can differ"));
+            let _ = writeln!(o, "{}", p.paint(Token::Muted, "an estimate of what a cleanup frees: removing it from your configuration and rebuilding can differ"));
         }
     }
     let garbage = d.garbage_direct_users as usize;

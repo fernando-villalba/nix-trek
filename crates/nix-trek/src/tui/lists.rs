@@ -483,7 +483,7 @@ fn why(d: &Loaded, ex: &mut Option<Explorer>, facts: &Facts, base: &str) -> List
             let running = a.holders[h].category == Category::RunningPrograms;
             rows.push(Row::Section(match running {
                 true => "a running program is using it".into(),
-                false => "it is a GC root itself".into(),
+                false => "it is a root itself".into(),
             }));
             rows.push(Row::Holder(h));
             rows.push(Row::Note(String::new()));

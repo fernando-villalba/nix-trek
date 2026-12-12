@@ -611,11 +611,9 @@ pub(super) fn group_card<'a>(
         kv(t, "kept by", plural(hs.len() as u64, "root", "roots")),
     ];
     if !run.is_empty() {
-        out.push(kv(
-            t,
-            "in use by",
-            plural(run.len() as u64, "running thing", "running things"),
-        ));
+        // Not a number of programs: Nix doesn't say which hold what.
+        let n = plural(run.len() as u64, "thing in use", "things in use");
+        out.push(kv(t, "and", n));
     }
     out.push(CardLine::from(""));
     out.push(CardLine::from(if run.is_empty() {
@@ -1026,7 +1024,7 @@ pub(super) fn path_card<'a>(
     ]));
     out.push(para(
         t,
-        "estimate: what gc could delete. A rebuild without it may keep some.",
+        "estimate: what a cleanup could delete. A rebuild without it may keep some.",
     ));
     out
 }
