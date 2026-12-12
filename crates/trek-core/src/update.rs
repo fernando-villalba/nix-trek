@@ -451,14 +451,15 @@ pub fn source(config: &Config) -> Result<Source, String> {
             })
         }
         Config::Flake { dir, .. } => {
-            if !Path::new(dir).join("flake.nix").exists() {
+            let Some(folder) = crate::flake::folder(dir)? else {
                 return Err(format!("there is no flake.nix in {dir}"));
-            }
-            let file = Path::new(dir).join("flake.lock");
+            };
+            let file = folder.join("flake.lock");
             let text = std::fs::read_to_string(&file).map_err(|e| match e.kind() {
-                std::io::ErrorKind::NotFound => {
-                    format!("{dir} has no flake.lock yet, so there is nothing to update from")
-                }
+                std::io::ErrorKind::NotFound => format!(
+                    "{} has no flake.lock yet, so there is nothing to update from",
+                    folder.display()
+                ),
                 _ => format!("{}: {e}", file.display()),
             })?;
             from_lock(&text)
@@ -989,6 +990,27 @@ mod tests {
         assert_eq!(url(o), "github:me/pkgs/nixos-25.11");
         assert!(from_lock("{}").is_err());
         assert!(from_lock("nonsense").is_err());
+    }
+
+    #[test]
+    fn a_flake_given_by_a_folder_in_it_is_read_from_its_own_folder() {
+        let tmp = std::env::temp_dir().join(format!("trek-update-up-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join("hosts")).unwrap();
+        std::fs::write(tmp.join("flake.nix"), "{ }").unwrap();
+        let lock = r#"{"root": "root", "nodes": {
+            "root": {"inputs": {"nixpkgs": "nixpkgs"}},
+            "nixpkgs": {"original": {"type": "github", "owner": "NixOS", "repo": "nixpkgs", "ref": "nixos-25.11"}, "locked": {"rev": "abc1234"}}
+        }}"#;
+        std::fs::write(tmp.join("flake.lock"), lock).unwrap();
+        let config = Config::Flake {
+            dir: tmp.join("hosts").to_string_lossy().into_owned(),
+            name: "h".into(),
+            exact: true,
+        };
+        let s = source(&config).unwrap();
+        assert_eq!(s.channel.as_deref(), Some("nixos-25.11"));
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[test]

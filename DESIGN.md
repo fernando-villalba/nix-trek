@@ -525,7 +525,11 @@ definition of `environment.systemPackages`, the file it is in.
   a bare folder, which would copy everything in it. Files are named from
   the folder Nix copies: the top of the repo. `/etc/nixos/flake.nix` can
   be a link to a flake elsewhere, as `nixos-rebuild` allows; then it's that
-  flake's folder.
+  flake's folder. A folder given without a flake.nix is looked above, as
+  Nix does (up to the top of its Git repo, the edge of its disk or `/`;
+  `?dir=` then goes down from there), and flake.lock is read beside the
+  flake.nix found; with none, nix-trek says so before Nix copies anything
+  (`flake::folder`).
 - **Offline, really.** `--offline` alone still lets Nix fetch what isn't
   here, so every read of your config (Config, Installed, the rebuild
   preview and an update's "now") also gets proxies on a closed port and Git

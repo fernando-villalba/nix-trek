@@ -3,7 +3,8 @@
 //! files Git knows. `builtins.getFlake` of a plain folder would copy all of
 //! it into the store instead, ignored files and `.git` too.
 
-use std::path::Path;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use serde::Deserialize;
@@ -44,7 +45,7 @@ pub(crate) struct Resolved {
 
 /// The flake in `dir`, as Nix resolves it from the command line.
 pub(crate) fn resolved(dir: &str) -> Result<Resolved, String> {
-    has_flake(dir)?;
+    folder(dir)?;
     let mut c = Command::new("nix");
     c.args(["--extra-experimental-features", "nix-command flakes"])
         .args(["flake", "metadata", "--json", "--no-write-lock-file"])
@@ -54,14 +55,67 @@ pub(crate) fn resolved(dir: &str) -> Result<Resolved, String> {
     Ok(crate::installed::read::<Metadata>(c)?.resolved())
 }
 
-/// A folder given as a path must hold a flake.nix: said before Nix is
-/// asked, which would copy the folder into the store and then name the copy.
-/// Anything else (`github:me/cfg`) is Nix's to make sense of.
-pub(crate) fn has_flake(dir: &str) -> Result<(), String> {
-    match dir.starts_with('/') && !Path::new(dir).join("flake.nix").exists() {
-        true => Err(format!("there is no flake.nix in {dir}")),
-        false => Ok(()),
+/// The folder whose flake.nix Nix reads, for a flake given as a path
+/// (`/cfg`, `/cfg/hosts`, `/cfg?dir=sub`), found as Nix finds it: a folder
+/// without one is looked above, up to the top of its Git repo, the edge of
+/// its disk or `/`; then `?dir=sub` takes `sub` of what was found. Said
+/// before Nix is asked, which would copy the folder into the store and then
+/// name the copy. `Ok(None)`: not a path (`github:me/cfg`), Nix's to make
+/// sense of. A `?dir=` Nix refuses in a Git repo's subfolder is left to Nix
+/// to say.
+pub(crate) fn folder(flake: &str) -> Result<Option<PathBuf>, String> {
+    if !flake.starts_with('/') {
+        return Ok(None);
     }
+    let (given, rest) = flake.split_at(flake.find(['?', '#']).unwrap_or(flake.len()));
+    let query = rest.strip_prefix('?').unwrap_or("");
+    let query = query.split('#').next().unwrap_or("");
+    let sub = match query.split('&').find_map(|kv| kv.strip_prefix("dir=")) {
+        Some(d) => {
+            Some(unescape(d).ok_or_else(|| format!("{flake}: dir={d} isn't a folder's name"))?)
+        }
+        None => None,
+    };
+    let mut path = std::fs::canonicalize(given).map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => format!("there is no folder {given}"),
+        _ => format!("{given}: {e}"),
+    })?;
+    if !path.is_dir() {
+        // Nix takes `/cfg/flake.nix` to mean `/cfg`.
+        if path.file_name() != Some("flake.nix".as_ref()) {
+            return Err(format!("{given} is a file, not a folder"));
+        }
+        path.pop();
+    }
+    let has = |p: &Path, name: &str| p.join(name).symlink_metadata().is_ok();
+    let disk = |p: &Path| p.symlink_metadata().map(|m| m.dev()).ok();
+    let start = disk(&path);
+    while !has(&path, "flake.nix") {
+        let edge = if has(&path, ".git") {
+            Some(" in its Git repo")
+        } else if disk(&path) != start {
+            Some(" on its disk")
+        } else {
+            None
+        };
+        match path.parent() {
+            // Nix doesn't look in `/` itself on its way up.
+            Some(up) if edge.is_none() && up != Path::new("/") => path = up.to_path_buf(),
+            _ => {
+                let edge = edge.unwrap_or("");
+                return Err(format!(
+                    "there is no flake.nix in {given} or a folder above it{edge}"
+                ));
+            }
+        }
+    }
+    if let Some(sub) = sub {
+        path.push(sub);
+        if !has(&path, "flake.nix") {
+            return Err(format!("there is no flake.nix in {}", path.display()));
+        }
+    }
+    Ok(Some(path))
 }
 
 /// Keeps a `nix` command off the network. `--offline` alone doesn't: Nix
@@ -161,8 +215,41 @@ mod tests {
     #[test]
     fn a_folder_without_a_flake_is_said_before_nix_is_asked() {
         let e = resolved("/nonexistent/nix-trek-test").unwrap_err();
-        assert_eq!(e, "there is no flake.nix in /nonexistent/nix-trek-test");
-        assert!(has_flake("github:me/cfg").is_ok());
+        assert_eq!(e, "there is no folder /nonexistent/nix-trek-test");
+        assert_eq!(folder("github:me/cfg"), Ok(None));
+    }
+
+    #[test]
+    fn a_flake_is_found_where_nix_finds_it() {
+        let tmp = std::env::temp_dir().join(format!("trek-flake-up-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        for d in ["x/hosts/repo/.git", "x/sub"] {
+            std::fs::create_dir_all(tmp.join(d)).unwrap();
+        }
+        for f in ["x/flake.nix", "x/sub/flake.nix"] {
+            std::fs::write(tmp.join(f), "{ }").unwrap();
+        }
+        let x = std::fs::canonicalize(tmp.join("x")).unwrap();
+        let at = |rest: &str| folder(&format!("{}{rest}", x.display()));
+        // In a folder above the one given.
+        assert_eq!(at("/hosts"), Ok(Some(x.clone())));
+        assert_eq!(at("/hosts#h"), Ok(Some(x.clone())));
+        assert_eq!(at("/flake.nix"), Ok(Some(x.clone())));
+        // Nix looks no higher than the top of a Git repo.
+        let e = at("/hosts/repo").unwrap_err();
+        assert!(
+            e.ends_with("/x/hosts/repo or a folder above it in its Git repo"),
+            "{e}"
+        );
+        // `?dir=` is a folder of the flake found.
+        assert_eq!(at("?dir=sub"), Ok(Some(x.join("sub"))));
+        assert_eq!(at("/hosts?dir=sub#h"), Ok(Some(x.join("sub"))));
+        let e = at("?dir=nope").unwrap_err();
+        assert_eq!(
+            e,
+            format!("there is no flake.nix in {}", x.join("nope").display())
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[test]
