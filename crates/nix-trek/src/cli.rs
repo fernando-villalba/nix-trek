@@ -282,7 +282,7 @@ pub fn status(l: &Loaded, p: &Painter, plain: bool) -> String {
             Warning::GcAvailable { bytes: b, paths } => {
                 let _ = writeln!(
                     o,
-                    "{} gc would free {} ({}){}",
+                    "{} a cleanup would free {} ({}){}",
                     p.paint(Token::Warn, "⚠"),
                     bytes(*b),
                     plural(*paths as u64, "path", "paths"),
@@ -1427,7 +1427,7 @@ pub fn impact(l: &Loaded, id: u32, p: &Painter, plain: bool) -> String {
     if d.garbage {
         let _ = writeln!(
             o,
-            "{} nothing keeps it: gc would delete it",
+            "{} nothing keeps it: a cleanup would delete it",
             p.paint(Token::Garbage, "● garbage:")
         );
     } else {
@@ -1568,7 +1568,7 @@ pub fn why(
     if d.garbage {
         let _ = writeln!(
             o,
-            "{} nothing keeps it: gc would delete it",
+            "{} nothing keeps it: a cleanup would delete it",
             p.paint(Token::Garbage, "● garbage:")
         );
     } else {

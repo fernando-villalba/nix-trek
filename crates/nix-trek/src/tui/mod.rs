@@ -924,11 +924,14 @@ mod tests {
             .position(|r| *r == app::Row::Bucket(app::Bucket::Garbage))
             .unwrap();
         a.move_to(garbage_row);
+        // Garbage often points at other garbage: no root leads to it.
+        let s = render(&mut a, 130, 40);
+        assert!(s.contains("No root leads to these, so a cleanup"), "{s}");
         press(&mut a, KeyCode::Enter);
         let s = render(&mut a, 130, 32);
         assert!(s.contains("gcc-15.3.0"), "{s}");
         assert!(s.contains("nothing: garbage"), "{s}");
-        assert!(s.contains("gc would delete it"), "{s}");
+        assert!(s.contains("A cleanup would delete it"), "{s}");
         press(&mut a, KeyCode::Char('c'));
         let s = render(&mut a, 130, 40);
         assert!(s.contains("nix-store --query --roots"), "{s}");

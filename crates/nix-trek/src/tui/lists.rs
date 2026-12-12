@@ -465,7 +465,7 @@ fn why(d: &Loaded, ex: &mut Option<Explorer>, facts: &Facts, base: &str) -> List
     }
     if w.garbage {
         rows.push(Row::Note(
-            "● garbage: nothing keeps it; gc would delete it".into(),
+            "● garbage: nothing keeps it; a cleanup would delete it".into(),
         ));
     } else {
         // A root's own target is "kept" by that root; say so plainly
