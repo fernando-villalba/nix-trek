@@ -9,6 +9,7 @@
 
 pub mod analysis;
 pub mod build;
+pub mod children;
 pub mod cleanup;
 pub mod commands;
 pub mod compare;

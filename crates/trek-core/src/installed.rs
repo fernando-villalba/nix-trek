@@ -602,9 +602,7 @@ fn read_with<T: serde::de::DeserializeOwned>(
     mut cmd: Command,
     said: impl Fn(&str) -> String,
 ) -> Result<T, String> {
-    let out = cmd
-        .output()
-        .map_err(|e| format!("could not run Nix: {e}"))?;
+    let out = crate::children::output(&mut cmd).map_err(|e| format!("could not run Nix: {e}"))?;
     if !out.status.success() {
         return Err(said(&String::from_utf8_lossy(&out.stderr)));
     }

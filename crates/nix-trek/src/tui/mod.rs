@@ -39,6 +39,8 @@ pub fn run(opts: LoadOptions, color: bool, sudo: bool, flake: &str) -> Result<()
     let mut terminal = start();
     let result = event_loop(&mut terminal, &mut app);
     stop();
+    // Nix reading a config for a page nobody will see.
+    trek_core::children::stop_all();
     result
 }
 

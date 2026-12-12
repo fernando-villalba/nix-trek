@@ -3,7 +3,7 @@
 //! knows: it's asked to build the system without doing it.
 
 use std::collections::BTreeSet;
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 use serde::Serialize;
 
@@ -84,12 +84,10 @@ pub fn cost(
     here: &Loaded,
 ) -> Result<Cost, String> {
     let all = command(config, check, target, machine);
-    let out = Command::new(&all[0])
-        .args(&all[1..])
-        .args(["--option", "connect-timeout", "20"])
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("could not run Nix: {e}"))?;
+    let mut cmd = Command::new(&all[0]);
+    cmd.args(&all[1..])
+        .args(["--option", "connect-timeout", "20"]);
+    let out = crate::children::output(&mut cmd).map_err(|e| format!("could not run Nix: {e}"))?;
     let said = String::from_utf8_lossy(&out.stderr);
     if !out.status.success() {
         return Err(crate::installed::complaint(&said));
