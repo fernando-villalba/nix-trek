@@ -902,9 +902,37 @@ fn inputs_moved(dir: &str) -> Vec<Moved> {
 
 /// Where a flake's lock file, every input at its newest, is put for a
 /// preview: nix-trek's cache, never beside your flake.nix.
+/// One a process: two nix-trek previewing one flake at once don't write
+/// over each other's.
 pub(crate) fn updated_lock(dir: &str) -> Option<std::path::PathBuf> {
-    let name = format!("flake-update-{:016x}.lock", crate::config::fnv(dir));
+    let name = format!(
+        "flake-update-{:016x}-{}.lock",
+        crate::config::fnv(dir),
+        std::process::id()
+    );
     Some(crate::config::kept_dir()?.join(name))
+}
+
+/// Removes the lock files of earlier runs (a day old), which nothing
+/// reads any more.
+fn forget_old_locks() {
+    let Some(dir) = crate::config::kept_dir() else {
+        return;
+    };
+    let Ok(all) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let day = std::time::Duration::from_secs(86_400);
+    for e in all.flatten() {
+        let name = e.file_name();
+        let old = e
+            .metadata()
+            .and_then(|m| m.modified())
+            .is_ok_and(|t| t.elapsed().is_ok_and(|a| a > day));
+        if old && name.to_string_lossy().starts_with("flake-update-") {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
 }
 
 /// Has Nix lock every input of the flake at its newest, as `nix flake
@@ -914,17 +942,31 @@ fn update_lock(config: &Config, progress: &Progress) -> Result<(), String> {
         return Err("only a flake has inputs to update".into());
     };
     let lock = updated_lock(dir).ok_or("nix-trek has no cache folder of its own to put it in")?;
+    forget_old_locks();
     let _ = std::fs::remove_file(&lock);
-    let mut c = Command::new("nix");
-    c.args(["--extra-experimental-features", "nix-command flakes"])
-        .args(["flake", "update", "--output-lock-file"])
-        .arg(&lock)
-        .args(["--flake", dir])
-        .args(["--option", "connect-timeout", "20"])
-        .env("GIT_TERMINAL_PROMPT", "0");
-    crate::flake::trust_repo(&mut c, dir);
-    crate::progress::follow(c, progress)
-        .map_err(|e| format!("couldn't update your flake's inputs: {e}"))
+    // Nix 2.19 and after name the flake with --flake; Lix and older Nix
+    // take it as the argument.
+    let command = |named: bool| {
+        let mut c = Command::new("nix");
+        c.args(["--extra-experimental-features", "nix-command flakes"])
+            .args(["flake", "update", "--output-lock-file"])
+            .arg(&lock);
+        match named {
+            true => c.args(["--flake", dir]),
+            false => c.arg(dir),
+        };
+        c.args(["--option", "connect-timeout", "20"])
+            .env("GIT_TERMINAL_PROMPT", "0");
+        crate::flake::trust_repo(&mut c, dir);
+        c
+    };
+    let r = match crate::progress::follow(command(true), progress) {
+        Err(e) if e.contains("unrecognised flag") || e.contains("unrecognized flag") => {
+            crate::progress::follow(command(false), progress)
+        }
+        r => r,
+    };
+    r.map_err(|e| format!("couldn't update your flake's inputs: {e}"))
 }
 
 /// Whether Nix failed at getting something, rather than at reading it.

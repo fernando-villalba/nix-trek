@@ -69,7 +69,7 @@ pub fn command(
             )]);
             if target.kind == Kind::Flake {
                 // Every input at its newest, as the preview locked them.
-                if let Some(lock) = crate::update::updated_lock(dir) {
+                if let Some(lock) = crate::update::updated_lock(dir).filter(|l| l.exists()) {
                     add(&["--reference-lock-file", &lock.to_string_lossy()]);
                 }
             } else if let Some(i) = check.have.input.as_ref().filter(|_| other) {

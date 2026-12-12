@@ -667,7 +667,9 @@ it by, version, the command that matched, description.
 `nix-trek preview` piped: package, version now, version after, `yours` or
 `nixos` (empty when that isn't known); a package without a version says
 `added` or `removed` instead. Then services and files as `compare` has
-them, `kernel` (before, after), what NixOS would newly warn about
+them, `kernel` (before, after), for a flake updated each input it would
+move (name, when its commit was made before and after, kind `input`),
+what NixOS would newly warn about
 (`warning`) and why it wouldn't build (`problem`), each with its text
 first, a line of kind `other` when something would change that nix-trek
 can't name, and with `--cost` the lines of kind `cost` (`download_bytes`

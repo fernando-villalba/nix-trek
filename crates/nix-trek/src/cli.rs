@@ -588,6 +588,11 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
             if let Some((old, new)) = &preview.kernel {
                 let _ = writeln!(o, "kernel\t{old}\t{new}\tkernel");
             }
+            // An input updated: when its commit was made, before and after.
+            for m in &preview.inputs {
+                let when = |t: Option<u64>| t.map(|t| t.to_string()).unwrap_or_default();
+                let _ = writeln!(o, "{}\t{}\t{}\tinput", m.name, when(m.from), when(m.to));
+            }
             if preview.outcome() == Outcome::Unnamed {
                 let _ = writeln!(o, "{UNNAMED}\t\t\tother");
             }

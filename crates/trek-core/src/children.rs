@@ -46,6 +46,7 @@ impl Running {
         mut line: impl FnMut(&str),
     ) -> std::io::Result<bool> {
         use std::io::BufRead;
+        let mut buf = Vec::new();
         let mut child = cmd
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -54,11 +55,13 @@ impl Running {
         let err = child.stderr.take().expect("piped");
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         self.children.lock().unwrap().insert(id, child);
-        for l in std::io::BufReader::new(err).lines() {
-            match l {
-                Ok(l) => line(&l),
-                Err(_) => break,
-            }
+        // Bytes that aren't UTF-8 (a file's name) don't end it: a pipe
+        // left unread would stop the program.
+        let mut err = std::io::BufReader::new(err);
+        while err.read_until(b'\n', &mut buf).is_ok_and(|n| n > 0) {
+            let l = String::from_utf8_lossy(&buf);
+            line(l.trim_end_matches(['\n', '\r']));
+            buf.clear();
         }
         let child = self.children.lock().unwrap().remove(&id);
         Ok(child.expect("only taken here").wait()?.success())

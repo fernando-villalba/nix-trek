@@ -236,8 +236,10 @@ pub(crate) fn trust_repo(c: &mut Command, dir: &str) {
     let top = top.to_string_lossy().into_owned();
     let here = kept.join(format!("git-{:016x}", crate::config::fnv(&top)));
     let _ = std::fs::create_dir_all(here.join("git"));
+    // Nix's settings: yours, wherever they are now.
     let nix = here.join("nix");
-    if nix.symlink_metadata().is_err() {
+    if std::fs::read_link(&nix).ok() != Some(yours.join("nix")) {
+        let _ = std::fs::remove_file(&nix);
         let _ = std::os::unix::fs::symlink(yours.join("nix"), &nix);
     }
     let quoted = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
@@ -246,7 +248,12 @@ pub(crate) fn trust_repo(c: &mut Command, dir: &str) {
         quoted(&yours.join("git/config").to_string_lossy()),
         quoted(&top)
     );
-    if std::fs::write(here.join("git/config"), settings).is_ok() {
+    // Written beside and moved into place: another read at the same
+    // moment never sees it half written.
+    let tmp = here.join(format!("git/config.{}", std::process::id()));
+    let written = std::fs::write(&tmp, settings).is_ok()
+        && std::fs::rename(&tmp, here.join("git/config")).is_ok();
+    if written {
         c.env("XDG_CONFIG_HOME", &here);
     }
 }

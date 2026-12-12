@@ -581,7 +581,11 @@ pub fn read_config_with(config: &Config, allow: Allow) -> Result<Origins, String
     // Looking for the switches walks every option, and a config can have
     // one that breaks when looked at; the rest works without them, and says
     // so. Asking for less doesn't help when something has to be downloaded.
-    let fewer = |e: String| match crate::update::is_fetching(&e) {
+    let fewer = |e: String| match crate::update::is_fetching(&e) || {
+        // What a retry with more allowed would mend: left to it.
+        let said = explain(config, &e, offline);
+        needs_download(&said) || needs_store_copy(&said)
+    } {
         true => Err(e),
         false => evaluate(false).map(|o| Origins {
             no_switches: Some(explain(config, &e, offline)),
