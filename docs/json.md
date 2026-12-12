@@ -583,7 +583,8 @@ what NixOS would newly warn about (`warning`) and why it wouldn't build
 something would change that nix-trek can't name, and with `--cost` the
 cost lines. Nothing at all means nothing would change. stderr says what it
 comes to (nothing would change, it wouldn't build, or something it can't
-name) and names the files Git doesn't know.
+name), names the files Git doesn't know and, as the screen does, says
+whether your release gets no more updates and which newer one is out.
 
 `nix-trek config` piped: file, line, setting, its value, and why it seems
 to do nothing (empty when it doesn't).

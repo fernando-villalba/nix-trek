@@ -604,19 +604,9 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
         let what = p.paint(Token::Heading, "your nixpkgs");
         let _ = writeln!(o, "{what}  {}\n", have.join(" · "));
     }
-    if doc.check.ended {
-        let s = "▲ that release gets no more updates";
-        let _ = writeln!(o, "{}", p.paint(Token::Warn, s));
-    } else if doc.check.latest == Some(true) {
-        let _ = writeln!(o, "{}", p.paint(Token::Live, "✓ that's the latest"));
-    }
-    let waiting = doc.check.targets.iter().find(|t| t.kind == Kind::Release);
-    if let Some(t) = waiting.filter(|t| Some(&t.name) != doc.previewed.as_ref()) {
-        let _ = writeln!(
-            o,
-            "{} is out: nix-trek preview --release",
-            t.name.replacen("nixos-", "NixOS ", 1)
-        );
+    for (t, mark, s) in standing(doc) {
+        let s = format!("{mark}{s}");
+        let _ = writeln!(o, "{}", t.map_or_else(|| s.clone(), |t| p.paint(t, &s)));
     }
     let (Some(name), Some(preview)) = (&doc.previewed, &doc.preview) else {
         return o;
@@ -718,6 +708,33 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
     o
 }
 
+/// Where you stand: your release ended, or you have the latest; and a
+/// newer release that's out, unless it's the one previewed. A colour, a
+/// mark for the screen, and the words.
+fn standing(doc: &report::PreviewDoc) -> Vec<(Option<Token>, &'static str, String)> {
+    let mut out = Vec::new();
+    let check = &doc.check;
+    if check.ended {
+        out.push((
+            Some(Token::Warn),
+            "▲ ",
+            "that release gets no more updates".into(),
+        ));
+    } else if check.latest == Some(true) {
+        out.push((Some(Token::Live), "✓ ", "that's the latest".into()));
+    }
+    let waiting = check.targets.iter().find(|t| t.kind == Kind::Release);
+    if let Some(t) = waiting.filter(|t| Some(&t.name) != doc.previewed.as_ref()) {
+        let name = t.name.replacen("nixos-", "NixOS ", 1);
+        out.push((
+            None,
+            "",
+            format!("{name} is out: nix-trek preview --release"),
+        ));
+    }
+    out
+}
+
 const UNNAMED: &str = "something would change that nix-trek can't name";
 
 /// What goes to stderr beside a preview: why there is none, and, piped,
@@ -725,19 +742,25 @@ const UNNAMED: &str = "something would change that nix-trek can't name";
 pub fn preview_notes(doc: &report::PreviewDoc, asked: Kind, plain: bool) -> Vec<String> {
     let mut out = Vec::new();
     let check = &doc.check;
-    if doc.previewed.is_none() && (asked != Kind::Latest || plain) {
+    // Piped, the screen's words about where you stand go here too.
+    let said = match plain {
+        true => standing(doc),
+        false => vec![],
+    };
+    let latest = asked == Kind::Latest && check.latest == Some(true);
+    if doc.previewed.is_none() && (asked != Kind::Latest || plain) && !latest {
         out.push(
-            match (asked, check.latest) {
-                (Kind::Release | Kind::Unstable, _) if !check.is_release() => {
+            match asked {
+                Kind::Release | Kind::Unstable if !check.is_release() => {
                     "this looks ahead from a NixOS release, and you don't follow one"
                 }
-                (Kind::Release, _) => "there is no newer release",
-                (Kind::Latest, Some(true)) => "you have the latest",
+                Kind::Release => "there is no newer release",
                 _ => "there is nothing to preview",
             }
             .into(),
         );
     }
+    out.extend(said.into_iter().map(|(_, _, s)| s));
     let Some(preview) = doc.preview.as_ref().filter(|_| plain) else {
         return out;
     };
@@ -1719,8 +1742,56 @@ mod tests {
             }),
             ..Default::default()
         };
-        let check = trek_core::update::Check::rebuild(&trek_core::installed::Config::File);
+        let check = trek_core::update::Check {
+            targets: vec![trek_core::update::Target::rebuild()],
+            ..Default::default()
+        };
         report::PreviewDoc::new(check, Some("rebuild".into()), Some(preview), None)
+    }
+
+    #[test]
+    fn piped_an_ended_release_isnt_called_the_latest() {
+        // 25.11, the latest of it, gets no more updates; 26.11 is out.
+        let mut check = trek_core::update::Check::sample();
+        check.latest = Some(true);
+        check.ended = true;
+        check.targets.retain(|t| t.kind != Kind::Latest);
+        let doc = report::PreviewDoc::new(check.clone(), None, None, None);
+        let notes = preview_notes(&doc, Kind::Latest, true);
+        assert_eq!(
+            notes,
+            [
+                "that release gets no more updates",
+                "NixOS 26.11 is out: nix-trek preview --release",
+            ]
+        );
+        // The screen says the same.
+        let p = Painter {
+            color: false,
+            truecolor: false,
+        };
+        let s = preview(&doc, &p, false);
+        assert!(
+            s.contains("▲ that release gets no more updates\nNixOS 26.11 is out"),
+            "{s}"
+        );
+        // An update found on it is warned about too.
+        let doc = report::PreviewDoc::new(
+            check.clone(),
+            Some("nixos-unstable".into()),
+            Some(Default::default()),
+            None,
+        );
+        let notes = preview_notes(&doc, Kind::Unstable, true);
+        assert!(
+            notes.contains(&"that release gets no more updates".into()),
+            "{notes:?}"
+        );
+        // Not ended: the latest is the latest.
+        check.ended = false;
+        let doc = report::PreviewDoc::new(check, None, None, None);
+        let notes = preview_notes(&doc, Kind::Latest, true);
+        assert_eq!(notes[0], "that's the latest");
     }
 
     #[test]
