@@ -1049,7 +1049,7 @@ mod tests {
             "how to get postgresql",
             "nix shell nixpkgs#postgresql --command pg_isready",
             "environment.systemPackages = [ pkgs.postgresql ];",
-            "not on this machine",
+            "not installed here",
         ] {
             assert!(s.contains(want), "{want}:\n{s}");
         }
@@ -1080,8 +1080,18 @@ mod tests {
         let s = render(&mut a, 137, 41);
         assert!(s.contains("● ripgrep-14.1.1"), "{s}");
         assert!(s.contains("○ ripgrep 15.1.0"), "{s}");
-        assert!(!s.contains("you have it"), "{s}");
+        let row = s.lines().find(|l| l.contains("○ ripgrep 15.1.0")).unwrap();
+        assert!(!row.contains("in your store"), "{s}");
         assert!(matches!(a.selected_row(), Some(app::Row::Path(_))));
+        // Another version: said so, not "not installed".
+        while !matches!(a.selected_row(), Some(app::Row::Found(..))) {
+            press(&mut a, KeyCode::Down);
+        }
+        let s = render(&mut a, 137, 41);
+        assert!(
+            s.contains("○ your store has 14.1.1, not this version"),
+            "{s}"
+        );
     }
 
     #[test]

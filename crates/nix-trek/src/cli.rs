@@ -521,7 +521,7 @@ pub fn find(doc: &report::FindDoc, p: &Painter, plain: bool) -> String {
             None => f.description.clone(),
         };
         let here = if f.here == Some(true) {
-            "  (you have it)"
+            "  (in your store)"
         } else {
             ""
         };

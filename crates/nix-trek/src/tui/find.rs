@@ -14,7 +14,7 @@ use trek_core::explore::search;
 use trek_core::format::{ago, count, ellipsize, plural};
 use trek_core::load::{Loaded, now};
 use trek_core::nixpkgs::{DOWNLOAD, Fetch, Packages, Why};
-use trek_core::report::{Have, is_here};
+use trek_core::report::{Have, is_here, kept};
 use unicode_width::UnicodeWidthStr;
 
 use super::app::{App, CommandMenu, Link, MenuItem, Msg, ROW_LIMIT, Row, View};
@@ -260,7 +260,7 @@ pub fn row(t: &Theme, l: &Packages, i: usize, why: &Why, here: bool, w: usize) -
     } else {
         ("○", t.muted())
     };
-    let tag = if here { "you have it" } else { "" };
+    let tag = if here { "in your store" } else { "" };
     let room = w.saturating_sub(4 + if here { tag.width() + 2 } else { 0 });
     // Names line up what's said about them, unless they're long.
     let col = (room * 2 / 5).clamp(18, 44);
@@ -306,10 +306,11 @@ pub fn card(
     l: &Packages,
     i: usize,
     why: &Why,
-    here: bool,
+    have: Option<&Have>,
     w: usize,
 ) -> Vec<Line<'static>> {
     let p = l.get(i);
+    let kept = have.and_then(|h| kept(h, &p));
     let mut out = vec![
         Line::from(vec![
             Span::styled(p.attr.to_string(), t.heading()),
@@ -341,15 +342,25 @@ pub fn card(
         }
     }
     out.push(Line::from(""));
-    out.push(match here {
-        true => Line::from(vec![
-            Span::styled("● ", t.live()),
-            Span::raw("you have this version"),
-        ]),
-        false => Line::from(vec![
+    // By name and version: another build of them can't be told apart.
+    let others: Vec<&str> = kept.into_iter().flatten().map(String::as_str).collect();
+    let not = |s: String| {
+        Line::from(vec![
             Span::styled("○ ", t.muted()),
-            Span::styled("not on this machine", t.muted()),
+            Span::styled(s, t.muted()),
+        ])
+    };
+    out.push(match others.as_slice() {
+        _ if others.contains(&p.version) => Line::from(vec![
+            Span::styled("● ", t.live()),
+            Span::raw("this version is in your store"),
         ]),
+        [] => not("not installed here".into()),
+        [one] => not(format!("your store has {one}, not this version")),
+        [.., last] => not(format!(
+            "your store has {} and {last}, not this version",
+            others[..others.len() - 1].join(", ")
+        )),
     });
     let mut all: Vec<&str> = p.commands().collect();
     if let Why::Command(c) = why

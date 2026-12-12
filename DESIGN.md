@@ -723,6 +723,12 @@ can look for it.
   `python3Packages.x`, which the list never names (it has a set per
   Python version), is in the set of the list's own python3; of two alike,
   that set comes first.
+- **What you have**: a package is marked "in your store" when something
+  keeps that name at that version: the package, not only its manual or
+  libraries. Another build of the same name and version (`curlFull`
+  beside `curl`) can't be told apart in the list: the mark says what is
+  in the store, not that this very one is installed. The details say
+  "your store has 2.35.4, not this version", or "not installed here".
 - **nix-trek doesn't install.** Enter or `c` on a package lists the ways,
   ready to copy: run it once, a shell, your profile, a line for NixOS,
   nix-darwin or Home Manager. What "run it" runs: the command looked for,
