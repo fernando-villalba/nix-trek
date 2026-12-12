@@ -878,13 +878,10 @@ impl App {
     /// What was read before stays, which the header says. It's read again
     /// by itself: soon, then less and less often.
     fn refresh_failed(&mut self, why: String) {
-        let wait = match self.retry {
-            None => {
-                self.toast(format!("{why}; keeping the last reading"));
-                Duration::from_secs(5)
-            }
-            Some((_, w)) => (w * 2).min(Duration::from_secs(60)),
-        };
+        if self.retry.is_none() {
+            self.toast(format!("{why}; keeping the last reading"));
+        }
+        let wait = trek_core::watch::retry_after(self.retry.map(|(_, w)| w));
         self.retry = Some((Instant::now() + wait, wait));
     }
 

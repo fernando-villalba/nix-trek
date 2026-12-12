@@ -11,9 +11,18 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use crate::roots::Root;
+
+/// How long to wait before reading again after a reading failed, given the
+/// last wait: 5 s, then twice as long each time, up to a minute (each try
+/// is a whole reading).
+pub fn retry_after(last: Option<Duration>) -> Duration {
+    last.map_or(Duration::from_secs(5), |w| {
+        (w * 2).min(Duration::from_secs(60))
+    })
+}
 
 /// When something last changed, and its size; `None` if it isn't there.
 type Stat = Option<(SystemTime, u64)>;
@@ -149,6 +158,15 @@ fn targets_in(targets: &[PathBuf]) -> Vec<Stat> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_reading_is_tried_again_less_and_less_often() {
+        let s = Duration::from_secs;
+        assert_eq!(retry_after(None), s(5));
+        assert_eq!(retry_after(Some(s(5))), s(10));
+        assert_eq!(retry_after(Some(s(40))), s(60));
+        assert_eq!(retry_after(Some(s(60))), s(60));
+    }
 
     #[test]
     fn a_profile_found_by_a_reading_is_watched_from_then_on() {
