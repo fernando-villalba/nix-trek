@@ -640,15 +640,18 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, at: usize) -> Line<'a> {
             match cx.app.yours.read.as_ref().and_then(|c| c.setting(*f, *s)) {
                 Some((file, s)) => {
                     let page = &cx.app.yours;
-                    let fold = super::config::long_list(s)
-                        .then(|| page.is_open(file, &s.name, s.value.items.len()));
+                    let fold = super::config::long_list(s).then(|| {
+                        cx.app.filtered() || page.is_open(file, &s.name, s.value.items.len())
+                    });
                     super::config::row(t, s, *said, fold, w)
                 }
                 None => Line::default(),
             }
         }
         Row::Bunch(f, first) => match cx.app.yours.read.as_ref().and_then(|c| c.files.get(*f)) {
-            Some(file) => super::config::bunch_row(t, &cx.app.yours, file, *first, w),
+            Some(file) => {
+                super::config::bunch_row(t, &cx.app.yours, file, *first, cx.app.filtered(), w)
+            }
             None => Line::default(),
         },
         Row::Item(f, i, k) => match cx.app.yours.read.as_ref().and_then(|c| c.setting(*f, *i)) {
@@ -711,6 +714,7 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, at: usize) -> Line<'a> {
         Row::Gen(g) => generation_row(cx, g),
         Row::Link(link) => link_row(cx, link),
         Row::Note(n) => Line::from(Span::styled(format!("  {n}"), t.muted())),
+        Row::More(n) => Line::from(Span::styled(format!("        … and {n} more"), t.muted())),
         // Over the column that says "size" for the paths below: what the
         // roots' number is, where the heading's words leave room.
         Row::Section(sec)

@@ -290,6 +290,8 @@ pub enum Row {
     /// One thing in a list a setting is: its file, the setting, and its
     /// place in the list.
     Item(usize, usize, usize),
+    /// After an open list's things: how many more Nix didn't give.
+    More(usize),
     /// A setting that does nothing: its file, and its place in it.
     Idle(usize, usize),
     /// One of your flake's inputs; one that is worth a look; and several
@@ -341,6 +343,7 @@ impl Row {
         !matches!(
             self,
             Row::Note(_)
+                | Row::More(_)
                 | Row::Section(_)
                 | Row::Divider { .. }
                 | Row::SharingHeading
@@ -1355,6 +1358,7 @@ impl App {
             | Row::Setting(..)
             | Row::Bunch(..)
             | Row::Item(..)
+            | Row::More(_)
             | Row::Input(_)
             | Row::Copies(_) => {
                 return;

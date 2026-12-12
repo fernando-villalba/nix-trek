@@ -2999,6 +2999,53 @@ mod tests {
     }
 
     #[test]
+    fn an_opened_heading_stays_open_when_a_re_read_changes_its_count() {
+        let mut a = app();
+        a.config = Some(trek_core::installed::Config::File);
+        press(&mut a, KeyCode::Char('5'));
+        a.on_msg(app::Msg::Settings(Box::new(Ok(config_with_much()))));
+        render(&mut a, 137, 41);
+        let zsh = |a: &App| {
+            a.level()
+                .rows
+                .iter()
+                .position(|r| matches!(r, app::Row::Bunch(0, 4)))
+                .unwrap()
+        };
+        a.move_to(zsh(&a));
+        press(&mut a, KeyCode::Enter);
+        press(&mut a, KeyCode::Down);
+        let on = a.selected_row().and_then(|r| a.row_name(r));
+        // One of zsh's six goes: five, which would start open anyway.
+        let mut c = config_with_much();
+        c.files[0].settings.remove(9);
+        a.on_msg(app::Msg::Settings(Box::new(Ok(c))));
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("▾ programs.zsh"), "{s}");
+        assert_eq!(a.selected_row().and_then(|r| a.row_name(r)), on);
+        // And back to six: still open, as it was left.
+        a.on_msg(app::Msg::Settings(Box::new(Ok(config_with_much()))));
+        assert!(render(&mut a, 137, 41).contains("▾ programs.zsh"));
+        // Under a filter all is open, and nothing opens or closes.
+        press(&mut a, KeyCode::Char('/'));
+        typed(&mut a, "pkg1");
+        press(&mut a, KeyCode::Enter);
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("▾ environment.systemPackages"), "{s}");
+        assert!(!a.can_fold());
+        let list = a
+            .level()
+            .rows
+            .iter()
+            .position(|r| matches!(r, app::Row::Setting(0, 3, _)));
+        if let Some(i) = list {
+            a.move_to(i);
+            press(&mut a, KeyCode::Enter);
+            assert!(render(&mut a, 137, 41).contains("▾ environment.systemPackages"));
+        }
+    }
+
+    #[test]
     fn headings_and_long_lists_open_and_close() {
         let mut a = app();
         a.config = Some(trek_core::installed::Config::File);

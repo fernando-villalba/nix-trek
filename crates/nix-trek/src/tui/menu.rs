@@ -216,7 +216,9 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
             add(&group, label, shown);
         }
     }
-    if let (Some((f, s)), Some(config)) = (app.setting(), &app.config) {
+    // A heading stands for several settings, not its first.
+    let heading = matches!(row, Some(Row::Bunch(..)));
+    if let (Some((f, s)), Some(config), false) = (app.setting(), &app.config, heading) {
         let group = format!("for {}", ellipsize(&s.name, 44));
         for (label, shown) in commands::setting(sys, config, f, s, app.machine()) {
             add(&group, label, shown);

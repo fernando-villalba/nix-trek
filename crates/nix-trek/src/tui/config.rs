@@ -1,7 +1,7 @@
 //! Your config: what each of your files sets. Reading it is
 //! `trek_core::config`'s job.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
@@ -17,7 +17,7 @@ use trek_core::installed::Config;
 use trek_core::load::now;
 use unicode_width::UnicodeWidthStr;
 
-use super::app::{App, Asked, Link, Msg, Row, Tab};
+use super::app::{App, Asked, Link, Msg, Row, Tab, View};
 use super::help::wrap;
 use super::inspector::CardLine;
 use super::inspector::kv;
@@ -41,45 +41,54 @@ pub struct Page {
     rest: Duration,
     /// What it's made from, if it's a flake.
     pub flake: Option<Arc<Flake>>,
-    /// Headings and lists opened or closed by hand, away from how they
-    /// start: by file and name, so a reading again keeps them.
-    flipped: HashSet<String>,
+    /// Headings and lists opened or closed by hand, and which: by file,
+    /// whose (Home Manager's) and name, so a reading again keeps them,
+    /// whatever their count comes to.
+    opened: HashMap<String, bool>,
 }
 
 /// More than this many settings under a heading, or things in a list,
 /// and it starts closed.
 pub const OPEN_UP_TO: usize = 5;
 
-/// What opens and closes: a heading, or a list.
+/// What opens and closes: a heading, or a list, by its file, the user
+/// whose Home Manager sets it, and its name.
 fn key(f: &File, name: &str) -> String {
-    format!("{}\u{0}{name}", f.name)
+    let under = |s: &&Setting| s.name == name || s.name.starts_with(&format!("{name}."));
+    let home = f
+        .settings
+        .iter()
+        .find(under)
+        .and_then(|s| s.home.as_deref());
+    format!("{}\u{0}{}\u{0}{name}", f.name, home.unwrap_or(""))
 }
 
 impl Page {
     /// Whether a heading or list of `n` is open.
     pub fn is_open(&self, f: &File, name: &str, n: usize) -> bool {
-        (n <= OPEN_UP_TO) != self.flipped.contains(&key(f, name))
+        self.opened
+            .get(&key(f, name))
+            .copied()
+            .unwrap_or(n <= OPEN_UP_TO)
     }
 
-    pub fn flip(&mut self, f: &File, name: &str) {
-        let k = key(f, name);
-        if !self.flipped.remove(&k) {
-            self.flipped.insert(k);
-        }
+    pub fn flip(&mut self, f: &File, name: &str, n: usize) {
+        let open = self.is_open(f, name, n);
+        self.opened.insert(key(f, name), !open);
     }
 
-    /// Everything that opens, each with whether it starts open.
-    fn foldable(&self) -> Vec<(String, bool)> {
+    /// Everything that opens, and how many it has.
+    fn foldable(&self) -> Vec<(String, usize)> {
         let Some(c) = &self.read else {
             return Vec::new();
         };
         let mut out = Vec::new();
         for f in &c.files {
             for (_, n, name) in f.groups() {
-                out.push((key(f, &name), n <= OPEN_UP_TO));
+                out.push((key(f, &name), n));
             }
             for s in f.settings.iter().filter(|s| long_list(s)) {
-                out.push((key(f, &s.name), false));
+                out.push((key(f, &s.name), s.value.items.len()));
             }
         }
         out
@@ -88,20 +97,18 @@ impl Page {
     /// Whether everything that opens is open.
     pub fn all_open(&self) -> bool {
         let all = self.foldable();
-        !all.is_empty()
-            && all
-                .iter()
-                .all(|(k, open)| *open != self.flipped.contains(k))
+        let open =
+            |(k, n): &(String, usize)| self.opened.get(k).copied().unwrap_or(*n <= OPEN_UP_TO);
+        !all.is_empty() && all.iter().all(open)
     }
 
     /// Opens everything, or, when it all is, closes everything.
     pub fn flip_all(&mut self) {
         let open = !self.all_open();
-        self.flipped = self
+        self.opened = self
             .foldable()
             .into_iter()
-            .filter(|(_, starts)| *starts != open)
-            .map(|(k, _)| k)
+            .map(|(k, _)| (k, open))
             .collect();
     }
 }
@@ -228,6 +235,10 @@ impl App {
     /// many it has.
     fn fold_here(&self) -> Option<(usize, String, usize)> {
         let c = self.yours.read.as_ref()?;
+        // A filter shows everything open: nothing to open or close.
+        if self.filtered() {
+            return None;
+        }
         match *self.selected_row()? {
             Row::Bunch(f, first) => {
                 let (_, n, name) = c
@@ -250,6 +261,11 @@ impl App {
         self.fold_here().is_some()
     }
 
+    /// The page shows a filter's rows, which are all open.
+    pub fn filtered(&self) -> bool {
+        !self.level().narrow.filter.trim().is_empty()
+    }
+
     /// Whether the selected row is open, if it opens.
     pub fn is_folded_open(&self) -> Option<bool> {
         let (f, name, n) = self.fold_here()?;
@@ -259,38 +275,27 @@ impl App {
 
     /// Opens or closes the selected heading or list.
     pub(super) fn flip_fold(&mut self) {
-        let Some((f, name, _)) = self.fold_here() else {
+        let Some((f, name, n)) = self.fold_here() else {
             return;
         };
         let Some(c) = self.yours.read.clone() else {
             return;
         };
-        self.yours.flip(&c.files[f], &name);
+        self.yours.flip(&c.files[f], &name, n);
         self.rebuild_rows();
     }
 
     /// ←: closes the selected heading or list when it's open; on what is
     /// under one, goes up to it. False when there is nothing of the kind.
     pub(super) fn close_fold(&mut self) -> bool {
+        if self.level().view != View::Config || self.filtered() {
+            return false;
+        }
         if self.is_folded_open() == Some(true) {
             self.flip_fold();
             return true;
         }
-        let rows = &self.level().rows;
-        let at = self.level().selected;
-        let up = match rows.get(at) {
-            Some(Row::Item(f, s, _)) => {
-                let (f, s) = (*f, *s);
-                rows[..at]
-                    .iter()
-                    .rposition(|r| matches!(r, Row::Setting(a, b, _) if (*a, *b) == (f, s)))
-            }
-            Some(Row::Setting(_, _, said)) if *said > 0 => {
-                rows[..at].iter().rposition(|r| matches!(r, Row::Bunch(..)))
-            }
-            _ => None,
-        };
-        match up {
+        match self.up_from(self.level().selected) {
             Some(i) => {
                 self.move_to(i);
                 true
@@ -299,32 +304,45 @@ impl App {
         }
     }
 
+    /// The row a row is under: a thing's list, a setting's heading.
+    fn up_from(&self, at: usize) -> Option<usize> {
+        let rows = &self.level().rows;
+        match rows.get(at)? {
+            Row::Item(f, s, _) => {
+                let (f, s) = (*f, *s);
+                rows[..at]
+                    .iter()
+                    .rposition(|r| matches!(r, Row::Setting(a, b, _) if (*a, *b) == (f, s)))
+            }
+            Row::Setting(_, _, said) if *said > 0 => {
+                rows[..at].iter().rposition(|r| matches!(r, Row::Bunch(..)))
+            }
+            _ => None,
+        }
+    }
+
     /// `e`: opens every heading and list, or closes them all when they are.
+    /// The cursor stays where it was, or, if that closed, goes to what it
+    /// was under.
     pub(super) fn flip_all_folds(&mut self) {
-        if self.tab != Tab::Config || self.yours.read.is_none() {
+        if self.level().view != View::Config || self.yours.read.is_none() || self.filtered() {
             return;
         }
-        self.name_moved_selections();
+        let at = self.level().selected;
+        let mut names: Vec<String> = Vec::new();
+        let mut here = Some(at);
+        while let Some(i) = here {
+            names.extend(self.level().rows.get(i).and_then(|r| self.row_name(r)));
+            here = self.up_from(i);
+        }
         self.yours.flip_all();
         self.rebuild_rows();
-        self.select_named();
-        // What it was on may have closed: then the heading it is under.
-        let name = self.level().on.clone();
-        if let (Some(name), Some(c)) = (name, self.yours.read.clone()) {
-            let here = self.selected_row().and_then(|r| self.row_name(r));
-            if here.as_ref() != Some(&name) {
-                let bunch = self.level().rows.iter().rposition(|r| match r {
-                    Row::Bunch(f, first) => c.files.get(*f).is_some_and(|file| {
-                        file.groups().iter().any(|g| {
-                            g.0 == *first && name.starts_with(&format!("{} {}", file.name, g.2))
-                        })
-                    }),
-                    _ => false,
-                });
-                if let Some(i) = bunch {
-                    self.move_to(i);
-                }
-            }
+        let found = names.iter().find_map(|name| {
+            let is = |r: &Row| self.row_name(r).as_ref() == Some(name);
+            self.level().rows.iter().position(is)
+        });
+        if let Some(i) = found {
+            self.move_to(i);
         }
     }
 }
@@ -430,7 +448,7 @@ pub fn rows(page: &Page, has_config: bool, ask: bool, fold: bool) -> Vec<Row> {
                 // Nix gives the first 60.
                 let all: usize = setting.value.text.parse().unwrap_or(items);
                 if all > items {
-                    rows.push(Row::Note(format!("        … and {} more", all - items)));
+                    rows.push(Row::More(all - items));
                 }
             }
         }
@@ -487,14 +505,14 @@ pub fn row(t: &Theme, s: &Setting, said: usize, fold: Option<bool>, w: usize) ->
     let short = format!("{mark}{short}");
     // A short value leaves its name more than the column: the start of a
     // long name is what tells it from the rows around it.
-    let name_room = (col - 2).max(w.saturating_sub(indent.len() + short.width() + 2));
+    let name_room = (col - 2).max(w.saturating_sub(indent.width() + short.width() + 2));
     let last = ellipsize(last, name_room);
     let path = match name_room.saturating_sub(last.width()) {
         0..4 => String::new(),
         room => cut(path, room),
     };
     let gap = col.saturating_sub(path.width() + last.width()).max(2);
-    let room = w.saturating_sub(indent.len() + path.width() + last.width() + gap);
+    let room = w.saturating_sub(indent.width() + path.width() + last.width() + gap);
     let style = match s.idle {
         None => Style::default(),
         Some(_) => t.muted(),
@@ -517,11 +535,19 @@ pub fn row(t: &Theme, s: &Setting, said: usize, fold: Option<bool>, w: usize) ->
 
 /// "▸ programs.zsh            6 settings: enable, enableCompletion, …": a
 /// heading over settings whose names start the same, which opens.
-pub fn bunch_row(t: &Theme, page: &Page, f: &File, first: usize, w: usize) -> Line<'static> {
+/// `all`: everything is shown open (a filter's rows).
+pub fn bunch_row(
+    t: &Theme,
+    page: &Page,
+    f: &File,
+    first: usize,
+    all: bool,
+    w: usize,
+) -> Line<'static> {
     let Some((_, n, name)) = f.groups().into_iter().find(|g| g.0 == first) else {
         return Line::default();
     };
-    let open = page.is_open(f, &name, n);
+    let open = all || page.is_open(f, &name, n);
     let col = name_width(w) + 2;
     let mark = if open { "▾ " } else { "▸ " };
     let full = name.len();
