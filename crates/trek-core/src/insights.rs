@@ -2,7 +2,6 @@
 //! machine, in plain sentences, the most important first.
 
 use crate::format::{age, bytes, plural};
-use crate::graph::Marks;
 use crate::history::{Profile, package};
 use crate::load::{Loaded, now};
 use crate::report::{describe_holder, generation_of};
@@ -35,38 +34,21 @@ pub struct Insight {
     pub goto: Goto,
 }
 
-/// What a cleanup would free once every generation but the current one of
-/// each profile is gone, over what it would free today; and how many
-/// generations that is.
-pub fn old_generations(l: &Loaded) -> (u64, usize) {
-    let a = &l.analysis;
-    let mut old = 0;
-    let mut keep = Vec::new();
-    for h in &a.holders {
-        let mut stays = false;
-        let mut may_go = 0;
-        for &r in &h.roots {
-            let root = &l.roots[r];
-            // Another user's may be the one they use: no knowing.
-            if generation_of(&root.kind).is_some()
-                && !root.current
-                && !crate::roots::private(&root.link)
-            {
-                may_go += 1;
-            } else {
-                stays = true;
-            }
-        }
-        match stays {
-            true => keep.push(h.target),
-            false => old += may_go,
-        }
+/// What a cleanup would free once every older generation it may delete is
+/// gone, over what it would free today; and how many generations that is.
+/// Only what the cleanup itself offers: not other people's, nor one newer
+/// than the one in use.
+pub fn old_generations(l: &Loaded, history: &[Profile]) -> (u64, usize) {
+    let choices = crate::cleanup::choices(l, history);
+    let links: std::collections::HashSet<&str> = choices
+        .iter()
+        .filter(|c| c.may_go() && c.older)
+        .map(|c| c.link.as_str())
+        .collect();
+    if links.is_empty() {
+        return (0, 0);
     }
-    let mut kept = 0u64;
-    Marks::new(l.snapshot.len()).reach(&a.gc, &keep, |v| {
-        kept += l.snapshot.nar_size[v as usize];
-    });
-    (a.live_bytes.saturating_sub(kept), old)
+    (crate::cleanup::frees(l, &links), links.len())
 }
 
 /// How old a system's nixpkgs may be before it's worth a word.
@@ -137,7 +119,7 @@ pub fn insights(l: &Loaded, history: &[Profile]) -> Vec<Insight> {
             Goto::Space,
         );
     }
-    let (old_bytes, old) = old_generations(l);
+    let (old_bytes, old) = old_generations(l, history);
     if old > 0 {
         add(
             Level::Info,
@@ -269,18 +251,24 @@ mod tests {
 
     #[test]
     fn old_generations_cost_what_only_they_keep() {
-        // Nothing is marked current by a profile link here, so drop every
-        // generation that no other root holds: your profile's.
-        let l = crate::fixture::loaded();
-        let (cost, n) = old_generations(&l);
         // The others are running or booted: they can't go.
+        let l = crate::fixture::with_old_generation();
+        let h = crate::history::history(&l);
+        let (cost, n) = old_generations(&l, &h);
         assert_eq!(n, 1);
-        let yours = l
+        let old = l
             .analysis
             .holders
             .iter()
-            .find(|h| l.snapshot.display_name(h.target) == "user-environment")
+            .find(|h| l.snapshot.display_name(h.target) == "python3-3.13.12")
             .unwrap();
-        assert_eq!(cost, yours.frees_alone_bytes);
+        assert_eq!(cost, old.frees_alone_bytes);
+    }
+
+    #[test]
+    fn other_peoples_generations_arent_counted() {
+        let l = crate::fixture::with_root_at("/nix/var/nix/profiles/per-user/bob/profile-3-link");
+        let h = crate::history::history(&l);
+        assert_eq!(old_generations(&l, &h), (0, 0));
     }
 }

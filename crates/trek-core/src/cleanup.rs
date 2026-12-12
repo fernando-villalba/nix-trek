@@ -317,6 +317,16 @@ fn keepers(l: &Loaded, links: &HashSet<&str>) -> Vec<u32> {
         .collect()
 }
 
+/// What deleting these links frees, beside the garbage there is.
+pub fn frees(l: &Loaded, links: &HashSet<&str>) -> u64 {
+    let total: u64 = l.snapshot.nar_size.iter().sum();
+    let mut kept = 0;
+    Marks::new(l.snapshot.len()).reach(&l.analysis.gc, &keepers(l, links), |v| {
+        kept += l.snapshot.nar_size[v as usize];
+    });
+    total.saturating_sub(kept + l.analysis.garbage_bytes)
+}
+
 /// What a cleanup deletes once these links are gone, biggest first.
 pub fn would_go(l: &Loaded, links: &HashSet<&str>) -> Vec<u32> {
     let keep = keepers(l, links);
