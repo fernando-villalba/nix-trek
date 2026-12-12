@@ -1080,6 +1080,20 @@ fn over(
         );
         out.extend(text(&s, Style::new(), w));
     }
+    if let Some(menu) = p
+        .menu_left(f.step)
+        .filter(|_| f.stopped || step.kind != StepKind::BootMenu)
+    {
+        let s = format!("{} The command, to do it now:", crate::cli::MENU_LEFT);
+        out.extend(text(&s, Style::new(), w));
+        let command = wrap_exact(&format!("$ {}", menu.command()), w);
+        out.extend(
+            command
+                .into_iter()
+                .map(|l| Line::from(Span::styled(l, t.accent()))),
+        );
+        out.push(Line::from(""));
+    }
     if f.stopped {
         out.extend(text(
             "What was deleted is gone; the rest is still here. Clean up again whenever you \

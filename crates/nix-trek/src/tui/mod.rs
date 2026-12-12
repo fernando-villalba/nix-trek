@@ -2909,6 +2909,77 @@ mod tests {
     }
 
     #[test]
+    fn a_cleanup_stopped_before_the_boot_menu_says_it_lists_what_went() {
+        use trek_core::cleanup::{Failure, Plan, Step, StepKind};
+        let step = |kind, what: &str, argv: &[&str]| Step {
+            kind,
+            what: what.into(),
+            argv: argv.iter().map(|a| a.to_string()).collect(),
+            sudo: true,
+            by_path: false,
+        };
+        let mut plan = Plan::default();
+        plan.generations = 1;
+        plan.steps = vec![
+            step(
+                StepKind::DeleteGenerations,
+                "delete generation 3 of the system",
+                &[
+                    "nix-env",
+                    "--delete-generations",
+                    "/nix/var/nix/profiles/system",
+                    "3",
+                ],
+            ),
+            step(
+                StepKind::DeleteGenerations,
+                "delete generation 7 of yours",
+                &[
+                    "nix-env",
+                    "--delete-generations",
+                    "/home/me/.local/state/nix/profiles/profile",
+                    "7",
+                ],
+            ),
+            step(
+                StepKind::BootMenu,
+                "take them out of the boot menu",
+                &[
+                    "/nix/var/nix/profiles/system/bin/switch-to-configuration",
+                    "boot",
+                ],
+            ),
+            step(StepKind::Collect, "delete garbage", &["nix-store", "--gc"]),
+        ];
+        let done = trek_core::cleanup::Progress::default();
+        let at = |step, stopped| Failure {
+            step,
+            stopped,
+            message: "no".into(),
+        };
+        // Stopped, or failed, once the system's generations are gone.
+        for f in [at(2, true), at(1, false)] {
+            let s = crate::cli::cleanup_failure(&plan, &f, &done);
+            assert!(s.contains("The boot menu still lists"), "{s}");
+            assert!(s.contains("switch-to-configuration boot"), "{s}");
+        }
+        // Before, nothing is behind; after, it's written; and the boot
+        // menu's own failure is said as such.
+        for f in [at(0, true), at(3, false), at(2, false)] {
+            let s = crate::cli::cleanup_failure(&plan, &f, &done);
+            assert!(!s.contains("still lists"), "{s}");
+        }
+        // The same in the app.
+        let mut a = cleanup_app();
+        a.pretend = false;
+        let job = std::sync::Arc::new(trek_core::cleanup::Job::default());
+        a.cleaning = Some(cleanup::Cleaning::Over(plan, job, Err(at(2, true))));
+        let s = render(&mut a, 80, 40);
+        assert!(s.contains("The boot menu still lists"), "{s}");
+        assert!(s.contains("switch-to-configuration boot"), "{s}");
+    }
+
+    #[test]
     fn x_on_a_generation_ticks_it() {
         let mut a = App::new_with(
             trek_core::fixture::with_old_generation(),

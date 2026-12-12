@@ -1182,6 +1182,11 @@ pub fn cleanup_done(
     }
 }
 
+/// Said when a cleanup ends before the boot menu is written, with
+/// generations of the system already deleted.
+pub const MENU_LEFT: &str = "The boot menu still lists the generations deleted: they start \
+     until Nix collects their files. The next cleanup brings the menu up to date first.";
+
 /// What a cleanup that didn't get to the end did, and what's left: for
 /// stderr, from the command line or once the app has closed.
 pub fn cleanup_failure(
@@ -1209,6 +1214,12 @@ pub fn cleanup_failure(
             bytes(done.bytes),
             plural(done.paths as u64, "path", "paths")
         );
+    }
+    if let Some(menu) = plan
+        .menu_left(f.step)
+        .filter(|_| f.stopped || step.kind != StepKind::BootMenu)
+    {
+        let _ = writeln!(o, "{} To do it now:\n  {}", MENU_LEFT, menu.command());
     }
     if f.stopped {
         let _ = writeln!(

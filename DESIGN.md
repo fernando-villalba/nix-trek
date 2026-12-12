@@ -630,7 +630,10 @@ definition of `environment.systemPackages`, the file it is in.
   else when the step under way has ended. The steps don't hear it
   themselves: one runs away from the terminal, or, when sudo may have to
   ask there for a password, ignoring it (sudo passes that on, and still
-  lets ctrl-c answer the password).
+  lets ctrl-c answer the password). Ended before the boot menu is written,
+  with generations of the system deleted, it says the menu still lists
+  them and gives the command to write it now. Left from the app, what it
+  did is said once the terminal is back, however it ended.
 - **All of the question has to have been on screen** before `y` works.
   If the store changes under it so that it would run something else (a
   ticked generation is in use by now), it's asked again from the top.

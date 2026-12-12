@@ -517,6 +517,16 @@ impl Plan {
         self.paths.is_empty() && self.generations == 0 && self.links == 0
     }
 
+    /// The boot menu step a cleanup that ended before step `at` didn't
+    /// get to, when generations of the system were deleted by then: the
+    /// menu still lists them, and they start only until Nix collects their
+    /// files (the next cleanup does this step first).
+    pub fn menu_left(&self, at: usize) -> Option<&Step> {
+        let (done, left) = self.steps.split_at(at.min(self.steps.len()));
+        let menu = left.iter().find(|s| s.kind == StepKind::BootMenu)?;
+        done.iter().any(|s| s.deletes_from(SYSTEM)).then_some(menu)
+    }
+
     pub fn boot_menu(&self) -> bool {
         self.steps.iter().any(|s| s.kind == StepKind::BootMenu)
     }
