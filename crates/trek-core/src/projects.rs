@@ -105,7 +105,7 @@ fn folder(link: &str) -> String {
 /// theirs like yours: so no linked folder anywhere on the way (which
 /// `metadata` would follow), and every folder above belongs to you or root,
 /// and can't be written by others unless it's sticky like /tmp.
-pub(crate) fn removable(link: &str) -> bool {
+pub fn removable(link: &str) -> bool {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
     let me = crate::system::effective_uid();
     let Some(parent) = Path::new(link).parent() else {

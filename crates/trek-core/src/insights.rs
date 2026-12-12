@@ -170,8 +170,13 @@ pub fn insights(l: &Loaded, history: &[Profile]) -> Vec<Insight> {
             let h = &a.holders[i];
             h.roots.iter().all(|&r| {
                 let root = &l.roots[r];
+                use crate::roots::RootKind::{BuildResult, DevShell};
+                // Somebody else's project: no cleanup here takes it.
+                let theirs = matches!(root.kind, BuildResult | DevShell)
+                    && !crate::projects::removable(&root.link);
                 generation_of(&root.kind).is_none()
                     && !root.current
+                    && !theirs
                     && root.kind.category() != crate::roots::Category::RunningPrograms
             })
         })

@@ -159,7 +159,13 @@ impl App {
         }
         let on = self.generation_row();
         let project = self.selected_project();
+        let theirs = project.is_none() && self.selected_is_a_project_link();
         self.push(View::Cleanup);
+        if theirs {
+            self.toast(
+                "that one is in a folder that isn't yours: a cleanup here leaves it alone".into(),
+            );
+        }
         if let Some(i) = project {
             let here = |r: &Row| *r == Row::Project(i);
             if let Some(at) = self.level().rows.iter().position(here) {
@@ -180,6 +186,16 @@ impl App {
                 self.tick_selected();
             }
         }
+    }
+
+    /// The selected root is a build result or dev shell.
+    fn selected_is_a_project_link(&self) -> bool {
+        let (Some(d), Some(Row::Holder(h))) = (self.data.as_ref(), self.selected_row()) else {
+            return false;
+        };
+        let kind = &trek_core::report::best_root(d, *h).kind;
+        use trek_core::roots::RootKind;
+        matches!(kind, RootKind::BuildResult | RootKind::DevShell)
     }
 
     /// The project the selected root is a link of.

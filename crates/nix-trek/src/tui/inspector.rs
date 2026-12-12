@@ -534,6 +534,15 @@ pub(super) fn verdict(d: &Loaded, i: usize) -> String {
         RootKind::ChannelsGeneration { .. } => {
             "The nixpkgs sources a channel provides (`<nixpkgs>`).".into()
         }
+        RootKind::BuildResult | RootKind::DevShell
+            if !roots.iter().any(|r| trek_core::projects::removable(&r.link)) =>
+        {
+            let what = match best.kind {
+                RootKind::BuildResult => "A result link from a build",
+                _ => "A dev shell",
+            };
+            format!("{what}, in a folder that isn't yours, so a cleanup here leaves it alone.")
+        }
         RootKind::BuildResult => {
             "A result link from a build. Without it, a cleanup can delete what it holds. x adds it to one.".into()
         }
@@ -825,7 +834,7 @@ mod tests {
                 "a profile you don't own",
             ),
         ] {
-            let mut d = trek_core::fixture::with_profile_at(link);
+            let mut d = trek_core::fixture::with_root_at(link);
             d.ctx.home = Some("/home/me".into());
             let i = (0..d.analysis.holders.len())
                 .find(|&i| report::best_root(&d, i).link == link)
@@ -836,13 +845,35 @@ mod tests {
     }
 
     #[test]
+    fn a_result_a_cleanup_cant_take_isnt_offered() {
+        let dir = std::env::temp_dir().join(format!("trek-result-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir = std::fs::canonicalize(&dir).unwrap();
+        let link = dir.join("result");
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink("/nix/store/x", &link).unwrap();
+        let link = link.to_string_lossy().into_owned();
+        let said = |link: &str| {
+            let d = trek_core::fixture::with_root_at(link);
+            let i = (0..d.analysis.holders.len())
+                .find(|&i| report::best_root(&d, i).link == link)
+                .unwrap();
+            verdict(&d, i)
+        };
+        let (mine, theirs) = (said(&link), said("/srv/bob/proj/result"));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(mine.ends_with("x adds it to one."), "{mine}");
+        assert!(theirs.contains("isn't yours"), "{theirs}");
+    }
+
+    #[test]
     fn somebody_elses_hidden_profile_isnt_called_old() {
         use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!("trek-private-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o000)).unwrap();
         let link = dir.join("profile-2-link").to_string_lossy().into_owned();
-        let d = trek_core::fixture::with_profile_at(&link);
+        let d = trek_core::fixture::with_root_at(&link);
         let i = (0..d.analysis.holders.len())
             .find(|&i| report::best_root(&d, i).link == link)
             .unwrap();
