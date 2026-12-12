@@ -1264,6 +1264,7 @@ mod tests {
             booted_system: None,
             reboot_pending: false,
             boot: None,
+            store: None,
             notes: vec![],
         }
     }

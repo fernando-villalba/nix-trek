@@ -653,6 +653,9 @@ fn cleanup(
     yes: bool,
 ) -> Result<ExitCode, ExitCode> {
     let l = run.load_with_roots()?;
+    if let Some(why) = &l.other_store {
+        return Err(run.fail("other_store", &format!("can't clean up: {why}")));
+    }
     let (plan, doc) = report::cleanup_doc(&l, older_than, projects);
     run.print(&doc, || {
         cli::cleanup(&doc, older_than, &run.painter, run.plain)

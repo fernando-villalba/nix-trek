@@ -2407,6 +2407,22 @@ mod tests {
     }
 
     #[test]
+    fn no_cleanup_of_a_copy() {
+        let mut l = trek_core::fixture::with_old_generation();
+        l.other_store = Some("it read /tmp/copy/db.sqlite, not the store Nix uses".into());
+        let mut a = App::new_with(l, Theme::new(true, true));
+        a.rebuild_rows();
+        press(&mut a, KeyCode::Char('x'));
+        press(&mut a, KeyCode::Char('x'));
+        assert!(a.cleaning.is_none());
+        let s = render(&mut a, 137, 41);
+        assert!(
+            s.contains("can't clean up: it read /tmp/copy/db.sqlite"),
+            "{s}"
+        );
+    }
+
+    #[test]
     fn the_question_pages_too() {
         let mut a = cleanup_app();
         press(&mut a, KeyCode::Char('a'));

@@ -1,7 +1,7 @@
 //! Facts about the machine: platform, Nix version and the Nix settings that
 //! change what gc keeps.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde::Serialize;
@@ -32,6 +32,10 @@ pub struct System {
     pub reboot_pending: bool,
     /// The boot partition, if it has one of its own.
     pub boot: Option<Boot>,
+    /// Nix's `store` setting, which `NIX_REMOTE` sets too: the store its
+    /// commands use. `None` when it couldn't be read.
+    #[serde(skip)]
+    pub store: Option<String>,
     /// Problems reading settings; defaults were used.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
@@ -126,6 +130,7 @@ impl System {
             booted_system: resolve("/run/booted-system"),
             reboot_pending: false,
             boot: None,
+            store: None,
             notes: Vec::new(),
         };
         sys.reboot_pending = sys.needs_reboot();
@@ -246,6 +251,8 @@ impl System {
                 .push("could not parse Nix settings; assuming defaults".into());
             return;
         };
+        let store = v.get("store").and_then(|s| s.get("value"));
+        self.store = store.and_then(|s| s.as_str()).map(String::from);
         let features = v.get("experimental-features");
         if let Some(f) = features.and_then(|f| f.get("value")?.as_array()) {
             self.flakes_enabled = f.iter().any(|f| f.as_str() == Some("flakes"));
@@ -265,6 +272,45 @@ impl System {
             self.auto_optimise_store = b;
         }
     }
+}
+
+/// The database of the store Nix uses, from its `store` setting: on this
+/// machine, or `None` for another (a remote one, or one in a folder of its
+/// own, whose paths aren't where nix-trek looks).
+pub fn store_db(store: Option<&str>) -> Option<PathBuf> {
+    let state = |dir: &str| Path::new(dir).join("db/db.sqlite");
+    // Nix's own variables, which move the store whatever the setting says.
+    let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+    if var("NIX_STORE_DIR").is_some_and(|d| !same(&d, "/nix/store")) {
+        return None;
+    }
+    let here = state(&var("NIX_STATE_DIR").unwrap_or_else(|| "/nix/var/nix".into()));
+    let store = store.unwrap_or("auto");
+    let (kind, params) = store.split_once('?').unwrap_or((store, ""));
+    let param = |k: &str| {
+        let mut pairs = params.split('&').filter_map(|p| p.split_once('='));
+        pairs.find(|(key, _)| *key == k).map(|(_, v)| v.to_string())
+    };
+    match kind {
+        "" | "auto" | "daemon" | "local" if params.is_empty() => Some(here),
+        "unix://" | "unix:///nix/var/nix/daemon-socket/socket" if params.is_empty() => Some(here),
+        "local" => {
+            let root = param("root");
+            if param("store").or(param("real")).is_some() {
+                return None;
+            }
+            let at = |r: &str| format!("{}/nix/var/nix", r.trim_end_matches('/'));
+            let dir = param("state").or(root.as_deref().map(at));
+            Some(dir.map_or(here, |d| state(&d)))
+        }
+        _ => None,
+    }
+}
+
+/// Two paths that are the same folder or file.
+pub fn same(a: impl AsRef<Path>, b: impl AsRef<Path>) -> bool {
+    let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    real(a.as_ref()) == real(b.as_ref())
 }
 
 fn nix_version() -> Option<String> {
@@ -297,6 +343,43 @@ unsafe extern "C" {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_store_nix_uses_says_which_database_is_its() {
+        let db = |s: &str| store_db(Some(s)).map(|p| p.display().to_string());
+        let here = Some("/nix/var/nix/db/db.sqlite".to_string());
+        if std::env::var_os("NIX_STATE_DIR").is_some()
+            || std::env::var_os("NIX_STORE_DIR").is_some()
+        {
+            return;
+        }
+        for s in [
+            "auto",
+            "daemon",
+            "local",
+            "unix://",
+            "unix:///nix/var/nix/daemon-socket/socket",
+        ] {
+            assert_eq!(db(s), here, "{s}");
+        }
+        assert_eq!(store_db(None).map(|p| p.display().to_string()), here);
+        assert_eq!(
+            db("local?root=/home/me/alt").as_deref(),
+            Some("/home/me/alt/nix/var/nix/db/db.sqlite")
+        );
+        assert_eq!(
+            db("local?state=/x/state").as_deref(),
+            Some("/x/state/db/db.sqlite")
+        );
+        for s in [
+            "ssh-ng://pc",
+            "https://cache.nixos.org",
+            "unix:///run/other.sock",
+            "local?store=/tmp/s",
+        ] {
+            assert_eq!(db(s), None, "{s}");
+        }
+    }
 
     #[test]
     fn new_kernel_parameters_take_a_restart() {

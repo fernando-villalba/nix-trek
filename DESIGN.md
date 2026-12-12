@@ -1112,7 +1112,13 @@ and nowhere to put a file.
   sources become a guessing game.
 - **Standard variables are respected:** `NO_COLOR`, `XDG_CONFIG_HOME`,
   `XDG_CACHE_HOME`, and Nix's own (`NIX_REMOTE`, `NIX_CONFIG`), so it
-  behaves like the `nix` it sits next to.
+  behaves like the `nix` it sits next to. The roots and a cleanup's
+  `nix store gc` follow the store Nix uses, so the database read must be
+  that store's: when Nix is set to use another (`NIX_REMOTE`, its `store`
+  setting, `NIX_STATE_DIR`), nix-trek says which and stops, rather than
+  show this machine's store as all garbage; `--source nix` follows it. A
+  database given with `--db` that isn't that store's (a copy, say) can be
+  looked at, but not cleaned up.
 - No secrets live in settings, so variables leaking into child processes
   is not a concern.
 

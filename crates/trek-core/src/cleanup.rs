@@ -176,6 +176,16 @@ pub fn runs_elsewhere(l: &Loaded) -> Option<String> {
     profiles.into_iter().find_map(named)
 }
 
+/// Why there can be no cleanup of this reading, if there can't: without the
+/// roots everything looks like garbage, and with another store's database
+/// what it would delete can't be known.
+pub fn refusal(l: &Loaded) -> Option<String> {
+    if l.roots_error.is_some() {
+        return Some("nix-trek couldn't read what Nix is keeping".into());
+    }
+    l.other_store.clone()
+}
+
 /// Every generation that is yours or the system's, in the history's order.
 /// A profile is left out when there is no knowing which of its generations
 /// is in use.

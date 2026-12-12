@@ -208,8 +208,9 @@ impl App {
     }
 
     pub fn ask_cleanup(&mut self) {
-        if self.data.as_ref().is_none_or(|d| d.roots_error.is_some()) {
-            return;
+        let Some(d) = &self.data else { return };
+        if let Some(why) = cleanup::refusal(d) {
+            return self.toast(format!("can't clean up: {why}"));
         }
         match self.plan() {
             Some(p) if !p.is_empty() => {
@@ -406,10 +407,8 @@ pub fn choice<'a>(choices: &'a [Choice], g: &GenRow) -> Option<&'a Choice> {
 /// could, and the button, which the page keeps in view.
 pub fn rows(d: &Loaded, facts: &Facts) -> Vec<Row> {
     let (history, choices) = (facts.history, facts.choices);
-    if d.roots_error.is_some() {
-        return vec![Row::Note(
-            "can't clean up: nix-trek couldn't read what Nix is keeping".into(),
-        )];
+    if let Some(why) = cleanup::refusal(d) {
+        return vec![Row::Note(format!("can't clean up: {why}"))];
     }
     // Read downwards: what goes, what else could, and the button.
     let mut rows = vec![Row::Bucket(super::app::Bucket::Garbage)];
