@@ -130,7 +130,7 @@ impl System {
             keep_derivations: true,
             keep_outputs: false,
             auto_optimise_store: false,
-            store_optimised: optimised(Path::new("/nix/store/.links")),
+            store_optimised: optimised(&Path::new(crate::store::STORE_DIR).join(".links")),
             is_root: is_root(),
             current_system: resolve("/run/current-system"),
             booted_system: resolve("/run/booted-system"),
@@ -287,7 +287,7 @@ pub fn store_db(store: Option<&str>) -> Option<PathBuf> {
     let state = |dir: &str| Path::new(dir).join("db/db.sqlite");
     // Nix's own variables, which move the store whatever the setting says.
     let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
-    if var("NIX_STORE_DIR").is_some_and(|d| !same(&d, "/nix/store")) {
+    if var("NIX_STORE_DIR").is_some_and(|d| !same(&d, crate::store::STORE_DIR)) {
         return None;
     }
     let here = state(&var("NIX_STATE_DIR").unwrap_or_else(|| "/nix/var/nix".into()));
