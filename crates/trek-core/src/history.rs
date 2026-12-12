@@ -277,11 +277,24 @@ pub fn change(snap: &Snapshot, marks: &mut Marks, old: u32, new: u32, channels: 
     c
 }
 
-/// What else changed from one system to the next, with the same packages.
+/// What else changed from one system to the next: its kernel and people's
+/// own packages, which NixOS keeps apart; and with the same packages, its
+/// services and files in /etc, which take longer to read.
 fn settings(l: &Loaded, c: &mut Change, old: u32, new: u32) {
-    let p = crate::compare::systems(l, old, new);
-    // People's own packages, which NixOS keeps apart.
-    for p in p.changes {
+    let same_packages = !c.packages_changed();
+    let p = match same_packages {
+        true => crate::compare::systems(l, old, new),
+        false => crate::compare::kernels_and_people(l, old, new),
+    };
+    add_settings(c, p, same_packages);
+}
+
+/// Adds what `settings` found to what the system's packages say.
+fn add_settings(c: &mut Change, p: crate::update::Preview, with_pieces: bool) {
+    let said: BTreeSet<String> = (c.added.iter().chain(&c.removed).cloned())
+        .chain(c.updated.iter().map(|(n, _, _)| n.clone()))
+        .collect();
+    for p in p.changes.into_iter().filter(|p| !said.contains(&p.name)) {
         match (p.old, p.new) {
             (Some(old), Some(new)) => c.updated.push((p.name, old, new)),
             (None, _) => c.added.push(p.name),
@@ -291,7 +304,9 @@ fn settings(l: &Loaded, c: &mut Change, old: u32, new: u32) {
     if let Some((old, new)) = p.kernel {
         c.updated.push(("kernel".into(), old, new));
     }
-    c.pieces = p.rebuild.map(|r| r.pieces).unwrap_or_default();
+    if with_pieces {
+        c.pieces = p.rebuild.map(|r| r.pieces).unwrap_or_default();
+    }
 }
 
 /// Whether a generation is the system booted, or the one running
@@ -429,7 +444,7 @@ pub fn history(l: &Loaded) -> Vec<Profile> {
             if let Some(before) = gens.get(i + 1).map(target) {
                 let channels = is_channels(&l.roots[gens[i].root].kind);
                 let mut c = change(&l.snapshot, &mut marks, before, me, channels);
-                if *rank == 0 && before != me && !c.packages_changed() {
+                if *rank == 0 && before != me {
                     settings(l, &mut c, before, me);
                 }
                 gens[i].change = Some(c);
@@ -638,6 +653,34 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(rev.as_deref(), Some("b6018f87da91"));
         assert_eq!(suffix.as_deref(), Some("12484.b6018f87da91"));
+    }
+
+    #[test]
+    fn a_new_kernel_shows_beside_new_packages() {
+        let mut c = Change {
+            updated: vec![("git".into(), "2.51".into(), "2.52".into())],
+            ..Change::default()
+        };
+        let mut p = crate::update::Preview {
+            kernel: Some(("6.12.1".into(), "6.12.2".into())),
+            ..Default::default()
+        };
+        let change = |name: &str, old: Option<&str>, new: Option<&str>| crate::update::Change {
+            name: name.into(),
+            old: old.map(String::from),
+            new: new.map(String::from),
+            yours: None,
+            origin: None,
+        };
+        // Someone's own firefox; their git is the system's too.
+        p.changes = vec![
+            change("firefox", None, Some("146.0")),
+            change("git", Some("2.51"), Some("2.52")),
+        ];
+        add_settings(&mut c, p, false);
+        assert_eq!(c.added, ["firefox"]);
+        let updated: Vec<&str> = c.updated.iter().map(|(n, _, _)| n.as_str()).collect();
+        assert_eq!(updated, ["git", "kernel"]);
     }
 
     #[test]

@@ -245,6 +245,19 @@ pub(crate) fn system_parts(
     out: &mut Look,
     refs: &dyn Fn(&Path) -> Option<Vec<String>>,
 ) {
+    kernel_and_people(sys, out, refs);
+    let w = out.whole.get_or_insert_default();
+    w.units = read_units(&sys.join("etc/systemd/system"));
+    read_files(&sys.join("etc"), "", &mut w.files);
+}
+
+/// What a system's folder says about its kernel, its version and people's
+/// own packages: a few links, quick to read.
+pub(crate) fn kernel_and_people(
+    sys: &Path,
+    out: &mut Look,
+    refs: &dyn Fn(&Path) -> Option<Vec<String>>,
+) {
     let kernel = std::fs::canonicalize(sys.join("kernel")).ok();
     let kernel = kernel.as_deref().and_then(Path::to_str);
     out.kernel = kernel.map(|k| package(name_of(base(k))).1);
@@ -254,9 +267,6 @@ pub(crate) fn system_parts(
     let users = users.into_iter().flatten().flatten();
     let packages: Vec<String> = users.filter_map(|u| refs(&u.path())).flatten().collect();
     out.user_packages = package_names(&packages);
-    let w = out.whole.get_or_insert_default();
-    w.units = read_units(&sys.join("etc/systemd/system"));
-    read_files(&sys.join("etc"), "", &mut w.files);
 }
 
 /// The store paths something in the store points at.

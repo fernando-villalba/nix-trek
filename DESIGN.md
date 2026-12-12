@@ -1605,9 +1605,10 @@ the screens.
 - **What a generation changed** compares the packages in the environment
   itself (the system's `system-path`, a profile's own list), not all the
   hundreds of paths behind it, and treats a package's outputs (`-man`,
-  `-doc`) as one package. With the same packages it names the services
-  and files in /etc that differ instead (`~ sshd`), and only when there are
-  none of those "settings only".
+  `-doc`) as one package. A system's kernel and people's own packages
+  (which NixOS keeps apart) are always named. With the same packages it
+  names the services and files in /etc that differ instead (`~ sshd`), and
+  only when there are none of those "settings only".
 - **Status** (`insights.rs`; on home): what can be cleaned up and its biggest
   piece, what the older generations cost, the one other thing holding the
   most, a pending restart, which generation it

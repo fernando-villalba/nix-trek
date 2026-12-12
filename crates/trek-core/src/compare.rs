@@ -5,7 +5,7 @@ use std::path::Path;
 
 use crate::history::{Generation, Profile, package_paths};
 use crate::load::Loaded;
-use crate::rebuild::{Whole, difference, system_parts};
+use crate::rebuild::{Whole, difference, kernel_and_people, system_parts};
 use crate::store::name_of;
 use crate::update::{Look, Preview};
 
@@ -74,24 +74,40 @@ fn channels(l: &Loaded, target: u32) -> Look {
     }
 }
 
-fn look(l: &Loaded, target: u32) -> Look {
-    let s = &l.snapshot;
-    let path = s.full_path(target);
-    let names = |id: u32| -> Vec<String> {
-        let paths = package_paths(s, id).into_iter();
-        paths.map(|p| name_of(s.base_name(p)).to_string()).collect()
+/// Only the kernels and people's own packages of two systems: what the
+/// system's packages don't show, read without its services and files.
+pub(crate) fn kernels_and_people(l: &Loaded, old: u32, new: u32) -> Preview {
+    let look = |target| {
+        let mut out = Look::default();
+        let path = l.snapshot.full_path(target);
+        kernel_and_people(Path::new(&path), &mut out, &|p| names_at(l, p));
+        out
     };
+    difference(look(old), look(new), None, vec![])
+}
+
+/// The packages of an environment a system links to.
+fn names_at(l: &Loaded, p: &Path) -> Option<Vec<String>> {
+    let p = std::fs::canonicalize(p).ok()?;
+    Some(names(l, l.snapshot.lookup(p.to_str()?)?))
+}
+
+fn names(l: &Loaded, id: u32) -> Vec<String> {
+    let s = &l.snapshot;
+    let paths = package_paths(s, id).into_iter();
+    paths.map(|p| name_of(s.base_name(p)).to_string()).collect()
+}
+
+fn look(l: &Loaded, target: u32) -> Look {
+    let path = l.snapshot.full_path(target);
     let dir = Path::new(&path);
     let mut out = Look {
-        packages: names(target),
+        packages: names(l, target),
         whole: Some(Whole::called(&path)),
         ..Look::default()
     };
     if dir.join("nixos-version").exists() {
-        system_parts(dir, &mut out, &|p| {
-            let p = std::fs::canonicalize(p).ok()?;
-            Some(names(s.lookup(p.to_str()?)?))
-        });
+        system_parts(dir, &mut out, &|p| names_at(l, p));
     }
     out
 }
