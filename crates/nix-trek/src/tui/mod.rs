@@ -1445,6 +1445,14 @@ mod tests {
         );
         let s = render(&mut a, 80, 24);
         assert!(s.contains("your config edits   ▲ wouldn't build ↓"), "{s}");
+        // In the colour of a warning, as its mark is.
+        let style = |a: &App, of: &str| {
+            // A rebuild is always the first to preview.
+            let row = update::target_row(a, 0, 80);
+            let span = row.spans.into_iter().find(|s| s.content.contains(of));
+            span.map(|s| s.style)
+        };
+        assert_eq!(style(&a, "wouldn't build"), Some(a.theme.warn()));
         // Room allowing, what Enter does too.
         let s = render(&mut a, 137, 41);
         assert!(s.contains("▲ wouldn't build ↓ · ⏎ looks again"), "{s}");
@@ -1457,6 +1465,7 @@ mod tests {
             s.contains("your config edits   ▲ couldn't read it ↓"),
             "{s}"
         );
+        assert_eq!(style(&a, "couldn't read it"), Some(a.theme.warn()));
         press(&mut a, KeyCode::Home);
         press(&mut a, KeyCode::Enter);
         let group = rebuild(Some(false), &[]);

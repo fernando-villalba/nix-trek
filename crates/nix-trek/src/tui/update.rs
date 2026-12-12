@@ -618,58 +618,61 @@ pub fn target_row(app: &App, i: usize, w: usize) -> Line<'static> {
     };
     let spinner = super::ui::SPINNER[app.spinner % super::ui::SPINNER.len()];
     let shown = u.shown.as_ref() == Some(&target.name);
-    // Its answer, since in a small window the rest is out of sight; then,
-    // room allowing, what Enter does again.
-    let (mark, notes): (&str, Vec<String>) = if u.reading.as_ref() == Some(&target.name) {
-        let note = match target.kind {
-            Kind::Rebuild => "reading your config…",
-            _ => "reading your config against it…",
-        };
-        (spinner, vec![note.into()])
-    } else {
-        let again = (target.kind == Kind::Rebuild).then_some("⏎ looks again");
-        match u.result(&target.name) {
-            Some(Ok(p)) if shown => {
-                let answer = answer(p);
-                let both = again.map(|a| format!("{answer} · {a}"));
-                ("▾", both.into_iter().chain([answer]).collect())
+    // Its answer, since in a small window the rest is out of sight, in the
+    // colour of what it came to; then, room allowing, what Enter does again.
+    type Notes = Vec<(String, &'static str)>;
+    let (mark, said, notes): (&str, ratatui::style::Style, Notes) =
+        if u.reading.as_ref() == Some(&target.name) {
+            let note = match target.kind {
+                Kind::Rebuild => "reading your config…",
+                _ => "reading your config against it…",
+            };
+            (spinner, t.muted(), vec![(note.into(), "")])
+        } else {
+            let again = (target.kind == Kind::Rebuild).then_some(" · ⏎ looks again");
+            match u.result(&target.name) {
+                Some(Ok(p)) if shown => {
+                    let (answer, said) = answer(t, p);
+                    let both = again.map(|a| (answer.clone(), a));
+                    ("▾", said, both.into_iter().chain([(answer, "")]).collect())
+                }
+                Some(Ok(_)) => ("▸", t.muted(), vec![]),
+                Some(Err(_)) if shown => {
+                    let answer = "▲ couldn't read it ↓".to_string();
+                    let notes = vec![(answer.clone(), " · ⏎ tries again"), (answer, "")];
+                    ("→", t.warn(), notes)
+                }
+                Some(Err(_)) => ("→", t.muted(), vec![("try again".into(), "")]),
+                None => ("→", t.muted(), vec![]),
             }
-            Some(Ok(_)) => ("▸", vec![]),
-            Some(Err(_)) if shown => (
-                "→",
-                vec![
-                    "▲ couldn't read it ↓ · ⏎ tries again".into(),
-                    "▲ couldn't read it ↓".into(),
-                ],
-            ),
-            Some(Err(_)) => ("→", vec!["try again".into()]),
-            None => ("→", vec![]),
-        }
-    };
+        };
     let what_w = what.width();
     // All of a note, or none.
-    let note = notes.into_iter().find(|n| what_w + n.width() + 7 <= w);
+    let note = notes
+        .into_iter()
+        .find(|(n, rest)| what_w + n.width() + rest.width() + 7 <= w);
+    let (note, rest) = note.map_or((String::new(), ""), |(n, rest)| (format!("   {n}"), rest));
     Line::from(vec![
         Span::styled(format!("  {mark} "), t.accent()),
         Span::styled(what, t.heading()),
-        Span::styled(
-            note.map(|n| format!("   {n}")).unwrap_or_default(),
-            t.muted(),
-        ),
+        Span::styled(note, said),
+        Span::styled(rest, t.muted()),
     ])
 }
 
-/// What a preview came to, in a few words for its row: "4 changes ↓".
-fn answer(p: &Preview) -> String {
+/// What a preview came to, in a few words for its row ("4 changes ↓"),
+/// and the colour of that.
+fn answer(t: &Theme, p: &Preview) -> (String, ratatui::style::Style) {
     match p.outcome() {
-        Outcome::WouldNotBuild => "▲ wouldn't build ↓".into(),
-        Outcome::Nothing if p.rebuild.is_some() => "✓ nothing to change".into(),
-        Outcome::Nothing => "✓ no package would change".into(),
-        Outcome::Unnamed => "something changes ↓".into(),
+        Outcome::WouldNotBuild => ("▲ wouldn't build ↓".into(), t.warn()),
+        Outcome::Nothing if p.rebuild.is_some() => ("✓ nothing to change".into(), t.live()),
+        Outcome::Nothing => ("✓ no package would change".into(), t.live()),
+        Outcome::Unnamed => ("something changes ↓".into(), t.muted()),
         Outcome::Listed => {
             let pieces = p.rebuild.as_ref().map_or(0, |r| r.pieces.len());
             let n = p.changes.len() + pieces + usize::from(p.kernel.is_some());
-            format!("{} ↓", plural(n as u64, "change", "changes"))
+            let s = format!("{} ↓", plural(n as u64, "change", "changes"));
+            (s, t.muted())
         }
     }
 }
