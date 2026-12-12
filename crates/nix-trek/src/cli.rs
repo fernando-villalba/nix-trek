@@ -1141,6 +1141,51 @@ pub fn cleanup(
     o
 }
 
+/// What a cleanup that didn't get to the end did, and what's left: for
+/// stderr, from the command line or once the app has closed.
+pub fn cleanup_failure(
+    plan: &trek_core::cleanup::Plan,
+    f: &trek_core::cleanup::Failure,
+    done: &trek_core::cleanup::Progress,
+) -> String {
+    use trek_core::cleanup::StepKind;
+    let mut o = String::new();
+    let Some(step) = plan.steps.get(f.step) else {
+        return o;
+    };
+    if f.stopped {
+        let _ = writeln!(o, "nix-trek: stopped.");
+    } else {
+        let _ = writeln!(o, "nix-trek: it couldn't {}:\n{}", step.what, f.message);
+    }
+    for s in &plan.steps[..f.step] {
+        let _ = writeln!(o, "done before that: {}", s.what);
+    }
+    if done.paths > 0 {
+        let _ = writeln!(
+            o,
+            "freed before that: {} ({})",
+            bytes(done.bytes),
+            plural(done.paths as u64, "path", "paths")
+        );
+    }
+    if f.stopped {
+        let _ = writeln!(
+            o,
+            "What was deleted is gone; the rest is still here. The next cleanup picks up where \
+             this one left off."
+        );
+    } else if step.kind == StepKind::BootMenu {
+        let _ = writeln!(
+            o,
+            "Nothing was deleted from the store, so every entry in the boot menu still works. \
+             The next cleanup tries this first. To try it yourself:\n  {}",
+            step.command()
+        );
+    }
+    o
+}
+
 pub fn installed(doc: &report::InstalledDoc, p: &Painter, plain: bool) -> String {
     let mut o = String::new();
     let asked = |i: &report::InstalledPackage| i.origin.as_ref().map(|o| o.short());

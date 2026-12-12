@@ -2369,6 +2369,48 @@ mod tests {
     }
 
     #[test]
+    fn a_stopped_cleanup_says_what_it_did() {
+        let mut a = cleanup_app();
+        press(&mut a, KeyCode::Char('a'));
+        press(&mut a, KeyCode::Char('x'));
+        render(&mut a, 137, 41);
+        press(&mut a, KeyCode::Char('y'));
+        a.on_msg(app::Msg::Cleaned(Box::new(Err(
+            trek_core::cleanup::Failure {
+                step: 1,
+                stopped: true,
+                message: String::new(),
+            },
+        ))));
+        // Stopped after the first step.
+        let s = render(&mut a, 80, 24);
+        assert!(s.contains("Stopped."), "{s}");
+        assert!(s.contains("delete generation 0 of the system"), "{s}");
+        let plan = match &a.cleaning {
+            Some(cleanup::Cleaning::Over(p, ..)) => p.clone(),
+            _ => panic!("not over"),
+        };
+        let f = trek_core::cleanup::Failure {
+            step: 1,
+            stopped: true,
+            message: String::new(),
+        };
+        let done = trek_core::cleanup::Progress {
+            step: 1,
+            bytes: 3 << 20,
+            paths: 2,
+            gone: vec![],
+        };
+        let s = crate::cli::cleanup_failure(&plan, &f, &done);
+        assert!(s.starts_with("nix-trek: stopped."), "{s}");
+        assert!(
+            s.contains("done before that: delete generation 0 of the system"),
+            "{s}"
+        );
+        assert!(s.contains("freed before that: 3.0 MiB (2 paths)"), "{s}");
+    }
+
+    #[test]
     fn x_on_a_generation_ticks_it() {
         let mut a = App::new_with(
             trek_core::fixture::with_old_generation(),

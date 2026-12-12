@@ -956,18 +956,7 @@ fn run_cleanup(plan: &trek_core::cleanup::Plan) -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(f) => {
-            let step = &plan.steps[f.step];
-            eprintln!("nix-trek: it couldn't {}:\n{}", step.what, f.message);
-            for s in &plan.steps[..f.step] {
-                eprintln!("done before that: {}", s.what);
-            }
-            if step.kind == trek_core::cleanup::StepKind::BootMenu {
-                eprintln!(
-                    "Nothing was deleted from the store, so every entry in the boot menu still \
-                     works. The next cleanup tries this first. To try it yourself:\n  {}",
-                    step.command()
-                );
-            }
+            eprint!("{}", cli::cleanup_failure(plan, &f, &job.progress()));
             ExitCode::from(1)
         }
     }

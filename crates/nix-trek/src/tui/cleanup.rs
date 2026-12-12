@@ -729,10 +729,15 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
                 keys,
             )
         }
-        Some(Cleaning::Over(p, _, r)) => {
+        Some(Cleaning::Over(p, job, r)) => {
             let left = app.data.as_ref().filter(|_| !app.loading);
             let left = left.map(|d| d.analysis.total_bytes);
-            ("clean up", over(t, p, r, left, inner), &[("⏎", "done")])
+            let done = job.progress();
+            (
+                "clean up",
+                over(t, p, r, &done, left, inner),
+                &[("⏎", "done")],
+            )
         }
     };
     // All of the question, before it can be answered.
@@ -957,6 +962,7 @@ fn over(
     t: &Theme,
     p: &Plan,
     r: &Result<Progress, Failure>,
+    done: &Progress,
     store: Option<u64>,
     w: usize,
 ) -> Vec<Line<'static>> {
@@ -998,27 +1004,38 @@ fn over(
     let mut out = Vec::new();
     if f.stopped {
         out.push(Line::from(Span::styled("Stopped.", t.heading())));
+    } else {
+        out.push(Line::from(Span::styled(
+            format!("▲ It couldn't {}.", step.what),
+            t.warn(),
+        )));
         out.push(Line::from(""));
+        for l in f.message.lines() {
+            out.extend(text(l, t.muted(), w));
+        }
+    }
+    out.push(Line::from(""));
+    let steps: Vec<&str> = p.steps[..f.step].iter().map(|s| s.what.as_str()).collect();
+    if !steps.is_empty() {
+        let s = format!("Done before that: {}.", steps.join("; "));
+        out.extend(text(&s, Style::new(), w));
+    }
+    if done.paths > 0 {
+        let s = format!(
+            "Freed {} before that: {}.",
+            bytes(done.bytes),
+            plural(done.paths as u64, "path", "paths")
+        );
+        out.extend(text(&s, Style::new(), w));
+    }
+    if f.stopped {
         out.extend(text(
-            "What was already deleted is gone; the rest is still here. Clean up again whenever you like: it picks up where this left off.",
+            "What was deleted is gone; the rest is still here. Clean up again whenever you \
+             like: it picks up where this left off.",
             t.muted(),
             w,
         ));
         return out;
-    }
-    out.push(Line::from(Span::styled(
-        format!("▲ It couldn't {}.", step.what),
-        t.warn(),
-    )));
-    out.push(Line::from(""));
-    for l in f.message.lines() {
-        out.extend(text(l, t.muted(), w));
-    }
-    out.push(Line::from(""));
-    let done: Vec<&str> = p.steps[..f.step].iter().map(|s| s.what.as_str()).collect();
-    if !done.is_empty() {
-        let s = format!("Done before that: {}.", done.join("; "));
-        out.extend(text(&s, Style::new(), w));
     }
     if step.kind == StepKind::BootMenu {
         out.extend(text(
