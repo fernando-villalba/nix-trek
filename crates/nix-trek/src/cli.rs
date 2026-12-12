@@ -1802,6 +1802,7 @@ mod tests {
         let doc = |generations| report::CleanupDoc {
             schema: 1,
             nix_trek_version: "0",
+            generated_at: 0,
             frees_bytes: 0,
             frees_paths: 0,
             steps: vec![],

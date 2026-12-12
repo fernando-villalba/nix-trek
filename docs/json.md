@@ -6,7 +6,9 @@ scripts, agents and desktop widgets.
 ## The rules
 
 - **Every document has `"schema": 1`.** New fields may appear at any time.
-  Renaming or removing a field means `schema: 2`.
+  Renaming or removing a field means `schema: 2`. Every document (not an
+  error) also has `nix_trek_version`, and `generated_at`: when it was made,
+  in Unix seconds. The examples below leave those two out.
 - **Raw numbers.** Sizes in bytes, times in Unix seconds. Format them
   yourself; nix-trek never sends `"1.2 GiB"`.
 - **The same words as the screen.** `frees_alone_bytes`, `garbage_bytes`,

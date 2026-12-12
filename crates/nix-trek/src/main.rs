@@ -595,6 +595,7 @@ fn your_config(run: &Run) -> ExitCode {
             let doc = report::ConfigDoc {
                 schema: report::SCHEMA,
                 nix_trek_version: report::VERSION,
+                generated_at: trek_core::load::now(),
                 flake: trek_core::inputs::Flake::read(&config),
                 config: yours,
             };
@@ -616,7 +617,13 @@ fn show_settings(run: &Run) -> ExitCode {
             })
             .collect();
         print_json(
-            &serde_json::json!({"schema": report::SCHEMA, "file": settings.file.as_ref().map(|f| f.to_string_lossy()), "settings": v}),
+            &serde_json::json!({
+                "schema": report::SCHEMA,
+                "nix_trek_version": report::VERSION,
+                "generated_at": trek_core::load::now(),
+                "file": settings.file.as_ref().map(|f| f.to_string_lossy()),
+                "settings": v,
+            }),
             true,
         );
         return ExitCode::SUCCESS;
@@ -1222,6 +1229,7 @@ mod tests {
         let doc = trek_core::report::ConfigDoc {
             schema: 1,
             nix_trek_version: "0",
+            generated_at: 0,
             config: trek_core::config::sample(),
             flake: None,
         };

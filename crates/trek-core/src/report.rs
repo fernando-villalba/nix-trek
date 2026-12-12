@@ -1193,6 +1193,7 @@ mod shared_tests {
 pub struct FindDoc {
     pub schema: u32,
     pub nix_trek_version: &'static str,
+    pub generated_at: u64,
     pub query: String,
     /// Store paths whose name matches, and how many in all.
     pub store: Vec<PathRef>,
@@ -1304,6 +1305,7 @@ pub fn find_doc(l: &Loaded, list: Option<&crate::nixpkgs::Packages>, query: &str
     FindDoc {
         schema: SCHEMA,
         nix_trek_version: VERSION,
+        generated_at: now(),
         query: query.into(),
         store: store.into_iter().map(|v| path_ref(l, v)).collect(),
         store_total,
@@ -1318,6 +1320,7 @@ pub fn list_doc(list: &crate::nixpkgs::Packages) -> FindDoc {
     FindDoc {
         schema: SCHEMA,
         nix_trek_version: VERSION,
+        generated_at: now(),
         query: String::new(),
         store: Vec::new(),
         store_total: 0,
@@ -1341,6 +1344,8 @@ fn find_list(n: &crate::nixpkgs::Packages) -> FindList {
 #[derive(Debug, Serialize)]
 pub struct PreviewDoc {
     pub schema: u32,
+    pub nix_trek_version: &'static str,
+    pub generated_at: u64,
     #[serde(flatten)]
     pub check: crate::update::Check,
     /// The one that was previewed, by name; `null`: there was nothing to.
@@ -1370,6 +1375,8 @@ impl PreviewDoc {
         };
         PreviewDoc {
             schema: SCHEMA,
+            nix_trek_version: VERSION,
+            generated_at: now(),
             check,
             previewed,
             outcome: preview.as_ref().map(crate::update::Preview::outcome),
@@ -1387,6 +1394,7 @@ impl PreviewDoc {
 pub struct CompareDoc {
     pub schema: u32,
     pub nix_trek_version: &'static str,
+    pub generated_at: u64,
     /// "system", "your profile".
     pub profile: String,
     pub old: GenerationDoc,
@@ -1422,6 +1430,7 @@ pub fn compare_doc(l: &Loaded, pair: &crate::compare::Pair) -> CompareDoc {
     CompareDoc {
         schema: SCHEMA,
         nix_trek_version: VERSION,
+        generated_at: now(),
         profile: pair.profile.name.clone(),
         old: one(pair.old),
         new: one(pair.new),
@@ -1440,6 +1449,7 @@ pub fn compare_doc(l: &Loaded, pair: &crate::compare::Pair) -> CompareDoc {
 pub struct ConfigDoc {
     pub schema: u32,
     pub nix_trek_version: &'static str,
+    pub generated_at: u64,
     #[serde(flatten)]
     pub config: crate::config::YourConfig,
     /// What a flake is made from.
@@ -1452,6 +1462,7 @@ pub struct ConfigDoc {
 pub struct CleanupDoc {
     pub schema: u32,
     pub nix_trek_version: &'static str,
+    pub generated_at: u64,
     /// What would leave the store, the selected generations' share included.
     pub frees_bytes: u64,
     pub frees_paths: usize,
@@ -1530,6 +1541,7 @@ pub fn cleanup_doc(
     let doc = CleanupDoc {
         schema: SCHEMA,
         nix_trek_version: VERSION,
+        generated_at: now(),
         frees_bytes: plan.bytes,
         frees_paths: plan.paths.len(),
         boot_menu_behind: plan.menu_behind,
@@ -1582,6 +1594,7 @@ pub fn cleanup_doc(
 pub struct InstalledDoc {
     pub schema: u32,
     pub nix_trek_version: &'static str,
+    pub generated_at: u64,
     pub config: ConfigRead,
     pub groups: Vec<InstalledGroup>,
 }
@@ -1632,6 +1645,7 @@ pub fn installed_doc(
     InstalledDoc {
         schema: SCHEMA,
         nix_trek_version: VERSION,
+        generated_at: now(),
         config: ConfigRead {
             read: origins.is_some(),
             applied: origins.map(|o| o.applied(l)),
@@ -1670,9 +1684,17 @@ mod contract {
         k
     }
 
+    /// A whole document: every one says its schema, which nix-trek made it
+    /// and when.
     fn json<T: Serialize>(doc: &T) -> serde_json::Value {
         let v = serde_json::to_value(doc).unwrap();
         assert_eq!(v["schema"], SCHEMA);
+        assert_eq!(v["nix_trek_version"], VERSION, "{:?}", keys(&v));
+        assert!(
+            v["generated_at"].as_u64().is_some_and(|t| t > 0),
+            "{:?}",
+            keys(&v)
+        );
         v
     }
 
@@ -1759,6 +1781,15 @@ mod contract {
         assert_eq!(v["query"], "");
         assert_eq!(v["list"]["packages"], list.len());
         assert_eq!(v["packages_total"], 0);
+
+        let history = crate::history::history(&l);
+        let p = crate::compare::find_profile(&history, None).unwrap();
+        let (a, b) = (p.generations[0].number, p.generations[1].number);
+        let v = json(&compare_doc(
+            &l,
+            &crate::compare::Pair::new(p, a, b).unwrap(),
+        ));
+        has(&v, &["changes", "identical", "new", "old", "profile"]);
 
         let v = json(&installed_doc(&l, None));
         has(&v, &["config", "groups"]);
