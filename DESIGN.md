@@ -630,7 +630,27 @@ definition of `environment.systemPackages`, the file it is in.
   write the menu from the generations there are). So:
   `/nix/var/nix/profiles/system/bin/switch-to-configuration boot`, which
   doesn't rebuild, so it can't apply half-finished edits to your config.
-  Skipped in a container, which has no menu.
+  Skipped in a container, which has no menu. With GRUB (real boots in a VM,
+  2026-12-12):
+  - **It goes to disk before anything is deleted from the store.**
+    `install-grub.pl` renames its new menu into place without flushing it;
+    on a FAT /boot a power cut in the next ~30 s left the grub> prompt. A
+    `sync` follows the step.
+  - **The default stays what it was.** A specialisation's own
+    `switch-to-configuration boot` makes it GRUB's default
+    (`nixos-rebuild boot --specialisation`), the system's makes the plain
+    one the default. So the menu is written by the one the first entry's
+    `init=` names in /boot/grub/grub.cfg, or, if that can't be read, by the
+    specialisation that runs.
+  - **A full /boot names what to delete.** GRUB copies every generation's
+    kernel before removing old ones, so after an update filled /boot the
+    menu step fails every time. The failure, and Home's "nearly full"
+    card, list the files in /boot/kernels no generation starts with (and
+    `.tmp` leftovers), with the command to copy. nix-trek doesn't run it.
+  - A failed step says why: its first and last lines, without a Python
+    traceback's frames.
+  - While the menu is behind, Home, the garbage card and the CLI say so:
+    a gc by itself would leave entries that start nothing.
 - **Any failure stops it.** The menu comes before the store, so if it
   can't be written, what it lists still boots. Until it is, the next cleanup tries
   it first, even with nothing else to do, however the last one ended: `~/.cache/nix-trek/boot-menu-behind`
