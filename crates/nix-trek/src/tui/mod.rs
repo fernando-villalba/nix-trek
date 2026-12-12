@@ -20,6 +20,8 @@ mod treemap;
 mod ui;
 mod update;
 
+pub(crate) use update::progress_notes;
+
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -2242,7 +2244,7 @@ mod tests {
                 .lines()
                 .find(|l| l.contains("the latest nixos"))
                 .expect(&s);
-            assert!(row.contains("downloads up to 40 MB"), "{w}: {s}");
+            assert!(row.contains("downloads up to 45 MB"), "{w}: {s}");
             let edits = s.lines().find(|l| l.contains("your config edits")).unwrap();
             assert!(!edits.contains("download"), "{edits}");
         }

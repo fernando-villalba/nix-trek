@@ -8,6 +8,7 @@ use trek_core::format::{ago, bytes, ellipsize, plural};
 use trek_core::history::package;
 use trek_core::installed::{Item, Origin, Place};
 use trek_core::load::now;
+use trek_core::progress::{Phase, Progress};
 use trek_core::rebuild::{OnChange, Piece, PieceKind, What};
 use trek_core::update::{self, Change, Check, Kind, Outcome, Preview, Target};
 use unicode_width::UnicodeWidthStr;
@@ -24,6 +25,8 @@ pub struct Update {
     checking: bool,
     /// The target being read, by name.
     reading: Option<String>,
+    /// How reading it is going: its download, then Nix reading.
+    progress: Option<std::sync::Arc<Progress>>,
     /// What came of the ones read, by name.
     read: Vec<(String, Result<Preview, String>)>,
     /// The one on screen.
@@ -251,8 +254,10 @@ impl App {
             return;
         }
         let (tx, round) = (self.tx.clone(), self.update.round);
+        let progress = std::sync::Arc::new(Progress::default());
+        self.update.progress = Some(progress.clone());
         std::thread::spawn(move || {
-            let r = update::preview(&config, &check, &target);
+            let r = update::preview_with(&config, &check, &target, &progress);
             let _ = tx.send(Msg::Update(round, Box::new(Answer::Preview(name, r))));
         });
     }
@@ -669,8 +674,66 @@ fn release_name(t: &Target) -> String {
     }
 }
 
-/// What reading another nixpkgs may download: its source, compressed.
-const NIXPKGS_DOWNLOAD: &str = "40 MB";
+/// What reading another nixpkgs may download: its source, compressed
+/// (32 MB from channels.nixos.org, 44 MB from GitHub, in 2026).
+const NIXPKGS_DOWNLOAD: &str = "45 MB";
+const NIXPKGS_BYTES: u64 = 45 << 20;
+
+/// How reading a target is going, longest first: a bar while it
+/// downloads, measured against what the server says it will send (or, when
+/// it doesn't say, about what nixpkgs is), then for how long Nix has been
+/// reading, which it can't say more of.
+pub(crate) fn progress_notes(
+    progress: Option<&Progress>,
+    kind: Kind,
+) -> Vec<(String, &'static str)> {
+    let (phase, secs) = progress.map_or((Phase::Reading, 0), Progress::now);
+    let secs = match secs {
+        0..2 => String::new(),
+        s => format!(" {s} s"),
+    };
+    match phase {
+        Phase::Downloading { done, total } => {
+            let (part, of) = match total {
+                Some(t) => (
+                    done as f64 / t.max(1) as f64,
+                    format!("{} of {}", bytes(done), bytes(t)),
+                ),
+                // Past what it was thought to be: only how much so far.
+                None if done >= NIXPKGS_BYTES => (0.95, bytes(done)),
+                None => (
+                    (done as f64 / NIXPKGS_BYTES as f64).min(0.95),
+                    format!("{} of about {}", bytes(done), bytes(NIXPKGS_BYTES)),
+                ),
+            };
+            let bar = bar(part, 10);
+            vec![
+                (format!("downloading nixpkgs  {bar}  {of}"), ""),
+                (format!("{bar}  {of}"), ""),
+                (of, ""),
+            ]
+        }
+        Phase::Reading if kind == Kind::Rebuild => vec![
+            (format!("reading your config…{secs}"), ""),
+            (format!("reading…{secs}"), ""),
+        ],
+        Phase::Reading => vec![
+            (format!("reading your config against it…{secs}"), ""),
+            (format!("reading…{secs}"), ""),
+        ],
+        Phase::Waiting if kind == Kind::Rebuild => {
+            vec![(format!("reading your config…{secs}"), "")]
+        }
+        Phase::Waiting => vec![(format!("getting that nixpkgs…{secs}"), "")],
+    }
+}
+
+/// A bar `width` cells long, `part` (0 to 1) of it filled.
+fn bar(part: f64, width: usize) -> String {
+    // Full only when it is: rounded down.
+    let filled = ((part.clamp(0.0, 1.0) * width as f64).floor() as usize).min(width);
+    format!("{}{}", "█".repeat(filled), "░".repeat(width - filled))
+}
 
 /// The row that previews a target.
 pub fn target_row(app: &App, i: usize, w: usize) -> Line<'static> {
@@ -692,11 +755,8 @@ pub fn target_row(app: &App, i: usize, w: usize) -> Line<'static> {
     type Notes = Vec<(String, &'static str)>;
     let (mark, said, notes): (&str, ratatui::style::Style, Notes) =
         if u.reading.as_ref() == Some(&target.name) {
-            let note = match target.kind {
-                Kind::Rebuild => "reading your config…",
-                _ => "reading your config against it…",
-            };
-            (spinner, t.muted(), vec![(note.into(), "")])
+            let notes = progress_notes(u.progress.as_deref(), target.kind);
+            (spinner, t.muted(), notes)
         } else {
             let again = (target.kind == Kind::Rebuild).then_some(" · ⏎ looks again");
             match u.result(&target.name) {
@@ -1099,4 +1159,52 @@ pub fn next_row(t: &Theme, w: usize) -> Line<'static> {
         Span::styled(format!("{:<11}", "next"), t.heading()),
         Span::styled(ellipsize(what, room), t.muted()),
     ])
+}
+
+#[cfg(test)]
+mod progress_tests {
+    use super::*;
+
+    #[test]
+    fn a_download_shows_a_bar_then_reading_shows_seconds() {
+        let p = Progress::default();
+        assert_eq!(
+            progress_notes(None, Kind::Latest)[0].0,
+            "reading your config against it…"
+        );
+        p.set_for_test(Phase::Downloading {
+            done: 16_000_000,
+            total: Some(32_000_000),
+        });
+        let notes = progress_notes(Some(&p), Kind::Latest);
+        assert!(
+            notes[0].0.starts_with("downloading nixpkgs  █████░░░░░  "),
+            "{notes:?}"
+        );
+        assert!(notes[0].0.contains(" of "), "{notes:?}");
+        // Not said how much: measured against what nixpkgs is, and never
+        // full until it's done.
+        p.set_for_test(Phase::Downloading {
+            done: 90_000_000,
+            total: None,
+        });
+        let notes = progress_notes(Some(&p), Kind::Latest);
+        assert!(notes[0].0.contains("█████████░  85.8 MiB"), "{notes:?}");
+        p.set_for_test(Phase::Downloading {
+            done: 10 << 20,
+            total: None,
+        });
+        let notes = progress_notes(Some(&p), Kind::Latest);
+        assert!(
+            notes[0].0.contains("██░░░░░░░░  10.0 MiB of about 45"),
+            "{notes:?}"
+        );
+        p.set_for_test(Phase::Reading);
+        assert_eq!(
+            progress_notes(Some(&p), Kind::Latest)[0].0,
+            "reading your config against it…"
+        );
+        assert_eq!(bar(0.0, 4), "░░░░");
+        assert_eq!(bar(1.5, 4), "████");
+    }
 }

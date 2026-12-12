@@ -19,6 +19,7 @@ use crate::history::{Profile, package};
 use crate::installed::{Allow, Config, Origin, Origins};
 use crate::load::Loaded;
 use crate::nixpkgs::curl;
+use crate::progress::{Phase, Progress};
 use crate::rebuild::{Rebuild, Whole};
 use crate::roots::printable;
 
@@ -733,13 +734,27 @@ pub(crate) struct Look {
 /// takes up to a minute. For a rebuild, what is running stands in for the
 /// config as it is, and nothing is downloaded.
 pub fn preview(config: &Config, check: &Check, target: &Target) -> Result<Preview, String> {
+    preview_with(config, check, target, &Progress::default())
+}
+
+/// The same, saying in `progress` how the download is going, then that
+/// Nix is reading your config.
+pub fn preview_with(
+    config: &Config,
+    check: &Check,
+    target: &Target,
+    progress: &Progress,
+) -> Result<Preview, String> {
     if target.kind == Kind::Rebuild {
+        progress.set(Phase::Reading);
         return crate::rebuild::preview(config, target);
     }
     std::thread::scope(|s| {
         // Which packages you ask for. Without knowing, it's still a preview.
         let origins = s.spawn(|| crate::installed::read_config(config).ok());
         let now = s.spawn(|| look(config, check, None));
+        fetch_first(config, target, progress);
+        progress.set(Phase::Reading);
         let next = look(config, check, Some(target));
         let now = now
             .join()
@@ -752,6 +767,22 @@ pub fn preview(config: &Config, check: &Check, target: &Target) -> Result<Previe
         let origins = origins.join().ok().flatten();
         Ok(compare(&now, &next, origins.as_ref()))
     })
+}
+
+/// Downloads the nixpkgs to preview before Nix reads your config against
+/// it, as the read would (`--refresh` for a flake's), following how far it
+/// has got. If this fails, the read says why.
+fn fetch_first(config: &Config, target: &Target, progress: &Progress) {
+    let mut c = Command::new("nix");
+    c.args(["--extra-experimental-features", "nix-command flakes"])
+        .args(["flake", "prefetch", "--json"])
+        .args(["--option", "connect-timeout", "20"])
+        .env("GIT_TERMINAL_PROMPT", "0");
+    if matches!(config, Config::Flake { .. }) {
+        c.arg("--refresh");
+    }
+    c.arg(target.url());
+    crate::progress::follow(c, progress);
 }
 
 /// Whether Nix failed at getting something, rather than at reading it.

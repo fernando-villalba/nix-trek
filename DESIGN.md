@@ -317,6 +317,13 @@ The UI ideas we're building on, and what each one becomes here.
   kind, in every view.
 - **Motion means work.** Spinners turn, and boxes leave the map, only while
   Nix is doing something. Nothing moves when idle.
+- **A wait says how long, when it can.** A preview downloads nixpkgs first
+  (`nix flake prefetch`, read as it goes from Nix's own log:
+  `progress.rs`), with a bar of how much has come: of what the server says
+  it will send, or of about 45 MiB when it doesn't (GitHub), never full
+  until done. Then Nix reads your config, which can't say how far along it
+  is: the seconds so far, not a made-up bar. The CLI prints the same on
+  its one line.
 - **Read-only until you press a key that says otherwise.** Destructive
   actions always show a preview of what gets freed, plus the exact command.
 

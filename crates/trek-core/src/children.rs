@@ -16,6 +16,12 @@ pub fn output(cmd: &mut Command) -> std::io::Result<Output> {
     RUNNING.output(cmd)
 }
 
+/// Runs a program `stop_all` can stop, handing each line of its stderr to
+/// `line` as it comes; its stdout is thrown away. Whether it worked.
+pub fn each_error_line(cmd: &mut Command, line: impl FnMut(&str)) -> std::io::Result<bool> {
+    RUNNING.each_error_line(cmd, line)
+}
+
 /// Stops every program `output` is waiting for.
 pub fn stop_all() {
     RUNNING.stop_all();
@@ -32,6 +38,30 @@ impl Running {
             children: Mutex::new(BTreeMap::new()),
             next: AtomicU64::new(0),
         }
+    }
+
+    fn each_error_line(
+        &self,
+        cmd: &mut Command,
+        mut line: impl FnMut(&str),
+    ) -> std::io::Result<bool> {
+        use std::io::BufRead;
+        let mut child = cmd
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let err = child.stderr.take().expect("piped");
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        self.children.lock().unwrap().insert(id, child);
+        for l in std::io::BufReader::new(err).lines() {
+            match l {
+                Ok(l) => line(&l),
+                Err(_) => break,
+            }
+        }
+        let child = self.children.lock().unwrap().remove(&id);
+        Ok(child.expect("only taken here").wait()?.success())
     }
 
     fn output(&self, cmd: &mut Command) -> std::io::Result<Output> {

@@ -27,6 +27,7 @@ pub mod insights;
 pub mod installed;
 pub mod load;
 pub mod nixpkgs;
+pub mod progress;
 pub mod projects;
 pub mod rebuild;
 pub mod report;

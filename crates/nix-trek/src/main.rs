@@ -970,8 +970,19 @@ fn preview(run: &Run, kind: Kind, cost: bool) -> ExitCode {
     };
     let target = check.targets.iter().find(|t| t.kind == kind);
     let result = target.map(|t| {
-        run.progress("reading your config against it: this can take a minute…");
-        update::preview(&config, &check, t)
+        // How it's going, on the one line, until it's done.
+        let progress = trek_core::progress::Progress::default();
+        std::thread::scope(|s| {
+            let read = s.spawn(|| update::preview_with(&config, &check, t, &progress));
+            while !read.is_finished() {
+                let notes = tui::progress_notes(Some(&progress), t.kind);
+                if let Some((note, _)) = notes.first() {
+                    run.progress(note);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+            read.join().expect("the thread that previews panicked")
+        })
     });
     run.progress("");
     let previewed = target.map(|t| t.name.clone());
