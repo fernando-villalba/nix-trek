@@ -384,4 +384,21 @@ mod tests {
         let h = crate::history::history(&l);
         assert_eq!(old_generations(&l, &h), (0, 0));
     }
+
+    #[test]
+    fn an_older_generation_started_from_the_menu_isnt_a_switch() {
+        let l = crate::fixture::started_older_from_the_menu();
+        let h = crate::history::history(&l);
+        let said: Vec<String> = insights(&l, &h)
+            .iter()
+            .map(|i| format!("{} {}", i.title, i.detail))
+            .collect();
+        assert!(said.iter().all(|s| !s.contains("switched")), "{said:#?}");
+        assert!(
+            said.iter()
+                .any(|s| s.contains("Generation 2 starts at the next restart")
+                    && s.contains("runs generation 1")),
+            "{said:#?}"
+        );
+    }
 }

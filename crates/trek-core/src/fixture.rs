@@ -149,6 +149,20 @@ pub fn with_a_specialisation() -> Loaded {
     )
 }
 
+/// An older generation, 1, chosen in the boot menu: it was booted and
+/// runs, while the profile still points to 2, which starts by default.
+pub fn started_older_from_the_menu() -> Loaded {
+    let mut two = root("/nix/var/nix/profiles/system-2-link", 'b', "nixos-system-2");
+    two.current = true;
+    let mut l = build(
+        vec![],
+        vec![root("/run/current-system", 'a', "nixos-system-1"), two],
+        |r| r.link == "/run/current-system" || r.link.ends_with("system-2-link"),
+    );
+    l.system.current_system = l.system.booted_system.clone();
+    l
+}
+
 /// What `nixos-rebuild boot` leaves: the system profile points to a new
 /// generation, 3, while 2 runs (and 1 was booted).
 pub fn after_boot() -> Loaded {
