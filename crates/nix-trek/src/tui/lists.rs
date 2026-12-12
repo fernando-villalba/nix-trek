@@ -235,7 +235,7 @@ fn installed_rows(facts: &Facts) -> Listing {
         }));
     }
     if rows.is_empty() {
-        empty("nothing is installed: no profile or system was found")
+        empty("no profile and no system: nothing is installed")
     } else {
         (rows, None)
     }

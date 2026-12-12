@@ -2378,6 +2378,20 @@ mod tests {
     }
 
     #[test]
+    fn why_there_can_be_no_cleanup_is_read_whole() {
+        let mut l = trek_core::fixture::loaded();
+        l.roots_error = Some("cannot connect to the daemon".into());
+        let mut a = App::new_with(l, Theme::new(true, true));
+        a.rebuild_rows();
+        press(&mut a, KeyCode::Char('4'));
+        press(&mut a, KeyCode::Char('x'));
+        press(&mut a, KeyCode::Char('i'));
+        let s = render(&mut a, 60, 16);
+        assert!(s.contains("▲ can't clean up"), "{s}");
+        assert!(s.contains("│ keeping "), "{s}");
+    }
+
+    #[test]
     fn an_inspector_cut_short_says_there_is_more() {
         let mut a = app();
         press(&mut a, KeyCode::Char('3'));

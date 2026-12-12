@@ -198,7 +198,7 @@ pub fn rows(page: &Page, has_config: bool, ask: bool) -> Vec<Row> {
         gap(&mut rows);
         let n = plural(f.inputs.len() as u64, "input", "inputs");
         rows.push(Row::divider("what your flake is made from", &n));
-        rows.extend(f.problem.clone().map(Row::Note));
+        rows.extend(f.problem.clone().map(Row::Said));
         rows.extend((0..f.inputs.len()).map(Row::Input));
     }
     let Some(c) = &page.read else {

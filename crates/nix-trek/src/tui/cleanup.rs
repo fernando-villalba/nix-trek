@@ -447,18 +447,19 @@ pub fn choice<'a>(choices: &'a [Choice], g: &GenRow) -> Option<&'a Choice> {
 pub fn rows(d: &Loaded, facts: &Facts) -> Vec<Row> {
     let (history, choices) = (facts.history, facts.choices);
     if let Some(why) = cleanup::refusal(d) {
-        return vec![Row::Note(format!("can't clean up: {why}"))];
+        // Selectable, so the details say all of it.
+        return vec![Row::Said(format!("can't clean up: {why}"))];
     }
     // Read downwards: what goes, what else could, and the button.
     let mut rows = vec![Row::Bucket(super::app::Bucket::Garbage)];
     if let Some(b) = d.system.boot.as_ref().filter(|b| b.nearly_full()) {
-        rows.push(Row::Note(format!(
-            "▲ {} is nearly full: old generations take room there",
+        rows.push(Row::Said(format!(
+            "{} is nearly full: old generations take room there",
             b.path
         )));
     }
     if let Some(name) = cleanup::runs_elsewhere(d) {
-        rows.push(Row::Note(format!(
+        rows.push(Row::Said(format!(
             "system generations aren't offered while one of {name} runs (nixos-rebuild -p)"
         )));
     }
