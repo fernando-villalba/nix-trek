@@ -773,6 +773,21 @@ pub(crate) fn compare(now: &Look, next: &Look, origins: Option<&Origins>) -> Pre
 
 // --- how old yours is -------------------------------------------------------------
 
+/// The NixOS release that is running, "NixOS 25.11", and when its support
+/// ended, if it has by `now`. Its name says the release, so nobody is
+/// asked.
+pub fn running_release_ended(l: &Loaded, now: u64) -> Option<(String, u64)> {
+    if !l.system.nixos {
+        return None;
+    }
+    // `nixos-system-pc-25.11.20251201.c555305`: the version is last.
+    let name = l.system.current_system.as_deref()?.rsplit('/').next()?;
+    let (channel, _) = from_version(name.rsplit('-').next()?);
+    let channel = channel?;
+    let end = crate::inputs::ends(&channel).filter(|e| now > *e)?;
+    Some((channel.replacen("nixos-", "NixOS ", 1), end))
+}
+
 /// When the nixpkgs the system was made from was current, as far as can be
 /// told without asking anybody.
 pub fn made_from(l: &Loaded, history: &[Profile]) -> Option<u64> {

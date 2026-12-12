@@ -1507,7 +1507,9 @@ An update is **your next generation**, so that's where it is: the row
   can't be worked out, the preview stays and says why (`cost_error`).
 - **It doesn't update.** `c` has the commands, for channels or a flake.
 - **Never by itself.** Not even the check: home only says how old your
-  nixpkgs is, from its date, once that is a month.
+  nixpkgs is, from its date, once that is a month, or, as a warning in its
+  place, that the release running gets no more updates (its name says the
+  release, and the date its support ends follows from that).
 - **What it leaves:** a copy of nixpkgs in the store (about 190 MiB, named
   "nixpkgs-26.11"), as garbage, and a compressed one in `~/.cache/nix`,
   which no cleanup removes.
@@ -1633,8 +1635,8 @@ the screens.
   version can go down as well as up.
 - **Status** (`insights.rs`; on home): what can be cleaned up and its biggest
   piece, what the older generations cost, the one other thing holding the
-  most, a pending restart, which generation it
-  booted into. A system generation the profile points to but that isn't
+  most, a pending restart, a release that gets no more updates, which
+  generation it booted into. A system generation the profile points to but that isn't
   running (`nixos-rebuild boot`) "starts at the next restart", never "no
   restart needed". Only what matters: identical generations are left to the
   list ("same as 3"). Never more than eight.

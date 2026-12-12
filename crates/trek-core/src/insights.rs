@@ -115,6 +115,19 @@ pub fn insights(l: &Loaded, history: &[Profile]) -> Vec<Insight> {
             Goto::Cleanup,
         );
     }
+    let ended = crate::update::running_release_ended(l, now());
+    if let Some((release, when)) = &ended {
+        add(
+            Level::Warn,
+            format!("{release} gets no more updates"),
+            format!(
+                "Its security fixes stopped {} ago. See what a newer release would change, \
+                 before you move to it.",
+                age(now().saturating_sub(*when))
+            ),
+            Goto::Update,
+        );
+    }
     if a.garbage_bytes > 0 {
         let biggest = a.biggest_garbage.first().map(|&p| {
             let size = l.snapshot.nar_size[p as usize];
@@ -154,7 +167,8 @@ pub fn insights(l: &Loaded, history: &[Profile]) -> Vec<Insight> {
             Goto::Generations,
         );
     }
-    if let Some(when) = crate::update::made_from(l, history) {
+    // An ended release says more than its age.
+    if let Some(when) = crate::update::made_from(l, history).filter(|_| ended.is_none()) {
         let days = now().saturating_sub(when) / 86_400;
         if days >= STALE_DAYS {
             add(
@@ -255,6 +269,35 @@ mod tests {
         // With the warnings, before what's only worth knowing.
         let mut warnings = all.iter().take_while(|i| i.level == Level::Warn);
         assert!(warnings.any(|i| i.title.contains("starts at")), "{all:?}");
+    }
+
+    #[test]
+    fn an_ended_release_is_said_at_home() {
+        let mut l = crate::fixture::loaded();
+        let h = crate::history::history(&l);
+        let store = |n: &str| format!("/nix/store/{}-{n}", "b".repeat(32));
+        l.system.current_system = Some(store("nixos-system-pc-20.11.20210101.c555305"));
+        let all = insights(&l, &h);
+        let ended = all.iter().find(|i| i.goto == Goto::Update);
+        let ended = ended.unwrap_or_else(|| panic!("{all:?}"));
+        assert_eq!(ended.title, "NixOS 20.11 gets no more updates");
+        assert_eq!(ended.level, Level::Warn);
+        // Its age goes without saying.
+        assert!(!all.iter().any(|i| i.title.starts_with("Last updated")));
+        // Not before its end, nor for unstable.
+        let day = |d: &str| crate::update::days_from(d).unwrap() * 86_400;
+        let mut at = |name: &str, now: u64| {
+            l.system.current_system = Some(store(name));
+            crate::update::running_release_ended(&l, now)
+        };
+        let channel = "nixos-system-nixos-25.11.12484.b6018f87da91";
+        assert_eq!(at(channel, day("20260601")), None);
+        let (release, _) = at(channel, day("20260801")).unwrap();
+        assert_eq!(release, "NixOS 25.11");
+        assert_eq!(
+            at("nixos-system-pc-26.05pre904683.c555305", day("20300101")),
+            None
+        );
     }
 
     #[test]
