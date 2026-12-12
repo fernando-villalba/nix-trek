@@ -617,6 +617,8 @@ definition of `environment.systemPackages`, the file it is in.
   ask there for a password, ignoring it (sudo passes that on, and still
   lets ctrl-c answer the password).
 - **All of the question has to have been on screen** before `y` works.
+  If the store changes under it so that it would run something else (a
+  ticked generation is in use by now), it's asked again from the top.
 - **`nix-trek cleanup` asks on the terminal**; `--yes` doesn't ask. With
   nobody to ask (a script, cron, `echo y |`) it deletes nothing and says so
   on stderr, or it would seem to have worked. Read in a pager, it's a look.

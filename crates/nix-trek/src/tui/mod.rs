@@ -121,7 +121,14 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<
             let ok = sudo_validate();
             *terminal = start();
             if ok {
-                app.start_cleanup();
+                // The store may have changed while sudo asked: then the
+                // question is asked again.
+                while let Ok(msg) = app.rx.try_recv() {
+                    app.on_msg(msg);
+                }
+                if app.question_seen {
+                    app.start_cleanup();
+                }
             } else {
                 app.toast("sudo did not succeed; nothing was deleted".into());
             }
@@ -2336,6 +2343,39 @@ mod tests {
         assert!(a.cleaning.is_none());
         let s = render(&mut a, 137, 41);
         assert!(s.contains("can't clean up"), "{s}");
+    }
+
+    #[test]
+    fn the_question_follows_the_store() {
+        let mut a = cleanup_app();
+        press(&mut a, KeyCode::Char('a'));
+        press(&mut a, KeyCode::Char('x'));
+        render(&mut a, 137, 41);
+        assert!(a.question_seen);
+        // Meanwhile, elsewhere: back to generation 0.
+        let mut l = trek_core::fixture::with_old_generation();
+        for r in &mut l.roots {
+            r.current = r.link == "/nix/var/nix/profiles/system-0-link";
+        }
+        a.reload_with(l);
+        let Some(cleanup::Cleaning::Confirm(p, at)) = &a.cleaning else {
+            panic!("the question closed")
+        };
+        assert_eq!((p.generations, *at), (0, 0));
+        assert!(!a.question_seen);
+        let s = render(&mut a, 137, 41);
+        assert!(!s.contains("delete generation 0"), "{s}");
+        // With nothing left to do, it closes.
+        a.cleaning = None;
+        press(&mut a, KeyCode::Char('x'));
+        assert!(a.cleaning.is_some());
+        let mut l = trek_core::fixture::with_old_generation();
+        l.snapshot = trek_core::store::Snapshot::from_raw(vec![], &[]);
+        l.roots.clear();
+        a.reload_with(trek_core::load::Loaded::from_parts(
+            l.snapshot, l.roots, l.system,
+        ));
+        assert!(a.cleaning.is_none());
     }
 
     #[test]

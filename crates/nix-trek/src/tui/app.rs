@@ -858,6 +858,7 @@ impl App {
                             }
                             None => {}
                         }
+                        self.recheck_question();
                         self.select_named();
                         self.want_config();
                         self.want_settings();

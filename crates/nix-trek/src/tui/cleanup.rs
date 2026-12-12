@@ -222,6 +222,33 @@ impl App {
         }
     }
 
+    /// After a reload: the question is about the store as it is now. If
+    /// what it would run has changed (a generation ticked is in use by now,
+    /// say), it's asked again from the top; with nothing left to do, it
+    /// closes.
+    pub fn recheck_question(&mut self) {
+        let Some(Cleaning::Confirm(old, at)) = &self.cleaning else {
+            return;
+        };
+        let runs = |p: &Plan| -> Vec<(Vec<String>, bool)> {
+            p.steps.iter().map(|s| (s.argv.clone(), s.sudo)).collect()
+        };
+        let (before, at) = (runs(old), *at);
+        let Some(now) = self.plan().cloned() else {
+            return;
+        };
+        if now.is_empty() {
+            self.cleaning = None;
+            return self.toast("the store changed: there's nothing to clean up now".into());
+        }
+        let same = runs(&now) == before;
+        self.cleaning = Some(Cleaning::Confirm(now, if same { at } else { 0 }));
+        if !same {
+            self.question_seen = false;
+            self.toast("the store changed: this is the cleanup as it would be now".into());
+        }
+    }
+
     /// Runs what was agreed to. sudo, if it takes that, has already asked.
     pub fn start_cleanup(&mut self) {
         let Some(Cleaning::Confirm(plan, _)) = self.cleaning.take() else {
