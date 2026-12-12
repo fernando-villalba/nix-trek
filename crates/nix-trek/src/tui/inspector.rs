@@ -848,11 +848,7 @@ pub(super) fn path_card<'a>(
     ));
     let reg = s.registration_time[p as usize];
     if reg > 0 {
-        out.push(kv(
-            t,
-            "added",
-            format!("{} ago", age(now().saturating_sub(reg as u64))),
-        ));
+        out.push(kv(t, "added", ago(now().saturating_sub(reg as u64))));
     }
     // Nix writes recipes itself: that says nothing.
     if !s.is_derivation(p) {
@@ -980,6 +976,19 @@ mod tests {
             of("system, generation 3").starts_with("What this machine starts at the next restart")
         );
         assert!(of("system, generation 2").starts_with("The running system, though"));
+    }
+
+    #[test]
+    fn a_path_added_a_moment_ago_says_just_now() {
+        let mut d = trek_core::fixture::loaded();
+        d.snapshot.registration_time[0] = now() as i64 - 5;
+        let imp = trek_core::analysis::impact(&d.snapshot, &d.analysis, 0);
+        let card: String = path_card(&Theme::new(true, true), &d, 0, Some(&imp), 60)
+            .iter()
+            .map(|l| l.to_string() + "\n")
+            .collect();
+        let added = card.lines().find(|l| l.starts_with("added")).expect(&card);
+        assert!(added.ends_with("just now"), "{added}");
     }
 
     #[test]
