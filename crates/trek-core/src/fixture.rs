@@ -144,6 +144,33 @@ pub fn after_boot() -> Loaded {
     build(vec![path('h', NEW, 10_000, &firefox)], vec![new], |_| false)
 }
 
+/// After going back: system generations 0 to 4, with the profile back at 2
+/// (which starts next) while 4 runs and 1 was booted. 3 is newer than the
+/// one in use, 0 older.
+pub fn rolled_back() -> Loaded {
+    let generation = |n: u32, c: char| {
+        let name = format!("nixos-system-{n}");
+        let link = format!("/nix/var/nix/profiles/system-{n}-link");
+        (
+            path(c, &name, 10_000, &[('g', "glibc-2.40")]),
+            root(&link, c, &name),
+        )
+    };
+    let ((p0, r0), (p3, r3), (p4, r4)) =
+        (generation(0, 'i'), generation(3, 'j'), generation(4, 'k'));
+    let l = build(vec![p0, p3, p4], vec![r0, r3, r4], |r| {
+        r.link == "/run/current-system"
+    });
+    let mut roots = l.roots;
+    for r in &mut roots {
+        r.current = r.link == "/nix/var/nix/profiles/system-2-link";
+    }
+    roots.push(root("/run/current-system", 'k', "nixos-system-4"));
+    let mut system = system();
+    system.current_system = Some(format!("/nix/store/{}", name('k', "nixos-system-4")));
+    Loaded::from_parts(l.snapshot, roots, system)
+}
+
 /// The same, with one more root at `link` (a profile's generation, a
 /// result), the only thing that keeps python.
 pub fn with_root_at(link: &str) -> Loaded {

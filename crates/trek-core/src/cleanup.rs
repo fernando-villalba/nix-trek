@@ -1159,6 +1159,48 @@ mod tests {
     }
 
     #[test]
+    fn after_going_back_what_runs_stays_and_newer_ones_go_only_by_hand() {
+        let l = fixture::rolled_back();
+        let h = history(&l);
+        let c = choices(&l, &h);
+        let kept: Vec<_> = c.iter().map(|c| (c.number, c.kept, c.older)).collect();
+        assert_eq!(
+            kept,
+            [
+                (4, Some(Kept::Running), false),
+                (3, None, false),
+                (2, Some(Kept::StartsNext), false),
+                (1, Some(Kept::Booted), true),
+                (0, None, true)
+            ]
+        );
+        // Every older one: not 3.
+        assert_eq!(going(&c, 0), [0]);
+        // Ticked by hand, 3 goes; what runs doesn't, whoever asks.
+        let all: Vec<&Choice> = c.iter().collect();
+        let p = plan_with(&l, &h, &all, Menu::None);
+        assert_eq!(p.steps[0].argv[4..], ["0", "3"]);
+    }
+
+    #[test]
+    fn a_path_another_link_keeps_stays() {
+        // 0 and 1 are the same system, and 1 was booted.
+        let l = fixture::with_twins();
+        let h = history(&l);
+        let c = choices(&l, &h);
+        let zero = c.iter().find(|c| c.number == 0).unwrap();
+        let p = plan_with(&l, &h, &[zero], Menu::None);
+        assert_eq!(p.generations, 1);
+        let names: Vec<&str> = p
+            .paths
+            .iter()
+            .map(|&v| l.snapshot.display_name(v))
+            .collect();
+        assert!(!names.contains(&"nixos-system-1"), "{names:?}");
+        assert_eq!(p.bytes, l.analysis.garbage_bytes);
+    }
+
+    #[test]
     fn a_generation_booted_as_a_specialisation_stays() {
         let l = fixture::with_a_specialisation();
         let h = history(&l);
@@ -1543,6 +1585,33 @@ mod tests {
             ..Plan::default()
         };
         Job::default().run(&plan, Sudo::No).unwrap();
+    }
+
+    #[test]
+    fn stopping_never_cuts_the_boot_menu_short() {
+        let dir = std::env::temp_dir().join(format!("trek-stop-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (menu, store) = (dir.join("menu"), dir.join("store"));
+        let plan = Plan {
+            steps: vec![
+                sh(
+                    StepKind::BootMenu,
+                    &format!("sleep 0.5; touch {}", menu.display()),
+                ),
+                sh(StepKind::Collect, &format!("touch {}", store.display())),
+            ],
+            ..Plan::default()
+        };
+        let job = std::sync::Arc::new(Job::default());
+        let j = job.clone();
+        let t = std::thread::spawn(move || j.run(&plan, Sudo::No));
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        job.stop();
+        let f = t.join().unwrap().unwrap_err();
+        // The menu was written; the store wasn't touched.
+        assert_eq!((f.step, f.stopped), (1, true));
+        assert!(menu.exists() && !store.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

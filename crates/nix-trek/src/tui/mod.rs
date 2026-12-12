@@ -2309,6 +2309,36 @@ mod tests {
     }
 
     #[test]
+    fn a_ticks_every_older_generation_and_no_newer_one() {
+        let l = trek_core::fixture::rolled_back();
+        let mut a = App::new_with(l, Theme::new(true, true));
+        a.rebuild_rows();
+        press(&mut a, KeyCode::Char('x'));
+        a.ticked.clear();
+        press(&mut a, KeyCode::Char('a'));
+        let ticked: Vec<&str> = a.ticked.iter().map(String::as_str).collect();
+        assert_eq!(ticked, ["/nix/var/nix/profiles/system-0-link"]);
+        // Again: none.
+        press(&mut a, KeyCode::Char('a'));
+        assert!(a.ticked.is_empty());
+    }
+
+    #[test]
+    fn no_cleanup_without_knowing_what_nix_keeps() {
+        let mut l = trek_core::fixture::with_old_generation();
+        l.roots_error = Some("cannot connect to the daemon".into());
+        let mut a = App::new_with(l, Theme::new(true, true));
+        a.rebuild_rows();
+        press(&mut a, KeyCode::Char('x'));
+        press(&mut a, KeyCode::Char('a'));
+        press(&mut a, KeyCode::Char('x'));
+        render(&mut a, 137, 41);
+        assert!(a.cleaning.is_none());
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("can't clean up"), "{s}");
+    }
+
+    #[test]
     fn the_question_pages_too() {
         let mut a = cleanup_app();
         press(&mut a, KeyCode::Char('a'));

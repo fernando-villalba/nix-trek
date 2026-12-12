@@ -1076,6 +1076,35 @@ mod shared_tests {
     use super::*;
 
     #[test]
+    fn a_plain_cleanup_takes_only_the_garbage() {
+        // A project of yours: a real link, as nix-trek looks before it may go.
+        let dir = std::env::temp_dir().join(format!("trek-doc-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir = std::fs::canonicalize(dir).unwrap();
+        let link = dir.join("result").to_string_lossy().into_owned();
+        let python = format!("/nix/store/{}-python3-3.13.12", "d".repeat(32));
+        std::os::unix::fs::symlink(&python, &link).unwrap();
+        let l = crate::fixture::with_root_at(&link);
+        let ticked = |doc: &CleanupDoc| {
+            let generations = doc.generations.iter().filter(|g| g.selected).count();
+            let projects = doc.projects.iter().filter(|p| p.selected).count();
+            (generations, projects)
+        };
+        let (plan, doc) = cleanup_doc(&l, None, false);
+        assert_eq!(ticked(&doc), (0, 0));
+        assert_eq!(doc.projects.len(), 1);
+        assert_eq!(plan.bytes, l.analysis.garbage_bytes);
+        let with_old = crate::fixture::with_old_generation();
+        assert_eq!(ticked(&cleanup_doc(&with_old, None, false).1), (0, 0));
+        assert_eq!(ticked(&cleanup_doc(&with_old, Some(0), false).1), (1, 0));
+        // Projects only when asked.
+        let (plan, doc) = cleanup_doc(&l, None, true);
+        assert_eq!(ticked(&doc), (0, 1));
+        assert_eq!(plan.links, 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn generations_read_as_runs() {
         assert_eq!(runs(vec![3, 1, 2, 5, 7, 8]), "1–3, 5, 7, 8");
         assert_eq!(runs(vec![4]), "4");
@@ -1662,6 +1691,7 @@ mod contract {
 
         let (_, doc) = cleanup_doc(&l, Some(0), false);
         let v = json(&doc);
+        has(&v, &["boot_menu_behind", "finishes_stopped", "projects"]);
         has(&v, &["frees_bytes", "frees_paths", "generations", "steps"]);
         has(&v["steps"][0], &["command", "kind", "needs_sudo", "what"]);
         has(
