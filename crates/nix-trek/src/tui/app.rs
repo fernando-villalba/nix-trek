@@ -608,6 +608,8 @@ pub struct App {
     /// a later one says how it went. One nobody asked for, as while a build
     /// changes the store every second, says nothing.
     told: Option<u64>,
+    /// A reading was asked for while one was under way: another follows it.
+    again: bool,
 }
 
 pub const ROW_LIMIT: usize = 500;
@@ -689,6 +691,7 @@ impl App {
             last_check: Instant::now(),
             retry: None,
             told: None,
+            again: false,
         }
     }
 
@@ -716,13 +719,23 @@ impl App {
         (self.flake, self.flake_origin) = (flake.into(), origin);
     }
 
+    /// Whether another reading follows the one under way (tests).
+    #[cfg(test)]
+    pub fn reads_again(&self) -> bool {
+        self.again
+    }
+
     /// What a reload does, at once and without the sharing map (tests).
     #[cfg(test)]
     pub fn reload_with(&mut self, data: Loaded) {
         // The config is where it was.
         let mut r = Reading::new(data);
         r.config = self.config.clone();
-        self.on_msg(Msg::Loaded(self.data_seq + 1, Box::new(Ok(r))));
+        // The one under way, else one started now.
+        if !self.loading {
+            self.load_seq += 1;
+        }
+        self.on_msg(Msg::Loaded(self.load_seq, Box::new(Ok(r))));
     }
 
     #[cfg(test)]
@@ -734,7 +747,11 @@ impl App {
 
     /// Starts reading everything in the background.
     pub fn reload(&mut self) {
-        if self.loading || self.offline {
+        if self.loading {
+            self.again = true;
+            return;
+        }
+        if self.offline {
             return;
         }
         self.loading = true;
@@ -804,7 +821,13 @@ impl App {
             }
             Msg::Loaded(seq, r) => {
                 self.loading = false;
+                let again = std::mem::take(&mut self.again);
                 self.loaded(seq, *r);
+                // Asked for while this one was read: it may not have seen
+                // what was asked about.
+                if again && !self.loading {
+                    self.reload();
+                }
             }
         }
     }
@@ -975,7 +998,7 @@ impl App {
     /// A reading that says how it went when it arrives.
     pub fn reload_asked(&mut self) {
         self.reload();
-        self.told = Some(self.load_seq);
+        self.told = Some(self.load_seq + u64::from(self.again));
     }
 
     /// `r`: everything again, the config too. A flake is read again only

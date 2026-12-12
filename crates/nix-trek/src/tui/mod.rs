@@ -1717,6 +1717,21 @@ mod tests {
     }
 
     #[test]
+    fn a_reading_asked_for_while_one_is_under_way_follows_it() {
+        let mut a = app();
+        // As when sudo has just been given: the reading under way doesn't
+        // name the hidden programs.
+        a.loading = true;
+        a.sudo = Sudo::NoPrompt;
+        a.reload_asked();
+        assert!(a.reads_again());
+        // That one arrives: it isn't the answer, and the next is started.
+        a.reload_with(trek_core::fixture::loaded());
+        assert!(!a.reads_again());
+        assert!(a.toast.is_none());
+    }
+
+    #[test]
     fn only_a_reading_someone_asked_for_says_so() {
         let mut a = app();
         // A build changes the store every second: each reading it brings
