@@ -652,7 +652,9 @@ Nothing found: Enter searches everything for the same words. Esc clears it.
 - On Installed, Generations and Config the heading above stays on top.
 - **Keys**: the bar shows ten at most, `?` the rest. A key means one thing.
   `d` by date is gone (groups do it), and so is `s` for sudo: naming hidden
-  programs is rare, so it's a line in the list of roots.
+  programs is rare, so it's a line in the list of roots. Only on Linux: on
+  macOS Nix doesn't name them even to root, so there is no line, and help
+  says they can't be named there.
 
 ### What hidden roots are (2026-12-11)
 
