@@ -940,10 +940,13 @@ pub fn update(
 }
 
 /// What to do about a setting of your config: each with a label.
+/// `machine`: which of a flake's machines was read, when that's known
+/// (`YourConfig::machine`).
 pub fn setting(
     config: &crate::installed::Config,
     file: &crate::config::File,
     s: &crate::config::Setting,
+    machine: Option<&str>,
 ) -> Vec<(&'static str, Shown)> {
     use crate::installed::Config;
     use std::os::unix::fs::MetadataExt;
@@ -984,7 +987,11 @@ pub fn setting(
         ),
         (Config::Flake { dir, name: pc, .. }, _) => format!(
             "nix eval --no-write-lock-file {}",
-            quote(&crate::flake::system(dir, pc, &format!(".config.{name}")))
+            quote(&crate::flake::system(
+                dir,
+                machine.unwrap_or(pc),
+                &format!(".config.{name}")
+            ))
         ),
     };
     let mut value = shown(
@@ -1311,7 +1318,7 @@ mod tests {
             name: "networking.hostName".into(),
             ..Default::default()
         };
-        let all = setting(&flake, &file, &s);
+        let all = setting(&flake, &file, &s, None);
         let (_, value) = all.iter().find(|(l, _)| *l == "value").unwrap();
         assert_eq!(
             value.command.as_deref(),
@@ -1337,6 +1344,40 @@ mod tests {
             preview.contains("#nixosConfigurations.\"my.pc\".config"),
             "{preview}"
         );
+    }
+
+    #[test]
+    fn a_flake_whose_machine_isnt_the_hosts_is_named_as_it_was_read() {
+        use crate::installed::Config;
+        // The host is nix-trek; the flake's only machine is box.
+        let flake = Config::Flake {
+            dir: "/home/me/fl".into(),
+            name: "nix-trek".into(),
+            exact: false,
+        };
+        let mut file = crate::config::File::default();
+        file.path = "/nowhere/x.nix".into();
+        let s = crate::config::Setting {
+            name: "networking.hostName".into(),
+            ..Default::default()
+        };
+        let all = setting(&flake, &file, &s, Some("box"));
+        let (_, value) = all.iter().find(|(l, _)| *l == "value").unwrap();
+        let value = value.command.as_deref().unwrap();
+        assert!(
+            value.contains("#nixosConfigurations.\"box\".config"),
+            "{value}"
+        );
+        let all = update(
+            &flake,
+            None,
+            Some(&crate::update::Target::rebuild()),
+            Some("box"),
+        );
+        for (_, _, s) in &all {
+            let c = s.command.as_deref().unwrap();
+            assert!(c.ends_with("'/home/me/fl#box'"), "{c}");
+        }
     }
 
     #[test]

@@ -218,7 +218,7 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
     }
     if let (Some((f, s)), Some(config)) = (app.setting(), &app.config) {
         let group = format!("for {}", ellipsize(&s.name, 44));
-        for (label, shown) in commands::setting(config, f, s) {
+        for (label, shown) in commands::setting(config, f, s, app.machine()) {
             add(&group, label, shown);
         }
     }
@@ -324,8 +324,7 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
     {
         let (check, target) = (app.update.check.as_ref(), app.update.target());
         let have = check.and_then(|c| c.as_ref().ok()).map(|c| &c.have);
-        for (group, label, shown) in
-            commands::update(config, have, target.as_ref(), app.update.machine())
+        for (group, label, shown) in commands::update(config, have, target.as_ref(), app.machine())
         {
             add(group, label, shown);
         }

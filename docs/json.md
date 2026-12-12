@@ -470,6 +470,7 @@ What each file of your NixOS config sets.
 ```json
 {
   "schema": 1,
+  "machine": "pc",
   "files": [
     {"name": "configuration.nix", "path": "/etc/nixos/configuration.nix",
      "settings": [
@@ -517,6 +518,7 @@ What each file of your NixOS config sets.
 | `value.items` | a list's, or its first 60 |
 | `missing` | what isn't read: `flake_nix` (modules written straight into flake.nix, when they can't be), `home_manager` (when it isn't part of this config, or its part can't be read), `values` (what settings come to, and an option's default unless NixOS's `defaultText` gives it, when only what's written can be read) |
 | `problem` | why part of it can't be read, when the rest could; `missing` says which part |
+| `machine` | which of a flake's `nixosConfigurations` was read: the one named, the host's, or the flake's only one when none was named; `null` without a flake |
 | `settings[].home` | whose Home Manager sets it; `null` for NixOS. Its options are under `home-manager.users.<name>.` in `options` |
 | `flake` | `null` without one; `problem` says why there are no inputs |
 | `options.*.off` | the switch above it that is off (`services.nginx.enable` for `services.nginx.virtualHosts`), so what it sets does nothing; otherwise `null` |

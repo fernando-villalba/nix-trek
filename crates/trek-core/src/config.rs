@@ -22,6 +22,9 @@ pub struct YourConfig {
     /// Why part of it can't be read, when the rest can: `missing` says
     /// which part.
     pub problem: Option<String>,
+    /// Which of a flake's machines this is: the one named, the host's, or a
+    /// flake's only one when none was named. `None` without a flake.
+    pub machine: Option<String>,
     /// When reading it began and ended: a file changed in between may have
     /// been read as it was before.
     #[serde(skip)]
@@ -229,6 +232,9 @@ pub struct Meaning {
 struct Read {
     root: String,
     nixpkgs: String,
+    /// Which of a flake's machines was read.
+    #[serde(default)]
+    machine: Option<String>,
     missed_inline: bool,
     home_manager: bool,
     missed_home: bool,
@@ -666,6 +672,7 @@ fn assemble(r: Read, dir: &str) -> YourConfig {
         options,
         missing,
         problem: None,
+        machine: r.machine,
         began: None,
         ended: None,
     };
@@ -861,6 +868,7 @@ pub fn sample() -> YourConfig {
         .into(),
         missing: vec![Missing::HomeManager],
         problem: None,
+        machine: None,
         began: None,
         ended: None,
     };
@@ -1043,6 +1051,7 @@ mod tests {
             .into(),
             missing: vec![],
             problem: None,
+            machine: None,
             began: None,
             ended: None,
         };
@@ -1166,6 +1175,7 @@ mod tests {
         let r = Read {
             root: "/nix/store/a-source".into(),
             nixpkgs: "/nix/store/b-source".into(),
+            machine: None,
             missed_inline: true,
             home_manager: true,
             missed_home: false,
@@ -1205,6 +1215,7 @@ mod tests {
         let r = Read {
             root: "/nix/store/a-source".into(),
             nixpkgs: "/nix/store/b-source".into(),
+            machine: None,
             missed_inline: false,
             home_manager: true,
             missed_home: false,
@@ -1297,6 +1308,7 @@ mod tests {
             let r = Read {
                 root: root.into(),
                 nixpkgs: "/nix/store/b-source".into(),
+                machine: None,
                 missed_inline,
                 home_manager: false,
                 missed_home: false,

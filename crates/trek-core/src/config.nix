@@ -32,18 +32,25 @@ let
       /. + env "NIXOS_CONFIG"
     else
       attempt /etc/nixos/configuration.nix <nixos-config>;
+  # Which of the flake's machines: the one named, or the host's; with no
+  # name given, a flake with one machine means that one.
+  machine =
+    if url == "" then
+      null
+    else if machines ? ${host} then
+      host
+    else if env "NIX_TREK_CONFIG_EXACT" == "" && builtins.length names == 1 then
+      builtins.head names
+    else
+      throw "${dir}/flake.nix has no configuration called `${host}' (it has: ${toString names})";
   nixos =
     if url == "" then
       import <nixpkgs/nixos/lib/eval-config.nix> {
         system = builtins.currentSystem;
         modules = [ start ];
       }
-    else if machines ? ${host} then
-      machines.${host}
-    else if env "NIX_TREK_CONFIG_EXACT" == "" && builtins.length names == 1 then
-      machines.${builtins.head names}
     else
-      throw "${dir}/flake.nix has no configuration called `${host}' (it has: ${toString names})";
+      machines.${machine};
 
   inherit (nixos) options pkgs;
   inherit (pkgs) lib;
@@ -640,7 +647,7 @@ let
   ) (builtins.filter (who: homes.${who} ? configuration) (builtins.attrNames homes));
 in
 {
-  inherit root nixpkgs;
+  inherit root nixpkgs machine;
   missed_inline = url != "" && given == null;
   home_manager = options ? home-manager;
   missed_home =

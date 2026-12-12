@@ -1289,6 +1289,13 @@ impl App {
         }
     }
 
+    /// Which of a flake's machines your config is, as the config page or a
+    /// preview read it: the host's, or the flake's only one.
+    pub fn machine(&self) -> Option<&str> {
+        let read = self.yours.read.as_ref().and_then(|c| c.machine.as_deref());
+        read.or(self.update.machine())
+    }
+
     /// Where `nix why-depends` can start to show the route the why view
     /// shows to `path`, and whether that is the route's root
     /// (`Why::depends_from`); `None` when it's garbage, a root itself, or

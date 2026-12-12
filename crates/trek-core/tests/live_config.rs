@@ -335,3 +335,24 @@ fn a_default_built_first_leaves_the_rest_readable() {
     assert!(problem.contains("import from derivation"), "{problem}");
     assert!(all(&c).contains(&"configuration.nix: my.x".to_string()));
 }
+
+#[test]
+#[ignore]
+fn a_flakes_only_machine_is_named_as_it_was_read() {
+    if !nixos() {
+        return;
+    }
+    let f = flake("", &[]);
+    let read = |name: &str, exact: bool| {
+        read_config(&Config::Flake {
+            dir: f.0.to_string_lossy().into_owned(),
+            name: name.into(),
+            exact,
+        })
+    };
+    // No name given: the host's, which this flake hasn't, so its only one.
+    let c = read("not-this-host", false).expect("read");
+    assert_eq!(c.machine.as_deref(), Some("pc"));
+    let c = read("pc", true).expect("read");
+    assert_eq!(c.machine.as_deref(), Some("pc"));
+}
