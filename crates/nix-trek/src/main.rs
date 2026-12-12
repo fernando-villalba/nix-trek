@@ -808,10 +808,22 @@ fn go(only_shown: bool, yes: bool, stdin: bool, stdout: bool) -> Go {
     }
 }
 
-/// The store path a query means.
-fn resolve(run: &Run, l: &Loaded, q: &str) -> Result<u32, ExitCode> {
+/// The store path a query means, for `command`.
+fn resolve(run: &Run, l: &Loaded, q: &str, command: &str) -> Result<u32, ExitCode> {
     match report::resolve(l, q) {
-        Resolved::Found(id) => Ok(id),
+        Resolved::Found(id) => {
+            // A name that meant a part of a package: say which, and how to
+            // ask about the rest of it.
+            let part = l.snapshot.display_name(id);
+            let a_name = part != q
+                && l.snapshot.lookup(q).is_none()
+                && std::fs::symlink_metadata(q).is_err();
+            if a_name && let Some(whole) = report::whole_package(l, id) {
+                let whole = l.snapshot.display_name(whole);
+                eprintln!("{}", output_note(q, part, whole, command));
+            }
+            Ok(id)
+        }
         Resolved::NotFound => Err(run.fail("not_found", &format!("nothing in your store is called `{q}`. To search by part of a name, and all of nixpkgs: nix-trek find {}", trek_core::commands::quote(q)))),
         Resolved::Ambiguous(ids) => {
             let paths: Vec<String> = ids.iter().map(|&i| l.snapshot.full_path(i)).collect();
@@ -821,6 +833,14 @@ fn resolve(run: &Run, l: &Loaded, q: &str) -> Result<u32, ExitCode> {
             Err(fail_with(run.json, "ambiguous", &message, extra, 1))
         }
     }
+}
+
+/// `glibc` meant `glibc-2.40-224-bin`, though `glibc-2.40-224` is here too.
+fn output_note(q: &str, part: &str, whole: &str, command: &str) -> String {
+    format!(
+        "nix-trek: `{q}` is {part}, what's installed by that name; for {whole}: nix-trek {command} {}",
+        trek_core::commands::quote(whole)
+    )
 }
 
 /// What to say when `q` names several store paths: the first ten.
@@ -838,7 +858,7 @@ fn ambiguous(q: &str, paths: &[String]) -> String {
 
 fn why(run: &Run, q: &str) -> Result<ExitCode, ExitCode> {
     let l = run.load_with_roots()?;
-    let id = resolve(run, &l, q)?;
+    let id = resolve(run, &l, q, "why")?;
     let mut e = Explorer::new(&l.snapshot);
     let doc = report::why_doc(&l, &mut e, id);
     run.print(&doc, || cli::why(&l, &mut e, id, &run.painter, run.plain));
@@ -847,7 +867,7 @@ fn why(run: &Run, q: &str) -> Result<ExitCode, ExitCode> {
 
 fn impact(run: &Run, q: &str) -> Result<ExitCode, ExitCode> {
     let l = run.load_with_roots()?;
-    let id = resolve(run, &l, q)?;
+    let id = resolve(run, &l, q, "impact")?;
     run.print(&report::impact_doc(&l, id), || {
         cli::impact(&l, id, &run.painter, run.plain)
     });
@@ -858,7 +878,7 @@ fn impact(run: &Run, q: &str) -> Result<ExitCode, ExitCode> {
 fn needs(run: &Run, q: &str, build: bool, all: bool) -> Result<ExitCode, ExitCode> {
     // What it needs is in the store's graph: the roots don't come into it.
     let l = run.load()?;
-    let id = resolve(run, &l, q)?;
+    let id = resolve(run, &l, q, "needs")?;
     let mut e = Explorer::new(&l.snapshot);
     if build {
         let Some(doc) = report::build_doc(&l, &mut e, id, all) else {

@@ -877,6 +877,20 @@ pub fn resolve(l: &Loaded, query: &str) -> Resolved {
     }
 }
 
+/// When `id` is one of a package's outputs other than the package itself
+/// (`glibc-2.40-224-bin`, which is what's installed by the name `glibc`):
+/// the package itself, if it's in the store too.
+pub fn whole_package(l: &Loaded, id: u32) -> Option<u32> {
+    let s = &l.snapshot;
+    let name = s.display_name(id);
+    let (n, version) = crate::history::package(name);
+    let whole = format!("{n}-{version}");
+    if version.is_empty() || name == whole || s.is_derivation(id) {
+        return None;
+    }
+    (0..s.len() as u32).find(|&p| s.display_name(p) == whole)
+}
+
 // --- shared -----------------------------------------------------------------
 
 /// Generation numbers as runs: [1,2,3,5] → "1–3, 5".
@@ -1438,6 +1452,22 @@ mod find_tests {
         assert!(!h.contains_key("gcc"), "{h:?}");
         // Its program is.
         assert!(h["curl"].contains("8.20.0"));
+    }
+
+    #[test]
+    fn a_part_of_a_package_knows_the_package() {
+        let l = crate::fixture::with_parts();
+        let s = &l.snapshot;
+        let at = |n: &str| {
+            (0..s.len() as u32)
+                .find(|&v| s.display_name(v) == n)
+                .unwrap()
+        };
+        let whole = |n: &str| whole_package(&l, at(n)).map(|w| s.display_name(w));
+        assert_eq!(whole("gcc-14.3.0-lib"), Some("gcc-14.3.0"));
+        assert_eq!(whole("gcc-14.3.0"), None);
+        // Its package isn't here.
+        assert_eq!(whole("curl-8.20.0-bin"), None);
     }
 
     #[test]

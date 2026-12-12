@@ -1060,6 +1060,11 @@ nix-trek settings                nix-trek's own settings, and where each came fr
 An option that only one command has doesn't go with another: that is an
 error, never ignored.
 
+A name (`why glibc`) means what is installed by that name, which may be
+one of a package's outputs (`glibc-2.40-224-bin`). When the package itself
+is in the store too, a line on stderr says which was taken and how to ask
+about the other.
+
 **How `why` picks its route.** The shortest route from *any* root is often
 useless: a running program that maps glibc "keeps" glibc in one step. So
 the route comes from a current generation when one keeps the path, else

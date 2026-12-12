@@ -228,7 +228,7 @@ pub fn with_a_recipe() -> Loaded {
 
 /// The same, with a result that keeps parts of packages (a manual, a
 /// library, a terminal's description), one package's program, and a Python
-/// library.
+/// library; and one of those packages itself, as garbage.
 pub fn with_parts() -> Loaded {
     let parts = [
         ('f', "ghostty-1.3.1-terminfo"),
@@ -241,6 +241,8 @@ pub fn with_parts() -> Loaded {
     ];
     let mut paths: Vec<RawPath> = parts.iter().map(|&(c, n)| path(c, n, 1_000, &[])).collect();
     paths.push(path('1', "parts-env", 1_000, &parts));
+    // Left behind, as garbage: gcc itself.
+    paths.push(path('2', "gcc-14.3.0", 1_000, &[]));
     let roots = vec![root("/home/alice/parts/result", '1', "parts-env")];
     build(paths, roots, |_| false)
 }
