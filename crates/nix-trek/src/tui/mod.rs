@@ -50,6 +50,11 @@ pub fn run(
     }
     // Nix reading a config for a page nobody will see.
     trek_core::children::stop_all();
+    // A download ends with nix-trek (curl's output has nowhere to go);
+    // what had come is no use to anyone.
+    if let Some(f) = &app.fetching {
+        f.abandon();
+    }
     result
 }
 

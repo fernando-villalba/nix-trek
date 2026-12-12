@@ -526,6 +526,14 @@ impl Fetch {
         (got as f64 / total as f64).min(1.0)
     }
 
+    /// Removes what has arrived so far, as nix-trek ends while this is
+    /// under way: no later run would use it.
+    pub fn abandon(&self) {
+        for p in self.parts.lock().unwrap().iter() {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+
     /// Gets the latest list, if the one here isn't it.
     pub fn run(&self, nixos: bool, is_root: bool) -> Result<Packages, String> {
         if is_root {
@@ -1256,6 +1264,19 @@ mod tests {
         let imv =
             |platform| Package::parse(&line("imv", &entry("imv"), None, platform)).elsewhere();
         assert!(imv("aarch64-darwin") && !imv("aarch64-linux"));
+    }
+
+    #[test]
+    fn a_download_given_up_leaves_nothing() {
+        let dir = std::env::temp_dir().join(format!("trek-abandon-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let parts = vec![dir.join("packages.1.part"), dir.join("commands.1.part")];
+        std::fs::write(&parts[0], "half").unwrap();
+        let f = Fetch::default();
+        *f.parts.lock().unwrap() = parts;
+        f.abandon();
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
