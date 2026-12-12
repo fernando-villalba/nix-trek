@@ -212,6 +212,18 @@ pub fn with_a_busy_nix() -> Loaded {
 /// the recipe refers to two patches. One is reached only through it; the
 /// other also through a longer chain of references from the result.
 pub fn with_a_recipe() -> Loaded {
+    let roots = vec![root("/home/alice/hello/result", 'h', "hello-2.12")];
+    build(recipe_paths(), roots, |_| false)
+}
+
+/// The same hello as the system that's running, whose recipe Nix keeps
+/// (keep-derivations) though the system doesn't use it.
+pub fn running_with_its_recipe() -> Loaded {
+    let roots = vec![root("/run/current-system", 'h', "hello-2.12")];
+    build(recipe_paths(), roots, |r| r.link == "/run/current-system")
+}
+
+fn recipe_paths() -> Vec<RawPath> {
     let mut hello = path(
         'h',
         "hello-2.12",
@@ -219,7 +231,7 @@ pub fn with_a_recipe() -> Loaded {
         &[('g', "glibc-2.40"), ('w', "hello-share")],
     );
     hello.deriver = Some(name('y', "hello-2.12.drv"));
-    let paths = vec![
+    vec![
         hello,
         path(
             'y',
@@ -231,9 +243,7 @@ pub fn with_a_recipe() -> Loaded {
         path('w', "hello-share", 1_000, &[('v', "hello-data")]),
         path('v', "hello-data", 1_000, &[('q', "hello-doc.patch")]),
         path('q', "hello-doc.patch", 1_000, &[]),
-    ];
-    let roots = vec![root("/home/alice/hello/result", 'h', "hello-2.12")];
-    build(paths, roots, |_| false)
+    ]
 }
 
 /// The same, with a result that keeps parts of packages (a manual, a

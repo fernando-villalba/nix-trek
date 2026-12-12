@@ -1440,12 +1440,9 @@ pub fn impact(l: &Loaded, id: u32, p: &Painter, plain: bool) -> String {
             })
             .map(|(i, _)| i)
             .collect();
-        if report::in_use_now(l, &held) {
+        if let Some(how) = report::in_use_now(l, id, &held) {
             let _ = writeln!(o);
-            let _ = writeln!(
-                o,
-                "It's part of the system you're running, so it stays until your config no longer uses it."
-            );
+            let _ = writeln!(o, "{}", how.says());
         } else {
             let _ = writeln!(o);
             let _ = writeln!(

@@ -560,14 +560,48 @@ pub fn impact_doc(l: &Loaded, path: u32) -> ImpactDoc {
     }
 }
 
-/// Whether the system that's running is among these holders.
-pub fn in_use_now(l: &Loaded, holders: &[usize]) -> bool {
-    holders.iter().any(|&h| {
-        let roots = &l.analysis.holders[h].roots;
-        roots
+/// How the system that's running keeps a path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InUse {
+    /// It's among what the system uses.
+    Uses,
+    /// Nix keeps it as what something in the system was made from: a
+    /// recipe (keep-derivations), or with keep-outputs what built it.
+    MadeFrom,
+}
+
+impl InUse {
+    pub fn says(self) -> &'static str {
+        match self {
+            InUse::Uses => {
+                "It's part of the system you're running, so it stays until your config no longer uses it."
+            }
+            InUse::MadeFrom => {
+                "Nix keeps it because something in the system you're running was made from it, so it stays as long as that system does."
+            }
+        }
+    }
+}
+
+/// Whether the system that's running is among `path`'s holders, and how
+/// it keeps it.
+pub fn in_use_now(l: &Loaded, path: u32, holders: &[usize]) -> Option<InUse> {
+    let running = holders.iter().map(|&h| &l.analysis.holders[h]).find(|h| {
+        h.roots
             .iter()
             .any(|&r| l.roots[r].kind == crate::roots::RootKind::CurrentSystem)
-    })
+    })?;
+    // What it uses is what it refers to, all the way down.
+    let s = &l.snapshot;
+    let mut seen = std::collections::HashSet::from([running.target]);
+    let mut todo = vec![running.target];
+    while let Some(v) = todo.pop() {
+        if v == path {
+            return Some(InUse::Uses);
+        }
+        todo.extend(s.refs.succ(v).iter().filter(|&&w| seen.insert(w)));
+    }
+    Some(InUse::MadeFrom)
 }
 
 /// `nix-trek why <path>`: why a path is on the system.
@@ -1480,6 +1514,26 @@ mod find_tests {
         assert_eq!(whole("gcc-14.3.0"), None);
         // Its package isn't here.
         assert_eq!(whole("curl-8.20.0-bin"), None);
+    }
+
+    #[test]
+    fn a_recipe_the_running_system_was_made_from_is_not_part_of_it() {
+        let l = crate::fixture::running_with_its_recipe();
+        let s = &l.snapshot;
+        let how = |n: &str| {
+            let p = (0..s.len() as u32)
+                .find(|&v| s.display_name(v) == n)
+                .unwrap();
+            let i = crate::analysis::impact(s, &l.analysis, p);
+            in_use_now(&l, p, &i.held_by)
+        };
+        assert_eq!(how("hello-2.12"), Some(InUse::Uses));
+        assert_eq!(how("glibc-2.40"), Some(InUse::Uses));
+        assert_eq!(how("hello-data"), Some(InUse::Uses));
+        assert_eq!(how("hello-2.12.drv"), Some(InUse::MadeFrom));
+        assert_eq!(how("hello-fix.patch"), Some(InUse::MadeFrom));
+        // Kept by an older system only.
+        assert_eq!(how("firefox-145.0"), None);
     }
 
     #[test]

@@ -793,11 +793,8 @@ pub(super) fn path_card<'a>(
         ));
     }
     out.push(Line::from(""));
-    if report::in_use_now(d, &i.held_by) {
-        out.push(para(
-            t,
-            "It's part of the system you're running, so it stays until your config no longer uses it.",
-        ));
+    if let Some(how) = report::in_use_now(d, i.path, &i.held_by) {
+        out.push(para(t, how.says()));
         return out;
     }
     out.push(Line::from(vec![
