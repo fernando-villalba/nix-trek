@@ -584,13 +584,26 @@ fn needs_all(d: &Loaded, ex: &mut Option<Explorer>, base: &str) -> Listing {
     // Never cut short, as it's a list to copy from; but a thing isn't one of
     // its own needs.
     let all = e.closure_list(s, p);
-    let all = all.into_iter().filter(|&v| v != p);
-    (all.map(Row::Path).collect(), None)
+    let rows: Vec<Row> = all.into_iter().filter(|&v| v != p).map(Row::Path).collect();
+    if rows.is_empty() {
+        return empty("it needs nothing else");
+    }
+    (rows, None)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_level_of_what_needs_nothing_says_so() {
+        let d = trek_core::fixture::loaded();
+        let s = &d.snapshot;
+        let leaf = (0..s.len() as u32).find(|&p| s.refs.succ(p).iter().all(|&r| r == p));
+        let base = s.base_name(leaf.unwrap()).to_string();
+        let (rows, _) = needs_all(&d, &mut None, &base);
+        assert_eq!(rows, vec![Row::Note("it needs nothing else".into())]);
+    }
 
     #[test]
     fn a_kind_lists_every_root_with_a_link_of_it() {
