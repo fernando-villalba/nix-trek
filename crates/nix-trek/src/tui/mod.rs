@@ -2269,6 +2269,31 @@ mod tests {
     }
 
     #[test]
+    fn the_question_pages_too() {
+        let mut a = cleanup_app();
+        press(&mut a, KeyCode::Char('a'));
+        press(&mut a, KeyCode::Char('x'));
+        if let Some(cleanup::Cleaning::Confirm(p, _)) = &mut a.cleaning {
+            let step = p.steps[0].clone();
+            p.steps.splice(0..0, vec![step; 9]);
+        }
+        let top = render(&mut a, 60, 16);
+        assert!(top.contains("↓ read the rest"), "{top}");
+        press(&mut a, KeyCode::PageDown);
+        let next = render(&mut a, 60, 16);
+        assert_ne!(next, top);
+        press(&mut a, KeyCode::Home);
+        assert_eq!(render(&mut a, 60, 16), top);
+        press(&mut a, KeyCode::End);
+        let end = render(&mut a, 60, 16);
+        assert!(end.contains("y yes, clean up"), "{end}");
+        press(&mut a, KeyCode::PageUp);
+        assert_ne!(render(&mut a, 60, 16), end);
+        press(&mut a, KeyCode::Char('y'));
+        assert!(a.is_cleaning());
+    }
+
+    #[test]
     fn leaving_waits_for_a_cleanup_to_stop() {
         let mut a = cleanup_app();
         a.pretend = false;

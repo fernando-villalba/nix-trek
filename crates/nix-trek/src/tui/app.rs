@@ -513,6 +513,8 @@ pub struct App {
     pub want_sudo_cleanup: bool,
     /// All of its question has been on screen.
     pub question_seen: bool,
+    /// How many of the question's lines fit: what PageDown moves by.
+    pub question_page: usize,
     /// Quit once the cleanup under way has stopped.
     pub leaving: bool,
     /// Only drawing pictures: a cleanup deletes nothing.
@@ -621,6 +623,7 @@ impl App {
             have: None,
             want_sudo_cleanup: false,
             question_seen: false,
+            question_page: 1,
             leaving: false,
             pretend: false,
             offline: false,

@@ -296,6 +296,17 @@ impl App {
                     let at = at.saturating_sub(1);
                     self.scroll_question(at);
                 }
+                // Drawing keeps it within the question.
+                KeyCode::PageDown => {
+                    let at = at.saturating_add(self.question_page);
+                    self.scroll_question(at);
+                }
+                KeyCode::PageUp => {
+                    let at = at.saturating_sub(self.question_page);
+                    self.scroll_question(at);
+                }
+                KeyCode::Home => self.scroll_question(0),
+                KeyCode::End => self.scroll_question(usize::MAX),
                 // Not ⏎: that opened this, and pressing it twice is easy.
                 KeyCode::Char('y') if self.question_seen => {
                     if plan.sudo() && !self.pretend {
@@ -732,6 +743,7 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
         }
         lines = lines.into_iter().skip(at).take(room).collect();
         scrolled = Some(at);
+        app.question_page = room.max(1);
     }
     let mut foot = vec![Span::raw(" ")];
     for (k, v) in keys {
