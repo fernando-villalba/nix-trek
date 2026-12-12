@@ -51,9 +51,10 @@
           packages = with pkgs; [ cargo rustc clippy rustfmt rust-analyzer ];
           shellHook = ''
             # The dev VM sees this repo through a shared folder. Building there
-            # into ./target would fight the Mac's build, so Linux gets its own.
+            # into ./target would fight the Mac's build, so Linux gets its own,
+            # unless you've chosen one.
             if [ "$(uname -s)" = Linux ]; then
-              export CARGO_TARGET_DIR="$HOME/.cache/nix-trek/target"
+              export CARGO_TARGET_DIR="''${CARGO_TARGET_DIR:-$HOME/.cache/nix-trek/target}"
             fi
           '';
         };
