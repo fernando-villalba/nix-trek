@@ -32,7 +32,11 @@
             export HOME="$TMPDIR/home"
             mkdir -p "$HOME"
           '';
-          meta.mainProgram = "nix-trek";
+          meta = {
+            description = "See what is on your Nix system, why it is there, and what changes if you remove it";
+            license = pkgs.lib.licenses.mit;
+            mainProgram = "nix-trek";
+          };
         };
         # The same, built sooner: for a slow machine, or a quick look.
         quick = default.overrideAttrs {
