@@ -1183,7 +1183,8 @@ fn editor(var: Option<String>) -> (String, &'static str) {
     }
 }
 
-/// What to do about one of a flake's inputs: each with a label.
+/// What to do about one of a flake's inputs: each with a label. One pinned
+/// in flake.nix has no update: `nix flake update` leaves it as it is.
 pub fn input(sys: &System, flake: &crate::inputs::Flake, name: &str) -> Vec<(&'static str, Shown)> {
     use std::os::unix::fs::MetadataExt;
     let dir = quote(&flake.dir.to_string_lossy());
@@ -1203,6 +1204,7 @@ pub fn input(sys: &System, flake: &crate::inputs::Flake, name: &str) -> Vec<(&'s
     );
     update.changes = Some("changes your flake.lock");
     update.needs_root = !mine;
+    let pinned = flake.inputs.iter().any(|i| i.name == name && i.pinned);
     let mut all = shown(
         format!(
             "{} flake metadata --no-write-lock-file {dir}",
@@ -1213,7 +1215,10 @@ pub fn input(sys: &System, flake: &crate::inputs::Flake, name: &str) -> Vec<(&'s
         flakes_part(sys),
     );
     all.changes = Some(COPIES_FLAKE);
-    vec![("update", update), ("all", all)]
+    match pinned {
+        true => vec![("all", all)],
+        false => vec![("update", update), ("all", all)],
+    }
 }
 
 /// What lists the generations of the profile `root` is one of, closest to
@@ -1608,6 +1613,26 @@ mod tests {
             "{preview}"
         );
         assert!(preview.contains("--override-input nixpkgs "), "{preview}");
+    }
+
+    #[test]
+    fn an_input_pinned_in_flake_nix_has_no_update() {
+        let mut f = crate::inputs::Flake::default();
+        f.dir = "/nowhere".into();
+        let one = |name: &str, pinned| crate::inputs::Input {
+            name: name.into(),
+            pinned,
+            ..Default::default()
+        };
+        f.inputs = vec![one("nixpkgs", false), one("hm", true)];
+        let labels = |name| -> Vec<&str> {
+            input(&sys(true), &f, name)
+                .into_iter()
+                .map(|(l, _)| l)
+                .collect()
+        };
+        assert_eq!(labels("nixpkgs"), ["update", "all"]);
+        assert_eq!(labels("hm"), ["all"]);
     }
 
     #[test]

@@ -506,6 +506,11 @@ pub fn input_card(t: &Theme, i: &Input, w: usize) -> Vec<Line<'static>> {
              a newer one: page 3, \"next\", shows what that would change.",
             t.warn(),
         ),
+        Some(Worry::Old) if i.pinned => say(
+            "Your packages are from then, and so are their security holes. To move on, change \
+             the version flake.nix gives it.",
+            t.warn(),
+        ),
         Some(Worry::Old) => say(
             "Your packages are from then, and so are their security holes. c has the command to \
              update it.",
@@ -513,16 +518,16 @@ pub fn input_card(t: &Theme, i: &Input, w: usize) -> Vec<Line<'static>> {
         ),
         None => {}
     }
-    if i.pinned {
-        say(
+    match i.pinned {
+        true => say(
             "flake.nix says which version, so updating doesn't change it.",
             t.muted(),
-        );
+        ),
+        false => say(
+            "flake.lock keeps it at this version until you update it.",
+            t.muted(),
+        ),
     }
-    say(
-        "flake.lock keeps it at this version until you update it.",
-        t.muted(),
-    );
     out
 }
 
@@ -661,6 +666,29 @@ pub fn source_panel(f: &mut Frame, app: &App, area: Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_old_input_pinned_in_flake_nix_says_to_change_flake_nix() {
+        let text = |pinned| -> String {
+            let i = Input {
+                name: "nixpkgs".into(),
+                pinned,
+                worry: Some(Worry::Old),
+                ..Input::default()
+            };
+            let lines = input_card(&Theme::new(false, false), &i, 200);
+            let lines = lines.iter().map(|l| l.to_string()).collect::<Vec<_>>();
+            lines.join(" ")
+        };
+        let pinned = text(true);
+        assert!(
+            pinned.contains("change the version flake.nix gives it"),
+            "{pinned}"
+        );
+        assert!(!pinned.contains("c has the command"), "{pinned}");
+        assert!(!pinned.contains("until you update it"), "{pinned}");
+        assert!(text(false).contains("c has the command to update it"));
+    }
 
     #[test]
     fn a_config_that_cant_be_read_is_tried_again_now_and_then() {
