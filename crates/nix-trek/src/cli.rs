@@ -144,7 +144,7 @@ pub fn status(l: &Loaded, p: &Painter, plain: bool) -> String {
         let _ = writeln!(o, "{}  {} in {n}", h("STORE"), h(&size));
         let _ = writeln!(o);
         let s = "could not read GC roots, so there's no telling what is garbage:";
-        let _ = writeln!(o, "{} {s}", p.paint(Token::Warn, "⚠"));
+        let _ = writeln!(o, "{} {s}", p.paint(Token::Warn, "▲"));
         let _ = writeln!(o, "  {e}");
         return o;
     }
@@ -275,7 +275,7 @@ pub fn status(l: &Loaded, p: &Painter, plain: bool) -> String {
                 let _ = writeln!(
                     o,
                     "{} could not read GC roots, so nothing above can be trusted:",
-                    p.paint(Token::Warn, "⚠")
+                    p.paint(Token::Warn, "▲")
                 );
                 let _ = writeln!(o, "  {error}");
             }
@@ -283,7 +283,7 @@ pub fn status(l: &Loaded, p: &Painter, plain: bool) -> String {
                 let _ = writeln!(
                     o,
                     "{} a cleanup would free {} ({}){}",
-                    p.paint(Token::Warn, "⚠"),
+                    p.paint(Token::Warn, "▲"),
                     bytes(*b),
                     plural(*paths as u64, "path", "paths"),
                     match (l.system.menu_behind, l.keeps_open_shells()) {
@@ -299,7 +299,7 @@ pub fn status(l: &Loaded, p: &Painter, plain: bool) -> String {
                 let _ = writeln!(
                     o,
                     "{} reboot pending: the running system's kernel, its parameters or boot files differ from the booted one's",
-                    p.paint(Token::Warn, "⚠")
+                    p.paint(Token::Warn, "▲")
                 );
             }
         }
@@ -2040,6 +2040,18 @@ mod tests {
         assert!(s.contains("takes up"), "{s}");
         let line = s.lines().find(|l| l.contains(&name)).unwrap();
         assert!(line.contains(&takes), "{line}");
+    }
+
+    #[test]
+    fn the_text_warns_with_the_apps_mark() {
+        let mut l = trek_core::fixture::loaded();
+        l.roots_error = Some("permission denied".into());
+        let p = Painter {
+            color: false,
+            truecolor: false,
+        };
+        let s = status(&l, &p, false);
+        assert!(s.contains("▲ could not read GC roots"), "{s}");
     }
 
     #[test]
