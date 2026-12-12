@@ -1994,7 +1994,7 @@ mod tests {
             .unwrap();
         let mut a = App::new_with(l, Theme::new(true, true));
         a.rebuild_rows();
-        a.push(app::View::Frees(cowsay));
+        a.push(app::View::Frees(cowsay.clone()));
         // Its result link is removed: cowsay is still there, as garbage.
         let l = trek_core::fixture::loaded();
         let roots = l.roots.into_iter().filter(|r| !r.link.ends_with("/result"));
@@ -2015,6 +2015,16 @@ mod tests {
         a.reload_with(l);
         let said = a.toast.as_ref().map(|(s, _)| s.as_str());
         assert_eq!(said, Some("refreshed"));
+        // Its page closes while a filter is typed on it: the keys work again.
+        a.push(app::View::Frees(cowsay.clone()));
+        press(&mut a, KeyCode::Char('/'));
+        assert!(a.typing);
+        let l = trek_core::fixture::loaded();
+        let roots = l.roots.into_iter().filter(|r| !r.link.ends_with("/result"));
+        let l = trek_core::load::Loaded::from_parts(l.snapshot, roots.collect(), l.system);
+        a.reload_with(l);
+        assert!(!matches!(a.level().view, app::View::Frees(_)));
+        assert!(!a.typing);
     }
 
     #[test]

@@ -1148,6 +1148,10 @@ impl App {
                 break;
             }
         }
+        if keep < self.stack.len() {
+            // What was being typed was for a page that closed.
+            self.typing = false;
+        }
         self.stack.truncate(keep.max(1));
         let ex = &mut self.explorer;
         let sh = self.sharing.as_ref();
