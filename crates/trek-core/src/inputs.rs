@@ -255,7 +255,7 @@ struct Yours {
 /// of the same name, else of the same branch, else `nixpkgs`, else the
 /// first. Only one Nix can name in `follows`: a name with a dot can't be.
 fn follow<'a>(yours: &'a [Yours], name: &str, branch: Option<&str>) -> Option<&'a str> {
-    let ok = || yours.iter().filter(|y| plain(&y.name));
+    let ok = || yours.iter().filter(|y| followable(&y.name));
     let named = |n: &str| ok().find(|y| y.name == n);
     let same_branch = || ok().find(|y| branch.is_some() && y.branch.as_deref() == branch);
     let chosen = named(name)
@@ -263,6 +263,15 @@ fn follow<'a>(yours: &'a [Yours], name: &str, branch: Option<&str>) -> Option<&'
         .or_else(|| named("nixpkgs"))
         .or_else(|| ok().next());
     chosen.map(|y| y.name.as_str())
+}
+
+/// A name `follows` can point to: `[a-zA-Z][a-zA-Z0-9_-]*`, stricter
+/// than an attribute name (no leading `_`, no `'`).
+fn followable(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_alphabetic())
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
 /// A name Nix takes as it is: `[a-zA-Z_][a-zA-Z0-9_'-]*`.
@@ -730,5 +739,12 @@ pub(crate) mod tests {
         // The deep ones lead nowhere in time; the shallow ones still do.
         assert!(f.inputs.iter().any(|i| i.name == "a1"));
         assert!(!f.inputs.iter().any(|i| i.name == "nixpkgs"));
+    }
+
+    #[test]
+    fn follows_points_only_to_names_it_can_take() {
+        assert!(followable("nixpkgs") && followable("nixpkgs-stable") && followable("a_b"));
+        assert!(!followable("_pkgs") && !followable("pkgs'") && !followable("a.b"));
+        assert!(!followable("1pkgs") && !followable(""));
     }
 }

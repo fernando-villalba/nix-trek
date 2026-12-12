@@ -1711,9 +1711,10 @@ An update is **your next generation**, so that's where it is: the row
   moving there means: it's an option, not the next step. A release whose
   support has ended (a month after the next one is out, by the same date
   Config goes by; while the next one is late, not until it's out) is said
-  to get no more updates. A flake's nixpkgs is the
-  input called `nixpkgs`, whatever its address (else the one whose address
-  says nixpkgs); one that follows another input's is that one, and is
+  to get no more updates. A flake's nixpkgs is found by what it is,
+  not its name or how long that is: NixOS's own nixpkgs, by its address,
+  then a fork named nixpkgs, then one whose registry name or address says
+  nixpkgs; one that follows another input's is that one, and is
   overridden and updated there (`cfg/nixpkgs`). Of several, the one whose
   locked commit the running system was made from, when the flake's
   machine is this one; otherwise that first pick, said to be a guess

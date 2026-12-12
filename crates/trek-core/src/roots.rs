@@ -284,7 +284,10 @@ fn home(var: Option<std::ffi::OsString>) -> Option<PathBuf> {
 
 /// Where Nix keeps a new profile of yours.
 pub fn your_profiles() -> Option<PathBuf> {
-    Some(crate::dirs::xdg("XDG_STATE_HOME", ".local/state")?.join("nix/profiles"))
+    let dir = crate::dirs::xdg("XDG_STATE_HOME", ".local/state")?.join("nix/profiles");
+    // Never Nix's own folder of everyone's (XDG_STATE_HOME=/nix/var): what
+    // is there is the system's and others', not yours.
+    (!dir.starts_with("/nix/var/nix")).then_some(dir)
 }
 
 /// Parses `--print-roots` output. Lines look like

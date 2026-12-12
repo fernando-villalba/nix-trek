@@ -382,9 +382,12 @@ fn build(paths: Vec<RawPath>, more: Vec<Root>, without: fn(&Root) -> bool) -> Lo
 /// build write to.
 pub fn scratch(tag: &str) -> std::path::PathBuf {
     let tmp = std::env::temp_dir();
-    let tmp = match tmp.starts_with("/nix") {
-        true => std::path::PathBuf::from("/private/tmp"),
-        false => tmp,
+    // In a build under /nix (Nix's builds folder), a folder outside it:
+    // macOS has its temporary one at /private/tmp.
+    let tmp = match (tmp.starts_with("/nix"), cfg!(target_os = "macos")) {
+        (true, true) => std::path::PathBuf::from("/private/tmp"),
+        (true, false) => std::path::PathBuf::from("/tmp"),
+        (false, _) => tmp,
     };
     tmp.join(format!("trek-{tag}-{}", std::process::id()))
 }
