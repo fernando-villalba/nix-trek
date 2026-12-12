@@ -5,7 +5,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Padding, Paragraph, Wrap};
-use trek_core::format::{age, ago, bytes, count, ellipsize};
+use trek_core::format::{ago, bytes, count, ellipsize};
 use trek_core::load::{Loaded, now};
 use unicode_width::UnicodeWidthStr;
 
@@ -278,16 +278,15 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
     let Some(d) = &app.data else { return };
     // On the right, as much as fits; the first to go comes first.
     let spinner = SPINNER[app.spinner % SPINNER.len()];
-    let read = age(now().saturating_sub(d.roots_read_at));
+    let when = ago(now().saturating_sub(d.roots_read_at));
     let fresh = if app.loading {
         format!("{spinner} refreshing")
     } else if app.retry.is_some() {
-        let when = ago(now().saturating_sub(d.roots_read_at));
         format!("▲ couldn't refresh: read {when}")
-    } else if read == "just now" {
+    } else if now().saturating_sub(d.roots_read_at) < 60 {
         "just read".to_string()
     } else {
-        format!("read {read} ago")
+        format!("read {when}")
     };
     let fresh_style = match app.retry {
         Some(_) if !app.loading => t.warn(),
