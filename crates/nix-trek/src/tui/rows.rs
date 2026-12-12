@@ -1015,10 +1015,15 @@ fn link_row<'a>(cx: &RowCtx<'a>, link: &Link) -> Line<'a> {
     let RowCtx { t, d, w, .. } = *cx;
     let a = &d.analysis;
     let (name, n) = match link {
+        // Each page by its own reading: Config's settings, Installed's
+        // who asked for what.
+        Link::ReadConfig if *cx.view == View::Config => match cx.app.yours.error {
+            Some(_) => ("try again", String::new()),
+            None => ("read your config", String::new()),
+        },
         Link::ReadConfig if matches!(cx.app.asked, Asked::Failed(_)) => {
             ("try again", String::new())
         }
-        Link::ReadConfig if *cx.view == View::Config => ("read your config", String::new()),
         // Known from an earlier read: what's changed since isn't.
         Link::ReadConfig
             if cx

@@ -665,6 +665,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_config_page_offers_to_read_not_to_try_again() {
+        let mut a = app();
+        a.config = Some(trek_core::installed::Config::File);
+        // Installed's reading failed; the Config page hasn't tried.
+        a.asked = app::Asked::Failed("oh no".into());
+        press(&mut a, KeyCode::Char('5'));
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("read your config"), "{s}");
+        assert!(!s.contains("try again"), "{s}");
+    }
+
+    #[test]
     fn the_menu_names_the_schema_there_is() {
         let s = menu::script("status --json".into(), "x");
         let schema = format!("(schema {})", trek_core::report::SCHEMA);
