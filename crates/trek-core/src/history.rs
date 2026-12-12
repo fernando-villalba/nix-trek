@@ -102,6 +102,17 @@ impl Profile {
     }
 }
 
+/// What deleting `g` alone frees: nothing while another generation has
+/// the same contents. The one in use and the booted one keep their
+/// figure: /run's links to them aren't generations.
+pub fn frees_alone(l: &Loaded, history: &[Profile], g: &Generation) -> u64 {
+    let all = history.iter().flat_map(|p| &p.generations);
+    match all.filter(|o| o.holder == g.holder).count() {
+        1 => l.analysis.holders[g.holder].frees_alone_bytes,
+        _ => 0,
+    }
+}
+
 /// The outputs of a package that are the package: all of it, or its
 /// programs.
 const WHOLE: [&str; 2] = ["out", "bin"];
@@ -576,6 +587,38 @@ mod tests {
             }
         }
         assert_eq!(profile_to_list(&yours), None);
+    }
+
+    #[test]
+    fn only_a_twin_generation_frees_nothing_alone() {
+        let figure = |l: &Loaded, h: &[Profile], g: &Generation| {
+            (frees_alone(l, h, g), l.analysis.holders[g.holder].clone())
+        };
+        // The one in use and the booted one have links in /run too, but
+        // those aren't generations: they keep their figure.
+        let l = crate::fixture::loaded();
+        let h = history(&l);
+        let gens = || h.iter().flat_map(|p| &p.generations);
+        for g in [gens().find(|g| g.current), gens().find(|g| g.booted)] {
+            let g = g.unwrap();
+            let (frees, holder) = figure(&l, &h, g);
+            assert!(holder.roots.len() > 1, "{}", g.number);
+            assert!(frees > 0, "{}", g.number);
+            assert_eq!(frees, holder.frees_alone_bytes, "{}", g.number);
+        }
+        // Two generations with the same contents: deleting either frees
+        // nothing.
+        let l = crate::fixture::with_twins();
+        let h = history(&l);
+        let gens = || h.iter().flat_map(|p| &p.generations);
+        let booted = gens().find(|g| g.booted).unwrap();
+        let twins: Vec<_> = gens().filter(|g| g.holder == booted.holder).collect();
+        assert_eq!(twins.len(), 2);
+        for g in twins {
+            let (frees, holder) = figure(&l, &h, g);
+            assert!(holder.frees_alone_bytes > 0, "{}", g.number);
+            assert_eq!(frees, 0, "{}", g.number);
+        }
     }
 
     #[test]

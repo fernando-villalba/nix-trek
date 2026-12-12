@@ -883,11 +883,7 @@ fn generation_row<'a>(cx: &RowCtx<'a>, g: &GenRow) -> Line<'a> {
         ("◉", t.muted())
     };
     let (made, deps) = gen_columns(w);
-    // Another generation with the same contents: deleting this one alone
-    // frees nothing.
-    let twins = cx.app.history.iter().flat_map(|p| &p.generations);
-    let twins = twins.filter(|o| o.holder == g.holder).count();
-    let frees = if twins > 1 { 0 } else { h.frees_alone_bytes };
+    let frees = trek_core::history::frees_alone(d, &cx.app.history, it);
     let mut right = vec![(Span::raw(bytes(frees)), 11)];
     if deps {
         right.push((Span::styled(bytes(h.closure_bytes), t.muted()), 9));
