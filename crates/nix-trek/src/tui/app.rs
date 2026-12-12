@@ -610,6 +610,9 @@ pub struct App {
     pub want_sudo: bool,
     /// Rows the list area showed last frame, for paging.
     pub page: usize,
+    /// Where on screen the selected row was drawn last frame, so a message
+    /// doesn't cover it.
+    pub cursor_y: Option<u16>,
     impact_cache: HashMap<u32, Impact>,
     /// Graph state for why / needs, built on first use for each snapshot.
     explorer: Option<Explorer>,
@@ -709,6 +712,7 @@ impl App {
             quit: false,
             want_sudo: false,
             page: 10,
+            cursor_y: None,
             impact_cache: HashMap::new(),
             explorer: None,
             typing: false,

@@ -2352,6 +2352,32 @@ mod tests {
     }
 
     #[test]
+    fn a_message_is_read_whole_and_leaves_the_selection_in_sight() {
+        let mut a = search_for("pg_isready");
+        press(&mut a, KeyCode::Char('f'));
+        let s = render(&mut a, 60, 16);
+        assert!(
+            s.contains("f works on a GC root") && s.contains(" space)"),
+            "{s}"
+        );
+        // Over the row it's about it would hide it.
+        let mut a = app();
+        press(&mut a, KeyCode::Char('4'));
+        press(&mut a, KeyCode::End);
+        press(&mut a, KeyCode::Up);
+        press(&mut a, KeyCode::Char('w'));
+        let s = render(&mut a, 80, 24);
+        assert!(a.toast.is_some());
+        let y = a.cursor_y.unwrap() as usize;
+        let row = s.lines().nth(y).unwrap();
+        assert!(
+            row.contains("every root, and what removing it frees"),
+            "{s}"
+        );
+        assert!(!row.contains('╭') && !row.contains('╰'), "{s}");
+    }
+
+    #[test]
     fn an_inspector_cut_short_says_there_is_more() {
         let mut a = app();
         press(&mut a, KeyCode::Char('3'));

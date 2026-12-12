@@ -38,6 +38,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     ])
     .areas(area);
     draw_header(f, app, header);
+    app.cursor_y = None;
     if app.level().view == View::Home && app.data.is_some() {
         super::home::draw(f, app, body);
     } else {
@@ -48,7 +49,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     if let Some((msg, at)) = &app.toast
         && at.elapsed().as_millis() < 2500
     {
-        draw_toast(f, &app.theme, msg, body);
+        draw_toast(f, &app.theme, msg, body, app.cursor_y);
     }
     if app.help.is_some() {
         super::help::draw(f, app, area);
@@ -542,6 +543,11 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
     };
     let shown = level.offset..rows.saturating_sub(button).min(level.offset + height);
     let top = level.offset;
+    let cursor_y = match level.selected {
+        i if shown.contains(&i) => Some(list_area.y + (i - top) as u16),
+        i if i + 1 == rows && button == 1 => button_area.map(|a| a.y),
+        _ => None,
+    };
     let lines: Vec<Line> = shown
         .map(|i| draw_row(stuck.filter(|_| i == top).unwrap_or(i)))
         .collect();
@@ -615,6 +621,7 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
     }
     foot.push(Span::raw(" "));
     f.render_widget(frame.title_bottom(Line::from(foot).right_aligned()), area);
+    app.cursor_y = cursor_y;
 }
 
 // --- keys and messages --------------------------------------------------------
@@ -789,17 +796,36 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
     f.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
-fn draw_toast(f: &mut Frame, t: &Theme, msg: &str, body: Rect) {
-    let w = (msg.width() as u16 + 4).min(body.width.saturating_sub(4));
-    let area = Rect {
+/// A short message, near the bottom, but never over the selected row
+/// (`cursor`). One too long for a line goes on to the next, up to three.
+fn draw_toast(f: &mut Frame, t: &Theme, msg: &str, body: Rect, cursor: Option<u16>) {
+    const MOST: usize = 3;
+    let room = body.width.saturating_sub(8) as usize;
+    let mut rows = super::help::wrap(msg, room);
+    if rows.len() > MOST {
+        rows.truncate(MOST);
+        let last = &mut rows[MOST - 1];
+        *last = format!(
+            "{}…",
+            super::help::split_at_width(last, room.saturating_sub(1)).0
+        );
+    }
+    let wide = rows.iter().map(|r| r.width()).max().unwrap_or(0) as u16;
+    let (w, h) = (wide + 4, rows.len() as u16 + 2);
+    let mut area = Rect {
         x: body.x + body.width.saturating_sub(w + 2),
-        y: body.y + body.height.saturating_sub(4),
+        y: body.y + body.height.saturating_sub(h + 1),
         width: w,
-        height: 3,
+        height: h,
     };
+    // Over the selected row it would hide what it's about: just above it
+    // then, or just below.
+    if let Some(y) = cursor.filter(|y| (area.y..area.y + h).contains(y)) {
+        let above = y.checked_sub(h).filter(|&a| a >= body.y);
+        let below = Some(y + 1).filter(|&b| b + h <= body.y + body.height);
+        area.y = above.or(below).unwrap_or(area.y);
+    }
     f.render_widget(Clear, area);
-    f.render_widget(
-        Paragraph::new(Line::from(Span::raw(msg.to_string()))).block(block(t, Line::from(""))),
-        area,
-    );
+    let lines: Vec<Line> = rows.into_iter().map(Line::from).collect();
+    f.render_widget(Paragraph::new(lines).block(block(t, Line::from(""))), area);
 }
