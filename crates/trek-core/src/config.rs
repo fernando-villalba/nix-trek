@@ -491,19 +491,20 @@ fn changed(p: &Path) -> Option<SystemTime> {
     std::fs::metadata(p).and_then(|m| m.modified()).ok()
 }
 
-/// Has Nix read it. Takes a second or so; builds and downloads nothing.
 /// Where each thing in a list setting is written, when the file writes the
 /// list out as Nix has it.
-fn item_lines(text: &str, s: &Setting) -> Vec<u32> {
+fn item_lines(lists: &crate::syntax::Lists, s: &Setting) -> Vec<u32> {
     let (Some(line), "list") = (s.line, s.value.kind.as_str()) else {
         return Vec::new();
     };
     let all: usize = s.value.text.parse().unwrap_or(s.value.items.len());
-    let mut lines = crate::syntax::list_lines(text, line, all).unwrap_or_default();
+    let last = s.parts().last().copied().unwrap_or_default();
+    let mut lines = lists.lines(line, last, all).unwrap_or_default();
     lines.truncate(s.value.items.len());
     lines
 }
 
+/// Has Nix read it. Takes a second or so; builds and downloads nothing.
 pub fn read_config(config: &Config) -> Result<YourConfig, String> {
     read_config_with(config, false)
 }
@@ -619,8 +620,9 @@ fn assemble(r: Read, dir: &str) -> YourConfig {
         // Names come in alphabetical order.
         settings.sort_by_key(|s| s.line);
         let text = std::fs::read_to_string(&path).unwrap_or_default();
+        let lists = crate::syntax::Lists::of(&text);
         for s in &mut settings {
-            s.item_lines = item_lines(&text, s);
+            s.item_lines = item_lines(&lists, s);
         }
         File {
             name,
