@@ -112,8 +112,10 @@ pub fn find_config(flake: &str, nixos: bool) -> Option<Config> {
         })
     };
     if !flake.is_empty() {
+        // `folder#` names no machine, as for `nixos-rebuild`: the host's.
         return match flake.split_once('#') {
-            Some((dir, name)) => at(dir, name.to_string(), true),
+            Some((dir, name)) if !name.is_empty() => at(dir, name.to_string(), true),
+            Some((dir, _)) => at(dir, host(), false),
             None => at(flake, host(), false),
         };
     }
@@ -1235,6 +1237,20 @@ fn parse_manifest(json: &str) -> HashMap<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_machine_name_counts_only_when_one_is_given() {
+        let named = |flake: &str| match find_config(flake, true) {
+            Some(Config::Flake { dir, exact, .. }) => (dir, exact),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(
+            named("/nonexistent/c#laptop"),
+            ("/nonexistent/c".into(), true)
+        );
+        assert_eq!(named("/nonexistent/c#"), ("/nonexistent/c".into(), false));
+        assert_eq!(named("/nonexistent/c"), ("/nonexistent/c".into(), false));
+    }
 
     fn p(n: &str) -> String {
         format!("/nix/store/{}-{n}", "a".repeat(32))
