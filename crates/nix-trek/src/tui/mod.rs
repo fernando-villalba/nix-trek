@@ -2705,6 +2705,35 @@ mod tests {
     }
 
     #[test]
+    fn a_changed_package_offers_its_own_commands() {
+        let mut a = App::new_with(
+            trek_core::fixture::with_old_generation(),
+            Theme::new(true, true),
+        );
+        a.rebuild_rows();
+        press(&mut a, KeyCode::Char('3'));
+        press(&mut a, KeyCode::Char('d'));
+        let at = a
+            .level()
+            .rows
+            .iter()
+            .position(|r| matches!(r, app::Row::Change(_, Some(_))));
+        a.move_to(at.expect("a change with a path"));
+        let p = a.selected_row().and_then(|r| r.path()).unwrap();
+        let full = a.data.as_ref().unwrap().snapshot.full_path(p);
+        press(&mut a, KeyCode::Char('c'));
+        let m = a.command.as_ref().unwrap();
+        let first = m
+            .items
+            .iter()
+            .find(|i| i.group.ends_with("(selected)"))
+            .unwrap();
+        assert_eq!(first.label, "roots");
+        let cmd = first.shown.command.clone().unwrap();
+        assert!(cmd.contains("--roots") && cmd.contains(&full), "{cmd}");
+    }
+
+    #[test]
     fn generations_compare_and_say_how_to_go_back() {
         let mut a = App::new_with(
             trek_core::fixture::with_old_generation(),

@@ -39,10 +39,9 @@ pub(super) fn shown_for(app: &App) -> Option<Shown> {
             from == root,
         ),
         Some(Row::Recipe(p, _)) => commands::show_recipe(&d.system, &d.snapshot.full_path(*p)),
-        Some(Row::Path(p) | Row::Step(p, ..)) => commands::roots_of(&d.snapshot.full_path(*p)),
-        Some(Row::Package(r)) if r.path.is_some() => {
-            commands::roots_of(&d.snapshot.full_path(r.path?))
-        }
+        // Any other row about a path (a package, a step, a change): what
+        // keeps that path.
+        Some(r) if r.path().is_some() => commands::roots_of(&d.snapshot.full_path(r.path()?)),
         // Every path in a group has the same roots: its biggest path's.
         Some(Row::Group(g)) => match &app.sharing {
             Some(sh) => commands::roots_of(&d.snapshot.full_path(sh.groups[*g as usize].biggest)),
@@ -254,7 +253,8 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
             Some(Row::Holder(_) | Row::Gen(_) | Row::Dep(_)) => "size",
             Some(Row::Step(_, _, Some(_))) => "why",
             Some(Row::Recipe(..)) => "recipe",
-            Some(Row::Path(_) | Row::Package(_) | Row::Step(..) | Row::Group(_)) => "roots",
+            Some(Row::Group(_)) => "roots",
+            Some(r) if r.path().is_some() => "roots",
             _ => "list",
         };
         add(&group, label, first);
