@@ -205,10 +205,24 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
             &t,
             "Nix never deletes what a program is using, and while Nix is at work, what it's working on. Each of these can go once nothing uses it.",
         )],
-        Some(Row::Link(Link::SearchFor)) => vec![para(
-            &t,
-            "The filter only looks at this page. A search looks through everything in your store, and all of nixpkgs.",
-        )],
+        Some(Row::Link(Link::SearchFor)) => {
+            let mut card = vec![para(
+                &t,
+                "The filter only looks at this page. A search looks through everything in your store, and all of nixpkgs.",
+            )];
+            // The config page lists only what you set.
+            if app.level().view == View::Config {
+                let filter = app.level().narrow.filter.to_lowercase();
+                let words: Vec<&str> = filter.split_whitespace().collect();
+                card.push(CardLine::from(""));
+                card.push(para(
+                    &t,
+                    "A setting you haven't set isn't on this page. NixOS lists every one, with what it does:",
+                ));
+                card.push(CardLine::from(super::narrow::options_url(&words)));
+            }
+            card
+        }
         Some(Row::Link(Link::ShowPrograms)) => vec![para(
             &t,
             "Nix keeps whatever a running program uses, but only tells the administrator which program it is. This asks for your password, then has Nix list them. Nothing else runs with it.",

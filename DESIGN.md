@@ -741,7 +741,9 @@ programs; `s` searches everything. It looks at what a row says and where it
 comes from: a package's file or setting, a generation's changes. All the words
 have to match. Rows stay under their headings, and those with nothing left go;
 a heading says how many under it match, before what it says of them all.
-Nothing found: Enter searches everything for the same words. Esc clears it.
+Nothing found: Enter searches everything for the same words; on Config,
+which lists only what you set, it also gives search.nixos.org's address
+for those words, where every setting is. Esc clears it.
 
 - Not on Clean up: what is ticked out of sight would still be deleted. Not
   on home or Space, which are short.

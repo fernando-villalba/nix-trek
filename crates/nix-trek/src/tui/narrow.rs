@@ -118,9 +118,24 @@ pub(super) fn narrow(
     let mut rows = only(rows, matches);
     if rows.is_empty() {
         rows.push(Row::Note("nothing on this page matches".into()));
+        // A setting you haven't set yet isn't on the page: say where they
+        // all are. A plain address works over SSH too. Short, to fit: the
+        // inspector has it whole, to open.
+        if *view == View::Config {
+            let url = options_url(&asked).replace("https://", "");
+            rows.push(Row::Note(
+                "not set yet? NixOS lists every setting at".into(),
+            ));
+            rows.push(Row::Note(url));
+        }
         rows.push(Row::Link(Link::SearchFor));
     }
     rows
+}
+
+/// Where NixOS lists every setting, searched for these words.
+pub fn options_url(words: &[&str]) -> String {
+    format!("https://search.nixos.org/options?query={}", words.join("+"))
 }
 
 /// The rows that match, each under the headings it had.

@@ -2900,6 +2900,34 @@ mod tests {
     }
 
     #[test]
+    fn a_setting_not_set_yet_says_where_to_look_it_up() {
+        let mut a = app();
+        a.config = Some(trek_core::installed::Config::File);
+        press(&mut a, KeyCode::Char('5'));
+        a.on_msg(app::Msg::Settings(Box::new(
+            Ok(trek_core::config::sample()),
+        )));
+        press(&mut a, KeyCode::Char('/'));
+        typed(&mut a, "hardware bluetooth");
+        let s = render(&mut a, 137, 41);
+        assert!(
+            s.contains("│   search.nixos.org/options?query=hardware+bluetooth"),
+            "{s}"
+        );
+        // Whole, to open, in the inspector.
+        assert!(
+            s.contains("https://search.nixos.org/options?query=hardware+bluetooth"),
+            "{s}"
+        );
+        // Not on other pages: what they list isn't options.
+        press(&mut a, KeyCode::Enter);
+        press(&mut a, KeyCode::Char('2'));
+        press(&mut a, KeyCode::Char('/'));
+        typed(&mut a, "zzzz");
+        assert!(!render(&mut a, 137, 41).contains("search.nixos.org"));
+    }
+
+    #[test]
     fn a_setting_that_does_nothing_doesnt_say_it_overrules() {
         let mut a = app();
         a.config = Some(trek_core::installed::Config::File);
