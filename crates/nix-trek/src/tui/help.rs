@@ -788,8 +788,17 @@ fn topics(
             }
             View::Installed => vec![add_remove(d, rebuild), not_all(d), profile()],
             View::Space => vec![root(d), garbage(d), frees(d), store(d)],
-            View::Generations => vec![generation(hist), profile(), going_back(d), frees(d)],
-            View::AllRoots | View::Category(_) => vec![root(d), frees(d), generation(hist)],
+            // Their sizes count recipes too.
+            View::Generations => vec![
+                generation(hist),
+                profile(),
+                going_back(d),
+                frees(d),
+                recipe(),
+            ],
+            View::AllRoots | View::Category(_) => {
+                vec![root(d), frees(d), generation(hist), recipe()]
+            }
             View::Group(..) | View::Shared | View::Frees(_) => vec![frees(d), root(d), garbage(d)],
             View::Next => vec![updating(d), previewing(), nixpkgs(), generation(hist)],
             View::Config => vec![options(), config_files(), changing(rebuild), inputs()],

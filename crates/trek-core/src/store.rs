@@ -130,7 +130,7 @@ impl CameFrom {
             CameFrom::Cache(s) => s,
             CameFrom::Built => "built on this machine",
             CameFrom::Files => "files, not a build",
-            CameFrom::Copied => "copied here, unsigned",
+            CameFrom::Copied => "copied here, no signature",
         }
     }
 
