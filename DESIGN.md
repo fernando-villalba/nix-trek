@@ -1487,7 +1487,9 @@ An update is **your next generation**, so that's where it is: the row
   running system's `sw` refers to, against what the config's would (each
   package's outputs as `buildEnv` picks them, `doc` and all, and what they
   bring along); the same `sw` means the same packages, and a package `sw`
-  would link nothing of (a font in `systemPackages`) is in neither. Enter
+  would link nothing of (a font in `systemPackages`) is in neither. A file
+  in /etc that is a folder of `sw` (terminfo) changes with the packages,
+  which say so already: it isn't listed apart. Enter
   always reads it again, since
   a config can be edited at any time, and it works without a network.
   What users are given counts too, with Home Manager's packages one by one

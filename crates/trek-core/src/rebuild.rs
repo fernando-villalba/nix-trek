@@ -140,6 +140,7 @@ pub(crate) fn difference(
         next.whole.unwrap_or_default(),
     );
     whole_folders(&mut was.files, &mut will.files);
+    within_packages(&mut was, &mut will);
     let mut r = Rebuild {
         applied: will.system.as_ref().map(|s| Some(s) == was.system.as_ref()),
         unknown_to_git,
@@ -161,6 +162,28 @@ pub(crate) fn difference(
     }
     p.rebuild = Some(r);
     p
+}
+
+/// A file that is a folder of the system's packages on both sides
+/// (`terminfo`) changes with them: the packages say it already.
+fn within_packages(was: &mut Whole, will: &mut Whole) {
+    let (Some(a), Some(b)) = (&was.path, &will.path) else {
+        return;
+    };
+    let within = |v: &str, sw: &str| {
+        v.strip_prefix(sw)
+            .is_some_and(|r| r.is_empty() || r.starts_with('/'))
+    };
+    let names: Vec<String> = was
+        .files
+        .iter()
+        .filter(|(n, v)| within(v, a) && will.files.get(*n).is_some_and(|w| within(w, b)))
+        .map(|(n, _)| n.clone())
+        .collect();
+    for n in names {
+        was.files.remove(&n);
+        will.files.remove(&n);
+    }
 }
 
 /// NixOS can fill a folder from a pattern, `…-tmpfiles.d/*`: that counts as
@@ -556,6 +579,26 @@ mod tests {
         let p = difference(now, next, None, vec![]);
         assert!(p.changes.is_empty(), "{:?}", p.changes);
         assert_eq!(p.rebuild.unwrap().applied, Some(false));
+    }
+
+    #[test]
+    fn a_folder_of_the_packages_is_said_by_them() {
+        let with = |sw: &str| Whole {
+            path: Some(sw.into()),
+            files: named(&[
+                ("terminfo", &format!("{sw}/share/terminfo")),
+                ("dbus-1", &format!("/nix/store/x-dbus-{sw}")),
+            ]),
+            ..Whole::default()
+        };
+        let (mut was, mut will) = (
+            with("/nix/store/a-system-path"),
+            with("/nix/store/b-system-path"),
+        );
+        within_packages(&mut was, &mut will);
+        let all = pieces(PieceKind::File, &was.files, &will.files, &BTreeSet::new());
+        let got: Vec<_> = all.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(got, ["dbus-1"]);
     }
 
     #[test]
