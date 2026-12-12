@@ -598,15 +598,17 @@ fn your_config(run: &Run) -> ExitCode {
     let Some(config) = trek_core::installed::find_config(run.settings.get("flake"), nixos) else {
         return run.fail("no_config", &no_config(nixos, READING));
     };
-    match trek_core::config::read_config(&config) {
-        Ok(yours) => {
-            let doc = report::ConfigDoc {
-                schema: report::SCHEMA,
-                nix_trek_version: report::VERSION,
-                generated_at: trek_core::load::now(),
-                flake: trek_core::inputs::Flake::read(&config),
-                config: yours,
-            };
+    run.progress("reading your config: this can take a few seconds…");
+    let read = trek_core::config::read_config(&config).map(|yours| report::ConfigDoc {
+        schema: report::SCHEMA,
+        nix_trek_version: report::VERSION,
+        generated_at: trek_core::load::now(),
+        flake: trek_core::inputs::Flake::read(&config),
+        config: yours,
+    });
+    run.progress("");
+    match read {
+        Ok(doc) => {
             run.print(&doc, || cli::config(&doc, &run.painter, run.plain));
             ExitCode::SUCCESS
         }
@@ -715,7 +717,12 @@ fn installed(run: &Run, config: bool) -> Result<ExitCode, ExitCode> {
     let l = run.load_with_roots()?;
     let flake = run.settings.get("flake");
     let config = match config.then(|| installed::find_config(flake, l.system.nixos)) {
-        Some(Some(c)) => Some(installed::read_config(&c)),
+        Some(Some(c)) => {
+            run.progress("reading your config, to say who asked for what…");
+            let read = installed::read_config(&c);
+            run.progress("");
+            Some(read)
+        }
         // A flake was named, and can't be read here: say so.
         Some(None) if !l.system.nixos && !flake.is_empty() => Some(Err(no_config(false, READING))),
         _ => None,
