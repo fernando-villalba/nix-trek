@@ -163,7 +163,9 @@ impl App {
         self.push(View::Cleanup);
         if theirs {
             self.toast(
-                "that one is in a folder that isn't yours: a cleanup here leaves it alone".into(),
+                "a cleanup here leaves that one alone: nix-trek can't be sure only you can \
+                 change its folder"
+                    .into(),
             );
         }
         if let Some(i) = project {

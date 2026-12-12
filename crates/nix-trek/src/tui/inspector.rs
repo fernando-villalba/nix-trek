@@ -538,7 +538,11 @@ pub(super) fn verdict(d: &Loaded, i: usize) -> String {
                 RootKind::BuildResult => "A result link from a build",
                 _ => "A dev shell",
             };
-            format!("{what}, in a folder that isn't yours, so a cleanup here leaves it alone.")
+            format!(
+                "{what}, in a folder nix-trek can't be sure only you can change (another \
+                 person's, one others can write to, or one reached through a link), so a \
+                 cleanup here leaves it alone."
+            )
         }
         RootKind::BuildResult => {
             "A result link from a build. Without it, a cleanup can delete what it holds. x adds it to one.".into()
@@ -858,10 +862,16 @@ mod tests {
                 .unwrap();
             verdict(&d, i)
         };
-        let (mine, theirs) = (said(&link), said("/srv/bob/proj/result"));
+        // Yours, but reached through a linked folder.
+        std::os::unix::fs::symlink(&dir, dir.join("through")).unwrap();
+        let through = dir.join("through/result").to_string_lossy().into_owned();
+        let (mine, theirs, linked) = (said(&link), said("/srv/bob/proj/result"), said(&through));
         let _ = std::fs::remove_dir_all(&dir);
         assert!(mine.ends_with("x adds it to one."), "{mine}");
-        assert!(theirs.contains("isn't yours"), "{theirs}");
+        for v in [theirs, linked] {
+            assert!(v.contains("can't be sure only you can change"), "{v}");
+            assert!(!v.contains("isn't yours"), "{v}");
+        }
     }
 
     #[test]

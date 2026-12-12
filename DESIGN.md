@@ -626,7 +626,8 @@ definition of `environment.systemPackages`, the file it is in.
   can change: no linked folder on the way, every folder above yours or
   root's, none writable by others unless sticky like /tmp. Otherwise another
   user could make a link of yours look like theirs. Checked again just
-  before `rm`.
+  before `rm`. One left out says it's in a folder nix-trek can't be sure
+  only you can change, which covers a linked folder of your own too.
 - Pasted text is text, never keys: a `y` in a paste mustn't answer the
   question. Ctrl or alt with a letter does nothing but ctrl-c. "Copy the
   commands" joins them with `&&`, so a paste stops at the first that fails.
