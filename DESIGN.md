@@ -1462,7 +1462,8 @@ An update is **your next generation**, so that's where it is: the row
   release, the newest release that is out and, last, unstable, with what
   moving there means: it's an option, not the next step. A release whose
   support has ended (a month after the next one is out, by the same date
-  Config goes by) is said to get no more updates. A flake's nixpkgs is the
+  Config goes by; while the next one is late, not until it's out) is said
+  to get no more updates. A flake's nixpkgs is the
   input called `nixpkgs`, whatever its address (else the one whose address
   says nixpkgs); one that follows another input's is that one, and is
   overridden and updated there (`cfg/nixpkgs`). A flake is fetched the way its
@@ -1535,7 +1536,10 @@ An update is **your next generation**, so that's where it is: the row
 - **Never by itself.** Not even the check: home only says how old your
   nixpkgs is, from its date, once that is a month, or, as a warning in its
   place, that the release running gets no more updates (its name says the
-  release, and the date its support ends follows from that).
+  release, and the date its support ends follows from that). Asking
+  nobody, home goes by that date alone: it can't know that the next
+  release is late, which a check would, so in that rare case the two
+  can disagree.
 - **What it leaves:** a copy of nixpkgs in the store (about 190 MiB, named
   "nixpkgs-26.11"), as garbage, and a compressed one in `~/.cache/nix`,
   which no cleanup removes.
