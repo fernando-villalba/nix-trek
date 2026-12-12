@@ -117,7 +117,7 @@ impl App {
 
     pub(super) fn got_settings(&mut self, r: Result<YourConfig, String>) {
         self.yours.reading = false;
-        self.name_selections();
+        self.name_moved_selections();
         match r {
             Ok(c) => {
                 self.yours.read = Some(Arc::new(c));

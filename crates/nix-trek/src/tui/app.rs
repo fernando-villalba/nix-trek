@@ -907,7 +907,7 @@ impl App {
                     fp.follow_new(&self.watcher.fingerprint());
                 }
                 let l = Arc::new(l);
-                self.name_selections();
+                self.name_moved_selections();
                 let before = self
                     .data
                     .as_ref()
@@ -1198,16 +1198,37 @@ impl App {
                 let g = self.sharing.as_ref()?.groups.get(*g as usize)?;
                 format!("group {}", d.snapshot.base_name(g.biggest))
             }
+            Row::Link(l) => format!("link {l:?}"),
+            Row::Bucket(b) => format!("bucket {b:?}"),
+            Row::Input(i) => format!("input {}", self.yours.flake.as_ref()?.inputs.get(*i)?.name),
+            Row::Worry(i) => format!("worry {}", self.yours.flake.as_ref()?.inputs.get(*i)?.name),
+            Row::Copies(i) => format!("copies {}", self.yours.flake.as_ref()?.copies.get(*i)?.what),
             r => d.snapshot.base_name(r.path()?).to_string(),
         })
     }
 
     /// Notes what the cursor is on, on every page of the trail.
     pub(super) fn name_selections(&mut self) {
+        self.name_cursors(false);
+    }
+
+    /// The same before the rows change under them (a reading, the config
+    /// read), leaving out cursors still where their page put them: such a
+    /// page starts where it would with the new rows.
+    pub(super) fn name_moved_selections(&mut self) {
+        self.name_cursors(true);
+    }
+
+    fn name_cursors(&mut self, moved: bool) {
+        let d = self.data.as_ref();
+        let start = |l: &Level| d.is_some_and(|d| moved && l.selected == first_row(d, l));
         let on: Vec<Option<String>> = self
             .stack
             .iter()
-            .map(|l| self.row_name(l.rows.get(l.selected)?))
+            .map(|l| match start(l) {
+                true => None,
+                false => self.row_name(l.rows.get(l.selected)?),
+            })
             .collect();
         for (l, name) in self.stack.iter_mut().zip(on) {
             // Not found again yet, maybe.
@@ -1695,6 +1716,9 @@ impl App {
             self.clear_filter();
             return;
         }
+        // A reading while a trail is parked leaves its rows as they were:
+        // the cursors go back by name, not by row number.
+        self.name_moved_selections();
         let current = std::mem::take(&mut self.stack);
         let restored = self
             .parked
@@ -1704,6 +1728,7 @@ impl App {
         self.stack = restored;
         self.tab = tab;
         self.rebuild_rows();
+        self.select_named();
         self.want_config();
         self.want_settings();
     }

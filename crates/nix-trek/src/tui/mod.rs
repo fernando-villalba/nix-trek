@@ -2041,6 +2041,37 @@ mod tests {
     }
 
     #[test]
+    fn a_reading_leaves_cursors_where_they_were_on_every_tab() {
+        let mut a = app();
+        let on = |a: &App| match a.selected_row() {
+            Some(app::Row::Holder(h)) => {
+                let d = a.data.as_ref().unwrap();
+                let t = d.analysis.holders[*h].target;
+                d.snapshot.display_name(t).to_string()
+            }
+            r => format!("{r:?}"),
+        };
+        // Every root, on the last: one more root comes in above it.
+        to_roots(&mut a);
+        let rows = &a.level().rows;
+        let last = rows.iter().rposition(|r| matches!(r, app::Row::Holder(_)));
+        a.move_to(last.unwrap());
+        let was = on(&a);
+        // Read again while another tab is on screen.
+        press(&mut a, KeyCode::Char('1'));
+        a.reload_with(trek_core::fixture::with_old_generation());
+        press(&mut a, KeyCode::Char('4'));
+        assert_eq!(on(&a), was);
+        // The cleanup's button stays the button.
+        let mut a = app();
+        press(&mut a, KeyCode::Char('x'));
+        press(&mut a, KeyCode::End);
+        assert_eq!(a.selected_row(), Some(&app::Row::Link(app::Link::CleanNow)));
+        a.reload_with(trek_core::fixture::with_old_generation());
+        assert_eq!(a.selected_row(), Some(&app::Row::Link(app::Link::CleanNow)));
+    }
+
+    #[test]
     fn a_reading_asked_for_while_one_is_under_way_follows_it() {
         let mut a = app();
         // As when sudo has just been given: the reading under way doesn't
