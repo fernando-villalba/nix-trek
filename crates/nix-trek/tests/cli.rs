@@ -37,3 +37,29 @@ fn a_bad_setting_doesnt_hide_help_or_the_version() {
     assert_eq!(status.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&status.stderr).contains("color = `purple`"));
 }
+
+/// A full disk: Linux's /dev/full (macOS has nothing like it).
+#[cfg(target_os = "linux")]
+#[test]
+fn nowhere_to_print_is_said_not_a_crash() {
+    for args in [
+        &["--help"][..],
+        &["-V"],
+        &["settings"],
+        &["settings", "--json"],
+    ] {
+        let full = std::fs::OpenOptions::new()
+            .write(true)
+            .open("/dev/full")
+            .unwrap();
+        let o = Command::new(env!("CARGO_BIN_EXE_nix-trek"))
+            .env("XDG_CONFIG_HOME", "/nonexistent/nix-trek-test")
+            .args(args)
+            .stdout(full)
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert_eq!(o.status.code(), Some(1), "{args:?}: {err}");
+        assert!(err.contains("couldn't print the answer"), "{args:?}: {err}");
+    }
+}

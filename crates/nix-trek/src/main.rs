@@ -457,11 +457,11 @@ fn main() -> ExitCode {
     // Neither needs a setting, so a bad one mustn't hide them.
     match args.cmd {
         Cmd::Help => {
-            println!("{HELP}");
+            say(&format!("{HELP}\n"));
             return ExitCode::SUCCESS;
         }
         Cmd::Version => {
-            println!("nix-trek {}", report::VERSION);
+            say(&format!("nix-trek {}\n", report::VERSION));
             return ExitCode::SUCCESS;
         }
         _ => {}
@@ -573,26 +573,26 @@ fn show_settings(run: &Run) -> ExitCode {
         return ExitCode::SUCCESS;
     }
     let file = settings::config_file();
-    println!(
-        "config file: {}",
+    let mut out = format!(
+        "config file: {}\n\n",
         match (&settings.file, &file) {
             (Some(f), _) => format!("{} (in use)", f.display()),
             (None, Some(f)) => format!("{} (not present; that's fine)", f.display()),
             (None, None) => "none".into(),
         }
     );
-    println!();
     for s in SETTINGS {
         let e = settings.entry(s.key);
-        println!(
-            "{:<8} {:<28} from {:<12} [{}]",
+        out += &format!(
+            "{:<8} {:<28} from {:<12} [{}]\n         {}\n",
             s.key,
             e.value,
             e.origin.label(),
-            env_name(s.key)
+            env_name(s.key),
+            s.help
         );
-        println!("         {}", s.help);
     }
+    say(&out);
     ExitCode::SUCCESS
 }
 
@@ -602,7 +602,7 @@ fn open_app(run: Run) -> ExitCode {
         let keys = std::env::var("NIX_TREK_KEYS").unwrap_or_default();
         return match tui::snapshot(run.opts, &size, &keys, flake) {
             Ok(text) => {
-                print!("{text}");
+                say(&text);
                 ExitCode::SUCCESS
             }
             Err(e) => fail(false, "snapshot", &e, 1),
@@ -675,7 +675,7 @@ fn cleanup(
         Go::Run => {}
         Go::Ask if agreed() => {}
         Go::Ask => {
-            println!("Nothing was deleted.");
+            say("Nothing was deleted.\n");
             return Ok(ExitCode::SUCCESS);
         }
         Go::NobodyToAsk => {
@@ -921,8 +921,7 @@ fn update_list(quiet: bool) -> Result<trek_core::nixpkgs::Packages, String> {
 
 /// Asks on the terminal.
 fn agreed() -> bool {
-    print!("\nClean up now? [y/N] ");
-    let _ = std::io::stdout().flush();
+    say("\nClean up now? [y/N] ");
     let mut s = String::new();
     let _ = std::io::stdin().read_line(&mut s);
     matches!(s.trim().to_lowercase().as_str(), "y" | "yes")
@@ -979,19 +978,19 @@ fn run_cleanup(plan: &trek_core::cleanup::Plan) -> ExitCode {
     match r {
         // What Nix had half deleted can't be counted.
         Ok(p) if p.paths == 0 && plan.unfinished => {
-            println!("The last cleanup is finished.");
+            say("The last cleanup is finished.\n");
             ExitCode::SUCCESS
         }
         Ok(_) if plan.deletes_nothing() => {
-            println!("The boot menu is up to date.");
+            say("The boot menu is up to date.\n");
             ExitCode::SUCCESS
         }
         Ok(p) => {
-            println!(
-                "Freed {}: deleted {}.",
+            say(&format!(
+                "Freed {}: deleted {}.\n",
                 bytes(p.bytes),
                 plural(p.paths as u64, "path", "paths")
-            );
+            ));
             ExitCode::SUCCESS
         }
         Err(f) => {
@@ -1018,8 +1017,8 @@ fn watch_status(run: &Run) -> ExitCode {
                     if run.json {
                         print_json(&report::status(&l), false);
                     } else {
-                        print!("{}", cli::status(&l, &run.painter, run.plain));
-                        println!("{}", "─".repeat(40));
+                        let text = cli::status(&l, &run.painter, run.plain);
+                        say(&format!("{text}{}\n", "─".repeat(40)));
                     }
                     watcher.follow(&l.roots);
                     fp.follow_new(&watcher.fingerprint());
@@ -1028,7 +1027,6 @@ fn watch_status(run: &Run) -> ExitCode {
                     let _ = run.fail("load", &e);
                 }
             }
-            let _ = std::io::stdout().flush();
             // Taken before it read: what changed meanwhile is read again.
             last = Some(fp);
         }
