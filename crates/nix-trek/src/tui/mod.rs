@@ -2668,7 +2668,8 @@ mod tests {
         assert!(s.contains("jq"), "{s}");
         press(&mut a, KeyCode::Enter);
         assert_eq!(a.stack.len(), 1);
-        assert!(render(&mut a, 137, 41).contains("nixos-rebuild switch"));
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("The next rebuild"), "{s}");
         for key in ['w', 'b'] {
             press(&mut a, KeyCode::Char(key));
             let said = a.toast.as_ref().map(|t| t.0.clone()).unwrap_or_default();
@@ -2839,6 +2840,15 @@ mod tests {
         assert!(s.contains("again: nix-env -e NAME"), "{s}");
         let s = help_opened(&mut a, '3');
         assert!(s.contains("Your profile: nix-env --rollback"), "{s}");
+        // A flake elsewhere: the rebuild names it.
+        a.config = Some(trek_core::installed::Config::Flake {
+            dir: "/home/me/cfg".into(),
+            name: "pc".into(),
+            exact: false,
+        });
+        let s = help_opened(&mut a, '2');
+        assert!(s.contains("run: sudo nixos-rebuild switch --flake"), "{s}");
+        assert!(s.contains("'/home/me/cfg#pc'"), "{s}");
     }
 
     #[test]

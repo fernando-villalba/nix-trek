@@ -164,7 +164,7 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
                     Line::from(""),
                     para(
                         &t,
-                        "Your config has it, but the running system doesn't. The next `sudo nixos-rebuild switch` installs it.",
+                        "Your config has it, but the running system doesn't. The next rebuild installs it.",
                     ),
                     Line::from(""),
                 ],

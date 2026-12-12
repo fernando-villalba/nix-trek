@@ -131,7 +131,13 @@ impl App {
             Why::Command(c) => Some(c.as_str()),
             _ => None,
         };
-        commands::ways(&d.system, &l.get(i), command)
+        let rebuild = commands::rebuild("switch", self.config.as_ref(), self.machine());
+        commands::ways(
+            &d.system,
+            &l.get(i),
+            command,
+            Some(&format!("sudo {rebuild}")),
+        )
     }
 
     /// ⏎ or `c` on it: pick a command to copy.

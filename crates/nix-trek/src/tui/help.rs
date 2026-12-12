@@ -371,13 +371,15 @@ fn inputs() -> Topic {
     )
 }
 
-fn changing() -> Topic {
+/// `rebuild`: what rebuilds this machine's config (`commands::rebuild`).
+fn changing(rebuild: &str) -> Topic {
     text(
         "How do I change something?",
         vec![
-            "Edit the file (c has the command), then rebuild: sudo nixos-rebuild switch. Nothing \
-             changes until then."
-                .into(),
+            format!(
+                "Edit the file (c has the command), then rebuild: {rebuild}. Nothing changes \
+                 until then."
+            ),
             "To see what it would change first: page 3, \"next\".".into(),
         ],
     )
@@ -534,14 +536,13 @@ fn who_asked() -> Topic {
     )
 }
 
-fn add_remove(d: &Loaded) -> Topic {
+fn add_remove(d: &Loaded, rebuild: &str) -> Topic {
     let mut p = Vec::new();
     if d.system.nixos {
-        p.push(
+        p.push(format!(
             "For the whole system: edit environment.systemPackages in your config, then \
-             run: sudo nixos-rebuild switch"
-                .into(),
-        );
+             run: {rebuild}"
+        ));
     }
     let yours = commands::yours(&d.system);
     p.push(format!("Just for you: {}", yours.add));
@@ -716,18 +717,25 @@ fn all_keys(t: &Theme) -> Topic {
     }
 }
 
-fn topics(t: &Theme, d: Option<&Loaded>, hist: &[Profile], view: &View) -> Vec<Topic> {
+/// `rebuild`: what rebuilds this machine's config, with sudo.
+fn topics(
+    t: &Theme,
+    d: Option<&Loaded>,
+    hist: &[Profile],
+    view: &View,
+    rebuild: &str,
+) -> Vec<Topic> {
     let mut v = match d {
         None => vec![],
         Some(d) => match view {
             View::Home => vec![store(d), generation(hist), root(d), garbage(d)],
-            View::Installed => vec![who_asked(), add_remove(d), not_all(d), profile()],
+            View::Installed => vec![who_asked(), add_remove(d, rebuild), not_all(d), profile()],
             View::Space => vec![root(d), garbage(d), frees(d), store(d)],
             View::Generations => vec![generation(hist), profile(), going_back(d), frees(d)],
             View::AllRoots | View::Category(_) => vec![root(d), frees(d), generation(hist)],
             View::Group(..) | View::Shared | View::Frees(_) => vec![frees(d), root(d), garbage(d)],
             View::Next => vec![updating(d), previewing(), nixpkgs(), generation(hist)],
-            View::Config => vec![options(), config_files(), changing(), inputs()],
+            View::Config => vec![options(), config_files(), changing(rebuild), inputs()],
             View::Compare(..) => vec![generation(hist), going_back(d)],
             View::Cleanup => vec![
                 garbage(d),
@@ -817,7 +825,9 @@ fn split_at_width(s: &str, w: usize) -> (&str, &str) {
 pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
     let t = app.theme;
     let view = app.level().view.clone();
-    let topics = topics(&t, app.data.as_deref(), &app.history, &view);
+    let rebuild = commands::rebuild("switch", app.config.as_ref(), app.machine());
+    let rebuild = format!("sudo {rebuild}");
+    let topics = topics(&t, app.data.as_deref(), &app.history, &view, &rebuild);
     let Some(h) = &mut app.help else { return };
     h.open.resize(topics.len(), false);
     h.selected = h.selected.min(topics.len().saturating_sub(1));

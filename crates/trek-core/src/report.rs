@@ -1319,7 +1319,7 @@ pub fn find_doc(l: &Loaded, list: Option<&crate::nixpkgs::Packages>, query: &str
             broken: p.broken(),
             insecure: p.insecure(),
             unsupported: p.elsewhere(),
-            install: crate::commands::ways(&l.system, &p, command.as_deref())
+            install: crate::commands::ways(&l.system, &p, command.as_deref(), None)
                 .into_iter()
                 .filter_map(|w| {
                     Some(FindInstall {

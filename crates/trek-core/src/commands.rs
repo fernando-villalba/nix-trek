@@ -597,6 +597,25 @@ pub fn shared_groups() -> Shown {
     }
 }
 
+/// `nixos-rebuild <how>` for the config nix-trek reads. A flake is named
+/// with `--flake`: by itself nixos-rebuild finds only /etc/nixos's.
+/// `machine`: which of its machines was read (`YourConfig::machine`).
+pub fn rebuild(
+    how: &str,
+    config: Option<&crate::installed::Config>,
+    machine: Option<&str>,
+) -> String {
+    use crate::installed::Config;
+    match config {
+        Some(Config::Flake { dir, name, .. }) => {
+            let name = machine.unwrap_or(name);
+            let at = quote(&format!("{dir}#{name}"));
+            format!("nixos-rebuild {how} --flake {at}")
+        }
+        _ => format!("nixos-rebuild {how}"),
+    }
+}
+
 /// `nix profile`'s word for installing, or `None` when flakes are off here
 /// and it's nix-env. Renamed `add` in 2.30; Lix, whose versions start at
 /// 2.90, kept `install`.
@@ -656,8 +675,14 @@ pub struct Way {
 }
 
 /// Every way to get a package, the least lasting first. `command`: the one
-/// you were looking for.
-pub fn ways(sys: &System, p: &crate::nixpkgs::Package, command: Option<&str>) -> Vec<Way> {
+/// you were looking for. `rebuild`: what rebuilds this machine's NixOS
+/// config, with sudo (`rebuild`), when that's known.
+pub fn ways(
+    sys: &System,
+    p: &crate::nixpkgs::Package,
+    command: Option<&str>,
+    rebuild: Option<&str>,
+) -> Vec<Way> {
     const STORE: &str = "downloads it into the store; once nothing needs it, a cleanup takes it \
                          away again";
     const KEEP: &str = "adds it to your profile, as a new generation";
@@ -792,14 +817,17 @@ pub fn ways(sys: &System, p: &crate::nixpkgs::Package, command: Option<&str>) ->
         let (group, what) = match sys.nixos {
             true => (
                 "in your NixOS config, for everyone",
-                "Put this in configuration.nix, then: sudo nixos-rebuild switch",
+                match rebuild {
+                    Some(r) => format!("Put this in your config, then: {r}"),
+                    None => "Put this in your config, then rebuild.".into(),
+                },
             ),
             false => (
                 "in your nix-darwin config, if you use that",
-                "Put this in configuration.nix, then: sudo darwin-rebuild switch",
+                "Put this in configuration.nix, then: sudo darwin-rebuild switch".into(),
             ),
         };
-        config(group, "environment.systemPackages", what, LIST);
+        config(group, "environment.systemPackages", &what, LIST);
     }
     config(
         "in your Home Manager config, if you use that",
@@ -830,15 +858,8 @@ pub fn update(
     const REBUILD: &str = "rebuilds your system, as a new generation";
     let mut out = Vec::new();
     if target.is_some_and(|t| t.kind == crate::update::Kind::Rebuild) {
-        let of = match config {
-            Config::File => String::new(),
-            Config::Flake { dir, name, .. } => {
-                let name = machine.unwrap_or(name);
-                format!(" --flake {}", quote(&format!("{dir}#{name}")))
-            }
-        };
         let mut dry = shown(
-            format!("nixos-rebuild dry-build{of}"),
+            rebuild("dry-build", Some(config), machine),
             None,
             "Lists what a rebuild would build and download. It doesn't say what that changes.",
             vec![],
@@ -846,7 +867,7 @@ pub fn update(
         dry.changes = Some("leaves recipes in the store, as garbage");
         out.push((LOOK, "preview", dry));
         let mut switch = shown(
-            format!("sudo nixos-rebuild switch{of}"),
+            format!("sudo {}", rebuild("switch", Some(config), machine)),
             None,
             "Rebuilds your system with your edits.",
             vec![],
@@ -969,8 +990,7 @@ pub fn update(
                 REBUILD,
             );
         }
-        Config::Flake { dir, name, .. } => {
-            let name = machine.unwrap_or(name);
+        Config::Flake { dir, .. } => {
             let at = quote(dir);
             use std::os::unix::fs::MetadataExt;
             let mine =
@@ -1013,10 +1033,7 @@ pub fn update(
             );
             step(
                 if moves { "3" } else { "2" },
-                format!(
-                    "sudo nixos-rebuild switch --flake {}",
-                    quote(&format!("{dir}#{name}"))
-                ),
+                format!("sudo {}", rebuild("switch", Some(config), machine)),
                 "Rebuilds your system with it.",
                 REBUILD,
             );
@@ -1449,6 +1466,25 @@ mod tests {
     }
 
     #[test]
+    fn a_rebuild_names_a_flake() {
+        use crate::installed::Config;
+        assert_eq!(
+            rebuild("switch", Some(&Config::File), None),
+            "nixos-rebuild switch"
+        );
+        assert_eq!(rebuild("switch", None, None), "nixos-rebuild switch");
+        let flake = Config::Flake {
+            dir: "/home/me/cfg".into(),
+            name: "nix-trek".into(),
+            exact: false,
+        };
+        assert_eq!(
+            rebuild("boot", Some(&flake), Some("box")),
+            "nixos-rebuild boot --flake '/home/me/cfg#box'"
+        );
+    }
+
+    #[test]
     fn the_editor_is_written_out() {
         assert_eq!(editor(None).0, "nano");
         assert_eq!(editor(Some(" ".into())).0, "nano");
@@ -1622,7 +1658,7 @@ mod tests {
         let l = crate::nixpkgs::Packages::sample();
         let get = |q: &str| l.get(l.search(q, 1).0[0].index);
         let all = |s: &System, q: &str, c: Option<&str>| -> Vec<String> {
-            let ways = ways(s, &get(q), c);
+            let ways = ways(s, &get(q), c, None);
             ways.into_iter().filter_map(|w| w.shown.command).collect()
         };
         let mut s = sys(true);
