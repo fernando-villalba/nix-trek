@@ -318,7 +318,7 @@ fn history(t: &Theme, app: &App, w: usize, rows: usize) -> Words {
             n => format!("{} to go back to", plural(n as u64, "version", "versions")),
         };
         let free = super::cleanup::frees_together(&app.groups, p);
-        let older = match free.is_empty() || w < 56 {
+        let older = match free.is_empty() {
             true => older,
             false => format!("{older} · {free}"),
         };
@@ -388,12 +388,17 @@ fn history(t: &Theme, app: &App, w: usize, rows: usize) -> Words {
 }
 
 /// A divider that names what's under it: "your profile  5 packages ────".
+/// The note's parts (" · " between them) go from its end until it fits:
+/// a part is said whole or not at all, so a number keeps its unit.
 pub fn section(t: &Theme, name: &str, note: &str, w: usize) -> Line<'static> {
     let mut v = vec![Span::styled(format!("{name} "), t.accent())];
     let room = section_room(name, w);
-    if !note.is_empty() && room > 8 {
-        let note = super::find::cut(note, room);
-        v.push(Span::styled(format!(" {note} "), t.muted()));
+    let mut parts: Vec<&str> = note.split(" · ").filter(|p| !p.is_empty()).collect();
+    while parts.join(" · ").width() > room {
+        parts.pop();
+    }
+    if !parts.is_empty() {
+        v.push(Span::styled(format!(" {} ", parts.join(" · ")), t.muted()));
     }
     let used: usize = v.iter().map(|s| s.content.width()).sum();
     v.push(Span::styled("─".repeat(w.saturating_sub(used)), t.border()));
@@ -732,5 +737,20 @@ mod tests {
             .map(|l| l.to_string())
             .collect();
         assert!(card.contains(&"~ sshd".to_string()), "{card:?}");
+    }
+
+    #[test]
+    fn a_headings_note_loses_whole_parts_never_half_of_one() {
+        let t = Theme::new(true, true);
+        let note = "1 version to go back to · all 3 old ones: 3.1 GiB";
+        let at = |w| section(&t, "system", note, w).to_string();
+        assert!(at(80).contains("3.1 GiB"), "{}", at(80));
+        let s = at(40);
+        assert!(
+            s.contains("1 version to go back to ") && !s.contains("3.1"),
+            "{s}"
+        );
+        let s = at(20);
+        assert!(!s.contains("version") && !s.contains('…'), "{s}");
     }
 }

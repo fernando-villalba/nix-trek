@@ -542,14 +542,9 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, row: &Row) -> Line<'a> {
     match row {
         Row::SharingHeading => sharing_heading(cx),
         Row::Divider { title, note } => {
-            let note = with_matches(cx, row, note);
             // What comes last is worth least: it goes if there's no room.
-            let fits = |n: &str| title.width() + n.width() + 5 <= w;
-            let note = match note.rsplit_once(" · ") {
-                Some((most, _)) if !fits(&note) => most,
-                _ => &note,
-            };
-            super::home::section(t, &format!("  {title}"), note, w)
+            let note = with_matches(cx, row, note);
+            super::home::section(t, &format!("  {title}"), &note, w)
         }
         Row::Group(g) => group_row(cx, g),
         Row::Insight(_) => Line::default(),
