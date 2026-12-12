@@ -2392,6 +2392,31 @@ mod tests {
     }
 
     #[test]
+    fn a_bar_is_to_scale_with_the_biggest_of_its_kind() {
+        let mut a = app();
+        let d = a.data.clone().unwrap();
+        let glibc = (0..d.snapshot.len() as u32)
+            .map(|p| d.snapshot.base_name(p).to_string())
+            .find(|b| b.ends_with("glibc-2.40"))
+            .unwrap();
+        a.push(app::View::Why(glibc));
+        // A small path under a big root: the path's bar is full, whatever
+        // the root weighs.
+        let cowsay = (0..d.snapshot.len() as u32)
+            .find(|&p| d.snapshot.base_name(p).ends_with("cowsay-3.8.4"));
+        let biggest =
+            (0..d.analysis.holders.len()).max_by_key(|&h| d.analysis.holders[h].closure_bytes);
+        a.stack.last_mut().unwrap().rows = vec![
+            app::Row::Holder(biggest.unwrap()),
+            app::Row::Path(cowsay.unwrap()),
+        ];
+        let s = render(&mut a, 320, 75);
+        let path = s.lines().find(|l| l.contains("● cowsay")).unwrap();
+        let list = path.split('│').nth(1).unwrap();
+        assert!(list.contains('━') && !list.contains('─'), "{s}");
+    }
+
+    #[test]
     fn an_inspector_cut_short_says_there_is_more() {
         let mut a = app();
         press(&mut a, KeyCode::Char('3'));

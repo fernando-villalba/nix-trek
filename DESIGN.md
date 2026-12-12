@@ -359,7 +359,9 @@ was a text card per page: nine lines on a 320×75 screen. The rules since:
   when things arrived was tried and dropped: one big install flattened
   the rest, and it answered no question.)
 - **Bars fill the gap between a name and its number,** so the eye has
-  something to follow, where there's room; names come first.
+  something to follow, where there's room; names come first. A bar is to
+  scale with the biggest of its kind on the page: roots with roots, paths
+  with paths.
 - **Every page gets a map of what it is about:** the
   store (space, roots), what a path needs, what removing a root frees,
   what's already here for a build. The cursor lights up its part.

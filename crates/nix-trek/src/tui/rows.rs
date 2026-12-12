@@ -349,14 +349,40 @@ pub(super) struct RowCtx<'a> {
     pub have: Option<&'a std::sync::Arc<report::Have>>,
     /// The root the cursor is on: the groups it is in are marked.
     pub focus: Option<usize>,
-    /// The biggest row's size: the length of a full bar.
-    pub max: u64,
+    /// The biggest row's size of each kind (`Bar`): the length of a full
+    /// bar for that kind.
+    pub max: [u64; BARS],
 }
 
 impl RowCtx<'_> {
-    fn frac(&self, v: u64) -> f64 {
-        v as f64 / self.max as f64
+    fn frac(&self, bar: Bar, v: u64) -> f64 {
+        v as f64 / self.max[bar as usize].max(1) as f64
     }
+}
+
+/// What a row's bar is: a bar is measured against the biggest of its kind
+/// on the page, as a root's size and a path's mean different things.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Bar {
+    Root,
+    Path,
+    Group,
+    Dep,
+    Recipe,
+    Bucket,
+}
+pub(super) const BARS: usize = 6;
+
+pub(super) fn bar_of(row: &Row) -> Option<Bar> {
+    Some(match row {
+        Row::Holder(_) => Bar::Root,
+        Row::Path(_) => Bar::Path,
+        Row::Group(_) => Bar::Group,
+        Row::Dep(_) => Bar::Dep,
+        Row::Recipe(..) => Bar::Recipe,
+        Row::Bucket(_) => Bar::Bucket,
+        _ => return None,
+    })
 }
 
 /// The room a generation's changes keep before a column is added beside
@@ -695,7 +721,7 @@ fn group_row<'a>(cx: &RowCtx<'a>, g: &u32) -> Line<'a> {
             Span::styled("■ ", t.shared()),
             Span::raw(name),
         ],
-        &[(cx.frac(gr.bytes), t.shared())],
+        &[(cx.frac(Bar::Group, gr.bytes), t.shared())],
         vec![
             (Span::raw(bytes(gr.bytes)), 9),
             (Span::styled(format!("{who:<kw$}"), t.shared()), kw),
@@ -1015,7 +1041,7 @@ fn bucket_row<'a>(cx: &RowCtx<'a>, b: &Bucket) -> Line<'a> {
             Span::styled(format!("{indent}{glyph} "), style),
             Span::raw(label),
         ],
-        &[(cx.frac(size), style)],
+        &[(cx.frac(Bar::Bucket, size), style)],
         right,
         w,
     )
@@ -1060,8 +1086,8 @@ fn holder_row<'a>(cx: &RowCtx<'a>, i: &usize) -> Line<'a> {
     }
     // What it frees alone, then what it shares.
     let parts = [
-        (cx.frac(h.frees_alone_bytes), style),
-        (cx.frac(h.shares_bytes), t.shared()),
+        (cx.frac(Bar::Root, h.frees_alone_bytes), style),
+        (cx.frac(Bar::Root, h.shares_bytes), t.shared()),
     ];
     columns_bar(t, left, &parts, right, w)
 }
@@ -1096,7 +1122,7 @@ fn path_row<'a>(cx: &RowCtx<'a>, p: &u32) -> Line<'a> {
         t,
         left,
         recipe,
-        &[(cx.frac(s.nar_size[*p as usize]), style)],
+        &[(cx.frac(Bar::Path, s.nar_size[*p as usize]), style)],
         right,
         w,
     )
@@ -1143,7 +1169,7 @@ fn recipe_row<'a>(cx: &RowCtx<'a>, p: &u32, result: &Option<u64>) -> Line<'a> {
             Span::raw(name.trim_end_matches(".drv").to_string()),
             Span::styled(".drv", t.muted()),
         ],
-        &[(cx.frac(result.unwrap_or(0)), style)],
+        &[(cx.frac(Bar::Recipe, result.unwrap_or(0)), style)],
         vec![(size, 9)],
         w,
     )
@@ -1166,8 +1192,8 @@ fn dep_row<'a>(cx: &RowCtx<'a>, dep: &Dep) -> Line<'a> {
             .chain(path_name(t, d, dep.path))
             .collect(),
         &[
-            (cx.frac(dep.only_via_bytes), style),
-            (cx.frac(rest), t.muted()),
+            (cx.frac(Bar::Dep, dep.only_via_bytes), style),
+            (cx.frac(Bar::Dep, rest), t.muted()),
         ],
         vec![
             (only, 9),

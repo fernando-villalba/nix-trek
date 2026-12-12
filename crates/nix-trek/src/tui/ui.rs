@@ -528,7 +528,15 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
             Some(Row::Holder(h)) => Some(*h),
             _ => None,
         },
-        max: level.rows.iter().map(value).max().unwrap_or(0).max(1),
+        max: {
+            let mut max = [0; super::rows::BARS];
+            for r in &level.rows {
+                if let Some(b) = super::rows::bar_of(r) {
+                    max[b as usize] = max[b as usize].max(value(r));
+                }
+            }
+            max
+        },
     };
     let draw_row = |i: usize| {
         let mut line = row_line(&ctx, &level.rows[i]);
