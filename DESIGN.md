@@ -1322,13 +1322,11 @@ colours shown as plain swatches so they don't suggest a shape.
 | `●` | store path (later: package) | `hello-2.12.3` |
 | `○` | package that isn't in the store | search results |
 | `◉` | generation | `◉ 6 current` |
-| `■` | group of paths | the overview's rows; later `glibc + 311 paths` |
-| `⚙` | systemd unit | `unit-save-hwclock.service` |
-| `◇` | data / source | a copied-in file, `ca` hash, no deriver |
-| `·` | unknown | typed, but not confidently |
+| `■` | group of paths | the overview's rows |
+| `◌` | a generation that isn't there yet | `next`, above the generations |
+| `▲` | something that needs your attention | `▲ wouldn't build`, a warning in the text |
 
-Low-confidence types show the glyph dimmed with a `?` on hover/inspect.
-Plain Unicode only. Nerd Font icons are an optional theme, never required.
+Plain Unicode only.
 
 ### Colour: semantic tokens, not hex codes
 
@@ -1336,17 +1334,18 @@ Plain Unicode only. Nerd Font icons are an optional theme, never required.
 |---|---|
 | `live` | held by a root |
 | `shared` | held by 2+ roots; nobody alone frees it |
-| `garbage` | gc would delete it |
+| `garbage` | a cleanup would delete it |
 | `current` | the generation its profile points to now. Every profile has one, so the label says whose: "(current system)", "(current profile)", "(current channels)". A system the profile points to that isn't running (after `nixos-rebuild boot`) is "starts next", and the one running instead "running" |
-| `risk` | an action would remove something in use |
-| `muted` | commands, hints, units |
+| `warn` | needs your attention, with `▲`: orange, apart from shared's amber and garbage's red |
+| `accent` | what you can act on: links, keys, the box the cursor is on |
+| `muted` | commands, hints, units; on the selected row a lighter grey |
 
-Themes map tokens to colours. Ship two (dark, light) plus one with personality;
-detect `NO_COLOR` and fall back to glyphs + bold. Truecolor gradients in
-meters, with degradation to 256 and 16 colours. On the Linux text console
-(`TERM=linux`, 16 colours) the app draws without colour, where the
-selection is reversed and the map's states are fills, unless colour is
-asked for (`--color always`).
+One dark palette, in truecolor or 256 colours (themes are for later). With
+`NO_COLOR` or `--color never` the app falls back to shapes, fills (`▓`
+kept, `▒` shared, `░` garbage, in the map and its legend) and reverse for
+the selection and the box the cursor is on. The Linux text console
+(`TERM=linux`, 16 colours) gets the same, unless colour is asked for
+(`--color always`).
 
 ### Words and numbers
 
