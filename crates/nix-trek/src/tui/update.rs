@@ -953,7 +953,7 @@ pub fn next_card(app: &App, w: usize) -> Vec<CardLine<'static>> {
     let t = &app.theme;
     let enter = match app.update.check {
         None => "Press Enter to check for updates",
-        Some(_) => "Press Enter to see what would change",
+        Some(_) => "Press Enter to preview updates and changes",
     };
     let mut out = vec![
         CardLine::heading(Span::styled(enter, t.heading())),
@@ -1092,7 +1092,7 @@ pub fn changing(app: &App) -> Vec<u32> {
 
 /// The row that leads here.
 pub fn next_row(t: &Theme, w: usize) -> Line<'static> {
-    let what = "see what would change";
+    let what = "preview updates and changes";
     let room = w.saturating_sub(15);
     Line::from(vec![
         Span::styled("  ◌ ", t.accent()),

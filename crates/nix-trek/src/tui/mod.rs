@@ -3538,7 +3538,7 @@ mod tests {
         // Without a config there is no next one.
         let mut a = app();
         press(&mut a, KeyCode::Char('3'));
-        assert!(!render(&mut a, 137, 41).contains("see what would change"));
+        assert!(!render(&mut a, 137, 41).contains("preview updates and changes"));
     }
 
     /// The cleanup page of a store with one old generation.
