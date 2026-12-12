@@ -290,6 +290,25 @@ impl Snapshot {
             self.labels
                 .insert(id, crate::roots::printable(&label).into());
         }
+        self.name_sources();
+    }
+
+    /// Every other folder Nix calls "source" (a flake input, a folder a
+    /// flake was read from): named by what's in it, as "nix-trek
+    /// (source)". Looks only at its top: flake.nix's description, a
+    /// project file's name, else its first few entries.
+    fn name_sources(&mut self) {
+        for id in 0..self.len() as u32 {
+            if self.display_name(id) != "source" || self.is_derivation(id) {
+                continue;
+            }
+            let dir = std::path::PathBuf::from(self.full_path(id));
+            if let Some(what) = what_folder_is(&dir) {
+                let label = format!("{what} (source)");
+                self.labels
+                    .insert(id, crate::roots::printable(&label).into());
+            }
+        }
     }
 
     pub fn full_path(&self, id: u32) -> String {
@@ -712,6 +731,138 @@ pub fn parse_path_info_json(bytes: &[u8]) -> Result<Vec<RawPath>, String> {
         _ => return Err("unexpected JSON shape from nix path-info".into()),
     }
     Ok(out)
+}
+
+/// What takes the room in a folder: each thing at its top with its size
+/// (what its files hold, links not followed), biggest first, `n` of them.
+/// Walks all of it: seconds for a big build folder, so not on the screen's
+/// own thread.
+pub fn biggest_inside(dir: &std::path::Path, n: usize) -> Vec<(String, u64)> {
+    fn size(p: &std::path::Path) -> u64 {
+        let Ok(m) = std::fs::symlink_metadata(p) else {
+            return 0;
+        };
+        if !m.is_dir() {
+            return m.len();
+        }
+        let Ok(all) = std::fs::read_dir(p) else {
+            return 0;
+        };
+        all.flatten().map(|e| size(&e.path())).sum()
+    }
+    let Ok(all) = std::fs::read_dir(dir) else {
+        return vec![];
+    };
+    let mut out: Vec<(String, u64)> = all
+        .flatten()
+        .map(|e| {
+            let mut name = e.file_name().to_string_lossy().into_owned();
+            if e.file_type().is_ok_and(|t| t.is_dir()) {
+                name.push('/');
+            }
+            (crate::roots::printable(&name), size(&e.path()))
+        })
+        .collect();
+    out.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    out.truncate(n);
+    out
+}
+
+/// What a folder is, from its top alone: its flake's description (up to a
+/// colon, when that leaves a name), the name in its Cargo.toml,
+/// package.json or pyproject.toml, else its first entries. `None`: not a
+/// folder, or empty.
+pub fn what_folder_is(dir: &std::path::Path) -> Option<String> {
+    const SHORT: usize = 32;
+    let short = |s: &str| {
+        let s = s.trim();
+        let s = match s.split_once(':') {
+            Some((name, _)) if !name.trim().is_empty() && name.len() <= SHORT => name.trim(),
+            _ => s,
+        };
+        (!s.is_empty()).then(|| crate::format::ellipsize(s, SHORT))
+    };
+    let read = |name: &str| read_small_file(&dir.join(name), 64 * 1024).ok();
+    // `description = "…";` in flake.nix.
+    if let Some(text) = read("flake.nix") {
+        let parsed = crate::syntax::string_at(&text, "description");
+        if let Some(d) = parsed.as_deref().and_then(short) {
+            return Some(d);
+        }
+    }
+    // `name = "…"` in a [package] or [project] table, `"name": "…"` in
+    // package.json.
+    for (file, key) in [("Cargo.toml", "name"), ("pyproject.toml", "name")] {
+        let Some(text) = read(file) else { continue };
+        let mut table = "";
+        for line in text.lines().map(str::trim) {
+            if line.starts_with('[') {
+                table = line;
+            } else if (table == "[package]" || table == "[project]")
+                && let Some(v) = line.strip_prefix(key).map(str::trim_start)
+                && let Some(v) = v.strip_prefix('=')
+            {
+                return short(v.trim().trim_matches('"'));
+            }
+        }
+    }
+    if let Some(text) = read("package.json")
+        && let Ok(v) = serde_json::from_str::<serde_json::Value>(&text)
+        && let Some(name) = v["name"].as_str().and_then(short)
+    {
+        return Some(name);
+    }
+    let mut entries: Vec<String> = std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            match e.file_type().is_ok_and(|t| t.is_dir()) {
+                true => format!("{name}/"),
+                false => name,
+            }
+        })
+        .filter(|n| !n.starts_with('.'))
+        .collect();
+    entries.sort();
+    let more = entries.len() > 3;
+    entries.truncate(3);
+    (!entries.is_empty()).then(|| entries.join(", ") + if more { "…" } else { "" })
+}
+
+#[cfg(test)]
+mod source_tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_is_named_by_what_is_in_it() {
+        let Some(dir) = crate::fixture::owned_scratch("sources") else {
+            return;
+        };
+        let at = |n: &str| dir.join(n);
+        std::fs::create_dir_all(at("flake/target/debug")).unwrap();
+        std::fs::write(
+            at("flake/flake.nix"),
+            r#"{ description = "nix-trek: see your store"; outputs = _: {}; }"#,
+        )
+        .unwrap();
+        std::fs::write(at("flake/target/debug/big"), vec![0u8; 5000]).unwrap();
+        std::fs::write(at("flake/Cargo.toml"), "x").unwrap();
+        assert_eq!(what_folder_is(&at("flake")).as_deref(), Some("nix-trek"));
+        let inside = biggest_inside(&at("flake"), 5);
+        assert_eq!(inside[0], ("target/".to_string(), 5000));
+        // A Rust project without a flake: its package's name.
+        std::fs::create_dir_all(at("rust")).unwrap();
+        std::fs::write(at("rust/Cargo.toml"), "[package]\nname = \"ripgrep\"\n").unwrap();
+        assert_eq!(what_folder_is(&at("rust")).as_deref(), Some("ripgrep"));
+        // Else its first entries.
+        std::fs::create_dir_all(at("plain/src")).unwrap();
+        for f in ["a", "b", "c"] {
+            std::fs::write(at(&format!("plain/{f}")), "").unwrap();
+        }
+        assert_eq!(what_folder_is(&at("plain")).as_deref(), Some("a, b, c…"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
 
 #[cfg(test)]

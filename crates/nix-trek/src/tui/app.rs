@@ -543,6 +543,8 @@ pub enum Msg {
     Update(u64, Box<update::Answer>),
     /// The list of nixpkgs, read or downloaded.
     List(Result<Box<trek_core::nixpkgs::Packages>, String>),
+    /// What takes the room in a folder in the store (`inside_of`).
+    Inside(u32, Vec<(String, u64)>),
 }
 
 pub struct App {
@@ -649,6 +651,9 @@ pub struct App {
     /// doesn't cover it.
     pub cursor_y: Option<u16>,
     impact_cache: HashMap<u32, Impact>,
+    /// What's at the top of a "source" folder and how big, by path: `None`
+    /// while it's being looked through.
+    inside: HashMap<u32, Option<Vec<(String, u64)>>>,
     /// Graph state for why / needs, built on first use for each snapshot.
     explorer: Option<Explorer>,
     /// True while typing a filter (`/`) or a search (`s`): keys edit it.
@@ -753,6 +758,7 @@ impl App {
             page: 10,
             cursor_y: None,
             impact_cache: HashMap::new(),
+            inside: HashMap::new(),
             explorer: None,
             typing: false,
             tx,
@@ -871,6 +877,9 @@ impl App {
             }
             Msg::Update(round, a) => self.on_update(round, *a),
             Msg::List(r) => self.got_list(r),
+            Msg::Inside(p, v) => {
+                self.inside.insert(p, Some(v));
+            }
             Msg::Cleaned(r) => self.cleaned(*r),
             Msg::Settings(r) => self.got_settings(*r),
             Msg::Config(r) => {
@@ -1007,6 +1016,7 @@ impl App {
                 });
                 self.error = None;
                 self.impact_cache.clear();
+                self.inside.clear();
                 self.explorer = None;
                 let asked = self.answers_ask(seq);
                 match self.rebuild() {
@@ -1839,6 +1849,29 @@ impl App {
     }
 
     // --- impact (cached: one graph walk per selected path) --------------------
+
+    /// For a folder Nix calls "source": what takes the room in it, looked
+    /// through in the background the first time (`None` until then). For
+    /// anything else, `None`.
+    pub fn inside_of(&mut self, path: u32) -> Option<&Vec<(String, u64)>> {
+        let d = self.data.as_ref()?;
+        let s = &d.snapshot;
+        let source = s.base_name(path).ends_with("-source") && !s.is_derivation(path);
+        if !source {
+            return None;
+        }
+        if let std::collections::hash_map::Entry::Vacant(e) = self.inside.entry(path) {
+            e.insert(None);
+            if !self.offline {
+                let (tx, dir) = (self.tx.clone(), s.full_path(path));
+                std::thread::spawn(move || {
+                    let v = trek_core::store::biggest_inside(std::path::Path::new(&dir), 5);
+                    let _ = tx.send(Msg::Inside(path, v));
+                });
+            }
+        }
+        self.inside.get(&path)?.as_ref()
+    }
 
     pub fn impact_of(&mut self, path: u32) -> Option<&Impact> {
         let d = self.data.as_ref()?;

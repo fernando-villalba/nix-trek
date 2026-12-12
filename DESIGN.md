@@ -750,6 +750,25 @@ definition of `environment.systemPackages`, the file it is in.
 - **It reads downwards**: the garbage, the old generations you could tick,
   and the button with the total, which stays in view however long the list
   is. (It first had the button on top, before anything said what it did.)
+- **"source" says what it is** (2026-12-12). Nix calls every flake input
+  and every folder a flake was read from "source", so the map was a wall
+  of boxes of that name. At load, each one is named by what's at its top
+  (`store::what_folder_is`), as "nix-trek (source)": its flake.nix's
+  description, up to a colon; else the name in its Cargo.toml,
+  pyproject.toml or package.json; else its first few entries. nixpkgs
+  keeps its own name (`nixpkgs-25.11`). A directory listing and a small
+  file each: the store still loads in milliseconds. Its inspector lists
+  the biggest things inside, worked out in the background the first time
+  it's selected (a build folder copied by mistake shows as `target/ 9.9
+  GiB`).
+- **A wrapper is the package it wraps** (2026-12-12). Configs often list
+  a wrapper they make around an app (`symlinkJoin` + `wrapProgram`, as in
+  a `useLibsecret` helper): `vscodium-libsecret` around `vscodium`. On
+  Installed a wrapper without a version takes the version of the package
+  whose name its own begins with, and its card says what it wraps; that
+  package's card says it's inside the wrapper, and where the wrapper is
+  listed, when the wrapper is its only user. The update preview names
+  wrappers the same way.
 - **"Garbage"**, one word everywhere, JSON included: it's what Nix people
   call it. "Unused" would be wrong, since old generations are unused and
   not garbage.

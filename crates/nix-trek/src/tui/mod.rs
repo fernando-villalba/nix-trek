@@ -2078,6 +2078,7 @@ mod tests {
                 bytes: 1,
                 takes: 1,
                 origin: None,
+                wraps: None,
             }],
         };
         // ripgrep is in your profile; the config adds it to the system.

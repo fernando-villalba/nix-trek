@@ -195,6 +195,33 @@ fn names_of(path: &ast::Attrpath) -> Vec<String> {
         .collect()
 }
 
+/// A top-level binding's plain string (`description = "…";` in a
+/// flake.nix). `None`: there's none, or it's more than a plain string.
+pub fn string_at(text: &str, name: &str) -> Option<String> {
+    use rnix::ast::HasEntry;
+    let root = rnix::Root::parse(text).tree();
+    let Some(Expr::AttrSet(set)) = root.expr() else {
+        return None;
+    };
+    set.attrpath_values().find_map(|a| {
+        let named = a.attrpath().map(|p| names_of(&p))?;
+        if named != [name.to_string()] {
+            return None;
+        }
+        let Some(Expr::Str(s)) = a.value() else {
+            return None;
+        };
+        let mut out = String::new();
+        for part in s.normalized_parts() {
+            match part {
+                ast::InterpolPart::Literal(l) => out.push_str(&l),
+                ast::InterpolPart::Interpolation(_) => return None,
+            }
+        }
+        Some(out)
+    })
+}
+
 /// The files a module brings in by path: its own top-level `imports`.
 /// Paths as they are on disk, links followed.
 pub fn imports_of(text: &str, folder: &std::path::Path) -> Vec<std::path::PathBuf> {
@@ -369,6 +396,25 @@ fn list_in(e: Expr) -> Option<ast::List> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_flakes_description_is_read_as_written() {
+        let flake =
+            r#"{ description = "nix-trek: see your store"; inputs = {}; outputs = _: {}; }"#;
+        assert_eq!(
+            super::string_at(flake, "description").as_deref(),
+            Some("nix-trek: see your store")
+        );
+        assert_eq!(
+            super::string_at(r#"{ description = "a ${x}"; }"#, "description"),
+            None
+        );
+        assert_eq!(
+            super::string_at("{ outputs = _: {}; }", "description"),
+            None
+        );
+        assert_eq!(super::string_at("not nix {", "description"), None);
+    }
+
     use super::*;
 
     #[test]

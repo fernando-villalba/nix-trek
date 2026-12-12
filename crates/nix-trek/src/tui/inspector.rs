@@ -118,6 +118,10 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
         Some(Row::Found(..)) => app.have(),
         _ => None,
     };
+    let inside = match row {
+        Some(ref r) => r.path().and_then(|p| app.inside_of(p).cloned()),
+        None => None,
+    };
     let Some(d) = &app.data else { return };
     let w = inner.width as usize;
     let lines = match &row {
@@ -289,6 +293,11 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
                     CardLine::from(""),
                 ],
             };
+            // A wrapper your config makes around a package: which.
+            if let Some(w) = i.wraps {
+                let line = kv(&t, "wraps", d.snapshot.display_name(w).to_string());
+                card.insert(card.len().min(2), line);
+            }
             // The list counts all its parts; this card is one of them.
             if i.paths.len() > 1 {
                 let n = plural(i.paths.len() as u64, "path", "paths");
@@ -404,13 +413,53 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
         Some(r) => match r.path() {
             Some(p) => {
                 let mut card = path_card(&t, d, p, impact.as_ref(), w);
-                let items = app.places.iter().flat_map(|p| &p.items);
-                let origin = items
+                // A folder Nix calls "source": what fills it.
+                if let Some(inside) = inside.as_ref().filter(|v| !v.is_empty()) {
+                    card.push(CardLine::from(""));
+                    card.push(CardLine::from(Span::styled("biggest inside", t.muted())));
+                    let nw = inside
+                        .iter()
+                        .map(|(n, _)| n.width())
+                        .max()
+                        .unwrap_or(0)
+                        .min(w / 2);
+                    for (name, size) in inside {
+                        card.push(CardLine::from(format!(
+                            "  {:<nw$}  {}",
+                            trek_core::format::ellipsize(name, nw),
+                            trek_core::format::bytes(*size)
+                        )));
+                    }
+                }
+                let items = || app.places.iter().flat_map(|p| &p.items);
+                let origin = items()
                     .filter(|i| i.paths.contains(&p))
                     .find_map(|i| i.origin.as_ref());
-                if let Some(o) = origin {
-                    let mut why: Vec<CardLine> =
-                        o.long().into_iter().map(|(k, v)| kv(&t, k, v)).collect();
+                // Not listed itself, but inside something that is: a wrapper
+                // your config makes around it (vscodium inside
+                // vscodium-libsecret), its only user.
+                let wrapper = || {
+                    let s = &d.snapshot;
+                    let mut users = d.analysis.gc_preds.succ(p).iter().copied();
+                    let users: Vec<u32> = users
+                        .by_ref()
+                        .filter(|&u| u != p && s.refs.succ(u).contains(&p))
+                        .take(2)
+                        .collect();
+                    let [u] = users[..] else { return None };
+                    let item = items().find(|i| i.paths.contains(&u))?;
+                    Some((s.display_name(u).to_string(), item.origin.as_ref()?))
+                };
+                let why = match origin {
+                    Some(o) => Some((None, o)),
+                    None => wrapper().map(|(w, o)| (Some(w), o)),
+                };
+                if let Some((inside, o)) = why {
+                    let inside = inside.map(|w| kv(&t, "inside", w));
+                    let mut why: Vec<CardLine> = inside
+                        .into_iter()
+                        .chain(o.long().into_iter().map(|(k, v)| kv(&t, k, v)))
+                        .collect();
                     why.push(CardLine::from(""));
                     card.splice(2..2, why);
                 }

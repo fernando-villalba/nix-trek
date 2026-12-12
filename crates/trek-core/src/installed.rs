@@ -1122,6 +1122,10 @@ pub struct Item {
     /// what it would be rid of without them.
     pub takes: u64,
     pub origin: Option<Origin>,
+    /// What it wraps, when it's a wrapper of yours around a package
+    /// (`vscodium-libsecret` around `vscodium-1.143`): it goes by that
+    /// one's version.
+    pub wraps: Option<u32>,
 }
 
 /// Groups of packages, in the order they are shown.
@@ -1207,16 +1211,44 @@ fn items(s: &Snapshot, preds: &Csr, target: u32) -> Vec<Item> {
         ["-man", "-doc", "-info"].iter().any(|e| name.ends_with(e))
     };
     by.into_iter()
-        .map(|(name, (versions, paths))| Item {
-            name,
-            version: versions.into_iter().collect::<Vec<_>>().join(", "),
-            path: paths.iter().copied().max_by_key(|&p| (!manual(p), size(p))),
-            bytes: paths.iter().map(|&p| size(p)).sum(),
-            takes: paths.iter().map(|&p| takes[p as usize]).sum(),
-            paths,
-            origin: None,
+        .map(|(name, (versions, paths))| {
+            let mut version = versions.into_iter().collect::<Vec<_>>().join(", ");
+            let wraps = match version.is_empty() {
+                true => wrapped(s, &name, &paths),
+                false => None,
+            };
+            if let Some(w) = wraps {
+                version = crate::history::package(s.display_name(w)).1;
+            }
+            Item {
+                name,
+                version,
+                path: paths.iter().copied().max_by_key(|&p| (!manual(p), size(p))),
+                bytes: paths.iter().map(|&p| size(p)).sum(),
+                takes: paths.iter().map(|&p| takes[p as usize]).sum(),
+                paths,
+                origin: None,
+                wraps,
+            }
         })
         .collect()
+}
+
+/// A package without a version that wraps one with: a path it refers to
+/// whose name its own begins with (`vscodium-libsecret` →
+/// `vscodium-1.143.17232`). As an update's preview names wrappers.
+fn wrapped(s: &Snapshot, name: &str, paths: &[u32]) -> Option<u32> {
+    paths.iter().find_map(|&p| {
+        s.refs.succ(p).iter().copied().find(|&q| {
+            let (inner, version) = crate::history::package(s.display_name(q));
+            q != p
+                && !version.is_empty()
+                && !s.is_derivation(q)
+                && name
+                    .strip_prefix(&inner)
+                    .is_some_and(|rest| rest.starts_with('-'))
+        })
+    })
 }
 
 /// Everything installed, in groups: what you asked for first.
@@ -1334,6 +1366,7 @@ impl Item {
             bytes: 0,
             takes: 0,
             origin: Some(origin.clone()),
+            wraps: None,
         }
     }
 }
@@ -1830,6 +1863,7 @@ mod tests {
             bytes: 1,
             takes: 1,
             origin: None,
+            wraps: None,
         };
         let mut users = vec![("me".to_string(), vec![item("btop"), item("other")])];
         let wanted = by_user(&mut users, &o);
@@ -1885,6 +1919,7 @@ mod tests {
             bytes: 1,
             takes: 1,
             origin: None,
+            wraps: None,
         };
         let here = || {
             ["jq", "firefox", "nano", "sops", "stray"]
