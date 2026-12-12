@@ -394,7 +394,7 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
             "What each file of your config sets.",
         )),
         View::Cleanup => Some(Shown {
-            changes: Some("deletes all that, once you say yes"),
+            changes: Some("deletes the garbage, once you say yes"),
             ..script(
                 "cleanup".into(),
                 "Shows what a cleanup would delete, then asks. --older-than 30d: old generations too.",
