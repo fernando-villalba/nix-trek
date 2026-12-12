@@ -278,13 +278,26 @@ impl Snapshot {
     pub fn from_database(db_path: &Path) -> Result<Snapshot, String> {
         use rusqlite::{Connection, OpenFlags};
 
-        if !db_path.exists() {
-            return Err(format!("{} does not exist", db_path.display()));
+        let db = db_path.display();
+        if db_path.as_os_str().is_empty() {
+            return Err("no database named: its path is empty".into());
         }
+        if !db_path.exists() {
+            return Err(format!("{db} does not exist"));
+        }
+        if db_path.is_dir() {
+            return Err(format!("{db} isn't a Nix database: it's a folder"));
+        }
+        // Nix keeps the version of its database's layout beside it.
         let schema_file = db_path.with_file_name("schema");
         match std::fs::read_to_string(&schema_file) {
             Ok(v) if v.trim() == KNOWN_SCHEMA => {}
-            Ok(v) => return Err(format!("unknown Nix database schema {}", v.trim())),
+            Ok(v) => return Err(format!("{db}: unknown Nix database schema {}", v.trim())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Err(format!(
+                    "{db} isn't a Nix database: there's no schema file beside it"
+                ));
+            }
             Err(e) => return Err(format!("cannot read {}: {e}", schema_file.display())),
         }
         let uri = format!("file:{}?mode=ro", uri_escape(&db_path.to_string_lossy()));
@@ -558,6 +571,34 @@ pub fn parse_path_info_json(bytes: &[u8]) -> Result<Vec<RawPath>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_database_that_isnt_one_is_named() {
+        let dir = std::env::temp_dir().join(format!("trek-db-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let hosts = dir.join("hosts");
+        std::fs::write(&hosts, "127.0.0.1 localhost\n").unwrap();
+        let err = |p: &Path| Snapshot::from_database(p).err().unwrap();
+        let name = |p: &Path| p.display().to_string();
+        assert_eq!(
+            err(&hosts),
+            format!(
+                "{} isn't a Nix database: there's no schema file beside it",
+                name(&hosts)
+            )
+        );
+        assert_eq!(
+            err(&dir),
+            format!("{} isn't a Nix database: it's a folder", name(&dir))
+        );
+        assert_eq!(err(Path::new("")), "no database named: its path is empty");
+        std::fs::write(dir.join("schema"), "7\n").unwrap();
+        assert_eq!(
+            err(&hosts),
+            format!("{}: unknown Nix database schema 7", name(&hosts))
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     /// A database with Nix's own schema, as far as we read it.
     #[test]
