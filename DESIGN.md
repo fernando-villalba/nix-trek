@@ -441,7 +441,7 @@ Each page answers a question a newcomer would ask out loud:
 |---|---|---|
 | **Home** | how is my system doing? | built: the map, every generation with what it changed, and its "status" in plain sentences. An aggregate, not a menu of the other pages |
 | **Installed** | what do I have, and did I ask for it? | built: your system config, your profile, what came with NixOS, other users (see below) |
-| **Generations** | what can I go back to, and what changed? | built: each generation says what it changed from the one before, in packages. Comparing any two is still to come |
+| **Generations** | what can I go back to, and what changed? | built: each generation says what it changed from the one before, in packages; `d` compares any two |
 | **Space** | what's taking up room, and what can go? | built: the breakdown, with cleaning up, the roots and the sharing map one step in |
 
 What a path needs, what building it takes and why it's here are questions
@@ -831,8 +831,6 @@ columns light up.
 
 - One word: **generation**. The `history` number and the on-disk link name
   are shown beside it, so the three names visibly mean one thing.
-- `d` on two generations: diff, as added / removed / changed with sizes.
-- `x`: delete generation, with a preview of what it frees alone first.
 
 **Going back** (2026-12-11): `c` on a generation leads with the commands to
 switch to it, for a system, a profile, Home Manager, root's channels or your
