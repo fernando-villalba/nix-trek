@@ -1312,6 +1312,29 @@ mod tests {
     }
 
     #[test]
+    fn a_page_whose_root_went_closes_and_says_why() {
+        let l = trek_core::fixture::loaded();
+        let cowsay = (0..l.snapshot.len() as u32)
+            .map(|p| l.snapshot.base_name(p).to_string())
+            .find(|b| b.ends_with("cowsay-3.8.4"))
+            .unwrap();
+        let mut a = App::new_with(l, Theme::new(true, true));
+        a.rebuild_rows();
+        a.push(app::View::Frees(cowsay));
+        // Its result link is removed: cowsay is still there, as garbage.
+        let l = trek_core::fixture::loaded();
+        let roots = l.roots.into_iter().filter(|r| !r.link.ends_with("/result"));
+        let l = trek_core::load::Loaded::from_parts(l.snapshot, roots.collect(), l.system);
+        a.reload_with(l);
+        assert!(!matches!(a.level().view, app::View::Frees(_)));
+        let said = a.toast.as_ref().map(|(s, _)| s.as_str());
+        assert_eq!(
+            said,
+            Some("cowsay-3.8.4 isn't a root any more, so its page closed")
+        );
+    }
+
+    #[test]
     fn the_oldest_in_use_compares_with_the_next_newer() {
         let mut a = App::new_with(trek_core::fixture::loaded(), Theme::new(true, true));
         a.rebuild_rows();

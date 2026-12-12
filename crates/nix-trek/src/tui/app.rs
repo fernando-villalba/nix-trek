@@ -847,11 +847,14 @@ impl App {
                         self.error = None;
                         self.impact_cache.clear();
                         self.explorer = None;
+                        let said = self.toast.as_ref().map(|(_, at)| *at);
                         self.rebuild_rows();
                         self.select_named();
                         self.want_config();
                         self.want_settings();
-                        if !first && self.cleaning.is_none() {
+                        // Unless a page closed, which says so.
+                        let closed = self.toast.as_ref().map(|(_, at)| *at) != said;
+                        if !first && self.cleaning.is_none() && !closed {
                             self.toast("refreshed".into());
                         }
                     }
@@ -960,24 +963,45 @@ impl App {
             self.work_out(&view);
         }
         let Some(d) = &self.data else { return };
-        // Drop levels whose subject disappeared (a path was collected).
+        // Drop levels whose subject disappeared (a path was collected, a
+        // root or a generation deleted), and say why.
         let mut keep = self.stack.len();
+        let name = |b: &str| trek_core::format::brief(trek_core::store::name_of(b), 36);
+        let gone_from_store = |b: &str| {
+            let gone = d.snapshot.lookup(b).is_none();
+            gone.then(|| format!("{} is no longer in the store", name(b)))
+        };
+        let mut why = None;
         for (i, lvl) in self.stack.iter().enumerate() {
-            let gone = match &lvl.view {
-                View::Frees(b)
-                | View::Why(b)
-                | View::Needs(b)
-                | View::NeedsAll(b)
-                | View::Build(b, _) => d.snapshot.lookup(b).is_none(),
-                View::Compare(..) => self.compared.is_none(),
-                _ => false,
+            why = match &lvl.view {
+                View::Frees(b) => gone_from_store(b).or_else(|| {
+                    let t = d.snapshot.lookup(b)?;
+                    let root = d.analysis.holders.iter().any(|h| h.target == t);
+                    (!root).then(|| format!("{} isn't a root any more", name(b)))
+                }),
+                View::Why(b) | View::Needs(b) | View::NeedsAll(b) | View::Build(b, _) => {
+                    gone_from_store(b)
+                }
+                View::Compare(path, old, new) if self.compared.is_none() => {
+                    let p = self.history.iter().find(|p| p.path == *path);
+                    let here =
+                        |n: &u32| p.is_some_and(|p| p.generations.iter().any(|g| g.number == *n));
+                    Some(match [old, new].into_iter().find(|n| !here(n)) {
+                        Some(n) => format!("generation {n} was deleted"),
+                        None => "one of these generations is gone".into(),
+                    })
+                }
+                _ => None,
             };
-            if gone {
+            if why.is_some() {
                 keep = i;
                 break;
             }
         }
         self.stack.truncate(keep.max(1));
+        if let Some(why) = why {
+            self.toast = Some((format!("{why}, so its page closed"), Instant::now()));
+        }
         let ex = &mut self.explorer;
         let sh = self.sharing.as_ref();
         let rows: Vec<(Vec<Row>, Option<usize>)> = self
