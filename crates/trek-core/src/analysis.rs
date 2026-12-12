@@ -127,10 +127,12 @@ pub fn analyse(snap: &Snapshot, roots: &[Root], sys: &System) -> Analysis {
         .into_iter()
         .map(|(target, links)| Holder {
             target,
+            // Its first kind; a running program only when it's nothing else,
+            // as one that has a link of another kind stays when it exits.
             category: links
                 .iter()
                 .map(|&i| roots[i].kind.category())
-                .min()
+                .min_by_key(|&c| (c == Category::RunningPrograms, c))
                 .unwrap(),
             roots: links,
             frees_alone_bytes: 0,
@@ -598,6 +600,25 @@ mod tests {
         assert!(builds.is_some(), "the build-results row must not vanish");
         let link_total: usize = a.categories.iter().map(|c| c.roots).sum();
         assert_eq!(link_total, roots.len());
+    }
+
+    #[test]
+    fn a_link_kept_while_its_program_runs_is_no_running_program() {
+        let (snap, mut roots) = fixture();
+        roots.push(root("/home/u/keep/tool", 'r', "ripgrep"));
+        roots.push(root("/proc/42/exe", 'r', "ripgrep"));
+        let kinds: Vec<Category> = roots[4..].iter().map(|r| r.kind.category()).collect();
+        assert_eq!(kinds, [Category::Other, Category::RunningPrograms]);
+        let a = analyse(&snap, &roots, &sys());
+        let r = snap.lookup(&name('r', "ripgrep")).unwrap();
+        let h = a.holders.iter().find(|h| h.target == r).unwrap();
+        assert_eq!(h.category, Category::Other);
+        // Only a running program, it is one.
+        let (snap, mut roots) = fixture();
+        roots.push(root("/proc/42/exe", 'r', "ripgrep"));
+        let a = analyse(&snap, &roots, &sys());
+        let h = a.holders.iter().find(|h| h.target == r).unwrap();
+        assert_eq!(h.category, Category::RunningPrograms);
     }
 
     #[test]
