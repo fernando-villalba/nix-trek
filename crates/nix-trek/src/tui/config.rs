@@ -34,13 +34,18 @@ pub struct Page {
     /// The times on the files known then: after a failure, one edited since
     /// has another.
     seen: Vec<Option<SystemTime>>,
+    /// After a failure, how long from `tried` until it's tried again with
+    /// no file known edited.
+    rest: Duration,
     /// What it's made from, if it's a flake.
     pub flake: Option<Arc<Flake>>,
 }
 
-/// How long a config that can't be read waits to be read again, when none
-/// of its files known has changed: the mistake may be in one it brings in
-/// that isn't known yet.
+/// How long a config that can't be read waits at least to be read again,
+/// when none of its files known has changed: the mistake may be in one it
+/// brings in that isn't known yet. Longer when reading it takes long: ten
+/// times as long as the reading that failed (several evaluations, half a
+/// minute each on a slow laptop), so Nix isn't kept at it while you mend it.
 const RETRY: Duration = Duration::from_secs(10);
 
 impl Page {
@@ -48,6 +53,13 @@ impl Page {
         self.reading = true;
         self.tried = Some(now);
         self.seen = self.read.as_ref().map(|c| c.times()).unwrap_or_default();
+    }
+
+    /// The reading begun at `tried` failed, at `now`.
+    fn failed(&mut self, e: String, now: SystemTime) {
+        let took = self.tried.and_then(|t| now.duration_since(t).ok());
+        self.rest = (took.unwrap_or_default() * 10).clamp(RETRY, Duration::from_secs(600));
+        self.error = Some(e);
     }
 
     /// Whether to read it again: a file was edited since it was read, or,
@@ -61,7 +73,10 @@ impl Page {
         match (&self.error, self.tried) {
             (Some(_), Some(at)) => {
                 let edited = self.read.as_ref().is_some_and(|c| c.times() != self.seen);
-                edited || now.duration_since(at).is_ok_and(|d| d >= RETRY)
+                edited
+                    || now
+                        .duration_since(at)
+                        .is_ok_and(|d| d >= self.rest.max(RETRY))
             }
             (Some(_), None) => false,
             (None, _) => self.read.as_ref().is_some_and(|c| c.is_stale()),
@@ -108,7 +123,7 @@ impl App {
                 self.yours.read = Some(Arc::new(c));
                 self.yours.error = None;
             }
-            Err(e) => self.yours.error = Some(e),
+            Err(e) => self.yours.failed(e, SystemTime::now()),
         }
         self.rebuild_rows();
         self.select_named();
@@ -709,6 +724,12 @@ mod tests {
         // Nor when it was never read.
         p.read = None;
         assert!(p.due(now + RETRY));
+        // A reading that took half a minute to fail rests five.
+        p.begin(now);
+        p.reading = false;
+        p.failed("undefined variable".into(), now + Duration::from_secs(30));
+        assert!(!p.due(now + Duration::from_secs(60)));
+        assert!(p.due(now + Duration::from_secs(300)));
     }
 
     #[test]

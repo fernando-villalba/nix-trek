@@ -863,7 +863,8 @@ config; it never edits one (`c` has the command).
   it was read). When it can't be read, the error stays, without the page
   jumping, until a reading works: it's read again when a file is edited, and
   every 10 s, as the mistake may be in a file it brings in that isn't known
-  yet. An edit is told by a file's time changing, not by it being later
+  yet; or ten times as long as the failed reading took, so a config that
+  takes long to read doesn't keep Nix at it while it's mended. An edit is told by a file's time changing, not by it being later
   than the clock: a file can carry a time still to come (unpacked, or made
   where the clock is ahead).
 - Names that start the same, three or more in a row, share a heading.
