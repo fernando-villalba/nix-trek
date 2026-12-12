@@ -5,7 +5,7 @@ use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use trek_core::analysis::Impact;
-use trek_core::format::{age, bytes, count, ellipsize, plural};
+use trek_core::format::{age, ago, bytes, count, ellipsize, plural};
 use trek_core::load::{Loaded, now};
 use trek_core::report;
 use trek_core::roots::{RootKind, tilde};
@@ -196,7 +196,12 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
         }
         Some(Row::Bucket(b)) => bucket_card(&t, d, *b, w),
         Some(Row::Holder(i) | Row::Gen(GenRow { holder: i, .. })) => {
-            let mut card = holder_card(&t, d, *i, w);
+            // A generation's, whether on its page or among the roots.
+            let made = app.generation_row().and_then(|g| {
+                let g = app.history.get(g.profile)?.generations.get(g.index)?;
+                g.created
+            });
+            let mut card = holder_card(&t, d, *i, made, w);
             if app.level().view == View::Cleanup
                 && let Some(Row::Gen(g)) = &row
                 && let Some(c) = app.choice(g)
@@ -668,7 +673,14 @@ fn frees_alone(d: &Loaded, h: &trek_core::analysis::Holder) -> String {
     format!("{} ({what})", bytes(h.frees_alone_bytes))
 }
 
-pub(super) fn holder_card<'a>(t: &Theme, d: &Loaded, i: usize, w: usize) -> Vec<Line<'a>> {
+/// `made`: when, for a generation.
+pub(super) fn holder_card<'a>(
+    t: &Theme,
+    d: &Loaded,
+    i: usize,
+    made: Option<u64>,
+    w: usize,
+) -> Vec<Line<'a>> {
     let h = &d.analysis.holders[i];
     let desc = report::describe_holder(d, i);
     let name = d.snapshot.display_name(h.target);
@@ -688,8 +700,11 @@ pub(super) fn holder_card<'a>(t: &Theme, d: &Loaded, i: usize, w: usize) -> Vec<
             "It frees more than \"with deps\", as the recipe it was made from goes too.",
         ));
     }
+    out.push(Line::from(""));
+    if let Some(made) = made {
+        out.push(kv(t, "made", ago(now().saturating_sub(made))));
+    }
     out.extend([
-        Line::from(""),
         kv(t, "frees alone", frees_alone(d, h)),
         kv(
             t,

@@ -2230,6 +2230,20 @@ mod tests {
     }
 
     #[test]
+    fn a_generations_details_say_when_it_was_made() {
+        let mut a = app();
+        press(&mut a, KeyCode::Char('3'));
+        press(&mut a, KeyCode::Down);
+        let (_, g) = a.selected_generation().unwrap();
+        let n = g.number;
+        let at = a.history[0].generations.iter().position(|g| g.number == n);
+        let three_days = trek_core::load::now() - 3 * 86_400;
+        a.history[0].generations[at.unwrap()].created = Some(three_days);
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("│ made            3 days ago"), "{s}");
+    }
+
+    #[test]
     fn the_generation_booted_is_marked_at_every_size() {
         let mut a = app();
         for page in ['3', '1'] {
