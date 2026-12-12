@@ -517,8 +517,8 @@ impl std::fmt::Display for ReadError {
     }
 }
 
-/// A store path's place, if it is somewhere else than /nix/store, and so
-/// would be taken for a path there with a made-up hash.
+/// Whether a store path is somewhere other than /nix/store, and so would be
+/// taken for a path there with a made-up hash.
 fn outside_the_store(path: &str) -> bool {
     path.starts_with('/')
         && !path
