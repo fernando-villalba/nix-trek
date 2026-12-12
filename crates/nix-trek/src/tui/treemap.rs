@@ -253,14 +253,15 @@ fn shade(t: &Theme, s: State, k: f64) -> Color {
     if matches!(t.live, Color::Rgb(..)) {
         match s {
             State::Kept => lerp((64, 142, 108), (48, 92, 80)),
-            State::Shared => lerp((190, 142, 58), (124, 98, 56)),
+            // Dark enough for the white names on it to be read.
+            State::Shared => lerp((140, 104, 42), (110, 88, 52)),
             State::Garbage => lerp((168, 76, 80), (96, 58, 66)),
         }
     } else {
         let pick = |a: u8, b: u8| Color::Indexed(if k < 0.5 { a } else { b });
         match s {
             State::Kept => pick(29, 23),
-            State::Shared => pick(136, 94),
+            State::Shared => pick(94, 58),
             State::Garbage => pick(131, 52),
         }
     }
@@ -890,6 +891,28 @@ mod tests {
         let buf = term.backend().buffer();
         let text: String = buf.content.iter().map(|c| c.symbol()).collect();
         assert!(text.contains("kept · 117 KiB"), "{text}");
+    }
+
+    #[test]
+    fn names_can_be_read_on_the_strongest_shared_box() {
+        // WCAG's contrast, against the names' white (255: 238,238,238).
+        let lum = |c: Color| {
+            let Color::Rgb(r, g, b) = c else { panic!() };
+            let ch = |v: u8| {
+                let v = v as f64 / 255.0;
+                if v <= 0.03928 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * ch(r) + 0.7152 * ch(g) + 0.0722 * ch(b)
+        };
+        let ink = lum(Color::Rgb(238, 238, 238));
+        let t = Theme::new(true, true);
+        // It was 2.5:1, the brightest box on the map.
+        let ratio = (ink + 0.05) / (lum(shade(&t, State::Shared, 0.0)) + 0.05);
+        assert!(ratio >= 4.3, "{ratio}");
     }
 
     #[test]
