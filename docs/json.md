@@ -367,8 +367,10 @@ it would take.
     "changes": [{"name": "git", "old": "2.51.2", "new": "2.56.1", "yours": true,
                  "origin": {"kind": "switch", "option": "programs.git.enable", "file": "configuration.nix"}}],
     "machine": null,
-    "same": 20, "yours_same": 0, "kernel": ["6.18.66", "6.18.67"], "warnings": [], "problems": [], "broken_already": false
+    "same": 20, "yours_same": 0, "kernel": ["6.18.66", "6.18.67"], "warnings": [], "problems": [], "broken_already": false,
+    "rebuild": null
   },
+  "outcome": "listed",
   "cost": {"download_bytes": 340483768, "disk_bytes": 1484919930, "after_cleanup_bytes": 546308096, "downloads": 433,
            "sources": [], "compile": [], "written": 186, "free_bytes": 543569944576},
   "cost_error": null
