@@ -290,12 +290,24 @@ impl Explorer {
 /// Paths whose name contains every word of `query` (case-insensitive):
 /// live first, then biggest first. Returns at most `limit`, and how many
 /// matched in all.
+/// A pasted store path is that path, if it's here, else its name; the
+/// start of a hash (7 letters or more) is also looked for in hashes.
 pub fn search(snap: &Snapshot, a: &Analysis, query: &str, limit: usize) -> (Vec<u32>, usize) {
+    if let Some(base) = crate::store::pasted(query) {
+        return match snap.lookup(base) {
+            Some(v) => (vec![v], 1),
+            None => search(snap, a, crate::store::name_of(base), limit),
+        };
+    }
     let q = query.trim().to_lowercase();
     // Store names have no spaces: "git 2.51" is two words of `git-2.51.2`.
     let words: Vec<&str> = q.split_whitespace().collect();
     let Some(first) = words.first() else {
         return (vec![], 0);
+    };
+    let hash = match words.len() {
+        1 if first.len() >= 7 && crate::store::hash_like(first) => Some(*first),
+        _ => None,
     };
     let mut low = String::new();
     let mut lower = |s: &str| -> (bool, bool) {
@@ -311,12 +323,13 @@ pub fn search(snap: &Snapshot, a: &Analysis, query: &str, limit: usize) -> (Vec<
         if !has && snap.renamed(v) {
             has = lower(crate::store::name_of(snap.base_name(v))).0;
         }
-        if has {
+        let hashed = hash.is_some_and(|h| snap.base_name(v).starts_with(h));
+        if has || hashed {
             hits.push((
                 // What a search is after, before the recipes for it.
                 snap.is_derivation(v),
                 a.mask[v as usize] == 0,
-                !starts,
+                !(starts || hashed),
                 std::cmp::Reverse(snap.nar_size[v as usize]),
                 v,
             ));
@@ -539,5 +552,26 @@ mod tests {
         assert_eq!(names("hello 2.12"), ["hello-2.12", "hello-2.12.drv"]);
         assert_eq!(names("2.12 hello"), names("hello 2.12"));
         assert!(names("hello 9").is_empty());
+    }
+
+    #[test]
+    fn search_takes_a_path_or_a_hash() {
+        let l = fixture::with_a_recipe();
+        let names = |q: &str| {
+            let (hits, _) = search(&l.snapshot, &l.analysis, q, 10);
+            let n = hits.iter().map(|&v| l.snapshot.display_name(v));
+            n.collect::<Vec<_>>()
+        };
+        let h = "h".repeat(32);
+        assert_eq!(
+            names(&format!("/nix/store/{h}-hello-2.12/bin/hello")),
+            ["hello-2.12"]
+        );
+        // Not here: what is, by that name.
+        let k = "k".repeat(32);
+        let other = names(&format!(" /nix/store/{k}-hello-2.12 "));
+        assert_eq!(other, ["hello-2.12", "hello-2.12.drv"]);
+        assert_eq!(names("hhhhhhh"), ["hello-2.12"]);
+        assert!(names("hhhhhh").is_empty());
     }
 }

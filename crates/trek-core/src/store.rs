@@ -395,6 +395,22 @@ fn uri_escape(path: &str) -> String {
     out
 }
 
+/// The store path in a path someone pasted: `/nix/store/…-git-2.51.2/bin/git`
+/// gives `…-git-2.51.2`. `None` for anything else.
+pub fn pasted(text: &str) -> Option<&str> {
+    let rest = text.trim().strip_prefix(STORE_DIR)?.strip_prefix('/')?;
+    let base = rest.split('/').next()?;
+    let hash = base.get(..32).filter(|_| base.len() > 33);
+    hash.is_some_and(hash_like).then_some(base)
+}
+
+/// Whether `s` could be (part of) a store path's hash: Nix's own base 32,
+/// which leaves out e, o, u and t.
+pub fn hash_like(s: &str) -> bool {
+    s.bytes()
+        .all(|b| b"0123456789abcdfghijklmnpqrsvwxyz".contains(&b))
+}
+
 fn hash_of(base: &str) -> Option<[u8; 32]> {
     base.as_bytes().get(..32)?.try_into().ok()
 }

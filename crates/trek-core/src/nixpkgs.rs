@@ -181,8 +181,9 @@ impl Packages {
     }
 
     /// The packages that fit every word, the likeliest first, and how many
-    /// there are in all.
+    /// there are in all. A pasted store path is looked for by its name.
     pub fn search(&self, query: &str, limit: usize) -> (Vec<Hit>, usize) {
+        let query = crate::store::pasted(query).map_or(query, crate::store::name_of);
         let q = query.trim().to_lowercase();
         let words: Vec<&str> = q.split_whitespace().collect();
         if words.is_empty() {
@@ -795,6 +796,8 @@ mod tests {
             [("ripgrep".into(), Why::About)]
         );
         assert!(names("zzz").is_empty());
+        let pasted = format!("/nix/store/{}-ripgrep/bin/rg", "a".repeat(32));
+        assert_eq!(names(&pasted), ["ripgrep"]);
         assert!(names(" ").is_empty());
         // A version is not a name.
         assert!(names("17.12").is_empty());
