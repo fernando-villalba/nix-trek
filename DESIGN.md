@@ -866,9 +866,10 @@ config; it never edits one (`c` has the command).
   jumping, until a reading works: it's read again when a file is edited, and
   every 10 s, as the mistake may be in a file it brings in that isn't known
   yet; or ten times as long as the failed reading took, so a config that
-  takes long to read doesn't keep Nix at it while it's mended. An edit is told by a file's time changing, not by it being later
-  than the clock: a file can carry a time still to come (unpacked, or made
-  where the clock is ahead).
+  takes long to read doesn't keep Nix at it while it's mended. An edit is
+  told by a file's time changing, not by it being later than the clock: a
+  file can carry a time still to come (unpacked, or made where the clock is
+  ahead).
 - Names that start the same, three or more in a row, share a heading.
 
 ### ¹ Overview: the store at a glance
@@ -1526,12 +1527,13 @@ normal user).
   with a message on the page, instead of a prompt drawn over the app that
   takes its keys.
 
-Built in iteration 1: hidden roots are marked (CLI, JSON, TUI); a line in the list of roots / `--sudo`
-elevates only `nix-store --gc --print-roots`; the header shows "running as
-root" and a count of limits; a failed refresh keeps the last good reading
-instead of showing everything as garbage. It says so once (and to each `r`), the header says
-"couldn't refresh" while it lasts, and it's tried again by itself after 5 s,
-then less often, up to once a minute.
+Built in iteration 1: hidden roots are marked (CLI, JSON, TUI); a line in
+the list of roots / `--sudo` elevates only `nix-store --gc --print-roots`;
+the header shows "running as root" and a count of limits; a failed refresh
+keeps the last good reading instead of showing everything as garbage. It
+says so once (and to each `r`), the header says "couldn't refresh" while it
+lasts, and it's tried again by itself after 5 s, then less often, up to
+once a minute.
 
 ### If you run the whole app with sudo
 
