@@ -602,9 +602,13 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
     let mut keys: Vec<(&str, &str)> = vec![("↑↓", "move")];
     let cleanup = app.level().view == View::Cleanup;
     let found = app.found().is_some();
-    if app.can_open() {
+    let tick = matches!(
+        app.selected_row(),
+        Some(Row::Gen(_) | Row::Gens(_) | Row::Project(_))
+    ) && cleanup;
+    if app.can_open() && (!tick || app.can_tick()) {
         let does = match app.selected_row() {
-            Some(Row::Gen(_) | Row::Gens(_) | Row::Project(_)) if cleanup => "tick",
+            _ if tick => "tick",
             Some(Row::Link(Link::CleanNow)) => "clean up",
             Some(Row::Idle(..) | Row::Worry(_)) => "go to it",
             Some(Row::Found(..)) => "how to get it",
@@ -624,7 +628,7 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
         keys.retain(|(k, _)| *k != "esc");
         keys.push(("esc", "clear filter"));
     }
-    if app.can_why() {
+    if app.can_open_why() {
         keys.push(("w", "why"));
     }
     if app.can_free() {
@@ -634,7 +638,12 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
         keys.push(("b", "build needs"));
     }
     match app.level().view {
-        View::Cleanup => keys.extend([("a", "all older"), ("x", "clean up")]),
+        View::Cleanup => {
+            if app.has_older() {
+                keys.push(("a", "all older"));
+            }
+            keys.push(("x", "clean up"));
+        }
         View::Generations => {
             if app.compare_with().is_some() {
                 keys.push(("d", &compare));

@@ -1005,6 +1005,51 @@ mod tests {
     }
 
     #[test]
+    fn the_key_bar_leaves_out_keys_that_would_stay_on_the_page() {
+        let bar = |a: &mut App| {
+            let out = render(a, 160, 40);
+            out.lines()
+                .rev()
+                .find(|l| l.contains("move"))
+                .unwrap()
+                .to_string()
+        };
+        // w on a generation: its why page starts on it.
+        let mut a = app();
+        press(&mut a, KeyCode::Char('3'));
+        press(&mut a, KeyCode::Char('w'));
+        assert!(matches!(a.level().view, app::View::Why(_)));
+        assert!(a.selected_path().is_some());
+        assert!(!bar(&mut a).contains("w why"), "{}", bar(&mut a));
+        // f on a root: its own path on its frees page.
+        let mut a = app();
+        to_roots(&mut a);
+        press(&mut a, KeyCode::Char('f'));
+        let d = a.data.clone().unwrap();
+        let root = a.level().rows.iter().position(|r| {
+            r.path()
+                .is_some_and(|p| d.analysis.holders.iter().any(|h| h.target == p))
+        });
+        a.move_to(root.unwrap());
+        assert!(!bar(&mut a).contains("f frees"), "{}", bar(&mut a));
+        // Clean up, on a generation that is kept: nothing to tick.
+        let mut a = cleanup_app();
+        let kept = a.level().rows.iter().position(
+            |r| matches!(r, app::Row::Gen(g) if a.choice(g).is_some_and(|c| c.kept.is_some())),
+        );
+        let page = render(&mut a, 160, 40);
+        a.move_to(kept.expect(&page));
+        let said = bar(&mut a);
+        assert!(
+            !said.contains("tick") && said.contains("a all older"),
+            "{said}"
+        );
+        // No older generations: no a.
+        a.choices.iter_mut().for_each(|c| c.older = false);
+        assert!(!bar(&mut a).contains("a all older"), "{}", bar(&mut a));
+    }
+
+    #[test]
     fn a_switches_between_direct_and_all_needs() {
         let mut app = app();
         // Off a needs page it only says where it works, and isn't offered.

@@ -1525,8 +1525,20 @@ impl App {
         self.selected_path().is_some()
     }
 
+    /// `w` has somewhere to go: not the page on screen.
+    pub fn can_open_why(&self) -> bool {
+        let (Some(d), Some(p)) = (&self.data, self.selected_path()) else {
+            return false;
+        };
+        self.level().view != View::Why(d.snapshot.base_name(p).to_string())
+    }
+
+    /// `f` has somewhere to go: not the page on screen.
     pub fn can_free(&self) -> bool {
-        self.frees_target().is_some()
+        let (Some(d), Some(t)) = (&self.data, self.frees_target()) else {
+            return false;
+        };
+        self.level().view != View::Frees(d.snapshot.base_name(t).to_string())
     }
 
     /// Whether `b` has somewhere new to go: the selection's recipe is here,

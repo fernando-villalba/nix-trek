@@ -135,6 +135,25 @@ impl App {
         self.plan = None;
     }
 
+    /// Whether ⏎ on the cleanup page ticks the selected row: it's a project,
+    /// or generations of which at least one may go.
+    pub fn can_tick(&self) -> bool {
+        match self.selected_row() {
+            Some(Row::Project(_)) => true,
+            Some(Row::Gens(i)) => self.group_links(*i).is_some_and(|(g, _, _)| {
+                let members = g.members.iter().filter_map(|&m| self.choices.get(m));
+                !g.newer && members.clone().any(|c| c.may_go())
+            }),
+            Some(Row::Gen(g)) => self.choice(g).is_some_and(|c| c.kept.is_none()),
+            _ => false,
+        }
+    }
+
+    /// Whether `a` has older generations to tick.
+    pub fn has_older(&self) -> bool {
+        !cleanup::older_than(&self.choices, 0).is_empty()
+    }
+
     /// `a`: every older generation, or none.
     pub fn tick_all(&mut self) {
         let all = cleanup::older_than(&self.choices, 0).into_iter();
