@@ -24,8 +24,9 @@ use trek_core::installed::Place;
 pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
     let Some(d) = app.data.clone() else { return };
     let t = app.theme;
-    let p = panes(area, app.inspector);
-    if let Some(map) = p.map.or(p.about) {
+    // Home has no inspector: `i` on another page doesn't change it.
+    let p = panes(area, None);
+    if let Some(map) = p.map {
         map_panel(f, &t, app, &d, map);
     }
 

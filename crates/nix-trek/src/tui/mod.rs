@@ -1182,6 +1182,20 @@ mod tests {
     }
 
     #[test]
+    fn home_looks_the_same_whatever_i_did_elsewhere() {
+        let mut a = app();
+        press(&mut a, KeyCode::Char('1'));
+        let before = render(&mut a, 100, 30);
+        let narrow = render(&mut a, 60, 16);
+        for on in [false, true] {
+            a.inspector = Some(on);
+            assert_eq!(render(&mut a, 100, 30), before);
+            assert_eq!(render(&mut a, 60, 16), narrow);
+        }
+        assert!(before.contains("biggest things"), "{before}");
+    }
+
+    #[test]
     fn page_down_on_home_moves_by_what_home_shows() {
         let mut a = app();
         press(&mut a, KeyCode::Char('1'));
