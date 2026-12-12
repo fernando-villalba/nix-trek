@@ -58,7 +58,15 @@ impl Update {
     fn busy_with(&self) -> Option<&'static str> {
         if self.checking {
             Some("wait: still checking for updates")
-        } else if self.reading.is_some() {
+        } else {
+            self.busy_reading()
+        }
+    }
+
+    /// What Nix is reading a config for, if anything: working out a cost
+    /// waits for that, not for a look for updates.
+    fn busy_reading(&self) -> Option<&'static str> {
+        if self.reading.is_some() {
             Some("wait for the one being read: one is read at a time")
         } else if self.costing.is_some() {
             Some("wait: still working out what it would take")
@@ -253,8 +261,7 @@ impl App {
         let (Some(config), Some(target)) = (self.config.clone(), self.update.target()) else {
             return;
         };
-        if self.update.reading.is_some() || self.update.costing.is_some() {
-            let why = self.update.busy_with().unwrap_or_default();
+        if let Some(why) = self.update.busy_reading() {
             return self.toast(why.into());
         }
         let name = target.name.clone();
