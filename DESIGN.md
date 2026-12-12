@@ -603,8 +603,9 @@ definition of `environment.systemPackages`, the file it is in.
   Skipped in a container, which has no menu.
 - **Any failure stops it.** The menu comes before the store, so if it
   can't be written, what it lists still boots. Until it is, the next cleanup tries
-  it first (`~/.cache/nix-trek/boot-menu-behind` remembers), however the
-  last one ended. Ctrl-c during one waits for the step to end.
+  it first, however the last one ended: `~/.cache/nix-trek/boot-menu-behind`
+  lists the system's generations a cleanup is about to delete, and counts
+  once any of them has gone (not if you said no to sudo). Ctrl-c during one waits for the step to end.
 - **All of the question has to have been on screen** before `y` works.
 - **`nix-trek cleanup` asks on the terminal**; `--yes` doesn't ask. With
   nobody to ask (a script, cron, `echo y |`) it deletes nothing and says so

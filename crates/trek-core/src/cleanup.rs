@@ -399,15 +399,15 @@ impl Step {
         self.kind == StepKind::DeleteGenerations && self.argv.get(2).is_some_and(|p| p == profile)
     }
 
-    /// Whether the generations it deletes are all still there.
-    fn all_there(&self) -> bool {
+    /// The links of the generations it deletes.
+    fn links(&self) -> Vec<String> {
         let Some([profile, _, numbers @ ..]) = self.argv.get(2..) else {
-            return true;
+            return vec![];
         };
-        let link = |n: &String| format!("{profile}-{n}-link");
         numbers
             .iter()
-            .all(|n| std::fs::symlink_metadata(link(n)).is_ok())
+            .map(|n| format!("{profile}-{n}-link"))
+            .collect()
     }
 
     /// The command as you would type it.
@@ -510,25 +510,58 @@ fn menu_notes() -> Vec<PathBuf> {
 /// Not cleared by a rebuild, which may have failed at the menu too: only by
 /// seeing the menu written.
 fn menu_owed() -> bool {
-    menu_notes().iter().any(|n| n.exists())
+    menu_notes().iter().any(|n| owed(n))
 }
 
-fn note_menu(behind: bool) {
-    if !behind {
-        for note in menu_notes() {
-            let _ = std::fs::remove_file(note);
+/// The note holds the generations a cleanup was about to delete, written
+/// before it starts. The menu is behind once any of them has gone, however
+/// that cleanup ended: stopped, failed or killed. If none has (say sudo
+/// wasn't given), it isn't. A note without any, as older versions wrote,
+/// counts as behind.
+fn owed(note: &Path) -> bool {
+    match std::fs::read_to_string(note) {
+        Ok(s) => {
+            let mut links = s.lines().filter(|l| !l.is_empty()).peekable();
+            links.peek().is_none() || links.any(|l| std::fs::symlink_metadata(l).is_err())
         }
-        return;
+        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
     }
+}
+
+/// These generations are about to go: the menu falls behind if they do.
+fn note_going(links: &[String]) {
     // Root's files have no place in somebody's home.
     use std::os::unix::fs::MetadataExt;
     let home = std::env::var_os("HOME").and_then(|h| std::fs::metadata(h).ok());
     if let Some(note) = menu_note()
         && home.is_some_and(|h| h.uid() == crate::system::effective_uid())
-        && let Some(dir) = note.parent()
-        && std::fs::create_dir_all(dir).is_ok()
     {
-        let _ = std::fs::write(note, "");
+        let _ = add_to(&note, links);
+    }
+}
+
+fn add_to(note: &Path, links: &[String]) -> std::io::Result<()> {
+    use std::io::Write;
+    if let Some(dir) = note.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut f = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(note)?;
+    f.write_all(
+        links
+            .iter()
+            .map(|l| format!("{l}\n"))
+            .collect::<String>()
+            .as_bytes(),
+    )
+}
+
+/// The menu has been written.
+fn menu_caught_up() {
+    for note in menu_notes() {
+        let _ = std::fs::remove_file(note);
     }
 }
 
@@ -719,25 +752,19 @@ impl Job {
                 return Err(fail(true, String::new()));
             }
             let menu = plan.track_menu && plan.boot_menu();
-            let system = menu && step.deletes_from(SYSTEM);
-            let owed = system && menu_owed();
-            if system {
+            if menu && step.deletes_from(SYSTEM) {
                 // Before rather than after, so that nothing can come
                 // between.
-                note_menu(true);
+                note_going(&step.links());
             }
             if let Err(e) = self.run_step(plan, step, sudo) {
-                // Nothing went, so the menu isn't behind after all.
-                if system && !owed && step.all_there() {
-                    note_menu(false);
-                }
                 // Only the last step can be cut short; another that fails
                 // has really failed.
                 let cut = self.stopping() && step.kind == StepKind::Collect;
                 return Err(fail(cut, e));
             }
             if menu && step.kind == StepKind::BootMenu {
-                note_menu(false);
+                menu_caught_up();
             }
         }
         let mut p = self.progress.lock().unwrap();
@@ -1310,12 +1337,24 @@ mod tests {
             sudo: false,
         };
         assert!(step.deletes_from(&profile) && !step.deletes_from(SYSTEM));
-        for n in [1, 2] {
-            std::os::unix::fs::symlink("/none", format!("{profile}-{n}-link")).unwrap();
+        let links = step.links();
+        assert_eq!(links, [1, 2].map(|n| format!("{profile}-{n}-link")));
+        for l in &links {
+            std::os::unix::fs::symlink("/none", l).unwrap();
         }
-        assert!(step.all_there());
-        std::fs::remove_file(format!("{profile}-2-link")).unwrap();
-        assert!(!step.all_there());
+        // Noted before the step: until one goes, the menu isn't behind.
+        let note = dir.join("cache/boot-menu-behind");
+        assert!(!owed(&note));
+        add_to(&note, &links).unwrap();
+        assert!(!owed(&note));
+        std::fs::remove_file(&links[1]).unwrap();
+        assert!(owed(&note));
+        // Another cleanup's adds to it; what is noted stays noted.
+        add_to(&note, &[format!("{profile}-3-link")]).unwrap();
+        assert!(owed(&note));
+        // A note from before, with no generations in it.
+        std::fs::write(&note, "").unwrap();
+        assert!(owed(&note));
         std::fs::remove_dir_all(dir).unwrap();
     }
 
