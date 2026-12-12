@@ -89,3 +89,18 @@ fn a_config_file_whose_path_isnt_utf8_is_shown() {
             .ends_with("\u{fffd}/nix-trek/config.toml")
     );
 }
+
+#[test]
+fn off_nixos_config_doesnt_ask_for_flake() {
+    if std::path::Path::new("/etc/NIXOS").exists() {
+        return;
+    }
+    let o = nix_trek(&["config", "--flake", "/tmp", "--json"], &[]);
+    assert_eq!(o.status.code(), Some(1));
+    let doc: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(doc["error"]["kind"], "no_config");
+    assert_eq!(
+        doc["error"]["message"],
+        "reading a NixOS config works on NixOS only, for now"
+    );
+}

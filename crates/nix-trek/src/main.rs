@@ -560,13 +560,21 @@ fn main() -> ExitCode {
     done.unwrap_or_else(|failed| failed)
 }
 
+const READING: &str = "reading a NixOS config";
+
+/// Why there's no config to read: on NixOS, where to say it is; elsewhere
+/// `doing` can't be done, so --flake is no help.
+fn no_config(nixos: bool, doing: &str) -> String {
+    match nixos {
+        true => "found no NixOS config: say where with --flake, or NIXOS_CONFIG".into(),
+        false => format!("{doing} works on NixOS only, for now"),
+    }
+}
+
 fn your_config(run: &Run) -> ExitCode {
     let nixos = std::path::Path::new("/etc/NIXOS").exists();
     let Some(config) = trek_core::installed::find_config(run.settings.get("flake"), nixos) else {
-        return run.fail(
-            "no_config",
-            "found no NixOS config: say where with --flake, or NIXOS_CONFIG",
-        );
+        return run.fail("no_config", &no_config(nixos, READING));
     };
     match trek_core::config::read_config(&config) {
         Ok(yours) => {
@@ -676,10 +684,13 @@ fn status(run: &Run) -> Result<ExitCode, ExitCode> {
 fn installed(run: &Run, config: bool) -> Result<ExitCode, ExitCode> {
     use trek_core::installed;
     let l = run.load_with_roots()?;
-    let config = config
-        .then(|| installed::find_config(run.settings.get("flake"), l.system.nixos))
-        .flatten()
-        .map(|c| installed::read_config(&c));
+    let flake = run.settings.get("flake");
+    let config = match config.then(|| installed::find_config(flake, l.system.nixos)) {
+        Some(Some(c)) => Some(installed::read_config(&c)),
+        // A flake was named, and can't be read here: say so.
+        Some(None) if !l.system.nixos && !flake.is_empty() => Some(Err(no_config(false, READING))),
+        _ => None,
+    };
     if let Some(Ok(o)) = &config {
         installed::remember(o, &l);
     }
@@ -845,11 +856,7 @@ fn preview(run: &Run, kind: Kind, cost: bool) -> ExitCode {
     use trek_core::{installed, update};
     let nixos = std::path::Path::new("/etc/NIXOS").exists();
     let Some(config) = installed::find_config(run.settings.get("flake"), nixos) else {
-        let why = match nixos {
-            true => "found no NixOS config: say where with --flake, or NIXOS_CONFIG",
-            false => "previewing an update works on NixOS only, for now",
-        };
-        return run.fail("no_config", why);
+        return run.fail("no_config", &no_config(nixos, "previewing an update"));
     };
     let say = |s: &str| {
         if !run.json && std::io::stderr().is_terminal() {
@@ -1100,6 +1107,13 @@ mod tests {
         // --json, or nothing to do: never, --yes or not.
         assert_eq!(go(true, true, TTY, TTY), Go::No);
         assert_eq!(go(true, false, PIPE, PIPE), Go::No);
+    }
+
+    #[test]
+    fn off_nixos_flake_isnt_offered_as_the_way_out() {
+        assert!(no_config(true, READING).contains("--flake"));
+        let off = no_config(false, READING);
+        assert_eq!(off, "reading a NixOS config works on NixOS only, for now");
     }
 
     #[test]
