@@ -570,6 +570,15 @@ definition of `environment.systemPackages`, the file it is in.
   terminal (no Git or ssh prompt); the lock file stays as it was
   (`--no-write-lock-file`). With no network, it fails at once and says
   what it needed.
+- **What reading makes goes in the store, when it must** (2026-12-12).
+  Reads are `--read-only`: evaluating without it writes every recipe it
+  looks at, thousands of small files. But some flakes (snowfall-lib) read a
+  second copy of their folder, which Nix has to put in the store first:
+  after an edit, a read-only read fails. Then it's read again letting Nix
+  write (`Allow::writes`), as a rebuild would anyway; what it puts there is
+  garbage a cleanup takes. Reads try in order: as they are, then with
+  downloads, then writing, each only if the last failed for want of it
+  (`Allow::step_by_step`).
 - **Your config's repo is trusted, whoever owns it** (2026-12-12). Git
   won't let Nix read a repo somebody else owns (a root-owned /etc/nixos,
   read as you), because its settings could run commands as you. But this

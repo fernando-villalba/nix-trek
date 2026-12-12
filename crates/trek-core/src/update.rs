@@ -16,7 +16,7 @@ use std::process::Command;
 use serde::{Deserialize, Serialize};
 
 use crate::history::{Profile, package};
-use crate::installed::{Config, Origin, Origins};
+use crate::installed::{Allow, Config, Origin, Origins};
 use crate::load::Loaded;
 use crate::nixpkgs::curl;
 use crate::rebuild::{Rebuild, Whole};
@@ -778,36 +778,34 @@ pub(crate) fn look(
     target: Option<&Target>,
 ) -> Result<Look, String> {
     let offline = target.is_none_or(|t| t.kind == Kind::Rebuild);
-    let mut downloads = false;
-    let error = match evaluate(config, check, target, true, false) {
-        Ok(l) => return Ok(l),
-        // Read offline, it needs something that isn't here (an edited
-        // config's new input): Nix gets it, and it's read again, as a
-        // rebuild would.
-        Err(e)
-            if offline
-                && crate::installed::needs_download(&crate::installed::explain(
-                    config, &e, true,
-                )) =>
-        {
-            downloads = true;
+    let explained = |e: &str| crate::installed::explain(config, e, true);
+    // Read as it is, it may need something not here (an edited config's
+    // new input) or to put a copy in the store: Nix may do each, as a
+    // rebuild would, and it's read again.
+    let mut allow = Allow::default();
+    let error = loop {
+        let e = match evaluate(config, check, target, true, allow) {
+            Ok(l) => return Ok(l),
+            Err(e) => e,
+        };
+        let said = explained(&e);
+        if offline && !allow.downloads && crate::installed::needs_download(&said) {
+            allow.downloads = true;
             if let Config::Flake { dir, .. } = config {
-                crate::flake::fetch_inputs(dir)
-                    .map_err(|f| crate::installed::explain(config, &f, true))?;
+                crate::flake::fetch_inputs(dir).map_err(|f| explained(&f))?;
             }
-            match evaluate(config, check, target, true, true) {
-                Ok(l) => return Ok(l),
-                Err(e) => e,
-            }
+        } else if !allow.writes && crate::installed::needs_store_copy(&said) {
+            allow.writes = true;
+        } else {
+            break e;
         }
-        Err(e) => e,
     };
     let said = crate::installed::explain(config, &error, offline);
     if is_fetching(&error) {
         return Err(said);
     }
     // NixOS's own checks can be what fails. The rest is still worth knowing.
-    let mut l = evaluate(config, check, target, false, downloads).map_err(|_| said.clone())?;
+    let mut l = evaluate(config, check, target, false, allow).map_err(|_| said.clone())?;
     l.problems.push(said);
     Ok(l)
 }
@@ -817,7 +815,7 @@ fn evaluate(
     check: &Check,
     target: Option<&Target>,
     checks: bool,
-    downloads: bool,
+    allow: Allow,
 ) -> Result<Look, String> {
     let whole = target.is_some_and(|t| t.kind == Kind::Rebuild);
     // An update downloads another nixpkgs. Your config as it is needs
@@ -832,7 +830,7 @@ fn evaluate(
         include_str!("preview.nix")
     );
     let command = |impure: bool| {
-        let mut cmd = crate::installed::reader(config);
+        let mut cmd = crate::installed::reader_writing(config, allow.writes);
         match config {
             Config::File => {
                 if let Some(t) = other {
@@ -858,7 +856,7 @@ fn evaluate(
             _ if other.is_some() && !impure => {
                 cmd.args(["--option", "connect-timeout", "20"]);
             }
-            Config::File if downloads => crate::flake::quiet_fetch(&mut cmd),
+            Config::File if allow.downloads => crate::flake::quiet_fetch(&mut cmd),
             Config::File => crate::flake::no_network(&mut cmd),
             // What --impure lets it read can't then leave the machine.
             Config::Flake { .. } => crate::flake::offline(&mut cmd),

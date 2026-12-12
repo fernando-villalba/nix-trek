@@ -528,18 +528,42 @@ impl Evaluated {
 /// seconds. Read offline first; if that needs something that isn't here,
 /// Nix downloads it and it is read again, as a rebuild would.
 pub fn read_config(config: &Config) -> Result<Origins, String> {
-    match read_config_with(config, false) {
-        Err(e) if needs_download(&e) => read_config_with(config, true),
-        r => r,
+    Allow::step_by_step(|allow| read_config_with(config, allow))
+}
+
+/// What a read lets Nix do, beyond reading: each only after a read
+/// without it said it needs it, as a rebuild would do it anyway.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Allow {
+    /// Download what isn't here.
+    pub downloads: bool,
+    /// Put in the store what reading it makes: a copy of your flake that
+    /// a library (snowfall-lib) reads. Not always: evaluating without
+    /// `--read-only` writes every recipe it looks at.
+    pub writes: bool,
+}
+
+impl Allow {
+    /// Reads with nothing more allowed, then with what each failure said
+    /// it needs, one at a time.
+    pub fn step_by_step<T>(mut read: impl FnMut(Allow) -> Result<T, String>) -> Result<T, String> {
+        let mut allow = Allow::default();
+        loop {
+            match read(allow) {
+                Err(e) if !allow.downloads && needs_download(&e) => allow.downloads = true,
+                Err(e) if !allow.writes && needs_store_copy(&e) => allow.writes = true,
+                r => return r,
+            }
+        }
     }
 }
 
-/// The same, letting Nix download what it needs (`downloads`).
-pub fn read_config_with(config: &Config, downloads: bool) -> Result<Origins, String> {
+/// The same, letting Nix do what `allow` says.
+pub fn read_config_with(config: &Config, allow: Allow) -> Result<Origins, String> {
+    let downloads = allow.downloads;
     // A flake's read is offline either way: only its inputs are fetched.
     let offline = !downloads || matches!(config, Config::Flake { .. });
-    let reader =
-        Reader::with_downloads(config, downloads).map_err(|e| explain(config, &e, offline))?;
+    let reader = Reader::with(config, allow).map_err(|e| explain(config, &e, offline))?;
     let evaluate = |switches: bool| -> Result<Origins, String> {
         let mut cmd = reader.command();
         cmd.args(["--expr", include_str!("origins.nix")])
@@ -589,6 +613,15 @@ pub(crate) fn fetched_while_read(config: &Config, downloads: bool, said: String)
     }
 }
 
+/// What `explain` says when a read needs to put something in the store.
+const MAKES: &str = "reading it puts something new in the store";
+
+/// Whether a read failed only for something it would put in the store:
+/// reading it again letting Nix write it could work.
+pub fn needs_store_copy(said: &str) -> bool {
+    said.contains(MAKES)
+}
+
 /// What `explain` says when a read needs something that isn't here.
 const NOT_HERE: &str = "which isn't on this machine yet";
 
@@ -631,17 +664,26 @@ pub(crate) fn input_paths(url: &str) -> Vec<(String, String)> {
 /// build or change nothing. Which something is for the caller to add: for
 /// a flake, of its `nixosConfigurations` on the command line, as a rebuild
 /// reads them (and as purely).
-pub(crate) fn reader(config: &Config) -> Command {
+///
+/// `writes`: Nix may put in the store what reading it makes
+/// (`Allow::writes`).
+pub(crate) fn reader_writing(config: &Config, writes: bool) -> Command {
     let mut c;
     match config {
         Config::File => {
             c = Command::new("nix-instantiate");
-            c.args(["--eval", "--strict", "--json", "--readonly-mode"]);
+            c.args(["--eval", "--strict", "--json"]);
+            if !writes {
+                c.arg("--readonly-mode");
+            }
         }
         Config::Flake { .. } => {
             c = Command::new("nix");
             c.args(["--extra-experimental-features", "nix-command flakes"])
-                .args(["eval", "--json", "--read-only", "--no-write-lock-file"]);
+                .args(["eval", "--json", "--no-write-lock-file"]);
+            if !writes {
+                c.arg("--read-only");
+            }
         }
     }
     if let Config::Flake { dir, .. } = config {
@@ -670,6 +712,8 @@ pub(crate) struct Reader<'a> {
     /// Nix may download what the read needs: after an offline read said
     /// it needs something.
     pub downloads: bool,
+    /// Nix may put in the store what reading it makes.
+    pub writes: bool,
 }
 
 impl<'a> Reader<'a> {
@@ -679,7 +723,8 @@ impl<'a> Reader<'a> {
     /// the flake from its folder, and an impure read with the network open
     /// could send what it reads anywhere. A config of channels is read as
     /// `nixos-rebuild` reads it, impure as ever, with the network.
-    pub fn with_downloads(config: &'a Config, downloads: bool) -> Result<Self, String> {
+    pub fn with(config: &'a Config, allow: Allow) -> Result<Self, String> {
+        let downloads = allow.downloads;
         let flake = match config {
             Config::File => None,
             Config::Flake { dir, .. } => {
@@ -693,11 +738,12 @@ impl<'a> Reader<'a> {
             config,
             flake,
             downloads: downloads && *config == Config::File,
+            writes: allow.writes,
         })
     }
 
     pub fn command(&self) -> Command {
-        let mut c = reader(self.config);
+        let mut c = reader_writing(self.config, self.writes);
         match (self.config, &self.flake) {
             (Config::Flake { dir, name, exact }, Some(f)) => {
                 // Where errors say its flake.nix is; one not on this
@@ -844,8 +890,7 @@ pub(crate) fn explain(config: &Config, error: &str, offline: bool) -> String {
     let made = quoted("path '").filter(|p| !p.ends_with(".drv") && error.contains("is not valid"));
     if made.is_some() {
         return format!(
-            "reading it puts something new in the store (a copy of a folder, say), and \
-             nix-trek adds nothing there to read it. `nixos-rebuild dry-build{of}` adds it."
+            "{MAKES} (a copy of a folder, say), and Nix couldn't put it there. `nixos-rebuild dry-build{of}` adds it."
         );
     }
     if let Some(url) = needs.filter(|_| offline) {
@@ -1891,6 +1936,7 @@ mod tests {
                 flake_nix: None,
             }),
             downloads: false,
+            writes: false,
         };
         let said = |stderr: &str| reader.complaint(stderr);
         let e = "error:\n       … while calling\n         at /nix/store/n-source/lib/modules.nix:1:2:\n\n       error: undefined variable 'foo'\n       at /nix/store/abc-source/hosts/pc.nix:5:17:\n            4| {\n";
@@ -1914,6 +1960,7 @@ mod tests {
             config: &config,
             flake: None,
             downloads: false,
+            writes: false,
         };
         let proxied = |c: &Command| c.get_envs().any(|(k, v)| k == "https_proxy" && v.is_some());
         let env = |c: &Command, key: &str| {
@@ -1966,6 +2013,7 @@ mod tests {
                     flake_nix: flake_nix.map(PathBuf::from),
                 }),
                 downloads: false,
+                writes: false,
             };
             let c = reader.command();
             let mut envs = c.get_envs();

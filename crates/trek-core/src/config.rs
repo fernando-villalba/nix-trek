@@ -516,31 +516,49 @@ fn item_lines(lists: &crate::syntax::Lists, s: &Setting) -> Vec<u32> {
 /// first; if that needs something that isn't here, Nix downloads it and it
 /// is read again, as a rebuild would (`read_config_with`).
 pub fn read_config(config: &Config) -> Result<YourConfig, String> {
-    let needs = |p: &Option<String>| p.as_deref().is_some_and(crate::installed::needs_download);
-    match read_config_with(config, false) {
-        Err(e) if crate::installed::needs_download(&e) => read_config_with(config, true),
-        Ok(c) if needs(&c.problem) => read_config_with(config, true).or(Ok(c)),
-        r => r,
+    use crate::installed::{Allow, needs_download, needs_store_copy};
+    // Part of it that can't be read for what a rebuild would get counts
+    // as failing, so it's read again with that; if that does no better,
+    // the last reading stays.
+    let mut first = None;
+    let read = Allow::step_by_step(|allow| {
+        let c = read_config_with(config, allow)?;
+        match c.problem.as_deref() {
+            Some(p) if needs_download(p) || needs_store_copy(p) => {
+                let said = p.to_string();
+                first = Some(c);
+                Err(said)
+            }
+            _ => Ok(c),
+        }
+    });
+    match (read, first) {
+        (Err(_), Some(c)) => Ok(c),
+        (r, _) => r,
     }
 }
 
-/// The same, letting Nix download what it needs (`downloads`).
-pub fn read_config_with(config: &Config, downloads: bool) -> Result<YourConfig, String> {
+/// The same, letting Nix do what `allow` says.
+pub fn read_config_with(
+    config: &Config,
+    allow: crate::installed::Allow,
+) -> Result<YourConfig, String> {
+    let downloads = allow.downloads;
     // A flake's read is offline either way: only its inputs are fetched.
     let offline = !downloads || matches!(config, Config::Flake { .. });
     let said = |e: String| {
         crate::installed::fetched_while_read(config, downloads, explain(config, &e, offline))
     };
-    let mut c = read_settings(config, downloads).map_err(said)?;
+    let mut c = read_settings(config, allow).map_err(said)?;
     // Why part of it can't be is said the same way.
     c.problem = c.problem.map(said);
     Ok(c)
 }
 
-fn read_settings(config: &Config, downloads: bool) -> Result<YourConfig, String> {
+fn read_settings(config: &Config, allow: crate::installed::Allow) -> Result<YourConfig, String> {
     let yes = |b| if b { "1" } else { "" };
     let began = SystemTime::now();
-    let reader = Reader::with_downloads(config, downloads)?;
+    let reader = Reader::with(config, allow)?;
     // Where your files are: a flake's are named from the folder Nix copies.
     let dir = match (config, &reader.flake) {
         (Config::Flake { dir, .. }, Some(f)) => f
