@@ -46,6 +46,8 @@ impl Copied {
 struct Place {
     wayland: bool,
     x11: bool,
+    /// Logged in over SSH: a clipboard program here is the far machine's.
+    ssh: bool,
     tmux: bool,
 }
 
@@ -55,6 +57,7 @@ impl Place {
         Place {
             wayland: set("WAYLAND_DISPLAY"),
             x11: set("DISPLAY"),
+            ssh: set("SSH_CONNECTION") || set("SSH_TTY"),
             tmux: set("TMUX"),
         }
     }
@@ -62,9 +65,13 @@ impl Place {
     /// What to try, in order, and how each is said.
     fn programs(self) -> Vec<(&'static str, &'static [&'static str], Copied)> {
         let mut v: Vec<(&'static str, &'static [&'static str], Copied)> = Vec::new();
-        v.push(("pbcopy", &[], Copied::Program("pbcopy")));
-        if self.wayland {
-            v.push(("wl-copy", &[], Copied::Program("wl-copy")));
+        // Over SSH these would fill the far machine's clipboard; X reaches
+        // the near one only when it's forwarded, which DISPLAY says.
+        if !self.ssh {
+            v.push(("pbcopy", &[], Copied::Program("pbcopy")));
+            if self.wayland {
+                v.push(("wl-copy", &[], Copied::Program("wl-copy")));
+            }
         }
         if self.x11 {
             let xclip: &[&str] = &["-selection", "clipboard"];
@@ -184,19 +191,24 @@ mod tests {
     }
 
     #[test]
-    fn what_is_tried_where() {
+    fn over_ssh_only_what_reaches_the_near_machine_is_tried() {
         let desk = Place {
             wayland: true,
             x11: true,
             ..Place::default()
         };
         assert_eq!(names(desk), ["pbcopy", "wl-copy", "xclip", "xsel"]);
+        // Over SSH, pbcopy and wl-copy would fill the far machine's
+        // clipboard; X forwarded reaches the near one.
+        let far = Place { ssh: true, ..desk };
+        assert_eq!(names(far), ["xclip", "xsel"]);
         // In tmux, its buffer.
         let tmux = Place {
+            ssh: true,
             tmux: true,
             ..Place::default()
         };
-        assert_eq!(names(tmux), ["pbcopy", "tmux"]);
+        assert_eq!(names(tmux), ["tmux"]);
     }
 
     #[test]
