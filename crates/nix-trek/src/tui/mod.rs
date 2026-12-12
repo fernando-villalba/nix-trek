@@ -1324,6 +1324,57 @@ mod tests {
     }
 
     #[test]
+    fn a_change_to_the_system_isnt_your_profiles_package() {
+        use trek_core::installed::{Item, Kind as Group, Place};
+        use trek_core::update::{Change, Preview};
+        let place = |kind, name: &str, path| Place {
+            kind,
+            title: String::new(),
+            note: None,
+            items: vec![Item {
+                name: name.into(),
+                version: "1".into(),
+                path: Some(path),
+                paths: vec![path],
+                bytes: 1,
+                takes: 1,
+                origin: None,
+            }],
+        };
+        // ripgrep is in your profile; the config adds it to the system.
+        let places = [
+            place(Group::Yours, "ripgrep", 7),
+            place(Group::Config, "git", 8),
+        ];
+        let change = |name: &str, old: Option<&str>| Change {
+            name: name.into(),
+            old: old.map(String::from),
+            new: Some("2".into()),
+            yours: Some(true),
+            origin: None,
+        };
+        let p = Preview {
+            changes: vec![change("ripgrep", None), change("git", Some("1"))],
+            ..Preview::default()
+        };
+        let rows = update::changes(&p, &places, false);
+        let at: Vec<_> = rows
+            .iter()
+            .filter_map(|r| match r {
+                app::Row::Change(i, at) => Some((*i, *at)),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            at.contains(&(0, None)) && at.contains(&(1, Some(8))),
+            "{at:?}"
+        );
+        // Between two generations of your profile, it's that one.
+        let rows = update::changes(&p, &places, true);
+        assert!(rows.contains(&app::Row::Change(0, Some(7))), "{rows:?}");
+    }
+
+    #[test]
     fn a_cost_of_the_config_before_an_edit_is_dropped() {
         use trek_core::rebuild::Rebuild;
         use trek_core::update::Preview;

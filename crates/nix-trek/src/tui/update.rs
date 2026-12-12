@@ -470,9 +470,13 @@ pub fn cost_card(t: &Theme, w: usize) -> Vec<Line<'static>> {
 /// `past`: they are there already, between two generations.
 pub fn changes(p: &Preview, places: &[Place], past: bool) -> Vec<Row> {
     let mut rows = Vec::new();
-    let here = |name: &str| {
-        let mut items = places.iter().flat_map(|p| &p.items);
-        items.find(|i| i.name == name).and_then(|i| i.path)
+    // What a rebuild or an update would change is the system's: a profile's
+    // package of the same name is another thing.
+    let places = places.iter().filter(|p| past || p.kind.running_system());
+    let here = |c: &Change| {
+        let mut items = places.clone().flat_map(|p| &p.items);
+        let now = past || c.old.is_some();
+        items.find(|i| now && i.name == c.name).and_then(|i| i.path)
     };
     let changed_word = if past { "changed" } else { "would change" };
     let rebuild = p.rebuild.as_ref();
@@ -570,7 +574,7 @@ pub fn changes(p: &Preview, places: &[Place], past: bool) -> Vec<Row> {
         rows.extend(
             changed
                 .into_iter()
-                .map(|i| Row::Change(i, here(&p.changes[i].name))),
+                .map(|i| Row::Change(i, here(&p.changes[i]))),
         );
     }
     for (kind, title) in [
@@ -962,8 +966,10 @@ pub fn changing(app: &App) -> Vec<u32> {
     let Some(p) = app.update.preview() else {
         return vec![];
     };
-    let changed = |n: &str| p.changes.iter().any(|c| c.name == n);
-    let items = app.places.iter().flat_map(|p| &p.items);
+    // As they are now: in the running system, and only what is there.
+    let changed = |n: &str| p.changes.iter().any(|c| c.name == n && c.old.is_some());
+    let places = app.places.iter().filter(|p| p.kind.running_system());
+    let items = places.flat_map(|p| &p.items);
     let mut v: Vec<u32> = items
         .filter(|i| changed(&package(&i.name).0) || changed(&i.name))
         .flat_map(|i| i.paths.iter().copied())

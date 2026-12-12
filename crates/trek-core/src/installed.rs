@@ -932,6 +932,19 @@ pub enum Kind {
     Others,
 }
 
+impl Kind {
+    /// Its packages are the running system's: what a rebuild or an update
+    /// changes, unlike profiles' or what isn't applied.
+    pub fn running_system(self) -> bool {
+        match self {
+            Kind::Config | Kind::User | Kind::Modules | Kind::Gone | Kind::Nixos | Kind::System => {
+                true
+            }
+            Kind::NotApplied | Kind::Yours | Kind::Others => false,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Place {
     pub kind: Kind,
