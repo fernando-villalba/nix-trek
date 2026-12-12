@@ -451,11 +451,12 @@ fn previewing() -> Topic {
 
 fn what_stays(d: &Loaded) -> Topic {
     let mut p = vec![
-        "Everything you have installed, everything running, and whatever a `result` link or \
-         a development shell keeps. The generation in use never goes, nor the one this \
-         machine booted."
+        "Everything you have installed and everything running. The generation in use never \
+         goes, nor the one this machine booted."
             .into(),
-        "Older generations stay too, unless you tick them.".into(),
+        "Older generations stay too, and what your projects' `result` links and dev shells \
+         keep, unless you tick them."
+            .into(),
     ];
     if !d.keeps_open_shells() {
         p.push(trek_core::cleanup::OPEN_SHELLS.into());
@@ -998,6 +999,20 @@ mod tests {
         assert_eq!(wrap("中", 1), ["中"]);
         assert_eq!(wrap("a b  c", 20), ["a b c"]);
         assert!(wrap("", 10).is_empty());
+    }
+
+    #[test]
+    fn what_a_cleanup_can_tick_isnt_said_to_stay() {
+        let t = what_stays(&trek_core::fixture::loaded());
+        let Body::Text(never) = &t.body[0] else {
+            panic!()
+        };
+        // Projects are ticked on the same page.
+        assert!(!never.contains("result"), "{never}");
+        let Body::Text(unless) = &t.body[1] else {
+            panic!()
+        };
+        assert!(unless.contains("projects") && unless.ends_with("unless you tick them."));
     }
 
     #[test]
