@@ -132,7 +132,12 @@ impl Metadata {
 
 /// The path of a `file://` URL, its `%xx` escapes undone.
 fn file_path(url: &str) -> Option<String> {
-    let mut rest = url.strip_prefix("file://")?.bytes();
+    unescape(url.strip_prefix("file://")?)
+}
+
+/// Text from a URL with its `%xx` escapes undone.
+fn unescape(s: &str) -> Option<String> {
+    let mut rest = s.bytes();
     let mut out = Vec::new();
     while let Some(b) = rest.next() {
         if b != b'%' {
