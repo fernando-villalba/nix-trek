@@ -587,7 +587,7 @@ fn your_config(run: &Run) -> ExitCode {
             run.print(&doc, || cli::config(&doc, &run.painter, run.plain));
             ExitCode::SUCCESS
         }
-        Err(e) => run.fail("config", &format!("Nix can't read your config: {e}")),
+        Err(e) => run.fail("config", &format!("couldn't read your config: {e}")),
     }
 }
 

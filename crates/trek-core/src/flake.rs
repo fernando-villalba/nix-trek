@@ -3,6 +3,7 @@
 //! files Git knows. `builtins.getFlake` of a plain folder would copy all of
 //! it into the store instead, ignored files and `.git` too.
 
+use std::path::Path;
 use std::process::{Command, Stdio};
 
 use serde::Deserialize;
@@ -43,6 +44,7 @@ pub(crate) struct Resolved {
 
 /// The flake in `dir`, as Nix resolves it from the command line.
 pub(crate) fn resolved(dir: &str) -> Result<Resolved, String> {
+    has_flake(dir)?;
     let mut c = Command::new("nix");
     c.args(["--extra-experimental-features", "nix-command flakes"])
         .args(["flake", "metadata", "--json", "--no-write-lock-file"])
@@ -50,6 +52,16 @@ pub(crate) fn resolved(dir: &str) -> Result<Resolved, String> {
         .stdin(Stdio::null());
     offline(&mut c);
     Ok(crate::installed::read::<Metadata>(c)?.resolved())
+}
+
+/// A folder given as a path must hold a flake.nix: said before Nix is
+/// asked, which would copy the folder into the store and then name the copy.
+/// Anything else (`github:me/cfg`) is Nix's to make sense of.
+pub(crate) fn has_flake(dir: &str) -> Result<(), String> {
+    match dir.starts_with('/') && !Path::new(dir).join("flake.nix").exists() {
+        true => Err(format!("there is no flake.nix in {dir}")),
+        false => Ok(()),
+    }
 }
 
 /// Keeps a `nix` command off the network. `--offline` alone doesn't: Nix
@@ -139,6 +151,13 @@ mod tests {
 
     fn parse(json: &str) -> Resolved {
         serde_json::from_str::<Metadata>(json).unwrap().resolved()
+    }
+
+    #[test]
+    fn a_folder_without_a_flake_is_said_before_nix_is_asked() {
+        let e = resolved("/nonexistent/nix-trek-test").unwrap_err();
+        assert_eq!(e, "there is no flake.nix in /nonexistent/nix-trek-test");
+        assert!(has_flake("github:me/cfg").is_ok());
     }
 
     #[test]
