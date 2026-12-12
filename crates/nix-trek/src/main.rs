@@ -58,7 +58,8 @@ OPTIONS
   --unstable        preview only: NixOS unstable, rather than yours
   --older-than <n>d cleanup only: also delete older generations made over n days ago,
                     but the one in use then
-  --projects        cleanup only: also let go of what your projects built (of those --older-than)
+  --projects        cleanup only: also let go of what your projects built
+                    (with --older-than, only if it's that old)
   --yes             cleanup only: don't ask
   --update          find only: get the latest list of nixpkgs first (12 MB)
   --watch           status only: print again whenever the store, roots or profiles change
