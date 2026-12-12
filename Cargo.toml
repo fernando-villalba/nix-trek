@@ -6,7 +6,7 @@ members = ["crates/trek-core", "crates/nix-trek"]
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-rust-version = "1.88"
+rust-version = "1.89"
 
 [profile.release]
 lto = true
