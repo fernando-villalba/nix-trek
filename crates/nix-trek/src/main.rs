@@ -657,13 +657,52 @@ fn cleanup(
     run.print(&doc, || {
         cli::cleanup(&doc, older_than, &run.painter, run.plain)
     });
-    if run.json || plan.is_empty() || !(yes || agreed()) {
-        if !run.json && !plan.is_empty() && std::io::stdin().is_terminal() && !run.plain {
+    let go = go(
+        run.json || plan.is_empty(),
+        yes,
+        std::io::stdin().is_terminal(),
+        std::io::stdout().is_terminal(),
+    );
+    match go {
+        Go::Run => {}
+        Go::Ask if agreed() => {}
+        Go::Ask => {
             println!("Nothing was deleted.");
+            return Ok(ExitCode::SUCCESS);
         }
-        return Ok(ExitCode::SUCCESS);
+        Go::NobodyToAsk => {
+            eprintln!(
+                "nix-trek: nothing was deleted: there was nobody to ask. --yes cleans up without asking."
+            );
+            return Ok(ExitCode::SUCCESS);
+        }
+        Go::No => return Ok(ExitCode::SUCCESS),
     }
     Ok(run_cleanup(&plan))
+}
+
+/// Whether a cleanup runs.
+#[derive(Debug, PartialEq, Eq)]
+enum Go {
+    Run,
+    Ask,
+    /// Asked for, but nobody can be asked (a script, cron, a pipe in): it
+    /// must say so, or it seems to have worked.
+    NobodyToAsk,
+    /// Only shown: there's nothing to do, it was JSON, or it's being read
+    /// in a pager.
+    No,
+}
+
+/// Which of those, with stdin and stdout a terminal or not.
+fn go(only_shown: bool, yes: bool, stdin: bool, stdout: bool) -> Go {
+    match (only_shown, yes, stdin, stdout) {
+        (true, ..) => Go::No,
+        (_, true, ..) => Go::Run,
+        (_, _, true, true) => Go::Ask,
+        (_, _, false, _) => Go::NobodyToAsk,
+        (_, _, true, false) => Go::No,
+    }
 }
 
 /// The store path a query means.
@@ -872,11 +911,8 @@ fn update_list(quiet: bool) -> Result<trek_core::nixpkgs::Packages, String> {
     r
 }
 
-/// Asks on the terminal. Without one there's nobody to ask: no.
+/// Asks on the terminal.
 fn agreed() -> bool {
-    if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
-        return false;
-    }
     print!("\nClean up now? [y/N] ");
     let _ = std::io::stdout().flush();
     let mut s = String::new();
@@ -975,6 +1011,23 @@ fn watch_status(run: &Run) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cleanup_runs_only_when_agreed_to() {
+        const TTY: bool = true;
+        const PIPE: bool = false;
+        assert_eq!(go(false, false, TTY, TTY), Go::Ask);
+        assert_eq!(go(false, true, PIPE, PIPE), Go::Run);
+        assert_eq!(go(false, true, TTY, TTY), Go::Run);
+        // `echo y | nix-trek cleanup`, cron: nobody to ask, and it says so.
+        assert_eq!(go(false, false, PIPE, TTY), Go::NobodyToAsk);
+        assert_eq!(go(false, false, PIPE, PIPE), Go::NobodyToAsk);
+        // `nix-trek cleanup | less`: a look at it.
+        assert_eq!(go(false, false, TTY, PIPE), Go::No);
+        // --json, or nothing to do: never, --yes or not.
+        assert_eq!(go(true, true, TTY, TTY), Go::No);
+        assert_eq!(go(true, false, PIPE, PIPE), Go::No);
+    }
 
     fn parse(line: &str) -> Result<Args, String> {
         parse_args(lexopt::Parser::from_args(line.split_whitespace()))

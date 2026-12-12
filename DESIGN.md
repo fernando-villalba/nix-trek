@@ -606,6 +606,9 @@ definition of `environment.systemPackages`, the file it is in.
   it first (`~/.cache/nix-trek/boot-menu-behind` remembers), however the
   last one ended. Ctrl-c during one waits for the step to end.
 - **All of the question has to have been on screen** before `y` works.
+- **`nix-trek cleanup` asks on the terminal**; `--yes` doesn't ask. With
+  nobody to ask (a script, cron, `echo y |`) it deletes nothing and says so
+  on stderr, or it would seem to have worked. Read in a pager, it's a look.
 - **Profiles are told apart by path**, never by name: "your profile" can be
   both `~/.local/state/nix/profiles/profile` and an older one under
   `/nix/var/nix/profiles/per-user`.
