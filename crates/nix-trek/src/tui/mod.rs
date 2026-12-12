@@ -2525,6 +2525,16 @@ mod tests {
     }
 
     #[test]
+    fn a_sentence_too_long_for_its_row_is_cut_at_a_word() {
+        let mut a = app();
+        press(&mut a, KeyCode::Char('4'));
+        let s = render(&mut a, 100, 30);
+        let row = s.lines().find(|l| l.contains("→ every root")).unwrap();
+        let after = row.split_once('…').and_then(|(_, r)| r.chars().next());
+        assert!(after.is_none_or(|c| !c.is_alphanumeric()), "{row}");
+    }
+
+    #[test]
     fn an_inspector_cut_short_says_there_is_more() {
         let mut a = app();
         press(&mut a, KeyCode::Char('3'));

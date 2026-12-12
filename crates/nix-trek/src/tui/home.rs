@@ -273,8 +273,9 @@ pub fn quiet_words(g: &Generation) -> Option<String> {
 
 /// What a generation changed, in a few coloured words that fit `w`.
 pub fn change_words(t: &Theme, g: &Generation, w: usize) -> Vec<Span<'static>> {
+    // Words: shortened at their end, never through a word's middle.
     if let Some(s) = quiet_words(g) {
-        return vec![Span::styled(ellipsize(&s, w), t.muted())];
+        return vec![Span::styled(super::find::cut(&s, w), t.muted())];
     }
     let Some(c) = &g.change else {
         return vec![];

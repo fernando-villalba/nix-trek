@@ -1012,12 +1012,12 @@ fn link_row<'a>(cx: &RowCtx<'a>, link: &Link) -> Line<'a> {
             }),
         ),
     };
+    // A sentence: shortened at its end, not through a word's middle.
+    let right = if w < 58 { n.width() } else { 16 };
+    let name = super::find::cut(name, w.saturating_sub(right + 3 + 4));
     columns(
         vec![Span::raw(format!("  → {name}"))],
-        vec![(
-            Span::styled(n.clone(), t.muted()),
-            if w < 58 { n.width() } else { 16 },
-        )],
+        vec![(Span::styled(n.clone(), t.muted()), right)],
         w,
     )
 }
