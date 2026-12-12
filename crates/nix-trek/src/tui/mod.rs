@@ -127,11 +127,9 @@ fn end_as_ctrl_c() {
     extern "C" fn told(_: i32) {
         TOLD_TO_END.store(true, Ordering::Relaxed);
     }
-    const SIGINT: i32 = 2;
-    const SIGTERM: i32 = 15;
-    for s in [SIGINT, SIGTERM] {
+    for s in [libc::SIGINT, libc::SIGTERM] {
         // SAFETY: the handler only stores to an atomic.
-        unsafe { crate::signal(s, told as *const () as usize) };
+        unsafe { libc::signal(s, told as *const () as libc::sighandler_t) };
     }
 }
 
@@ -330,12 +328,12 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<
 /// with the default again, and stops.
 fn sudo_validate() -> bool {
     extern "C" fn nothing(_: i32) {}
-    const SIGINT: i32 = 2;
+    let handler = nothing as *const () as libc::sighandler_t;
     // SAFETY: the handler does nothing, which is safe at any moment.
-    let before = unsafe { crate::signal(SIGINT, nothing as *const () as usize) };
+    let before = unsafe { libc::signal(libc::SIGINT, handler) };
     let status = std::process::Command::new("sudo").arg("-v").status();
     // SAFETY: what `signal` just said was there.
-    unsafe { crate::signal(SIGINT, before) };
+    unsafe { libc::signal(libc::SIGINT, before) };
     status.is_ok_and(|s| s.success())
 }
 

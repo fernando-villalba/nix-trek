@@ -408,10 +408,6 @@ fn fail_with(
     ExitCode::from(code)
 }
 
-unsafe extern "C" {
-    fn signal(signum: i32, handler: usize) -> usize;
-}
-
 /// How to answer: what every command needs to know.
 struct Run {
     json: bool,
@@ -496,11 +492,11 @@ fn main() -> ExitCode {
     if args.cmd != Cmd::Tui {
         // Rust ignores SIGPIPE, so printing into a closed pipe (`nix-trek
         // roots | head`) would panic. Restore the default: end quietly, like
-        // any Unix tool. SIGPIPE is 13 and SIG_DFL is 0 on Linux and macOS.
+        // any Unix tool.
         // SAFETY: setting a signal disposition to the default is always
         // sound.
         unsafe {
-            signal(13, 0);
+            libc::signal(libc::SIGPIPE, libc::SIG_DFL);
         }
     }
     // Neither needs a setting, so a bad one mustn't hide them.
@@ -1065,9 +1061,9 @@ fn run_cleanup(plan: &trek_core::cleanup::Plan) -> ExitCode {
     // Ctrl-c stops it as the app's esc does: at once while deleting from the
     // store, else once the step under way has ended. The steps themselves
     // don't hear it.
-    const SIGINT: i32 = 2;
+    let handler = interrupted as *const () as libc::sighandler_t;
     // SAFETY: the handler only sets an atomic, which is safe at any moment.
-    let before = unsafe { signal(SIGINT, interrupted as *const () as usize) };
+    let before = unsafe { libc::signal(libc::SIGINT, handler) };
     let r = std::thread::scope(|s| {
         let run = s.spawn(|| job.run(plan, Sudo::Ask));
         while !run.is_finished() {
@@ -1094,7 +1090,7 @@ fn run_cleanup(plan: &trek_core::cleanup::Plan) -> ExitCode {
         run.join().expect("the cleanup thread panicked")
     });
     // SAFETY: what `signal` just said was there.
-    unsafe { signal(SIGINT, before) };
+    unsafe { libc::signal(libc::SIGINT, before) };
     if tty {
         eprint!("\r\x1b[K");
     }
