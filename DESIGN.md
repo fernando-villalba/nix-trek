@@ -1611,6 +1611,8 @@ the screens.
   only when there are none of those "settings only". A profile's or Home
   Manager's, whose services and files aren't compared, says "same
   versions" instead. The filter finds a row by these words as it shows them.
+  A package whose version changed is marked `~`, as a service is: a
+  version can go down as well as up.
 - **Status** (`insights.rs`; on home): what can be cleaned up and its biggest
   piece, what the older generations cost, the one other thing holding the
   most, a pending restart, which generation it

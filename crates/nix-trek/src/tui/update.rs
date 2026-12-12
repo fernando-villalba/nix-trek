@@ -623,12 +623,12 @@ pub fn look_label(app: &App) -> String {
     }
 }
 
-/// "↑ git   2.51.2 → 2.53.0"
+/// "~ git   2.51.2 → 2.53.0": `~`, as for a service, since a version can go down as well as up.
 pub fn change_row(t: &Theme, c: &Change, w: usize) -> Line<'static> {
     let (mark, style) = match (&c.old, &c.new) {
         (None, _) => ("+", t.live()),
         (_, None) => ("−", t.garbage()),
-        _ => ("↑", t.current()),
+        _ => ("~", t.current()),
     };
     let col = (w * 3 / 8).clamp(14, 30);
     let name = ellipsize(&c.name, col);

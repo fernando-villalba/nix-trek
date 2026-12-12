@@ -728,7 +728,7 @@ fn change_line(c: &trek_core::update::Change, p: &Painter, w: usize) -> String {
     let (mark, what) = match (&c.old, &c.new) {
         (None, _) => (p.paint(Token::Live, "+"), new.to_string()),
         (_, None) => (p.paint(Token::Garbage, "−"), old.to_string()),
-        _ => (p.paint(Token::Current, "↑"), format!("{old} → {new}")),
+        _ => (p.paint(Token::Current, "~"), format!("{old} → {new}")),
     };
     let line = format!("  {mark} {}  {what}", pad(&ellipsize(&c.name, w), w));
     line.trim_end().to_string()

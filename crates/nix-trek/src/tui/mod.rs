@@ -1182,7 +1182,7 @@ mod tests {
         for want in [
             "needs a restart: kernel 6.12 → 6.18",
             "your system config  1 of 2 would change",
-            "↑ firefox",
+            "~ firefox",
             "146.0 → 147.0  major",
             "came with NixOS  2 of 6 would change",
             "+ dbus-broker",

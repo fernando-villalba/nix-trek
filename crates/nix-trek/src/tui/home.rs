@@ -515,7 +515,7 @@ pub fn biggest_panel(f: &mut Frame, t: &Theme, d: &Loaded, title: &str, ids: &[u
 fn change_items(t: &Theme, c: &Change) -> Vec<(String, Style)> {
     let mut items: Vec<(String, Style)> = Vec::new();
     for (n, old, new) in &c.updated {
-        items.push((format!("↑ {n} {old} → {new}"), t.current()));
+        items.push((format!("~ {n} {old} → {new}"), t.current()));
     }
     items.extend(c.added.iter().map(|n| (format!("+ {n}"), t.live())));
     items.extend(c.removed.iter().map(|n| (format!("− {n}"), t.garbage())));
