@@ -1547,7 +1547,10 @@ An update is **your next generation**, so that's where it is: the row
   to get no more updates. A flake's nixpkgs is the
   input called `nixpkgs`, whatever its address (else the one whose address
   says nixpkgs); one that follows another input's is that one, and is
-  overridden and updated there (`cfg/nixpkgs`). A flake is fetched the way its
+  overridden and updated there (`cfg/nixpkgs`). Of several, the one whose
+  locked commit the running system was made from, when the flake's
+  machine is this one; otherwise that first pick, said to be a guess
+  ("a guess: nixpkgs-stable, one of 2 in your flake"). A flake is fetched the way its
   own flake.nix says, so whoever uses shallow Git shares the cache their
   updates use (5 s and 3 MB instead of 16 s and 69 MB, for six days of
   changes). It has to follow the *branch*: asking for commits by hash

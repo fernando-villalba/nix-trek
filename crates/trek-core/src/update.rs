@@ -34,6 +34,10 @@ pub struct Source {
     /// A flake's input, and what it follows; `None` for channels.
     #[serde(skip)]
     pub input: Option<Input>,
+    /// The flake has several nixpkgs, and nothing says which one the
+    /// machine uses: all of them, by name, the one taken first. Empty when
+    /// there is one, or the system running now says which.
+    pub of_several: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -223,6 +227,14 @@ impl Check {
         }
     }
 
+    /// "a guess: nixpkgs-stable, one of 2 in your flake", when nothing says
+    /// which of several it is.
+    pub fn assumed(&self) -> Option<String> {
+        let first = self.have.of_several.first()?;
+        let n = self.have.of_several.len();
+        Some(format!("a guess: {first}, one of {n} in your flake"))
+    }
+
     /// Whether it follows a release, rather than something that just goes
     /// on.
     pub fn is_release(&self) -> bool {
@@ -238,6 +250,7 @@ impl Check {
                 revision: Some("b6018f87da91".into()),
                 date: None,
                 input: None,
+                of_several: vec![],
             },
             latest: Some(false),
             ended: false,
@@ -448,9 +461,10 @@ pub fn source(config: &Config) -> Result<Source, String> {
                 channel,
                 date: None,
                 input: None,
+                of_several: vec![],
             })
         }
-        Config::Flake { dir, .. } => {
+        Config::Flake { dir, name, exact } => {
             let Some(folder) = crate::flake::folder(dir)? else {
                 return Err(format!("there is no flake.nix in {dir}"));
             };
@@ -462,7 +476,15 @@ pub fn source(config: &Config) -> Result<Source, String> {
                 ),
                 _ => format!("{}: {e}", file.display()),
             })?;
-            from_lock(&text)
+            // Running now: the commit it was made from says which nixpkgs
+            // it is, if it's this machine's config.
+            let host = std::fs::read_to_string("/proc/sys/kernel/hostname");
+            let this_one = !exact || host.is_ok_and(|h| h.trim() == name);
+            let running = std::fs::read_to_string("/run/current-system/nixos-version")
+                .ok()
+                .filter(|_| this_one)
+                .and_then(|v| from_version(v.trim()).1);
+            from_lock(&text, running.as_deref())
         }
     }
 }
@@ -485,8 +507,9 @@ fn from_version(v: &str) -> (Option<String>, Option<String>) {
     (channel, v.rsplit('.').next().and_then(hex))
 }
 
-/// The nixpkgs in a flake.lock.
-fn from_lock(text: &str) -> Result<Source, String> {
+/// The nixpkgs in a flake.lock. `running`: the commit the system running
+/// now was made from, when it's the machine of the flake's that's meant.
+fn from_lock(text: &str, running: Option<&str>) -> Result<Source, String> {
     let lock: serde_json::Value =
         serde_json::from_str(text).map_err(|e| format!("couldn't read flake.lock: {e}"))?;
     let s = |v: &serde_json::Value, k: &str| v[k].as_str().map(String::from);
@@ -501,17 +524,41 @@ fn from_lock(text: &str) -> Result<Source, String> {
         repo.to_lowercase().contains("nixpkgs") || repo.contains("channels.nixos.org")
     };
     let at = |name: &str| follow(&lock, &root, &[name.to_string()], 16);
-    // The one called nixpkgs, whatever its address; else the one whose
-    // address says it's nixpkgs.
-    let by_address = || {
-        let all = inputs.into_iter().flatten();
-        let found =
-            all.filter_map(|(name, _)| at(name).filter(|(_, node)| is(&lock["nodes"][node])));
-        found.min_by_key(|(path, _)| path.len())
+    // The one called nixpkgs, whatever its address; then those whose
+    // address says they're nixpkgs, the nearest first. Several that follow
+    // one are that one.
+    let mut found: Vec<(Vec<String>, String)> = at("nixpkgs").into_iter().collect();
+    let mut by_address: Vec<(Vec<String>, String)> = inputs
+        .into_iter()
+        .flatten()
+        .filter_map(|(name, _)| at(name).filter(|(_, node)| is(&lock["nodes"][node])))
+        .collect();
+    by_address.sort_by_key(|(path, _)| path.len());
+    for f in by_address {
+        if !found.iter().any(|(_, node)| *node == f.1) {
+            found.push(f);
+        }
+    }
+    // Of several, the one the system running now was made from.
+    let rev = |node: &str| s(&lock["nodes"][node]["locked"], "rev").unwrap_or_default();
+    let made_from = |(_, node): &&(Vec<String>, String)| {
+        running.is_some_and(|r| !r.is_empty() && rev(node).starts_with(r))
     };
-    let (path, node) = at("nixpkgs")
-        .or_else(by_address)
-        .ok_or("your flake has no nixpkgs among its inputs")?;
+    let matching: Vec<&(Vec<String>, String)> = found.iter().filter(made_from).collect();
+    let (sure, (path, node)) = match matching.as_slice() {
+        [one] => (true, (*one).clone()),
+        _ => (
+            found.len() < 2,
+            found
+                .first()
+                .cloned()
+                .ok_or("your flake has no nixpkgs among its inputs")?,
+        ),
+    };
+    let of_several: Vec<String> = match sure {
+        true => vec![],
+        false => found.iter().map(|(p, _)| p.join("/")).collect(),
+    };
     // One that follows another input's is overridden where it comes from.
     let name = &path.join("/");
     let node = &lock["nodes"][&node];
@@ -572,6 +619,7 @@ fn from_lock(text: &str) -> Result<Source, String> {
             name: name.clone(),
             url,
         }),
+        of_several,
     })
 }
 
@@ -949,13 +997,16 @@ mod tests {
     }
 
     fn lock(original: &str) -> Result<Source, String> {
-        from_lock(&format!(
-            r#"{{"root": "root", "nodes": {{
+        from_lock(
+            &format!(
+                r#"{{"root": "root", "nodes": {{
                 "root": {{"inputs": {{"home": "home", "nixpkgs": "nixpkgs_2", "other": ["home", "nixpkgs"]}}}},
                 "home": {{"original": {{"type": "github", "owner": "x", "repo": "home"}}, "locked": {{}}}},
                 "nixpkgs_2": {{"original": {original}, "locked": {{"rev": "abc1234", "lastModified": 1796087880}}}}
             }}}}"#
-        ))
+            ),
+            None,
+        )
     }
 
     #[test]
@@ -1012,8 +1063,8 @@ mod tests {
         );
         let o = r#"{"type": "github", "owner": "me", "repo": "pkgs", "ref": "nixos-25.11"}"#;
         assert_eq!(url(o), "github:me/pkgs/nixos-25.11");
-        assert!(from_lock("{}").is_err());
-        assert!(from_lock("nonsense").is_err());
+        assert!(from_lock("{}", None).is_err());
+        assert!(from_lock("nonsense", None).is_err());
     }
 
     #[test]
@@ -1045,6 +1096,7 @@ mod tests {
                 "cfg": {"inputs": {"nixpkgs": "nixpkgs_2"}, "original": {"type": "github", "owner": "me", "repo": "cfg"}, "locked": {}},
                 "nixpkgs_2": {"original": {"type": "github", "owner": "NixOS", "repo": "nixpkgs", "ref": "nixos-25.11"}, "locked": {"rev": "abc1234"}}
             }}"#,
+            None,
         )
         .unwrap();
         assert_eq!(s.channel.as_deref(), Some("nixos-25.11"));
@@ -1053,7 +1105,35 @@ mod tests {
         assert_eq!(s.input.unwrap().name, "cfg/nixpkgs");
         // Following round in circles is no answer.
         let lock = r#"{"root": "root", "nodes": {"root": {"inputs": {"nixpkgs": ["nixpkgs"]}}}}"#;
-        assert!(from_lock(lock).is_err());
+        assert!(from_lock(lock, None).is_err());
+    }
+
+    #[test]
+    fn of_several_nixpkgs_the_running_system_says_which() {
+        let lock = r#"{"root": "root", "nodes": {
+            "root": {"inputs": {"nixpkgs-stable": "a", "nixpkgs-unstable": "b", "old": "b"}},
+            "a": {"original": {"type": "github", "owner": "NixOS", "repo": "nixpkgs", "ref": "nixos-25.11"}, "locked": {"rev": "b6018f87da91aaaa"}},
+            "b": {"original": {"type": "github", "owner": "NixOS", "repo": "nixpkgs", "ref": "nixos-unstable"}, "locked": {"rev": "4d32be5ef474bbbb"}}
+        }}"#;
+        let s = from_lock(lock, Some("4d32be5ef474")).unwrap();
+        assert_eq!(s.channel.as_deref(), Some("nixos-unstable"));
+        assert!(s.of_several.is_empty());
+        // Nothing says: the first, and that it's a guess. Two names for one
+        // node are one nixpkgs.
+        for running in [None, Some("0000000")] {
+            let s = from_lock(lock, running).unwrap();
+            assert_eq!(s.channel.as_deref(), Some("nixos-25.11"));
+            assert_eq!(s.of_several, ["nixpkgs-stable", "nixpkgs-unstable"]);
+        }
+        // One called nixpkgs is taken first, but the running system has the
+        // last word.
+        let lock = lock.replace("nixpkgs-stable", "nixpkgs");
+        assert_eq!(
+            from_lock(&lock, None).unwrap().input.unwrap().name,
+            "nixpkgs"
+        );
+        let s = from_lock(&lock, Some("4d32be5ef474")).unwrap();
+        assert_eq!(s.input.unwrap().name, "nixpkgs-unstable");
     }
 
     fn look(kernel: &str, packages: &[&str]) -> Look {

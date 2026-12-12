@@ -749,6 +749,9 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
 fn standing(doc: &report::PreviewDoc) -> Vec<(Option<Token>, &'static str, String)> {
     let mut out = Vec::new();
     let check = &doc.check;
+    if let Some(a) = check.assumed() {
+        out.push((Some(Token::Warn), "▲ ", a));
+    }
     if check.ended {
         out.push((
             Some(Token::Warn),
@@ -1987,6 +1990,20 @@ mod tests {
             ..Default::default()
         };
         report::PreviewDoc::new(check, Some("rebuild".into()), Some(preview), None)
+    }
+
+    #[test]
+    fn a_guess_among_several_nixpkgs_says_so() {
+        let mut check = trek_core::update::Check::sample();
+        check.have.of_several = vec!["nixpkgs-stable".into(), "nixpkgs-unstable".into()];
+        let doc = report::PreviewDoc::new(check, None, None, None);
+        let p = Painter {
+            color: false,
+            truecolor: false,
+        };
+        let s = preview(&doc, &p, false);
+        let said = "▲ a guess: nixpkgs-stable, one of 2 in your flake";
+        assert!(s.contains(said), "{s}");
     }
 
     #[test]

@@ -1215,6 +1215,19 @@ mod tests {
     }
 
     #[test]
+    fn next_says_when_it_guessed_which_nixpkgs() {
+        let mut a = next_app();
+        let mut check = trek_core::update::Check::sample();
+        check.have.of_several = vec!["nixpkgs-stable".into(), "nixpkgs-unstable".into()];
+        answer(&mut a, update::Answer::Check(Ok(check)));
+        let s = render(&mut a, 60, 16);
+        assert!(
+            s.contains("▲ a guess: nixpkgs-stable, one of 2 in your flake"),
+            "{s}"
+        );
+    }
+
+    #[test]
     fn the_next_generation_shows_before_it_is_made() {
         use trek_core::update::{Change, Check, Preview};
         let mut a = next_app();

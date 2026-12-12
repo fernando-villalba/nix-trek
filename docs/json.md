@@ -394,7 +394,7 @@ it would take.
 ```json
 {
   "schema": 1,
-  "have": {"channel": "nixos-25.11", "revision": "b6018f87da91", "date": null},
+  "have": {"channel": "nixos-25.11", "revision": "b6018f87da91", "date": null, "of_several": []},
   "latest": true, "ended": true,
   "targets": [{"name": "nixos-26.11", "revision": "4d32be5ef474bfdd57d7074c70e61e1f029b62af", "kind": "release"}],
   "previewed": "nixos-26.11",
@@ -416,6 +416,7 @@ it would take.
 | Field | Meaning |
 |---|---|
 | `have.date` | when that commit was made; `null` with channels |
+| `have.of_several` | a flake with several nixpkgs, when nothing says which the machine uses (the system running now wasn't made from any of their commits, or it's another machine): every one's input name, the one taken first. Empty when there's no doubt |
 | `ended` | your release gets no more updates: its support ended, about a month after the next release came out |
 | `latest` | the one you have is the latest; `null` when there is no telling |
 | `targets` | what there is to preview |

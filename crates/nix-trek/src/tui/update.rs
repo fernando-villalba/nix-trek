@@ -301,6 +301,9 @@ pub fn rows(u: &Update, places: &[Place], others: &[String]) -> Vec<Row> {
         have.extend(h.revision.as_ref().map(|r| r.chars().take(12).collect()));
         have.extend(h.date.map(|d| ago(now().saturating_sub(d))));
         rows.push(Row::Note(have.join(" · ")));
+        if let Some(a) = check.assumed() {
+            rows.push(Row::Note(format!("▲ {a}")));
+        }
         match (check.latest, check.ended) {
             (_, true) => rows.push(Row::Note("▲ that release gets no more updates".into())),
             (Some(true), _) => rows.push(Row::Note("✓ that's the latest".into())),
