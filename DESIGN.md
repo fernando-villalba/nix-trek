@@ -739,8 +739,9 @@ config; it never edits one (`c` has the command).
   Nix names no file for a setting (or nixpkgs' flake.nix, where it was
   handed over), "set by" names the file of yours read so that sets it; if
   none does and all of flake.nix was read, "an input of your flake"; if not
-  all, flake.nix. An input's own files go by its name (`dep/p.nix`), and
-  never by how they were brought in (", via option …").
+  all, flake.nix; without a flake, "a module without a file". An input's own
+  files go by its name (`dep/p.nix`), and never by how they were brought in
+  (", via option …").
 - **Home Manager** (2026-12-11), when it's part of a NixOS config: each
   person's modules are evaluated apart, and NixOS passes that on
   (`valueMeta`, since 25.11), so they're read just like NixOS's own. Its

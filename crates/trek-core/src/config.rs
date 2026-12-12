@@ -612,7 +612,7 @@ fn assemble(r: Read, dir: &str) -> YourConfig {
     // nixpkgs' flake.nix, where it was handed over. Yours are among those
     // read without a file Nix knows; if none of them sets `option` and all
     // of flake.nix was read, it's an input's. If not all, it may be in
-    // flake.nix.
+    // flake.nix. Without a flake there's neither to name.
     let handed = |option: &str| -> Vec<String> {
         let sets = |s: &Setting| {
             let whole = |o: &String| match &s.home {
@@ -623,10 +623,12 @@ fn assemble(r: Read, dir: &str) -> YourConfig {
         };
         let mine = files.iter().filter(|f| f.settings.iter().any(sets));
         let mine: Vec<String> = mine.map(|f| f.name.clone()).collect();
-        match (mine.is_empty(), r.missed_inline) {
-            (false, _) => mine,
-            (true, false) => vec!["an input of your flake".into()],
-            (true, true) => vec!["flake.nix".into()],
+        let flake = !r.root.is_empty();
+        match (mine.is_empty(), flake, r.missed_inline) {
+            (false, _, _) => mine,
+            (true, false, _) => vec!["a module without a file".into()],
+            (true, true, false) => vec!["an input of your flake".into()],
+            (true, true, true) => vec!["flake.nix".into()],
         }
     };
     let unknown = |f: &str| f == "<unknown-file>" || f == format!("{}/flake.nix", r.nixpkgs);
@@ -1282,7 +1284,7 @@ mod tests {
 
     #[test]
     fn a_module_without_a_file_goes_by_where_it_is_written() {
-        let read = |missed_inline: bool| {
+        let read = |root: &str, missed_inline: bool| {
             let set = |name: &str, sure| Setting {
                 name: name.into(),
                 option: Some(name.into()),
@@ -1296,14 +1298,14 @@ mod tests {
                 ..Meaning::default()
             };
             let r = Read {
-                root: "/nix/store/a-source".into(),
+                root: root.into(),
                 nixpkgs: "/nix/store/b-source".into(),
                 missed_inline,
                 home_manager: false,
                 missed_home: false,
                 files: vec![ReadFile {
                     // `import ./host.nix`, handed to nixosSystem.
-                    file: "/nix/store/a-source/host.nix".into(),
+                    file: format!("{}/host.nix", if root.is_empty() { "/cfg" } else { root }),
                     settings: vec![set("networking.hostName", false), set("x", true)],
                 }],
                 options: vec![
@@ -1317,13 +1319,20 @@ mod tests {
             let by = |o: &str| c.options[o].set_by.clone();
             (by("networking.hostName"), by("x"))
         };
-        let (host, x) = read(false);
+        let flake = "/nix/store/a-source";
+        let (host, x) = read(flake, false);
         assert_eq!(
             (host[0].as_str(), x[0].as_str()),
             ("host.nix", "an input of your flake")
         );
         // Not all of flake.nix was read: it may be there.
-        assert_eq!(read(true).1, ["flake.nix"]);
+        assert_eq!(read(flake, true).1, ["flake.nix"]);
+        // Without a flake, it has neither.
+        let (host, x) = read("", false);
+        assert_eq!(
+            (host[0].as_str(), x[0].as_str()),
+            ("host.nix", "a module without a file")
+        );
     }
 
     #[test]
