@@ -532,15 +532,17 @@ const MENU_NOTE: &str = "boot-menu-behind";
 /// Everywhere it could be: with sudo, also where the one who typed it would
 /// have it.
 fn menu_notes() -> Vec<PathBuf> {
-    let theirs = || {
-        let who = std::env::var("SUDO_USER").ok()?;
-        let users = std::fs::read_to_string("/etc/passwd").ok()?;
-        let line = users.lines().find(|l| l.split(':').next() == Some(&who))?;
-        let home = line.split(':').nth(5)?;
-        Some(Path::new(home).join(".cache/nix-trek").join(MENU_NOTE))
-    };
     let mine = crate::installed::cache_dir().map(|d| d.join(MENU_NOTE));
-    mine.into_iter().chain(theirs()).collect()
+    mine.into_iter().chain(their_menu_note()).collect()
+}
+
+/// Where the one who typed `sudo nix-trek` would have it.
+fn their_menu_note() -> Option<PathBuf> {
+    let who = std::env::var("SUDO_USER").ok()?;
+    let users = std::fs::read_to_string("/etc/passwd").ok()?;
+    let line = users.lines().find(|l| l.split(':').next() == Some(&who))?;
+    let home = line.split(':').nth(5)?;
+    Some(Path::new(home).join(".cache/nix-trek").join(MENU_NOTE))
 }
 
 /// Not cleared by a rebuild, which may have failed at the menu too: only by
@@ -585,8 +587,7 @@ fn add_to(note: &Path, links: &[String]) -> std::io::Result<()> {
 
 /// The menu has been written.
 fn menu_caught_up(notes: &Path) {
-    let mine = notes.join(MENU_NOTE);
-    for note in std::iter::once(mine).chain(menu_notes()) {
+    for note in std::iter::once(notes.join(MENU_NOTE)).chain(their_menu_note()) {
         let _ = std::fs::remove_file(note);
     }
 }
@@ -1418,6 +1419,38 @@ mod tests {
             ..Plan::default()
         };
         assert!(Job::default().run(&quiet, Sudo::No).is_err());
+        assert!(!note.exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_boot_menu_is_behind_from_when_a_system_generation_goes_until_it_is_written() {
+        let dir = std::env::temp_dir().join(format!("trek-menu-{}", std::process::id()));
+        let note = dir.join(MENU_NOTE);
+        // `true` stands in for nix-env, which would delete this link.
+        let gone = format!("{SYSTEM}-9999-link");
+        let delete = Step {
+            kind: StepKind::DeleteGenerations,
+            what: String::new(),
+            argv: ["true", "-p", SYSTEM, "--delete-generations", "9999"]
+                .map(String::from)
+                .to_vec(),
+            sudo: false,
+        };
+        let plan = |menu: &str| Plan {
+            steps: vec![delete.clone(), sh(StepKind::BootMenu, menu)],
+            notes: Some(dir.clone()),
+            ..Plan::default()
+        };
+        let menu_fails = "echo '/boot is full' >&2; exit 1";
+        assert!(Job::default().run(&plan(menu_fails), Sudo::No).is_err());
+        assert!(
+            owed(&note),
+            "the note is: {:?}",
+            std::fs::read_to_string(&note)
+        );
+        assert!(std::fs::read_to_string(&note).unwrap().contains(&gone));
+        Job::default().run(&plan("true"), Sudo::No).unwrap();
         assert!(!note.exists());
         let _ = std::fs::remove_dir_all(dir);
     }
