@@ -94,6 +94,20 @@ impl App {
         self.plan.as_ref()
     }
 
+    /// How many generations and projects are ticked: a project with
+    /// several links is one.
+    pub fn ticked_count(&self) -> usize {
+        let gens = self
+            .choices
+            .iter()
+            .filter(|c| self.ticked.contains(&c.link));
+        let projects = self
+            .projects
+            .iter()
+            .filter(|p| self.ticked.contains(&p.dir));
+        gens.count() + projects.count()
+    }
+
     /// ⏎ or space on a generation or a project: tick it, or not any more.
     pub fn tick_selected(&mut self) {
         if let Some(Row::Project(i)) = self.selected_row()

@@ -911,6 +911,11 @@ fn clean_button<'a>(cx: &RowCtx<'a>) -> Line<'a> {
     if !p.is_empty() {
         spans.push(Span::styled("  x", t.accent()));
     }
+    // Ticking something small changes no rounded number: this does.
+    let ticked = cx.app.ticked_count();
+    if ticked > 0 {
+        spans.push(Span::styled(format!("  · {ticked} ticked"), t.muted()));
+    }
     columns(spans, vec![], w)
 }
 

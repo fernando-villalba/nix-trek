@@ -4444,6 +4444,9 @@ mod tests {
         press(&mut a, KeyCode::Char('x'));
         assert_eq!(a.ticked.len(), 1);
         assert_eq!(a.selected_generation().unwrap().1.number, 0);
+        // The button says so, even when the rounded size doesn't change.
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("· 1 ticked"), "{s}");
     }
 
     #[test]
