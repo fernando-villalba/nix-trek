@@ -18,6 +18,9 @@ pub enum Copied {
     Tmux,
     /// Only the terminal was asked: it may not have done it.
     Asked,
+    /// Nothing took it: no clipboard program, and GNU screen passes no
+    /// request on to the terminal.
+    Nowhere,
     /// A picture of the app copies nothing.
     Picture,
 }
@@ -36,6 +39,9 @@ impl Copied {
             Copied::Asked => {
                 format!("asked your terminal to copy {what}; not every terminal does")
             }
+            Copied::Nowhere => format!(
+                "couldn't copy {what}: no clipboard program (wl-copy, xclip), and screen passes nothing on"
+            ),
             Copied::Picture => format!("copied {what} (a picture: not really)"),
         }
     }
@@ -49,16 +55,26 @@ struct Place {
     /// Logged in over SSH: a clipboard program here is the far machine's.
     ssh: bool,
     tmux: bool,
+    /// GNU screen, which neither passes OSC 52 on nor keeps a long one
+    /// whole (it prints the rest over the app).
+    screen: bool,
 }
 
 impl Place {
     fn here() -> Place {
-        let set = |v: &str| std::env::var_os(v).is_some_and(|s| !s.is_empty());
+        Place::from_env(|v| std::env::var_os(v))
+    }
+
+    fn from_env(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> Place {
+        let set = |v: &str| var(v).is_some_and(|s| !s.is_empty());
+        let term = var("TERM").unwrap_or_default();
+        let tmux = set("TMUX");
         Place {
             wayland: set("WAYLAND_DISPLAY"),
             x11: set("DISPLAY"),
             ssh: set("SSH_CONNECTION") || set("SSH_TTY"),
-            tmux: set("TMUX"),
+            tmux,
+            screen: !tmux && (set("STY") || term.to_string_lossy().starts_with("screen")),
         }
     }
 
@@ -105,6 +121,9 @@ pub fn copy(text: &str) -> Copied {
         if gave(cmd, text, left) {
             return said;
         }
+    }
+    if place.screen {
+        return Copied::Nowhere;
     }
     let mut out = std::io::stdout();
     let _ = write!(out, "\x1b]52;c;{}\x07", base64(text.as_bytes()));
@@ -212,9 +231,28 @@ mod tests {
     }
 
     #[test]
+    fn gnu_screen_is_told_from_tmux() {
+        let place = |vars: &[(&str, &str)]| {
+            let vars: Vec<(String, String)> = vars
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect();
+            Place::from_env(move |v| {
+                let found = vars.iter().find(|(k, _)| k == v);
+                found.map(|(_, x)| x.into())
+            })
+        };
+        assert!(place(&[("STY", "1.pts-0.host")]).screen);
+        assert!(place(&[("TERM", "screen.xterm-256color")]).screen);
+        // tmux calls itself screen too.
+        assert!(!place(&[("TERM", "screen-256color"), ("TMUX", "/tmp/t,1,0")]).screen);
+        assert!(!place(&[("TERM", "xterm-256color")]).screen);
+    }
+
+    #[test]
     fn only_a_program_that_took_it_counts() {
         assert!(Copied::Program("pbcopy").sure() && Copied::Tmux.sure());
-        assert!(!Copied::Asked.sure());
+        assert!(!Copied::Asked.sure() && !Copied::Nowhere.sure());
         assert_eq!(
             Copied::Asked.said("the command"),
             "asked your terminal to copy the command; not every terminal does"

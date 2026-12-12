@@ -71,7 +71,9 @@ These are the product:
    "copied" only when a clipboard program (pbcopy, wl-copy, xclip, xsel)
    or tmux took it; when the terminal could only be asked (OSC 52, which
    some ignore), it says that, and the dialog stays open so the command
-   can still be read.
+   can still be read. Over SSH, the far machine's pbcopy or wl-copy isn't
+   used. In GNU screen, which passes no such request on and prints a long
+   one over the app, the terminal isn't asked.
 
 ### Closures and roots: what must be covered
 
