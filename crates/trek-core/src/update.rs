@@ -564,9 +564,8 @@ fn from_lock(text: &str) -> Result<Source, String> {
         let mut parts = url.split('/').skip_while(|p| *p != "channels.nixos.org");
         parts.nth(1).map(String::from)
     });
-    let known = |c: &String| c.starts_with("nixos-") || c.starts_with("nixpkgs-");
     Ok(Source {
-        channel: channel.filter(known),
+        channel: channel.filter(|c| is_channel(c)),
         revision: s(locked, "rev"),
         date: crate::inputs::locked_date(locked),
         input: Some(Input {
@@ -574,6 +573,15 @@ fn from_lock(text: &str) -> Result<Source, String> {
             url,
         }),
     })
+}
+
+/// A name flake.lock gives that can be a channel's: `nixos-` or `nixpkgs-`
+/// and then only letters, digits, `.`, `-` and `_`. It goes into web
+/// addresses and commands to copy, so nothing else is taken for one.
+fn is_channel(c: &str) -> bool {
+    (c.starts_with("nixos-") || c.starts_with("nixpkgs-"))
+        && c.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
 }
 
 /// Where an input, by its path of names from the root, really is: the path
@@ -948,6 +956,22 @@ mod tests {
                 "nixpkgs_2": {{"original": {original}, "locked": {{"rev": "abc1234", "lastModified": 1796087880}}}}
             }}}}"#
         ))
+    }
+
+    #[test]
+    fn only_a_plain_name_in_a_lock_is_taken_for_a_channel() {
+        let channel = |r: &str| {
+            let o = format!(
+                r#"{{"type": "github", "owner": "NixOS", "repo": "nixpkgs", "ref": "{r}"}}"#
+            );
+            lock(&o).unwrap().channel
+        };
+        assert_eq!(
+            channel("nixos-25.11-small").as_deref(),
+            Some("nixos-25.11-small")
+        );
+        assert_eq!(channel("nixos-x;touch${IFS}pwned"), None);
+        assert_eq!(channel("nixos-x/../y"), None);
     }
 
     #[test]

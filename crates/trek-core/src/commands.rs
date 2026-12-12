@@ -907,7 +907,10 @@ pub fn update(
             LOOK,
             "latest",
             shown(
-                format!("curl -sL https://channels.nixos.org/{c}/git-revision"),
+                format!(
+                    "curl -sL {}",
+                    quote(&format!("https://channels.nixos.org/{c}/git-revision"))
+                ),
                 None,
                 "Prints which commit of nixpkgs is the latest.",
                 vec![],
@@ -922,7 +925,8 @@ pub fn update(
     let mut preview = match config {
         Config::File => {
             let with = channel.map_or(String::new(), |c| {
-                format!(" -I nixpkgs=https://channels.nixos.org/{c}/nixexprs.tar.xz")
+                let at = format!("nixpkgs=https://channels.nixos.org/{c}/nixexprs.tar.xz");
+                format!(" -I {}", quote(&at))
             });
             shown(
                 format!(
@@ -996,7 +1000,10 @@ pub fn update(
             if let (true, Some(c)) = (moves, channel) {
                 step(
                     "1",
-                    format!("sudo nix-channel --add https://channels.nixos.org/{c} nixos"),
+                    format!(
+                        "sudo nix-channel --add {} nixos",
+                        quote(&format!("https://channels.nixos.org/{c}"))
+                    ),
                     match kind {
                         Kind::Unstable => "Has your system follow unstable from now on.",
                         _ => "Has your system follow the newer release from now on.",
