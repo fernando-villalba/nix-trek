@@ -46,17 +46,14 @@ pub(crate) struct Resolved {
 }
 
 /// The flake in `dir`, as Nix resolves it from the command line.
-/// `downloads`: Nix may fetch what locking it takes.
-pub(crate) fn resolved_with(dir: &str, downloads: bool) -> Result<Resolved, String> {
+pub(crate) fn resolved(dir: &str) -> Result<Resolved, String> {
     let flake_nix = folder(dir)?;
     let mut c = Command::new("nix");
     c.args(["--extra-experimental-features", "nix-command flakes"])
         .args(["flake", "metadata", "--json", "--no-write-lock-file"])
         .arg(dir)
         .stdin(Stdio::null());
-    if !downloads {
-        offline(&mut c);
-    }
+    offline(&mut c);
     let resolved = crate::installed::read::<Metadata>(c)?.resolved();
     Ok(Resolved {
         flake_nix,
@@ -151,10 +148,42 @@ pub(crate) fn no_network(c: &mut Command) {
     c.env_remove("no_proxy")
         .env_remove("NO_PROXY")
         .env("GIT_ALLOW_PROTOCOL", "file")
-        .env("GIT_TERMINAL_PROMPT", "0")
+        .args(["--option", "substitute", "false"]);
+    quiet_fetch(c);
+}
+
+/// What a read keeps even when Nix may download (asked for): only what is
+/// missing is fetched, what was fetched before isn't refreshed (a config
+/// given as `github:me/cfg` stays the one you had), and nothing asks for a
+/// password or a host key on the terminal, which the app has.
+pub(crate) fn quiet_fetch(c: &mut Command) {
+    c.env("GIT_TERMINAL_PROMPT", "0")
         .args(["--option", "download-attempts", "1"])
-        .args(["--option", "substitute", "false"])
         .args(["--option", "tarball-ttl", "4294967295"]);
+    if std::env::var_os("GIT_SSH_COMMAND").is_none() {
+        c.env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes");
+    }
+}
+
+/// Fetches what a flake's lock file names and isn't here (asked for, after
+/// a read said it needs it): `nix flake archive`, which reads no config,
+/// only the lock file, so nothing of yours can go anywhere. The read after
+/// is offline as ever. The lock file is left as it was.
+pub(crate) fn fetch_inputs(dir: &str) -> Result<(), String> {
+    let mut c = Command::new("nix");
+    c.args(["--extra-experimental-features", "nix-command flakes"])
+        .args(["flake", "archive", "--json", "--no-write-lock-file"])
+        .arg(dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null());
+    quiet_fetch(&mut c);
+    let out = crate::children::output(&mut c).map_err(|e| format!("could not run Nix: {e}"))?;
+    match out.status.success() {
+        true => Ok(()),
+        false => Err(crate::installed::complaint(&String::from_utf8_lossy(
+            &out.stderr,
+        ))),
+    }
 }
 
 /// A port nothing listens on.
@@ -224,7 +253,7 @@ mod tests {
 
     #[test]
     fn a_folder_without_a_flake_is_said_before_nix_is_asked() {
-        let e = resolved_with("/nonexistent/nix-trek-test", false).unwrap_err();
+        let e = resolved("/nonexistent/nix-trek-test").unwrap_err();
         assert_eq!(e, "there is no folder /nonexistent/nix-trek-test");
         assert_eq!(folder("github:me/cfg"), Ok(None));
     }

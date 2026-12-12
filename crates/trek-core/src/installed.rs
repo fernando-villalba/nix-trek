@@ -571,15 +571,25 @@ pub(crate) struct Reader<'a> {
 
 impl<'a> Reader<'a> {
     /// `downloads`: Nix may download what reading it needs, this once.
+    /// For a flake, what it needs is fetched first, purely (`flake::
+    /// fetch_inputs`), and the read stays offline: it is impure, to read
+    /// the flake from its folder, and an impure read with the network open
+    /// could send what it reads anywhere. A config of channels is read as
+    /// `nixos-rebuild` reads it, impure as ever, with the network.
     pub fn with_downloads(config: &'a Config, downloads: bool) -> Result<Self, String> {
         let flake = match config {
             Config::File => None,
-            Config::Flake { dir, .. } => Some(crate::flake::resolved_with(dir, downloads)?),
+            Config::Flake { dir, .. } => {
+                if downloads {
+                    crate::flake::fetch_inputs(dir)?;
+                }
+                Some(crate::flake::resolved(dir)?)
+            }
         };
         Ok(Reader {
             config,
             flake,
-            downloads,
+            downloads: downloads && *config == Config::File,
         })
     }
 
@@ -599,7 +609,7 @@ impl<'a> Reader<'a> {
                     crate::flake::offline(&mut c);
                 }
             }
-            _ if self.downloads => {}
+            _ if self.downloads => crate::flake::quiet_fetch(&mut c),
             _ => crate::flake::no_network(&mut c),
         }
         c
@@ -1752,33 +1762,30 @@ mod tests {
 
     #[test]
     fn a_read_is_offline_unless_downloads_are_let() {
-        for config in [
-            Config::File,
-            Config::Flake {
-                dir: "/c".into(),
-                name: "pc".into(),
-                exact: true,
-            },
-        ] {
-            let flake = matches!(config, Config::Flake { .. }).then(|| crate::flake::Resolved {
-                url: "path:/c".into(),
-                folder: Some("/c".into()),
-                store: None,
-                flake_nix: None,
-            });
-            let mut reader = Reader {
-                config: &config,
-                flake,
-                downloads: false,
-            };
-            let proxied =
-                |c: &Command| c.get_envs().any(|(k, v)| k == "https_proxy" && v.is_some());
-            assert!(proxied(&reader.command()));
-            reader.downloads = true;
-            let c = reader.command();
-            assert!(!proxied(&c));
-            assert!(!c.get_args().any(|a| a == "--offline"));
-        }
+        // Only a config of channels reads with the network: a flake's
+        // inputs are fetched first, and its read stays offline.
+        let config = Config::File;
+        let mut reader = Reader {
+            config: &config,
+            flake: None,
+            downloads: false,
+        };
+        let proxied = |c: &Command| c.get_envs().any(|(k, v)| k == "https_proxy" && v.is_some());
+        let env = |c: &Command, key: &str| {
+            c.get_envs()
+                .find(|(k, _)| *k == key)
+                .and_then(|(_, v)| v.map(|v| v.to_owned()))
+        };
+        assert!(proxied(&reader.command()));
+        reader.downloads = true;
+        let c = reader.command();
+        assert!(!proxied(&c));
+        // Still: nothing refreshed, nothing asked on the terminal.
+        assert!(c.get_args().any(|a| a == "tarball-ttl"));
+        assert_eq!(
+            env(&c, "GIT_TERMINAL_PROMPT").as_deref(),
+            Some("0".as_ref())
+        );
         let said = "it needs github:a/b, which isn't on this machine yet, and so on";
         assert!(needs_download(said));
         assert!(!needs_download("undefined variable 'foo'"));
