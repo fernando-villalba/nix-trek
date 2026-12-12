@@ -2451,6 +2451,34 @@ mod tests {
     }
 
     #[test]
+    fn a_shared_group_always_says_it_is_more_than_one_path() {
+        let mut a = app();
+        to_roots(&mut a);
+        // The biggest of 43 paths.
+        a.sharing.as_mut().unwrap().groups[0].paths = 43;
+        let sh = a.sharing.clone().unwrap();
+        let groups: Vec<usize> = sh.groups.iter().map(|g| g.paths as usize).collect();
+        for (w, h) in [
+            (60, 40),
+            (80, 40),
+            (96, 40),
+            (100, 40),
+            (110, 40),
+            (125, 40),
+        ] {
+            let s = render(&mut a, w, h);
+            let rows: Vec<&str> = s.lines().filter(|l| l.contains("■ ")).collect();
+            for n in groups.iter().filter(|&&n| n > 1) {
+                let more = n - 1;
+                let said = rows.iter().any(|l| {
+                    l.contains(&format!("+{more} ")) || l.contains(&format!("+ {more} path"))
+                });
+                assert!(said, "{w}: {more}\n{s}");
+            }
+        }
+    }
+
+    #[test]
     fn an_inspector_cut_short_says_there_is_more() {
         let mut a = app();
         press(&mut a, KeyCode::Char('3'));

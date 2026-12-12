@@ -708,24 +708,26 @@ fn group_row<'a>(cx: &RowCtx<'a>, g: &u32) -> Line<'a> {
     let kw = kept_width(w);
     // Cut at the end: the roots that matter most come first.
     let who = super::find::cut(&report::describe_group(d, sh, g), kw);
-    // What `columns_bar` leaves the name: less when it draws a bar.
-    let avail = w.saturating_sub(kw + 14);
-    let name_w = (avail * 9 / 20).clamp(36, 64);
-    let room = match avail.saturating_sub(name_w) {
-        0..16 => avail.saturating_sub(4),
-        _ => name_w - 5,
-    };
+    let right = vec![
+        (Span::raw(bytes(gr.bytes)), 9),
+        (Span::styled(format!("{who:<kw$}"), t.shared()), kw),
+    ];
+    // What `columns_bar` leaves the name, after the mark and the square.
+    let room = bar_name_room(&right, w).saturating_sub(4);
     let name = report::group_name(d, gr);
     let name = match name.split_once(" + ") {
         _ if name.width() <= room => name,
         Some((n, more)) => {
-            // Its version goes first, then how many more there are: that
-            // is in the inspector.
+            // Its version goes first, then the words: a group always says
+            // it is more than one path.
             let n = trek_core::history::package(n).0;
-            let with = n.width() + more.width() + 3 <= room;
-            match with {
+            let count = format!("+{}", count(gr.paths.saturating_sub(1) as u64));
+            match n.width() + more.width() + 3 <= room {
                 true => format!("{n} + {more}"),
-                false => ellipsize(&n, room),
+                false => {
+                    let n = ellipsize(&n, room.saturating_sub(count.width() + 1));
+                    format!("{n} {count}")
+                }
             }
         }
         None => ellipsize(&name, room),
@@ -738,10 +740,7 @@ fn group_row<'a>(cx: &RowCtx<'a>, g: &u32) -> Line<'a> {
             Span::raw(name),
         ],
         &[(cx.frac(Bar::Group, gr.bytes), t.shared())],
-        vec![
-            (Span::raw(bytes(gr.bytes)), 9),
-            (Span::styled(format!("{who:<kw$}"), t.shared()), kw),
-        ],
+        right,
         w,
     )
 }
