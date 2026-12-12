@@ -790,6 +790,8 @@ impl App {
                     let rest = trek_core::watch::rest_after(read + at.elapsed());
                     self.rest = (Instant::now(), rest);
                     self.sharing = Some(*sh);
+                    // The reading before is gone by now, and its map.
+                    super::give_back_memory();
                     self.rebuild_rows();
                     // Back on the group a reload took away for a moment.
                     self.select_named();

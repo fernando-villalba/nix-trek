@@ -83,6 +83,20 @@ fn few_arenas() {
     }
 }
 
+/// Hands back to the system what glibc keeps after a reading is replaced:
+/// the reading before is freed, but without this the memory stays the
+/// process's, and each refresh would leave it bigger.
+pub(crate) fn give_back_memory() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        unsafe extern "C" {
+            fn malloc_trim(pad: usize) -> i32;
+        }
+        // SAFETY: only returns free memory to the system.
+        unsafe { malloc_trim(0) };
+    }
+}
+
 fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<(), String> {
     let mut dirty = true;
     while !app.quit {
