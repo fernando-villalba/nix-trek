@@ -496,6 +496,8 @@ pub struct ImpactDoc {
     pub held_by: Vec<HolderDoc>,
     /// Live paths that refer to it directly.
     pub direct_users: Vec<PathRef>,
+    /// Garbage paths that refer to it directly: counted, not listed.
+    pub garbage_direct_users: u64,
     /// What gc could delete if every root in `held_by` were removed.
     pub frees_if_holders_removed_bytes: u64,
     pub frees_if_holders_removed_paths: u32,
@@ -547,6 +549,7 @@ pub fn impact_doc(l: &Loaded, path: u32) -> ImpactDoc {
                 size_bytes: l.snapshot.nar_size[u as usize],
             })
             .collect(),
+        garbage_direct_users: i.garbage_users as u64,
         frees_if_holders_removed_bytes: i.frees_bytes,
         frees_if_holders_removed_paths: i.frees_paths,
         estimate: true,
@@ -627,6 +630,8 @@ pub struct WhyDoc {
     pub shortest_route: Vec<PathRef>,
     /// Paths that refer to it directly, live ones first.
     pub direct_users: Vec<PathRef>,
+    /// How many of `direct_users`, the last ones, are garbage.
+    pub garbage_direct_users: u64,
     pub commands: Vec<Shown>,
 }
 
@@ -708,6 +713,11 @@ pub fn why_doc(l: &Loaded, e: &mut Explorer, path: u32) -> WhyDoc {
         route_from: w.route_holder.map(|h| holder_doc(l, h)),
         shortest_route: w.route.iter().map(|&v| path_ref(l, v)).collect(),
         direct_users: w.direct_users.iter().map(|&v| path_ref(l, v)).collect(),
+        garbage_direct_users: w
+            .direct_users
+            .iter()
+            .filter(|&&v| l.analysis.mask[v as usize] == 0)
+            .count() as u64,
         commands,
         path: full,
     }

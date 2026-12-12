@@ -331,6 +331,8 @@ pub struct Impact {
     pub held_by: Vec<usize>,
     /// Live paths that refer to it directly (its direct users).
     pub direct_users: Vec<u32>,
+    /// Garbage paths that refer to it directly: counted, not listed.
+    pub garbage_users: u32,
     /// What gc could delete if every holder in `held_by` were removed. An
     /// estimate of GC impact only: it says nothing about what a rebuild of
     /// your configuration would keep.
@@ -355,10 +357,16 @@ pub fn impact(snap: &Snapshot, a: &Analysis, path: u32) -> Impact {
         .map(|(i, _)| i)
         .collect();
     let mut direct_users: Vec<u32> = Vec::new();
+    let mut garbage_users = 0;
     // Direct users are referrers, so walk the reverse of references.
     for &p in a.gc_preds.succ(path) {
-        if snap.refs.succ(p).binary_search(&path).is_ok() && a.mask[p as usize] != 0 {
+        if p == path || snap.refs.succ(p).binary_search(&path).is_err() {
+            continue;
+        }
+        if a.mask[p as usize] != 0 {
             direct_users.push(p);
+        } else {
+            garbage_users += 1;
         }
     }
     direct_users.sort_by_key(|&p| std::cmp::Reverse(snap.nar_size[p as usize]));
@@ -390,6 +398,7 @@ pub fn impact(snap: &Snapshot, a: &Analysis, path: u32) -> Impact {
         garbage: a.mask[path as usize] == 0,
         held_by,
         direct_users,
+        garbage_users,
         frees_bytes,
         frees_paths,
         closure_bytes,
@@ -611,6 +620,24 @@ mod tests {
         assert!(d.garbage);
         assert!(d.held_by.is_empty());
         assert_eq!(d.frees_bytes, 0);
+    }
+
+    #[test]
+    fn impact_counts_garbage_users_apart() {
+        let raw = vec![
+            path('h', "hello", 10, &[]),
+            path('a', "app", 5, &[('h', "hello")]),
+            path('o', "old-app", 5, &[('h', "hello")]),
+        ];
+        let snap = Snapshot::from_raw(raw, &[]);
+        let roots = vec![root("/home/u/result", 'a', "app")];
+        let a = analyse(&snap, &roots, &sys());
+        let i = impact(&snap, &a, snap.lookup(&name('h', "hello")).unwrap());
+        assert_eq!(
+            i.direct_users,
+            vec![snap.lookup(&name('a', "app")).unwrap()]
+        );
+        assert_eq!(i.garbage_users, 1);
     }
 
     #[test]

@@ -183,6 +183,7 @@ argument can be a store path, a path inside one, a symlink into the store
   "garbage": false,
   "held_by": [ { "description": "system, generation 3 (current system)", "…": "a holder, as in roots" } ],
   "direct_users": [ {"path": "/nix/store/…-git-2.51.2", "name": "git-2.51.2", "size_bytes": 56540160} ],
+  "garbage_direct_users": 3,
   "frees_if_holders_removed_bytes": 910201376,
   "frees_if_holders_removed_paths": 2582,
   "estimate": true,
@@ -243,11 +244,15 @@ from one of them, and what uses it directly.
     {"path": "/nix/store/5zq1…-zlib-1.3.2", "name": "zlib-1.3.2", "size_bytes": 147080}
   ],
   "direct_users": [ {"path": "/nix/store/…-python3-3.13.12", "name": "python3-3.13.12", "size_bytes": 120000000} ],
+  "garbage_direct_users": 0,
   "commands": [ {"command": "nix why-depends /nix/store/7ylb… /nix/store/5zq1…", "…": "as in impact"} ]
 }
 ```
 
-`kept_by` lists current generations first. `route_from` prefers a current
+`direct_users` lists every path that refers to this one, kept ones first;
+the last `garbage_direct_users` of them are garbage. In `impact`,
+`direct_users` lists only kept ones and `garbage_direct_users` counts the
+rest. `kept_by` lists current generations first. `route_from` prefers a current
 generation, then any root except a running program, then a running
 program; the route is the shortest from that kind of root. It follows gc's
 graph, so with `keep-derivations` a route can pass through a `.drv`.

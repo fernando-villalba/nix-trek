@@ -1489,36 +1489,13 @@ pub fn impact(l: &Loaded, id: u32, p: &Painter, plain: bool) -> String {
             let _ = writeln!(o, "{}", p.paint(Token::Muted, "estimate of GC impact only: removing it from your configuration and rebuilding can differ"));
         }
     }
-    if !d.direct_users.is_empty() {
-        let _ = writeln!(o);
-        let _ = writeln!(
-            o,
-            "{}",
-            p.paint(
-                Token::Heading,
-                format!("USED DIRECTLY BY {}", count(d.direct_users.len() as u64))
-            )
-        );
-        for u in d.direct_users.iter().take(12) {
-            // Several by one name: the start of its hash tells them apart.
-            let twins = d.direct_users.iter().filter(|o| o.name == u.name).count() > 1;
-            let hash = u.path.strip_prefix("/nix/store/").and_then(|p| p.get(..4));
-            let which = match hash.filter(|_| twins) {
-                Some(h) => p.paint(Token::Muted, format!("  {h}…")),
-                None => String::new(),
-            };
-            let _ = writeln!(o, "  ● {}{which}", ellipsize(&u.name, 70));
-        }
-        if d.direct_users.len() > 12 {
-            let _ = writeln!(
-                o,
-                "  {}",
-                p.paint(
-                    Token::Muted,
-                    format!("… and {} more", d.direct_users.len() - 12)
-                )
-            );
-        }
+    let garbage = d.garbage_direct_users as usize;
+    if !d.direct_users.is_empty() || garbage > 0 {
+        let note = (garbage > 0).then(|| format!("{garbage} of them garbage, not listed"));
+        users_heading(&mut o, p, d.direct_users.len() + garbage, note);
+        capped(&mut o, p, &d.direct_users, 12, |u| {
+            user_line(p, &d.direct_users, u, false)
+        });
     }
     let _ = writeln!(o);
     for c in &d.commands {
@@ -1527,8 +1504,48 @@ pub fn impact(l: &Loaded, id: u32, p: &Painter, plain: bool) -> String {
     o
 }
 
+/// "USED DIRECTLY BY n", counting garbage users too, and what of them.
+fn users_heading(o: &mut String, p: &Painter, n: usize, note: Option<String>) {
+    let _ = writeln!(o);
+    let head = p.paint(
+        Token::Heading,
+        format!("USED DIRECTLY BY {}", count(n as u64)),
+    );
+    match note {
+        Some(note) => {
+            let _ = writeln!(o, "{head}  {}", p.paint(Token::Muted, note));
+        }
+        None => {
+            let _ = writeln!(o, "{head}");
+        }
+    }
+}
+
+/// One direct user. Several by one name: the start of its hash tells
+/// them apart.
+fn user_line(p: &Painter, all: &[report::PathRef], u: &report::PathRef, garbage: bool) -> String {
+    let twins = all.iter().filter(|o| o.name == u.name).count() > 1;
+    let hash = u.path.strip_prefix("/nix/store/").and_then(|p| p.get(..4));
+    let which = match hash.filter(|_| twins) {
+        Some(h) => p.paint(Token::Muted, format!("  {h}…")),
+        None => String::new(),
+    };
+    let dot = if garbage {
+        p.paint(Token::Garbage, "●")
+    } else {
+        "●".to_string()
+    };
+    format!("  {dot} {}{which}", ellipsize(&u.name, 70))
+}
+
 /// Lists the first `n` lines, then "… and N more".
-fn capped<T>(o: &mut String, p: &Painter, items: &[T], n: usize, line: impl Fn(&T) -> String) {
+fn capped<T>(
+    o: &mut String,
+    p: &Painter,
+    items: &[T],
+    n: usize,
+    mut line: impl FnMut(&T) -> String,
+) {
     for it in items.iter().take(n) {
         let _ = writeln!(o, "{}", line(it));
     }
@@ -1642,17 +1659,20 @@ pub fn why(
         }
     }
     if !d.direct_users.is_empty() {
-        let _ = writeln!(o);
-        let _ = writeln!(
-            o,
-            "{}",
-            p.paint(
-                Token::Heading,
-                format!("USED DIRECTLY BY {}", count(d.direct_users.len() as u64))
-            )
-        );
+        // Garbage ones come last.
+        let garbage = d.garbage_direct_users as usize;
+        let live = d.direct_users.len() - garbage;
+        let note = match garbage {
+            0 => None,
+            n if n == d.direct_users.len() => Some("all of them garbage".to_string()),
+            1 => Some("the last one is garbage".to_string()),
+            n => Some(format!("the last {n} are garbage")),
+        };
+        users_heading(&mut o, p, d.direct_users.len(), note);
+        let mut i = 0;
         capped(&mut o, p, &d.direct_users, 12, |u| {
-            format!("  ● {}", ellipsize(&u.name, 70))
+            i += 1;
+            user_line(p, &d.direct_users, u, i > live)
         });
     }
     let _ = writeln!(o);
@@ -1939,6 +1959,32 @@ mod tests {
             assert!(impact(&l, result, &p, plain).contains("came"), "{plain}");
         }
         assert!(report::impact_doc(&l, recipe).came_from.is_none());
+    }
+
+    #[test]
+    fn impact_and_why_count_the_same_direct_users() {
+        let l = trek_core::fixture::loaded();
+        let p = Painter {
+            color: false,
+            truecolor: false,
+        };
+        let mut e = trek_core::explore::Explorer::new(&l.snapshot);
+        let heading = |s: &str| {
+            s.lines()
+                .find(|l| l.starts_with("USED DIRECTLY BY"))
+                .map(|l| l.split("  ").next().unwrap().to_string())
+        };
+        // A kept path that garbage uses too.
+        let id = (0..l.snapshot.len() as u32)
+            .find(|&v| {
+                let d = report::impact_doc(&l, v);
+                !d.garbage && !d.direct_users.is_empty() && d.garbage_direct_users > 0
+            })
+            .unwrap();
+        let (i, w) = (impact(&l, id, &p, false), why(&l, &mut e, id, &p, false));
+        assert_eq!(heading(&i), heading(&w), "{i}\n{w}");
+        assert!(i.contains("of them garbage, not listed"), "{i}");
+        assert!(w.contains("garbage"), "{w}");
     }
 
     #[test]
