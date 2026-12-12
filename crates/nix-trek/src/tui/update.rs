@@ -660,10 +660,10 @@ fn release_name(t: &Target) -> String {
     }
 }
 
-/// The row that previews a target.
 /// What reading another nixpkgs may download: its source, compressed.
 const NIXPKGS_DOWNLOAD: &str = "40 MB";
 
+/// The row that previews a target.
 pub fn target_row(app: &App, i: usize, w: usize) -> Line<'static> {
     let t = &app.theme;
     let u = &app.update;
