@@ -968,7 +968,11 @@ fn preview(run: &Run, kind: Kind, cost: bool) -> ExitCode {
             }
         }
     };
-    let target = check.targets.iter().find(|t| t.kind == kind);
+    // With no flag: the latest of what you follow, which for a flake is
+    // every input updated.
+    let wanted =
+        |t: &&update::Target| t.kind == kind || kind == Kind::Latest && t.kind == Kind::Flake;
+    let target = check.targets.iter().find(wanted);
     let result = target.map(|t| {
         // How it's going, on the one line, until it's done.
         let progress = trek_core::progress::Progress::default();

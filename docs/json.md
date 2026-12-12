@@ -426,7 +426,7 @@ it would take.
 | `ended` | your release gets no more updates: its support ended, about a month after the next release came out |
 | `latest` | the one you have is the latest; `null` when there is no telling |
 | `targets` | what there is to preview |
-| `targets[].kind` | `latest` (of what you follow), `release` (a newer NixOS), `unstable` or `rebuild` |
+| `targets[].kind` | `flake` (every input of your flake at its newest, as `nix flake update` would; for a flake, in place of `latest`), `latest` (of what you follow), `release` (a newer NixOS), `unstable` or `rebuild` |
 | `previewed`, `preview` | `null` when there was nothing to preview |
 | `outcome` | what the preview comes to: `would_not_build` (`problems` says why), `nothing` (a rebuild gives what is running, or an update the same packages), `listed` (what would change is listed) or `unnamed` (the system would change, but in nothing nix-trek can name: a user, a group or a startup script, say); `null` with no preview |
 | `changes[].old`, `.new` | `null`: not there before, or gone after. Both `""`: it has no version, but what it's made of changes (a wrapper or a script your config lists) |
@@ -450,6 +450,7 @@ it would take.
 | `problems` | why your config wouldn't build with it; empty when nothing says it wouldn't. An update lists them all, including those there before it; needing `--impure` only when the update brings that |
 | `broken_already` | your config wouldn't build as it is now either, so the problems aren't the update's |
 | `kernel` | from and to, when it changes: that takes a restart |
+| `inputs` | a flake updated (`flake`): the inputs it would move, each `{name, from, to}`, when the commit it's at and the one it would be at were made (seconds since 1970, `null` if its lock doesn't say); left out when none |
 
 Only packages you can use directly are compared, not what they need in turn.
 

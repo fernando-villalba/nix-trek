@@ -55,6 +55,9 @@ pub struct Input {
 pub enum Kind {
     /// None: a rebuild with the nixpkgs you have, and your edits.
     Rebuild,
+    /// Every input of your flake at its newest, nixpkgs and the rest:
+    /// what `nix flake update` would do. In place of `Latest` for a flake.
+    Flake,
     /// The latest of what you follow already.
     Latest,
     /// A newer NixOS.
@@ -150,6 +153,74 @@ pub struct Preview {
     pub broken_already: bool,
     /// The rest of what a rebuild would change.
     pub rebuild: Option<Rebuild>,
+    /// For a flake updated: the inputs that would move, by name.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub inputs: Vec<Moved>,
+}
+
+impl Moved {
+    /// How much newer: "12 days newer", or "a newer commit" when its lock
+    /// doesn't say when either was made.
+    pub fn newer(&self) -> String {
+        match (self.from, self.to) {
+            (Some(a), Some(b)) if b > a => {
+                let days = (b - a) / 86_400;
+                match days {
+                    0 => "newer, from the same day".into(),
+                    d => format!("{} newer", crate::format::plural(d, "day", "days")),
+                }
+            }
+            (Some(a), Some(b)) if b < a => "an older commit".into(),
+            _ => "another commit".into(),
+        }
+    }
+}
+
+/// An input of your flake that updating it would move.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Moved {
+    pub name: String,
+    /// When the commit it's at was made, and the one it would be at
+    /// (seconds since 1970). `None`: its lock doesn't say.
+    pub from: Option<u64>,
+    pub to: Option<u64>,
+}
+
+/// The inputs of a flake (its own, not theirs) at another commit in `new`
+/// than in `old`: two flake.lock texts.
+pub(crate) fn moved(old: &str, new: &str) -> Vec<Moved> {
+    let (Ok(old), Ok(new)) = (
+        serde_json::from_str::<serde_json::Value>(old),
+        serde_json::from_str::<serde_json::Value>(new),
+    ) else {
+        return vec![];
+    };
+    // Each input's locked commit, by its name in flake.nix; one that
+    // follows another's is that one's, and moves with it.
+    let locked = |lock: &serde_json::Value, name: &str| {
+        let root = lock["root"].as_str().unwrap_or("root");
+        let id = lock["nodes"][root]["inputs"][name].as_str()?;
+        Some(lock["nodes"][id]["locked"].clone())
+    };
+    let root = old["root"].as_str().unwrap_or("root");
+    let Some(names) = old["nodes"][root]["inputs"].as_object() else {
+        return vec![];
+    };
+    let mut out = Vec::new();
+    for name in names.keys() {
+        let (Some(a), Some(b)) = (locked(&old, name), locked(&new, name)) else {
+            continue;
+        };
+        let at = |l: &serde_json::Value| l.get("rev").or(l.get("narHash")).cloned();
+        if at(&a) != at(&b) {
+            out.push(Moved {
+                name: name.clone(),
+                from: a["lastModified"].as_u64(),
+                to: b["lastModified"].as_u64(),
+            });
+        }
+    }
+    out
 }
 
 /// What a preview comes to, in one word. The app, the CLI and its JSON
@@ -243,6 +314,18 @@ impl Check {
         channel.is_some_and(|c| !releases_after(c).is_empty())
     }
 
+    /// The same, as a flake: every input updated in place of the latest.
+    pub fn sample_flake() -> Check {
+        let mut c = Check::sample();
+        c.targets[0] = Target {
+            name: "your flake updated".into(),
+            revision: None,
+            kind: Kind::Flake,
+            url: String::new(),
+        };
+        c
+    }
+
     /// A machine on 25.11 with 26.11 out, for tests.
     pub fn sample() -> Check {
         Check {
@@ -291,7 +374,16 @@ pub fn check(config: &Config) -> Result<Check, String> {
         Some(i) => i.url.clone(),
         None => tarball(channel),
     };
-    if same != Some(true) {
+    // A flake: everything in it at its newest, whatever nixpkgs is at.
+    // Whether anything is newer takes fetching it all: that's the preview.
+    if let Config::Flake { .. } = config {
+        targets.push(Target {
+            name: "your flake updated".into(),
+            revision: None,
+            kind: Kind::Flake,
+            url: String::new(),
+        });
+    } else if same != Some(true) {
         let name = match (&have.channel, &have.input) {
             (Some(c), _) => Some(c.clone()),
             (None, Some(i)) => Some(i.url.clone()),
@@ -753,7 +845,7 @@ pub fn preview_with(
         // Which packages you ask for. Without knowing, it's still a preview.
         let origins = s.spawn(|| crate::installed::read_config(config).ok());
         let now = s.spawn(|| look(config, check, None));
-        fetch_first(config, target, progress);
+        fetch_first(config, target, progress)?;
         progress.set(Phase::Reading);
         let next = look(config, check, Some(target));
         let now = now
@@ -765,14 +857,21 @@ pub fn preview_with(
             false => format!("your config doesn't work with it yet: {e}"),
         })?;
         let origins = origins.join().ok().flatten();
-        Ok(compare(&now, &next, origins.as_ref()))
+        let mut p = compare(&now, &next, origins.as_ref());
+        if let (Kind::Flake, Config::Flake { dir, .. }) = (target.kind, config) {
+            p.inputs = inputs_moved(dir);
+        }
+        Ok(p)
     })
 }
 
 /// Downloads the nixpkgs to preview before Nix reads your config against
 /// it, as the read would (`--refresh` for a flake's), following how far it
 /// has got. If this fails, the read says why.
-fn fetch_first(config: &Config, target: &Target, progress: &Progress) {
+fn fetch_first(config: &Config, target: &Target, progress: &Progress) -> Result<(), String> {
+    if target.kind == Kind::Flake {
+        return update_lock(config, progress);
+    }
     let mut c = Command::new("nix");
     c.args(["--extra-experimental-features", "nix-command flakes"])
         .args(["flake", "prefetch", "--json"])
@@ -782,7 +881,50 @@ fn fetch_first(config: &Config, target: &Target, progress: &Progress) {
         c.arg("--refresh");
     }
     c.arg(target.url());
-    crate::progress::follow(c, progress);
+    // If it fails, the read after says why.
+    let _ = crate::progress::follow(c, progress);
+    Ok(())
+}
+
+/// What updating the flake in `dir` moves: its flake.lock against the one
+/// `update_lock` made.
+fn inputs_moved(dir: &str) -> Vec<Moved> {
+    let old = crate::flake::folder(dir)
+        .ok()
+        .flatten()
+        .map(|d| d.join("flake.lock"));
+    let read = |p: Option<std::path::PathBuf>| std::fs::read_to_string(p?).ok();
+    match (read(old), read(updated_lock(dir))) {
+        (Some(old), Some(new)) => moved(&old, &new),
+        _ => vec![],
+    }
+}
+
+/// Where a flake's lock file, every input at its newest, is put for a
+/// preview: nix-trek's cache, never beside your flake.nix.
+pub(crate) fn updated_lock(dir: &str) -> Option<std::path::PathBuf> {
+    let name = format!("flake-update-{:016x}.lock", crate::config::fnv(dir));
+    Some(crate::config::kept_dir()?.join(name))
+}
+
+/// Has Nix lock every input of the flake at its newest, as `nix flake
+/// update` would, into `updated_lock`: your flake.lock is left alone.
+fn update_lock(config: &Config, progress: &Progress) -> Result<(), String> {
+    let Config::Flake { dir, .. } = config else {
+        return Err("only a flake has inputs to update".into());
+    };
+    let lock = updated_lock(dir).ok_or("nix-trek has no cache folder of its own to put it in")?;
+    let _ = std::fs::remove_file(&lock);
+    let mut c = Command::new("nix");
+    c.args(["--extra-experimental-features", "nix-command flakes"])
+        .args(["flake", "update", "--output-lock-file"])
+        .arg(&lock)
+        .args(["--flake", dir])
+        .args(["--option", "connect-timeout", "20"])
+        .env("GIT_TERMINAL_PROMPT", "0");
+    crate::flake::trust_repo(&mut c, dir);
+    crate::progress::follow(c, progress)
+        .map_err(|e| format!("couldn't update your flake's inputs: {e}"))
 }
 
 /// Whether Nix failed at getting something, rather than at reading it.
@@ -868,6 +1010,15 @@ fn evaluate(
                     cmd.arg("-I").arg(format!("nixpkgs={}", t.url));
                 }
                 cmd.args(["--expr", &expr]);
+            }
+            Config::Flake { dir, .. } if other.is_some_and(|t| t.kind == Kind::Flake) => {
+                if let Some(lock) = updated_lock(dir) {
+                    cmd.arg("--reference-lock-file").arg(lock);
+                }
+                if impure {
+                    cmd.arg("--impure");
+                }
+                cmd.args(["--apply", &expr]).arg(crate::flake::systems(dir));
             }
             Config::Flake { dir, .. } => {
                 if let (Some(t), Some(i)) = (other, &check.have.input) {
@@ -1579,6 +1730,28 @@ mod tests {
         ));
         assert!(!is_fetching("The option `foo' does not exist"));
         assert!(!is_fetching("attribute 'fetchPypiLegacy' missing"));
+    }
+
+    #[test]
+    fn updating_a_flake_says_which_inputs_move() {
+        let lock = |nixpkgs: &str, when: u64| {
+            format!(
+                r#"{{"root": "root", "nodes": {{
+                    "root": {{"inputs": {{"nixpkgs": "nixpkgs", "tool": "tool", "hm": "hm"}}}},
+                    "nixpkgs": {{"locked": {{"rev": "{nixpkgs}", "lastModified": {when}}}}},
+                    "tool": {{"locked": {{"rev": "same", "lastModified": 5}}}},
+                    "hm": {{"locked": {{"narHash": "sha256-x"}}}}
+                }}}}"#
+            )
+        };
+        let old = lock("aaa", 1_000_000);
+        let new = lock("bbb", 1_000_000 + 12 * 86_400);
+        let m = moved(&old, &new);
+        assert_eq!(m.len(), 1, "{m:?}");
+        assert_eq!(m[0].name, "nixpkgs");
+        assert_eq!(m[0].newer(), "12 days newer");
+        assert!(moved(&old, &old).is_empty());
+        assert!(moved("not json", &new).is_empty());
     }
 
     #[test]

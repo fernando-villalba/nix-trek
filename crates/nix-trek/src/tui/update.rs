@@ -589,6 +589,17 @@ pub fn changes(p: &Preview, places: &[Place], past: bool) -> Vec<Row> {
         rows.push(Row::divider(p.would_not_build(), ""));
         rows.extend(p.problems.iter().cloned().map(Row::Said));
     }
+    if !p.inputs.is_empty() {
+        rows.push(Row::Note(String::new()));
+        let n = plural(p.inputs.len() as u64, "input", "inputs");
+        rows.push(Row::divider("what updating your flake moves", &n));
+        let w = p.inputs.iter().map(|m| m.name.width()).max().unwrap_or(0);
+        rows.extend(
+            p.inputs
+                .iter()
+                .map(|m| Row::Note(format!("{:<w$}  {}", m.name, m.newer()))),
+        );
+    }
     if let Some((old, new)) = &p.kernel {
         rows.push(Row::Note(String::new()));
         rows.push(Row::Note(match past {
@@ -707,8 +718,12 @@ pub(crate) fn progress_notes(
                 ),
             };
             let bar = bar(part, 10);
+            let what = match kind {
+                Kind::Flake => "your inputs",
+                _ => "nixpkgs",
+            };
             vec![
-                (format!("downloading nixpkgs  {bar}  {of}"), ""),
+                (format!("downloading {what}  {bar}  {of}"), ""),
                 (format!("{bar}  {of}"), ""),
                 (of, ""),
             ]
@@ -724,6 +739,7 @@ pub(crate) fn progress_notes(
         Phase::Waiting if kind == Kind::Rebuild => {
             vec![(format!("reading your config…{secs}"), "")]
         }
+        Phase::Waiting if kind == Kind::Flake => vec![(format!("getting your inputs…{secs}"), "")],
         Phase::Waiting => vec![(format!("getting that nixpkgs…{secs}"), "")],
     }
 }
@@ -747,6 +763,7 @@ pub fn target_row(app: &App, i: usize, w: usize) -> Line<'static> {
         Kind::Release => format!("{}, a newer release", release_name(target)),
         Kind::Unstable => "unstable, newest but less tested".into(),
         Kind::Latest => format!("the latest {}", target.name),
+        Kind::Flake => "your flake, every input updated".into(),
     };
     let spinner = super::ui::SPINNER[app.spinner % super::ui::SPINNER.len()];
     let shown = u.shown.as_ref() == Some(&target.name);

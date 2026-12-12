@@ -1729,6 +1729,16 @@ An update is **your next generation**, so that's where it is: the row
   it only if the update brings it, since it is there before it too. An update's first try downloads the new nixpkgs, and with it any
   other input that isn't on this machine yet; your config as it is is read
   offline.
+- **A flake: every input updated** (2026-12-12). For a flake, the first
+  preview is what `nix flake update` would do, nixpkgs and every other
+  input (llm-agents, home-manager) at once, so nobody has to pick which to
+  look at; it takes the place of "the latest nixpkgs". Nix writes the
+  updated lock file into nix-trek's cache (`nix flake update
+  --output-lock-file`, following its download for the bar), never beside
+  your flake.nix, and reads your config with it (`--reference-lock-file`).
+  The preview lists the inputs it would move and how much newer each is,
+  from the two lock files. The row is there whatever: whether anything is
+  newer takes fetching it all, which is the preview.
 - **Which nixpkgs:** the latest of what you follow, and, on a stable
   release, the newest release that is out and, last, unstable, with what
   moving there means: it's an option, not the next step. A release whose

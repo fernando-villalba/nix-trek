@@ -2234,6 +2234,47 @@ mod tests {
     }
 
     #[test]
+    fn a_flake_previews_every_input_updated() {
+        use trek_core::update::{Check, Moved, Preview};
+        let mut a = next_app();
+        answer(&mut a, update::Answer::Check(Ok(Check::sample_flake())));
+        let p = Preview {
+            inputs: vec![
+                Moved {
+                    name: "nixpkgs".into(),
+                    from: Some(1_000_000),
+                    to: Some(1_000_000 + 12 * 86_400),
+                },
+                Moved {
+                    name: "llm-agents".into(),
+                    from: Some(1_000_000),
+                    to: Some(1_000_000 + 3 * 86_400),
+                },
+            ],
+            ..Preview::default()
+        };
+        press(&mut a, KeyCode::Down);
+        press(&mut a, KeyCode::Enter);
+        answer(
+            &mut a,
+            update::Answer::Preview("your flake updated".into(), Ok(p)),
+        );
+        let s = render(&mut a, 137, 41);
+        for want in [
+            "your flake, every input updated",
+            "what updating your flake moves",
+            "nixpkgs     12 days newer",
+            "llm-agents  3 days newer",
+        ] {
+            assert!(s.contains(want), "{want}: {s}");
+        }
+        for (w, h) in [(60, 16), (80, 24), (320, 75)] {
+            let s = render(&mut a, w, h);
+            assert!(s.contains("your flake"), "{w}: {s}");
+        }
+    }
+
+    #[test]
     fn a_preview_that_downloads_says_so_on_its_row() {
         use trek_core::update::Check;
         let mut a = next_app();

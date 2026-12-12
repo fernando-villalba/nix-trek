@@ -60,17 +60,54 @@ impl Progress {
 }
 
 /// Runs `cmd` (a `nix` command), following what it downloads in
-/// `progress`. Its stderr is Nix's log, read here: only whether it worked
-/// comes back.
-pub(crate) fn follow(mut cmd: Command, progress: &Progress) -> bool {
+/// `progress`. Its stderr is Nix's log, read here; if it fails, what Nix
+/// said was wrong.
+pub(crate) fn follow(mut cmd: Command, progress: &Progress) -> Result<(), String> {
     cmd.args(["--log-format", "internal-json", "-v"]);
     let mut transfers = Transfers::default();
-    crate::children::each_error_line(&mut cmd, |line| {
+    let mut errors = Vec::new();
+    let ran = crate::children::each_error_line(&mut cmd, |line| {
         if let Some(phase) = transfers.read(line) {
             progress.set(phase);
+        } else if let Some(e) = error_of(line) {
+            errors.push(e);
         }
-    })
-    .unwrap_or(false)
+    });
+    match ran {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(crate::installed::complaint(&errors.join("\n"))),
+        Err(e) => Err(format!("could not run Nix: {e}")),
+    }
+}
+
+/// An error in Nix's log: its message, without colours. Lines that aren't
+/// the log's are what Nix said before it began one.
+fn error_of(line: &str) -> Option<String> {
+    let Some(json) = line.strip_prefix("@nix ") else {
+        return Some(line.to_string());
+    };
+    let v: serde_json::Value = serde_json::from_str(json).ok()?;
+    let error = v["action"] == "msg" && v["level"].as_u64() == Some(0);
+    let msg = v["msg"].as_str().filter(|_| error)?;
+    Some(strip_colours(msg))
+}
+
+fn strip_colours(s: &str) -> String {
+    let mut out = String::new();
+    let mut chars = s.chars();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            // Up to the letter that ends it.
+            for c in chars.by_ref() {
+                if c.is_ascii_alphabetic() {
+                    break;
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 /// The downloads in a log, by Nix's id for each.
@@ -151,6 +188,20 @@ mod tests {
                 done: 100,
                 total: Some(400)
             })
+        );
+    }
+
+    #[test]
+    fn an_error_in_the_log_is_said_plainly() {
+        let line = r#"@nix {"action":"msg","level":0,"msg":"\u001b[31;1merror:\u001b[0m cannot find flake"}"#;
+        assert_eq!(error_of(line).as_deref(), Some("error: cannot find flake"));
+        assert_eq!(
+            error_of(r#"@nix {"action":"msg","level":3,"msg":"x"}"#),
+            None
+        );
+        assert_eq!(
+            error_of("warning: plain").as_deref(),
+            Some("warning: plain")
         );
     }
 

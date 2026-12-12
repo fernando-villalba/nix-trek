@@ -1005,7 +1005,7 @@ pub fn update(
     use crate::update::Kind;
     let kind = target.map_or(Kind::Latest, |t| t.kind);
     // It means following something else from now on.
-    let moves = kind != Kind::Latest;
+    let moves = !matches!(kind, Kind::Latest | Kind::Flake);
     let apply = "map (p: p.name) config.environment.systemPackages";
     // Only with another nixpkgs to use: without, it lists what you have.
     let preview = match config {
@@ -1024,7 +1024,9 @@ pub fn update(
         }),
         Config::Flake { dir, name, .. } => {
             let name = machine.unwrap_or(name);
-            let with = target.and_then(|t| {
+            // Every input updated takes two steps by hand: not shown.
+            let one = target.filter(|t| t.kind != Kind::Flake);
+            let with = one.and_then(|t| {
                 let i = have?.input.as_ref()?;
                 Some(format!(
                     " --override-input {} {}",
@@ -1137,14 +1139,20 @@ pub fn update(
             }
             let input = have.and_then(|h| h.input.as_ref());
             let input = input.map_or("nixpkgs", |i| i.name.as_str());
+            let (what, says) = match kind {
+                Kind::Flake => (
+                    String::new(),
+                    "Writes the newest of every input into flake.lock.",
+                ),
+                _ => (
+                    format!(" {}", quote(input)),
+                    "Writes the latest nixpkgs into flake.lock.",
+                ),
+            };
             step(
                 if moves { "2" } else { "1" },
-                format!(
-                    "{sudo}{} flake update {} --flake {at}",
-                    nix_flakes(sys),
-                    quote(input)
-                ),
-                "Writes the latest nixpkgs into flake.lock.",
+                format!("{sudo}{} flake update{what} --flake {at}", nix_flakes(sys)),
+                says,
                 "changes your flake.lock",
             );
             step(

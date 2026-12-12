@@ -733,6 +733,14 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
         let s = format!("▲ Nix leaves out {f}: Git doesn't know it (git add)");
         let _ = writeln!(o, "{}", p.paint(Token::Warn, s));
     }
+    if !preview.inputs.is_empty() {
+        let moved: Vec<String> = preview
+            .inputs
+            .iter()
+            .map(|m| format!("{} ({})", m.name, m.newer()))
+            .collect();
+        let _ = writeln!(o, "inputs updated: {}", moved.join(", "));
+    }
     if let Some((old, new)) = &preview.kernel {
         let s = format!("needs a restart: kernel {old} → {new}");
         let _ = writeln!(o, "{}", p.paint(Token::Warn, s));
