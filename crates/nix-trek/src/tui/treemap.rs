@@ -703,6 +703,17 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
     for s in strips {
         s.draw(t, buf, area);
     }
+    let style = |g: &Group| {
+        let style = if g.garbage { t.garbage() } else { t.live() };
+        style.add_modifier(Modifier::BOLD)
+    };
+    // A side with no heading of its own (too narrow for one, or no room
+    // to be drawn at all) is named at the end of another's.
+    let mut unheaded: Vec<&Group> = groups
+        .iter()
+        .filter(|g| !titles.iter().any(|t| std::ptr::eq(t.3, **g)))
+        .copied()
+        .collect();
     for (x, y, width, g) in titles {
         // All of the size, or none.
         let s = format!("{} · {}", g.title, bytes(g.bytes));
@@ -711,9 +722,17 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
         } else {
             g.title.clone()
         };
-        let style = if g.garbage { t.garbage() } else { t.live() };
-        let style = style.add_modifier(Modifier::BOLD);
-        buf.set_stringn(area.x + x as u16, area.y + y as u16, s, width, style);
+        let used = s.width();
+        buf.set_stringn(area.x + x as u16, area.y + y as u16, s, width, style(g));
+        unheaded.retain(|o| {
+            let said = format!("{} · {}", o.title, bytes(o.bytes));
+            let fits = used + 2 + said.width() <= width;
+            if fits {
+                let at = area.x + (x + width - said.width()) as u16;
+                buf.set_stringn(at, area.y + y as u16, &said, width, style(o));
+            }
+            !fits
+        });
     }
     if let Some((at, name, size)) = callout {
         label(f, t, area, at, &name, &size);
@@ -808,5 +827,40 @@ mod tests {
             let ratio = (b.w / b.h).max(b.h / b.w);
             assert!(ratio < 5.0, "too thin: {b:?}");
         }
+    }
+
+    #[test]
+    fn a_side_too_small_for_a_heading_is_named_on_the_others() {
+        use ratatui::Terminal;
+        use ratatui::backend::TestBackend;
+        let d = trek_core::fixture::loaded();
+        let s = &d.snapshot;
+        let named = |n: &str| (0..s.len() as u32).find(|&p| s.base_name(p).ends_with(n));
+        let groups = vec![
+            group(
+                &d,
+                "garbage",
+                true,
+                [named("firefox-145.0").unwrap()].into_iter(),
+            ),
+            group(
+                &d,
+                "kept",
+                false,
+                [named("cowsay-3.8.4").unwrap()].into_iter(),
+            ),
+        ];
+        let t = Theme::new(true, true);
+        let mut term = Terminal::new(TestBackend::new(56, 6)).unwrap();
+        let hi = Highlight {
+            path: None,
+            set: None,
+            gone: None,
+        };
+        term.draw(|f| draw(f, &t, &d, f.area(), &groups, hi))
+            .unwrap();
+        let buf = term.backend().buffer();
+        let text: String = buf.content.iter().map(|c| c.symbol()).collect();
+        assert!(text.contains("kept · 117 KiB"), "{text}");
     }
 }
