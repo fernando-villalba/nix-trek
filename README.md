@@ -63,8 +63,8 @@ nix run github:fernando-villalba/nix-trek -- status  # one screen of text
 
 Every command but `--help` and `--version` takes `--json` (a stable,
 versioned format; see [docs/json.md](docs/json.md)). `status --json
---watch` prints a new line whenever the store changes, for desktop widgets. Piped output is plain
-tab-separated text.
+--watch` prints a new line whenever the store changes, for desktop
+widgets. Piped output is plain tab-separated text.
 
 In the app: Enter shows what the selection needs (keep going down), `w`
 asks why it's here, `x` cleans up, `f` lists what removing a root would free, `/` filters the list on screen, `o` sorts it, `s` searches your store and nixpkgs, and `c`
