@@ -804,106 +804,110 @@ impl App {
             }
             Msg::Loaded(seq, r) => {
                 self.loading = false;
-                match *r {
-                    Ok(Reading {
-                        data: l,
-                        history,
-                        choices,
-                        groups,
-                        projects,
-                        insights,
-                        origins,
-                        config,
-                        flake,
-                    }) => {
-                        let first = self.data.is_none();
-                        if let Some(e) = &l.roots_error {
-                            if self.sudo != Sudo::No {
-                                // sudo expired: keep what we had, read again as
-                                // a normal user.
-                                self.sudo = Sudo::No;
-                                self.toast("sudo expired; reading roots as a normal user".into());
-                                self.reload();
-                                return;
-                            }
-                            if self.data.is_some() {
-                                // A failed refresh must not replace good data
-                                // with "everything is garbage".
-                                let e = format!("could not re-read GC roots: {e}");
-                                return self.refresh_failed(seq, e);
-                            }
-                        }
-                        self.retry = None;
-                        self.watcher.follow(&l.roots);
-                        if let Some(fp) = &mut self.last_fp {
-                            fp.follow_new(&self.watcher.fingerprint());
-                        }
-                        let l = Arc::new(l);
-                        self.name_selections();
-                        let before = self
-                            .data
-                            .as_ref()
-                            .and_then(|d| d.system.current_system.clone());
-                        self.data = Some(l.clone());
-                        self.history = history;
-                        self.ticked.retain(|l| {
-                            choices.iter().any(|c| c.link == *l && c.may_go())
-                                || projects.iter().any(|p| p.dir == *l)
-                        });
-                        self.choices = choices;
-                        self.groups = groups;
-                        self.projects = projects;
-                        self.plan = None;
-                        self.insights = insights;
-                        self.config = config;
-                        self.yours.flake = flake.map(Arc::new);
-                        // What the config said is about the system that was
-                        // running then.
-                        let system = |l: &Loaded| l.system.current_system.clone();
-                        if before != system(&l) {
-                            self.origins = None;
-                            self.update.reset();
-                            if self.asked != Asked::Reading {
-                                self.asked = Asked::No;
-                            }
-                        }
-                        self.origins = self.origins.take().or(origins);
-                        self.places = Arc::new(installed::places(&l, self.origins.as_ref()));
-                        self.store_map = None;
-                        self.have = None;
-                        self.page_map = None;
-                        self.data_seq = seq;
-                        self.sharing = None;
-                        if !self.tabs().contains(&self.tab) {
-                            self.switch_tab(Tab::Home);
-                        }
-                        let tx = self.tx.clone();
-                        std::thread::spawn(move || {
-                            let sh = sharing(&l.snapshot, &l.analysis);
-                            let _ = tx.send(Msg::Sharing(seq, Box::new(sh)));
-                        });
-                        self.error = None;
-                        self.impact_cache.clear();
-                        self.explorer = None;
-                        let asked = self.answers_ask(seq);
-                        match self.rebuild() {
-                            Some(closed) => self.toast(closed),
-                            None if asked && !first && self.cleaning.is_none() => {
-                                self.toast("refreshed".into())
-                            }
-                            None => {}
-                        }
-                        self.recheck_question();
-                        self.select_named();
-                        self.want_config();
-                        self.want_settings();
-                    }
-                    Err(e) if self.data.is_some() => {
-                        self.refresh_failed(seq, format!("could not read the store again: {e}"))
-                    }
-                    Err(e) => self.error = Some(e),
-                }
+                self.loaded(seq, *r);
             }
+        }
+    }
+
+    fn loaded(&mut self, seq: u64, r: Result<Reading, String>) {
+        match r {
+            Ok(Reading {
+                data: l,
+                history,
+                choices,
+                groups,
+                projects,
+                insights,
+                origins,
+                config,
+                flake,
+            }) => {
+                let first = self.data.is_none();
+                if let Some(e) = &l.roots_error {
+                    if self.sudo != Sudo::No {
+                        // sudo expired: keep what we had, read again as
+                        // a normal user.
+                        self.sudo = Sudo::No;
+                        self.toast("sudo expired; reading roots as a normal user".into());
+                        self.reload();
+                        return;
+                    }
+                    if self.data.is_some() {
+                        // A failed refresh must not replace good data
+                        // with "everything is garbage".
+                        let e = format!("could not re-read GC roots: {e}");
+                        return self.refresh_failed(seq, e);
+                    }
+                }
+                self.retry = None;
+                self.watcher.follow(&l.roots);
+                if let Some(fp) = &mut self.last_fp {
+                    fp.follow_new(&self.watcher.fingerprint());
+                }
+                let l = Arc::new(l);
+                self.name_selections();
+                let before = self
+                    .data
+                    .as_ref()
+                    .and_then(|d| d.system.current_system.clone());
+                self.data = Some(l.clone());
+                self.history = history;
+                self.ticked.retain(|l| {
+                    choices.iter().any(|c| c.link == *l && c.may_go())
+                        || projects.iter().any(|p| p.dir == *l)
+                });
+                self.choices = choices;
+                self.groups = groups;
+                self.projects = projects;
+                self.plan = None;
+                self.insights = insights;
+                self.config = config;
+                self.yours.flake = flake.map(Arc::new);
+                // What the config said is about the system that was
+                // running then.
+                let system = |l: &Loaded| l.system.current_system.clone();
+                if before != system(&l) {
+                    self.origins = None;
+                    self.update.reset();
+                    if self.asked != Asked::Reading {
+                        self.asked = Asked::No;
+                    }
+                }
+                self.origins = self.origins.take().or(origins);
+                self.places = Arc::new(installed::places(&l, self.origins.as_ref()));
+                self.store_map = None;
+                self.have = None;
+                self.page_map = None;
+                self.data_seq = seq;
+                self.sharing = None;
+                if !self.tabs().contains(&self.tab) {
+                    self.switch_tab(Tab::Home);
+                }
+                let tx = self.tx.clone();
+                std::thread::spawn(move || {
+                    let sh = sharing(&l.snapshot, &l.analysis);
+                    let _ = tx.send(Msg::Sharing(seq, Box::new(sh)));
+                });
+                self.error = None;
+                self.impact_cache.clear();
+                self.explorer = None;
+                let asked = self.answers_ask(seq);
+                match self.rebuild() {
+                    Some(closed) => self.toast(closed),
+                    None if asked && !first && self.cleaning.is_none() => {
+                        self.toast("refreshed".into())
+                    }
+                    None => {}
+                }
+                self.recheck_question();
+                self.select_named();
+                self.want_config();
+                self.want_settings();
+            }
+            Err(e) if self.data.is_some() => {
+                self.refresh_failed(seq, format!("could not read the store again: {e}"))
+            }
+            Err(e) => self.error = Some(e),
         }
     }
 
