@@ -4,7 +4,8 @@
 //! 1. New CLI first; the old one only when the new one cannot do the job,
 //!    and then say so.
 //! 2. Runnable here: if the user's config lacks `nix-command`, add
-//!    `--extra-experimental-features nix-command`.
+//!    `--extra-experimental-features nix-command` (with `flakes` for what
+//!    reads a flake or a profile).
 //! 3. An equivalent, not what we ran: nix-trek reads the database.
 //! 4. A pipeline when no single command exists, said plainly.
 //! 5. When Nix can't give nix-trek's number, the closest command that helps,
@@ -55,23 +56,55 @@ const COMPUTED: &str = "Nix can list these, but not what only they keep alive: t
 root's closure at once, which nix-trek works out from the reference graph.";
 
 fn nix(sys: &System) -> &'static str {
-    if sys.nix_command_enabled {
-        "nix"
-    } else {
-        "nix --extra-experimental-features nix-command"
+    turn_on(sys, false).map_or("nix", |t| t.nix)
+}
+
+/// For a command that reads a flake, or a profile that may have something
+/// from one: it needs flakes too.
+fn nix_flakes(sys: &System) -> &'static str {
+    turn_on(sys, true).map_or("nix", |t| t.nix)
+}
+
+/// What a command needs that this machine's Nix config hasn't turned on.
+struct TurnOn {
+    /// `nix` with the flag.
+    nix: &'static str,
+    flag: &'static str,
+    meaning: &'static str,
+}
+
+fn turn_on(sys: &System, flakes: bool) -> Option<TurnOn> {
+    match (sys.nix_command_enabled, flakes && !sys.flakes_enabled) {
+        (true, false) => None,
+        (false, false) => Some(TurnOn {
+            nix: "nix --extra-experimental-features nix-command",
+            flag: "--extra-experimental-features nix-command",
+            meaning: "your Nix config hasn't turned on the new `nix` command; this turns it on \
+                      for one run",
+        }),
+        (_, true) => Some(TurnOn {
+            nix: "nix --extra-experimental-features 'nix-command flakes'",
+            flag: "--extra-experimental-features 'nix-command flakes'",
+            meaning: "your Nix config hasn't turned on flakes, or the new `nix` command; this \
+                      turns them on for one run",
+        }),
     }
 }
 
 /// The explanation of the feature flag, when the command carries it.
 fn flag_part(sys: &System) -> Vec<Part> {
-    if sys.nix_command_enabled {
-        vec![]
-    } else {
-        vec![part(
-            "--extra-experimental-features nix-command",
-            "your Nix config hasn't turned on the new `nix` command; this turns it on for one run",
-        )]
-    }
+    turn_on(sys, false)
+        .map(|t| part(t.flag, t.meaning))
+        .into_iter()
+        .collect()
+}
+
+/// The same, for a command that needs flakes too (`nix_flakes`).
+fn flakes_part(sys: &System) -> Vec<Part> {
+    turn_on(sys, true)
+        .map(|t| part(t.flag, t.meaning))
+        .into_iter()
+        .collect()
 }
 
 fn part(p: &str, meaning: &'static str) -> Part {
@@ -163,13 +196,13 @@ pub fn system_packages() -> Shown {
 
 /// What your profile holds.
 pub fn profile_packages(sys: &System) -> Shown {
-    let mut parts = flag_part(sys);
+    let mut parts = flakes_part(sys);
     parts.push(part(
         "profile list",
         "what you installed with `nix profile`",
     ));
     shown(
-        format!("{} profile list", nix(sys)),
+        format!("{} profile list", nix_flakes(sys)),
         None,
         "Lists what is installed in your own profile, and what it was installed as.",
         parts,
@@ -426,7 +459,7 @@ pub fn search(sys: &System, query: &str) -> Shown {
 /// roots belong to (`/nix/var/nix/profiles/system`), when nix-trek knows it.
 pub fn category(sys: &System, c: Category, profile: Option<&str>) -> Shown {
     let history = |p: &str, what: &str| {
-        let mut parts = flag_part(sys);
+        let mut parts = flakes_part(sys);
         parts.extend([
             part(
                 "profile history",
@@ -435,7 +468,7 @@ pub fn category(sys: &System, c: Category, profile: Option<&str>) -> Shown {
             part("--profile", "which profile; without it, your default one"),
         ]);
         shown(
-            format!("{} profile history --profile {}", nix(sys), quote(p)),
+            format!("{} profile history --profile {}", nix_flakes(sys), quote(p)),
             None,
             what,
             parts,
@@ -460,13 +493,13 @@ pub fn category(sys: &System, c: Category, profile: Option<&str>) -> Shown {
                 "Lists this profile's generations and what each one changed.",
             ),
             None => {
-                let mut parts = flag_part(sys);
+                let mut parts = flakes_part(sys);
                 parts.push(part(
                     "profile history",
                     "each generation of your default profile, with what changed",
                 ));
                 shown(
-                    format!("{} profile history", nix(sys)),
+                    format!("{} profile history", nix_flakes(sys)),
                     None,
                     "Lists your default profile's generations and what each one changed.",
                     parts,
@@ -740,6 +773,7 @@ pub fn is_config(s: &Shown) -> bool {
 /// Seeing what an update would change, and making it: each with a heading
 /// and a label.
 pub fn update(
+    sys: &System,
     config: &crate::installed::Config,
     have: Option<&crate::update::Source>,
     target: Option<&crate::update::Target>,
@@ -822,9 +856,15 @@ pub fn update(
                     quote(t.url())
                 ))
             });
+            let mut parts = flakes_part(sys);
+            parts.extend([
+                part("--override-input", "the nixpkgs to use, just this once"),
+                part("--no-write-lock-file", "leaves flake.lock as it is"),
+            ]);
             shown(
                 format!(
-                    "nix eval --no-write-lock-file{} {} --apply 'map (p: p.name)'",
+                    "{} eval --no-write-lock-file{} {} --apply 'map (p: p.name)'",
+                    nix_flakes(sys),
                     with.unwrap_or_default(),
                     quote(&crate::flake::system(
                         dir,
@@ -835,10 +875,7 @@ pub fn update(
                 None,
                 "Lists the packages your config would give with another nixpkgs. Compare it with \
                  what you get without --override-input.",
-                vec![
-                    part("--override-input", "the nixpkgs to use, just this once"),
-                    part("--no-write-lock-file", "leaves flake.lock as it is"),
-                ],
+                parts,
             )
         }
     };
@@ -921,7 +958,11 @@ pub fn update(
             let input = input.map_or("nixpkgs", |i| i.name.as_str());
             step(
                 if moves { "2" } else { "1" },
-                format!("{sudo}nix flake update {} --flake {at}", quote(input)),
+                format!(
+                    "{sudo}{} flake update {} --flake {at}",
+                    nix_flakes(sys),
+                    quote(input)
+                ),
                 "Writes the latest nixpkgs into flake.lock.",
                 "changes your flake.lock",
             );
@@ -1002,7 +1043,8 @@ pub fn setting(
             )
         }
         Config::Flake { dir, name: pc, .. } => format!(
-            "nix eval --no-write-lock-file {}",
+            "{} eval --no-write-lock-file {}",
+            nix_flakes(sys),
             quote(&crate::flake::system(
                 dir,
                 machine.unwrap_or(pc),
@@ -1017,6 +1059,7 @@ pub fn setting(
         parts,
     );
     if let Config::Flake { .. } = config {
+        value.parts = flakes_part(sys);
         value.changes = Some(COPIES_FLAKE);
     }
     out.push(("value", value));
@@ -1040,26 +1083,33 @@ pub fn setting(
 }
 
 /// What to do about one of a flake's inputs: each with a label.
-pub fn input(flake: &crate::inputs::Flake, name: &str) -> Vec<(&'static str, Shown)> {
+pub fn input(sys: &System, flake: &crate::inputs::Flake, name: &str) -> Vec<(&'static str, Shown)> {
     use std::os::unix::fs::MetadataExt;
     let dir = quote(&flake.dir.to_string_lossy());
     let mine =
         std::fs::metadata(&flake.dir).is_ok_and(|m| m.uid() == crate::system::effective_uid());
     let sudo = if mine { "" } else { "sudo " };
     let mut update = shown(
-        format!("{sudo}nix flake update {} --flake {dir}", quote(name)),
+        format!(
+            "{sudo}{} flake update {} --flake {dir}",
+            nix_flakes(sys),
+            quote(name)
+        ),
         None,
         "Gets its latest version, and writes that into flake.lock. Nothing else changes until \
          you rebuild.",
-        vec![],
+        flakes_part(sys),
     );
     update.changes = Some("changes your flake.lock");
     update.needs_root = !mine;
     let mut all = shown(
-        format!("nix flake metadata --no-write-lock-file {dir}"),
+        format!(
+            "{} flake metadata --no-write-lock-file {dir}",
+            nix_flakes(sys)
+        ),
         None,
         "Prints all the inputs as a tree, with the version of each.",
-        vec![],
+        flakes_part(sys),
     );
     all.changes = Some(COPIES_FLAKE);
     vec![("update", update), ("all", all)]
@@ -1169,7 +1219,7 @@ pub fn go_to(
                 "switch",
                 format!(
                     "{sudo}{} profile rollback{which} --to {generation}",
-                    nix(sys)
+                    nix_flakes(sys)
                 ),
                 what,
                 for_profile,
@@ -1321,6 +1371,34 @@ mod tests {
     }
 
     #[test]
+    fn commands_that_read_flakes_turn_flakes_on_when_needed() {
+        let mut s = sys(true);
+        s.flakes_enabled = false;
+        let flakes = "nix --extra-experimental-features 'nix-command flakes' ";
+        let c = |sh: Shown| sh.command.unwrap();
+        assert!(c(profile_packages(&s)).starts_with(flakes));
+        let history = category(&s, Category::ProfileGenerations, None);
+        assert!(c(history.clone()).starts_with(flakes));
+        assert!(history.parts[0].part.contains("flakes"));
+        let mut f = crate::inputs::Flake::default();
+        f.dir = "/nowhere".into();
+        for (_, sh) in input(&s, &f, "nixpkgs") {
+            assert!(c(sh).contains(flakes), "{flakes}");
+        }
+        // What reads no flake needs only the new command.
+        assert_eq!(
+            c(closure(&s, "/nix/store/a")),
+            "nix path-info -Sh /nix/store/a"
+        );
+        s.nix_command_enabled = false;
+        assert!(
+            c(closure(&s, "/nix/store/a"))
+                .starts_with("nix --extra-experimental-features nix-command ")
+        );
+        assert!(c(profile_packages(&sys(true))).starts_with("nix profile"));
+    }
+
+    #[test]
     fn flake_commands_name_the_system_and_leave_flake_lock_alone() {
         use crate::installed::Config;
         let flake = Config::Flake {
@@ -1346,14 +1424,14 @@ mod tests {
         assert_eq!(value.changes, Some(COPIES_FLAKE));
         let mut f = crate::inputs::Flake::default();
         f.dir = "/home/me/nixos".into();
-        let all = input(&f, "nixpkgs");
+        let all = input(&sys(true), &f, "nixpkgs");
         let (_, all) = all.iter().find(|(l, _)| *l == "all").unwrap();
         assert_eq!(
             all.command.as_deref(),
             Some("nix flake metadata --no-write-lock-file /home/me/nixos")
         );
         assert_eq!(all.changes, Some(COPIES_FLAKE));
-        let look = update(&flake, None, None, None);
+        let look = update(&sys(true), &flake, None, None, None);
         let (_, _, preview) = look.iter().find(|(_, l, _)| *l == "preview").unwrap();
         let preview = preview.command.as_deref().unwrap();
         assert!(
@@ -1423,6 +1501,7 @@ mod tests {
             "{value}"
         );
         let all = update(
+            &sys(true),
             &flake,
             None,
             Some(&crate::update::Target::rebuild()),

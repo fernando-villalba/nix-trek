@@ -225,7 +225,7 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
     if let (Some(Row::Input(i) | Row::Worry(i)), Some(f)) = (&row, &app.yours.flake)
         && let Some(i) = f.inputs.get(*i)
     {
-        for (label, shown) in commands::input(f, &i.name) {
+        for (label, shown) in commands::input(sys, f, &i.name) {
             add(&format!("for {}", i.name), label, shown);
         }
     }
@@ -324,7 +324,8 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
     {
         let (check, target) = (app.update.check.as_ref(), app.update.target());
         let have = check.and_then(|c| c.as_ref().ok()).map(|c| &c.have);
-        for (group, label, shown) in commands::update(config, have, target.as_ref(), app.machine())
+        for (group, label, shown) in
+            commands::update(sys, config, have, target.as_ref(), app.machine())
         {
             add(group, label, shown);
         }
