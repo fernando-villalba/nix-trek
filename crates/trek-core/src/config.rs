@@ -689,11 +689,8 @@ fn home_module(file: &str) -> Option<String> {
 
 /// Whether there's a Home Manager config of its own.
 fn home_manager_alone() -> bool {
-    let dir = std::env::var_os("XDG_CONFIG_HOME")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".config")));
-    let Some(dir) = dir.map(|d| d.join("home-manager")) else {
+    let Some(dir) = crate::dirs::xdg("XDG_CONFIG_HOME", ".config").map(|d| d.join("home-manager"))
+    else {
         return false;
     };
     ["home.nix", "flake.nix"]

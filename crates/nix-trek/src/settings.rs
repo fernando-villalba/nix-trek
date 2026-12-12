@@ -78,10 +78,7 @@ pub struct Settings {
 }
 
 pub fn config_file() -> Option<PathBuf> {
-    let base = std::env::var_os("XDG_CONFIG_HOME")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
+    let base = trek_core::dirs::xdg("XDG_CONFIG_HOME", ".config")?;
     Some(base.join("nix-trek").join("config.toml"))
 }
 

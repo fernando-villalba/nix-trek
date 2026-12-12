@@ -851,11 +851,7 @@ fn not_given(o: &Origins, has: impl Fn(&str, &str) -> bool) -> Vec<(&str, &Origi
 
 /// Where nix-trek keeps what it works out.
 pub(crate) fn cache_dir() -> Option<PathBuf> {
-    let dir = std::env::var_os("XDG_CACHE_HOME")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".cache")))?;
-    Some(dir.join("nix-trek"))
+    Some(crate::dirs::xdg("XDG_CACHE_HOME", ".cache")?.join("nix-trek"))
 }
 
 /// Named anew whenever how it's worked out changes: an answer an older

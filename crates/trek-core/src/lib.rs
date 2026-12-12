@@ -15,6 +15,7 @@ pub mod commands;
 pub mod compare;
 pub mod config;
 pub mod cost;
+pub mod dirs;
 pub mod explore;
 pub mod fixture;
 pub mod flake;
