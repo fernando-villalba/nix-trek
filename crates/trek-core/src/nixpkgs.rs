@@ -534,6 +534,7 @@ impl Fetch {
         let file = file().ok_or("there is no home folder to keep the list in")?;
         let dir = file.parent().ok_or("no cache folder")?;
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        tidy(dir, std::time::Duration::from_secs(86_400));
 
         let mut found = None;
         for channel in channels(nixos) {
@@ -649,6 +650,29 @@ fn commands_of(lines: &str) -> Commands {
         .filter(|p| !p.main.is_empty() || !p.commands.is_empty())
         .map(|p| (p.attr.to_string(), p.commands().map(String::from).collect()))
         .collect()
+}
+
+/// Removes what downloads stopped partway left (`packages.<pid>.part`),
+/// when older than `age`: no download takes that long, so none is under way.
+fn tidy(dir: &Path, age: std::time::Duration) {
+    let Ok(all) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for e in all.flatten() {
+        let name = e.file_name();
+        let ours = name
+            .to_str()
+            .and_then(|n| n.strip_suffix(".part"))
+            .and_then(|n| n.rsplit_once('.'))
+            .is_some_and(|(_, pid)| !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit()));
+        let meta = e.metadata().ok().filter(|m| m.is_file());
+        let since = meta
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.elapsed().ok());
+        if ours && since.is_some_and(|s| s > age) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
 }
 
 fn head_line(channel: &str, commands: bool, stamp: &str) -> String {
@@ -1232,6 +1256,35 @@ mod tests {
         let imv =
             |platform| Package::parse(&line("imv", &entry("imv"), None, platform)).elsewhere();
         assert!(imv("aarch64-darwin") && !imv("aarch64-linux"));
+    }
+
+    #[test]
+    fn what_a_stopped_download_left_is_tidied() {
+        let dir = std::env::temp_dir().join(format!("trek-parts-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let names = [
+            "packages.123.part",
+            "commands.123.part",
+            "packages-1.123.part",
+            "packages-1.tsv",
+            "origins-5.json",
+            "notes.part",
+        ];
+        for n in names {
+            std::fs::write(dir.join(n), "x").unwrap();
+        }
+        // Not yet old enough: one may be under way.
+        tidy(&dir, std::time::Duration::from_secs(3600));
+        assert!(dir.join("packages.123.part").exists());
+        tidy(&dir, std::time::Duration::ZERO);
+        let mut left: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["notes.part", "origins-5.json", "packages-1.tsv"]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
