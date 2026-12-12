@@ -436,6 +436,9 @@ pub struct Plan {
     pub bytes: u64,
     /// How much of the garbage came in the last day.
     pub recent_bytes: u64,
+    /// An earlier cleanup left the boot menu behind: this one catches it up
+    /// first.
+    pub menu_behind: bool,
     /// Remember when the boot menu falls behind, until it's caught up.
     track_menu: bool,
     /// Each of those paths' size, by name: what progress is measured in.
@@ -447,8 +450,13 @@ impl Plan {
         self.steps.iter().any(|s| s.sudo)
     }
 
-    /// Nothing to delete at all.
+    /// Nothing to do at all: nothing to delete, and no boot menu to catch up.
     pub fn is_empty(&self) -> bool {
+        self.deletes_nothing() && !self.boot_menu()
+    }
+
+    /// Nothing goes: neither from the store, nor a generation or a link.
+    pub fn deletes_nothing(&self) -> bool {
         self.paths.is_empty() && self.generations == 0 && self.links == 0
     }
 
@@ -456,6 +464,11 @@ impl Plan {
         self.steps.iter().any(|s| s.kind == StepKind::BootMenu)
     }
 }
+
+/// Why a cleanup writes the boot menu when it's behind.
+pub const MENU_BEHIND: &str = "An earlier cleanup deleted generations of the system but didn't \
+     take them out of the boot menu, so it may list some that no longer start. This brings it \
+     up to date first.";
 
 const SYSTEM: &str = "/nix/var/nix/profiles/system";
 const SWITCH: &str = "/nix/var/nix/profiles/system/bin/switch-to-configuration";
@@ -656,8 +669,10 @@ fn plan_full(
             sudo: gens[0].sudo,
         });
     }
-    let behind = menu == Menu::Behind && !plan.paths.is_empty();
-    if behind || menu_changes && menu != Menu::None {
+    // Even with nothing else to do: the menu may list generations whose
+    // files have gone since, which don't start.
+    plan.menu_behind = menu == Menu::Behind;
+    if menu == Menu::Behind || menu_changes && menu != Menu::None {
         plan.steps.push(Step {
             kind: StepKind::BootMenu,
             what: if menu_changes {
@@ -1172,6 +1187,34 @@ mod tests {
         assert_eq!(kinds, [StepKind::BootMenu, StepKind::Collect]);
         assert_eq!(p.steps[0].what, "bring the boot menu up to date");
         assert!(p.sudo());
+    }
+
+    #[test]
+    fn a_menu_left_behind_is_caught_up_with_no_garbage_too() {
+        use crate::store::{RawPath, Snapshot};
+        let name = format!("{}-nixos-system-1", "a".repeat(32));
+        let raw = RawPath {
+            came_from: Default::default(),
+            name: name.clone(),
+            nar_size: 100,
+            registration_time: 0,
+            deriver: None,
+            references: vec![],
+        };
+        let link = "/nix/var/nix/profiles/system-1-link";
+        let root = crate::roots::classify(link, format!("/nix/store/{name}"), &Context::default());
+        let l = Loaded::from_parts(
+            Snapshot::from_raw(vec![raw], &[]),
+            vec![root],
+            fixture::system(),
+        );
+        assert_eq!(l.analysis.garbage_paths, 0);
+        let h = history(&l);
+        let p = plan_with(&l, &h, &[], Menu::Behind);
+        let kinds: Vec<_> = p.steps.iter().map(|s| s.kind).collect();
+        assert_eq!(kinds, [StepKind::BootMenu, StepKind::Collect]);
+        assert!(!p.is_empty() && p.deletes_nothing() && p.menu_behind);
+        assert!(plan_with(&l, &h, &[], Menu::Fresh).is_empty());
     }
 
     #[test]

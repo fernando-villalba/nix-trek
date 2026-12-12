@@ -502,7 +502,7 @@ older generation.
 ```json
 {
   "schema": 1,
-  "frees_bytes": 3402708664, "frees_paths": 775,
+  "frees_bytes": 3402708664, "frees_paths": 775, "boot_menu_behind": false,
   "steps": [
     {"kind": "delete_generations", "what": "delete generations 3, 4 of the system",
      "command": "sudo nix-env -p /nix/var/nix/profiles/system --delete-generations 3 4",
@@ -523,6 +523,7 @@ older generation.
 | Field | Meaning |
 |---|---|
 | `frees_bytes` | what would leave the store: everything garbage, and what only the selected generations and projects keep |
+| `boot_menu_behind` | an earlier cleanup deleted generations of the system but couldn't take them out of the boot menu; this one brings it up to date first, even with nothing to delete |
 | `steps[].kind` | `remove_links`, `delete_generations`, `boot_menu` or `collect`, in the order they would run; use it rather than `what` |
 | `generations[].kept` | why it is never deleted: `in_use` (its profile points to it and, for the system, it runs), `starts_next` (the system profile points to it while another runs, so NixOS starts it at the next restart), `running` or `booted`; `null` when it may be |
 | `generations[].older` | older than the generation in use; a newer one is there because you went back, and `--older-than` never selects it |

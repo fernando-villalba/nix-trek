@@ -572,16 +572,15 @@ pub fn group_card(t: &Theme, app: &App, i: usize, w: usize) -> Vec<Line<'static>
 
 /// "free 3.2 GiB"
 pub fn offer(p: &Plan) -> String {
-    match (p.is_empty(), p.bytes) {
-        (true, _) => "nothing to clean up".into(),
-        (_, 0) if p.generations == 0 => {
-            format!("remove {}", plural(p.links as u64, "link", "links"))
-        }
-        (_, 0) => format!(
+    match p.bytes {
+        _ if p.is_empty() => "nothing to clean up".into(),
+        0 if p.generations > 0 => format!(
             "delete {}",
             plural(p.generations as u64, "generation", "generations")
         ),
-        (_, b) => format!("free {}", bytes(b)),
+        0 if p.links > 0 => format!("remove {}", plural(p.links as u64, "link", "links")),
+        0 if p.deletes_nothing() => "bring the boot menu up to date".into(),
+        b => format!("free {}", bytes(b)),
     }
 }
 
@@ -606,6 +605,13 @@ pub fn card(t: &Theme, p: &Plan, w: usize) -> Vec<Line<'static>> {
     if p.is_empty() {
         say("Everything in the store is needed by something, so there's nothing to delete.");
         say("Older generations keep things too. Tick some, and what only they need can go.");
+        return out;
+    }
+    if p.menu_behind {
+        say(cleanup::MENU_BEHIND);
+    }
+    if p.deletes_nothing() {
+        say("Nothing else needs doing: everything in the store is needed by something.");
         return out;
     }
     say(&format!(
@@ -798,10 +804,12 @@ fn lately(p: &Plan) -> Option<String> {
 
 fn confirm(t: &Theme, p: &Plan, w: usize) -> Vec<Line<'static>> {
     let frees = match p.bytes {
+        _ if p.deletes_nothing() => "Deletes nothing".to_string(),
         0 => "Frees no space by itself".to_string(),
         b => format!("Frees {}", bytes(b)),
     };
     let what = match (p.generations, p.paths.len()) {
+        _ if p.deletes_nothing() => String::new(),
         (0, n) => plural(n as u64, "path", "paths"),
         (g, n) => format!(
             "{} and {}",
@@ -813,6 +821,9 @@ fn confirm(t: &Theme, p: &Plan, w: usize) -> Vec<Line<'static>> {
         Span::styled(frees, t.heading()),
         Span::styled(format!("   {what}"), t.muted()),
     ])];
+    if p.menu_behind {
+        out.extend(text(cleanup::MENU_BEHIND, t.muted(), w));
+    }
     if p.generations > 0 {
         let s = match p.generations {
             1 => "You can't go back to that generation afterwards.",
@@ -838,12 +849,14 @@ fn confirm(t: &Theme, p: &Plan, w: usize) -> Vec<Line<'static>> {
             ]));
         }
     }
-    out.push(Line::from(""));
-    out.extend(text(
-        "What you have installed isn't touched. The rest can be downloaded or built again.",
-        t.muted(),
-        w,
-    ));
+    if !p.deletes_nothing() {
+        out.push(Line::from(""));
+        out.extend(text(
+            "What you have installed isn't touched. The rest can be downloaded or built again.",
+            t.muted(),
+            w,
+        ));
+    }
     out
 }
 
@@ -940,6 +953,12 @@ fn over(
     w: usize,
 ) -> Vec<Line<'static>> {
     let f = match r {
+        Ok(_) if p.deletes_nothing() && p.boot_menu() => {
+            return vec![Line::from(vec![
+                Span::styled("✓ ", t.live()),
+                Span::styled("The boot menu is up to date.", t.heading()),
+            ])];
+        }
         Ok(done) => {
             let mut what = plural(done.paths as u64, "path", "paths");
             if p.generations > 0 {

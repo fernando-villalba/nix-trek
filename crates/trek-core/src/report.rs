@@ -1410,6 +1410,9 @@ pub struct CleanupDoc {
     pub frees_paths: usize,
     /// The commands, in the order they would run.
     pub steps: Vec<CleanupStep>,
+    /// An earlier cleanup deleted generations of the system but couldn't
+    /// take them out of the boot menu: this one brings it up to date first.
+    pub boot_menu_behind: bool,
     /// The generations that could go too.
     pub generations: Vec<CleanupGeneration>,
     /// The projects that could let go of what they built.
@@ -1474,6 +1477,7 @@ pub fn cleanup_doc(
         nix_trek_version: VERSION,
         frees_bytes: plan.bytes,
         frees_paths: plan.paths.len(),
+        boot_menu_behind: plan.menu_behind,
         steps: plan
             .steps
             .iter()

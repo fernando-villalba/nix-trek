@@ -1039,25 +1039,42 @@ pub fn cleanup(
     }
     let going = doc.generations.iter().filter(|g| g.selected).count();
     let letting = doc.projects.iter().any(|p| p.selected);
-    if doc.frees_paths == 0 && going == 0 && !letting {
+    let menu = (doc.steps.iter()).any(|s| s.kind == trek_core::cleanup::StepKind::BootMenu);
+    let deletes_nothing = doc.frees_paths == 0 && going == 0 && !letting;
+    if deletes_nothing && !menu {
         let _ = writeln!(
             o,
             "{}",
             p.paint(Token::Heading, "Nothing to clean up: everything is needed.")
         );
     } else {
-        let _ = writeln!(
-            o,
-            "{}  {}",
-            p.paint(
-                Token::Heading,
-                format!("A cleanup would free {}", bytes(doc.frees_bytes))
-            ),
-            p.paint(
-                Token::Muted,
-                plural(doc.frees_paths as u64, "path", "paths")
+        let _ = if deletes_nothing {
+            writeln!(
+                o,
+                "{}",
+                p.paint(Token::Heading, "A cleanup would delete nothing.")
             )
-        );
+        } else {
+            writeln!(
+                o,
+                "{}  {}",
+                p.paint(
+                    Token::Heading,
+                    format!("A cleanup would free {}", bytes(doc.frees_bytes))
+                ),
+                p.paint(
+                    Token::Muted,
+                    plural(doc.frees_paths as u64, "path", "paths")
+                )
+            )
+        };
+        if doc.boot_menu_behind {
+            let _ = writeln!(
+                o,
+                "{}",
+                p.paint(Token::Muted, trek_core::cleanup::MENU_BEHIND)
+            );
+        }
         for (i, s) in doc.steps.iter().enumerate() {
             let _ = writeln!(o, "\n  {}  {}", i + 1, s.what);
             let _ = writeln!(
@@ -1731,6 +1748,7 @@ mod tests {
             frees_bytes: 0,
             frees_paths: 0,
             steps: vec![],
+            boot_menu_behind: false,
             generations,
             projects: vec![],
         };

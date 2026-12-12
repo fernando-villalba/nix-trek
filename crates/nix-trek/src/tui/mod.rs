@@ -2269,6 +2269,43 @@ mod tests {
     }
 
     #[test]
+    fn a_boot_menu_left_behind_is_offered_with_nothing_to_delete() {
+        use trek_core::cleanup::{Plan, Step, StepKind};
+        let step = |kind, what: &str, argv: &[&str]| Step {
+            kind,
+            what: what.into(),
+            argv: argv.iter().map(|s| s.to_string()).collect(),
+            sudo: false,
+        };
+        let mut plan = Plan::default();
+        plan.steps = vec![
+            step(
+                StepKind::BootMenu,
+                "bring the boot menu up to date",
+                &["switch", "boot"],
+            ),
+            step(
+                StepKind::Collect,
+                "collect the garbage",
+                &["nix", "store", "gc"],
+            ),
+        ];
+        plan.menu_behind = true;
+        assert!(!plan.is_empty());
+        assert_eq!(cleanup::offer(&plan), "bring the boot menu up to date");
+        let mut a = cleanup_app();
+        a.cleaning = Some(cleanup::Cleaning::Confirm(plan, 0));
+        let s = render(&mut a, 137, 41);
+        for want in ["Deletes nothing", "may list some that no longer start"] {
+            assert!(s.contains(want), "{want}:\n{s}");
+        }
+        assert!(
+            !s.contains("0 paths") && !s.contains("isn't touched"),
+            "{s}"
+        );
+    }
+
+    #[test]
     fn the_question_pages_too() {
         let mut a = cleanup_app();
         press(&mut a, KeyCode::Char('a'));
