@@ -725,7 +725,9 @@ can look for it.
   that set comes first.
 - **nix-trek doesn't install.** Enter or `c` on a package lists the ways,
   ready to copy: run it once, a shell, your profile, a line for NixOS,
-  nix-darwin or Home Manager. They suit the machine: older commands
+  nix-darwin or Home Manager. What "run it" runs: the command looked for,
+  else the main one, else the one called like the package, else the only
+  one; a package with several and none of those has nothing to run. They suit the machine: older commands
   without flakes, the extra words for non-free software.
 - **Limits**: the index leaves out packages Nix's public server doesn't
   have, mostly non-free ones (their names are still found), and describes

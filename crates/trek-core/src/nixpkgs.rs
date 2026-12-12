@@ -900,6 +900,8 @@ impl Packages {
             "python312Packages.requests\trequests\t2.32.5\t\t\t\tHTTP library for Python".into(),
             "python313Packages.requests\trequests\t2.32.5\t\t\t\tHTTP library for Python".into(),
             "python3Minimal\tpython3-minimal\t3.13.12\tpython3.13\t\t\tHigh-level dynamically-typed programming language".into(),
+            "e2fsprogs\te2fsprogs\t1.47.3\t\tbadblocks e2fsck mke2fs\t\tTools for creating and checking ext2/ext3/ext4 filesystems".into(),
+            "vimpager\tvimpager\t2.06\t\tvimcat vimpager\t\tUse Vim as PAGER".into(),
             "ripgrep\tripgrep\t15.1.0\trg\t\t\tUtility that combines the usability of The Silver Searcher with the raw speed of grep, to search recursively".into(),
             "vscode\tvscode\t1.107.0\tcode\t\tu\tCode editor developed by Microsoft".into(),
             "xnest\txnest\t1.0\t\t\tp\tOnly for other machines".into(),

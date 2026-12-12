@@ -781,10 +781,23 @@ pub fn ways(
         });
     };
     let old = Some("your Nix config hasn't turned on flakes, so these are the older commands");
-    let run = command
-        .or(Some(p.main))
-        .filter(|c| !c.is_empty())
-        .or_else(|| p.commands().next());
+    // The one looked for, else the main one, else one called like the
+    // package, else the only one. Of several others (e2fsprogs' badblocks,
+    // e2fsck, mke2fs…) none is the point of it: there is nothing to run.
+    let named = |n: &str| p.commands().find(|c| *c == n);
+    let parts = crate::nixpkgs::attr_parts(attr);
+    let last = parts.last().map_or(attr, |l| l.trim_matches('"'));
+    let only = || {
+        let mut all = p.commands();
+        all.next().filter(|_| all.next().is_none())
+    };
+    let run = [command, Some(p.main)]
+        .into_iter()
+        .flatten()
+        .find(|c| !c.is_empty())
+        .or_else(|| named(last))
+        .or_else(|| named(p.name))
+        .or_else(only);
 
     if let Some(run) = run {
         let just = "Runs it, and leaves nothing installed.";
@@ -1840,6 +1853,13 @@ mod tests {
         );
         // A library has nothing to run.
         assert!(all(&s, "requests", None)[0].starts_with("nix shell"));
+        // Nor has a set of tools none of which is the point of it.
+        assert_eq!(all(&s, "e2fsprogs", None)[0], "nix shell nixpkgs#e2fsprogs");
+        // One called like the package is.
+        assert_eq!(
+            all(&s, "vimpager", None)[0],
+            "nix shell nixpkgs#vimpager --command vimpager"
+        );
         let free = all(&s, "vscode", None);
         assert_eq!(
             free[0],
