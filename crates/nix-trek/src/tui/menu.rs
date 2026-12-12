@@ -424,7 +424,11 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
             )
         }),
         View::Search(q) if !q.trim().is_empty() => Some(script(
-            format!("find {}", commands::quote(q.trim())),
+            // `--`: text starting with a dash isn't an option.
+            match q.trim() {
+                q if q.starts_with('-') => format!("find -- {}", commands::quote(q)),
+                q => format!("find {}", commands::quote(q)),
+            },
             "The same search: your store, then all of nixpkgs.",
         )),
         View::Search(_) => None,

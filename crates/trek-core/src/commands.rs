@@ -444,10 +444,32 @@ pub fn search(sys: &System, query: &str) -> Shown {
     let mut parts = flag_part(sys);
     parts.extend([
         part("path-info --all", "every path in the store"),
-        part("grep -i", "keep the ones whose name matches, ignoring case"),
+        part(
+            "grep -iE",
+            "keep the ones whose name matches, ignoring case",
+        ),
+        part(
+            "[a-z0-9]{32}-",
+            "a path's hash: what comes after it is its name, so /nix/store itself doesn't match",
+        ),
     ]);
+    // The text is taken as it is, not as a pattern; and with the pattern
+    // starting with `/`, a leading dash isn't taken for one of grep's options.
+    let text: String = query
+        .trim()
+        .chars()
+        .flat_map(|c| match "\\.[](){}*+?|^$".contains(c) {
+            true => vec!['\\', c],
+            false => vec![c],
+        })
+        .collect();
+    let pattern = format!("/[a-z0-9]{{32}}-.*{text}");
     shown(
-        format!("{} path-info --all | grep -i {}", nix(sys), quote(query)),
+        format!(
+            "{} path-info --all | grep -iE {}",
+            nix(sys),
+            quote(&pattern)
+        ),
         Some(NOTE_PIPELINE),
         "Lists every store path whose name contains the text.",
         parts,
@@ -1643,6 +1665,40 @@ mod tests {
             let c = s.command.as_deref().unwrap();
             assert!(c.ends_with("'/home/me/fl#box'"), "{c}");
         }
+    }
+
+    #[test]
+    fn searching_by_name_matches_names_only_and_takes_the_text_as_it_is() {
+        use std::io::Write;
+        let paths = format!(
+            "/nix/store/{h}-nix-2.31.5\n/nix/store/{h}-hello-2.12\n/nix/store/{h}-x-doc\n\
+             /nix/store/{h}-a.b\n/nix/store/{h}-axb\n",
+            h = "0123456789abcdfghijklmnpqrsvwxyz"
+        );
+        let kept = |q: &str| -> Vec<String> {
+            let command = search(&sys(true), q).command.unwrap();
+            let (_, grep) = command.split_once(" | ").unwrap();
+            let mut sh = std::process::Command::new("sh")
+                .args(["-c", grep])
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            sh.stdin
+                .take()
+                .unwrap()
+                .write_all(paths.as_bytes())
+                .unwrap();
+            let out = sh.wait_with_output().unwrap();
+            let out = String::from_utf8(out.stdout).unwrap();
+            out.lines()
+                .map(|l| l.split_once('-').unwrap().1.to_string())
+                .collect()
+        };
+        assert_eq!(kept("nix"), ["nix-2.31.5"]);
+        assert_eq!(kept(" HELLO "), ["hello-2.12"]);
+        assert_eq!(kept("-doc"), ["x-doc"]);
+        assert_eq!(kept("a.b"), ["a.b"]);
     }
 
     #[test]
