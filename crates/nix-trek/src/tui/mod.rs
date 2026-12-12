@@ -2541,6 +2541,31 @@ mod tests {
     }
 
     #[test]
+    fn a_list_shows_its_end_and_fills_a_taller_window() {
+        let l = trek_core::fixture::with_old_generation();
+        let mut a = App::new_with(l, Theme::new(true, true));
+        a.rebuild_rows();
+        press(&mut a, KeyCode::Char('3'));
+        a.config = None;
+        let mut more: Vec<app::Row> = a.level().rows.iter().cycle().take(60).cloned().collect();
+        more.push(app::Row::Note("the last word on this page".into()));
+        a.stack.last_mut().unwrap().rows = more;
+        // What comes after the last row the cursor can reach is in sight.
+        press(&mut a, KeyCode::End);
+        let s = render(&mut a, 100, 20);
+        assert!(s.contains("the last word on this page"), "{s}");
+        // A taller window: the list still fills it. (Its height is a page
+        // and the heading that stays on top.)
+        let s = render(&mut a, 100, 40);
+        assert!(s.contains("the last word on this page"), "{s}");
+        assert_eq!(a.level().offset, 61 - (a.page + 1));
+        // A shorter list: no longer scrolled past its end.
+        a.stack.last_mut().unwrap().rows.truncate(30);
+        render(&mut a, 100, 20);
+        assert_eq!(a.level().offset, 30 - (a.page + 1));
+    }
+
+    #[test]
     fn a_filter_shows_what_matches_under_its_heading() {
         let mut a = app();
         press(&mut a, KeyCode::Char('3'));

@@ -436,16 +436,27 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
     app.page = height.saturating_sub(usize::from(stays)).max(1);
     let level = app.stack.last_mut().unwrap();
     let selected = level.selected.min(rows.saturating_sub(1 + button));
-    // No further than the end, unless it's to bring something to the top.
-    if rows <= height {
+    let len = rows - button;
+    if len <= height {
         level.offset = 0;
-    } else if selected <= level.offset {
-        // With the headings above it, which the cursor can't go to.
-        let above = level.rows[..selected].iter().rev();
-        let headings = above.take_while(|r| !r.selectable()).count();
-        level.offset = selected - headings.min(height.saturating_sub(1));
-    } else if selected >= level.offset + height {
-        level.offset = selected + 1 - height;
+    } else {
+        if selected <= level.offset {
+            // With the headings above it, which the cursor can't go to.
+            let above = level.rows[..selected].iter().rev();
+            let headings = above.take_while(|r| !r.selectable()).count();
+            level.offset = selected - headings.min(height.saturating_sub(1));
+        } else if selected >= level.offset + height {
+            level.offset = selected + 1 - height;
+        }
+        // On the last row the cursor can reach, what follows it (a note, a
+        // warning) is shown too: no key would bring it into sight.
+        let last = !level.rows[selected + 1..len].iter().any(Row::selectable);
+        if last {
+            level.offset = level.offset.max(len - height).min(selected);
+        }
+        // No further than the end: a taller window or a shorter list fills
+        // the pane instead of leaving it blank under the last rows.
+        level.offset = level.offset.min(len - height);
     }
     // The heading of what's on top stays in sight, over the first row.
     let above = |l: &super::app::Level| {
