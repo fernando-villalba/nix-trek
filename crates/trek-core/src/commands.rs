@@ -1076,14 +1076,16 @@ pub fn go_to(
             let (a, mut first) = one(
                 "1",
                 format!("sudo nix-env --profile {p} --switch-generation {generation}"),
-                "Makes it the one your machine starts with. Step 2 switches to it.",
+                "Makes it the system profile's current generation. Step 2 switches to it.",
                 "changes which generation is the current one",
             );
             first.note = Some(NOTE_OLD_CLI);
             let (b, second) = one(
                 "2",
                 format!("sudo {p}/bin/switch-to-configuration switch"),
-                &format!("Switches to it now. {undone}"),
+                &format!(
+                    "Switches to it now, and makes it the one your machine starts with. {undone}"
+                ),
                 for_system,
             );
             vec![(try_label, try_it), (a, first), (b, second)]
@@ -1441,6 +1443,21 @@ mod tests {
         let steps = go_to(&l.system, &l.ctx, p, 1, &l.roots[g.root]);
         let what = &steps[0].1.what;
         assert!(what.contains("then generation 3 starts"), "{what}");
+    }
+
+    #[test]
+    fn only_switching_makes_a_system_the_one_that_starts() {
+        let l = crate::fixture::loaded();
+        let h = crate::history::history(&l);
+        let g = h[0].generations.iter().find(|g| g.number == 1).unwrap();
+        let steps = go_to(&l.system, &l.ctx, &h[0], 1, &l.roots[g.root]);
+        let what = |label| &steps.iter().find(|(l, _)| *l == label).unwrap().1.what;
+        assert!(!what("1").contains("starts with"), "{}", what("1"));
+        assert!(
+            what("2").contains("the one your machine starts with"),
+            "{}",
+            what("2")
+        );
     }
 
     #[test]
