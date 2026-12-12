@@ -359,21 +359,28 @@ impl Snapshot {
     // --- nix command ------------------------------------------------------
 
     pub fn from_nix_command() -> Result<Snapshot, String> {
-        let out = Command::new("nix")
-            .args([
-                "--extra-experimental-features",
-                "nix-command",
-                "path-info",
-                "--all",
-                "--json",
-            ])
-            .output()
-            .map_err(|e| format!("cannot run nix: {e}"))?;
-        if !out.status.success() {
-            let err = String::from_utf8_lossy(&out.stderr);
-            return Err(format!("nix path-info failed: {}", err.trim()));
-        }
-        let raw = parse_path_info_json(&out.stdout)?;
+        let path_info = |format: &[&str]| -> Result<Vec<u8>, String> {
+            let out = Command::new("nix")
+                .args([
+                    "--extra-experimental-features",
+                    "nix-command",
+                    "path-info",
+                    "--all",
+                    "--json",
+                ])
+                .args(format)
+                .output()
+                .map_err(|e| format!("cannot run nix: {e}"))?;
+            if !out.status.success() {
+                let err = String::from_utf8_lossy(&out.stderr);
+                return Err(format!("nix path-info failed: {}", err.trim()));
+            }
+            Ok(out.stdout)
+        };
+        // Nix 2.35 warns that `--json` alone will be an error, and a Nix
+        // before 2.33 knows no `--json-format`.
+        let out = either(path_info, &[], &["--json-format", "1"])?;
+        let raw = parse_path_info_json(&out)?;
         let mut s = Snapshot::from_raw(raw, &[]);
         s.source = Some(Source::NixCommand);
         s.has_drv_outputs = false;
@@ -420,6 +427,16 @@ impl Snapshot {
             .collect();
         s
     }
+}
+
+/// `run` with `first`, or failing that with `then`; if both fail, the
+/// first's error, as that's the way that works for most.
+fn either<T>(
+    run: impl Fn(&[&str]) -> Result<T, String>,
+    first: &[&str],
+    then: &[&str],
+) -> Result<T, String> {
+    run(first).or_else(|e| run(then).map_err(|_| e))
 }
 
 /// Percent-encodes a path for a SQLite `file:` URI (`#`, `?`, `%` and
@@ -761,6 +778,28 @@ mod tests {
             format!("{}: unknown Nix database schema 7", name(&hosts))
         );
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn path_info_is_asked_again_in_the_form_a_newer_nix_wants() {
+        let new_nix = |args: &[&str]| match args {
+            ["--json-format", "1"] => Ok("format 1"),
+            _ => Err("'--json' without '--json-format' is no longer allowed".to_string()),
+        };
+        assert_eq!(
+            either(new_nix, &[], &["--json-format", "1"]),
+            Ok("format 1")
+        );
+        let old_nix = |args: &[&str]| match args {
+            [] => Ok("plain"),
+            _ => Err("unrecognised flag '--json-format'".to_string()),
+        };
+        assert_eq!(either(old_nix, &[], &["--json-format", "1"]), Ok("plain"));
+        let broken = |args: &[&str]| Err::<(), _>(format!("{} failed", args.len()));
+        assert_eq!(
+            either(broken, &[], &["--json-format", "1"]),
+            Err("0 failed".into())
+        );
     }
 
     #[test]
