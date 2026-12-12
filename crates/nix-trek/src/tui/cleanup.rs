@@ -18,7 +18,7 @@ use trek_core::roots::Sudo;
 use unicode_width::UnicodeWidthStr;
 
 use super::app::{App, Facts, GenRow, Link, Msg, Row, View};
-use super::help::wrap;
+use super::help::{wrap, wrap_exact};
 use super::theme::Theme;
 use super::ui::{SPINNER, block};
 use trek_core::projects::Project;
@@ -643,7 +643,7 @@ fn step_lines(
     let tag = if s.sudo { "sudo" } else { "" };
     let room = w.saturating_sub(mark.width() + tag.width() + 2);
     let mut out = Vec::new();
-    for (i, what) in wrap(&s.what, room).into_iter().enumerate() {
+    for (i, what) in wrap_exact(&s.what, room).into_iter().enumerate() {
         let (mark, tag) = match i {
             0 => (mark.to_string(), tag),
             _ => (" ".repeat(mark.width()), ""),
@@ -835,9 +835,11 @@ fn confirm(t: &Theme, p: &Plan, w: usize) -> Vec<Line<'static>> {
         out.push(Line::from(""));
         out.extend(step_lines(t, &format!("{}  ", i + 1), t.accent(), s, w));
         let command = format!("$ {}", s.command());
-        for mut l in text(&command, t.muted(), w.saturating_sub(4)) {
-            l.spans.insert(0, Span::raw("   "));
-            out.push(l);
+        for l in wrap_exact(&command, w.saturating_sub(4)) {
+            out.push(Line::from(vec![
+                Span::raw("   "),
+                Span::styled(l, t.muted()),
+            ]));
         }
     }
     out.push(Line::from(""));
@@ -996,7 +998,12 @@ fn over(
             Style::new(),
             w,
         ));
-        out.extend(text(&format!("$ {}", step.command()), t.accent(), w));
+        let command = wrap_exact(&format!("$ {}", step.command()), w);
+        out.extend(
+            command
+                .into_iter()
+                .map(|l| Line::from(Span::styled(l, t.accent()))),
+        );
     } else if step.kind != StepKind::Collect {
         out.extend(text("Nothing was deleted from the store.", Style::new(), w));
     }

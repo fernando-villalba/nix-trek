@@ -756,31 +756,57 @@ fn topics(t: &Theme, d: Option<&Loaded>, hist: &[Profile], view: &View) -> Vec<T
 
 /// Words wrapped to `w` columns.
 pub fn wrap(s: &str, w: usize) -> Vec<String> {
+    wrap_words(s.split_whitespace(), w)
+}
+
+/// The same, keeping every space: for a command or a path, which must read
+/// as it is.
+pub fn wrap_exact(s: &str, w: usize) -> Vec<String> {
+    wrap_words(s.split(' '), w)
+}
+
+fn wrap_words<'a>(words: impl Iterator<Item = &'a str>, w: usize) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    let mut line = String::new();
+    // `None` until something is on the line: a word may be empty.
+    let mut line: Option<String> = None;
     let w = w.max(1);
-    for word in s.split_whitespace() {
+    for word in words {
         // A path longer than a line breaks where it must.
         let mut word = word.to_string();
+        let long = word.width() > w;
         while word.width() > w {
-            if !line.is_empty() {
-                out.push(std::mem::take(&mut line));
+            out.extend(line.take());
+            let (head, rest) = split_at_width(&word, w);
+            out.push(head.to_string());
+            word = rest.to_string();
+        }
+        if long && word.is_empty() {
+            continue;
+        }
+        match &mut line {
+            Some(l) if l.width() + 1 + word.width() <= w => {
+                l.push(' ');
+                l.push_str(&word);
             }
-            out.push(word.chars().take(w).collect());
-            word = word.chars().skip(w).collect();
+            _ => out.extend(line.replace(word)),
         }
-        if !line.is_empty() && line.width() + 1 + word.width() > w {
-            out.push(std::mem::take(&mut line));
-        }
-        if !line.is_empty() {
-            line.push(' ');
-        }
-        line.push_str(&word);
     }
-    if !line.is_empty() {
-        out.push(line);
-    }
+    out.extend(line);
     out
+}
+
+/// The most of `s` that fits in `w` columns, and the rest. At least one
+/// letter, however wide, so that breaking a word always gets somewhere.
+fn split_at_width(s: &str, w: usize) -> (&str, &str) {
+    use unicode_width::UnicodeWidthChar;
+    let mut used = 0;
+    for (i, c) in s.char_indices() {
+        used += c.width().unwrap_or(0);
+        if used > w && i > 0 {
+            return s.split_at(i);
+        }
+    }
+    (s, "")
 }
 
 pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
@@ -880,4 +906,36 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
         Line::from(Span::styled(format!(" help: {title} "), t.accent())),
     );
     f.render_widget(Paragraph::new(body).block(block), popup);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wrapping_goes_by_columns() {
+        let path = "/home/me/项目/很长的名字的文件夹/result";
+        for w in [1, 5, 20, 40] {
+            let lines = wrap(path, w);
+            assert!(
+                lines.iter().all(|l| l.width() <= w.max(2)),
+                "{w}: {lines:?}"
+            );
+            assert_eq!(lines.concat(), path);
+            assert_eq!(wrap_exact(path, w).concat(), path);
+        }
+        assert_eq!(wrap("中", 1), ["中"]);
+        assert_eq!(wrap("a b  c", 20), ["a b c"]);
+        assert!(wrap("", 10).is_empty());
+    }
+
+    #[test]
+    fn a_command_keeps_its_spaces() {
+        let cmd = "$ rm '/home/me/two  spaces/result'";
+        assert_eq!(wrap_exact(cmd, 80), [cmd]);
+        // Each break takes the one space it is made at, and no more.
+        let lines = wrap_exact(cmd, 20);
+        assert!(lines.iter().all(|l| l.width() <= 20), "{lines:?}");
+        assert_eq!(lines.join(" "), cmd);
+    }
 }
