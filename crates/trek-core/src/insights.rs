@@ -190,6 +190,22 @@ pub fn insights(l: &Loaded, history: &[Profile]) -> Vec<Insight> {
     }
     for p in history {
         let Some(now) = p.current() else { continue };
+        if now.starts_next {
+            let running = match p.running() {
+                Some(r) => format!("Until then it runs generation {}.", r.number),
+                // `nixos-rebuild test`: tried, never made a generation.
+                None => "What runs until then was only tried: it isn't a generation, and goes \
+                         at the restart."
+                    .into(),
+            };
+            add(
+                Level::Warn,
+                format!("Generation {} starts at the next restart", now.number),
+                running,
+                Goto::Generations,
+            );
+            continue;
+        }
         let booted = p.generations.iter().find(|g| g.booted);
         if let Some(b) = booted
             && p.generations.iter().all(|g| !(g.current && g.booted))
@@ -224,6 +240,23 @@ mod tests {
         assert!(
             all.iter()
                 .any(|i| i.title.contains("booted into generation 1")),
+            "{all:?}"
+        );
+    }
+
+    #[test]
+    fn a_generation_waiting_for_a_restart_is_no_switch() {
+        let l = crate::fixture::after_boot();
+        let h = crate::history::history(&l);
+        let all = insights(&l, &h);
+        let next = all
+            .iter()
+            .find(|i| i.title.contains("starts at the next restart"));
+        let next = next.unwrap_or_else(|| panic!("{all:?}"));
+        assert_eq!(next.title, "Generation 3 starts at the next restart");
+        assert_eq!(next.detail, "Until then it runs generation 2.");
+        assert!(
+            !all.iter().any(|i| i.detail.contains("No restart needed")),
             "{all:?}"
         );
     }

@@ -144,7 +144,7 @@ pub fn choices(l: &Loaded, history: &[Profile]) -> Vec<Choice> {
                 None
             } else if g.booted {
                 Some(Kept::Booted)
-            } else if crate::history::is_system(l, g.holder, &RootKind::CurrentSystem) {
+            } else if g.running {
                 Some(Kept::Running)
             } else {
                 None

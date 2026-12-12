@@ -306,10 +306,16 @@ fn history(t: &Theme, app: &App, w: usize, rows: usize) -> Words {
             ];
             let room = w.saturating_sub(6 + when.width() + 1);
             let mut change = change_words(t, g, room);
-            if g.booted && !g.current {
+            let state = match () {
+                _ if g.starts_next => Some("  starts next"),
+                _ if g.running && !g.current => Some("  running"),
+                _ if g.booted && !g.current => Some("  booted here"),
+                _ => None,
+            };
+            if let Some(state) = state {
                 let used: usize = change.iter().map(|s| s.content.width()).sum();
-                if used + 12 <= room {
-                    change.push(Span::styled("  booted here", t.muted()));
+                if used + state.width() <= room {
+                    change.push(Span::styled(state, t.muted()));
                 }
             }
             let used: usize = change.iter().map(|s| s.content.width()).sum();
@@ -638,6 +644,8 @@ mod tests {
             created: None,
             current: false,
             booted: false,
+            running: false,
+            starts_next: false,
             same_as: None,
             change: Some(Change {
                 new_paths: 3,

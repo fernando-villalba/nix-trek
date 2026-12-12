@@ -134,6 +134,16 @@ pub fn with_a_specialisation() -> Loaded {
     )
 }
 
+/// What `nixos-rebuild boot` leaves: the system profile points to a new
+/// generation, 3, while 2 runs (and 1 was booted).
+pub fn after_boot() -> Loaded {
+    const NEW: &str = "nixos-system-3";
+    let mut new = root("/nix/var/nix/profiles/system-3-link", 'h', NEW);
+    new.current = true;
+    let firefox = [('g', "glibc-2.40"), ('n', "firefox-146.0")];
+    build(vec![path('h', NEW, 10_000, &firefox)], vec![new], |_| false)
+}
+
 /// What a build does to the roots: hundreds in use, and one of yours that
 /// keeps less than any of them.
 pub fn with_a_busy_nix() -> Loaded {

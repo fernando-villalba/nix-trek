@@ -474,12 +474,27 @@ pub(super) fn verdict(d: &Loaded, i: usize) -> String {
     let best = report::best_root(d, i);
     match &best.kind {
         RootKind::SystemGeneration { .. } | RootKind::CurrentSystem | RootKind::BootedSystem => {
-            if current {
-                "The running system. It can't go until you switch to another generation.".into()
-            } else if roots.iter().any(|r| r.kind == RootKind::BootedSystem) {
-                "The system this machine booted. It stays until you boot another.".into()
-            } else {
-                "An old system generation, kept so you can go back (c says how). x adds it to a cleanup.".into()
+            use trek_core::history::{Standing, standing};
+            match standing(d, i) {
+                Standing::Current => {
+                    "The running system. It can't go until you switch to another generation.".into()
+                }
+                Standing::Running => {
+                    "The running system, though the system profile points to another now. It \
+                     can't go while it runs."
+                        .into()
+                }
+                Standing::StartsNext => {
+                    "What this machine starts at the next restart. It can't go until you choose \
+                     another."
+                        .into()
+                }
+                Standing::Other if roots.iter().any(|r| r.kind == RootKind::BootedSystem) => {
+                    "The system this machine booted. It stays until you boot another.".into()
+                }
+                Standing::Other => {
+                    "An old system generation, kept so you can go back (c says how). x adds it to a cleanup.".into()
+                }
             }
         }
         RootKind::ProfileGeneration { profile, .. } => {
@@ -779,4 +794,24 @@ pub(super) fn path_card<'a>(
         "estimate: what gc could delete. A rebuild without it may keep some.",
     ));
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_running_system_is_called_running() {
+        let d = trek_core::fixture::after_boot();
+        let of = |n: &str| {
+            let i = (0..d.analysis.holders.len())
+                .find(|&i| report::describe_holder(&d, i).starts_with(n))
+                .unwrap();
+            verdict(&d, i)
+        };
+        assert!(
+            of("system, generation 3").starts_with("What this machine starts at the next restart")
+        );
+        assert!(of("system, generation 2").starts_with("The running system, though"));
+    }
 }

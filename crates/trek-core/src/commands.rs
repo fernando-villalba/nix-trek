@@ -1057,10 +1057,19 @@ pub fn go_to(
             let undone = "Your config stays as it is, so the next rebuild brings back what you \
                           left. To stay here, change your config too. A different kernel takes a \
                           restart.";
+            let after = match profile.current().filter(|g| g.starts_next) {
+                Some(next) => format!(
+                    "Switches to it until you restart: then generation {} starts.",
+                    next.number
+                ),
+                None => {
+                    "Switches to it until you restart: then you're back where you are now.".into()
+                }
+            };
             let (try_label, try_it) = one(
                 "try it",
                 format!("sudo {link}/bin/switch-to-configuration test"),
-                "Switches to it until you restart: then you're back where you are now.",
+                &after,
                 for_system,
             );
             let (a, mut first) = one(
@@ -1419,6 +1428,17 @@ mod tests {
     }
 
     #[test]
+    fn trying_a_generation_says_what_a_restart_starts() {
+        let l = crate::fixture::after_boot();
+        let h = crate::history::history(&l);
+        let p = &h[0];
+        let g = p.generations.iter().find(|g| g.number == 1).unwrap();
+        let steps = go_to(&l.system, p, 1, &l.roots[g.root]);
+        let what = &steps[0].1.what;
+        assert!(what.contains("then generation 3 starts"), "{what}");
+    }
+
+    #[test]
     fn going_back_to_a_profile_without_home_manager_says_so() {
         let s = sys(true);
         let (mut p, root) = generation("/home/me/.local/state/nix/profiles", "profile", 1);
@@ -1429,6 +1449,8 @@ mod tests {
             created: None,
             current,
             booted: false,
+            running: false,
+            starts_next: false,
             same_as: None,
             change: None,
             home_manager,

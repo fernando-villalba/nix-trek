@@ -224,22 +224,34 @@ pub fn status(l: &Loaded, p: &Painter, plain: bool) -> String {
 
     if let Some(g) = &st.system_generation {
         let gen_no = |n: Option<u32>| n.map(|n| n.to_string()).unwrap_or_else(|| "?".into());
-        let line = if g.reboot_pending {
+        // After `nixos-rebuild boot`, the profile waits for a restart.
+        let next = g.profile.filter(|&n| Some(n) != g.current);
+        let mut line = if g.reboot_pending {
             format!(
                 "generation {} running · booted {} · {}",
                 gen_no(g.current),
                 gen_no(g.booted),
                 p.paint(Token::Warn, "reboot to finish switching")
             )
-        } else if g.switched_since_boot {
+        } else if g.switched_since_boot && next.is_none() {
             format!(
                 "generation {} running · booted {} · same kernel and boot files, no reboot needed",
+                gen_no(g.current),
+                gen_no(g.booted)
+            )
+        } else if g.switched_since_boot {
+            format!(
+                "generation {} running · booted {}",
                 gen_no(g.current),
                 gen_no(g.booted)
             )
         } else {
             format!("generation {} running and booted", gen_no(g.current))
         };
+        if let Some(n) = next {
+            let s = format!("generation {n} starts at the next restart");
+            line.push_str(&format!(" · {}", p.paint(Token::Warn, &s)));
+        }
         let _ = writeln!(o, "{}  {}", h("SYSTEM"), line);
     }
     let mut roots_line = plural(st.roots.total as u64, "root", "roots");

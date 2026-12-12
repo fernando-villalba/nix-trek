@@ -173,8 +173,13 @@ fn words(r: &Row, d: &Loaded, sh: Option<&Sharing>, facts: &Facts) -> Option<Str
             let p = facts.history.get(g.profile)?;
             let g = p.generations.get(g.index)?;
             let mut w = vec![p.name.clone(), g.number.to_string()];
-            if g.current {
+            if g.starts_next {
+                w.push("starts next".into());
+            } else if g.current {
                 w.push("current".into());
+            }
+            if g.running && !g.current {
+                w.push("running".into());
             }
             if g.booted {
                 w.push("booted".into());

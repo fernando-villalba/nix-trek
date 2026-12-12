@@ -30,8 +30,15 @@ pub struct Generation {
     pub root: usize,
     /// When its link was made (Unix seconds).
     pub created: Option<u64>,
+    /// Its profile points to it.
     pub current: bool,
     pub booted: bool,
+    /// It is the running system (`/run/current-system`), or holds it as one
+    /// of its specialisations.
+    pub running: bool,
+    /// The system profile points to it but something else is running: NixOS
+    /// starts it at the next restart (after `nixos-rebuild boot`, say).
+    pub starts_next: bool,
     /// An older generation with exactly the same contents.
     pub same_as: Option<u32>,
     /// What changed from the generation before; `None` for the oldest.
@@ -71,6 +78,12 @@ impl Profile {
 
     pub fn current(&self) -> Option<&Generation> {
         self.generations.iter().find(|g| g.current)
+    }
+
+    /// The generation running now, for the system: the current one, unless
+    /// it waits for a restart.
+    pub fn running(&self) -> Option<&Generation> {
+        self.generations.iter().find(|g| g.running)
     }
 
     /// How many there are to go back to.
@@ -297,6 +310,41 @@ pub fn is_system(l: &Loaded, holder: usize, kind: &RootKind) -> bool {
     })
 }
 
+/// Where a system generation stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Standing {
+    /// Running, and the one the system profile points to.
+    Current,
+    /// Running, while the profile points to another: until the next restart.
+    Running,
+    /// The one the profile points to, while another runs: NixOS starts it at
+    /// the next restart (after `nixos-rebuild boot`, or `nixos-rebuild
+    /// test` of something else).
+    StartsNext,
+    /// Neither.
+    Other,
+}
+
+pub fn standing(l: &Loaded, holder: usize) -> Standing {
+    let running = is_system(l, holder, &RootKind::CurrentSystem);
+    let pointed_to = |r: &usize| {
+        matches!(l.roots[*r].kind, RootKind::SystemGeneration { .. }) && l.roots[*r].current
+    };
+    // No profile link said which it points to: take the running one, as
+    // `history` does.
+    let pointed = match (0..l.roots.len()).any(|r| pointed_to(&r)) {
+        true => l.analysis.holders[holder].roots.iter().any(pointed_to),
+        false => running,
+    };
+    let something_runs = l.roots.iter().any(|r| r.kind == RootKind::CurrentSystem);
+    match (pointed, running) {
+        (true, false) if l.system.nixos && something_runs => Standing::StartsNext,
+        (true, _) => Standing::Current,
+        (false, true) => Standing::Running,
+        (false, false) => Standing::Other,
+    }
+}
+
 /// Every profile's history: the system first, then yours, then others.
 pub fn history(l: &Loaded) -> Vec<Profile> {
     let mut sets: Vec<(u8, Profile)> = Vec::new();
@@ -326,6 +374,8 @@ pub fn history(l: &Loaded) -> Vec<Profile> {
                 created,
                 current: root.current,
                 booted: is_system(l, holder, &RootKind::BootedSystem),
+                running: is_system(l, holder, &RootKind::CurrentSystem),
+                starts_next: rank == 0 && standing(l, holder) == Standing::StartsNext,
                 same_as: None,
                 change: None,
                 home_manager: holds_home_manager(&l.snapshot, l.analysis.holders[holder].target),

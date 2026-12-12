@@ -60,6 +60,9 @@ pub struct Bucket {
 pub struct SystemGeneration {
     pub current: Option<u32>,
     pub booted: Option<u32>,
+    /// The one the system profile points to: what NixOS starts at the next
+    /// restart. Not `current` after `nixos-rebuild boot`.
+    pub profile: Option<u32>,
     /// The kernel, initrd or kernel modules differ between the running and
     /// the booted system: only a reboot applies them.
     pub reboot_pending: bool,
@@ -159,9 +162,16 @@ pub fn status(l: &Loaded) -> Status {
                 _ => None,
             })
         };
+        let profile = l.roots.iter().find_map(|r| match r.kind {
+            crate::roots::RootKind::SystemGeneration { generation } if r.current => {
+                Some(generation)
+            }
+            _ => None,
+        });
         SystemGeneration {
             current: gen_of(&l.system.current_system),
             booted: gen_of(&l.system.booted_system),
+            profile,
             reboot_pending: l.system.reboot_pending,
             switched_since_boot: l.system.switched_since_boot(),
         }
@@ -376,11 +386,15 @@ pub fn describe_holder(l: &Loaded, i: usize) -> String {
         }
     }
     let mut tags = Vec::new();
-    if h.roots.iter().any(|&r| l.roots[r].current) {
+    use crate::roots::RootKind as K;
+    if matches!(
+        best.kind,
+        K::SystemGeneration { .. } | K::CurrentSystem | K::BootedSystem
+    ) {
+        tags.extend(system_tag(l, i));
+    } else if h.roots.iter().any(|&r| l.roots[r].current) {
         // Every profile has its own current generation; say whose.
-        use crate::roots::RootKind as K;
         tags.push(match &best.kind {
-            K::SystemGeneration { .. } | K::CurrentSystem | K::BootedSystem => "current system",
             K::ChannelsGeneration { .. } => "current channels",
             K::HomeManagerGeneration { .. } => "current home-manager",
             _ => "current profile",
@@ -404,6 +418,25 @@ pub fn describe_holder(l: &Loaded, i: usize) -> String {
         s.push_str(&format!(" ({})", tags.join(", ")));
     }
     s
+}
+
+/// A system's tag: whether it runs, and whether it's the one the system
+/// profile points to.
+fn system_tag(l: &Loaded, i: usize) -> Option<&'static str> {
+    use crate::history::Standing;
+    let best = best_root(l, i);
+    match crate::history::standing(l, i) {
+        // `/run/current-system` says so itself.
+        Standing::Current | Standing::Running
+            if best.kind == crate::roots::RootKind::CurrentSystem =>
+        {
+            None
+        }
+        Standing::Current => Some("current system"),
+        Standing::Running => Some("running"),
+        Standing::StartsNext => Some("starts next"),
+        Standing::Other => None,
+    }
 }
 
 pub fn roots_doc(l: &Loaded) -> RootsDoc {
@@ -1036,6 +1069,30 @@ mod shared_tests {
     fn generations_read_as_runs() {
         assert_eq!(runs(vec![3, 1, 2, 5, 7, 8]), "1–3, 5, 7, 8");
         assert_eq!(runs(vec![4]), "4");
+    }
+
+    #[test]
+    fn after_nixos_rebuild_boot_only_one_runs() {
+        let l = crate::fixture::after_boot();
+        let said: Vec<String> = (0..l.analysis.holders.len())
+            .map(|i| describe_holder(&l, i))
+            .collect();
+        for want in [
+            "system, generation 3 (starts next)",
+            "system, generation 2 (running)",
+            "system, generation 1 (booted)",
+        ] {
+            assert!(said.iter().any(|s| s == want), "{want}: {said:?}");
+        }
+        assert!(
+            !said.iter().any(|s| s.contains("current system")),
+            "{said:?}"
+        );
+        let g = status(&l).system_generation.unwrap();
+        assert_eq!(
+            (g.current, g.booted, g.profile),
+            (Some(2), Some(1), Some(3))
+        );
     }
 
     #[test]

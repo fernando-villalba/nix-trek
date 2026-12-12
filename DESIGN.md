@@ -1132,7 +1132,7 @@ Plain Unicode only. Nerd Font icons are an optional theme, never required.
 | `live` | held by a root |
 | `shared` | held by 2+ roots; nobody alone frees it |
 | `garbage` | gc would delete it |
-| `current` | the generation its profile points to now. Every profile has one, so the label says whose: "(current system)", "(current profile)", "(current channels)" |
+| `current` | the generation its profile points to now. Every profile has one, so the label says whose: "(current system)", "(current profile)", "(current channels)". A system the profile points to that isn't running (after `nixos-rebuild boot`) is "starts next", and the one running instead "running" |
 | `risk` | an action would remove something in use |
 | `muted` | commands, hints, units |
 
@@ -1611,7 +1611,9 @@ the screens.
 - **Status** (`insights.rs`; on home): what can be cleaned up and its biggest
   piece, what the older generations cost, the one other thing holding the
   most, a pending restart, which generation it
-  booted into. Only what matters: identical generations are left to the
+  booted into. A system generation the profile points to but that isn't
+  running (`nixos-rebuild boot`) "starts at the next restart", never "no
+  restart needed". Only what matters: identical generations are left to the
   list ("same as 3"). Never more than eight.
 - Home, Generations and Space replace the overview and roots tabs; the
   header is one line; `?` is per page, with topics that open (section 7).

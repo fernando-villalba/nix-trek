@@ -752,8 +752,13 @@ fn generation_row<'a>(cx: &RowCtx<'a>, g: &GenRow) -> Line<'a> {
     if cx.app.is_marked(it) {
         tags.push(super::compare::mark_span(t));
     }
-    if it.current {
+    if it.starts_next {
+        tags.push(Span::styled("starts next  ", t.current()));
+    } else if it.current {
         tags.push(Span::styled("current  ", t.current()));
+    }
+    if it.running && !it.current {
+        tags.push(Span::styled("running  ", t.current()));
     }
     if it.booted && room >= 30 {
         tags.push(Span::styled("booted here  ", t.muted()));
