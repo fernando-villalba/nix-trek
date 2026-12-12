@@ -715,7 +715,10 @@ can look for it.
   with a peak of 113 MB while unpacking; a search takes 0.1 s and never
   more than 30 MB (Mac, 152,677 packages).
 - **Which nixpkgs**: `nixos-<version>` on NixOS, else `nixpkgs-unstable`,
-  so versions match what `nixpkgs#…` means there.
+  so versions match what `nixpkgs#…` means there. A version with no
+  channel yet (the server says there's no such list: 404, 403 or 410)
+  takes `nixos-unstable`'s. Any other answer is an error, and the list you
+  have stays.
 - **Staying fresh**: the search says how old its list is: in the heading,
   or, once it offers a newer one, beside that row, where it fits at any
   size. After a week it offers a newer one; `u` gets it any time. The server is asked when its

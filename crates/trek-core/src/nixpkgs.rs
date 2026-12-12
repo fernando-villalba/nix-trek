@@ -672,32 +672,53 @@ pub(crate) fn curl(args: &[&str]) -> Result<Vec<u8>, String> {
     Err(format!("couldn't download: {said}"))
 }
 
-/// Asks about a file without getting it. `None`: it isn't there.
+/// Asks about a file without getting it. `None`: it isn't there. A server
+/// that answers something else (busy, broken) is an error: that it has no
+/// such file isn't known.
 fn look(url: &str) -> Result<Option<There>, String> {
     let out = curl(&["-sSIL", "--proto", "=https", "--max-time", "20", url])?;
-    Ok(headers(&String::from_utf8_lossy(&out)))
+    headers(&String::from_utf8_lossy(&out)).map_err(|status| {
+        let host = url.split('/').nth(2).unwrap_or(url);
+        crate::roots::printable(&format!("{host} answered {status}"))
+    })
 }
 
-fn headers(text: &str) -> Option<There> {
-    // After redirects: the last answer.
-    let mut there = None;
+/// The last answer's, after redirects; `Err` with its status when it's
+/// neither the file nor a plain "there's none".
+fn headers(text: &str) -> Result<Option<There>, String> {
+    let mut status = None;
+    let mut there = There {
+        bytes: 0,
+        when: String::new(),
+    };
     for line in text.lines() {
         if line.starts_with("HTTP/") {
-            let ok = line.split_whitespace().nth(1) == Some("200");
-            there = ok.then(|| There {
+            status = Some(
+                line.split_whitespace()
+                    .skip(1)
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            );
+            there = There {
                 bytes: 0,
                 when: String::new(),
-            });
+            };
         }
-        if let (Some(t), Some((k, v))) = (there.as_mut(), line.split_once(':')) {
+        if let Some((k, v)) = line.split_once(':') {
             match k.to_ascii_lowercase().as_str() {
-                "content-length" => t.bytes = v.trim().parse().unwrap_or(0),
-                "last-modified" => t.when = v.trim().to_string(),
+                "content-length" => there.bytes = v.trim().parse().unwrap_or(0),
+                "last-modified" => there.when = v.trim().to_string(),
                 _ => {}
             }
         }
     }
-    there
+    let status = status.ok_or("no answer")?;
+    match status.split_whitespace().next().unwrap_or_default() {
+        "200" => Ok(Some(there)),
+        // Some file hosts say "forbidden" for a file that isn't there.
+        "403" | "404" | "410" => Ok(None),
+        _ => Err(status),
+    }
 }
 
 fn get(url: &str, to: &Path) -> Result<(), String> {
@@ -1142,9 +1163,18 @@ mod tests {
     #[test]
     fn headers_are_the_last_answers() {
         let t = "HTTP/2 302\r\ncontent-length: 5\r\n\r\nHTTP/2 200\r\nContent-Length: 42\r\nlast-modified: Wed\r\n";
-        let h = headers(t).unwrap();
+        let h = headers(t).unwrap().unwrap();
         assert_eq!((h.bytes, h.when.as_str()), (42, "Wed"));
-        assert!(headers("HTTP/2 404\r\ncontent-length: 5\r\n").is_none());
+        assert!(
+            headers("HTTP/2 404\r\ncontent-length: 5\r\n")
+                .unwrap()
+                .is_none()
+        );
+        assert!(headers("HTTP/1.1 403 Forbidden\r\n").unwrap().is_none());
+        // A server in trouble doesn't say there's no list.
+        let busy = "HTTP/2 302\r\n\r\nHTTP/2 503\r\ncontent-length: 5\r\n";
+        assert_eq!(headers(busy).err().as_deref(), Some("503"));
+        assert_eq!(headers("").err().as_deref(), Some("no answer"));
     }
 
     #[test]
