@@ -1277,6 +1277,13 @@ pub fn generations(sys: &System, profile: &str, root: &crate::roots::RootKind) -
     }
 }
 
+/// Whether `go_to` says how to go to a system generation here: with
+/// NixOS's switch-to-configuration. nix-darwin's isn't offered, as it
+/// hasn't been tried.
+pub fn goes_to_systems(sys: &System) -> bool {
+    sys.nixos
+}
+
 /// Going back to a generation, or forward: each step with a label.
 /// Empty when there is no telling how.
 pub fn go_to(
@@ -1298,7 +1305,7 @@ pub fn go_to(
     let for_system = "switches your running system";
     let for_profile = "changes what is installed in this profile";
     match &root.kind {
-        SystemGeneration { .. } if sys.nixos => {
+        SystemGeneration { .. } if goes_to_systems(sys) => {
             let undone = "Your config stays as it is, so the next rebuild brings back what you \
                           left. To stay here, change your config too. A different kernel takes a \
                           restart.";

@@ -495,8 +495,12 @@ pub(super) fn verdict(d: &Loaded, i: usize) -> String {
                 Standing::Other if roots.iter().any(|r| r.kind == RootKind::BootedSystem) => {
                     "The system this machine booted. It stays until you boot another.".into()
                 }
-                Standing::Other => {
+                Standing::Other if trek_core::commands::goes_to_systems(&d.system) => {
                     "An old system generation, kept so you can go back (c says how). x adds it to a cleanup.".into()
+                }
+                Standing::Other => {
+                    "An old system generation, kept so you can go back. x adds it to a cleanup."
+                        .into()
                 }
             }
         }

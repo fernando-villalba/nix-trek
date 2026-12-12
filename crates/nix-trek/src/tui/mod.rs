@@ -2886,6 +2886,20 @@ mod tests {
     }
 
     #[test]
+    fn an_old_system_generation_says_c_says_how_only_where_c_does() {
+        let say = |nixos| {
+            let mut l = trek_core::fixture::with_old_generation();
+            l.system.nixos = nixos;
+            let link = "/nix/var/nix/profiles/system-0-link";
+            let r = l.roots.iter().position(|r| r.link == link).unwrap();
+            let h = l.analysis.holders.iter().position(|h| h.roots.contains(&r));
+            inspector::verdict(&l, h.unwrap())
+        };
+        assert!(say(true).contains("(c says how)"), "{}", say(true));
+        assert!(!say(false).contains("c says"), "{}", say(false));
+    }
+
+    #[test]
     fn off_nixos_there_is_no_config_page_nor_help_about_one() {
         let mut l = trek_core::fixture::loaded();
         l.system.nixos = false;
