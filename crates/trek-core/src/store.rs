@@ -332,7 +332,7 @@ impl Snapshot {
             Err(e) => return Err(format!("{db}: {e}")),
             Ok(m) if m.is_dir() => {
                 return Err(format!(
-                    "{db} isn't a Nix database: it's a folder (the database is a file in it, db.sqlite)"
+                    "{db} isn't a Nix database: it's a folder (give Nix's database file, db.sqlite in its folder)"
                 ));
             }
             Ok(_) => {}
@@ -782,7 +782,7 @@ mod tests {
         assert_eq!(
             err(&dir),
             format!(
-                "{} isn't a Nix database: it's a folder (the database is a file in it, db.sqlite)",
+                "{} isn't a Nix database: it's a folder (give Nix's database file, db.sqlite in its folder)",
                 name(&dir)
             )
         );
