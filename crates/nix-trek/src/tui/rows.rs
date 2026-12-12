@@ -349,14 +349,13 @@ pub(super) struct RowCtx<'a> {
     pub have: Option<&'a std::sync::Arc<report::Have>>,
     /// The root the cursor is on: the groups it is in are marked.
     pub focus: Option<usize>,
-    /// The biggest row's size of each kind (`Bar`): the length of a full
-    /// bar for that kind.
-    pub max: [u64; BARS],
+    /// The length of a full bar of each kind.
+    pub max: Biggest,
 }
 
 impl RowCtx<'_> {
     fn frac(&self, bar: Bar, v: u64) -> f64 {
-        v as f64 / self.max[bar as usize].max(1) as f64
+        v as f64 / self.max.of(bar).max(1) as f64
     }
 }
 
@@ -371,7 +370,43 @@ pub(super) enum Bar {
     Recipe,
     Bucket,
 }
-pub(super) const BARS: usize = 6;
+
+/// The biggest row's size of each kind of bar on a page.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Biggest {
+    root: u64,
+    path: u64,
+    group: u64,
+    dep: u64,
+    recipe: u64,
+    bucket: u64,
+}
+
+impl Biggest {
+    fn of(&self, bar: Bar) -> u64 {
+        match bar {
+            Bar::Root => self.root,
+            Bar::Path => self.path,
+            Bar::Group => self.group,
+            Bar::Dep => self.dep,
+            Bar::Recipe => self.recipe,
+            Bar::Bucket => self.bucket,
+        }
+    }
+
+    /// Takes in a row of that kind and size.
+    pub(super) fn add(&mut self, bar: Bar, v: u64) {
+        let max = match bar {
+            Bar::Root => &mut self.root,
+            Bar::Path => &mut self.path,
+            Bar::Group => &mut self.group,
+            Bar::Dep => &mut self.dep,
+            Bar::Recipe => &mut self.recipe,
+            Bar::Bucket => &mut self.bucket,
+        };
+        *max = (*max).max(v);
+    }
+}
 
 pub(super) fn bar_of(row: &Row) -> Option<Bar> {
     Some(match row {

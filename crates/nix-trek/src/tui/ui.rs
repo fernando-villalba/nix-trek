@@ -529,10 +529,10 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
             _ => None,
         },
         max: {
-            let mut max = [0; super::rows::BARS];
+            let mut max = super::rows::Biggest::default();
             for r in &level.rows {
                 if let Some(b) = super::rows::bar_of(r) {
-                    max[b as usize] = max[b as usize].max(value(r));
+                    max.add(b, value(r));
                 }
             }
             max
