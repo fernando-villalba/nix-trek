@@ -1315,7 +1315,7 @@ pub fn shared(l: &Loaded, sh: &Sharing, p: &Painter, plain: bool) -> String {
     let _ = writeln!(
         o,
         "{}  {}",
-        p.paint(Token::Heading, "SHARED, BY WHO SHARES IT"),
+        p.paint(Token::Heading, "SHARED BY TWO OR MORE ROOTS"),
         p.paint(
             Token::Muted,
             format!(
