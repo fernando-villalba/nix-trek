@@ -943,6 +943,7 @@ pub fn update(
 /// `machine`: which of a flake's machines was read, when that's known
 /// (`YourConfig::machine`).
 pub fn setting(
+    sys: &System,
     config: &crate::installed::Config,
     file: &crate::config::File,
     s: &crate::config::Setting,
@@ -979,13 +980,28 @@ pub fn setting(
         Some(who) => format!("home-manager.users.{who}.{}", s.name),
         None => s.name.clone(),
     };
-    let value = match (config, &s.home) {
-        (Config::File, None) => format!("nixos-option {}", quote(&name)),
-        (Config::File, Some(_)) => format!(
-            "nix-instantiate --eval --strict '<nixpkgs/nixos>' -A {}",
-            quote(&format!("config.{name}"))
-        ),
-        (Config::Flake { dir, name: pc, .. }, _) => format!(
+    let mut parts = vec![];
+    let value = match config {
+        // nixos-option also prints its default and what it's for, but only
+        // of an option itself: not of what's inside one (nix.settings'
+        // experimental-features, a service's serviceConfig.Type).
+        Config::File if s.home.is_none() && s.option.as_ref() == Some(&s.name) => {
+            format!("nixos-option {}", quote(&name))
+        }
+        // Not nix-instantiate --strict: it never ends on a package.
+        Config::File => {
+            parts = flag_part(sys);
+            parts.push(part(
+                "-f '<nixpkgs/nixos>'",
+                "your NixOS config, read as a rebuild reads it",
+            ));
+            format!(
+                "{} eval -f '<nixpkgs/nixos>' {}",
+                nix(sys),
+                quote(&format!("config.{name}"))
+            )
+        }
+        Config::Flake { dir, name: pc, .. } => format!(
             "nix eval --no-write-lock-file {}",
             quote(&crate::flake::system(
                 dir,
@@ -998,7 +1014,7 @@ pub fn setting(
         value,
         None,
         "Prints what it comes to, once every file has had its say.",
-        vec![],
+        parts,
     );
     if let Config::Flake { .. } = config {
         value.changes = Some(COPIES_FLAKE);
@@ -1318,7 +1334,7 @@ mod tests {
             name: "networking.hostName".into(),
             ..Default::default()
         };
-        let all = setting(&flake, &file, &s, None);
+        let all = setting(&sys(true), &flake, &file, &s, None);
         let (_, value) = all.iter().find(|(l, _)| *l == "value").unwrap();
         assert_eq!(
             value.command.as_deref(),
@@ -1347,6 +1363,44 @@ mod tests {
     }
 
     #[test]
+    fn a_value_inside_an_option_or_of_home_manager_is_printed_by_nix_eval() {
+        use crate::installed::Config;
+        let file = crate::config::File::default();
+        let value = |name: &str, option: &str, home: Option<&str>| {
+            let s = crate::config::Setting {
+                name: name.into(),
+                option: Some(option.into()),
+                home: home.map(Into::into),
+                ..Default::default()
+            };
+            let all = setting(&sys(true), &Config::File, &file, &s, None);
+            let (_, value) = all.into_iter().find(|(l, _)| *l == "value").unwrap();
+            value.command.unwrap()
+        };
+        assert_eq!(
+            value("networking.hostName", "networking.hostName", None),
+            "nixos-option networking.hostName"
+        );
+        assert_eq!(
+            value("nix.settings.experimental-features", "nix.settings", None),
+            "nix eval -f '<nixpkgs/nixos>' config.nix.settings.experimental-features"
+        );
+        assert_eq!(
+            value(
+                "systemd.network.networks.\"50-eth0\".matchConfig.Name",
+                "systemd.network.networks",
+                None
+            ),
+            "nix eval -f '<nixpkgs/nixos>' \
+             'config.systemd.network.networks.\"50-eth0\".matchConfig.Name'"
+        );
+        assert_eq!(
+            value("home.packages", "home.packages", Some("me")),
+            "nix eval -f '<nixpkgs/nixos>' config.home-manager.users.me.home.packages"
+        );
+    }
+
+    #[test]
     fn a_flake_whose_machine_isnt_the_hosts_is_named_as_it_was_read() {
         use crate::installed::Config;
         // The host is nix-trek; the flake's only machine is box.
@@ -1361,7 +1415,7 @@ mod tests {
             name: "networking.hostName".into(),
             ..Default::default()
         };
-        let all = setting(&flake, &file, &s, Some("box"));
+        let all = setting(&sys(true), &flake, &file, &s, Some("box"));
         let (_, value) = all.iter().find(|(l, _)| *l == "value").unwrap();
         let value = value.command.as_deref().unwrap();
         assert!(

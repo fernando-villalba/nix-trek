@@ -218,7 +218,7 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
     }
     if let (Some((f, s)), Some(config)) = (app.setting(), &app.config) {
         let group = format!("for {}", ellipsize(&s.name, 44));
-        for (label, shown) in commands::setting(config, f, s, app.machine()) {
+        for (label, shown) in commands::setting(sys, config, f, s, app.machine()) {
             add(&group, label, shown);
         }
     }
