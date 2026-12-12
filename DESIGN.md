@@ -87,7 +87,7 @@ these jobs are the acceptance tests.
 | **remote stores** ("how big is this before I download it?") | a separate **closure inspection** mode through the CLI backend with `--store https://cache.nixos.org`: paths, references, sizes, availability. Not a degraded local mode: roots, generations and garbage don't exist there, so those views don't appear |
 | which roots hold the space, sized, adding up to the total | roots view |
 | start from one path instead of all roots; size thresholds | closure query; thresholds that adapt and never hide everything |
-| **real disk use with an optimised store** (identical files hard-linked, so summed sizes overstate disk use) | detect `auto-optimise-store`; show "Nix size" and "on disk", labelled |
+| **real disk use with an optimised store** (identical files hard-linked, so summed sizes overstate disk use) | detect `auto-optimise-store`, or files already shared in `/nix/store/.links` (`nix store optimise`); show "Nix size" and "on disk", labelled |
 | **the whole picture: who holds what, and who shares with whom** | the sharing map in the roots view (below) |
 
 #### The sharing map
@@ -1326,7 +1326,7 @@ through the CLI, and still well under a second through SQLite.
 | generations | profile symlinks on disk + `nix profile history` | |
 | declared at | `nix eval` on `definitionsWithLocations` | NixOS only |
 | closures of things not on disk (`nixpkgs#hello`, a binary cache) | `nix path-info -r --json [--store URL]` | the DB only knows the local store |
-| real disk use when the store is optimised | `nix config show auto-optimise-store`, then file link counts | hard links make summed sizes overstate disk use |
+| real disk use when the store is optimised | `nix config show auto-optimise-store` and whether `/nix/store/.links` has anything in it, then file link counts | hard links make summed sizes overstate disk use |
 | gc, deleting generations | `nix store gc` / `nix-collect-garbage` | **all writes go through Nix**, never around it |
 
 ### Platforms: NixOS first, Mac too

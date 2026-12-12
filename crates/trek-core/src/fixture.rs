@@ -39,6 +39,7 @@ pub fn system() -> System {
         keep_derivations: true,
         keep_outputs: false,
         auto_optimise_store: false,
+        store_optimised: false,
         is_root: false,
         current_system: Some(format!("/nix/store/{}", name('b', "nixos-system-2"))),
         booted_system: Some(format!("/nix/store/{}", name('a', "nixos-system-1"))),

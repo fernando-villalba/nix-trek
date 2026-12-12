@@ -260,9 +260,9 @@ pub fn limits(l: &Loaded) -> Vec<Limit> {
             fix: "add `experimental-features = nix-command` to nix.conf; shown commands include the flag meanwhile",
         });
     }
-    if l.system.auto_optimise_store {
+    if l.system.auto_optimise_store || l.system.store_optimised {
         out.push(Limit::HardLinks {
-            detail: "auto-optimise-store is on: identical files are shared between paths, so what it all takes on disk can be less than the sizes here (Nix's own)",
+            detail: "this store is optimised: identical files are shared between paths, so what it all takes on disk can be less than the sizes here (Nix's own)",
         });
     }
     if !l.snapshot.has_drv_outputs && l.system.keep_outputs {
@@ -1404,6 +1404,25 @@ fn find_list(n: &crate::nixpkgs::Packages) -> FindList {
         checked_at: n.checked,
         packages: n.len(),
         knows_commands: n.commands,
+    }
+}
+
+#[cfg(test)]
+mod limit_tests {
+    use super::*;
+
+    #[test]
+    fn an_optimised_store_says_sizes_overstate_disk_use() {
+        let mut l = crate::fixture::loaded();
+        let hard_links = |l: &Loaded| {
+            limits(l)
+                .iter()
+                .any(|x| matches!(x, Limit::HardLinks { .. }))
+        };
+        assert!(!hard_links(&l));
+        // `nix store optimise`, without auto-optimise-store.
+        l.system.store_optimised = true;
+        assert!(hard_links(&l));
     }
 }
 

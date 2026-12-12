@@ -402,6 +402,7 @@ mod tests {
             keep_derivations: true,
             keep_outputs: false,
             auto_optimise_store: false,
+            store_optimised: false,
             is_root: false,
             current_system: None,
             booted_system: None,

@@ -21,8 +21,13 @@ pub struct System {
     pub keep_derivations: bool,
     /// gc keeps the outputs of every live `.drv` (Nix default: false).
     pub keep_outputs: bool,
-    /// Identical files are hard-linked, so summed sizes overstate disk use.
+    /// Identical files are hard-linked as paths are added, so summed sizes
+    /// overstate disk use.
     pub auto_optimise_store: bool,
+    /// Some files already are: Nix keeps one link to each shared file in
+    /// `/nix/store/.links`, by auto-optimise-store, `nix store optimise` or
+    /// NixOS's `nix.optimise.automatic`.
+    pub store_optimised: bool,
     pub is_root: bool,
     /// Store path of `/run/current-system` (NixOS).
     pub current_system: Option<String>,
@@ -125,6 +130,7 @@ impl System {
             keep_derivations: true,
             keep_outputs: false,
             auto_optimise_store: false,
+            store_optimised: optimised(Path::new("/nix/store/.links")),
             is_root: is_root(),
             current_system: resolve("/run/current-system"),
             booted_system: resolve("/run/booted-system"),
@@ -345,9 +351,27 @@ unsafe extern "C" {
     fn libc_geteuid() -> u32;
 }
 
+/// Whether `links` (the store's `.links`) has anything in it. Only the
+/// first entry is read: there may be millions.
+fn optimised(links: &Path) -> bool {
+    std::fs::read_dir(links).is_ok_and(|mut d| d.next().is_some())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_optimised_store_has_links() {
+        let dir = std::env::temp_dir().join(format!("trek-links-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!optimised(&dir));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(!optimised(&dir));
+        std::fs::write(dir.join("0a1b"), "x").unwrap();
+        assert!(optimised(&dir));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn the_version_is_the_first_lines_last_word() {

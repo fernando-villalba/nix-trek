@@ -48,7 +48,7 @@ add up to `store.bytes`.
   "system": {
     "os": "linux", "nixos": true, "nix_version": "2.31.5",
     "nix_command_enabled": true, "flakes_enabled": true,
-    "keep_derivations": true, "keep_outputs": false, "auto_optimise_store": false,
+    "keep_derivations": true, "keep_outputs": false, "auto_optimise_store": false, "store_optimised": false,
     "is_root": false,
     "current_system": "/nix/store/w27g…-nixos-system-nix-trek-…",
     "booted_system": "/nix/store/sd5q…-nixos-system-nix-trek-…",
@@ -101,9 +101,11 @@ add up to `store.bytes`.
 | `warnings[].kind` | `roots_unavailable` (the store's size is right; every kept/garbage number is not), `gc_available`, `reboot_pending` |
 | `limits[].kind` | `hidden_roots`, `slow_mode` (database unusable, read through `nix`), `nix_command_disabled`, `hard_links` (sizes overstate disk use), `no_derivation_outputs`, `settings_unread` |
 
-**Sizes are Nix's own** (`narSize`): the size of each path's contents. With
-`auto-optimise-store` on, identical files are hard-linked between paths, so
-real disk use is lower; a `hard_links` limit says so.
+**Sizes are Nix's own** (`narSize`): the size of each path's contents. In
+an optimised store (`auto-optimise-store`, `nix store optimise` or NixOS's
+`nix.optimise.automatic`; `store_optimised` says files in it already are),
+identical files are hard-linked between paths, so real disk use is lower; a
+`hard_links` limit says so.
 
 ### `--watch`
 
