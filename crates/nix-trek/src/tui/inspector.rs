@@ -5,7 +5,7 @@ use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use trek_core::analysis::Impact;
-use trek_core::format::{age, ago, bytes, count, ellipsize, plural};
+use trek_core::format::{ago, bytes, count, ellipsize, plural};
 use trek_core::load::{Loaded, now};
 use trek_core::report;
 use trek_core::roots::{RootKind, tilde};
@@ -988,7 +988,7 @@ mod tests {
         let imp = trek_core::analysis::impact(&d.snapshot, &d.analysis, 0);
         let card: String = path_card(&Theme::new(true, true), &d, 0, Some(&imp), 60)
             .iter()
-            .map(|l| l.to_string() + "\n")
+            .map(|l| l.line.to_string() + "\n")
             .collect();
         let added = card.lines().find(|l| l.starts_with("added")).expect(&card);
         assert!(added.ends_with("just now"), "{added}");
