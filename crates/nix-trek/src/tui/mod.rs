@@ -1292,7 +1292,7 @@ mod tests {
         press(&mut a, KeyCode::End);
         assert!(matches!(a.selected_row(), Some(app::Row::Gen(_))));
         for (w, h) in [(60, 16), (80, 24), (137, 41), (320, 75)] {
-            assert!(render(&mut a, w, h).contains("first one kept"));
+            assert!(render(&mut a, w, h).contains("the oldest one"));
         }
         // Enter on a status line shows more of it, in this tab, and
         // one esc is back where it was.

@@ -252,14 +252,14 @@ fn knowing(t: &Theme, app: &App, w: usize, details: usize) -> Words {
 }
 
 /// What a row says of a generation that changed nothing it can name: "same
-/// as 3", "first one kept", "no change", "settings only". `None` when it
+/// as 3", "the oldest one", "no change", "settings only". `None` when it
 /// names what changed.
 pub fn quiet_words(g: &Generation) -> Option<String> {
     if let Some(n) = g.same_as {
         return Some(format!("same as {n}"));
     }
     let Some(c) = &g.change else {
-        return Some("first one kept".into());
+        return Some("the oldest one".into());
     };
     if c.packages_changed() || !c.pieces.is_empty() {
         return None;
