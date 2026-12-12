@@ -2986,12 +2986,9 @@ mod tests {
         };
         let f = &mut c.files[0];
         let packages = (1..=14).map(|i| format!("pkg{i}-1.{i}")).collect();
-        f.settings.push(setting(
-            "environment.systemPackages",
-            "list",
-            "14",
-            packages,
-        ));
+        let mut list = setting("environment.systemPackages", "list", "14", packages);
+        list.item_lines = (10..24).collect();
+        f.settings.push(list);
         for o in ["enable", "enableCompletion", "promptInit", "a", "b", "c"] {
             f.settings.push(setting(
                 &format!("programs.zsh.{o}"),
@@ -3092,6 +3089,11 @@ mod tests {
         // ← on a thing in it goes up to it; ← again closes it.
         press(&mut a, KeyCode::Down);
         assert!(matches!(a.selected_row(), Some(app::Row::Item(0, 3, 0))));
+        // Its own line, in the file beside.
+        assert_eq!(config::source(&a).and_then(|s| s.2), Some(10));
+        press(&mut a, KeyCode::Down);
+        assert_eq!(config::source(&a).and_then(|s| s.2), Some(11));
+        press(&mut a, KeyCode::Up);
         press(&mut a, KeyCode::Left);
         assert!(matches!(a.selected_row(), Some(app::Row::Setting(0, 3, _))));
         press(&mut a, KeyCode::Left);

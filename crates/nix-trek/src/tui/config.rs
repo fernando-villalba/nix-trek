@@ -961,8 +961,16 @@ pub fn source(app: &App) -> Option<(&str, &str, Option<u32>)> {
         app.selected_row(),
         Some(Row::Input(_) | Row::Worry(_) | Row::Copies(_))
     );
+    // A thing in a list: its own line, when the file writes it out.
+    let item = match app.selected_row() {
+        Some(Row::Item(_, _, k)) => Some(*k),
+        _ => None,
+    };
     match (app.setting(), flake) {
-        (Some((file, s)), _) => Some((file.name.as_str(), file.text.as_str(), s.line)),
+        (Some((file, s)), _) => {
+            let line = item.and_then(|k| s.item_lines.get(k).copied()).or(s.line);
+            Some((file.name.as_str(), file.text.as_str(), line))
+        }
         (None, Some(f)) if of_flake => Some(("flake.nix", f.text.as_str(), input)),
         _ => None,
     }

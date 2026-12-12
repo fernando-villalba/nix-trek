@@ -107,6 +107,10 @@ pub struct Setting {
     /// It's set to what it would be anyway.
     #[serde(skip_deserializing)]
     pub as_normal: bool,
+    /// A list written out in its file: the line of each thing in it, as
+    /// far as `value.items` goes. Empty when the list is built otherwise.
+    #[serde(skip_deserializing, skip_serializing_if = "Vec::is_empty")]
+    pub item_lines: Vec<u32>,
 }
 
 /// Why a setting does nothing.
@@ -488,6 +492,18 @@ fn changed(p: &Path) -> Option<SystemTime> {
 }
 
 /// Has Nix read it. Takes a second or so; builds and downloads nothing.
+/// Where each thing in a list setting is written, when the file writes the
+/// list out as Nix has it.
+fn item_lines(text: &str, s: &Setting) -> Vec<u32> {
+    let (Some(line), "list") = (s.line, s.value.kind.as_str()) else {
+        return Vec::new();
+    };
+    let all: usize = s.value.text.parse().unwrap_or(s.value.items.len());
+    let mut lines = crate::syntax::list_lines(text, line, all).unwrap_or_default();
+    lines.truncate(s.value.items.len());
+    lines
+}
+
 pub fn read_config(config: &Config) -> Result<YourConfig, String> {
     let mut c = read_settings(config).map_err(|e| explain(config, &e, true))?;
     // Why part of it can't be is said the same way.
@@ -596,9 +612,13 @@ fn assemble(r: Read, dir: &str) -> YourConfig {
         }
         // Names come in alphabetical order.
         settings.sort_by_key(|s| s.line);
+        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        for s in &mut settings {
+            s.item_lines = item_lines(&text, s);
+        }
         File {
             name,
-            text: std::fs::read_to_string(&path).unwrap_or_default(),
+            text,
             changed: changed(&path),
             path,
             settings,

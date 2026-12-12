@@ -918,7 +918,10 @@ config; it never edits one (`c` has the command).
   start open. A list of more than 5 things (`systemPackages`, mime types)
   starts closed with its count and first names; open, each is a row of its
   own, so a long list is read in the list that scrolls, not cut off in
-  the inspector. ▸ / ▾ before a name says it opens. Enter or → opens or
+  the inspector. Each lights up its own line in the file beside: Nix only
+  says where a setting starts, so nix-trek reads the file's Nix itself
+  (`rnix`, about 70 KB) to find each thing. When the list isn't written
+  out as Nix has it (`++`, a function), the setting's line. ▸ / ▾ before a name says it opens. Enter or → opens or
   closes, ← closes or goes up to the heading, `e` opens all or closes
   all. A filter looks in everything, closed or not.
 

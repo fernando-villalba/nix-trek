@@ -515,6 +515,7 @@ What each file of your NixOS config sets.
 |---|---|
 | `settings[].option` | the option it belongs to: `users.users` for `users.users.me.uid` |
 | `settings[].described_by` | the option in `options` whose description is about it: its option, or one of that option's own (`users.users.<name>.extraGroups`, with only a description, type and where it's declared); `null` when only the option it's part of is known |
+| `settings[].item_lines` | a list written out in its file: the line of each thing in it, as far as `value.items` goes; left out when the list is built otherwise (`++`, a function) |
 | `settings[].on` | false inside an `if` that doesn't hold |
 | `settings[].force` | how hard it insists: 50 for `mkForce`, 1000 for `mkDefault`; otherwise `null` |
 | `settings[].idle` | why it seems to do nothing: `"not_now"`, `{"overruled": [files]}` or `{"off": "services.nginx.enable"}`; otherwise `null` |
