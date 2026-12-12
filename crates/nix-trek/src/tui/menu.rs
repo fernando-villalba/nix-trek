@@ -129,7 +129,10 @@ pub(super) fn page_shown(d: &Loaded, view: &View, route: Option<(u32, bool)>) ->
     Some(match view {
         View::Home | View::Space => commands::store_total(&d.system),
         View::Installed if d.system.nixos => commands::system_packages(),
-        View::Installed => commands::profile_packages(&d.system),
+        View::Installed => {
+            let profile = trek_core::history::profile_to_list(d);
+            commands::profile_packages(&d.system, profile.as_deref())
+        }
         View::Generations => {
             let c = if d.system.nixos {
                 Category::SystemGenerations
@@ -343,8 +346,9 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
             add("for this page: what a cleanup runs", label, shown);
         }
     }
-    if view == View::Installed {
-        let yours = commands::profile_packages(sys);
+    // Beside the system's packages.
+    if view == View::Installed && sys.nixos {
+        let yours = commands::profile_packages(sys, None);
         add("for this page", "yours", yours);
     }
     if matches!(view, View::AllRoots) {

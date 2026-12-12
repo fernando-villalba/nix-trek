@@ -215,19 +215,31 @@ pub fn system_packages() -> Shown {
     )
 }
 
-/// What your profile holds.
-pub fn profile_packages(sys: &System) -> Shown {
+/// What a profile holds: `profile`, or without one your own, the one Nix
+/// uses when it isn't told.
+pub fn profile_packages(sys: &System, profile: Option<&str>) -> Shown {
     let mut parts = flakes_part(sys);
     parts.push(part(
         "profile list",
-        "what you installed with `nix profile`",
+        "what was installed with `nix profile`",
     ));
-    shown(
-        format!("{} profile list", nix_flakes(sys)),
-        None,
-        "Lists what is installed in your own profile, and what it was installed as.",
-        parts,
-    )
+    match profile {
+        Some(p) => {
+            parts.push(part("--profile", "which profile"));
+            shown(
+                format!("{} profile list --profile {}", nix_flakes(sys), quote(p)),
+                None,
+                "Lists what is installed in this profile, and what it was installed as.",
+                parts,
+            )
+        }
+        None => shown(
+            format!("{} profile list", nix_flakes(sys)),
+            None,
+            "Lists what is installed in your own profile, and what it was installed as.",
+            parts,
+        ),
+    }
 }
 
 /// Whether a path is what it should be.
@@ -1562,7 +1574,7 @@ mod tests {
         s.flakes_enabled = false;
         let flakes = "nix --extra-experimental-features 'nix-command flakes' ";
         let c = |sh: Shown| sh.command.unwrap();
-        assert!(c(profile_packages(&s)).starts_with(flakes));
+        assert!(c(profile_packages(&s, None)).starts_with(flakes));
         let history = category(&s, Category::ProfileGenerations, None);
         assert!(c(history.clone()).starts_with(flakes));
         assert!(history.parts[0].part.contains("flakes"));
@@ -1581,7 +1593,7 @@ mod tests {
             c(closure(&s, "/nix/store/a"))
                 .starts_with("nix --extra-experimental-features nix-command ")
         );
-        assert!(c(profile_packages(&sys(true))).starts_with("nix profile"));
+        assert!(c(profile_packages(&sys(true), None)).starts_with("nix profile"));
     }
 
     #[test]

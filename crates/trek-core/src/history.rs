@@ -470,6 +470,23 @@ pub struct Installed {
     pub newest: bool,
 }
 
+/// The profile `nix profile list` must be told about to list what is
+/// installed: `None` when you have your own, which it lists unless told;
+/// else the first other profile in use, by its path (a Mac's root profile,
+/// before you install anything).
+pub fn profile_to_list(l: &Loaded) -> Option<String> {
+    let mut others = Vec::new();
+    for r in l.roots.iter().filter(|r| r.current) {
+        if let RootKind::ProfileGeneration { profile, .. } = &r.kind {
+            if profile == "your profile" {
+                return None;
+            }
+            others.extend(crate::roots::profile_of(&r.link));
+        }
+    }
+    others.into_iter().min().map(String::from)
+}
+
 /// What is in use now: your profile first, then the system, then the rest.
 pub fn history_current(l: &Loaded) -> Vec<Installed> {
     let mut v: Vec<(u8, Installed)> = Vec::new();
@@ -538,6 +555,29 @@ mod tests {
     use super::*;
     use crate::roots::{Context, classify};
     use crate::store::RawPath;
+
+    #[test]
+    fn nix_profile_list_is_told_the_profile_when_you_have_none() {
+        // Only root's, as on a Mac before you install anything.
+        let root = "/nix/var/nix/profiles/per-user/root/profile";
+        let mine = "/home/alice/.local/state/nix/profiles/profile";
+        let with = |link: &str| {
+            let mut l = crate::fixture::with_root_at(&format!("{link}-1-link"));
+            for r in &mut l.roots {
+                r.current = r.link.starts_with(link);
+            }
+            l
+        };
+        assert_eq!(profile_to_list(&with(root)).as_deref(), Some(root));
+        // Yours is the one it lists unless told.
+        let mut yours = with(mine);
+        for r in &mut yours.roots {
+            if let RootKind::ProfileGeneration { profile, .. } = &mut r.kind {
+                *profile = "your profile".into();
+            }
+        }
+        assert_eq!(profile_to_list(&yours), None);
+    }
 
     #[test]
     fn names_split_into_package_and_version() {
