@@ -3056,6 +3056,40 @@ mod tests {
     }
 
     #[test]
+    fn a_config_kept_from_before_says_so_and_dims_what_an_edit_touched() {
+        let mut a = app();
+        a.config = Some(trek_core::installed::Config::File);
+        press(&mut a, KeyCode::Char('5'));
+        let mut c = trek_core::config::sample();
+        c.edited = Some([(0, 0)].into());
+        a.yours.read = Some(std::sync::Arc::new(c));
+        a.yours.kept_at = Some(trek_core::load::now() - 7200);
+        a.rebuild_rows();
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("as it was 2 hours ago"), "{s}");
+        assert!(s.contains("edited since"), "{s}");
+        assert_eq!(s.matches("edited since").count(), 1, "{s}");
+        // A reading now replaces it, and with it what was said.
+        a.on_msg(app::Msg::Settings(Box::new(
+            Ok(trek_core::config::sample()),
+        )));
+        let s = render(&mut a, 137, 41);
+        assert!(
+            !s.contains("as it was") && !s.contains("edited since"),
+            "{s}"
+        );
+        // One that fails keeps it, as of then.
+        a.yours.read = Some(std::sync::Arc::new(trek_core::config::sample()));
+        a.yours.kept_at = Some(trek_core::load::now() - 7200);
+        a.on_msg(app::Msg::Settings(Box::new(Err("no network".into()))));
+        let s = render(&mut a, 137, 41);
+        assert!(
+            s.contains("as it was 2 hours ago") && s.contains("no network"),
+            "{s}"
+        );
+    }
+
+    #[test]
     fn a_read_that_needs_a_download_offers_to_fetch_it_when_it_can() {
         let mut a = app();
         a.config = Some(trek_core::installed::Config::File);

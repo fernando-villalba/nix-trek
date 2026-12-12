@@ -43,6 +43,9 @@ pub struct Page {
     rest: Duration,
     /// What it's made from, if it's a flake.
     pub flake: Option<Arc<Flake>>,
+    /// What's shown was kept from an earlier run, read then (Unix
+    /// seconds): it's shown as of then until a reading now replaces it.
+    pub kept_at: Option<u64>,
     /// Headings and lists opened or closed by hand, and which: by file,
     /// whose (Home Manager's) and name, so a reading again keeps them,
     /// whatever their count comes to.
@@ -172,8 +175,24 @@ impl App {
             Some(Config::Flake { .. }) => self.asked == Asked::Done,
             None => false,
         };
+        if self.tab != Tab::Config {
+            return;
+        }
+        // What an earlier run read, at once, as of then.
         let c = &self.yours;
-        if self.tab == Tab::Config && free && c.read.is_none() && c.error.is_none() {
+        // (Not in a test's app, which reads nothing of this machine's.)
+        if c.read.is_none() && c.error.is_none() && c.tried.is_none() && !self.offline {
+            let kept = self.config.as_ref().and_then(trek_core::config::kept);
+            if let Some((k, at)) = kept {
+                self.yours.read = Some(Arc::new(k));
+                self.yours.kept_at = Some(at);
+                self.rebuild_rows();
+            }
+        }
+        // And read now, which replaces it.
+        let c = &self.yours;
+        let unread = c.read.is_none() || c.kept_at.is_some() && c.tried.is_none();
+        if free && unread && c.error.is_none() {
             self.read_settings();
         }
     }
@@ -209,6 +228,7 @@ impl App {
             Ok(c) => {
                 self.yours.read = Some(Arc::new(c));
                 self.yours.error = None;
+                self.yours.kept_at = None;
             }
             Err(e) => self.yours.failed(e, SystemTime::now()),
         }
@@ -361,6 +381,16 @@ impl App {
 /// closed; a filter looks in all of them.
 pub fn rows(page: &Page, has_config: bool, ask: bool, fold: bool) -> Vec<Row> {
     let mut rows = Vec::new();
+    if let Some(at) = page.kept_at {
+        let ago = ago(now().saturating_sub(at));
+        rows.push(Row::Note(match page.reading {
+            true => format!("as it was {ago} · reading it again…"),
+            false => format!("as it was {ago}"),
+        }));
+        if !page.reading && page.error.is_none() {
+            rows.push(Row::Link(Link::ReadConfig));
+        }
+    }
     if let Some(e) = &page.error {
         rows.push(Row::Said(e.clone()));
         // While it's read again, what it says then is the next thing.
@@ -496,7 +526,16 @@ pub fn name_width(w: usize) -> usize {
 
 /// "networking.useDHCP        off". The first `said` of its name are in the
 /// heading above it. `fold`: a list that opens, and whether it is open.
-pub fn row(t: &Theme, s: &Setting, said: usize, fold: Option<bool>, w: usize) -> Line<'static> {
+/// `edited`: shown as kept from an earlier run, and an edit since may have
+/// changed it: dim, and said, until it's read again.
+pub fn row(
+    t: &Theme,
+    s: &Setting,
+    said: usize,
+    fold: Option<bool>,
+    edited: bool,
+    w: usize,
+) -> Line<'static> {
     let col = name_width(w);
     let indent = match (said > 0, fold) {
         (true, None) => "    ",
@@ -541,11 +580,15 @@ pub fn row(t: &Theme, s: &Setting, said: usize, fold: Option<bool>, w: usize) ->
     let gap = col.saturating_sub(path.width() + last.width()).max(2);
     let room = w.saturating_sub(indent.width() + path.width() + last.width() + gap);
     let style = match s.idle {
-        None => Style::default(),
-        Some(_) => t.muted(),
+        None if !edited => Style::default(),
+        _ => t.muted(),
     };
     let value = cut(&short, room);
-    let tag = if s.as_normal { "  as normal" } else { "" };
+    let tag = match (edited, s.as_normal) {
+        (true, _) => "  edited since",
+        (false, true) => "  as normal",
+        (false, false) => "",
+    };
     let tag = match value.width() + tag.width() <= room {
         true => tag,
         false => "",
@@ -1130,13 +1173,13 @@ mod tests {
         let s = &mut c.files[0].settings[0];
         s.name = "systemd.services.systemd-oomd.serviceConfig.WatchdogSec".into();
         let said = "systemd.services.".len();
-        let line = row(&t, s, said, None, 48).to_string();
+        let line = row(&t, s, said, None, false, 48).to_string();
         assert!(
             line.contains("systemd-oomd.serviceConfig.WatchdogSec"),
             "{line}"
         );
         // Where even that doesn't fit, the start stays.
-        let line = row(&t, s, said, None, 34).to_string();
+        let line = row(&t, s, said, None, false, 34).to_string();
         assert!(
             line.contains("systemd-oomd.") && line.contains("…WatchdogSec"),
             "{line}"

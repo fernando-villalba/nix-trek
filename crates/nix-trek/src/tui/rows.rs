@@ -636,14 +636,16 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, at: usize) -> Line<'a> {
             Some(c) => super::update::change_row(t, c, w),
             None => Line::default(),
         },
-        Row::Setting(f, s, said) => {
-            match cx.app.yours.read.as_ref().and_then(|c| c.setting(*f, *s)) {
+        Row::Setting(f, i, said) => {
+            match cx.app.yours.read.as_ref().and_then(|c| c.setting(*f, *i)) {
                 Some((file, s)) => {
                     let page = &cx.app.yours;
+                    let edited = page.read.as_ref().and_then(|c| c.edited.as_ref());
+                    let edited = edited.is_some_and(|e| e.contains(&(*f, *i)));
                     let fold = super::config::long_list(s).then(|| {
                         cx.app.filtered() || page.is_open(file, &s.name, s.value.items.len())
                     });
-                    super::config::row(t, s, *said, fold, w)
+                    super::config::row(t, s, *said, fold, edited, w)
                 }
                 None => Line::default(),
             }

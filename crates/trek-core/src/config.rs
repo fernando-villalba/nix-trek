@@ -25,6 +25,10 @@ pub struct YourConfig {
     /// Which of a flake's machines this is: the one named, the host's, or a
     /// flake's only one when none was named. `None` without a flake.
     pub machine: Option<String>,
+    /// Kept from an earlier run (`kept`): the settings an edit since may
+    /// have changed, by file and place. `None` for a reading made now.
+    #[serde(skip)]
+    pub edited: Option<std::collections::HashSet<(usize, usize)>>,
     /// When reading it began and ended: a file changed in between may have
     /// been read as it was before.
     #[serde(skip)]
@@ -536,20 +540,20 @@ fn read_settings(config: &Config, downloads: bool) -> Result<YourConfig, String>
         url.map(|u| crate::installed::input_paths(&u))
             .unwrap_or_default()
     });
-    let ask = |values: bool, inline: bool, home: bool| -> Result<Read, String> {
+    let ask = |values: bool, inline: bool, home: bool| -> Result<(Read, String), String> {
         let mut cmd = reader.command();
         cmd.args(["--expr", include_str!("config.nix")])
             .env("NIX_TREK_VALUES", yes(values))
             .env("NIX_TREK_INLINE", yes(inline))
             .env("NIX_TREK_HOME", yes(home));
-        reader.read(cmd)
+        reader.read_kept(cmd)
     };
     // Asking for less: without Home Manager's part, then without what's
     // written in flake.nix (with Home Manager's, then without), then
     // without what settings come to. What went wrong the first time is the
     // thing to say. Asking for less doesn't help when something has to be
     // downloaded.
-    let (r, values, problem) = match ask(true, true, true) {
+    let ((r, raw), values, problem) = match ask(true, true, true) {
         Ok(r) => (r, true, None),
         Err(e) if crate::update::is_fetching(&e) => return Err(e),
         Err(e) => {
@@ -571,18 +575,153 @@ fn read_settings(config: &Config, downloads: bool) -> Result<YourConfig, String>
         inputs: inputs.join().unwrap_or_default(),
         ..r
     };
-    let mut c = assemble(r, &dir);
-    c.problem = problem;
+    let kept = Kept {
+        format: KEPT,
+        key: kept_key(config),
+        at: crate::load::now(),
+        raw,
+        dir: dir.clone(),
+        problem: problem.clone(),
+        values,
+        alone,
+        inputs: r.inputs.clone(),
+        texts: Vec::new(),
+    };
+    let mut c = finish(r, kept.problem.clone(), &dir, alone, values);
     c.began = Some(began);
     // After each file's time is taken, so an edit before then is in.
     c.ended = Some(SystemTime::now());
+    let texts = c.files.iter().map(|f| f.text.clone()).collect();
+    keep(config, &Kept { texts, ..kept });
+    Ok(c)
+}
+
+fn finish(r: Read, problem: Option<String>, dir: &str, alone: bool, values: bool) -> YourConfig {
+    let mut c = assemble(r, dir);
+    c.problem = problem;
     if alone {
         c.missing.push(Missing::HomeManager);
     }
     if !values {
         c.missing.push(Missing::Values);
     }
-    Ok(c)
+    c
+}
+
+// --- remembering it ---------------------------------------------------------
+
+/// A config as it was last read, kept between runs so the page has
+/// something at once: what Nix printed, replayed through the same code.
+/// It is only ever shown as of when it was read, while it's read again.
+#[derive(Serialize, Deserialize)]
+struct Kept {
+    format: u32,
+    /// Which config of which machine.
+    key: String,
+    /// When it was read (Unix seconds).
+    at: u64,
+    raw: String,
+    dir: String,
+    problem: Option<String>,
+    values: bool,
+    alone: bool,
+    inputs: Vec<(String, String)>,
+    /// Each file's text as it was read, to tell what an edit since touched.
+    texts: Vec<String>,
+}
+
+/// Changed whenever what is kept, or how it's read, changes: what an older
+/// nix-trek kept isn't read.
+const KEPT: u32 = 1;
+
+fn kept_key(config: &Config) -> String {
+    format!(
+        "{config:?} on {} by nix-trek {}",
+        crate::installed::hostname(),
+        crate::report::VERSION
+    )
+}
+
+/// Where it's kept: one file a config, readable by you only. It holds
+/// what your settings are, as your config's files do.
+fn kept_file(config: &Config) -> Option<PathBuf> {
+    // FNV-1a: the same name from one run to the next.
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in kept_key(config).bytes() {
+        h = (h ^ b as u64).wrapping_mul(0x100000001b3);
+    }
+    Some(crate::installed::cache_dir()?.join(format!("config-{h:016x}.json")))
+}
+
+fn keep(config: &Config, kept: &Kept) {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    // Nothing in your home owned by root.
+    if crate::system::effective_uid() == 0 {
+        return;
+    }
+    let Some(path) = kept_file(config) else {
+        return;
+    };
+    let Ok(text) = serde_json::to_vec(kept) else {
+        return;
+    };
+    let _ = std::fs::create_dir_all(path.with_file_name(""));
+    let tmp = path.with_extension("tmp");
+    let _ = std::fs::remove_file(&tmp);
+    let written = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&tmp)
+        .and_then(|mut f| f.write_all(&text));
+    if written.is_ok() {
+        let _ = std::fs::rename(&tmp, &path);
+    }
+}
+
+/// The config as it was last read on this machine, and when (Unix
+/// seconds): to show at once, marked as of then, while it's read again.
+pub fn kept(config: &Config) -> Option<(YourConfig, u64)> {
+    let k: Kept = serde_json::from_slice(&std::fs::read(kept_file(config)?).ok()?).ok()?;
+    if k.format != KEPT || k.key != kept_key(config) {
+        return None;
+    }
+    let r: Read = serde_json::from_str(&k.raw).ok()?;
+    let r = Read {
+        inputs: k.inputs,
+        ..r
+    };
+    let mut c = finish(r, k.problem, &k.dir, k.alone, k.values);
+    c.edited = Some(edited_since(&c, &k.texts));
+    Some((c, k.at))
+}
+
+/// The settings an edit since it was read may have changed: in a file
+/// whose text isn't as it was, each whose binding reads otherwise now, or
+/// that can't be found to tell (set with `let`, `inherit` or a function).
+fn edited_since(c: &YourConfig, texts: &[String]) -> std::collections::HashSet<(usize, usize)> {
+    let mut out = std::collections::HashSet::new();
+    for (i, f) in c.files.iter().enumerate() {
+        let before = texts.get(i).map(String::as_str);
+        if before == Some(f.text.as_str()) {
+            continue;
+        }
+        let (was, is) = (
+            crate::syntax::bindings(before.unwrap_or("")),
+            crate::syntax::bindings(&f.text),
+        );
+        for (j, s) in f.settings.iter().enumerate() {
+            let same = match (was.get(&s.name), is.get(&s.name)) {
+                (Some(a), Some(b)) => a == b,
+                _ => false,
+            };
+            if !same {
+                out.insert((i, j));
+            }
+        }
+    }
+    out
 }
 
 fn assemble(r: Read, dir: &str) -> YourConfig {
@@ -701,6 +840,7 @@ fn assemble(r: Read, dir: &str) -> YourConfig {
         missing,
         problem: None,
         machine: r.machine,
+        edited: None,
         began: None,
         ended: None,
     };
@@ -897,6 +1037,7 @@ pub fn sample() -> YourConfig {
         missing: vec![Missing::HomeManager],
         problem: None,
         machine: None,
+        edited: None,
         began: None,
         ended: None,
     };
@@ -986,6 +1127,21 @@ mod tests {
         assert!(c.is_stale());
         assert_eq!(c.times(), vec![None]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_edit_since_marks_only_what_it_touched() {
+        let mut c = sample();
+        let before = c.files[0].text.clone();
+        // The DHCP line changes; the others stay as they were.
+        c.files[0].text =
+            before.replace("networking.useDHCP = false;", "networking.useDHCP = true;");
+        let edited = edited_since(&c, &[before.clone(), c.files[1].text.clone()]);
+        assert!(edited.contains(&(0, 0)), "{edited:?}");
+        assert!(!edited.contains(&(0, 1)), "{edited:?}");
+        // Unchanged files: nothing.
+        c.files[0].text = before.clone();
+        assert!(edited_since(&c, &[before, c.files[1].text.clone()]).is_empty());
     }
 
     #[test]
@@ -1085,6 +1241,7 @@ mod tests {
             missing: vec![],
             problem: None,
             machine: None,
+            edited: None,
             began: None,
             ended: None,
         };

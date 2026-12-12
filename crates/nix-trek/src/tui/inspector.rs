@@ -199,7 +199,9 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
         Some(Row::Link(Link::ReadConfig)) => vec![
             para(
                 &t,
-                if app.level().view == View::Config {
+                if app.level().view == View::Config && app.yours.kept_at.is_some() {
+                    "What's shown is as your config was when nix-trek last read it, kept from then so the page has something at once. This reads it now."
+                } else if app.level().view == View::Config {
                     "Shows what each file of your config sets, so nix-trek has Nix read it."
                 } else if app
                     .places

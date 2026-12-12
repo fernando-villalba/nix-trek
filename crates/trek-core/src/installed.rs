@@ -123,7 +123,7 @@ pub fn find_config(flake: &str, nixos: bool) -> Option<Config> {
 
 /// This machine's name, which a flake's machine goes by unless one is
 /// named: empty if it can't be read.
-pub(crate) fn hostname() -> String {
+pub fn hostname() -> String {
     std::fs::read_to_string("/proc/sys/kernel/hostname")
         .unwrap_or_default()
         .trim()
@@ -619,6 +619,22 @@ impl<'a> Reader<'a> {
     /// when it's in a file of yours.
     pub fn read<T: serde::de::DeserializeOwned>(&self, cmd: Command) -> Result<T, String> {
         read_with(cmd, |stderr| self.complaint(stderr))
+    }
+
+    /// The same, with what Nix printed, to keep.
+    pub fn read_kept<T: serde::de::DeserializeOwned>(
+        &self,
+        mut cmd: Command,
+    ) -> Result<(T, String), String> {
+        let out =
+            crate::children::output(&mut cmd).map_err(|e| format!("could not run Nix: {e}"))?;
+        if !out.status.success() {
+            return Err(self.complaint(&String::from_utf8_lossy(&out.stderr)));
+        }
+        let raw = String::from_utf8_lossy(&out.stdout).into_owned();
+        let t = serde_json::from_str(&raw)
+            .map_err(|e| format!("did not understand Nix's answer: {e}"))?;
+        Ok((t, raw))
     }
 
     fn complaint(&self, stderr: &str) -> String {

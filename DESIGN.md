@@ -923,6 +923,15 @@ config; it never edits one (`c` has the command).
   told by a file's time changing, not by it being later than the clock: a
   file can carry a time still to come (unpacked, or made where the clock is
   ahead).
+- **Kept between runs** (2026-12-12). Reading a config takes Nix seconds,
+  every time nix-trek starts. What Nix printed for the last good reading is
+  kept (`~/.cache/nix-trek/config-*.json`, readable by you only; never as
+  root) and replayed through the same code when the page opens, marked
+  "as it was 2 hours ago" while it's read again, which replaces it. A
+  setting an edit since may have changed (its binding reads otherwise now,
+  by `rnix`) is dim and says "edited since". If the reading now fails, the
+  kept one stays, as of then, under the error. It is only ever shown as of
+  when it was read; the command line always reads now.
 - Names that start the same, two or more in a row, share a heading
   (`services.locate` over `enable` and `package`). Three were the rule
   first, which left a pair looking like two unrelated lines.

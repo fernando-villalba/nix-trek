@@ -52,6 +52,32 @@ impl Lists {
     }
 }
 
+/// What each binding in a file is written as, by its whole name, nested
+/// sets joined (`services.openssh.enable`, from `services.openssh = {
+/// enable = …; }` too): to tell which settings an edit touched.
+pub fn bindings(text: &str) -> HashMap<String, String> {
+    let root = rnix::Root::parse(text).tree();
+    let mut out = HashMap::new();
+    for a in root
+        .syntax()
+        .descendants()
+        .filter_map(ast::AttrpathValue::cast)
+    {
+        let Some(path) = a.attrpath() else { continue };
+        let mut names = vec![path.syntax().text().to_string()];
+        let above = a
+            .syntax()
+            .ancestors()
+            .skip(1)
+            .filter_map(ast::AttrpathValue::cast);
+        names.extend(above.filter_map(|p| Some(p.attrpath()?.syntax().text().to_string())));
+        names.reverse();
+        let name: String = names.join(".").split_whitespace().collect();
+        out.insert(name, a.syntax().text().to_string());
+    }
+    out
+}
+
 /// The list an expression is, through `with pkgs;` and brackets.
 fn list_in(e: Expr) -> Option<ast::List> {
     match e {
@@ -81,5 +107,15 @@ mod tests {
         // After letters wider than a byte.
         assert_eq!(l.lines(13, "e", 2), Some(vec![13, 14]));
         assert_eq!(Lists::of("not nix (").lines(1, "x", 1), None);
+    }
+
+    #[test]
+    fn bindings_are_named_whole() {
+        let b = bindings("{\n  services.openssh = {\n    enable = true;\n  };\n  a.b = 1;\n}\n");
+        assert_eq!(
+            b.get("services.openssh.enable").map(String::as_str),
+            Some("enable = true;")
+        );
+        assert_eq!(b.get("a.b").map(String::as_str), Some("a.b = 1;"));
     }
 }
