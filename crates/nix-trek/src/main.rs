@@ -947,6 +947,15 @@ fn run_cleanup(plan: &trek_core::cleanup::Plan) -> ExitCode {
         eprint!("\r\x1b[K");
     }
     match r {
+        // What Nix had half deleted can't be counted.
+        Ok(p) if p.paths == 0 && plan.unfinished => {
+            println!("The last cleanup is finished.");
+            ExitCode::SUCCESS
+        }
+        Ok(_) if plan.deletes_nothing() => {
+            println!("The boot menu is up to date.");
+            ExitCode::SUCCESS
+        }
         Ok(p) => {
             println!(
                 "Freed {}: deleted {}.",
