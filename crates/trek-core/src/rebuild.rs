@@ -67,7 +67,12 @@ type Named = BTreeMap<String, String>;
 #[derive(Debug, Default, Deserialize)]
 pub(crate) struct Whole {
     system: Option<String>,
+    /// NixOS's own units, and those switched off: `/dev/null`.
     units: Named,
+    /// Units systemd or a package ships as they are, by name: known only
+    /// of a system that is built.
+    #[serde(default)]
+    shipped: BTreeSet<String>,
     files: Named,
 }
 
@@ -131,11 +136,12 @@ pub(crate) fn difference(
         p.changes.clear();
         p.kernel = None;
     } else {
-        for (kind, was, will) in [
-            (PieceKind::Service, &was.units, &will.units),
-            (PieceKind::File, &was.files, &will.files),
+        let none = BTreeSet::new();
+        for (kind, was, will, shipped) in [
+            (PieceKind::Service, &was.units, &will.units, &was.shipped),
+            (PieceKind::File, &was.files, &will.files, &none),
         ] {
-            r.pieces.extend(pieces(kind, was, will));
+            r.pieces.extend(pieces(kind, was, will, shipped));
         }
     }
     p.rebuild = Some(r);
@@ -171,17 +177,35 @@ fn whole_folders(was: &mut Named, will: &mut Named) {
     }
 }
 
-fn pieces(kind: PieceKind, was: &Named, will: &Named) -> Vec<Piece> {
+/// What a unit that is switched off is.
+const OFF: &str = "/dev/null";
+
+/// `shipped`: what systemd and packages have of their own, before.
+fn pieces(kind: PieceKind, was: &Named, will: &Named, shipped: &BTreeSet<String>) -> Vec<Piece> {
     // Couldn't be read: it can't all be new.
     if was.is_empty() {
         return vec![];
     }
     let names: BTreeSet<&String> = was.keys().chain(will.keys()).collect();
-    let what = |name: &String| match (was.get(name), will.get(name)) {
-        (None, _) => Some(What::Added),
-        (_, None) => Some(What::Removed),
-        (Some(a), Some(b)) if a != b && !b.is_empty() => Some(What::Changed),
-        _ => None,
+    let what = |name: &String| {
+        let ships = shipped.contains(name);
+        match (
+            was.get(name).map(String::as_str),
+            will.get(name).map(String::as_str),
+        ) {
+            (Some(a), Some(b)) if a == b || b.is_empty() => None,
+            // Switched off: it goes if it was there.
+            (None, Some(OFF)) => ships.then_some(What::Removed),
+            (Some(_), Some(OFF)) => Some(What::Removed),
+            // Switched back on: there again.
+            (Some(OFF), _) => Some(What::Added),
+            // Settings of NixOS's, to add to a unit systemd has, or to
+            // take from it.
+            (None, Some(_)) | (Some(_), None) if ships => Some(What::Changed),
+            (None, _) => Some(What::Added),
+            (_, None) => Some(What::Removed),
+            (Some(_), Some(_)) => Some(What::Changed),
+        }
     };
     // Those have lists of their own: services, and people's packages.
     let listed = |name: &str| name != "systemd/system" && !name.starts_with("profiles/per-user");
@@ -247,7 +271,7 @@ pub(crate) fn system_parts(
 ) {
     kernel_and_people(sys, out, refs);
     let w = out.whole.get_or_insert_default();
-    w.units = read_units(&sys.join("etc/systemd/system"));
+    (w.units, w.shipped) = read_units(&sys.join("etc/systemd/system"));
     read_files(&sys.join("etc"), "", &mut w.files);
 }
 
@@ -290,10 +314,11 @@ fn references(path: &Path) -> Result<Vec<String>, String> {
         .collect())
 }
 
-/// The units NixOS made: each is a store path of its own. The rest are
-/// systemd's and other packages'.
-fn read_units(dir: &Path) -> Named {
-    let mut out = Named::new();
+/// The units NixOS made, each a store path of its own, and those switched
+/// off (`/dev/null`); and, by name, the ones systemd and other packages
+/// ship as they are.
+fn read_units(dir: &Path) -> (Named, BTreeSet<String>) {
+    let (mut out, mut shipped) = (Named::new(), BTreeSet::new());
     for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
         // `foo.service.d` has NixOS's additions to somebody else's unit.
@@ -301,15 +326,20 @@ fn read_units(dir: &Path) -> Named {
             Some(n) => (n.to_string(), e.path().join("overrides.conf")),
             None => (name, e.path()),
         };
-        let Ok(to) = std::fs::read_link(link) else {
+        let Ok(to) = std::fs::read_link(&link) else {
             continue;
         };
         let to = to.to_string_lossy();
-        if to.starts_with("/nix/store/") && name_of(base(&to)).starts_with("unit-") {
+        // Directly, or through a unit NixOS made of it.
+        if std::fs::canonicalize(&link).is_ok_and(|c| c == Path::new(OFF)) {
+            out.insert(name, OFF.into());
+        } else if to.starts_with("/nix/store/") && name_of(base(&to)).starts_with("unit-") {
             out.insert(name, format!("/nix/store/{}", base(&to)));
+        } else {
+            shipped.insert(name);
         }
     }
-    out
+    (out, shipped)
 }
 
 /// The links of a system's `etc`, at any depth, and where they point.
@@ -390,6 +420,7 @@ mod tests {
                 system: Some(path.into()),
                 units: named(&[("nginx.service", "a"), ("old.service", "b")]),
                 files: named(&[("hosts", "a"), ("systemd/system", "a")]),
+                ..Whole::default()
             }),
             ..Look::default()
         }
@@ -438,7 +469,7 @@ mod tests {
         let with = |from: &str| {
             let (mut was, mut will) = (was.clone(), named(&[("t", from), ("t/mine", "/y")]));
             whole_folders(&mut was, &mut will);
-            let all = pieces(PieceKind::File, &was, &will);
+            let all = pieces(PieceKind::File, &was, &will, &BTreeSet::new());
             all.into_iter()
                 .map(|p| (p.name, p.what))
                 .collect::<Vec<_>>()
@@ -466,6 +497,74 @@ mod tests {
         let p = difference(system("one", &[]), next, None, vec![]);
         assert_eq!(p.rebuild.unwrap().applied, None);
         // Nor when the system can't be read: it isn't all new.
-        assert!(pieces(PieceKind::File, &Named::new(), &named(&[("a", "b")])).is_empty());
+        let none = BTreeSet::new();
+        assert!(pieces(PieceKind::File, &Named::new(), &named(&[("a", "b")]), &none).is_empty());
+    }
+
+    #[test]
+    fn a_unit_switched_off_goes_rather_than_comes() {
+        let shipped: BTreeSet<String> = ["sleep.target", "dbus.service"].map(String::from).into();
+        let was = named(&[
+            ("nginx.service", "a"),
+            ("rfkill.service", OFF),
+            ("dbus.service", "d"),
+        ]);
+        let will = named(&[
+            ("nginx.service", "a"),
+            // Switched off: a unit systemd has, and one nobody has.
+            ("sleep.target", OFF),
+            ("gone.service", OFF),
+            // Off, as before.
+            ("rfkill.service", OFF),
+            // NixOS's settings for a unit systemd has, new.
+            ("bluetooth.service", "b"),
+        ]);
+        let mut shipped_too = shipped.clone();
+        shipped_too.insert("bluetooth.service".into());
+        let all = pieces(PieceKind::Service, &was, &will, &shipped_too);
+        let got: Vec<_> = all.iter().map(|p| (p.name.as_str(), p.what)).collect();
+        assert_eq!(
+            got,
+            [
+                ("bluetooth.service", What::Changed),
+                // NixOS's settings go; systemd's own unit stays.
+                ("dbus.service", What::Changed),
+                ("sleep.target", What::Removed),
+            ]
+        );
+        // On again.
+        let all = pieces(
+            PieceKind::Service,
+            &was,
+            &named(&[("rfkill.service", "r")]),
+            &shipped,
+        );
+        assert!(
+            all.iter()
+                .any(|p| p.name == "rfkill.service" && p.what == What::Added)
+        );
+    }
+
+    #[test]
+    fn units_are_read_as_nixos_links_them() {
+        let dir = std::env::temp_dir().join(format!("trek-units-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("dbus.service.d")).unwrap();
+        let link = |to: &str, at: &str| std::os::unix::fs::symlink(to, dir.join(at)).unwrap();
+        let store = |n: &str| format!("/nix/store/{}-{n}", "a".repeat(32));
+        link("/dev/null", "sleep.target");
+        link(&store("systemd-258/example/basic.target"), "basic.target");
+        let dbus = store("unit-dbus.service");
+        link(
+            &format!("{dbus}/dbus.service"),
+            "dbus.service.d/overrides.conf",
+        );
+        let (units, shipped) = read_units(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(
+            units,
+            named(&[("dbus.service", &dbus), ("sleep.target", OFF)])
+        );
+        assert_eq!(shipped, ["basic.target".to_string()].into());
     }
 }

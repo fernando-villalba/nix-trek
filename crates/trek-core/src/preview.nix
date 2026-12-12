@@ -90,7 +90,10 @@ let
             # With a problem there is no telling.
             system =
               if checks && problems config == [ ] then plain config.system.build.toplevel.outPath else null;
-            units = builtins.mapAttrs (_: u: attempt "" (plain u.unit.outPath)) config.systemd.units;
+            # One switched off is linked to /dev/null, as on a built system.
+            units = builtins.mapAttrs (
+              _: u: if u.enable or true then attempt "" (plain u.unit.outPath) else "/dev/null"
+            ) config.systemd.units;
             files = builtins.listToAttrs (
               map (e: {
                 name = plain e.target;

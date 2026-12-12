@@ -1482,7 +1482,8 @@ An update is **your next generation**, so that's where it is: the row
   do?" before it does it. Names settle it: NixOS names what it makes after
   what goes into it, so if the config gives the running system's name there
   is nothing to rebuild, and the same goes for each service
-  (`systemd.units`) and each file in /etc. Enter always reads it again, since
+  (`systemd.units`) and each file in /etc. A unit switched off is linked
+  to /dev/null, so it goes. Enter always reads it again, since
   a config can be edited at any time, and it works without a network.
   What users are given counts too, with Home Manager's packages one by one
   when it puts them in the system (`useUserPackages`), on both sides; when
