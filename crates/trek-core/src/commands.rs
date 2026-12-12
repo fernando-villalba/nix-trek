@@ -1206,6 +1206,13 @@ pub fn setting(
         None => s.name.clone(),
     };
     let mut parts = vec![];
+    // Packages print as their recipes' paths, which nobody can read: by
+    // their names instead.
+    let names = match s.value.kind.as_str() {
+        "list" => " --apply 'map (p: p.name or p)'",
+        "package" => " --apply 'p: p.name'",
+        _ => "",
+    };
     let value = match config {
         // nixos-option also prints its default and what it's for, but only
         // of an option itself: not of what's inside one (nix.settings'
@@ -1221,13 +1228,13 @@ pub fn setting(
                 "your NixOS config, read as a rebuild reads it",
             ));
             format!(
-                "{} eval -f '<nixpkgs/nixos>' {}",
+                "{} eval -f '<nixpkgs/nixos>' {}{names}",
                 nix(sys),
                 quote(&format!("config.{name}"))
             )
         }
         Config::Flake { dir, name: pc, .. } => format!(
-            "{} eval --no-write-lock-file {}",
+            "{} eval --no-write-lock-file {}{names}",
             nix_flakes(sys),
             quote(&crate::flake::system(
                 dir,
@@ -1245,6 +1252,9 @@ pub fn setting(
     if let Config::Flake { .. } = config {
         value.parts = flakes_part(sys);
         value.changes = Some(COPIES_FLAKE);
+    }
+    if !names.is_empty() && value.command.as_deref().is_some_and(|c| c.ends_with(names)) {
+        value.parts.push(part("--apply", "prints each package by its name"));
     }
     out.push(("value", value));
     if let Some(o) = &s.option {

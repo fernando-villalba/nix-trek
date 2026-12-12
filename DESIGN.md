@@ -446,6 +446,10 @@ in three groups, with the highlighted one explained underneath:
   `why-depends`, the overview's pipeline).
 - **The same answer from nix-trek:** `nix-trek why …`, `closure …`,
   `roots`, `status`, each with `--json` explained: the scriptable form.
+- **A setting's value** (Config): `nix eval` of it in your config, as a
+  rebuild reads it. A package or a list of them is printed by name
+  (`--apply 'map (p: p.name or p)'`): bare, Nix prints each package's
+  recipe path, which says nothing to anyone (2026-12-12).
 - Each command appears once. In the list, store hashes shrink to four
   characters so names tell paths apart; the details show it in full.
 
