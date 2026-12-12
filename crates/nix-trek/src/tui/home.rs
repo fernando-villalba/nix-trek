@@ -158,21 +158,21 @@ fn title_line(t: &Theme, title: &str, key: &str) -> Line<'static> {
     Line::from(v)
 }
 
-/// "■ kept  ■ shared  ■ garbage"
+/// "■ kept  ■ shared  ■ garbage"; without colour, the fills the map
+/// draws them with: "▓ kept  ▒ shared  ░ garbage".
 fn legend(t: &Theme) -> Line<'static> {
-    let key = |s: Style, v: &str| {
-        [
-            Span::styled("■ ", s),
-            Span::styled(format!("{v}  "), t.muted()),
-        ]
+    use super::treemap::State;
+    let key = |s: Style, state: State| match t.color {
+        true => Span::styled("■ ", s),
+        false => Span::raw(format!("{} ", state.fill())),
     };
     let mut v = vec![Span::raw(" ")];
-    v.extend(key(t.live(), "kept"));
-    v.extend(key(t.shared(), "shared"));
-    v.extend([
-        Span::styled("■ ", t.garbage()),
-        Span::styled("garbage ", t.muted()),
-    ]);
+    v.push(key(t.live(), State::Kept));
+    v.push(Span::styled("kept  ", t.muted()));
+    v.push(key(t.shared(), State::Shared));
+    v.push(Span::styled("shared  ", t.muted()));
+    v.push(key(t.garbage(), State::Garbage));
+    v.push(Span::styled("garbage ", t.muted()));
     Line::from(v).right_aligned()
 }
 

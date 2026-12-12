@@ -226,10 +226,22 @@ fn cells(b: Box2) -> Cells {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum State {
+pub(super) enum State {
     Kept,
     Shared,
     Garbage,
+}
+
+impl State {
+    /// Without colour: what fills a box in this state, and its key in the
+    /// legend and the help.
+    pub(super) fn fill(self) -> &'static str {
+        match self {
+            State::Kept => "▓",
+            State::Shared => "▒",
+            State::Garbage => "░",
+        }
+    }
 }
 
 /// From strong (`0`) to faint (`1`).
@@ -607,11 +619,7 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
                 at,
                 color,
                 ink,
-                fill: match state {
-                    State::Kept => "▓",
-                    State::Shared => "▒",
-                    State::Garbage => "░",
-                },
+                fill: state.fill(),
                 names: match p {
                     Some(p) => names(&trek_core::report::called(d, *p)),
                     None => {

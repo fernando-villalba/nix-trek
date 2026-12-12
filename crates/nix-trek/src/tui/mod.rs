@@ -937,6 +937,15 @@ mod tests {
     }
 
     #[test]
+    fn without_colour_the_legend_shows_the_maps_fills() {
+        let mut a = App::new_with(trek_core::fixture::loaded(), Theme::new(false, false));
+        a.rebuild_rows();
+        press(&mut a, KeyCode::Char('4'));
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("▓ kept  ▒ shared  ░ garbage"), "{s}");
+    }
+
+    #[test]
     fn c_menu_offers_why_needs_page_and_script() {
         let mut a = app();
         press(&mut a, KeyCode::Enter); // system generations

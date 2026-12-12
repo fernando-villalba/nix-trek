@@ -702,12 +702,17 @@ fn symbols(t: &Theme) -> Topic {
             Span::raw(v.to_string()),
         ]))
     };
-    let swatch = |style: Style, v: &str| {
-        Body::Line(Line::from(vec![
-            Span::styled("██  ", style),
-            Span::raw(v.to_string()),
-        ]))
+    // Without colour, the map's fills for its three states, and nothing
+    // for the colours that have none.
+    let swatch = |style: Style, v: &str, fill: Option<super::treemap::State>| {
+        let key = match (t.color, fill) {
+            (true, _) => Span::styled("██  ", style),
+            (false, Some(f)) => Span::raw(format!("{0}{0}  ", f.fill())),
+            (false, None) => Span::raw("    "),
+        };
+        Body::Line(Line::from(vec![key, Span::raw(v.to_string())]))
     };
+    use super::treemap::State;
     Topic {
         title: "Symbols and colours".into(),
         body: vec![
@@ -718,14 +723,19 @@ fn symbols(t: &Theme) -> Topic {
             shape("◉", "a generation"),
             shape("■", "a group of paths"),
             Body::Text("The colour says how it's doing, on any shape:".into()),
-            swatch(t.live(), "kept by one kind of root"),
-            swatch(t.shared(), "shared: kept by two or more kinds"),
+            swatch(t.live(), "kept by one kind of root", Some(State::Kept)),
+            swatch(
+                t.shared(),
+                "shared: kept by two or more kinds",
+                Some(State::Shared),
+            ),
             swatch(
                 t.garbage(),
                 "garbage: nothing needs it, so a cleanup deletes it",
+                Some(State::Garbage),
             ),
-            swatch(t.current(), "current: the generation in use now"),
-            swatch(t.muted(), "a root that frees nothing by itself"),
+            swatch(t.current(), "current: the generation in use now", None),
+            swatch(t.muted(), "a root that frees nothing by itself", None),
         ],
     }
 }
@@ -1104,6 +1114,25 @@ mod tests {
         let has = |k: &str| keys.iter().any(|s| s.split_whitespace().any(|w| w == k));
         for k in "w f a d x b / o s c y i r q u e ? space".split(' ') {
             assert!(has(k), "{k}: {keys:?}");
+        }
+    }
+
+    #[test]
+    fn without_colour_the_swatches_are_the_maps_fills() {
+        let t = symbols(&Theme::new(false, false));
+        let lines: Vec<String> = t
+            .body
+            .iter()
+            .filter_map(|b| match b {
+                Body::Line(l) => Some(l.to_string()),
+                _ => None,
+            })
+            .collect();
+        for want in ["▓▓  kept", "▒▒  shared", "░░  garbage", "    current"] {
+            assert!(
+                lines.iter().any(|l| l.starts_with(want)),
+                "{want}: {lines:?}"
+            );
         }
     }
 
