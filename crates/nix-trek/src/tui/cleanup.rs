@@ -295,8 +295,10 @@ impl App {
         };
         let job = Arc::new(Job::default());
         self.cleaning = Some(Cleaning::Running(plan.clone(), job.clone()));
-        // A picture of it, not the thing itself.
-        if self.pretend {
+        // A picture of it, not the thing itself; and never from a test,
+        // whatever a test's app says: `cargo test` must stay safe to run
+        // on anybody's machine.
+        if self.pretend || cfg!(test) {
             return;
         }
         let tx = self.tx.clone();
