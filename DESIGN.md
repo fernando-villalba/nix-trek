@@ -1549,7 +1549,11 @@ An update is **your next generation**, so that's where it is: the row
   overridden and updated there (`cfg/nixpkgs`). Of several, the one whose
   locked commit the running system was made from, when the flake's
   machine is this one; otherwise that first pick, said to be a guess
-  ("a guess: nixpkgs-stable, one of 2 in your flake"). A flake is fetched the way its
+  ("a guess: nixpkgs-stable, one of 2 in your flake"). Its branch is taken
+  for a channel only when it is NixOS's own nixpkgs (on GitHub, the
+  registry's `nixpkgs`, or channels.nixos.org): a fork's `nixos-25.11` is
+  not the channel's, so its latest is its own branch, read from its own
+  address, and the branch name is never sent to channels.nixos.org. A flake is fetched the way its
   own flake.nix says, so whoever uses shallow Git shares the cache their
   updates use (5 s and 3 MB instead of 16 s and 69 MB, for six days of
   changes). It has to follow the *branch*: asking for commits by hash

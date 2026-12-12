@@ -608,13 +608,14 @@ fn from_lock(text: &str, running: Option<&str>) -> Result<Source, String> {
             ));
         }
     };
-    // "nixos-unstable", as a branch or in a channel's address.
+    // "nixos-unstable", as a branch or in a channel's address. A fork's
+    // branch of that name is not the channel, and isn't asked about there.
     let channel = branch.or_else(|| {
         let mut parts = url.split('/').skip_while(|p| *p != "channels.nixos.org");
         parts.nth(1).map(String::from)
     });
     Ok(Source {
-        channel: channel.filter(|c| is_channel(c)),
+        channel: channel.filter(|c| is_channel(c) && official(o)),
         revision: s(locked, "rev"),
         date: crate::inputs::locked_date(locked),
         input: Some(Input {
@@ -623,6 +624,29 @@ fn from_lock(text: &str, running: Option<&str>) -> Result<Source, String> {
         }),
         of_several,
     })
+}
+
+/// Whether an input of flake.lock is NixOS's own nixpkgs, whose branches
+/// are the channels: on GitHub, by the registry's name, or from
+/// channels.nixos.org.
+fn official(o: &serde_json::Value) -> bool {
+    let s = |k: &str| o[k].as_str().unwrap_or_default().to_ascii_lowercase();
+    let host = |url: &str| {
+        let rest = url.split_once("://").map_or(url, |(_, r)| r);
+        let host = rest.split('/').next().unwrap_or_default();
+        host.rsplit('@').next().unwrap_or_default().to_string()
+    };
+    match o["type"].as_str() {
+        Some("github") => s("owner") == "nixos" && s("repo") == "nixpkgs",
+        Some("indirect") => s("id") == "nixpkgs",
+        Some("git") => {
+            let url = s("url");
+            let path = url.trim_end_matches('/').trim_end_matches(".git");
+            host(&url) == "github.com" && path.ends_with("/nixos/nixpkgs")
+        }
+        Some("tarball") => host(&s("url")) == "channels.nixos.org",
+        _ => false,
+    }
 }
 
 /// A name flake.lock gives that can be a channel's: `nixos-` or `nixpkgs-`
@@ -1025,6 +1049,35 @@ mod tests {
         );
         assert_eq!(channel("nixos-x;touch${IFS}pwned"), None);
         assert_eq!(channel("nixos-x/../y"), None);
+    }
+
+    #[test]
+    fn a_fork_of_nixpkgs_is_not_the_channel_of_its_branch() {
+        let channel = |o: &str| lock(o).unwrap().channel;
+        for fork in [
+            r#"{"type": "github", "owner": "numtide", "repo": "nixpkgs-unfree", "ref": "nixos-unstable"}"#,
+            r#"{"type": "github", "owner": "acme", "repo": "nixpkgs", "ref": "nixos-25.11"}"#,
+            r#"{"type": "gitlab", "owner": "NixOS", "repo": "nixpkgs", "ref": "nixos-25.11"}"#,
+            r#"{"type": "git", "url": "https://git.acme.com/NixOS/nixpkgs", "ref": "nixos-25.11"}"#,
+            r#"{"type": "git", "url": "https://github.com/acme/nixpkgs", "ref": "nixos-25.11"}"#,
+            r#"{"type": "indirect", "id": "acme-nixpkgs", "ref": "nixos-25.11"}"#,
+            r#"{"type": "tarball", "url": "https://mirror.acme.com/channels.nixos.org/nixos-25.11/nixexprs.tar.xz"}"#,
+        ] {
+            assert_eq!(channel(fork), None, "{fork}");
+        }
+        for nixos in [
+            r#"{"type": "github", "owner": "nixos", "repo": "NixPkgs", "ref": "nixos-25.11"}"#,
+            r#"{"type": "git", "url": "ssh://git@github.com/NixOS/nixpkgs.git", "ref": "nixos-25.11"}"#,
+            r#"{"type": "indirect", "id": "nixpkgs", "ref": "nixos-25.11"}"#,
+        ] {
+            assert_eq!(channel(nixos).as_deref(), Some("nixos-25.11"), "{nixos}");
+        }
+        // Its own address is still what an update is read from.
+        let o = r#"{"type": "github", "owner": "acme", "repo": "nixpkgs", "ref": "nixos-25.11"}"#;
+        assert_eq!(
+            lock(o).unwrap().input.unwrap().url,
+            "github:acme/nixpkgs/nixos-25.11"
+        );
     }
 
     #[test]
