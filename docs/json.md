@@ -663,12 +663,14 @@ needs (as the app shows, and the text under "takes up").
 it by, version, the command that matched, description.
 
 `nix-trek preview` piped: package, version now, version after, `yours` or
-`nixos`; a package without a version says `added` or `removed` instead.
-Then services and files as `compare` has them, `kernel` (before, after),
-what NixOS would newly warn about (`warning`) and why it wouldn't build
-(`problem`), each with its text first, a line of kind `other` when
-something would change that nix-trek can't name, and with `--cost` the
-cost lines (`compile` and `source` by name). Nothing at all means nothing
+`nixos` (empty when that isn't known); a package without a version says
+`added` or `removed` instead. Then services and files as `compare` has
+them, `kernel` (before, after), what NixOS would newly warn about
+(`warning`) and why it wouldn't build (`problem`), each with its text
+first, a line of kind `other` when something would change that nix-trek
+can't name, and with `--cost` the lines of kind `cost` (`download_bytes`
+and `disk_bytes`, the number in the third column) and the packages it
+would `compile` and the `source` it would fetch, by name. Nothing at all means nothing
 would change. stderr says what it
 comes to (nothing would change, it wouldn't build, or something it can't
 name), names the files Git doesn't know and, as the screen does, says
@@ -682,7 +684,20 @@ to do nothing (empty when it doesn't).
 `added` or `removed` in its column.
 
 `nix-trek status` piped: a name and a number; then `bucket`, its name, bytes
-and paths. `why`: `path`, `garbage`, `kept_by`, `route` and `used_by` lines.
+and paths.
+
+`nix-trek why` piped: `path`, `garbage`, then `kept_by` (target,
+description), `route` (path) and `used_by` (path) lines. `impact` piped:
+`path`, `size_bytes`, `closure_bytes`, `garbage`,
+`frees_if_holders_removed_bytes`, `came_from` when known, then `held_by`
+(target, description) and `used_by` (path) lines; its `used_by` are the
+kept users only.
+
+`nix-trek needs` piped: `path`, `closure_bytes`, `closure_paths`, then a
+`dep` line for each dependency (only-via bytes, closure bytes, own size,
+path). `closure` gives `closure` lines (size, path) instead of `dep`.
+With `--build`: `path`, `recipe`, then one line per input (`recipe` or
+`file`, bytes on disk or `-`, path).
 
 `--color always` gives the text people read, even when piped.
 
