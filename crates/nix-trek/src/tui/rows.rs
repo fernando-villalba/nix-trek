@@ -439,6 +439,25 @@ pub(super) fn columns_bar<'a>(
     columns_bar_tagged(t, left, None, parts, right, w)
 }
 
+/// Where `columns_bar` puts the bar, with numbers `right_w` wide: the
+/// name's width and the bar's, or none when a bar wouldn't be worth it.
+fn bar_split(right_w: usize, w: usize) -> Option<(usize, usize)> {
+    let avail = w.saturating_sub(right_w + 1);
+    let name_w = (avail * 9 / 20).clamp(36, 64);
+    let bar_w = avail.saturating_sub(name_w);
+    (bar_w >= 16).then_some((name_w, bar_w))
+}
+
+/// How wide the text left of the numbers can be in a `columns_bar` row:
+/// all there is when no bar is drawn.
+fn bar_name_room(right: &[(Span, usize)], w: usize) -> usize {
+    let right_w: usize = right.iter().map(|(_, cw)| cw + 2).sum();
+    match bar_split(right_w, w) {
+        Some((name_w, _)) => name_w - 1,
+        None => w.saturating_sub(right_w + 1),
+    }
+}
+
 /// `columns_bar`, with a tag after the name that is always whole, as in
 /// `columns_tagged`.
 pub(super) fn columns_bar_tagged<'a>(
@@ -450,12 +469,9 @@ pub(super) fn columns_bar_tagged<'a>(
     w: usize,
 ) -> Line<'a> {
     let right_w: usize = right.iter().map(|(_, cw)| cw + 2).sum();
-    let avail = w.saturating_sub(right_w + 1);
-    let name_w = (avail * 9 / 20).clamp(36, 64);
-    let bar_w = avail.saturating_sub(name_w);
-    if bar_w < 16 {
+    let Some((name_w, bar_w)) = bar_split(right_w, w) else {
         return columns_tagged(left, tag, right, w);
-    }
+    };
     let mut spans = columns_tagged(left, tag, vec![], name_w).spans;
     spans.extend(super::home::bar(t, parts, bar_w));
     spans.push(Span::raw(" "));
@@ -1052,11 +1068,6 @@ fn holder_row<'a>(cx: &RowCtx<'a>, i: &usize) -> Line<'a> {
     let a = &d.analysis;
     let h = &a.holders[*i];
     let style = holder_style(t, d, h);
-    // Room for the numbers, and a bar if there can be one.
-    let desc = brief(
-        &report::describe_holder(d, *i),
-        if w < 66 { w.saturating_sub(18) } else { 32 },
-    );
     let right = if matches!(view, View::Why(_)) {
         vec![]
     } else {
@@ -1080,6 +1091,14 @@ fn holder_row<'a>(cx: &RowCtx<'a>, i: &usize) -> Line<'a> {
         v.truncate(if with_deps(w) { 2 } else { 1 });
         v
     };
+    // As much of its name as the numbers and a bar leave; on why, there are
+    // neither.
+    let room = match view {
+        View::Why(_) => w.saturating_sub(1),
+        _ => bar_name_room(&right, w),
+    };
+    let room = room.saturating_sub(4);
+    let desc = brief(&report::describe_holder(d, *i), room);
     let left = vec![Span::styled("  ◆ ", style), Span::raw(desc)];
     if matches!(view, View::Why(_)) {
         return columns(left, right, w);

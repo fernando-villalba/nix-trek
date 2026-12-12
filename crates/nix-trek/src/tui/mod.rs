@@ -2438,6 +2438,19 @@ mod tests {
     }
 
     #[test]
+    fn a_roots_name_takes_the_room_the_row_has() {
+        let mut a = app();
+        to_roots(&mut a);
+        for (w, h) in [(60, 16), (80, 24), (137, 41), (320, 75)] {
+            let s = render(&mut a, w, h);
+            assert!(
+                s.contains("system, generation 2 (current system)"),
+                "{w}:\n{s}"
+            );
+        }
+    }
+
+    #[test]
     fn an_inspector_cut_short_says_there_is_more() {
         let mut a = app();
         press(&mut a, KeyCode::Char('3'));
