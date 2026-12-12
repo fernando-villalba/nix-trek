@@ -29,7 +29,9 @@ use trek_core::store::LoadOptions;
 use app::{App, Tab};
 use theme::Theme;
 
-pub fn run(opts: LoadOptions, color: bool, sudo: bool, flake: &str) -> Result<(), String> {
+/// `flake`: the `flake` setting, and whether it was given on the command
+/// line.
+pub fn run(opts: LoadOptions, color: bool, sudo: bool, flake: (&str, bool)) -> Result<(), String> {
     if sudo && !sudo_validate() {
         return Err("sudo did not succeed".into());
     }
@@ -318,7 +320,12 @@ fn on_key(app: &mut App, k: KeyEvent) {
 /// without a terminal: `NIX_TREK_SNAPSHOT=120x40 NIX_TREK_KEYS="enter,down" nix-trek`.
 /// Each key in the comma-separated list is applied, and a frame printed
 /// after the last one (or after every key with a trailing `,print`).
-pub fn snapshot(opts: LoadOptions, size: &str, keys: &str, flake: &str) -> Result<String, String> {
+pub fn snapshot(
+    opts: LoadOptions,
+    size: &str,
+    keys: &str,
+    flake: (&str, bool),
+) -> Result<String, String> {
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
     let (w, h) = size.split_once('x').ok_or("size must look like 120x40")?;
@@ -2849,6 +2856,27 @@ mod tests {
         let s = help_opened(&mut a, '2');
         assert!(s.contains("run: sudo nixos-rebuild switch --flake"), "{s}");
         assert!(s.contains("'/home/me/cfg#pc'"), "{s}");
+    }
+
+    #[test]
+    fn the_same_answer_from_nix_trek_reads_the_flake_it_was_given() {
+        let scripts = |a: &mut App, tab: char| -> Vec<String> {
+            press(a, KeyCode::Char(tab));
+            press(a, KeyCode::Char('c'));
+            let items = a.command.take().map(|m| m.items).unwrap_or_default();
+            let is_ours = |c: &String| c.starts_with("nix-trek ");
+            items
+                .into_iter()
+                .filter_map(|i| i.shown.command)
+                .filter(is_ours)
+                .collect()
+        };
+        let mut a = app();
+        assert!(scripts(&mut a, '5').contains(&"nix-trek config".to_string()));
+        a.given_flake("/home/me/my cfg");
+        let flag = " --flake '/home/me/my cfg'";
+        assert!(scripts(&mut a, '5').contains(&format!("nix-trek config{flag}")));
+        assert!(scripts(&mut a, '2').contains(&format!("nix-trek installed{flag}")));
     }
 
     #[test]

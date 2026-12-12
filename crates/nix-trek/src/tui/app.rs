@@ -535,6 +535,9 @@ pub struct App {
     read_again: bool,
     /// The `flake` setting.
     flake: String,
+    /// It was given on the command line, so a `nix-trek …` command to copy
+    /// must say it again to read the same config.
+    flake_given: bool,
     /// The next generation, as far as it is known.
     pub update: Update,
     /// The generation to compare others with, by link.
@@ -595,14 +598,16 @@ pub struct App {
 pub const ROW_LIMIT: usize = 500;
 
 impl App {
-    pub fn new(opts: LoadOptions, theme: Theme, sudo: bool, flake: &str) -> App {
+    /// `flake`: the `flake` setting, and whether it was given on the
+    /// command line.
+    pub fn new(opts: LoadOptions, theme: Theme, sudo: bool, flake: (&str, bool)) -> App {
         let mut app = App::blank(opts, theme, sudo, flake);
         app.reload();
         app
     }
 
     /// An app with nothing read yet.
-    fn blank(opts: LoadOptions, theme: Theme, sudo: bool, flake: &str) -> App {
+    fn blank(opts: LoadOptions, theme: Theme, sudo: bool, flake: (&str, bool)) -> App {
         let (tx, rx) = channel();
         let watcher = Watcher::new(&opts.db_path);
         App {
@@ -636,7 +641,8 @@ impl App {
             page_map: None,
             peek: None,
             places: Arc::default(),
-            flake: flake.to_string(),
+            flake: flake.0.to_string(),
+            flake_given: flake.1,
             origins: None,
             config: None,
             asked: Asked::No,
@@ -685,8 +691,14 @@ impl App {
             data: Some(Arc::new(r.data)),
             pretend: true,
             offline: true,
-            ..App::blank(LoadOptions::default(), theme, false, "")
+            ..App::blank(LoadOptions::default(), theme, false, ("", false))
         }
+    }
+
+    /// The `flake` setting given on the command line (tests).
+    #[cfg(test)]
+    pub fn given_flake(&mut self, flake: &str) {
+        (self.flake, self.flake_given) = (flake.into(), true);
     }
 
     /// What a reload does, at once and without the sharing map (tests).
@@ -1286,6 +1298,17 @@ impl App {
                 Some(d.analysis.holders[*h].target)
             }
             r => r.path(),
+        }
+    }
+
+    /// What a `nix-trek …` command to copy that reads your config needs to
+    /// read the same one: ` --flake …` when it was given on the command
+    /// line, as the settings file and NIX_TREK_FLAKE carry over by
+    /// themselves.
+    pub fn flake_arg(&self) -> String {
+        match self.flake_given && !self.flake.is_empty() {
+            true => format!(" --flake {}", trek_core::commands::quote(&self.flake)),
+            false => String::new(),
         }
     }
 

@@ -353,16 +353,18 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
             "The overview as text: store size, what is kept, shared and garbage.",
         )),
         View::Installed => Some(script(
-            "installed".into(),
+            format!("installed{}", app.flake_arg()),
             "Everything installed, and who asked for it.",
         )),
         View::Next => Some(script(
             match app.update.target().map(|t| t.kind) {
-                Some(Kind::Rebuild) => "preview --rebuild".into(),
-                Some(Kind::Release) => "preview --release".into(),
-                Some(Kind::Unstable) => "preview --unstable".into(),
-                _ => "preview".into(),
-            },
+                Some(Kind::Rebuild) => "preview --rebuild",
+                Some(Kind::Release) => "preview --release",
+                Some(Kind::Unstable) => "preview --unstable",
+                _ => "preview",
+            }
+            .to_string()
+                + &app.flake_arg(),
             "What a rebuild or an update would change.",
         )),
         View::Compare(_, old, new) => pair.map(|p| {
@@ -376,7 +378,7 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
             )
         }),
         View::Config => Some(script(
-            "config".into(),
+            format!("config{}", app.flake_arg()),
             "What each file of your config sets.",
         )),
         View::Cleanup => Some(Shown {
