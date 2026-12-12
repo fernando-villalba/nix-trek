@@ -482,7 +482,7 @@ definition of `environment.systemPackages`, the file it is in.
 | Group | What | "Comes from" |
 |---|---|---|
 | in your config, not applied yet | asked for, not in the running system: the system's packages and what it gives users | file or setting |
-| your system config | listed in your files, or brought by a setting you turned on | `configuration.nix` / `programs.firefox.enable` |
+| your system config | listed in your files, or brought by a setting you turned on | `configuration.nix` / `programs.firefox.enable`; a module without a file handed to `nixosSystem` is `flake.nix` only when flake.nix names the package, else `your config` (a helper like `mkHost` or `import ./x.nix` wrote it elsewhere) |
 | your profile | `nix profile` | what was typed: `nixpkgs#jq` |
 | yours, from the system config | `users.users.<you>.packages`; shown without evaluating | the file, once the config is read (not when it's written in an `mkIf` or the like) |
 | from modules you import | a module that is neither yours nor NixOS's adds it, or turns on the NixOS module that does (unless you turned that module on) | its file, after the flake input it's from: `ext/nix/extmod.nix` |

@@ -227,6 +227,11 @@ struct Evaluated {
     /// A flake's inputs, by name, and where each is in the store.
     #[serde(skip)]
     inputs: Vec<(String, String)>,
+    /// What flake.nix says, to check a package Nix says was handed to
+    /// `nixosSystem` is really written there. `None`: not a flake, or not
+    /// one on this machine.
+    #[serde(skip)]
+    flake_text: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -290,6 +295,18 @@ pub(crate) fn base(path: &str) -> &str {
 }
 
 /// The package a store path belongs to.
+/// Whether `text` has `name` as a whole word of Nix (`pkgs.hello`, but
+/// not `hello-world`).
+fn names(text: &str, name: &str) -> bool {
+    let part = |c: char| c.is_alphanumeric() || matches!(c, '_' | '-' | '\'');
+    !name.is_empty()
+        && text.match_indices(name).any(|(i, _)| {
+            let before = text[..i].chars().next_back();
+            let after = text[i + name.len()..].chars().next();
+            !before.is_some_and(part) && !after.is_some_and(part)
+        })
+}
+
 fn package_of(path: &str) -> String {
     let b = base(path);
     package(crate::store::name_of(b)).0
@@ -310,6 +327,28 @@ impl Evaluated {
                 module: printable(&module),
             },
             o => o,
+        }
+    }
+
+    /// Nix says a module without a file of its own, handed to
+    /// `nixosSystem`, lists it: "flake.nix", which is right only when it's
+    /// written there. With `mkHost` or `import ./x.nix` it isn't, so unless
+    /// flake.nix names it, it's "your config": less exact, never wrong.
+    fn written_in_flake(&self, origin: Origin, package: &str) -> Origin {
+        match &origin {
+            Origin::Listed { file } if file == "flake.nix" => {
+                match self
+                    .flake_text
+                    .as_deref()
+                    .is_some_and(|t| names(t, package))
+                {
+                    true => origin,
+                    false => Origin::Listed {
+                        file: "your config".into(),
+                    },
+                }
+            }
+            _ => origin,
         }
     }
 
@@ -429,6 +468,7 @@ impl Evaluated {
                 origin = s;
             }
             for p in &d.paths {
+                let origin = self.written_in_flake(origin.clone(), &package_of(p));
                 let e = by.entry(package_of(p)).or_insert_with(|| origin.clone());
                 if origin < *e {
                     *e = origin.clone();
@@ -507,6 +547,10 @@ pub fn read_config_with(config: &Config, downloads: bool) -> Result<Origins, Str
         let mut e: Evaluated = reader.read(cmd)?;
         if let Some(f) = &reader.flake {
             e.inputs = input_paths(&f.url);
+            e.flake_text = f
+                .flake_nix
+                .as_ref()
+                .and_then(|d| std::fs::read_to_string(d.join("flake.nix")).ok());
         }
         Ok(e.origins())
     };
@@ -1409,6 +1453,9 @@ mod tests {
             nixos_modules: nixos("").trim_end_matches('/').into(),
             source: Some(p("source")),
             inputs: vec![("ext".into(), p("source-ext"))],
+            flake_text: Some(
+                "modules = [ { environment.systemPackages = [ pkgs.inline ]; } ];".into(),
+            ),
             specialisation: None,
             machine: None,
             users: vec![
@@ -1471,6 +1518,20 @@ mod tests {
                 ),
             ],
         }
+    }
+
+    #[test]
+    fn flake_nix_only_when_it_names_the_package() {
+        let mut e = evaluated();
+        assert_eq!(e.origins().by["inline"].short(), "flake.nix");
+        // Handed to nixosSystem by a helper in another file.
+        e.flake_text = Some("nixosConfigurations.pc = mkHost ./hosts/pc;".into());
+        assert_eq!(e.origins().by["inline"].short(), "your config");
+        e.flake_text = None;
+        assert_eq!(e.origins().by["inline"].short(), "your config");
+        assert!(names("[ pkgs.inline ]", "inline"));
+        assert!(!names("pkgs.inline-tools", "inline"));
+        assert!(!names("my_inline", "inline"));
     }
 
     #[test]
