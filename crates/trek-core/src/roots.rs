@@ -262,9 +262,11 @@ impl Context {
 }
 
 /// A home folder that is one: an empty HOME, or `/` (some services and
-/// containers have it), would make every path somebody's own.
+/// containers have it), would make every path somebody's own, and a
+/// relative one is no folder in particular.
 fn home(var: Option<std::ffi::OsString>) -> Option<PathBuf> {
-    var.map(PathBuf::from).filter(|h| h.parent().is_some())
+    var.map(PathBuf::from)
+        .filter(|h| h.is_absolute() && h.parent().is_some())
 }
 
 /// Parses `--print-roots` output. Lines look like
@@ -733,6 +735,7 @@ mod tests {
     fn an_empty_or_root_home_is_nobodys() {
         assert_eq!(home(Some("".into())), None);
         assert_eq!(home(Some("/".into())), None);
+        assert_eq!(home(Some("alice".into())), None);
         assert_eq!(home(Some("/home/alice".into())), Some("/home/alice".into()));
         assert_eq!(home(None), None);
     }
