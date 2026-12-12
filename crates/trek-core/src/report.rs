@@ -488,7 +488,8 @@ pub struct ImpactDoc {
     pub size_bytes: u64,
     pub closure_bytes: u64,
     pub closure_paths: u32,
-    pub came_from: CameFromDoc,
+    /// `None` for a recipe: Nix writes those itself, so it says nothing.
+    pub came_from: Option<CameFromDoc>,
     /// Nothing keeps it; gc would delete it.
     pub garbage: bool,
     /// The roots keeping it alive.
@@ -525,7 +526,7 @@ pub fn impact_doc(l: &Loaded, path: u32) -> ImpactDoc {
         size_bytes: l.snapshot.nar_size[path as usize],
         closure_bytes: i.closure_bytes,
         closure_paths: i.closure_paths,
-        came_from: {
+        came_from: (!l.snapshot.is_derivation(path)).then(|| {
             let c = l.snapshot.came_from(path);
             CameFromDoc {
                 kind: c.kind(),
@@ -534,7 +535,7 @@ pub fn impact_doc(l: &Loaded, path: u32) -> ImpactDoc {
                     _ => None,
                 },
             }
-        },
+        }),
         garbage: i.garbage,
         held_by: i.held_by.iter().map(|&h| holder_doc(l, h)).collect(),
         direct_users: i

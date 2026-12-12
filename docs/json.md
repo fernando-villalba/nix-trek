@@ -199,6 +199,8 @@ argument can be a store path, a path inside one, a symlink into the store
 `came_from.kind` is `cache` (signed by the one named), `built` (on this
 machine), `files` (put in the store as they are) or `copied` (unsigned, and
 not from here: what came with an installer or a machine image, say).
+`came_from` is `null` for a recipe (`.drv`): Nix writes those itself, so
+how it got here says nothing.
 
 Each entry in `commands` is what the TUI's `c` dialog shows: `command`
 (null when Nix has nothing close), `note`, `what` (one sentence), `parts`

@@ -1367,7 +1367,10 @@ pub fn impact(l: &Loaded, id: u32, p: &Painter, plain: bool) -> String {
             "frees_if_holders_removed_bytes\t{}",
             d.frees_if_holders_removed_bytes
         );
-        let _ = writeln!(o, "came_from\t{}", l.snapshot.came_from(id).describe());
+        // Nix writes recipes itself: that says nothing.
+        if d.came_from.is_some() {
+            let _ = writeln!(o, "came_from\t{}", l.snapshot.came_from(id).describe());
+        }
         for h in &d.held_by {
             let _ = writeln!(o, "held_by\t{}\t{}", h.target, h.description);
         }
@@ -1389,7 +1392,7 @@ pub fn impact(l: &Loaded, id: u32, p: &Painter, plain: bool) -> String {
         bytes(d.closure_bytes),
         plural(d.closure_paths as u64, "path", "paths")
     );
-    if !l.snapshot.is_derivation(id) {
+    if d.came_from.is_some() {
         let from = l.snapshot.came_from(id).describe();
         let _ = writeln!(o, "came from: {from}");
     }
@@ -1890,6 +1893,22 @@ mod tests {
         };
         let s = find(&doc, &p, false);
         assert!(s.contains("vimpager-2.06.drv  recipe"), "{s}");
+    }
+
+    #[test]
+    fn a_recipe_doesnt_say_where_it_came_from() {
+        let l = trek_core::fixture::with_a_recipe();
+        let p = Painter {
+            color: false,
+            truecolor: false,
+        };
+        let at = |n: &str| (0..l.snapshot.len() as u32).find(|&v| l.snapshot.display_name(v) == n);
+        let (recipe, result) = (at("hello-2.12.drv").unwrap(), at("hello-2.12").unwrap());
+        for plain in [true, false] {
+            assert!(!impact(&l, recipe, &p, plain).contains("came"), "{plain}");
+            assert!(impact(&l, result, &p, plain).contains("came"), "{plain}");
+        }
+        assert!(report::impact_doc(&l, recipe).came_from.is_none());
     }
 
     #[test]
