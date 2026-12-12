@@ -287,19 +287,23 @@ impl Explorer {
     }
 }
 
-/// Paths whose name contains `query` (case-insensitive): live first, then
-/// biggest first. Returns at most `limit`, and how many matched in all.
+/// Paths whose name contains every word of `query` (case-insensitive):
+/// live first, then biggest first. Returns at most `limit`, and how many
+/// matched in all.
 pub fn search(snap: &Snapshot, a: &Analysis, query: &str, limit: usize) -> (Vec<u32>, usize) {
     let q = query.trim().to_lowercase();
-    if q.is_empty() {
+    // Store names have no spaces: "git 2.51" is two words of `git-2.51.2`.
+    let words: Vec<&str> = q.split_whitespace().collect();
+    let Some(first) = words.first() else {
         return (vec![], 0);
-    }
+    };
     let mut low = String::new();
     let mut lower = |s: &str| -> (bool, bool) {
         low.clear();
         low.push_str(s);
         low.make_ascii_lowercase();
-        (low.contains(&q), low.starts_with(&q))
+        let has = words.iter().all(|w| low.contains(w));
+        (has, low.starts_with(first))
     };
     let mut hits = Vec::new();
     for v in 0..snap.len() as u32 {
@@ -522,5 +526,18 @@ mod tests {
         );
         let (none, total) = search(&l.snapshot, &l.analysis, "  ", 10);
         assert!(none.is_empty() && total == 0);
+    }
+
+    #[test]
+    fn search_takes_every_word() {
+        let l = fixture::with_a_recipe();
+        let names = |q: &str| {
+            let (hits, _) = search(&l.snapshot, &l.analysis, q, 10);
+            let n = hits.iter().map(|&v| l.snapshot.display_name(v));
+            n.collect::<Vec<_>>()
+        };
+        assert_eq!(names("hello 2.12"), ["hello-2.12", "hello-2.12.drv"]);
+        assert_eq!(names("2.12 hello"), names("hello 2.12"));
+        assert!(names("hello 9").is_empty());
     }
 }

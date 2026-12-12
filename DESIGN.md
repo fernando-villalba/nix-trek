@@ -965,7 +965,7 @@ N roots, directly or through other paths"), or "no other root needs it".
 "Kept alive by" always means every root whose closure contains the path,
 not its immediate parents; those are "used directly by".
 
-**Search (`s`)** looks through the whole store by name as you type, live paths
+**Search (`s`)** looks through the whole store by name as you type (every word, in any order: `git 2.51`), live paths
 first, biggest first; Enter finishes typing, then `w` or Enter as anywhere.
 
 The original sketch of the why tab, which the
