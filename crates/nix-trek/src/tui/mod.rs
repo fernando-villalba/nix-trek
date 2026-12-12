@@ -37,8 +37,12 @@ pub fn run(
     sudo: bool,
     flake: (&str, crate::settings::Origin),
 ) -> Result<(), String> {
-    if sudo && !sudo_validate() {
-        return Err("sudo did not succeed".into());
+    if sudo {
+        match sudo_validate() {
+            SudoGot::Yes => {}
+            SudoGot::No => return Err("sudo did not succeed".into()),
+            SudoGot::Forgets => return Err(format!("{FORGETS}: nix-trek roots --sudo")),
+        }
     }
     for (name, value) in off_the_terminal(std::env::var_os("SSH_ASKPASS")) {
         // SAFETY: no other thread has been started yet, so nothing can be
@@ -250,14 +254,16 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<
             stop();
             println!("nix-trek: reading GC roots with sudo, to name the programs Nix hides.");
             println!("Only this runs elevated:  sudo nix-store --gc --print-roots\n");
-            let ok = sudo_validate();
+            let got = sudo_validate();
             *terminal = start();
-            if ok {
-                app.sudo = Sudo::NoPrompt;
-                app.reload_asked();
-                app.toast("reading roots with sudo…".into());
-            } else {
-                app.toast("sudo did not succeed; nothing changed".into());
+            match got {
+                SudoGot::Yes => {
+                    app.sudo = Sudo::NoPrompt;
+                    app.reload_asked();
+                    app.toast("reading roots with sudo…".into());
+                }
+                SudoGot::No => app.toast("sudo did not succeed; nothing changed".into()),
+                SudoGot::Forgets => app.toast(format!("{FORGETS}: nix-trek roots --sudo")),
             }
             dirty = true;
             continue;
@@ -270,9 +276,9 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<
                 println!("  {c}");
             }
             println!("\nctrl-c goes back without deleting anything.\n");
-            let ok = sudo_validate();
+            let got = sudo_validate();
             *terminal = start();
-            if ok {
+            if got == SudoGot::Yes {
                 // The store may have changed while sudo asked: then the
                 // question is asked again.
                 while let Ok(msg) = app.rx.try_recv() {
@@ -281,6 +287,10 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<
                 if app.question_seen {
                     app.start_cleanup();
                 }
+            } else if got == SudoGot::Forgets {
+                app.toast(format!(
+                    "{FORGETS}, and nothing was deleted: nix-trek cleanup"
+                ));
             } else {
                 app.toast("sudo did not succeed; nothing was deleted".into());
             }
@@ -327,12 +337,29 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<
     Ok(())
 }
 
-/// Asks sudo for credentials on the plain terminal; later reads use `sudo -n`.
+/// What asking sudo got.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SudoGot {
+    Yes,
+    No,
+    /// The password was right, but sudo asks for it every time here
+    /// (`timestamp_timeout=0`), so `sudo -n` later fails.
+    Forgets,
+}
+
+/// What a toast says when sudo forgets at once; then a terminal command,
+/// where sudo can ask.
+const FORGETS: &str = "sudo asks for the password every time on this machine, so do this from a \
+                       terminal";
+
+/// Asks sudo for credentials on the plain terminal; later reads use `sudo -n`,
+/// so it then checks that they work without asking (`-v`, not a command:
+/// sudoers may allow only some).
 ///
 /// Ctrl-c at the password goes to every program on the terminal, so nix-trek
 /// must survive it. With a handler rather than by ignoring it: sudo starts
 /// with the default again, and stops.
-fn sudo_validate() -> bool {
+fn sudo_validate() -> SudoGot {
     extern "C" fn nothing(_: i32) {}
     let handler = nothing as *const () as libc::sighandler_t;
     // SAFETY: the handler does nothing, which is safe at any moment.
@@ -340,7 +367,18 @@ fn sudo_validate() -> bool {
     let status = std::process::Command::new("sudo").arg("-v").status();
     // SAFETY: what `signal` just said was there.
     unsafe { libc::signal(libc::SIGINT, before) };
-    status.is_ok_and(|s| s.success())
+    if !status.is_ok_and(|s| s.success()) {
+        return SudoGot::No;
+    }
+    let again = std::process::Command::new("sudo")
+        .args(["-n", "-v"])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+    match again.is_ok_and(|s| s.success()) {
+        true => SudoGot::Yes,
+        false => SudoGot::Forgets,
+    }
 }
 
 /// Pasted text is something typed, where something is being typed; anywhere

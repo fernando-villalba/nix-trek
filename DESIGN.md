@@ -1630,7 +1630,10 @@ normal user).
   --print-roots`, and use its output. Not even nix-trek runs elevated: the
   only thing with root is Nix's own command. The TUI asks `sudo -v` on the
   plain terminal first, then reads with `sudo -n` so nothing can prompt
-  while the screen is drawn.
+  while the screen is drawn. Where sudo asks every time
+  (`timestamp_timeout=0`), `sudo -n -v` fails straight after: then the
+  app says so and names the terminal command to use instead
+  (`nix-trek roots --sudo`, `nix-trek cleanup`), where sudo can ask.
 - **Changes** (deleting system generations): one `sudo` command, shown in
   full before it runs.
 - For either, the TUI suspends its screen so `sudo` can ask for the
