@@ -697,13 +697,29 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
             .sum::<usize>()
             + 1
     };
+    let all = keys.clone();
+    let fits = |ks: &[(&str, &str)]| ks.len() <= MOST && width(ks) <= area.width as usize;
+    let mut dropped = Vec::new();
     for drop in [
         "y", "b", "u", "s", "i", "w", "space", "o", "c", "/", "f", "a", "d",
     ] {
-        if keys.len() <= MOST && width(&keys) <= area.width as usize {
+        if fits(&keys) {
             break;
         }
         keys.retain(|(k, _)| *k != drop);
+        dropped.push(drop);
+    }
+    // A wide key that went can make room for a narrower one that went
+    // before it: the more important first, each back in its place.
+    for back in dropped.into_iter().rev() {
+        let with: Vec<_> = all
+            .iter()
+            .filter(|(k, _)| *k == back || keys.iter().any(|(kept, _)| kept == k))
+            .copied()
+            .collect();
+        if fits(&with) {
+            keys = with;
+        }
     }
     let mut spans = vec![Span::raw(" ")];
     for (k, v) in keys {

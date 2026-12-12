@@ -1044,6 +1044,13 @@ mod tests {
             !said.contains("tick") && said.contains("a all older"),
             "{said}"
         );
+        // In a narrow window a key that fits once a wider one went is back.
+        let mut a = app();
+        let narrow = render(&mut a, 60, 16);
+        let said = narrow.lines().rev().find(|l| l.contains("move")).unwrap();
+        assert!(said.contains("i details"), "{said}");
+        let mut a = cleanup_app();
+        a.move_to(kept.unwrap());
         // No older generations: no a.
         a.choices.iter_mut().for_each(|c| c.older = false);
         assert!(!bar(&mut a).contains("a all older"), "{}", bar(&mut a));
