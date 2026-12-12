@@ -315,9 +315,14 @@ pub fn same(a: impl AsRef<Path>, b: impl AsRef<Path>) -> bool {
 
 fn nix_version() -> Option<String> {
     let out = Command::new("nix").arg("--version").output().ok()?;
-    let s = String::from_utf8_lossy(&out.stdout);
-    // "nix (Nix) 2.31.5" or "nix (Lix, like Nix) 2.91.1"
-    s.split_whitespace().last().map(str::to_string)
+    version_of(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// The version in what `nix --version` prints: the first line's last word.
+/// Lix prints more lines after it (its features, its folders).
+fn version_of(said: &str) -> Option<String> {
+    let first = said.lines().next()?;
+    first.split_whitespace().last().map(str::to_string)
 }
 
 fn resolve(link: &str) -> Option<String> {
@@ -343,6 +348,21 @@ unsafe extern "C" {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_version_is_the_first_lines_last_word() {
+        let v = |s: &str| version_of(s);
+        assert_eq!(v("nix (Nix) 2.31.5\n").as_deref(), Some("2.31.5"));
+        assert_eq!(
+            v("nix (Determinate Nix 3.8.2) 2.30.1\n").as_deref(),
+            Some("2.30.1")
+        );
+        let lix = "nix (Lix, like Nix) 2.95.4\nSystem type: x86_64-linux\n\
+                   Features: gc, signed-caches\n\
+                   Data directory: /nix/store/6y09aaaa-lix-2.95.4/share\n";
+        assert_eq!(v(lix).as_deref(), Some("2.95.4"));
+        assert_eq!(v(""), None);
+    }
 
     #[test]
     fn the_store_nix_uses_says_which_database_is_its() {
