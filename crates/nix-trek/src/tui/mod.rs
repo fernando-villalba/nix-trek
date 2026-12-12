@@ -947,6 +947,35 @@ mod tests {
     }
 
     #[test]
+    fn a_groups_roots_say_what_their_number_is() {
+        let mut app = app();
+        to_roots(&mut app);
+        // The hint over the groups is said whole or not at all.
+        for w in [60, 80, 100, 137] {
+            let s = render(&mut app, w, 40);
+            assert!(
+                !s.contains("▸ shared with the ") || s.contains("selected root"),
+                "{s}"
+            );
+        }
+        while !matches!(app.selected_row(), Some(app::Row::Group(_))) {
+            press(&mut app, KeyCode::Down);
+        }
+        press(&mut app, KeyCode::Enter);
+        let s = render(&mut app, 320, 75);
+        let at = s.lines().position(|l| l.contains("kept by ")).unwrap();
+        let lines: Vec<&str> = s.lines().collect();
+        assert!(lines[at].contains("frees alone"), "{s}");
+        // One number on a root's row, under it.
+        let root = lines[at + 1].split('│').nth(1).unwrap();
+        assert_eq!(
+            root.matches(" MiB").count() + root.matches(" KiB").count(),
+            1,
+            "{root}"
+        );
+    }
+
+    #[test]
     fn a_group_opens_to_its_roots_and_paths() {
         let mut app = app();
         to_roots(&mut app);

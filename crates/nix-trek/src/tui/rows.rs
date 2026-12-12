@@ -570,6 +570,14 @@ fn with_matches(cx: &RowCtx, row: &Row, note: &str) -> String {
     }
 }
 
+/// A heading over roots on a group's page, whose column is the paths'.
+fn over_roots(cx: &RowCtx, row: &Row) -> bool {
+    let rows = &cx.app.level().rows;
+    let at = rows.iter().position(|r| std::ptr::eq(r, row));
+    let next = at.and_then(|i| rows.get(i + 1));
+    matches!(cx.view, View::Group(..)) && matches!(next, Some(Row::Holder(_)))
+}
+
 /// A heading's own words, then how many under it match.
 fn heading_matches(cx: &RowCtx, row: &Row, words: &str) -> String {
     match matched_under(cx, row) {
@@ -653,6 +661,21 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, row: &Row) -> Line<'a> {
         Row::Gen(g) => generation_row(cx, g),
         Row::Link(link) => link_row(cx, link),
         Row::Note(n) => Line::from(Span::styled(format!("  {n}"), t.muted())),
+        // Over the column that says "size" for the paths below: what the
+        // roots' number is, where the heading's words leave room.
+        Row::Section(sec)
+            if over_roots(cx, row)
+                && heading_matches(cx, row, sec).width() + "frees alone".width() + 4 <= w =>
+        {
+            let label = "frees alone";
+            let words = heading_matches(cx, row, sec);
+            let gap = w.saturating_sub(2 + words.width() + label.width());
+            Line::from(vec![
+                Span::styled(format!("  {words}"), t.heading()),
+                Span::raw(" ".repeat(gap)),
+                Span::styled(label, t.muted()),
+            ])
+        }
         Row::Section(sec) => Line::from(Span::styled(
             format!(
                 "  {}",
@@ -679,14 +702,14 @@ fn sharing_heading<'a>(cx: &RowCtx<'a>) -> Line<'a> {
     // under "size" and "kept by", not under the roots' columns.
     let kw = kept_width(w);
     let mut spans = vec![Span::styled("  shared, by who shares it", t.heading())];
-    if cx.focus.is_some() {
-        spans.push(Span::styled(
-            "   ▸ shared with the selected root",
-            t.muted(),
-        ));
+    let cols = format!("{:>9}  {:<kw$}", "size", "kept by");
+    // The hint, whole or not at all; then the columns, if they fit too.
+    let hint = "   ▸ shared with the selected root";
+    let head = spans[0].content.width();
+    if cx.focus.is_some() && head + hint.width() <= w {
+        spans.push(Span::styled(hint, t.muted()));
     }
     let used: usize = spans.iter().map(|s| s.content.width()).sum();
-    let cols = format!("{:>9}  {:<kw$}", "size", "kept by");
     if used + cols.width() <= w {
         spans.push(Span::raw(" ".repeat(w - used - cols.width())));
         spans.push(Span::styled(cols, t.muted()));
@@ -1088,6 +1111,12 @@ fn holder_row<'a>(cx: &RowCtx<'a>, i: &usize) -> Line<'a> {
             v = vec![(Span::raw(bytes(h.closure_bytes)), 11)];
         }
         v.truncate(if with_deps(w) { 2 } else { 1 });
+        // A group's page has one column, its paths' size: its roots give
+        // one number there, said by the heading over them.
+        if matches!(view, View::Group(..)) {
+            v.truncate(1);
+            v[0].1 = 9;
+        }
         v
     };
     // As much of its name as the numbers and a bar leave; on why, there are
