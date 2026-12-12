@@ -1332,6 +1332,13 @@ mod tests {
             said,
             Some("cowsay-3.8.4 isn't a root any more, so its page closed")
         );
+        // Read again with nothing gone: no page closes, so it's refreshed.
+        let l = trek_core::fixture::loaded();
+        let roots = l.roots.into_iter().filter(|r| !r.link.ends_with("/result"));
+        let l = trek_core::load::Loaded::from_parts(l.snapshot, roots.collect(), l.system);
+        a.reload_with(l);
+        let said = a.toast.as_ref().map(|(s, _)| s.as_str());
+        assert_eq!(said, Some("refreshed"));
     }
 
     #[test]

@@ -848,16 +848,16 @@ impl App {
                         self.error = None;
                         self.impact_cache.clear();
                         self.explorer = None;
-                        let said = self.toast.as_ref().map(|(_, at)| *at);
-                        self.rebuild_rows();
+                        match self.rebuild() {
+                            Some(closed) => self.toast(closed),
+                            None if !first && self.cleaning.is_none() => {
+                                self.toast("refreshed".into())
+                            }
+                            None => {}
+                        }
                         self.select_named();
                         self.want_config();
                         self.want_settings();
-                        // Unless a page closed, which says so.
-                        let closed = self.toast.as_ref().map(|(_, at)| *at) != said;
-                        if !first && self.cleaning.is_none() && !closed {
-                            self.toast("refreshed".into());
-                        }
                     }
                     Err(e) => self.error = Some(e),
                 }
@@ -958,14 +958,23 @@ impl App {
 
     // --- rows ---------------------------------------------------------------
 
+    /// Rebuilds every page's rows; one whose subject went closes and says
+    /// why.
     pub fn rebuild_rows(&mut self) {
+        if let Some(why) = self.rebuild() {
+            self.toast(why);
+        }
+    }
+
+    /// Rebuilds every page's rows. Pages whose subject went (a path was
+    /// collected, a root or a generation deleted) close, and what's
+    /// returned says why.
+    fn rebuild(&mut self) -> Option<String> {
         let compare = |l: &&Level| matches!(l.view, View::Compare(..));
         if let Some(view) = self.stack.iter().find(compare).map(|l| l.view.clone()) {
             self.work_out(&view);
         }
-        let Some(d) = &self.data else { return };
-        // Drop levels whose subject disappeared (a path was collected, a
-        // root or a generation deleted), and say why.
+        let d = self.data.as_ref()?;
         let mut keep = self.stack.len();
         let name = |b: &str| trek_core::format::brief(trek_core::store::name_of(b), 36);
         let gone_from_store = |b: &str| {
@@ -1000,9 +1009,6 @@ impl App {
             }
         }
         self.stack.truncate(keep.max(1));
-        if let Some(why) = why {
-            self.toast = Some((format!("{why}, so its page closed"), Instant::now()));
-        }
         let ex = &mut self.explorer;
         let sh = self.sharing.as_ref();
         let rows: Vec<(Vec<Row>, Option<usize>)> = self
@@ -1019,6 +1025,7 @@ impl App {
                 _ => snap(&lvl.rows, i, 1),
             };
         }
+        why.map(|why| format!("{why}, so its page closed"))
     }
 
     /// What the cursor is on, named so as to survive a reload: ids and row
