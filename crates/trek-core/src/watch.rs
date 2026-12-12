@@ -80,14 +80,7 @@ impl Watcher {
                 "/nix/var/nix/profiles/per-user/{user}"
             )));
         }
-        // Where Nix keeps a new profile of yours: XDG_STATE_HOME, else
-        // ~/.local/state.
-        let state = std::env::var_os("XDG_STATE_HOME")
-            .map(PathBuf::from)
-            .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/state")));
-        if let Some(state) = state.filter(|s| s.is_absolute()) {
-            paths.push(state.join("nix/profiles"));
-        }
+        paths.extend(crate::roots::your_profiles());
         Watcher {
             paths,
             roots: vec![PathBuf::from("/nix/var/nix/gcroots")],

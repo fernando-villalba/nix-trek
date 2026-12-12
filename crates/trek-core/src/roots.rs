@@ -248,6 +248,9 @@ fn read_roots(text: &str, ctx: &Context) -> Result<Vec<Root>, String> {
 #[derive(Debug, Clone, Default)]
 pub struct Context {
     pub home: Option<PathBuf>,
+    /// Where Nix keeps a new profile of yours: `$XDG_STATE_HOME/nix/profiles`,
+    /// else `~/.local/state/nix/profiles`.
+    pub profiles: Option<PathBuf>,
     /// Read `/proc/<pid>/comm` for running programs (Linux only).
     pub read_proc: bool,
 }
@@ -256,6 +259,7 @@ impl Context {
     pub fn detect() -> Context {
         Context {
             home: home(std::env::var_os("HOME")),
+            profiles: your_profiles(),
             read_proc: Path::new("/proc/self/comm").exists(),
         }
     }
@@ -267,6 +271,11 @@ impl Context {
 fn home(var: Option<std::ffi::OsString>) -> Option<PathBuf> {
     var.map(PathBuf::from)
         .filter(|h| h.is_absolute() && h.parent().is_some())
+}
+
+/// Where Nix keeps a new profile of yours.
+pub fn your_profiles() -> Option<PathBuf> {
+    Some(crate::dirs::xdg("XDG_STATE_HOME", ".local/state")?.join("nix/profiles"))
 }
 
 /// Parses `--print-roots` output. Lines look like
@@ -491,11 +500,11 @@ pub fn profile_of(link: &str) -> Option<&str> {
 /// Whose profiles a folder holds: "your", "bob's".
 fn whose(dir: &Path, ctx: &Context) -> Option<String> {
     const HOME: &str = ".local/state/nix/profiles";
-    if ctx
+    let in_home = ctx
         .home
         .as_ref()
-        .is_some_and(|h| dir.starts_with(h.join(HOME)))
-    {
+        .is_some_and(|h| dir.starts_with(h.join(HOME)));
+    if in_home || ctx.profiles.as_ref().is_some_and(|p| dir.starts_with(p)) {
         return Some("your".into());
     }
     let dir = dir.to_string_lossy();
@@ -610,6 +619,7 @@ mod tests {
         Context {
             home: Some("/home/alice".into()),
             read_proc: false,
+            ..Default::default()
         }
     }
 
@@ -729,6 +739,19 @@ mod tests {
         assert_eq!(printable("café 東京 שלום"), "café 東京 שלום");
         assert_eq!(printable("a\x1b[31mb\tc"), "a?[31mb?c");
         assert_eq!(printable("x\u{202e}gpj.exe\u{2066}y"), "x?gpj.exe?y");
+    }
+
+    #[test]
+    fn a_profile_in_xdg_state_home_is_yours() {
+        let ctx = Context {
+            profiles: Some("/srv/state/nix/profiles".into()),
+            ..ctx()
+        };
+        let dir = Path::new("/srv/state/nix/profiles");
+        assert_eq!(profile_label(dir, "profile", &ctx), "your profile");
+        // The default place is still yours too.
+        let dir = Path::new("/home/alice/.local/state/nix/profiles");
+        assert_eq!(profile_label(dir, "profile", &ctx), "your profile");
     }
 
     #[test]

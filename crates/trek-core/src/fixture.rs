@@ -87,6 +87,7 @@ pub fn with_two_profiles() -> Loaded {
     let ctx = Context {
         home: Some("/home/me".into()),
         read_proc: false,
+        ..Default::default()
     };
     let at = |link: &str, c: char, n: &str| {
         let target = format!("/nix/store/{}", name(c, n));

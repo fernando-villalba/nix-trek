@@ -121,7 +121,9 @@ pub fn access(root: &Root, ctx: &Context, is_root: bool) -> Access {
     let Some(dir) = path.parent() else {
         return Access::Theirs;
     };
-    if ctx.home.as_ref().is_some_and(|h| path.starts_with(h)) {
+    let under = |d: &Option<std::path::PathBuf>| d.as_ref().is_some_and(|d| path.starts_with(d));
+    // Your home, or where Nix keeps your profiles (XDG_STATE_HOME).
+    if under(&ctx.home) || under(&ctx.profiles) {
         return Access::Mine;
     }
     let Ok(rest) = dir.strip_prefix("/nix/var/nix/profiles") else {
@@ -1241,6 +1243,7 @@ mod tests {
         let ctx = Context {
             home: Some("/home/me".into()),
             read_proc: false,
+            ..Default::default()
         };
         let at = |link: &str, c: char, n: &str, current| Root {
             current,
@@ -1579,8 +1582,17 @@ mod tests {
         let ctx = Context {
             home: Some("/home/alice".into()),
             read_proc: false,
+            ..Default::default()
         };
         assert_eq!(access(alice, &ctx, false), Access::Mine);
+        let state = Context {
+            profiles: Some("/srv/alice/nix/profiles".into()),
+            ..ctx.clone()
+        };
+        let mut r = alice.clone();
+        r.link = "/srv/alice/nix/profiles/profile-3-link".into();
+        assert_eq!(access(&r, &state, false), Access::Mine);
+        assert_eq!(access(&r, &ctx, false), Access::Theirs);
         let at = |link: &str| crate::roots::classify(link, "/nix/store/x".into(), &ctx);
         let per_user = |u: &str| {
             at(&format!(
@@ -1709,6 +1721,7 @@ mod tests {
         let ctx = Context {
             home: Some("/root".into()),
             read_proc: false,
+            ..Default::default()
         };
         let at = |link: &str| {
             let r = crate::roots::classify(link, "/nix/store/x".into(), &ctx);
