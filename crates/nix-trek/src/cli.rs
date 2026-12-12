@@ -1165,6 +1165,23 @@ pub fn cleanup(
     o
 }
 
+/// What a cleanup that went to the end did.
+pub fn cleanup_done(
+    plan: &trek_core::cleanup::Plan,
+    done: &trek_core::cleanup::Progress,
+) -> String {
+    match done {
+        // What Nix had half deleted can't be counted.
+        p if p.paths == 0 && plan.unfinished => "The last cleanup is finished.\n".into(),
+        _ if plan.deletes_nothing() => "The boot menu is up to date.\n".into(),
+        p => format!(
+            "Freed {}: deleted {}.\n",
+            bytes(p.bytes),
+            plural(p.paths as u64, "path", "paths")
+        ),
+    }
+}
+
 /// What a cleanup that didn't get to the end did, and what's left: for
 /// stderr, from the command line or once the app has closed.
 pub fn cleanup_failure(
