@@ -1292,8 +1292,7 @@ through the CLI, and still well under a second through SQLite.
 
 #### How we read the DB without breaking anything
 
-- Open with `mode=ro` + `PRAGMA query_only` (what `dix` does): SQLite
-  itself refuses any write.
+- Open with `mode=ro` + `PRAGMA query_only`: SQLite itself refuses any write.
 - **Short reads only.** The DB is in WAL mode. A long-held read transaction
   doesn't block Nix, but it stops the WAL from being checkpointed. So: take
   a snapshot, close the transaction, work from memory.
