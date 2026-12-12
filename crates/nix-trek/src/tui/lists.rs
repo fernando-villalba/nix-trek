@@ -104,6 +104,9 @@ pub(super) fn find_group_label(d: &Loaded, names: &[String], running: bool) -> S
 /// Sharing groups the roots tab lists before saying "and N more".
 pub(super) const GROUPS_SHOWN: usize = 200;
 
+/// The limit that asks for every row: a filter looks among all of them.
+const ALL: usize = usize::MAX;
+
 /// A page's rows, and how many there are when that isn't all of them.
 pub(super) type Listing = (Vec<Row>, Option<usize>);
 
@@ -135,7 +138,7 @@ pub(super) fn rows_for(
     // All of them: what is looked for may be among the ones left out. Only
     // a filter looks among the folded ones; sorting leaves them folded.
     let fold = n.filter.trim().is_empty();
-    let (rows, truncated) = all_rows(d, ex, sh, &facts, view, (usize::MAX, fold));
+    let (rows, truncated) = all_rows(d, ex, sh, &facts, view, (ALL, fold));
     let rows = super::narrow::narrow(rows, d, sh, &facts, view, n);
     (rows, truncated)
 }
@@ -317,11 +320,17 @@ fn all_roots(d: &Loaded, sh: Option<&Sharing>, limit: usize, fold: bool) -> List
             "no store path is kept by more than one root".into(),
         )),
         Some(sh) => {
-            rows.extend((0..sh.groups.len().min(GROUPS_SHOWN) as u32).map(Row::Group));
-            if sh.groups.len() > GROUPS_SHOWN {
+            // Under a filter, all of them, as with the roots above.
+            let shown = if limit == ALL {
+                sh.groups.len()
+            } else {
+                GROUPS_SHOWN.min(sh.groups.len())
+            };
+            rows.extend((0..shown as u32).map(Row::Group));
+            if sh.groups.len() > shown {
                 rows.push(Row::Note(format!(
                     "… and {} smaller groups (nix-trek shared lists them all)",
-                    count((sh.groups.len() - GROUPS_SHOWN) as u64)
+                    count((sh.groups.len() - shown) as u64)
                 )));
             }
         }
@@ -618,6 +627,24 @@ fn needs_all(d: &Loaded, ex: &mut Option<Explorer>, base: &str) -> Listing {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_filter_looks_among_every_sharing_group() {
+        let d = trek_core::fixture::loaded();
+        let g = trek_core::sharing::Group {
+            bytes: 1,
+            paths: 1,
+            biggest: 0,
+        };
+        let mut sh = Sharing::default();
+        sh.groups = vec![g; GROUPS_SHOWN + 5];
+        let groups = |limit| {
+            let (rows, _) = all_roots(&d, Some(&sh), limit, true);
+            rows.iter().filter(|r| matches!(r, Row::Group(_))).count()
+        };
+        assert_eq!(groups(ROW_LIMIT), GROUPS_SHOWN);
+        assert_eq!(groups(ALL), GROUPS_SHOWN + 5);
+    }
 
     #[test]
     fn every_level_of_what_needs_nothing_says_so() {
