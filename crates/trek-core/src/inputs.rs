@@ -188,12 +188,15 @@ fn parse(lock: &str, text: &str, now: u64) -> Result<Flake, String> {
     let string = |v: &Json| v.as_str().map(printable);
     let mut inputs = Vec::new();
     // Yours, by what they are.
-    let mut yours: BTreeMap<String, String> = BTreeMap::new();
+    let mut yours: BTreeMap<String, Vec<Yours>> = BTreeMap::new();
     for (name, to) in l.inputs(l.root) {
         let Some(node) = l.resolve(to) else { continue };
         let (o, locked) = (&l.nodes[node]["original"], &l.nodes[node]["locked"]);
         let id = identity(locked);
-        yours.entry(id.clone()).or_insert_with(|| name.to_string());
+        yours.entry(id.clone()).or_default().push(Yours {
+            name: name.to_string(),
+            branch: o["ref"].as_str().map(str::to_string),
+        });
         let needs = l.inputs(node).map(|(need, to)| Need {
             name: printable(need),
             follows: to.as_array().map(|p| {
@@ -232,8 +235,36 @@ fn parse(lock: &str, text: &str, now: u64) -> Result<Flake, String> {
     })
 }
 
+/// One of your own inputs, as a copy could follow it.
+struct Yours {
+    name: String,
+    branch: Option<String>,
+}
+
+/// Which of your inputs of the same thing a copy should follow: the one
+/// of the same name, else of the same branch, else `nixpkgs`, else the
+/// first. Only one Nix can name in `follows`: a name with a dot can't be.
+fn follow<'a>(yours: &'a [Yours], name: &str, branch: Option<&str>) -> Option<&'a str> {
+    let ok = || yours.iter().filter(|y| plain(&y.name));
+    let named = |n: &str| ok().find(|y| y.name == n);
+    let same_branch = || ok().find(|y| branch.is_some() && y.branch.as_deref() == branch);
+    let chosen = named(name)
+        .or_else(same_branch)
+        .or_else(|| named("nixpkgs"))
+        .or_else(|| ok().next());
+    chosen.map(|y| y.name.as_str())
+}
+
+/// A name Nix takes as it is: `[a-zA-Z_][a-zA-Z0-9_'-]*`.
+fn plain(name: &str) -> bool {
+    let mut c = name.chars();
+    c.next()
+        .is_some_and(|f| f.is_ascii_alphabetic() || f == '_')
+        && c.all(|c| c.is_ascii_alphanumeric() || "_'-".contains(c))
+}
+
 /// Everything there are several versions of, at any depth.
-fn copies(l: &Lock, yours: &BTreeMap<String, String>) -> Vec<Copies> {
+fn copies(l: &Lock, yours: &BTreeMap<String, Vec<Yours>>) -> Vec<Copies> {
     let mut seen = BTreeSet::from([l.root]);
     let mut todo = std::collections::VecDeque::from([(l.root, Vec::<String>::new())]);
     let mut by: BTreeMap<String, Vec<Copy>> = BTreeMap::new();
@@ -247,7 +278,9 @@ fn copies(l: &Lock, yours: &BTreeMap<String, String>) -> Vec<Copies> {
             path.push(printable(name));
             let locked = &l.nodes[next]["locked"];
             let id = identity(locked);
-            let instead = match yours.get(&id) {
+            let branch = l.nodes[next]["original"]["ref"].as_str();
+            let mine = yours.get(&id).and_then(|y| follow(y, name, branch));
+            let instead = match mine {
                 Some(y) if path.len() > 1 => Some(format!(
                     "inputs.{}.follows = \"{y}\";",
                     path.join(".inputs.")
@@ -415,6 +448,35 @@ pub(crate) mod tests {
             Some("inputs.tool.inputs.nixpkgs.follows = \"nixpkgs\";")
         );
         assert_eq!(f.worries(), 2);
+    }
+
+    #[test]
+    fn a_copy_follows_the_input_of_yours_most_like_it() {
+        let y = |name: &str, branch: Option<&str>| Yours {
+            name: name.into(),
+            branch: branch.map(Into::into),
+        };
+        let yours = [
+            y("nixos-stable", Some("nixos-25.05")),
+            y("nixpkgs", Some("nixos-unstable")),
+            y("pkgs-25.11", Some("nixos-25.11")),
+            y("unstable", Some("nixos-unstable")),
+        ];
+        // By name first, then branch, then "nixpkgs".
+        assert_eq!(follow(&yours, "unstable", None), Some("unstable"));
+        assert_eq!(
+            follow(&yours, "nixpkgs", Some("nixos-25.05")),
+            Some("nixpkgs")
+        );
+        assert_eq!(
+            follow(&yours, "pkgs", Some("nixos-25.05")),
+            Some("nixos-stable")
+        );
+        assert_eq!(follow(&yours, "pkgs", None), Some("nixpkgs"));
+        // Never one Nix can't name in `follows`.
+        assert_eq!(follow(&yours, "pkgs", Some("nixos-25.11")), Some("nixpkgs"));
+        assert_eq!(follow(&yours[2..3], "pkgs", None), None);
+        assert_eq!(follow(&yours[..1], "x", None), Some("nixos-stable"));
     }
 
     #[test]
