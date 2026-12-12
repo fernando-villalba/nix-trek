@@ -80,9 +80,12 @@ Nix hides from normal users which running program holds a path. Pass
 Nix doesn't name them even to root.
 
 Searching nixpkgs takes a list of what is in it, which nix-trek downloads
-(12 MB, with `curl`) when you ask it to, and offers again after a week.
+(12 MB, with `curl`) from channels.nixos.org when you ask it to, and offers
+again after a week. With it comes, from github.com (nix-community's
+nix-index-database), which commands each package gives you.
 Opening "next" asks channels.nixos.org what the latest nixpkgs is, and a
-preview has Nix download it. When reading your config needs something that
+preview has Nix download it; `--cost` has Nix ask its binary cache
+(cache.nixos.org, usually) what is ready-made there. When reading your config needs something that
 isn't on this machine yet, it says what, and offers to let Nix fetch it for
 that read (`--fetch` on the command line). Nothing else goes over the
 network, and none of it happens by itself.

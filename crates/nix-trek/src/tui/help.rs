@@ -141,6 +141,8 @@ fn page(view: &View, nixos: bool) -> (&'static str, &'static str, Keys) {
             &[
                 ("⏎", "open a row"),
                 ("x", "clean up"),
+                ("space", "tick or untick, on Clean up"),
+                ("e", "open or close every group"),
                 ("c", "the Nix command for it"),
             ],
         ),
@@ -744,15 +746,19 @@ fn all_keys(t: &Theme, nixos: bool) -> Topic {
         ("a", "switch between direct and all needs"),
         ("d", "compare a generation with another (space: mark one)"),
         ("x", "clean up"),
+        ("space", "tick or untick, on Clean up"),
+        ("e", "open or close every group"),
         ("b", "what building this takes"),
         ("/", "filter the list on screen"),
         ("o", "sort it another way"),
         ("s", "search your store, and all of nixpkgs"),
+        ("u", "get the latest list of nixpkgs, from search"),
         ("c", "the Nix commands for here"),
         ("y", "copy the selected store path"),
         ("i", "show or hide the inspector"),
         ("shift ↑↓  J K", "scroll the inspector, when it has more"),
         ("r", "refresh (it also happens by itself)"),
+        ("?", "this help"),
         ("q  ctrl-c", "quit"),
     ];
     Topic {
@@ -1073,6 +1079,23 @@ mod tests {
             said.contains(&"One of them is a running program, which Nix can't name here."),
             "{said:?}"
         );
+    }
+
+    #[test]
+    fn all_keys_has_them_all() {
+        let t = all_keys(&Theme::new(false, false), true);
+        let keys: Vec<String> = t
+            .body
+            .iter()
+            .filter_map(|b| match b {
+                Body::Line(l) => Some(l.spans[0].content.to_string()),
+                _ => None,
+            })
+            .collect();
+        let has = |k: &str| keys.iter().any(|s| s.split_whitespace().any(|w| w == k));
+        for k in "w f a d x b / o s c y i r q u e ? space".split(' ') {
+            assert!(has(k), "{k}: {keys:?}");
+        }
     }
 
     #[test]
