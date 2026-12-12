@@ -395,9 +395,21 @@ impl App {
     }
 }
 
-/// `ask`: reading it takes a key press. `fold`: headings and lists may be
-/// closed; a filter looks in all of them.
-pub fn rows(page: &Page, has_config: bool, ask: bool, fold: bool) -> Vec<Row> {
+/// Why there's no config, and how to say where it is.
+pub fn no_config_rows(why: &str) -> Vec<Row> {
+    let [flag, setting] = crate::settings::NAME_CONFIG;
+    vec![
+        Row::Said(why.into()),
+        Row::Note("  say where yours is:".into()),
+        Row::Note(format!("    {flag}")),
+        Row::Note(format!("    or {setting}")),
+    ]
+}
+
+/// `no_config`: why there's none, on NixOS. `ask`: there is a config, and
+/// reading it takes a key press. `fold`: headings and lists may be closed;
+/// a filter looks in all of them.
+pub fn rows(page: &Page, no_config: &str, ask: bool, fold: bool) -> Vec<Row> {
     let mut rows = Vec::new();
     if page.read.as_ref().is_some_and(|c| c.written_only) {
         rows.push(Row::Note(match page.reading {
@@ -470,8 +482,8 @@ pub fn rows(page: &Page, has_config: bool, ask: bool, fold: bool) -> Vec<Row> {
         rows.extend((0..f.inputs.len()).map(Row::Input));
     }
     let Some(c) = &page.read else {
-        if !has_config {
-            rows.push(Row::Note("there is no NixOS config to read".into()));
+        if !no_config.is_empty() {
+            rows.extend(no_config_rows(no_config));
         } else if page.reading && page.error.is_none() {
             gap(&mut rows);
             rows.push(Row::Note(reading_note(page).into()));

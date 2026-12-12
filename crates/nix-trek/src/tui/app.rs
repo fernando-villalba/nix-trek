@@ -217,6 +217,8 @@ pub struct Facts<'a> {
     pub find: find::Facts<'a>,
     /// There is a config, so a next generation to look at.
     pub next: bool,
+    /// On NixOS without a config: why, and how to name one.
+    pub no_config: &'a str,
     pub update: &'a Update,
     /// The comparisons of the pages in the trail.
     pub compared: &'a [super::compare::Compared],
@@ -237,6 +239,7 @@ macro_rules! facts {
             asked: &$app.asked,
             no_switches: $app.origins.as_ref().and_then(|o| o.no_switches.as_deref()),
             next: $app.config.is_some(),
+            no_config: &$app.no_config,
             update: &$app.update,
             compared: &$app.compared,
             yours: &$app.yours,
@@ -489,6 +492,8 @@ pub struct Reading {
     /// Who asked for what is installed, if an earlier run found out.
     origins: Option<Origins>,
     config: Option<Config>,
+    /// On NixOS without a config: why, and how to name one.
+    no_config: String,
     /// What it's made from, if it's a flake.
     flake: Option<trek_core::inputs::Flake>,
     /// The roots were read with sudo and couldn't be because what sudo was
@@ -518,6 +523,7 @@ impl Reading {
             data,
             origins: None,
             config: None,
+            no_config: String::new(),
             flake: None,
             sudo_lapsed: false,
         }
@@ -580,6 +586,8 @@ pub struct App {
     origins: Option<Origins>,
     /// The machine's config, and whether it has been read.
     pub config: Option<Config>,
+    /// On NixOS without a config: why, and how to name one.
+    pub no_config: String,
     pub asked: Asked,
     /// `r` on a flake that was read before: read it again once loaded.
     read_again: bool,
@@ -721,6 +729,7 @@ impl App {
             flake_origin: flake.1,
             origins: None,
             config: None,
+            no_config: String::new(),
             asked: Asked::No,
             read_again: false,
             sharing: None,
@@ -834,6 +843,9 @@ impl App {
             let r = load(&opts, sudo).map(|l| {
                 let mut r = Reading::new(l);
                 r.config = installed::find_config(&flake, r.data.system.nixos);
+                if r.config.is_none() && r.data.system.nixos {
+                    r.no_config = installed::no_config();
+                }
                 r.flake = r.config.as_ref().and_then(trek_core::inputs::Flake::read);
                 r.origins = installed::remembered(&r.data);
                 let failed = r.data.roots_error.is_some() && sudo != Sudo::No;
@@ -917,6 +929,7 @@ impl App {
                 insights,
                 origins,
                 config,
+                no_config,
                 flake,
                 sudo_lapsed,
             }) => {
@@ -967,6 +980,7 @@ impl App {
                 self.plan = None;
                 self.insights = insights;
                 self.config = config;
+                self.no_config = no_config;
                 self.yours.flake = flake.map(Arc::new);
                 // What the config said is about the system that was
                 // running then.

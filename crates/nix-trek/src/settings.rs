@@ -77,6 +77,12 @@ pub struct Settings {
     pub file: Option<PathBuf>,
 }
 
+/// The two ways to say where a NixOS config is, with an example.
+pub const NAME_CONFIG: [&str; 2] = [
+    "nix-trek --flake ~/nixos",
+    "flake = \"~/nixos\" in ~/.config/nix-trek/config.toml",
+];
+
 pub fn config_file() -> Option<PathBuf> {
     let base = trek_core::dirs::xdg("XDG_CONFIG_HOME", ".config")?;
     Some(base.join("nix-trek").join("config.toml"))

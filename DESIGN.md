@@ -590,6 +590,13 @@ definition of `environment.systemPackages`, the file it is in.
   when it isn't in /etc/nixos. A machine named there (`folder#name`) must
   be in the flake, as for a rebuild; without a name it's the host's, and a
   flake with only one machine means that one.
+- An install-day `/etc/nixos/configuration.nix` isn't taken for the config
+  when the running system was built from a flake (its version has the day
+  of its nixpkgs in it, `25.11.20261119.abc1234`, where a channel's has a
+  count). Then, as with no config at all, the Config page and the CLI say
+  so and show how to name one: `nix-trek --flake ~/nixos`, or the `flake`
+  setting in config.toml. Never a rebuild command for a file the system
+  isn't made from.
 - Not yet: nix-darwin and standalone Home Manager configs (their packages
   show, not who asked), and the line in the file.
 

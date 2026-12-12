@@ -159,7 +159,7 @@ fn all_rows(
         View::Compare(..) => (super::compare::rows(facts, view), None),
         View::Space => space(d),
         View::Config => {
-            let rows = super::config::rows(facts.yours, facts.next, facts.next, fold);
+            let rows = super::config::rows(facts.yours, facts.no_config, facts.next, fold);
             (rows, None)
         }
         View::AllRoots => all_roots(d, sh, limit, fold),

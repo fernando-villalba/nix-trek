@@ -117,8 +117,40 @@ pub fn find_config(flake: &str, nixos: bool) -> Option<Config> {
         return at(&dir.to_string_lossy(), hostname(), false);
     }
     let named = std::env::var_os("NIXOS_CONFIG").is_some();
-    let found = named || Path::new("/etc/nixos/configuration.nix").exists() || in_nix_path();
+    let default = Path::new(DEFAULT_FILE);
+    let path = nix_path_config();
+    let same = |p: &Path| std::fs::canonicalize(p).ok() == std::fs::canonicalize(default).ok();
+    let at_default = path.as_deref().map_or(default.exists(), same);
+    let elsewhere = path.is_some() && !at_default;
+    // The install-day file, left in /etc/nixos on a system built from a
+    // flake kept elsewhere, isn't what the system is made from.
+    let found = named || elsewhere || at_default && !built_from_flake();
     found.then_some(Config::File)
+}
+
+/// The config `nixos-rebuild` reads when no other is named.
+const DEFAULT_FILE: &str = "/etc/nixos/configuration.nix";
+
+/// Whether the running system was built from a flake: its version has
+/// the day of its nixpkgs in it (`25.11.20261119.abc1234`), where one
+/// from a channel has a count (`25.11.12484.abc1234`).
+pub fn built_from_flake() -> bool {
+    std::fs::read_to_string("/run/current-system/nixos-version")
+        .is_ok_and(|v| flake_version(v.trim()))
+}
+
+fn flake_version(version: &str) -> bool {
+    crate::cleanup::release_day(version).is_some()
+}
+
+/// Why there's no NixOS config to read on this NixOS machine. The way to
+/// name one is the `flake` setting.
+pub fn no_config() -> String {
+    if Path::new(DEFAULT_FILE).exists() && built_from_flake() {
+        format!("this system was built from a flake, not from {DEFAULT_FILE}")
+    } else {
+        "found no NixOS config in /etc/nixos".into()
+    }
 }
 
 /// This machine's name, which a flake's machine goes by unless one is
@@ -130,18 +162,17 @@ pub fn hostname() -> String {
         .to_string()
 }
 
-/// Whether Nix finds a config by `<nixos-config>`, as `nixos-rebuild`
-/// does: `nix.nixPath` can have one elsewhere.
-fn in_nix_path() -> bool {
+/// The config Nix finds by `<nixos-config>`, as `nixos-rebuild` does:
+/// `nix.nixPath` can have one elsewhere.
+fn nix_path_config() -> Option<PathBuf> {
     let mut c = Command::new("nix-instantiate");
     c.args(["--find-file", "nixos-config"])
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
     crate::flake::no_network(&mut c);
-    c.output().is_ok_and(|o| {
-        let path = String::from_utf8_lossy(&o.stdout);
-        o.status.success() && Path::new(path.trim()).exists()
-    })
+    let o = c.output().ok().filter(|o| o.status.success())?;
+    let path = PathBuf::from(String::from_utf8_lossy(&o.stdout).trim());
+    path.exists().then_some(path)
 }
 
 /// The folder of `nixos-rebuild`'s own flake: `flake.nix` there can be a
@@ -1339,6 +1370,13 @@ mod tests {
         );
         assert_eq!(named("/nonexistent/c#"), ("/nonexistent/c".into(), false));
         assert_eq!(named("/nonexistent/c"), ("/nonexistent/c".into(), false));
+    }
+
+    #[test]
+    fn a_flake_built_system_is_told_from_a_channel_one() {
+        assert!(flake_version("25.11.20261119.abc1234"));
+        assert!(!flake_version("25.11.12484.abc1234"));
+        assert!(!flake_version("25.11pre-git"));
     }
 
     fn p(n: &str) -> String {

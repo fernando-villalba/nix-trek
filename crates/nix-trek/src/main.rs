@@ -600,7 +600,12 @@ const READING: &str = "reading a NixOS config";
 /// `doing` can't be done, so --flake is no help.
 fn no_config(nixos: bool, doing: &str) -> String {
     match nixos {
-        true => "found no NixOS config: say where with --flake, or NIXOS_CONFIG".into(),
+        true => format!(
+            "{}. Say where yours is: {}, or {} (NIXOS_CONFIG names a configuration.nix)",
+            trek_core::installed::no_config(),
+            settings::NAME_CONFIG[0],
+            settings::NAME_CONFIG[1],
+        ),
         false => format!("{doing} works on NixOS only, for now"),
     }
 }

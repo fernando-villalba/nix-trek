@@ -3389,8 +3389,11 @@ mod tests {
         assert_eq!(a.setting().unwrap().1.name, "services.openssh.enable");
         // Without a config.
         let mut a = app();
+        a.no_config = "found no NixOS config in /etc/nixos".into();
         press(&mut a, KeyCode::Char('5'));
-        assert!(render(&mut a, 137, 41).contains("there is no NixOS config to read"));
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("▲ found no NixOS config in /etc/nixos"), "{s}");
+        assert!(s.contains("nix-trek --flake ~/nixos"), "{s}");
     }
 
     #[test]
