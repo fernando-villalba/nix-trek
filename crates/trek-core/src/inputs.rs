@@ -151,9 +151,13 @@ struct Lock<'a> {
 }
 
 impl<'a> Lock<'a> {
+    /// A node's inputs, but those switched off (`follows = ""`, an empty
+    /// list): nothing is wanted there.
     fn inputs(&self, node: &str) -> impl Iterator<Item = (&'a str, &'a Json)> + use<'a> {
         let inputs = self.nodes[node]["inputs"].as_object();
-        inputs.into_iter().flatten().map(|(k, v)| (k.as_str(), v))
+        let off = |v: &Json| v.as_array().is_some_and(Vec::is_empty);
+        let inputs = inputs.into_iter().flatten().filter(move |(_, v)| !off(v));
+        inputs.map(|(k, v)| (k.as_str(), v))
     }
 
     /// The node an input is. A list is the way there from the top: it
@@ -463,6 +467,20 @@ pub(crate) mod tests {
             Some("inputs.tool.inputs.nixpkgs.follows = \"nixpkgs\";")
         );
         assert_eq!(f.worries(), 2);
+    }
+
+    #[test]
+    fn an_input_switched_off_is_not_there() {
+        let lock = r#"{"root": "root", "nodes": {
+            "root": {"inputs": {"tool": "tool", "gone": []}},
+            "tool": {"inputs": {"darwin": [], "nixpkgs": ["tool"]},
+                "original": {"type": "github", "owner": "x", "repo": "tool"},
+                "locked": {"owner": "x", "repo": "tool", "rev": "1"}}}}"#;
+        let f = parse(lock, "", 0).unwrap();
+        let names: Vec<&str> = f.inputs.iter().map(|i| i.name.as_str()).collect();
+        assert_eq!(names, ["tool"]);
+        let needs: Vec<&str> = f.inputs[0].needs.iter().map(|n| n.name.as_str()).collect();
+        assert_eq!(needs, ["nixpkgs"]);
     }
 
     #[test]
