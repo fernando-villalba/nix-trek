@@ -542,7 +542,7 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
             // The highlight goes to the edge.
             let short = w.saturating_sub(line.width());
             line.push_span(" ".repeat(short));
-            line.patch_style(t.selected())
+            t.select(line)
         } else {
             line
         }

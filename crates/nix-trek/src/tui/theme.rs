@@ -16,6 +16,9 @@ pub struct Theme {
     pub border: Color,
     pub accent: Color,
     pub select_bg: Color,
+    /// Muted text on the selection: `muted` there would be the faintest
+    /// text on screen, on the very row being looked at.
+    pub select_muted: Color,
     pub text: Color,
     /// Text on an accent background.
     pub on_accent: Color,
@@ -41,6 +44,7 @@ impl Theme {
             border: c(72, 78, 94, 239),
             accent: c(190, 160, 255, 183),
             select_bg: c(58, 64, 86, 237),
+            select_muted: c(170, 175, 190, 249),
             text: c(228, 231, 240, 255),
             on_accent: c(34, 30, 48, 235),
         }
@@ -107,5 +111,37 @@ impl Theme {
         } else {
             Style::new().add_modifier(Modifier::REVERSED)
         }
+    }
+
+    /// A list's row as selected: its muted words lighter, to stay readable
+    /// on the selection's background.
+    pub fn select<'a>(&self, mut line: ratatui::text::Line<'a>) -> ratatui::text::Line<'a> {
+        if self.color {
+            for s in &mut line.spans {
+                if s.style.fg == Some(self.muted) {
+                    s.style.fg = Some(self.select_muted);
+                }
+            }
+        }
+        line.patch_style(self.selected())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::text::{Line, Span};
+
+    #[test]
+    fn muted_words_on_the_selection_are_lighter() {
+        let t = Theme::new(true, true);
+        let line = Line::from(vec![Span::raw("git"), Span::styled("2.51", t.muted())]);
+        let line = t.select(line);
+        assert_eq!(line.spans[1].style.fg, Some(t.select_muted));
+        assert_eq!(line.style.bg, Some(t.select_bg));
+        // Without colour there is nothing to lighten.
+        let t = Theme::new(false, false);
+        let line = t.select(Line::from(Span::styled("2.51", t.muted())));
+        assert!(line.style.add_modifier.contains(Modifier::REVERSED));
     }
 }

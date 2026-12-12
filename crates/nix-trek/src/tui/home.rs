@@ -234,11 +234,7 @@ fn knowing(t: &Theme, app: &App, w: usize, details: usize) -> Words {
             Span::styled(format!("{mark} "), style),
             Span::styled(title, t.heading()),
         ]);
-        lines.push(if on {
-            line.patch_style(t.selected())
-        } else {
-            line
-        });
+        lines.push(if on { t.select(line) } else { line });
         if details > 1 || on {
             for s in wrap(&n.detail, w.saturating_sub(2)) {
                 lines.push(Line::from(Span::styled(format!("  {s}"), t.muted())));
@@ -373,11 +369,7 @@ fn history(t: &Theme, app: &App, w: usize, rows: usize) -> Words {
             line.push(Span::styled(when, t.muted()));
             let at = lines.len();
             let line = Line::from(line);
-            lines.push(if on {
-                line.patch_style(t.selected())
-            } else {
-                line
-            });
+            lines.push(if on { t.select(line) } else { line });
             // Not what removing it frees: that's next to nothing for each
             // of several that share, and a lot for all of them.
             if rows > 1 && i < last {

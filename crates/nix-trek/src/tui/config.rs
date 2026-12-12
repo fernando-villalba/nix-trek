@@ -1112,7 +1112,7 @@ pub fn source_panel(f: &mut Frame, app: &App, area: Rect) {
         if here {
             let short = w.saturating_sub(line.width());
             line.push_span(" ".repeat(short));
-            line = line.patch_style(t.selected());
+            line = t.select(line);
         }
         line
     });
