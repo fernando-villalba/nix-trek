@@ -895,7 +895,7 @@ impl Job {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .map_err(|e| format!("cannot run {}: {e}", step.argv[0]))?;
+            .map_err(|e| crate::roots::cannot_run(&cmd, &e))?;
         // Nobody needs what it prints there, but a full pipe would block it.
         let mut out = child.stdout.take().expect("piped");
         let drain = std::thread::spawn(move || {

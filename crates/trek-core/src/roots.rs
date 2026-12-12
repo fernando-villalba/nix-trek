@@ -172,6 +172,12 @@ pub(crate) fn program(name: &str) -> PathBuf {
     found.unwrap_or_else(|| name.into())
 }
 
+/// A command that couldn't start, named by the program that didn't: with
+/// sudo, that's sudo (a machine with doas or run0 has none), not Nix.
+pub(crate) fn cannot_run(cmd: &Command, e: &std::io::Error) -> String {
+    format!("cannot run {}: {e}", cmd.get_program().to_string_lossy())
+}
+
 /// Runs `nix-store --gc --print-roots` and parses it. With `sudo`, runs
 /// only that command through sudo: nix-trek itself never runs elevated for
 /// this.
@@ -192,9 +198,7 @@ pub fn list_roots(sudo: Sudo) -> Result<Vec<Root>, String> {
     cmd.args(["--gc", "--print-roots"]);
     // sudo may need to ask for a password on the terminal.
     cmd.stdin(std::process::Stdio::inherit());
-    let out = cmd
-        .output()
-        .map_err(|e| format!("cannot run nix-store: {e}"))?;
+    let out = cmd.output().map_err(|e| cannot_run(&cmd, &e))?;
     if !out.status.success() {
         return Err(format!(
             "nix-store --gc --print-roots failed: {}",
@@ -555,6 +559,14 @@ impl Root {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_missing_sudo_is_named_not_what_it_would_run() {
+        let mut c = Command::new("/nonexistent/sudo");
+        c.arg("nix-store");
+        let e = c.output().unwrap_err();
+        assert!(cannot_run(&c, &e).starts_with("cannot run /nonexistent/sudo: "));
+    }
 
     fn ctx() -> Context {
         Context {
