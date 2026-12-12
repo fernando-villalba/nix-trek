@@ -542,7 +542,6 @@ pub(super) fn kept_width(w: usize) -> usize {
     (w * 3 / 8).clamp(16, 52)
 }
 
-/// One row of a list.
 /// While a filter is on, how many of the rows under a heading match: its
 /// own words count all of them. `row` is one of the page's rows.
 fn matched_under(cx: &RowCtx, row: &Row) -> Option<String> {
@@ -579,6 +578,7 @@ fn heading_matches(cx: &RowCtx, row: &Row, words: &str) -> String {
     }
 }
 
+/// One row of a list.
 pub(super) fn row_line<'a>(cx: &RowCtx<'a>, row: &Row) -> Line<'a> {
     let RowCtx { t, view, w, .. } = *cx;
     match row {
