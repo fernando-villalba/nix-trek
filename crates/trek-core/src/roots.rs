@@ -508,10 +508,13 @@ pub fn private(link: &str) -> bool {
 }
 
 /// Makes a string safe to print on a terminal: control characters (escape
-/// sequences in a hostile link name, say) become `?`.
+/// sequences in a hostile link name, say) become `?`, and so do the marks
+/// that turn the text after them around, which can make a line read as
+/// something it isn't.
 pub fn printable(s: &str) -> String {
+    let turns = |c: char| matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
     s.chars()
-        .map(|c| if c.is_control() { '?' } else { c })
+        .map(|c| if c.is_control() || turns(c) { '?' } else { c })
         .collect()
 }
 
@@ -704,6 +707,13 @@ mod tests {
                 generation: 1
             }
         );
+    }
+
+    #[test]
+    fn printable_leaves_letters_and_drops_what_a_terminal_acts_on() {
+        assert_eq!(printable("café 東京 שלום"), "café 東京 שלום");
+        assert_eq!(printable("a\x1b[31mb\tc"), "a?[31mb?c");
+        assert_eq!(printable("x\u{202e}gpj.exe\u{2066}y"), "x?gpj.exe?y");
     }
 
     #[test]
