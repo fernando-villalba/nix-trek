@@ -7,7 +7,7 @@ use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::Line;
 use ratatui::widgets::{Clear, Paragraph};
-use trek_core::format::{bytes, count, ellipsize};
+use trek_core::format::{bytes, count, ellipsize, plural};
 use trek_core::history::package;
 use trek_core::load::Loaded;
 use unicode_width::UnicodeWidthStr;
@@ -616,7 +616,7 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
                     Some(p) => names(&trek_core::report::called(d, *p)),
                     None => {
                         let n = count(g.paths as u64);
-                        vec![format!("{n} things"), n]
+                        vec![plural(g.paths as u64, "thing", "things"), n]
                     }
                 },
                 size: bytes(*b),
@@ -979,5 +979,12 @@ mod tests {
         assert_to_scale(&rows, &groups, [1_000_000, 0]);
         let map: String = rows.iter().map(|r| r.concat()).collect();
         assert!(map.contains("busy-300"), "{map}");
+    }
+
+    #[test]
+    fn one_path_drawn_as_one_box_is_one_thing() {
+        let (d, groups) = two_sides((170_000_000, 0, 0), (30_000_000, 0, 0));
+        let map: String = drawn(&d, &groups, 60, 8).concat().concat();
+        assert!(map.contains("▓1 thing▓"), "{map}");
     }
 }
