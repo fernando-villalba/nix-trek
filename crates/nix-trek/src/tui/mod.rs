@@ -1731,6 +1731,29 @@ mod tests {
     }
 
     #[test]
+    fn a_reading_leaves_the_cursor_on_the_top_row() {
+        // Where the top row asks to name hidden programs.
+        let linux = || {
+            let mut l = trek_core::fixture::loaded();
+            l.ctx.read_proc = true;
+            l
+        };
+        let mut a = App::new_with(linux(), Theme::new(true, true));
+        a.rebuild_rows();
+        to_roots(&mut a);
+        press(&mut a, KeyCode::Char('g'));
+        assert_eq!(a.level().selected, 0);
+        let top = a.level().rows[0].clone();
+        assert!(!matches!(top, app::Row::Holder(_)), "{top:?}");
+        a.reload_with(linux());
+        assert_eq!(a.level().selected, 0);
+        // A page opened anew still starts on its first root.
+        press(&mut a, KeyCode::Esc);
+        to_roots(&mut a);
+        assert!(matches!(a.selected_row(), Some(app::Row::Holder(_))));
+    }
+
+    #[test]
     fn a_reading_asked_for_while_one_is_under_way_follows_it() {
         let mut a = app();
         // As when sudo has just been given: the reading under way doesn't

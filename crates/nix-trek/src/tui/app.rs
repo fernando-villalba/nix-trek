@@ -1140,12 +1140,15 @@ impl App {
             .map(|l| rows_for(d, ex, sh, facts!(self), &l.view, &l.narrow))
             .collect();
         for (lvl, (rows, truncated)) in self.stack.iter_mut().zip(rows) {
+            // Where the cursor starts, on a page that had nothing yet; else
+            // where it was, which may be the top.
+            let fresh = lvl.rows.is_empty();
             lvl.rows = rows;
             lvl.truncated = truncated;
             let i = lvl.selected.min(lvl.rows.len().saturating_sub(1));
-            lvl.selected = match lvl.selected {
-                0 => first_row(d, lvl),
-                _ => snap(&lvl.rows, i, 1),
+            lvl.selected = match fresh {
+                true => first_row(d, lvl),
+                false => snap(&lvl.rows, i, 1),
             };
         }
         why.map(|why| format!("{why}, so its page closed"))
