@@ -186,7 +186,7 @@ fn parse(lock: &str, text: &str, now: u64) -> Result<Flake, String> {
             }),
         });
         let branch = string(&o["ref"]);
-        let date = locked["lastModified"].as_u64();
+        let date = locked_date(locked);
         let worry = if !is_nixpkgs(&id) {
             None
         } else if branch.as_deref().and_then(ends).is_some_and(|e| now > e) {
@@ -242,7 +242,7 @@ fn copies(l: &Lock, yours: &BTreeMap<String, String>) -> Vec<Copies> {
             if !id.is_empty() {
                 by.entry(id).or_default().push(Copy {
                     revision: version("rev").or(version("narHash")),
-                    date: locked["lastModified"].as_u64(),
+                    date: locked_date(locked),
                     path: path.clone(),
                     instead,
                 });
@@ -332,6 +332,16 @@ fn line_of(text: &str, name: &str) -> Option<u32> {
     Some(at as u32 + 1)
 }
 
+/// When what a lock file pins was made, if that's known. Nix writes 0
+/// for a `path:` input with no time of its own, and a store path's files
+/// all say 1 (1970): neither is a date. Nothing pinned by a flake was made
+/// before 2001.
+pub(crate) fn locked_date(locked: &Json) -> Option<u64> {
+    locked["lastModified"]
+        .as_u64()
+        .filter(|d| *d > 1_000_000_000)
+}
+
 /// A flake with something wrong, for tests.
 pub fn sample() -> Flake {
     let text = "{\n  inputs = {\n    nixpkgs.url = \"github:NixOS/nixpkgs/nixos-25.11\";\n    tool.url = \"github:x/tool\";\n  };\n}\n";
@@ -392,6 +402,22 @@ mod tests {
             Some("inputs.tool.inputs.nixpkgs.follows = \"nixpkgs\";")
         );
         assert_eq!(f.worries(), 2);
+    }
+
+    #[test]
+    fn a_pin_made_in_1970_has_no_date() {
+        let date = |s: &str| locked_date(&serde_json::from_str(s).unwrap());
+        assert_eq!(date(r#"{"lastModified": 1782847189}"#), Some(1782847189));
+        assert_eq!(date(r#"{"lastModified": 0}"#), None);
+        assert_eq!(date(r#"{"lastModified": 1}"#), None);
+        assert_eq!(date(r#"{}"#), None);
+        // Nor is it called old.
+        let lock = r#"{"root": "root", "nodes": {
+            "root": {"inputs": {"nixpkgs": "nixpkgs"}},
+            "nixpkgs": {"original": {"type": "path", "path": "/nix/store/x-source"},
+                "locked": {"type": "path", "path": "/nix/store/x-source", "lastModified": 0}}}}"#;
+        let f = parse(lock, "", 1_796_947_200).unwrap();
+        assert_eq!((f.inputs[0].date, f.inputs[0].worry), (None, None));
     }
 
     #[test]

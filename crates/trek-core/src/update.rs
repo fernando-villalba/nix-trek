@@ -567,7 +567,7 @@ fn from_lock(text: &str) -> Result<Source, String> {
     Ok(Source {
         channel: channel.filter(known),
         revision: s(locked, "rev"),
-        date: locked["lastModified"].as_u64(),
+        date: crate::inputs::locked_date(locked),
         input: Some(Input {
             name: name.clone(),
             url,
