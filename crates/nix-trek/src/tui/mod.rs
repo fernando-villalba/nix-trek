@@ -1278,6 +1278,7 @@ mod tests {
             disk_bytes: 3 << 30,
             downloads: 2,
             after_cleanup_bytes: Some(1 << 29),
+            sources: vec!["VSCode_1.106.2_linux-x64.tar.gz".into()],
             compile: vec!["cuda-12".into()],
             written: 9,
             free_bytes: Some(1 << 30),
@@ -1285,7 +1286,7 @@ mod tests {
         answer(&mut a, update::Answer::Cost("rebuild".into(), Ok(c)));
         let s = render(&mut a, 137, 41);
         for want in [
-            "download       5.0 MiB",
+            "download       5.0 MiB and 1 file from elsewhere",
             "disk space     3.0 GiB at first",
             "after cleanup  about 512 MiB",
             "free now       1.0 GiB",

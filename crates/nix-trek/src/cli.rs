@@ -587,6 +587,9 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
                 for n in &c.compile {
                     let _ = writeln!(o, "{n}\t\t\tcompile");
                 }
+                for n in &c.sources {
+                    let _ = writeln!(o, "{n}\t\t\tsource");
+                }
             }
         }
         return o;
@@ -640,6 +643,14 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
             after.unwrap_or_default(),
             free.unwrap_or_default()
         );
+        if !c.sources.is_empty() {
+            let n = plural(c.sources.len() as u64, "file", "files");
+            let s = format!(
+                "plus {n} from elsewhere, size unknown: {}",
+                c.sources.join(", ")
+            );
+            let _ = writeln!(o, "{s}");
+        }
         if !c.fits() {
             let _ = writeln!(o, "{}", p.paint(Token::Warn, "▲ there isn't room for it"));
         }

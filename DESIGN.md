@@ -1500,8 +1500,11 @@ An update is **your next generation**, so that's where it is: the row
   disk space against what's free, and what this machine would compile.
   Nix's own `--dry-run` answers, with your caches. Of what it would build,
   most is small files NixOS writes for every machine; a recipe with source
-  code that doesn't call itself quick (`preferLocalBuild`) is compiling, and
-  only that is listed. 15 s, and it leaves recipes in the store (4,500 of
+  code that doesn't call itself quick (`preferLocalBuild`, or `dontBuild`:
+  made already, only put in place) is compiling, and only that is listed.
+  What no cache has and Nix would fetch from where it comes from (VS Code's
+  or NVIDIA's own download, source code to compile) has no size until it's
+  fetched: it's named and counted beside the download, never left out. 15 s, and it leaves recipes in the store (4,500 of
   them for a new release), which is why it asks first. The disk space is
   what's needed at first, since old versions stay beside new ones; "after
   cleanup" takes off what only system generations keep and the download has

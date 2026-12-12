@@ -22,6 +22,10 @@ pub struct Cost {
     /// deleted, and what it replaces with them. `None`: no telling.
     pub after_cleanup_bytes: Option<u64>,
     pub downloads: usize,
+    /// What Nix would get from elsewhere than a cache, by name: a
+    /// program's own download, source code. Its size is known only once
+    /// it's fetched, so it isn't in `download_bytes`.
+    pub sources: Vec<String>,
     /// What would be compiled here, by name.
     pub compile: Vec<String>,
     /// Small files NixOS writes for this machine alone; always quick.
@@ -103,17 +107,17 @@ pub fn cost(
         ..Cost::default()
     };
     for drv in &plan.built {
+        let name = || printable(name_of(base(drv)).trim_end_matches(".drv"));
         match what_kind(&recipe(drv)) {
-            Work::Compile => c
-                .compile
-                .push(printable(name_of(base(drv)).trim_end_matches(".drv"))),
-            // Source code, for what is compiled.
-            Work::Download => {}
+            Work::Compile => c.compile.push(name()),
+            Work::Download => c.sources.push(name()),
             Work::Small => c.written += 1,
         }
     }
-    c.compile.sort();
-    c.compile.dedup();
+    for v in [&mut c.compile, &mut c.sources] {
+        v.sort();
+        v.dedup();
+    }
     Ok(c)
 }
 
@@ -189,8 +193,9 @@ fn what_kind(recipe: &str) -> Work {
         return Work::Download;
     }
     let source = says("src", "/nix/store/") || says("srcs", "/nix/store/");
-    // Quick by its own account, or only a file with names filled in.
-    let quick = ["preferLocalBuild", "dontUnpack"]
+    // Quick by its own account, or only a file with names filled in, or
+    // something made already that is only put in place.
+    let quick = ["preferLocalBuild", "dontUnpack", "dontBuild"]
         .iter()
         .any(|k| says(k, "1") || has(&format!("\\\"{k}\\\":true")));
     match source && !quick {
@@ -277,6 +282,9 @@ mod tests {
         assert_eq!(what_kind(r#"[("text","hi")]"#), Work::Small);
         let fetch = r#"[("outputHash","sha256-x"),("src","/nix/store/s")]"#;
         assert_eq!(what_kind(fetch), Work::Download);
+        // VS Code: unpacked and put in place, not compiled.
+        let unpacked = r#"[("dontBuild","1"),("src","/nix/store/s")]"#;
+        assert_eq!(what_kind(unpacked), Work::Small);
         assert_eq!(what_kind(""), Work::Small);
     }
 

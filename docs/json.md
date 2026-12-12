@@ -370,7 +370,7 @@ it would take.
     "same": 20, "yours_same": 0, "kernel": ["6.18.66", "6.18.67"], "warnings": [], "problems": [], "broken_already": false
   },
   "cost": {"download_bytes": 340483768, "disk_bytes": 1484919930, "after_cleanup_bytes": 546308096, "downloads": 433,
-           "compile": [], "written": 186, "free_bytes": 543569944576},
+           "sources": [], "compile": [], "written": 186, "free_bytes": 543569944576},
   "cost_error": null
 }
 ```
@@ -393,6 +393,7 @@ it would take.
 | `cost_error` | why `cost` is `null` although `--cost` asked for it: it couldn't be worked out, or there is nothing to work out (your config wouldn't build, or gives what is running). The preview is still there. Otherwise `null` |
 | `cost.disk_bytes` | the download, unpacked |
 | `cost.after_cleanup_bytes` | about how much of that is left once old generations are deleted and cleaned up; `null` for `--rebuild` |
+| `cost.sources` | what Nix would get from elsewhere than a cache, by name (a program's own download, source code to compile); its size isn't known until it's fetched, so `download_bytes` and `disk_bytes` leave it out |
 | `cost.compile` | what this machine would have to compile, since no cache has it ready-made |
 | `cost.written` | small files NixOS makes for this machine alone |
 | `preview.rebuild` | with `--rebuild`, the rest of what would change; otherwise `null` |
@@ -582,7 +583,8 @@ Then services and files as `compare` has them, `kernel` (before, after),
 what NixOS would newly warn about (`warning`) and why it wouldn't build
 (`problem`), each with its text first, a line of kind `other` when
 something would change that nix-trek can't name, and with `--cost` the
-cost lines. Nothing at all means nothing would change. stderr says what it
+cost lines (`compile` and `source` by name). Nothing at all means nothing
+would change. stderr says what it
 comes to (nothing would change, it wouldn't build, or something it can't
 name), names the files Git doesn't know and, as the screen does, says
 whether your release gets no more updates and which newer one is out.

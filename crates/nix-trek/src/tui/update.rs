@@ -327,11 +327,15 @@ fn costs(u: &Update, p: &Preview) -> Vec<Row> {
         }
         Some(Ok(c)) => {
             let mut fact = |label: &'static str, value: String| rows.push(Row::Fact(label, value));
+            let sources = c.sources.len() as u64;
+            let elsewhere = plural(sources, "file from elsewhere", "files from elsewhere");
             fact(
                 "download",
-                match c.downloads {
-                    0 => "nothing".into(),
-                    _ => bytes(c.download_bytes),
+                match (c.downloads, sources) {
+                    (0, 0) => "nothing".into(),
+                    (_, 0) => bytes(c.download_bytes),
+                    (0, _) => format!("{elsewhere}, size unknown"),
+                    _ => format!("{} and {elsewhere}", bytes(c.download_bytes)),
                 },
             );
             fact(
@@ -389,7 +393,10 @@ pub fn fact_row(t: &Theme, label: &str, value: &str, w: usize) -> Line<'static> 
 /// What one of those means.
 pub fn fact_card(t: &Theme, label: &str, value: &str, w: usize) -> Vec<Line<'static>> {
     let what: &[&str] = match label {
-        "download" => &["What Nix would fetch. Anything you have already isn't counted."],
+        "download" => &[
+            "What Nix would fetch. Anything you have already isn't counted.",
+            "What no cache has, such as a program's own download or the source code of what is compiled, comes from elsewhere: its size isn't known until it's fetched, so only how many files there are is said, and the disk space leaves them out.",
+        ],
         "disk space" => &[
             "What it adds to the disk. The versions you have now stay beside the new ones, so that you can go back.",
             "Anything you have already isn't counted, and what you could clean up now makes no difference to it.",
