@@ -1484,6 +1484,12 @@ An update is **your next generation**, so that's where it is: the row
   For a flake it also lists the `.nix` files Nix silently leaves out because
   Git doesn't know them, each with the `git add` that adds it; one the
   config uses stops the preview, and the error names it.
+- **One answer.** A preview comes to one of four, decided once in
+  trek-core (`Preview::outcome`) for the app, the CLI and its JSON alike:
+  it wouldn't build, nothing would change, here is what would, or
+  something would change that nix-trek can't name (a user, a group, a
+  startup script). Piped, stderr says which, so no output never hides a
+  config that doesn't build.
 - **What it doesn't:** what packages need in turn, an update's
   settings, your own profile. Each needs much more of Nix.
 - **What it would take** (2026-12-11), on request: how much to download, the

@@ -383,6 +383,7 @@ it would take.
 | `targets` | what there is to preview |
 | `targets[].kind` | `latest` (of what you follow), `release` (a newer NixOS), `unstable` or `rebuild` |
 | `previewed`, `preview` | `null` when there was nothing to preview |
+| `outcome` | what the preview comes to: `would_not_build` (`problems` says why), `nothing` (a rebuild gives what is running, or an update the same packages), `listed` (what would change is listed) or `unnamed` (the system would change, but in nothing nix-trek can name: a user, a group or a startup script, say); `null` with no preview |
 | `changes[].old`, `.new` | `null`: not there before, or gone after |
 | `preview.machine` | which of a flake's machines it is about; `null` with channels |
 | `changes[].origin` | what asks for it, as in `installed`; `null` when that isn't known |
@@ -578,8 +579,11 @@ it by, version, the command that matched, description.
 `nixos`; a package without a version says `added` or `removed` instead.
 Then services and files as `compare` has them, `kernel` (before, after),
 what NixOS would newly warn about (`warning`) and why it wouldn't build
-(`problem`), each with its text first, and with `--cost` the cost lines.
-Nothing at all means nothing would change (stderr says so).
+(`problem`), each with its text first, a line of kind `other` when
+something would change that nix-trek can't name, and with `--cost` the
+cost lines. Nothing at all means nothing would change. stderr says what it
+comes to (nothing would change, it wouldn't build, or something it can't
+name) and names the files Git doesn't know.
 
 `nix-trek config` piped: file, line, setting, its value, and why it seems
 to do nothing (empty when it doesn't).

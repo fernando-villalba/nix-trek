@@ -1299,6 +1299,8 @@ pub struct PreviewDoc {
     /// The one that was previewed, by name; `null`: there was nothing to.
     pub previewed: Option<String>,
     pub preview: Option<crate::update::Preview>,
+    /// What the preview comes to; `null` with no preview.
+    pub outcome: Option<crate::update::Outcome>,
     /// What it would take, when asked for.
     pub cost: Option<crate::cost::Cost>,
     /// Why `cost` is missing although it was asked for: the preview stands.
@@ -1323,6 +1325,7 @@ impl PreviewDoc {
             schema: SCHEMA,
             check,
             previewed,
+            outcome: preview.as_ref().map(crate::update::Preview::outcome),
             preview,
             cost,
             cost_error,
@@ -1702,11 +1705,13 @@ mod contract {
                 "cost_error",
                 "have",
                 "latest",
+                "outcome",
                 "preview",
                 "previewed",
                 "targets",
             ],
         );
+        assert_eq!(v["outcome"], "nothing");
         // A failed --cost leaves the preview, and says why it's missing.
         assert!(v["preview"].is_object());
         assert!(v["cost"].is_null());

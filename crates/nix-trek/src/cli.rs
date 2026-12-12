@@ -13,6 +13,7 @@ use trek_core::rebuild::{Piece, PieceKind, What};
 use trek_core::report::{self, Limit, Warning};
 use trek_core::roots::{Category, RootKind};
 use trek_core::sharing::Sharing;
+use trek_core::update::{Kind, Outcome};
 use unicode_width::UnicodeWidthStr;
 
 use crate::style::{Painter, Token};
@@ -569,6 +570,9 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
             if let Some((old, new)) = &preview.kernel {
                 let _ = writeln!(o, "kernel\t{old}\t{new}\tkernel");
             }
+            if preview.outcome() == Outcome::Unnamed {
+                let _ = writeln!(o, "{UNNAMED}\t\t\tother");
+            }
             for (kind, said) in [
                 ("warning", &preview.warnings),
                 ("problem", &preview.problems),
@@ -606,11 +610,7 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
     } else if doc.check.latest == Some(true) {
         let _ = writeln!(o, "{}", p.paint(Token::Live, "✓ that's the latest"));
     }
-    let waiting = doc
-        .check
-        .targets
-        .iter()
-        .find(|t| t.kind == trek_core::update::Kind::Release);
+    let waiting = doc.check.targets.iter().find(|t| t.kind == Kind::Release);
     if let Some(t) = waiting.filter(|t| Some(&t.name) != doc.previewed.as_ref()) {
         let _ = writeln!(
             o,
@@ -624,6 +624,9 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
     if rebuild.is_some_and(|r| r.applied == Some(true)) {
         let s = "✓ you're running what your config says: a rebuild would change nothing";
         let _ = writeln!(o, "{}", p.paint(Token::Live, s));
+    } else if preview.outcome() == Outcome::Unnamed {
+        let s = format!("with a rebuild, {UNNAMED}: a user, a group or a startup script, say");
+        let _ = writeln!(o, "{}", p.paint(Token::Heading, s));
     } else {
         let n = plural(preview.changes.len() as u64, "package", "packages");
         let s = match rebuild {
@@ -713,6 +716,44 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
         let _ = writeln!(o, "{}", p.paint(Token::Warn, s));
     }
     o
+}
+
+const UNNAMED: &str = "something would change that nix-trek can't name";
+
+/// What goes to stderr beside a preview: why there is none, and, piped,
+/// what the columns can't say.
+pub fn preview_notes(doc: &report::PreviewDoc, asked: Kind, plain: bool) -> Vec<String> {
+    let mut out = Vec::new();
+    let check = &doc.check;
+    if doc.previewed.is_none() && (asked != Kind::Latest || plain) {
+        out.push(
+            match (asked, check.latest) {
+                (Kind::Release | Kind::Unstable, _) if !check.is_release() => {
+                    "this looks ahead from a NixOS release, and you don't follow one"
+                }
+                (Kind::Release, _) => "there is no newer release",
+                (Kind::Latest, Some(true)) => "you have the latest",
+                _ => "there is nothing to preview",
+            }
+            .into(),
+        );
+    }
+    let Some(preview) = doc.preview.as_ref().filter(|_| plain) else {
+        return out;
+    };
+    out.extend(match preview.outcome() {
+        Outcome::Nothing => Some("nothing would change".into()),
+        Outcome::WouldNotBuild => Some("your config wouldn't build".into()),
+        Outcome::Unnamed => Some(UNNAMED.into()),
+        Outcome::Listed => None,
+    });
+    for f in preview.rebuild.iter().flat_map(|r| &r.unknown_to_git) {
+        let add = commands::quote(f);
+        out.push(format!(
+            "Nix leaves out {f}: Git doesn't know it (git add {add})"
+        ));
+    }
+    out
 }
 
 fn version(v: &Option<String>) -> &str {
@@ -1667,5 +1708,42 @@ mod tests {
                 "kernel\t6.12.1\t6.12.2\tkernel",
             ]
         );
+    }
+
+    fn rebuild_doc(applied: Option<bool>, problems: &[&str]) -> report::PreviewDoc {
+        let preview = trek_core::update::Preview {
+            problems: problems.iter().map(|s| s.to_string()).collect(),
+            rebuild: Some(trek_core::rebuild::Rebuild {
+                applied,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let check = trek_core::update::Check::rebuild(&trek_core::installed::Config::File);
+        report::PreviewDoc::new(check, Some("rebuild".into()), Some(preview), None)
+    }
+
+    #[test]
+    fn a_piped_rebuild_says_what_it_comes_to() {
+        let p = Painter {
+            color: false,
+            truecolor: false,
+        };
+        let notes = |d: &report::PreviewDoc| preview_notes(d, Kind::Rebuild, true);
+        // The same system.
+        let same = rebuild_doc(Some(true), &[]);
+        assert_eq!(notes(&same), ["nothing would change"]);
+        assert_eq!(preview(&same, &p, true), "");
+        // A config that wouldn't build isn't "nothing would change".
+        let broken = rebuild_doc(None, &["my assertion"]);
+        assert_eq!(notes(&broken), ["your config wouldn't build"]);
+        assert_eq!(preview(&broken, &p, true), "my assertion\t\t\tproblem\n");
+        // A new group: something changes, though nothing can be named.
+        let group = rebuild_doc(Some(false), &[]);
+        assert_eq!(notes(&group), [UNNAMED]);
+        assert_eq!(preview(&group, &p, true), format!("{UNNAMED}\t\t\tother\n"));
+        let s = preview(&group, &p, false);
+        assert!(s.contains("with a rebuild, something would change"), "{s}");
+        assert!(!s.contains("0 packages"), "{s}");
     }
 }

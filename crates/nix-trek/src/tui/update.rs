@@ -9,7 +9,7 @@ use trek_core::history::package;
 use trek_core::installed::{Origin, Place};
 use trek_core::load::now;
 use trek_core::rebuild::{Piece, PieceKind, What};
-use trek_core::update::{self, Change, Check, Kind, Preview, Target};
+use trek_core::update::{self, Change, Check, Kind, Outcome, Preview, Target};
 use unicode_width::UnicodeWidthStr;
 
 use super::app::{App, Link, Msg, Row, View};
@@ -443,12 +443,12 @@ pub fn changes(p: &Preview, places: &[Place], past: bool) -> Vec<Row> {
     let changed_word = if past { "changed" } else { "would change" };
     let rebuild = p.rebuild.as_ref();
     if let Some(r) = rebuild {
-        let nothing = p.changes.is_empty() && r.pieces.is_empty() && p.kernel.is_none();
+        let unnamed = p.outcome() == Outcome::Unnamed;
         let s = match r.applied {
             Some(true) if past => "✓ exactly the same",
-            Some(false) if nothing && past => "they differ, but in nothing nix-trek can name",
+            _ if unnamed && past => "they differ, but in nothing nix-trek can name",
             Some(true) => "✓ nothing to rebuild: it's all running",
-            Some(false) if nothing => "something would change, but nothing nix-trek can name",
+            _ if unnamed => "something would change, but nothing nix-trek can name",
             _ => "",
         };
         if !s.is_empty() {

@@ -143,6 +143,42 @@ pub struct Preview {
     pub rebuild: Option<Rebuild>,
 }
 
+/// What a preview comes to, in one word. The app, the CLI and its JSON
+/// all say it from here, so they can't disagree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    /// Nix says it wouldn't build: `problems` says why.
+    WouldNotBuild,
+    /// Nothing would change: a rebuild gives what is running, or an
+    /// update the same packages.
+    Nothing,
+    /// What would change is listed.
+    Listed,
+    /// The system would change, but in nothing nix-trek can name: a user,
+    /// a group or a startup script, say.
+    Unnamed,
+}
+
+impl Preview {
+    pub fn outcome(&self) -> Outcome {
+        if !self.problems.is_empty() {
+            return Outcome::WouldNotBuild;
+        }
+        let pieces = self.rebuild.as_ref().is_some_and(|r| !r.pieces.is_empty());
+        let listed = !self.changes.is_empty() || self.kernel.is_some() || pieces;
+        // A rebuild knows whether the system changes at all; an update
+        // compares packages. (A rebuild with no answer about the system
+        // comes only with a problem.)
+        match self.rebuild.as_ref().and_then(|r| r.applied) {
+            Some(true) => Outcome::Nothing,
+            _ if listed => Outcome::Listed,
+            Some(false) => Outcome::Unnamed,
+            None => Outcome::Nothing,
+        }
+    }
+}
+
 impl Check {
     /// What can be known without asking anybody.
     pub fn rebuild(config: &Config) -> Check {
@@ -903,6 +939,35 @@ mod tests {
         assert_eq!(p.warnings, ["foo has been renamed"]);
         assert_eq!(p.problems, ["bar is gone"]);
         assert_eq!(p.changes[0].yours, Some(true));
+    }
+
+    #[test]
+    fn a_preview_comes_to_one_answer() {
+        let rebuild = |applied, pieces: Vec<crate::rebuild::Piece>| Preview {
+            rebuild: Some(Rebuild {
+                applied,
+                pieces,
+                ..Rebuild::default()
+            }),
+            ..Preview::default()
+        };
+        let piece = crate::rebuild::Piece {
+            kind: crate::rebuild::PieceKind::File,
+            name: "hosts".into(),
+            what: crate::rebuild::What::Changed,
+        };
+        assert_eq!(rebuild(Some(true), vec![]).outcome(), Outcome::Nothing);
+        assert_eq!(rebuild(Some(false), vec![piece]).outcome(), Outcome::Listed);
+        // A user or a group: the system changes, but nothing is listed.
+        assert_eq!(rebuild(Some(false), vec![]).outcome(), Outcome::Unnamed);
+        let mut broken = rebuild(None, vec![]);
+        broken.problems = vec!["my assertion".into()];
+        assert_eq!(broken.outcome(), Outcome::WouldNotBuild);
+        // An update compares packages.
+        let mut update = Preview::default();
+        assert_eq!(update.outcome(), Outcome::Nothing);
+        update.kernel = Some(("1".into(), "2".into()));
+        assert_eq!(update.outcome(), Outcome::Listed);
     }
 
     #[test]

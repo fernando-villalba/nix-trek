@@ -790,27 +790,10 @@ fn preview(run: &Run, kind: Kind, cost: bool) -> ExitCode {
         }
         _ => None,
     };
-    if previewed.is_none() && (kind != Kind::Latest || run.plain) && !run.json {
-        eprintln!(
-            "nix-trek: {}",
-            match (kind, check.latest) {
-                (Kind::Release | Kind::Unstable, _) if !check.is_release() => {
-                    "this looks ahead from a NixOS release, and you don't follow one"
-                }
-                (Kind::Release, _) => "there is no newer release",
-                (Kind::Latest, Some(true)) => "you have the latest",
-                _ => "there is nothing to preview",
-            }
-        );
-    }
     let doc = report::PreviewDoc::new(check, previewed, preview, cost);
-    if run.plain && !run.json {
-        let nothing = |p: &trek_core::update::Preview| {
-            let pieces = p.rebuild.as_ref().is_some_and(|r| !r.pieces.is_empty());
-            p.changes.is_empty() && !pieces
-        };
-        if doc.preview.as_ref().is_some_and(nothing) {
-            eprintln!("nix-trek: nothing would change");
+    if !run.json {
+        for n in cli::preview_notes(&doc, kind, run.plain) {
+            eprintln!("nix-trek: {n}");
         }
     }
     run.print(&doc, || cli::preview(&doc, &run.painter, run.plain));
