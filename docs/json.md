@@ -519,7 +519,7 @@ many days ago.
 
 | Field | Meaning |
 |---|---|
-| `frees_bytes` | what would leave the store: everything garbage, and what only the selected generations keep |
+| `frees_bytes` | what would leave the store: everything garbage, and what only the selected generations and projects keep |
 | `steps[].kind` | `remove_links`, `delete_generations`, `boot_menu` or `collect`, in the order they would run; use it rather than `what` |
 | `generations[].kept` | why it is never deleted: `in_use` (its profile points to it and, for the system, it runs), `starts_next` (the system profile points to it while another runs, so NixOS starts it at the next restart), `running` or `booted`; `null` when it may be |
 | `generations[].selected` | whether this cleanup would delete it |
@@ -604,8 +604,10 @@ and paths. `why`: `path`, `garbage`, `kept_by`, `route` and `used_by` lines.
 `--color always` gives the text people read, even when piped.
 
 `nix-trek cleanup` piped: lines that start with `frees` (bytes, paths),
-`step` (what, command) or `generation` (profile, number, `goes`, `could_go`
-or `stays`, created, frees-alone bytes).
+`step` (what, command), `project` (folder, an empty column, `goes` or
+`could_go`, made, frees-alone bytes) or `generation` (profile, number,
+`goes`, `could_go` or `stays`, created, frees-alone bytes). The empty column
+keeps a project's columns in line with a generation's.
 
 `nix-trek shared` piped: group bytes, path count, biggest path, kept-by
 summary.
