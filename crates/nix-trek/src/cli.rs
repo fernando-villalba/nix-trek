@@ -1041,14 +1041,20 @@ pub fn cleanup(
     let letting = doc.projects.iter().any(|p| p.selected);
     let menu = (doc.steps.iter()).any(|s| s.kind == trek_core::cleanup::StepKind::BootMenu);
     let deletes_nothing = doc.frees_paths == 0 && going == 0 && !letting;
-    if deletes_nothing && !menu {
+    if deletes_nothing && !menu && !doc.finishes_stopped {
         let _ = writeln!(
             o,
             "{}",
             p.paint(Token::Heading, "Nothing to clean up: everything is needed.")
         );
     } else {
-        let _ = if deletes_nothing {
+        let _ = if deletes_nothing && doc.finishes_stopped {
+            writeln!(
+                o,
+                "{}",
+                p.paint(Token::Heading, "A cleanup would finish the last one.")
+            )
+        } else if deletes_nothing {
             writeln!(
                 o,
                 "{}",
@@ -1068,12 +1074,12 @@ pub fn cleanup(
                 )
             )
         };
-        if doc.boot_menu_behind {
-            let _ = writeln!(
-                o,
-                "{}",
-                p.paint(Token::Muted, trek_core::cleanup::MENU_BEHIND)
-            );
+        let notes = [
+            (doc.finishes_stopped, trek_core::cleanup::UNFINISHED),
+            (doc.boot_menu_behind, trek_core::cleanup::MENU_BEHIND),
+        ];
+        for (_, s) in notes.into_iter().filter(|(on, _)| *on) {
+            let _ = writeln!(o, "{}", p.paint(Token::Muted, s));
         }
         for (i, s) in doc.steps.iter().enumerate() {
             let _ = writeln!(o, "\n  {}  {}", i + 1, s.what);
@@ -1749,6 +1755,7 @@ mod tests {
             frees_paths: 0,
             steps: vec![],
             boot_menu_behind: false,
+            finishes_stopped: false,
             generations,
             projects: vec![],
         };

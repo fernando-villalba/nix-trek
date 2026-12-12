@@ -1413,6 +1413,9 @@ pub struct CleanupDoc {
     /// An earlier cleanup deleted generations of the system but couldn't
     /// take them out of the boot menu: this one brings it up to date first.
     pub boot_menu_behind: bool,
+    /// The last cleanup was stopped while Nix was deleting from the store:
+    /// this one finishes it. What that frees isn't known.
+    pub finishes_stopped: bool,
     /// The generations that could go too.
     pub generations: Vec<CleanupGeneration>,
     /// The projects that could let go of what they built.
@@ -1478,6 +1481,7 @@ pub fn cleanup_doc(
         frees_bytes: plan.bytes,
         frees_paths: plan.paths.len(),
         boot_menu_behind: plan.menu_behind,
+        finishes_stopped: plan.unfinished,
         steps: plan
             .steps
             .iter()

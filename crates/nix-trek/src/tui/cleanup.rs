@@ -579,6 +579,7 @@ pub fn offer(p: &Plan) -> String {
             plural(p.generations as u64, "generation", "generations")
         ),
         0 if p.links > 0 => format!("remove {}", plural(p.links as u64, "link", "links")),
+        0 if p.deletes_nothing() && p.unfinished => "finish the last cleanup".into(),
         0 if p.deletes_nothing() => "bring the boot menu up to date".into(),
         b => format!("free {}", bytes(b)),
     }
@@ -606,6 +607,9 @@ pub fn card(t: &Theme, p: &Plan, w: usize) -> Vec<Line<'static>> {
         say("Everything in the store is needed by something, so there's nothing to delete.");
         say("Older generations keep things too. Tick some, and what only they need can go.");
         return out;
+    }
+    if p.unfinished {
+        say(cleanup::UNFINISHED);
     }
     if p.menu_behind {
         say(cleanup::MENU_BEHIND);
@@ -804,6 +808,7 @@ fn lately(p: &Plan) -> Option<String> {
 
 fn confirm(t: &Theme, p: &Plan, w: usize) -> Vec<Line<'static>> {
     let frees = match p.bytes {
+        _ if p.deletes_nothing() && p.unfinished => "Finishes the last cleanup".to_string(),
         _ if p.deletes_nothing() => "Deletes nothing".to_string(),
         0 => "Frees no space by itself".to_string(),
         b => format!("Frees {}", bytes(b)),
@@ -821,6 +826,9 @@ fn confirm(t: &Theme, p: &Plan, w: usize) -> Vec<Line<'static>> {
         Span::styled(frees, t.heading()),
         Span::styled(format!("   {what}"), t.muted()),
     ])];
+    if p.unfinished {
+        out.extend(text(cleanup::UNFINISHED, t.muted(), w));
+    }
     if p.menu_behind {
         out.extend(text(cleanup::MENU_BEHIND, t.muted(), w));
     }
@@ -849,7 +857,7 @@ fn confirm(t: &Theme, p: &Plan, w: usize) -> Vec<Line<'static>> {
             ]));
         }
     }
-    if !p.deletes_nothing() {
+    if !p.deletes_nothing() || p.unfinished {
         out.push(Line::from(""));
         out.extend(text(
             "What you have installed isn't touched. The rest can be downloaded or built again.",
@@ -953,7 +961,7 @@ fn over(
     w: usize,
 ) -> Vec<Line<'static>> {
     let f = match r {
-        Ok(_) if p.deletes_nothing() && p.boot_menu() => {
+        Ok(_) if p.deletes_nothing() && !p.unfinished => {
             return vec![Line::from(vec![
                 Span::styled("✓ ", t.live()),
                 Span::styled("The boot menu is up to date.", t.heading()),
@@ -969,10 +977,15 @@ fn over(
                 Some(b) => format!("Your Nix store is {} now.", bytes(b)),
                 None => "Measuring your Nix store…".into(),
             };
+            // What Nix had half deleted can't be counted.
+            let head = match done.paths {
+                0 if p.unfinished => "The last cleanup is finished".to_string(),
+                _ => format!("{} freed", bytes(done.bytes)),
+            };
             return vec![
                 Line::from(vec![
                     Span::styled("✓ ", t.live()),
-                    Span::styled(format!("{} freed", bytes(done.bytes)), t.heading()),
+                    Span::styled(head, t.heading()),
                 ]),
                 Line::from(""),
                 Line::from(format!("{what} deleted.")),

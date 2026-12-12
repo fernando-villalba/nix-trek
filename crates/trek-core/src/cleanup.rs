@@ -439,8 +439,14 @@ pub struct Plan {
     /// An earlier cleanup left the boot menu behind: this one catches it up
     /// first.
     pub menu_behind: bool,
-    /// Remember when the boot menu falls behind, until it's caught up.
-    track_menu: bool,
+    /// An earlier cleanup was stopped while Nix was deleting from the store:
+    /// what it had started on may still be on disk, and this one finishes
+    /// it. Nix drops a path from its database before deleting its files,
+    /// so nothing else can tell.
+    pub unfinished: bool,
+    /// Where to keep notes of what a cleanup that ends part way leaves to
+    /// do: nix-trek's cache. None keeps none (a test's plan).
+    notes: Option<PathBuf>,
     /// Each of those paths' size, by name: what progress is measured in.
     sizes: HashMap<String, u64>,
 }
@@ -450,12 +456,14 @@ impl Plan {
         self.steps.iter().any(|s| s.sudo)
     }
 
-    /// Nothing to do at all: nothing to delete, and no boot menu to catch up.
+    /// Nothing to do at all: nothing to delete, no boot menu to catch up,
+    /// no cleanup to finish.
     pub fn is_empty(&self) -> bool {
-        self.deletes_nothing() && !self.boot_menu()
+        self.deletes_nothing() && !self.boot_menu() && !self.unfinished
     }
 
-    /// Nothing goes: neither from the store, nor a generation or a link.
+    /// Nothing that can be named goes: neither from the store, nor a
+    /// generation or a link.
     pub fn deletes_nothing(&self) -> bool {
         self.paths.is_empty() && self.generations == 0 && self.links == 0
     }
@@ -464,6 +472,10 @@ impl Plan {
         self.steps.iter().any(|s| s.kind == StepKind::BootMenu)
     }
 }
+
+/// What a cleanup finishes when the last was stopped part way.
+pub const UNFINISHED: &str = "The last cleanup was stopped while Nix was deleting, so some of what \
+     it had started on may still be on disk. This deletes it too.";
 
 /// Why a cleanup writes the boot menu when it's behind.
 pub const MENU_BEHIND: &str = "An earlier cleanup deleted generations of the system but didn't \
@@ -487,10 +499,23 @@ pub fn plan(l: &Loaded, history: &[Profile], ticked: &[&Choice], projects: &[&Pr
         (true, false) => Menu::Fresh,
         (true, true) => Menu::Behind,
     };
+    let notes = crate::installed::cache_dir();
     Plan {
-        track_menu: menu != Menu::None,
+        unfinished: notes.as_ref().is_some_and(|d| d.join(COLLECTING).exists()),
+        notes,
         ..plan_full(l, history, ticked, projects, menu)
     }
+}
+
+/// The note that a cleanup is deleting from the store, until it has.
+const COLLECTING: &str = "collecting";
+
+/// Whether nix-trek may write its notes: root's files have no place in
+/// somebody's home (`sudo -E`).
+fn may_write_notes() -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let home = std::env::var_os("HOME").and_then(|h| std::fs::metadata(h).ok());
+    home.is_some_and(|h| h.uid() == crate::system::effective_uid())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -502,10 +527,7 @@ enum Menu {
     Behind,
 }
 
-/// Where that is remembered.
-fn menu_note() -> Option<PathBuf> {
-    Some(crate::installed::cache_dir()?.join("boot-menu-behind"))
-}
+const MENU_NOTE: &str = "boot-menu-behind";
 
 /// Everywhere it could be: with sudo, also where the one who typed it would
 /// have it.
@@ -515,9 +537,10 @@ fn menu_notes() -> Vec<PathBuf> {
         let users = std::fs::read_to_string("/etc/passwd").ok()?;
         let line = users.lines().find(|l| l.split(':').next() == Some(&who))?;
         let home = line.split(':').nth(5)?;
-        Some(Path::new(home).join(".cache/nix-trek/boot-menu-behind"))
+        Some(Path::new(home).join(".cache/nix-trek").join(MENU_NOTE))
     };
-    menu_note().into_iter().chain(theirs()).collect()
+    let mine = crate::installed::cache_dir().map(|d| d.join(MENU_NOTE));
+    mine.into_iter().chain(theirs()).collect()
 }
 
 /// Not cleared by a rebuild, which may have failed at the menu too: only by
@@ -541,18 +564,7 @@ fn owed(note: &Path) -> bool {
     }
 }
 
-/// These generations are about to go: the menu falls behind if they do.
-fn note_going(links: &[String]) {
-    // Root's files have no place in somebody's home.
-    use std::os::unix::fs::MetadataExt;
-    let home = std::env::var_os("HOME").and_then(|h| std::fs::metadata(h).ok());
-    if let Some(note) = menu_note()
-        && home.is_some_and(|h| h.uid() == crate::system::effective_uid())
-    {
-        let _ = add_to(&note, links);
-    }
-}
-
+/// Adds these lines to a note, which is there from then on.
 fn add_to(note: &Path, links: &[String]) -> std::io::Result<()> {
     use std::io::Write;
     if let Some(dir) = note.parent() {
@@ -572,8 +584,9 @@ fn add_to(note: &Path, links: &[String]) -> std::io::Result<()> {
 }
 
 /// The menu has been written.
-fn menu_caught_up() {
-    for note in menu_notes() {
+fn menu_caught_up(notes: &Path) {
+    let mine = notes.join(MENU_NOTE);
+    for note in std::iter::once(mine).chain(menu_notes()) {
         let _ = std::fs::remove_file(note);
     }
 }
@@ -766,11 +779,18 @@ impl Job {
             if self.stopping() {
                 return Err(fail(true, String::new()));
             }
-            let menu = plan.track_menu && plan.boot_menu();
-            if menu && step.deletes_from(SYSTEM) {
-                // Before rather than after, so that nothing can come
-                // between.
-                note_going(&step.links());
+            let notes = plan.notes.as_deref();
+            let menu = notes.filter(|_| plan.boot_menu());
+            let collect = notes.filter(|_| step.kind == StepKind::Collect);
+            // Before rather than after, so that nothing can come between:
+            // what is about to go, which puts the menu behind once it has;
+            // and that Nix is deleting, which it may not finish.
+            let write = may_write_notes();
+            if let Some(d) = menu.filter(|_| write && step.deletes_from(SYSTEM)) {
+                let _ = add_to(&d.join(MENU_NOTE), &step.links());
+            }
+            if let Some(d) = collect.filter(|_| write) {
+                let _ = add_to(&d.join(COLLECTING), &[]);
             }
             if let Err(e) = self.run_step(plan, step, sudo) {
                 // Only the last step can be cut short; another that fails
@@ -778,8 +798,11 @@ impl Job {
                 let cut = self.stopping() && step.kind == StepKind::Collect;
                 return Err(fail(cut, e));
             }
-            if menu && step.kind == StepKind::BootMenu {
-                menu_caught_up();
+            if let Some(d) = menu.filter(|_| step.kind == StepKind::BootMenu) {
+                menu_caught_up(d);
+            }
+            if let Some(d) = collect {
+                let _ = std::fs::remove_file(d.join(COLLECTING));
             }
         }
         let mut p = self.progress.lock().unwrap();
@@ -1344,6 +1367,32 @@ mod tests {
         let p = Job::default().run(&plan, Sudo::No).unwrap();
         assert_eq!((p.bytes, p.paths, p.step), (42, 1, 2));
         assert_eq!(p.gone.len(), 1);
+    }
+
+    #[test]
+    fn a_cleanup_stopped_while_collecting_is_remembered() {
+        let dir = std::env::temp_dir().join(format!("trek-notes-{}", std::process::id()));
+        let note = dir.join(COLLECTING);
+        let plan = |script: &str| Plan {
+            steps: vec![sh(StepKind::Collect, script)],
+            notes: Some(dir.clone()),
+            ..Plan::default()
+        };
+        // Nix has started deleting when it's stopped, or fails.
+        let f = Job::default().run(&plan("exit 1"), Sudo::No);
+        assert!(f.is_err() && note.exists());
+        // Until a cleanup has deleted all it would.
+        let ok = format!("test -e {}", note.display());
+        Job::default().run(&plan(&ok), Sudo::No).unwrap();
+        assert!(!note.exists());
+        // A plan of a test's keeps no notes.
+        let quiet = Plan {
+            steps: vec![sh(StepKind::Collect, "exit 1")],
+            ..Plan::default()
+        };
+        assert!(Job::default().run(&quiet, Sudo::No).is_err());
+        assert!(!note.exists());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
