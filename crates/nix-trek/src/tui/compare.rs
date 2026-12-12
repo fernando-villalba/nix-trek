@@ -40,7 +40,8 @@ impl App {
     }
 
     /// Which generation the selected one would be compared with: the marked
-    /// one, else the one in use, else the one before.
+    /// one, else the one in use, else the one before, else (the oldest) the
+    /// one after.
     pub fn compare_with(&self) -> Option<&Generation> {
         let Some(Row::Gen(row)) = self.selected_row() else {
             return None;
@@ -49,10 +50,12 @@ impl App {
         let this = p.generations.get(row.index)?;
         let other = |g: &&Generation| g.number != this.number;
         let marked = p.generations.iter().find(|g| self.is_marked(g));
+        let newer = || p.generations.get(row.index.checked_sub(1)?);
         marked
             .filter(other)
             .or(p.current().filter(other))
             .or(p.generations.get(row.index + 1))
+            .or_else(newer)
     }
 
     /// `d`: how the selected generation differs from another.

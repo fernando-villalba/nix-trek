@@ -1312,6 +1312,20 @@ mod tests {
     }
 
     #[test]
+    fn the_oldest_in_use_compares_with_the_next_newer() {
+        let mut a = App::new_with(trek_core::fixture::loaded(), Theme::new(true, true));
+        a.rebuild_rows();
+        press(&mut a, KeyCode::Char('3'));
+        // Gone back to 1, the oldest, and selected it.
+        for g in &mut a.history[0].generations {
+            g.current = g.number == 1;
+        }
+        press(&mut a, KeyCode::Down);
+        assert_eq!(a.selected_generation().map(|(_, g)| g.number), Some(1));
+        assert_eq!(a.compare_with().map(|g| g.number), Some(2));
+    }
+
+    #[test]
     fn generations_compare_and_say_how_to_go_back() {
         let mut a = App::new_with(
             trek_core::fixture::with_old_generation(),
