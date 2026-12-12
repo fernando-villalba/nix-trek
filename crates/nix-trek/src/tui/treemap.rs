@@ -342,8 +342,9 @@ impl Strip {
 
 /// A path's name and shorter ones, for a box it may not fit.
 fn names(full: &str) -> Vec<String> {
-    let (name, version) = package(full);
-    let mut v = vec![full.to_string(), format!("{name} {version}"), name];
+    let (name, _) = package(full);
+    // The part it is stays with the version; the name alone, last.
+    let mut v = vec![full.to_string(), super::home::label(full), name];
     // A long hash-like version is no use in a box.
     if full.width() > 26 {
         v.remove(0);

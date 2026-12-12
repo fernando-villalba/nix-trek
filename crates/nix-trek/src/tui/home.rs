@@ -508,6 +508,17 @@ pub fn bar(t: &Theme, parts: &[(f64, Style)], w: usize) -> Vec<Span<'static>> {
     out
 }
 
+/// A store path by its package's name and version, keeping what part of it
+/// it is: `sqlite-3.50.4-doc` → `sqlite 3.50.4-doc`, never `sqlite 3.50.4`,
+/// which is another path.
+pub fn label(full: &str) -> String {
+    let (name, version) = package(full);
+    match full.strip_prefix(&format!("{name}-")) {
+        Some(rest) if !version.is_empty() => format!("{name} {rest}"),
+        _ => full.to_string(),
+    }
+}
+
 /// The first of `ids` (biggest first), with bars, in as many columns as fit.
 pub fn biggest_panel(f: &mut Frame, t: &Theme, d: &Loaded, title: &str, ids: &[u32], area: Rect) {
     let b = block(t, title_line(t, title, ""));
@@ -534,8 +545,7 @@ pub fn biggest_panel(f: &mut Frame, t: &Theme, d: &Loaded, title: &str, ids: &[u
             .map(|&p| {
                 let size = s.nar_size[p as usize];
                 let style = state_style(t, d.analysis.mask[p as usize]);
-                let (name, version) = package(s.display_name(p));
-                let label = ellipsize(&format!("{name} {version}"), name_w);
+                let label = ellipsize(&label(s.display_name(p)), name_w);
                 let mut v = vec![Span::raw(format!("{label:<name_w$} "))];
                 v.extend(bar(t, &[(size as f64 / max, style)], bar_w));
                 v.push(Span::raw(format!(" {:>9}", bytes(size))));
@@ -752,5 +762,13 @@ mod tests {
         );
         let s = at(20);
         assert!(!s.contains("version") && !s.contains('…'), "{s}");
+    }
+
+    #[test]
+    fn a_part_of_a_package_is_called_that_part() {
+        assert_eq!(label("sqlite-3.50.4-doc"), "sqlite 3.50.4-doc");
+        assert_eq!(label("bind-9.20.23-host"), "bind 9.20.23-host");
+        assert_eq!(label("git-2.51.2"), "git 2.51.2");
+        assert_eq!(label("nix-info"), "nix-info");
     }
 }
