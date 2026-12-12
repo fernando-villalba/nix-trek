@@ -77,7 +77,7 @@ impl Update {
     }
 
     /// A rebuild is always there to preview; the rest, once found.
-    fn targets(&self) -> Vec<Target> {
+    pub(super) fn targets(&self) -> Vec<Target> {
         let mut v = vec![Target::rebuild()];
         if let Some(Ok(c)) = &self.check {
             v.extend(c.targets.iter().cloned());
@@ -1029,6 +1029,11 @@ pub fn target_card(app: &App, i: usize, w: usize) -> Vec<CardLine<'static>> {
             }
         }
         out.push(CardLine::from(""));
+        // An update, not your own edits: say it can be undone.
+        if !rebuild {
+            let back = "The generation you have now stays, so you can go back to it.";
+            out.extend(text(t, back, w));
+        }
         out.extend(text(t, "To do it yourself: c has the commands.", w));
         return out;
     }

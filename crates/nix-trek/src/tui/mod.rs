@@ -1837,6 +1837,18 @@ mod tests {
         };
         let done = update::Answer::Preview("nixos-25.11".into(), Ok(p));
         answer(&mut a, done);
+        // Its card says it can be undone.
+        let targets = a.update.targets();
+        let i = targets
+            .iter()
+            .position(|t| t.name == "nixos-25.11")
+            .unwrap();
+        let card = update::target_card(&a, i, 40);
+        let card: Vec<String> = card.iter().map(|l| l.line.to_string()).collect();
+        assert!(
+            card.join(" ").contains("so you can go back to it"),
+            "{card:?}"
+        );
         let s = render(&mut a, 137, 41);
         for want in [
             "needs a restart: kernel 6.12 → 6.18",
