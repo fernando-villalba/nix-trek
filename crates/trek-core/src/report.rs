@@ -153,14 +153,17 @@ pub fn status(l: &Loaded) -> Status {
     });
 
     let system_generation = l.system.nixos.then(|| {
+        // Generations alike share a path: the one the profile points to,
+        // else the newest, is the one that was switched to.
         let gen_of = |store_path: &Option<String>| -> Option<u32> {
             let sp = store_path.as_ref()?;
-            l.roots.iter().find_map(|r| match r.kind {
+            let alike = l.roots.iter().filter_map(|r| match r.kind {
                 crate::roots::RootKind::SystemGeneration { generation } if &r.target == sp => {
-                    Some(generation)
+                    Some((r.current, generation))
                 }
                 _ => None,
-            })
+            });
+            alike.max().map(|(_, generation)| generation)
         };
         let profile = l.roots.iter().find_map(|r| match r.kind {
             crate::roots::RootKind::SystemGeneration { generation } if r.current => {
@@ -1093,6 +1096,20 @@ mod shared_tests {
             (g.current, g.booted, g.profile),
             (Some(2), Some(1), Some(3))
         );
+    }
+
+    #[test]
+    fn the_running_generation_of_two_alike_is_the_newer() {
+        // Undoing a change and switching again makes a twin of an old one.
+        let mut l = crate::fixture::loaded();
+        let twin = crate::roots::classify(
+            "/nix/var/nix/profiles/system-3-link",
+            l.roots[1].target.clone(),
+            &l.ctx,
+        );
+        l.roots.push(twin);
+        let g = status(&l).system_generation.unwrap();
+        assert_eq!(g.current, Some(3));
     }
 
     #[test]
