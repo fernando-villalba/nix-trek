@@ -287,6 +287,9 @@ struct Painted {
     ink: Color,
     /// Without colour: what fills the box.
     fill: &'static str,
+    /// The box the cursor is on: without colour it is reversed, as the
+    /// selected row is, since lighting it up is all colour.
+    lit: bool,
     /// The name, and shorter ones for when it doesn't fit.
     names: Vec<String>,
     size: String,
@@ -620,6 +623,7 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
                 color,
                 ink,
                 fill: state.fill(),
+                lit: is,
                 names: match p {
                     Some(p) => names(&trek_core::report::called(d, *p)),
                     None => {
@@ -648,11 +652,17 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
             let (a, b) = (px[y * 2 * w + x], px[(y * 2 + 1) * w + x]);
             let col = |i: usize| painted[i].color;
             if !t.color {
-                let sym = match (a, b) {
-                    (Some(i), Some(_)) | (Some(i), None) => painted[i].fill,
-                    _ => " ",
-                };
-                cell.set_symbol(sym);
+                match (a, b) {
+                    (Some(i), _) if painted[i].lit => {
+                        cell.set_symbol(" ").modifier.insert(Modifier::REVERSED);
+                    }
+                    (Some(i), _) => {
+                        cell.set_symbol(painted[i].fill);
+                    }
+                    _ => {
+                        cell.set_symbol(" ");
+                    }
+                }
                 continue;
             }
             match (a, b) {
@@ -684,6 +694,8 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
         }
         let style = if t.color {
             Style::new().fg(p.ink).bg(p.color)
+        } else if p.lit {
+            Style::new().add_modifier(Modifier::REVERSED)
         } else {
             Style::new()
         };
@@ -878,6 +890,35 @@ mod tests {
         let buf = term.backend().buffer();
         let text: String = buf.content.iter().map(|c| c.symbol()).collect();
         assert!(text.contains("kept · 117 KiB"), "{text}");
+    }
+
+    #[test]
+    fn without_colour_the_lit_box_is_reversed() {
+        use ratatui::Terminal;
+        use ratatui::backend::TestBackend;
+        let d = trek_core::fixture::loaded();
+        let s = &d.snapshot;
+        let named = |n: &str| (0..s.len() as u32).find(|&p| s.base_name(p).ends_with(n));
+        let (ff, cow) = (
+            named("firefox-146.0").unwrap(),
+            named("cowsay-3.8.4").unwrap(),
+        );
+        let groups = vec![group(&d, "kept", false, [ff, cow].into_iter())];
+        let t = Theme::new(false, false);
+        let mut term = Terminal::new(TestBackend::new(60, 12)).unwrap();
+        let hi = Highlight {
+            path: Some(ff),
+            ..Highlight::default()
+        };
+        term.draw(|f| draw(f, &t, &d, f.area(), &groups, hi))
+            .unwrap();
+        let buf = term.backend().buffer();
+        let reversed = |c: &ratatui::buffer::Cell| c.modifier.contains(Modifier::REVERSED);
+        let lit: Vec<_> = buf.content.iter().filter(|c| reversed(c)).collect();
+        assert!(lit.len() > 10, "{buf:?}");
+        // Its name too, so it can be read.
+        let text: String = lit.iter().map(|c| c.symbol()).collect();
+        assert!(text.contains("firefox"), "{text}");
     }
 
     /// A store of 600 paths, `busy-0` to `busy-599`, as two sides: garbage
