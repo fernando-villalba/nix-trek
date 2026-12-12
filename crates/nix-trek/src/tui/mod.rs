@@ -3056,6 +3056,35 @@ mod tests {
     }
 
     #[test]
+    fn a_read_that_needs_a_download_offers_to_fetch_it_when_it_can() {
+        let mut a = app();
+        a.config = Some(trek_core::installed::Config::File);
+        press(&mut a, KeyCode::Char('5'));
+        let needs = "it needs github:a/b, which isn't on this machine yet, and so on";
+        let links = |a: &App| {
+            let has = |l: app::Link| a.level().rows.contains(&app::Row::Link(l));
+            (has(app::Link::FetchAndRead), has(app::Link::ReadConfig))
+        };
+        a.yours.error = Some(needs.into());
+        a.rebuild_rows();
+        assert_eq!(links(&a), (true, true));
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("fetch what it needs and read again"), "{s}");
+        // While a reading is under way: what it's doing, not links that
+        // would do nothing.
+        a.yours.reading = true;
+        a.yours.fetching = true;
+        a.rebuild_rows();
+        assert_eq!(links(&a), (false, false));
+        assert!(render(&mut a, 137, 41).contains("fetching what it needs, then reading it"));
+        // Any other error: only reading again.
+        a.yours.reading = false;
+        a.yours.error = Some("undefined variable 'foo'".into());
+        a.rebuild_rows();
+        assert_eq!(links(&a), (false, true));
+    }
+
+    #[test]
     fn headings_and_long_lists_open_and_close() {
         let mut a = app();
         a.config = Some(trek_core::installed::Config::File);

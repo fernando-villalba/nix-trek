@@ -1008,7 +1008,7 @@ fn link_row<'a>(cx: &RowCtx<'a>, link: &Link) -> Line<'a> {
             ("read your config again", String::new())
         }
         Link::ReadConfig => ("see which of these you asked for", String::new()),
-        Link::FetchAndRead => ("fetch what it needs, then read it again", String::new()),
+        Link::FetchAndRead => ("fetch what it needs and read again", String::new()),
         Link::AllFound(shown, all) if shown == all => ("show them all", count(*all as u64)),
         // Only so many rows: it says how many of them.
         Link::AllFound(shown, all) => (

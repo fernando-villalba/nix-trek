@@ -31,6 +31,8 @@ pub struct Page {
     /// doesn't jump while it's read again.
     pub error: Option<String>,
     pub reading: bool,
+    /// The reading under way may download what it needs (asked for).
+    pub fetching: bool,
     /// When the last reading began.
     pub tried: Option<SystemTime>,
     /// The times on the files known then: after a failure, one edited since
@@ -191,6 +193,7 @@ impl App {
             return;
         }
         self.yours.begin(SystemTime::now());
+        self.yours.fetching = downloads;
         let tx = self.tx.clone();
         std::thread::spawn(move || {
             let read = read_config_with(&config, downloads);
@@ -360,10 +363,15 @@ pub fn rows(page: &Page, has_config: bool, ask: bool, fold: bool) -> Vec<Row> {
     let mut rows = Vec::new();
     if let Some(e) = &page.error {
         rows.push(Row::Said(e.clone()));
-        if trek_core::installed::needs_download(e) {
-            rows.push(Row::Link(Link::FetchAndRead));
+        // While it's read again, what it says then is the next thing.
+        if page.reading {
+            rows.push(Row::Note(reading_note(page).into()));
+        } else {
+            if trek_core::installed::needs_download(e) {
+                rows.push(Row::Link(Link::FetchAndRead));
+            }
+            rows.push(Row::Link(Link::ReadConfig));
         }
-        rows.push(Row::Link(Link::ReadConfig));
         rows.push(Row::Note(String::new()));
     }
     // What's odd comes first, whatever it is.
@@ -410,9 +418,9 @@ pub fn rows(page: &Page, has_config: bool, ask: bool, fold: bool) -> Vec<Row> {
     let Some(c) = &page.read else {
         if !has_config {
             rows.push(Row::Note("there is no NixOS config to read".into()));
-        } else if page.reading {
+        } else if page.reading && page.error.is_none() {
             gap(&mut rows);
-            rows.push(Row::Note("reading your config…".into()));
+            rows.push(Row::Note(reading_note(page).into()));
         } else if page.error.is_none() && ask {
             gap(&mut rows);
             rows.push(Row::Link(Link::ReadConfig));
@@ -470,6 +478,15 @@ pub fn rows(page: &Page, has_config: bool, ask: bool, fold: bool) -> Vec<Row> {
         rows.extend(missing.map(|m| Row::Note(m.describe().into())));
     }
     rows
+}
+
+/// What a reading under way says: one that downloads first can take a
+/// while, and says so.
+fn reading_note(page: &Page) -> &'static str {
+    match page.fetching {
+        true => "fetching what it needs, then reading it…",
+        false => "reading your config…",
+    }
 }
 
 /// The width of the names.

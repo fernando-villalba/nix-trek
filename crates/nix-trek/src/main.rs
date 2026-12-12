@@ -236,10 +236,15 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
         "status" => Cmd::Status {
             watch: given("watch"),
         },
-        "installed" => Cmd::Installed {
-            config: !given("no-config"),
-            fetch: given("fetch"),
-        },
+        "installed" => {
+            let (config, fetch) = (!given("no-config"), given("fetch"));
+            if fetch && !config {
+                return Err(
+                    "--fetch is for reading your config, which --no-config leaves out".into(),
+                );
+            }
+            Cmd::Installed { config, fetch }
+        }
         "find" => {
             let query = words.by_ref().collect::<Vec<_>>().join(" ");
             let update = given("update");

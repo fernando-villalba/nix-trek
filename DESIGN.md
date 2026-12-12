@@ -558,9 +558,15 @@ definition of `environment.systemPackages`, the file it is in.
   fails at once and says what, and that `nixos-rebuild dry-build` gets it.
   Nothing it reads can leave the machine either.
 - **Unless you say so** (2026-12-12). A read that failed only for something
-  to download offers "fetch what it needs, then read it again" (Config,
-  Installed; `--fetch` on `nix-trek config` and `installed`): the same
-  read, once, with Nix free to download, finding the flake included. Copying
+  to download offers "fetch what it needs and read again" (Config,
+  Installed; `--fetch` on `nix-trek config` and `installed`). A flake's
+  missing inputs are fetched by `nix flake archive`, which reads only the
+  lock file, and the read stays offline: it is impure, and an impure read
+  with the network open could send what it reads anywhere. A config of
+  channels is read once with the network, as `nixos-rebuild` reads it.
+  Either way nothing is refreshed that was fetched before, and nothing asks
+  on the terminal (no Git or ssh prompt). While it fetches, the page says
+  so. Copying
   the command was tedious when you just wanted the page. Nix can't say how
   much it fetches before it starts, so the offer says what, not how much.
   The lock file stays as it was (`--no-write-lock-file`); reads after are
