@@ -532,12 +532,13 @@ definition of `environment.systemPackages`, the file it is in.
 - **Read-only.** Nothing is built: `--readonly-mode`, no build jobs and
   no remote builders, no substitutes. Import from derivation (Stylix's
   themes) reads what is built already; what would need building first
-  says so, and that `nixos-rebuild dry-build` builds it. An ordinary
-  config is read when the page opens (1.6 s on the dev VM), and again on
-  `r`. **A flake waits for Enter**, because Nix copies its files into the
-  store to read it (checked: one path, even with `--read-only`), as a
-  rebuild does; it runs offline. Once read, `r` reads it again too, and
-  an answer remembered from before offers "read your config again".
+  says so, and that `nixos-rebuild dry-build` builds it. A config is read
+  when the page opens (1.6 s on the dev VM), and again on `r`. A flake
+  too (2026-12-12): it used to wait for Enter, because Nix copies its
+  files into the store to read it (one path, even with `--read-only`), as
+  a rebuild does; but a button to press first was easy to miss, and the
+  copy is garbage a cleanup takes. An answer remembered from before
+  offers "read your config again".
 - **A flake is handed over as a rebuild hands it**: by its folder, so Nix
   finds the Git repo it's in and copies only what Git knows. Ignored
   secrets and `.git` stay out of the store, a flake in a folder of its repo
@@ -880,8 +881,7 @@ config; it never edits one (`c` has the command).
   returns. That gives names, lines, and which `mkIf` don't hold. 0.8 s.
 - **Only yours.** Looking at all of NixOS's options fails on options a
   machine doesn't use: some stop Nix outright, which can't be caught.
-- **With a flake** it asks first, like Installed: Nix copies its files into
-  the store. Some flake libraries (snowfall-lib) read a second copy, named
+- **With a flake**, as with any config, it's read when the page opens. Some flake libraries (snowfall-lib) read a second copy, named
   after the first (`<hash>-<its name>`): its files are yours too, here and
   on Installed, by their names in your folder.
 - **Modules without a file**, written straight into flake.nix or an

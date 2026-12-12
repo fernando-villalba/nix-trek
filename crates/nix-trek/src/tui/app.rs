@@ -1059,10 +1059,9 @@ impl App {
         }
     }
 
-    /// On the installed page: reads the config, unless that takes asking
-    /// first (reading a flake copies its files into the store).
+    /// On the installed page: reads the config, when there is one.
     fn want_config(&mut self) {
-        let free = matches!(self.config, Some(Config::File)) || self.read_again;
+        let free = self.config.is_some() || self.read_again;
         if self.tab == Tab::Installed && free && self.asked == Asked::No {
             self.read_again = false;
             self.read_config();
@@ -1100,8 +1099,7 @@ impl App {
         self.told = Some(self.load_seq + u64::from(self.again));
     }
 
-    /// `r`: everything again, the config too. A flake is read again only
-    /// if it was read before: it takes asking first.
+    /// `r`: everything again, the config too.
     pub fn refresh(&mut self) {
         let before = self.origins.is_some() || matches!(self.asked, Asked::Done | Asked::Failed(_));
         self.read_again = self.tab == Tab::Installed && before;

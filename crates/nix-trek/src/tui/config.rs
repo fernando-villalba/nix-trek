@@ -13,11 +13,10 @@ use ratatui::widgets::Paragraph;
 use trek_core::config::{File, Idle, Setting, Value, YourConfig, plain_text, read_config};
 use trek_core::format::{ago, ellipsize, plural};
 use trek_core::inputs::{Copies, Flake, Input, Worry};
-use trek_core::installed::Config;
 use trek_core::load::now;
 use unicode_width::UnicodeWidthStr;
 
-use super::app::{App, Asked, Link, Msg, Row, Tab, View};
+use super::app::{App, Link, Msg, Row, Tab, View};
 use super::help::wrap;
 use super::inspector::CardLine;
 use super::inspector::kv;
@@ -165,14 +164,9 @@ impl Page {
 }
 
 impl App {
-    /// On the config page: reads it, unless that takes asking first.
+    /// On the config page: reads it, at once.
     pub(super) fn want_settings(&mut self) {
-        let free = match self.config {
-            Some(Config::File) => true,
-            // Asked already.
-            Some(Config::Flake { .. }) => self.asked == Asked::Done,
-            None => false,
-        };
+        let free = self.config.is_some();
         if self.tab != Tab::Config {
             return;
         }

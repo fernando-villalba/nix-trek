@@ -265,9 +265,11 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
                 &t,
                 match app.config {
                     Some(Config::Flake { .. }) => {
-                        "Your config is a flake, so Nix first copies its files into the store, as a rebuild does: in Git, the ones Git knows. Nothing is built or downloaded."
+                        "Your config is a flake, so Nix first copies its files into the store, as a rebuild does: in Git, the ones Git knows. Nothing is built; what it needs that isn't here yet is downloaded, as a rebuild would."
                     }
-                    _ => "Nothing is built, downloaded or changed. It takes a few seconds.",
+                    _ => {
+                        "Nothing is built or changed; what it needs that isn't here yet is downloaded, as a rebuild would. It takes a few seconds."
+                    }
                 },
             ),
         ],
