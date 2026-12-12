@@ -437,6 +437,14 @@ impl Run {
         fail(self.json, kind, message, 1)
     }
 
+    /// What it's doing, while it takes a while: one line on a terminal's
+    /// stderr, written over by the next. `""` clears it.
+    fn progress(&self, s: &str) {
+        if !self.json && std::io::stderr().is_terminal() {
+            eprint!("\r\x1b[K{s}");
+        }
+    }
+
     fn load(&self) -> Result<Loaded, ExitCode> {
         self.try_load().map_err(|e| self.fail("load", &e))
     }
@@ -894,29 +902,24 @@ fn preview(run: &Run, kind: Kind, cost: bool) -> ExitCode {
     let Some(config) = installed::find_config(run.settings.get("flake"), nixos) else {
         return run.fail("no_config", &no_config(nixos, "previewing an update"));
     };
-    let say = |s: &str| {
-        if !run.json && std::io::stderr().is_terminal() {
-            eprint!("\r\x1b[K{s}");
-        }
-    };
     let check = if kind == Kind::Rebuild {
         update::Check::rebuild(&config)
     } else {
-        say("asking what the latest nixpkgs is…");
+        run.progress("asking what the latest nixpkgs is…");
         match update::check(&config) {
             Ok(c) => c,
             Err(e) => {
-                say("");
+                run.progress("");
                 return run.fail("check", &e);
             }
         }
     };
     let target = check.targets.iter().find(|t| t.kind == kind);
     let result = target.map(|t| {
-        say("reading your config against it: this can take a minute…");
+        run.progress("reading your config against it: this can take a minute…");
         update::preview(&config, &check, t)
     });
-    say("");
+    run.progress("");
     let previewed = target.map(|t| t.name.clone());
     let preview = match result.transpose() {
         Ok(p) => p,
@@ -928,11 +931,11 @@ fn preview(run: &Run, kind: Kind, cost: bool) -> ExitCode {
     let cost = match (target, &preview) {
         (Some(_), Some(_)) if cost && nothing.is_some() => nothing.map(|why| Err(why.into())),
         (Some(t), Some(p)) if cost => {
-            say("working out what it would take…");
+            run.progress("working out what it would take…");
             let r = run.try_load().and_then(|here| {
                 trek_core::cost::cost(&config, &check, t, p.machine.as_deref(), &here)
             });
-            say("");
+            run.progress("");
             Some(r)
         }
         _ => None,
