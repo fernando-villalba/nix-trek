@@ -140,6 +140,9 @@ pub struct Preview {
     pub warnings: Vec<String>,
     /// Why your config wouldn't build with it.
     pub problems: Vec<String>,
+    /// It wouldn't build as it is now either: those problems aren't the
+    /// update's.
+    pub broken_already: bool,
     /// The rest of what a rebuild would change.
     pub rebuild: Option<Rebuild>,
 }
@@ -558,6 +561,9 @@ pub(crate) struct Look {
     pub(crate) problems: Vec<String>,
     #[serde(default)]
     pub(crate) whole: Option<Whole>,
+    /// Why it can't be read without `--impure`; it was read with it.
+    #[serde(skip)]
+    pub(crate) impure: Option<String>,
 }
 
 /// Evaluates the config as it is and with the target. Downloads nixpkgs;
@@ -680,7 +686,7 @@ fn evaluate(
     match crate::installed::read(command(false)) {
         Err(e) if matches!(config, Config::Flake { .. }) && needs_impure(&e) => {
             let mut l: Look = crate::installed::read(command(true))?;
-            l.problems.push(format!("not without --impure: {e}"));
+            l.impure = Some(e);
             Ok(l)
         }
         r => r,
@@ -739,6 +745,13 @@ pub(crate) fn compare(now: &Look, next: &Look, origins: Option<&Origins>) -> Pre
         let fresh = new.iter().filter(|w| !old.contains(w));
         fresh.map(|w| one_line(w)).collect()
     };
+    // Every reason it wouldn't build: one there before is still one. Only
+    // needing --impure, which whoever has such a config knows, goes
+    // unsaid unless it's new. (What is running never needs it.)
+    let mut problems: Vec<String> = next.problems.iter().map(|w| one_line(w)).collect();
+    if let (Some(e), None) = (&next.impure, &now.impure) {
+        problems.push(one_line(&format!("not without --impure: {e}")));
+    }
     let mut p = Preview {
         machine: next.machine.clone(),
         old_version: now.version.clone(),
@@ -748,7 +761,8 @@ pub(crate) fn compare(now: &Look, next: &Look, origins: Option<&Origins>) -> Pre
             _ => None,
         },
         warnings: only_new(&next.warnings, &now.warnings),
-        problems: only_new(&next.problems, &now.problems),
+        broken_already: !now.problems.is_empty() && !problems.is_empty(),
+        problems,
         ..Preview::default()
     };
     let names: BTreeSet<&String> = old.keys().chain(new.keys()).collect();
@@ -970,7 +984,28 @@ mod tests {
         let p = compare(&now, &next, None);
         assert_eq!(p.warnings, ["foo has been renamed"]);
         assert_eq!(p.problems, ["bar is gone"]);
+        assert!(!p.broken_already);
         assert_eq!(p.changes[0].yours, Some(true));
+    }
+
+    #[test]
+    fn a_config_that_wouldnt_build_already_still_wouldnt() {
+        let mut now = look("1", &["git-1"]);
+        now.problems = vec!["my assertion".into()];
+        now.impure = Some("access to absolute path '/etc'".into());
+        let mut next = look("1", &["git-2"]);
+        next.problems = vec!["my assertion".into()];
+        next.impure = now.impure.clone();
+        let p = compare(&now, &next, None);
+        assert_eq!(p.problems, ["my assertion"]);
+        assert!(p.broken_already);
+        // Needing --impure is said when it's news: always, for a rebuild.
+        now.impure = None;
+        let p = compare(&now, &next, None);
+        assert_eq!(
+            p.problems[1],
+            "not without --impure: access to absolute path '/etc'"
+        );
     }
 
     #[test]

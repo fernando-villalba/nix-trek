@@ -367,7 +367,7 @@ it would take.
     "changes": [{"name": "git", "old": "2.51.2", "new": "2.56.1", "yours": true,
                  "origin": {"kind": "switch", "option": "programs.git.enable", "file": "configuration.nix"}}],
     "machine": null,
-    "same": 20, "yours_same": 0, "kernel": ["6.18.66", "6.18.67"], "warnings": [], "problems": []
+    "same": 20, "yours_same": 0, "kernel": ["6.18.66", "6.18.67"], "warnings": [], "problems": [], "broken_already": false
   },
   "cost": {"download_bytes": 340483768, "disk_bytes": 1484919930, "after_cleanup_bytes": 546308096, "downloads": 433,
            "compile": [], "written": 186, "free_bytes": 543569944576},
@@ -400,7 +400,8 @@ it would take.
 | `rebuild.pieces[]` | services and files in /etc: `kind` (`service`, `file`), `name`, `what` (`added`, `removed`, `changed`) |
 | `rebuild.unknown_to_git` | files of your flake that Nix leaves out, because Git doesn't know them |
 | `warnings` | what NixOS would warn about, that it doesn't already |
-| `problems` | why your config wouldn't build with it; empty when nothing says it wouldn't |
+| `problems` | why your config wouldn't build with it; empty when nothing says it wouldn't. An update lists them all, including those there before it; needing `--impure` only when the update brings that |
+| `broken_already` | your config wouldn't build as it is now either, so the problems aren't the update's |
 | `kernel` | from and to, when it changes: that takes a restart |
 
 Only packages you can use directly are compared, not what they need in turn.

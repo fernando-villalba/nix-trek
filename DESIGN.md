@@ -1455,8 +1455,7 @@ An update is **your next generation**, so that's where it is: the row
   reads files outside its flake fails here as it would there. Then it is
   read once more with `--impure`, offline. The rebuild preview lists "not
   without --impure" among what would stop it building; an update's lists
-  only the problems the update brings, and this one is there before it
-  too. An update's first try downloads the new nixpkgs, and with it any
+  it only if the update brings it, since it is there before it too. An update's first try downloads the new nixpkgs, and with it any
   other input that isn't on this machine yet; your config as it is is read
   offline.
 - **Which nixpkgs:** the latest of what you follow, and, on a stable
@@ -1471,7 +1470,10 @@ An update is **your next generation**, so that's where it is: the row
 - **What an update shows:** packages, yours first; a new kernel, since that takes a
   restart; what NixOS would newly warn about, such as renamed options; and
   what would stop it from building (`config.warnings`, `config.assertions`),
-  in NixOS's words. Only what the update changes: not old news.
+  in NixOS's words. Of warnings, only what the update changes: not old
+  news. What would stop it building is all said, even when it's there
+  before the update ("your config wouldn't build, with it or without"):
+  a preview with none would read as if it would build.
 - **Your own edits** ("rebuild now", the first row): the config as it is
   against the system that is *running*, so it answers "what will this rebuild
   do?" before it does it. Names settle it: NixOS names what it makes after
