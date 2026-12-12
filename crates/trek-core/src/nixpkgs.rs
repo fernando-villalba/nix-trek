@@ -13,7 +13,7 @@
 //! one file, a line per package, in nix-trek's own cache. `curl` downloads:
 //! nix-trek has no network code.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -42,6 +42,9 @@ pub struct Packages {
     pub checked: u64,
     /// Whether it knows packages' commands.
     pub commands: bool,
+    /// The set `python3Packages` stands for, in lower case and with its
+    /// dot: `python313packages.`.
+    python: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -133,13 +136,89 @@ impl Packages {
             starts.push(u32::try_from(at).ok()?);
             at += line.len();
         }
-        Some(Packages {
+        let mut l = Packages {
             channel,
             checked,
             commands,
             starts,
             text,
-        })
+            python: None,
+        };
+        l.python = l.python_set();
+        Some(l)
+    }
+
+    /// The set `python3Packages` means. The list names only the sets of
+    /// each version: which of them is meant, python3 says (or, where the
+    /// list leaves it out, python3Minimal, made from the same version);
+    /// failing both, the newest.
+    fn python_set(&self) -> Option<String> {
+        let mut sets = BTreeSet::new();
+        let (mut python3, mut minimal) = (None, None);
+        for i in 0..self.len() {
+            let line = self.line(i);
+            let attr = line.split('\t').next().unwrap_or("");
+            let set = attr
+                .strip_prefix("python3")
+                .and_then(|r| r.split_once("Packages."));
+            if let Some((minor, _)) = set
+                && let Ok(minor) = minor.parse::<u32>()
+            {
+                sets.insert(minor);
+            }
+            let minor = || {
+                let version = Package::parse(line).version;
+                version
+                    .strip_prefix("3.")?
+                    .split('.')
+                    .next()?
+                    .parse::<u32>()
+                    .ok()
+            };
+            match attr {
+                "python3" => python3 = minor(),
+                "python3Minimal" => minimal = minor(),
+                _ => {}
+            }
+        }
+        let minor = [python3, minimal]
+            .into_iter()
+            .flatten()
+            .find(|m| sets.contains(m))
+            .or(sets.last().copied())?;
+        Some(format!("python3{minor}packages."))
+    }
+
+    /// A word as the list would have it: `nixpkgs#ripgrep` and
+    /// `pkgs.ripgrep` are `ripgrep`; `python3Packages.requests` is in the
+    /// set of a version.
+    fn as_listed(&self, word: &str) -> String {
+        let mut w = word;
+        for prefix in ["nixpkgs#", "nixpkgs.", "pkgs."] {
+            w = w
+                .strip_prefix(prefix)
+                .filter(|r| !r.is_empty())
+                .unwrap_or(w);
+        }
+        let set = ["python3packages.", "pythonpackages."]
+            .iter()
+            .find_map(|s| w.strip_prefix(s));
+        match (set, &self.python) {
+            (Some(rest), Some(python)) => format!("{python}{rest}"),
+            _ => w.to_string(),
+        }
+    }
+
+    /// In a set of Python packages, but not the one `python3Packages`
+    /// stands for: of two alike, it comes second.
+    fn other_python(&self, attr: &str) -> bool {
+        let Some(python) = &self.python else {
+            return false;
+        };
+        let set = attr
+            .strip_prefix("python3")
+            .and_then(|r| r.split_once("packages."));
+        set.is_some() && !attr.starts_with(python.as_str())
     }
 
     /// The list an earlier download left.
@@ -185,7 +264,7 @@ impl Packages {
     pub fn search(&self, query: &str, limit: usize) -> (Vec<Hit>, usize) {
         let query = crate::store::pasted(query).map_or(query, crate::store::name_of);
         let q = query.trim().to_lowercase();
-        let words: Vec<String> = q.split_whitespace().map(String::from).collect();
+        let words: Vec<String> = q.split_whitespace().map(|w| self.as_listed(w)).collect();
         if words.is_empty() {
             return (vec![], 0);
         }
@@ -196,7 +275,7 @@ impl Packages {
         if split.len() > tries[0].words.len() {
             tries.push(Try::new(split));
         }
-        let mut found: Vec<(u32, bool, usize, usize)> = Vec::new();
+        let mut found: Vec<(u32, bool, bool, usize, usize)> = Vec::new();
         let mut low = String::new();
         for i in 0..self.len() {
             lower(self.line(i), &mut low);
@@ -208,9 +287,11 @@ impl Packages {
             }
             let p = Package::parse(&low);
             if let Some((rank, _)) = fit(&tries, &p) {
-                // Of several alike, the plainest: one that says what it is,
-                // and has the shortest name.
-                found.push((rank, p.about.is_empty(), p.attr.len(), i));
+                // Of several alike, the plainest: the Python that
+                // python3Packages means, one that says what it is, and the
+                // shortest name.
+                let other = self.other_python(p.attr);
+                found.push((rank, other, p.about.is_empty(), p.attr.len(), i));
             }
         }
         let total = found.len();
@@ -219,7 +300,7 @@ impl Packages {
             found.truncate(limit);
         }
         found.sort_unstable();
-        let hits = found.into_iter().filter_map(|(_, _, _, index)| {
+        let hits = found.into_iter().filter_map(|(_, _, _, _, index)| {
             let mut low = String::new();
             lower(self.line(index), &mut low);
             let (_, fit) = fit(&tries, &Package::parse(&low))?;
@@ -813,7 +894,9 @@ impl Packages {
             head_line("nixos-25.11", true, ""),
             "postgresql\tpostgresql\t18.7\tpsql\tpg_dump pg_isready\t\tPowerful, open source object-relational database system".into(),
             "postgresql_17\tpostgresql\t17.12\tpsql\tpg_dump pg_isready\t\tPowerful, open source object-relational database system".into(),
-            "python3Packages.requests\trequests\t2.32.5\t\t\t\tHTTP library for Python".into(),
+            "python312Packages.requests\trequests\t2.32.5\t\t\t\tHTTP library for Python".into(),
+            "python313Packages.requests\trequests\t2.32.5\t\t\t\tHTTP library for Python".into(),
+            "python3Minimal\tpython3-minimal\t3.13.12\tpython3.13\t\t\tHigh-level dynamically-typed programming language".into(),
             "ripgrep\tripgrep\t15.1.0\trg\t\t\tUtility that combines the usability of The Silver Searcher with the raw speed of grep, to search recursively".into(),
             "vscode\tvscode\t1.107.0\tcode\t\tu\tCode editor developed by Microsoft".into(),
             "xnest\txnest\t1.0\t\t\tp\tOnly for other machines".into(),
@@ -847,7 +930,11 @@ mod tests {
     fn the_likeliest_comes_first() {
         // The plain name before a version of it, and a library last.
         assert_eq!(names("postgresql")[..2], ["postgresql", "postgresql_17"]);
-        assert_eq!(names("requests"), ["python3Packages.requests"]);
+        // Of two alike, the Python that python3Packages means.
+        assert_eq!(
+            names("requests"),
+            ["python313Packages.requests", "python312Packages.requests"]
+        );
         // By command: the main one, or any.
         let c = |s: &str| Why::Command(s.into());
         assert_eq!(found("rg")[0], ("ripgrep".into(), c("rg")));
@@ -867,6 +954,31 @@ mod tests {
         assert!(names(" ").is_empty());
         // A version is not a name.
         assert!(names("17.12").is_empty());
+    }
+
+    #[test]
+    fn names_as_people_write_them() {
+        assert_eq!(
+            names("python3Packages.requests"),
+            ["python313Packages.requests"]
+        );
+        assert_eq!(
+            names("pythonPackages.requests")[0],
+            "python313Packages.requests"
+        );
+        for q in ["pkgs.ripgrep", "nixpkgs#ripgrep", "nixpkgs.ripgrep"] {
+            assert_eq!(names(q), ["ripgrep"], "{q}");
+        }
+        // Without python3 or python3Minimal: the newest set.
+        let r = |set: &str| format!("{set}.requests\trequests\t2.32.5\t\t\t\t");
+        let l = of(&[&r("python313Packages"), &r("python314Packages")]);
+        assert_eq!(l.python.as_deref(), Some("python314packages."));
+        let l = of(&[
+            &r("python313Packages"),
+            &r("python314Packages"),
+            "python3\tpython3\t3.13.12\tpython3\t\t\t",
+        ]);
+        assert_eq!(l.python.as_deref(), Some("python313packages."));
     }
 
     #[test]

@@ -718,7 +718,11 @@ can look for it.
   a name, then what it's for. Libraries inside sets (`python3Packages.…`)
   and packages for other machines come later. A version after a name
   (`ripgrep 15`, or `ripgrep-15.1.0` as the store spells it) keeps the
-  packages at that version; a version alone is not a name.
+  packages at that version; a version alone is not a name. Names are
+  taken as people write them: `pkgs.x` and `nixpkgs#x` are `x`, and
+  `python3Packages.x`, which the list never names (it has a set per
+  Python version), is in the set of the list's own python3; of two alike,
+  that set comes first.
 - **nix-trek doesn't install.** Enter or `c` on a package lists the ways,
   ready to copy: run it once, a shell, your profile, a line for NixOS,
   nix-darwin or Home Manager. They suit the machine: older commands
