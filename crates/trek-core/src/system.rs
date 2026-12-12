@@ -268,7 +268,13 @@ impl System {
             sys.flakes_enabled = true;
         }
         if sys.gc_runs_in_daemon() {
+            let yours = (sys.keep_derivations, sys.keep_outputs);
             sys.read_daemon_gc_settings();
+            // A trusted user's own settings go to the daemon with each
+            // request, gc's too. Asked only when it would change anything.
+            if yours != (sys.keep_derivations, sys.keep_outputs) && trusted() {
+                (sys.keep_derivations, sys.keep_outputs) = yours;
+            }
         }
         sys
     }
@@ -289,8 +295,9 @@ impl System {
     }
 
     /// gc runs in the Nix daemon unless we own the store (root, or a
-    /// single-user install). The daemon ignores the user's own nix.conf and
-    /// NIX_CONFIG, so its keep-* settings are what decide what is garbage.
+    /// single-user install). The daemon ignores an untrusted user's own
+    /// nix.conf and NIX_CONFIG, so its keep-* settings are what decide what
+    /// is garbage; a trusted user's (`trusted-users`) count.
     fn gc_runs_in_daemon(&self) -> bool {
         use std::os::unix::fs::MetadataExt;
         if self.is_root {
@@ -444,6 +451,27 @@ pub fn same(a: impl AsRef<Path>, b: impl AsRef<Path>) -> bool {
     real(a.as_ref()) == real(b.as_ref())
 }
 
+/// Whether the daemon trusts this user: `nix store info --json` says
+/// `"trusted": 1` (`true` from Nix 2.35 on). Not knowing counts as not.
+fn trusted() -> bool {
+    let out = Command::new("nix")
+        .args(["--extra-experimental-features", "nix-command"])
+        .args(["store", "info", "--json"])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output();
+    let Some(json) = out.ok().filter(|o| o.status.success()).map(|o| o.stdout) else {
+        return false;
+    };
+    trusted_in(&json)
+}
+
+fn trusted_in(json: &[u8]) -> bool {
+    let v: Option<serde_json::Value> = serde_json::from_slice(json).ok();
+    let t = v.as_ref().and_then(|v| v.get("trusted"));
+    t.is_some_and(|t| t.as_u64() == Some(1) || t.as_bool() == Some(true))
+}
+
 /// Whether `nix --version` says this is Determinate Nix:
 /// `nix (Determinate Nix 3.8.2) 2.30.1`.
 fn determinate(said: &str) -> bool {
@@ -514,6 +542,18 @@ mod tests {
                    Data directory: /nix/store/6y09aaaa-lix-2.95.4/share\n";
         assert_eq!(v(lix).as_deref(), Some("2.95.4"));
         assert_eq!(v(""), None);
+    }
+
+    #[test]
+    fn trust_is_read_from_store_info() {
+        assert!(trusted_in(
+            br#"{"trusted":1,"url":"daemon","version":"2.31.5"}"#
+        ));
+        assert!(!trusted_in(br#"{"trusted":0,"url":"daemon"}"#));
+        assert!(trusted_in(br#"{"trusted":true}"#));
+        assert!(!trusted_in(br#"{"trusted":false}"#));
+        assert!(!trusted_in(br#"{"url":"daemon"}"#));
+        assert!(!trusted_in(b"not json"));
     }
 
     #[test]

@@ -87,7 +87,7 @@ add up to `store.bytes`.
 | Field | Meaning |
 |---|---|
 | `store.live_*` | kept alive by at least one GC root |
-| `store.garbage_*` | nothing keeps it: `nix-store --gc` would delete it. Follows gc's own rules, including `keep-derivations` and `keep-outputs`, read the way the Nix daemon sees them (your own `nix.conf` and `NIX_CONFIG` don't change what the daemon's gc keeps) |
+| `store.garbage_*` | nothing keeps it: `nix-store --gc` would delete it. Follows gc's own rules, including `keep-derivations` and `keep-outputs`, read the way the Nix daemon sees them (your own `nix.conf` and `NIX_CONFIG` change what the daemon's gc keeps only if you're one of its `trusted-users`) |
 | `store.shared_*` | kept by two or more *kinds* of root (say, a system generation and a profile) |
 | `breakdown[].bucket` | `only` (one kind of root; see `category`), `shared`, or `garbage` |
 | `breakdown[].category` | `system_generations`, `profile_generations`, `channels`, `build_results`, `dev_shells`, `running_programs`, `other` |
