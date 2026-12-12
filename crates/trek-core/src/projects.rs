@@ -50,6 +50,8 @@ impl Project {
 /// Yours, the ones that free most first.
 pub fn projects(l: &Loaded) -> Vec<Project> {
     let mut by: BTreeMap<String, Project> = BTreeMap::new();
+    // Each project's builds, by what made them.
+    let mut made_by: BTreeMap<String, Vec<(String, Option<u32>)>> = BTreeMap::new();
     for root in &l.roots {
         let build = root.kind == RootKind::BuildResult;
         if root.hidden || !(build || root.kind == RootKind::DevShell) || !removable(&root.link) {
@@ -61,7 +63,13 @@ pub fn projects(l: &Loaded) -> Vec<Project> {
             ..Project::default()
         });
         if build {
-            p.builds += 1;
+            let id = l.snapshot.lookup(&root.target);
+            let drv = id.map(|v| l.snapshot.deriver[v as usize]);
+            let drv = drv.filter(|&d| d != crate::graph::NONE);
+            made_by
+                .entry(p.dir.clone())
+                .or_default()
+                .push((root.link.clone(), drv));
         } else {
             p.shells += 1;
         }
@@ -71,12 +79,29 @@ pub fn projects(l: &Loaded) -> Vec<Project> {
     let mut all: Vec<Project> = by.into_values().collect();
     let mut marks = Marks::new(l.snapshot.len());
     for p in &mut all {
+        p.builds = builds(made_by.remove(&p.dir).unwrap_or_default());
         p.links.sort();
         p.links.dedup();
         p.frees = frees(l, &mut marks, p);
     }
     all.sort_by_key(|p| (std::cmp::Reverse(p.frees), p.dir.clone()));
     all
+}
+
+/// How many builds some links are: `result` and `result-man` of one
+/// `nix build` are one, as one recipe made both. A link whose recipe isn't
+/// known counts as one of its own.
+fn builds(links: Vec<(String, Option<u32>)>) -> usize {
+    let mut seen = HashSet::new();
+    let mut n = 0;
+    for (link, drv) in links {
+        let new = match drv {
+            Some(d) => seen.insert(Ok(d)),
+            None => seen.insert(Err(link)),
+        };
+        n += usize::from(new);
+    }
+    n
 }
 
 /// `~/x/.direnv/flake-profile-a` and `~/x/result` are both `~/x`'s. Under
@@ -193,6 +218,23 @@ mod tests {
         };
         assert_eq!(p(1, 0).what(), "a build");
         assert_eq!(p(3, 4).what(), "3 builds and a dev shell");
+    }
+
+    #[test]
+    fn a_build_with_several_outputs_is_one_build() {
+        let l = |s: &str, d| (s.to_string(), d);
+        let all = vec![
+            l("x/result", Some(7)),
+            l("x/result-man", Some(7)),
+            l("x/r2", Some(8)),
+        ];
+        assert_eq!(builds(all), 2);
+        assert_eq!(
+            builds(vec![l("x/result", None), l("x/result-man", None)]),
+            2
+        );
+        // The same link twice (a root seen twice) is one.
+        assert_eq!(builds(vec![l("x/result", None), l("x/result", None)]), 1);
     }
 
     #[test]
