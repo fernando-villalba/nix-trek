@@ -178,6 +178,19 @@ pub(crate) fn cannot_run(cmd: &Command, e: &std::io::Error) -> String {
     format!("cannot run {}: {e}", cmd.get_program().to_string_lossy())
 }
 
+/// Whether sudo would have to ask for a password now: what it was given
+/// has lapsed. Asked of sudo itself (`sudo -n -v` fails only then, or with
+/// no sudo at all), not read from what it said.
+pub fn sudo_lapsed() -> bool {
+    let ok = Command::new("sudo")
+        .args(["-n", "-v"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+    !ok.is_ok_and(|s| s.success())
+}
+
 /// Runs `nix-store --gc --print-roots` and parses it. With `sudo`, runs
 /// only that command through sudo: nix-trek itself never runs elevated for
 /// this.

@@ -1817,6 +1817,27 @@ mod tests {
     }
 
     #[test]
+    fn reading_roots_with_sudo_says_why_it_failed() {
+        let mut a = app();
+        a.sudo = Sudo::NoPrompt;
+        press(&mut a, KeyCode::Char('r'));
+        let mut l = trek_core::fixture::loaded();
+        l.roots_error = Some("nix-store: command not found".into());
+        // sudo hadn't lapsed: something else went wrong, and that's said.
+        a.reload_with(l);
+        assert_eq!(a.sudo, Sudo::No);
+        let said = a.toast.as_ref().map(|(s, _)| s.clone()).unwrap_or_default();
+        assert_eq!(
+            said,
+            "reading roots with sudo failed: nix-store: command not found; reading them as a normal user"
+        );
+        // That answered r: the reading as a normal user doesn't cover it.
+        a.reload_with(trek_core::fixture::loaded());
+        let said = a.toast.as_ref().map(|(s, _)| s.as_str());
+        assert!(said.is_some_and(|s| s.starts_with("reading roots with sudo failed")));
+    }
+
+    #[test]
     fn only_a_reading_someone_asked_for_says_so() {
         let mut a = app();
         // A build changes the store every second: each reading it brings

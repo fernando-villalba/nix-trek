@@ -466,6 +466,9 @@ pub struct Reading {
     config: Option<Config>,
     /// What it's made from, if it's a flake.
     flake: Option<trek_core::inputs::Flake>,
+    /// The roots were read with sudo and couldn't be because what sudo was
+    /// given has lapsed.
+    sudo_lapsed: bool,
 }
 
 impl Reading {
@@ -491,6 +494,7 @@ impl Reading {
             origins: None,
             config: None,
             flake: None,
+            sudo_lapsed: false,
         }
     }
 }
@@ -789,6 +793,8 @@ impl App {
                 r.config = installed::find_config(&flake, r.data.system.nixos);
                 r.flake = r.config.as_ref().and_then(trek_core::inputs::Flake::read);
                 r.origins = installed::remembered(&r.data);
+                let failed = r.data.roots_error.is_some() && sudo != Sudo::No;
+                r.sudo_lapsed = failed && trek_core::roots::sudo_lapsed();
                 r
             });
             let _ = tx.send(Msg::Loaded(seq, Box::new(r)));
@@ -869,14 +875,21 @@ impl App {
                 origins,
                 config,
                 flake,
+                sudo_lapsed,
             }) => {
                 let first = self.data.is_none();
                 if let Some(e) = &l.roots_error {
                     if self.sudo != Sudo::No {
-                        // sudo expired: keep what we had, read again as
-                        // a normal user.
+                        // Keep what we had, read again as a normal user:
+                        // this answers an r as well.
+                        self.answers_ask(seq);
                         self.sudo = Sudo::No;
-                        self.toast("sudo expired; reading roots as a normal user".into());
+                        self.toast(match sudo_lapsed {
+                            true => "sudo expired; reading roots as a normal user".into(),
+                            false => format!(
+                                "reading roots with sudo failed: {e}; reading them as a normal user"
+                            ),
+                        });
                         self.reload();
                         return;
                     }
