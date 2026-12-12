@@ -1162,7 +1162,7 @@ mod tests {
         let said = a.toast.as_ref().map(|(s, _)| s.as_str());
         assert_eq!(
             said,
-            Some("wait for the one being read: Nix reads one at a time")
+            Some("wait for the one being read: one is read at a time")
         );
         let change = |name: &str, old: Option<&str>, new: Option<&str>, yours| Change {
             name: name.into(),

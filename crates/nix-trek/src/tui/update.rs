@@ -182,7 +182,7 @@ impl App {
         if let Some(other) = &self.update.reading {
             let said = match other == &name {
                 true => "it's being read already",
-                false => "wait for the one being read: Nix reads one at a time",
+                false => "wait for the one being read: one is read at a time",
             };
             return self.toast(said.into());
         }
