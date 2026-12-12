@@ -479,23 +479,30 @@ fn why(d: &Loaded, ex: &mut Option<Explorer>, facts: &Facts, base: &str) -> List
             .copied()
             .filter(|&h| Some(h) != w.direct_holder)
             .collect();
-        if let Some(h) = w.direct_holder {
-            let running = a.holders[h].category == Category::RunningPrograms;
+        // A running program that uses it comes after the roots that keep
+        // it anyway: quitting the program wouldn't let it go.
+        let running = w
+            .direct_holder
+            .filter(|&h| a.holders[h].category == Category::RunningPrograms);
+        let direct = w
+            .direct_holder
+            .filter(|_| running.is_none() || others.is_empty());
+        if let Some(h) = direct {
             rows.push(Row::Section(match running {
-                true => "a running program is using it".into(),
-                false => "it is a root itself".into(),
+                Some(_) => "a running program is using it".into(),
+                None => "it is a root itself".into(),
             }));
             rows.push(Row::Holder(h));
             rows.push(Row::Note(String::new()));
         }
         if others.is_empty() {
-            if w.direct_holder.is_some() {
+            if direct.is_some() {
                 rows.push(Row::Note("  no other root needs it".into()));
             }
         } else {
             rows.push(Row::Section(format!(
                 "{} {}, directly or through other paths",
-                if w.direct_holder.is_some() {
+                if direct.is_some() {
                     "also needed by"
                 } else {
                     "kept alive by"
@@ -509,6 +516,11 @@ fn why(d: &Loaded, ex: &mut Option<Explorer>, facts: &Facts, base: &str) -> List
                     "  … and {} more (nix-trek why prints them all)",
                     others.len() - SHOWN
                 )));
+            }
+            if let (Some(h), None) = (running, direct) {
+                rows.push(Row::Note(String::new()));
+                rows.push(Row::Section("a running program is using it too".into()));
+                rows.push(Row::Holder(h));
             }
         }
         if w.route.len() > 1 {

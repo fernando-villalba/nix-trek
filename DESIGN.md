@@ -1109,9 +1109,12 @@ last step that isn't a reference (`nix why-depends glibc.drv the.patch`);
 for a recipe kept that way there is no why-depends, only `--query --roots`.
 
 **A root's own target is not "kept alive by 1 root".** That's true and
-useless: every root keeps its own target. The why view says "it is a GC
+useless: every root keeps its own target. The why view says "it is a
 root itself", then lists the *other* roots that need it ("also needed by
 N roots, directly or through other paths"), or "no other root needs it".
+When the path is held by a running program and other roots keep it too,
+those roots come first ("kept alive by N roots") and "a running program is
+using it too" after them: quitting the program wouldn't let it go.
 "Kept alive by" always means every root whose closure contains the path,
 not its immediate parents; those are "used directly by".
 

@@ -1616,13 +1616,27 @@ pub fn why(
                     .is_none_or(|x| x.target != h.target)
             })
             .collect();
-        if let Some(h) = &d.held_directly_by {
-            let _ = writeln!(o, "{}", p.paint(Token::Heading, "IT IS A GC ROOT ITSELF"));
+        // A running program that uses it comes after the roots that keep
+        // it anyway: quitting the program wouldn't let it go.
+        let running = d
+            .held_directly_by
+            .as_ref()
+            .filter(|h| h.category == Category::RunningPrograms);
+        let direct = d
+            .held_directly_by
+            .as_ref()
+            .filter(|_| running.is_none() || others.is_empty());
+        if let Some(h) = direct {
+            let head = match running {
+                Some(_) => "A RUNNING PROGRAM IS USING IT",
+                None => "IT IS A ROOT ITSELF",
+            };
+            let _ = writeln!(o, "{}", p.paint(Token::Heading, head));
             let _ = writeln!(o, "  {} {}", p.paint(Token::Live, "◆"), h.description);
             let _ = writeln!(o);
         }
         if others.is_empty() {
-            if d.held_directly_by.is_some() {
+            if direct.is_some() {
                 let _ = writeln!(o, "{}", p.paint(Token::Muted, "no other root needs it"));
             }
         } else {
@@ -1633,7 +1647,7 @@ pub fn why(
                     Token::Heading,
                     format!(
                         "{} {}",
-                        if d.held_directly_by.is_some() {
+                        if direct.is_some() {
                             "ALSO NEEDED BY"
                         } else {
                             "KEPT ALIVE BY"
@@ -1646,6 +1660,12 @@ pub fn why(
             capped(&mut o, p, &others, 8, |h| {
                 format!("  {} {}", p.paint(Token::Live, "◆"), h.description)
             });
+            if let (Some(h), None) = (running, direct) {
+                let _ = writeln!(o);
+                let head = "A RUNNING PROGRAM IS USING IT TOO";
+                let _ = writeln!(o, "{}", p.paint(Token::Heading, head));
+                let _ = writeln!(o, "  {} {}", p.paint(Token::Live, "◆"), h.description);
+            }
         }
         // Held directly with no longer route: the line above says it all.
         if d.shortest_route.len() > 1 {

@@ -835,7 +835,7 @@ mod tests {
         let s = render(&mut a, 130, 40);
         assert!(s.contains("WHY IS"), "{s}");
         assert!(s.contains("a running program is using it"), "{s}");
-        assert!(s.contains("also needed by 4 roots"), "{s}");
+        assert!(s.contains("kept alive by 4 roots"), "{s}");
         assert!(s.contains("shortest route from a root"), "{s}");
         assert!(s.contains("used directly by"), "{s}");
         render(&mut a, 60, 16);
@@ -870,6 +870,32 @@ mod tests {
         // A root's target: it is a root itself, not "kept alive by 1 root".
         assert!(s.contains("it is a root itself"), "{s}");
         assert!(!s.contains("kept alive by 1 root"), "{s}");
+    }
+
+    #[test]
+    fn why_names_the_roots_that_keep_it_before_a_running_program() {
+        let mut a = app();
+        let d = a.data.clone().unwrap();
+        let s = &d.snapshot;
+        let glibc = (0..s.len() as u32).find(|&v| s.display_name(v) == "glibc-2.40");
+        a.push(app::View::Why(s.base_name(glibc.unwrap()).to_string()));
+        let s = render(&mut a, 130, 40);
+        let at = |w: &str| s.find(w).unwrap_or_else(|| panic!("{w}:\n{s}"));
+        assert!(
+            at("kept alive by") < at("a running program is using it too"),
+            "{s}"
+        );
+        let mut e = trek_core::explore::Explorer::new(&d.snapshot);
+        let p = crate::style::Painter {
+            color: false,
+            truecolor: false,
+        };
+        let t = crate::cli::why(&d, &mut e, glibc.unwrap(), &p, false);
+        let at = |w: &str| t.find(w).unwrap_or_else(|| panic!("{w}:\n{t}"));
+        assert!(
+            at("KEPT ALIVE BY") < at("A RUNNING PROGRAM IS USING IT TOO"),
+            "{t}"
+        );
     }
 
     #[test]
