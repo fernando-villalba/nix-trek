@@ -626,10 +626,10 @@ fn closure() -> Topic {
             "Say an app uses curl, and curl uses openssl. The app's needs are:".into(),
             "direct: only what the app itself uses. That's curl.".into(),
             "all: those, plus what they need, and so on all the way down. That's curl, \
-             openssl and whatever openssl uses, plus the app itself."
+             openssl and whatever openssl uses."
                 .into(),
-            "Nix calls \"all\" the closure. Put a whole closure on a similar machine and \
-             the program will run there. `a` switches between the two."
+            "Nix calls all of those plus the app itself the closure. Put a whole closure \
+             on a similar machine and the program will run there. `a` switches between the two."
                 .into(),
         ],
     )
