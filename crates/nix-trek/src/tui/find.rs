@@ -277,7 +277,8 @@ pub fn row(t: &Theme, l: &Packages, i: usize, why: &Why, here: bool, w: usize) -
         spans.push(Span::styled(format!(" {}", p.version), t.muted()));
         left += 1 + p.version.width();
     }
-    let gap = col.saturating_sub(left).max(1) + 1;
+    // Two spaces at least, and what's said starts in one column.
+    let gap = (col + 2).saturating_sub(left).max(2);
     let said = room.saturating_sub(left + gap);
     if said >= 12 {
         let (s, style) = match why {
@@ -510,4 +511,36 @@ pub fn can_update(app: &App) -> bool {
 
 pub fn here(have: Option<&Arc<Have>>, l: &Packages, i: usize) -> bool {
     have.is_some_and(|h| is_here(h, &l.get(i)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_said_lines_up() {
+        let t = Theme::new(false, false);
+        // At 100 columns names line up at 38: one short of it, one at it,
+        // and one past it.
+        let row = |name: &str| format!("{name}\t{name}\t\t\t\t\tsaid");
+        let l = Packages::of(&[
+            &row(&"a".repeat(37)),
+            &row(&"b".repeat(38)),
+            &row(&"c".repeat(39)),
+        ]);
+        let at = |i: usize| {
+            let line = row_text(&row_of(&t, &l, i));
+            line.find("said").unwrap()
+        };
+        assert_eq!(at(0), at(1));
+        assert!(at(2) > at(1));
+    }
+
+    fn row_of(t: &Theme, l: &Packages, i: usize) -> Line<'static> {
+        row(t, l, i, &Why::About, false, 100)
+    }
+
+    fn row_text(l: &Line) -> String {
+        l.spans.iter().map(|s| s.content.as_ref()).collect()
+    }
 }
