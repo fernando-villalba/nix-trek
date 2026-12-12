@@ -998,7 +998,8 @@ pub fn copies_card(t: &Theme, c: &Copies, w: usize) -> Vec<CardLine<'static>> {
     ];
     for copy in &c.all {
         let who = match copy.path.as_slice() {
-            [_] => "yours".to_string(),
+            [name] if *name == c.what => "yours".to_string(),
+            [name] => format!("your {name}"),
             [of @ .., _] => format!("{}'s", of.join("'s ")),
             [] => String::new(),
         };
@@ -1157,6 +1158,30 @@ mod tests {
         assert!(!pinned.contains("c has the command"), "{pinned}");
         assert!(!pinned.contains("until you update it"), "{pinned}");
         assert!(text(false).contains("c has the command to update it"));
+    }
+
+    #[test]
+    fn copies_of_your_own_go_by_their_names() {
+        let copy = |path: &[&str]| trek_core::inputs::Copy {
+            path: path.iter().map(|p| p.to_string()).collect(),
+            revision: None,
+            date: None,
+            instead: None,
+        };
+        let c = Copies {
+            what: "nixpkgs".into(),
+            all: vec![
+                copy(&["nixpkgs"]),
+                copy(&["unstable"]),
+                copy(&["hm", "nixpkgs"]),
+            ],
+        };
+        let lines = copies_card(&Theme::new(false, false), &c, 80);
+        let text: Vec<String> = lines.iter().map(|l| l.line.to_string()).collect();
+        let text = text.join("\n");
+        assert!(text.contains("yours "), "{text}");
+        assert!(text.contains("your unstable"), "{text}");
+        assert!(text.contains("hm's"), "{text}");
     }
 
     #[test]

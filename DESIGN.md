@@ -916,7 +916,9 @@ config; it never edits one (`c` has the command).
   once, without asking or Nix. Worth a look: a NixOS release past its end (a
   month and a year in its name say when), a nixpkgs over 60 days old, and
   several versions of one thing, with the `follows` line that would leave
-  one. It says that `follows` isn't always better.
+  one. It says that `follows` isn't always better. Several of your own
+  inputs alone (nixpkgs beside nixpkgs-unstable) are a choice, not a worry;
+  the card names each of yours by its input.
 - **When it can't be read**, Nix's last error says why, with the file and
   line when Nix places it in a file of yours (Installed's says so too). A
   place in nixpkgs isn't given: a line of the module system says nothing of

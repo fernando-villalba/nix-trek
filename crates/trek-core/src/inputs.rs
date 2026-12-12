@@ -314,7 +314,10 @@ fn copies(l: &Lock, yours: &BTreeMap<String, Vec<Yours>>) -> Vec<Copies> {
         let mut versions = BTreeSet::new();
         all.retain(|c| versions.insert(c.revision.clone()));
         let what = printable(id.rsplit('/').next().unwrap_or(&id));
-        (all.len() > 1).then_some((!is_nixpkgs(&id), Copies { what, all }))
+        // Only your own (nixpkgs beside nixpkgs-unstable) is a choice,
+        // made on purpose: nothing to do about it.
+        let brought = all.iter().any(|c| c.path.len() > 1);
+        (all.len() > 1 && brought).then_some((!is_nixpkgs(&id), Copies { what, all }))
     });
     let mut several: Vec<_> = several.collect();
     several.sort_by_key(|(other, _)| *other);
@@ -486,6 +489,15 @@ pub(crate) mod tests {
             Some("inputs.tool.inputs.nixpkgs.follows = \"nixpkgs\";")
         );
         assert_eq!(f.worries(), 2);
+    }
+
+    #[test]
+    fn several_of_your_own_are_no_worry() {
+        let lock = r#"{"root": "root", "nodes": {
+            "root": {"inputs": {"nixpkgs": "a", "unstable": "b"}},
+            "a": {"original": {}, "locked": {"owner": "NixOS", "repo": "nixpkgs", "rev": "1"}},
+            "b": {"original": {}, "locked": {"owner": "NixOS", "repo": "nixpkgs", "rev": "2"}}}}"#;
+        assert!(parse(lock, "", 0).unwrap().copies.is_empty());
     }
 
     #[test]
