@@ -885,6 +885,15 @@ mod tests {
         press(&mut a, KeyCode::Esc);
         assert!(!a.typing);
         assert_eq!(a.stack.len(), before);
+        // Changing a search made before, esc keeps it as it was.
+        press(&mut a, KeyCode::Char('s'));
+        typed(&mut a, "fire");
+        press(&mut a, KeyCode::Enter);
+        press(&mut a, KeyCode::Char('/'));
+        typed(&mut a, "fox");
+        press(&mut a, KeyCode::Esc);
+        assert!(!a.typing);
+        assert_eq!(a.level().view, app::View::Search("fire".into()));
     }
 
     #[test]

@@ -575,6 +575,9 @@ pub struct App {
     pub list_error: Option<String>,
     /// The search page shows every store path it found.
     pub all_found: bool,
+    /// The search on screen as it was before it was changed (`/`), and
+    /// whether it showed every path: esc puts it back.
+    search_was: Option<(String, bool)>,
     pub(super) have: Option<Arc<trek_core::report::Have>>,
     /// The whole store's map, for home and space.
     pub(super) store_map: Option<Vec<treemap::Group>>,
@@ -666,6 +669,7 @@ impl App {
             fetching: None,
             list_error: None,
             all_found: false,
+            search_was: None,
             have: None,
             want_sudo_cleanup: false,
             question_seen: false,
@@ -1644,7 +1648,11 @@ impl App {
         if self.data.is_none() {
             return;
         }
-        if !matches!(self.level().view, View::Search(_)) {
+        self.search_was = match &self.level().view {
+            View::Search(q) => Some((q.clone(), self.all_found)),
+            _ => None,
+        };
+        if self.search_was.is_none() {
             self.want_list();
             self.push(View::Search(String::new()));
         }
@@ -1685,11 +1693,21 @@ impl App {
         lvl.on = None;
     }
 
-    /// Esc while typing: drop the search and go back.
+    /// Esc while typing: a search being changed goes back to what it was;
+    /// a new one is dropped, and the page before comes back.
     pub fn cancel_search(&mut self) {
         self.typing = false;
-        if matches!(self.level().view, View::Search(_)) {
-            self.back();
+        let was = self.search_was.take();
+        let Some(View::Search(q)) = self.stack.last_mut().map(|l| &mut l.view) else {
+            return;
+        };
+        match was {
+            Some((before, all)) => {
+                *q = before;
+                self.all_found = all;
+                self.relist();
+            }
+            None => self.back(),
         }
     }
 
