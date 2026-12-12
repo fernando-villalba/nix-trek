@@ -1401,7 +1401,7 @@ bench -- 100000`), and on the real Mac and VM stores:
 | Budget | Target | Measured |
 |---|---|---|
 | engine at 100k paths | < 300 ms | database read 87 ms + analysis 68 ms; the sharing map (TUI: after the first frame) 110 ms. Before its first frame with data the app also works out history and insights, the cleanup's groups and the projects. With 100 system generations of as many releases and 200 projects, these take 38, 78 and 159 ms on the Mac one after another (the bench); the app works out insights, groups and projects side by side, so they take 197 ms in all there rather than 275. On the VM the projects alone take 160 ms, so side by side gains little |
-| memory at 100k paths | < 50 MiB | 39.8 MiB peak on Linux, sharing map included; heap peak 32.7 MiB. The app gives back what the reading before took once a refresh is in (glibc keeps it otherwise): 39 MiB after four refreshes, where it had grown to 84. The Mac's peak RSS swings 43–55 MiB between identical runs (its allocator), so the budget is judged on Linux and on heap |
+| memory at 100k paths | < 50 MiB | First reading: 39.8 MiB peak on Linux, sharing map included; heap peak 32.7 MiB. **Missed during a refresh**: the reading on screen is kept until the new one is in, and with both held the peak is 82 MiB (Linux, `r` four times). Once a refresh is in, the app gives back what the reading before took (glibc keeps it otherwise): 39 MiB after four refreshes, where it had grown to 84. The Mac's peak RSS swings 43–55 MiB between identical runs (its allocator), so the budget is judged on Linux and on heap |
 | first frame | < 100 ms | immediate; data fills in when Nix lists roots (40 ms on the VM, ~300 ms on the Mac, Nix's own time) |
 | idle CPU | 0% | 0.12 s CPU over 15 s, almost all of it the initial load |
 | binary | < 5 MiB | 1.4 MiB (Linux) |
@@ -1688,7 +1688,7 @@ An update is **your next generation**, so that's where it is: the row
 | Safety | read-only by default; every destructive action previews its effect and shows its command |
 | Platforms | NixOS first; Mac (plain Nix) works for everything not NixOS-specific |
 | Data | store graph from SQLite, read-only; roots, eval and every write through `nix`; automatic CLI fallback |
-| Performance | budgets in section 11, measured on a synthetic 100k-path store; all met |
+| Performance | budgets in section 11, measured on a synthetic 100k-path store; all met but memory during a refresh |
 | Drawing | Unicode blocks, braille and half-blocks with truecolor, via ratatui |
 | Critter | none: the panda was tried and dropped; boxes vanish from the map instead |
 | Permissions | never fail silently; mark hidden data; elevate Nix's one command (`sudo nix-store --gc --print-roots`), never nix-trek; running as root allowed, flagged, no files written |
