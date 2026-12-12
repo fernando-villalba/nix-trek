@@ -1310,6 +1310,16 @@ mod tests {
             said,
             Some("wait for the one being read: one is read at a time")
         );
+        // So do looking again, and what it would take.
+        for ask in [App::look_for_update, App::work_out_cost] {
+            a.toast = None;
+            ask(&mut a);
+            let said = a.toast.as_ref().map(|(s, _)| s.as_str());
+            assert_eq!(
+                said,
+                Some("wait for the one being read: one is read at a time")
+            );
+        }
         let change = |name: &str, old: Option<&str>, new: Option<&str>, yours| Change {
             name: name.into(),
             old: old.map(String::from),

@@ -50,6 +50,20 @@ impl Update {
         self.checking || self.reading.is_some() || self.costing.is_some()
     }
 
+    /// What is being worked out, to say why something else waits: Nix
+    /// doing two at once only makes both slower.
+    fn busy_with(&self) -> Option<&'static str> {
+        if self.checking {
+            Some("wait: still checking for updates")
+        } else if self.reading.is_some() {
+            Some("wait for the one being read: one is read at a time")
+        } else if self.costing.is_some() {
+            Some("wait: still working out what it would take")
+        } else {
+            None
+        }
+    }
+
     /// A rebuild is always there to preview; the rest, once found.
     fn targets(&self) -> Vec<Target> {
         let mut v = vec![Target::rebuild()];
@@ -147,8 +161,8 @@ impl App {
         let Some(config) = self.config.clone() else {
             return;
         };
-        if self.update.busy() {
-            return;
+        if let Some(why) = self.update.busy_with() {
+            return self.toast(why.into());
         }
         self.update.reset();
         self.update.checking = true;
@@ -218,7 +232,8 @@ impl App {
             return;
         };
         if self.update.reading.is_some() || self.update.costing.is_some() {
-            return;
+            let why = self.update.busy_with().unwrap_or_default();
+            return self.toast(why.into());
         }
         let name = target.name.clone();
         self.update.costs.retain(|c| c.0 != name);
