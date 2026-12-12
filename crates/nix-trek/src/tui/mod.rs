@@ -2804,6 +2804,43 @@ mod tests {
         assert!(s.contains("How do I go back?"), "{s}");
     }
 
+    /// Every topic of the help on page `tab`, opened.
+    fn help_opened(a: &mut App, tab: char) -> String {
+        press(a, KeyCode::Char(tab));
+        press(a, KeyCode::Char('?'));
+        for _ in 0..8 {
+            render(a, 200, 120);
+            press(a, KeyCode::Right);
+            press(a, KeyCode::Down);
+        }
+        let s = render(a, 200, 120);
+        press(a, KeyCode::Esc);
+        s
+    }
+
+    #[test]
+    fn help_gives_the_commands_this_machine_takes() {
+        let mut a = app();
+        let s = help_opened(&mut a, '2');
+        assert!(
+            s.contains("Just for you: nix profile add nixpkgs#NAME"),
+            "{s}"
+        );
+        assert!(s.contains("run: sudo nixos-rebuild switch"), "{s}");
+        let s = help_opened(&mut a, '3');
+        assert!(s.contains("Your profile: nix profile rollback"), "{s}");
+        // Flakes off: nix-env.
+        let mut l = trek_core::fixture::loaded();
+        l.system.flakes_enabled = false;
+        let mut a = App::new_with(l, Theme::new(true, true));
+        a.rebuild_rows();
+        let s = help_opened(&mut a, '2');
+        assert!(s.contains("Just for you: nix-env -iA nixos.NAME"), "{s}");
+        assert!(s.contains("again: nix-env -e NAME"), "{s}");
+        let s = help_opened(&mut a, '3');
+        assert!(s.contains("Your profile: nix-env --rollback"), "{s}");
+    }
+
     #[test]
     fn the_map_follows_direct_and_all_and_labels_the_small() {
         let mut a = app();

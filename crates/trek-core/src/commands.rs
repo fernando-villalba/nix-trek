@@ -597,6 +597,56 @@ pub fn shared_groups() -> Shown {
     }
 }
 
+/// `nix profile`'s word for installing, or `None` when flakes are off here
+/// and it's nix-env. Renamed `add` in 2.30; Lix, whose versions start at
+/// 2.90, kept `install`.
+fn profile_add(sys: &System) -> Option<&'static str> {
+    if !(sys.nix_command_enabled && sys.flakes_enabled) {
+        return None;
+    }
+    let v = sys.nix_version.as_deref().unwrap_or("");
+    let mut v = v.split('.').map(|n| n.parse::<u32>().unwrap_or(0));
+    let v = (v.next().unwrap_or(0), v.next().unwrap_or(0));
+    Some(match ((2, 30)..(2, 90)).contains(&v) {
+        true => "add",
+        false => "install",
+    })
+}
+
+/// The commands for your own profile, as this machine's Nix takes them.
+pub struct Yours {
+    /// Installing a package: `NAME` stands for its name in nixpkgs.
+    pub add: String,
+    /// Taking it out again.
+    pub remove: String,
+    /// Going back one generation.
+    pub back: String,
+    /// Flakes are off, so these are nix-env's.
+    pub old: bool,
+}
+
+pub fn yours(sys: &System) -> Yours {
+    match profile_add(sys) {
+        Some(add) => Yours {
+            add: format!("nix profile {add} nixpkgs#NAME"),
+            remove: "nix profile remove NAME".into(),
+            back: "nix profile rollback".into(),
+            old: false,
+        },
+        None => Yours {
+            add: format!("nix-env -iA {}.NAME", channel(sys)),
+            remove: "nix-env -e NAME".into(),
+            back: "nix-env --rollback".into(),
+            old: true,
+        },
+    }
+}
+
+/// What nix-env calls nixpkgs here.
+fn channel(sys: &System) -> &'static str {
+    if sys.nixos { "nixos" } else { "nixpkgs" }
+}
+
 /// One way to get a package that isn't here.
 pub struct Way {
     /// What kind of way: "try it", "keep it", "in your config".
@@ -697,23 +747,18 @@ pub fn ways(sys: &System, p: &crate::nixpkgs::Package, command: Option<&str>) ->
 
     let keep = "Installs it for you, until you remove it.";
     add("install it, just for you", "profile", KEEP, {
-        if flakes {
-            // Renamed in 2.30; Lix, whose versions start at 2.90, kept it.
-            let v = sys.nix_version.as_deref().unwrap_or("");
-            let mut v = v.split('.').map(|n| n.parse::<u32>().unwrap_or(0));
-            let v = (v.next().unwrap_or(0), v.next().unwrap_or(0));
-            let add = match ((2, 30)..(2, 90)).contains(&v) {
-                true => "add",
-                false => "install",
-            };
-            let c = format!("{allow}nix profile {add}{impure} {from}");
-            let parts = vec![part("profile", "your own set of packages")];
-            shown(c, None, keep, parts)
-        } else {
-            let channel = if sys.nixos { "nixos" } else { "nixpkgs" };
-            let c = format!("{allow}nix-env -iA {}", quote(&format!("{channel}.{attr}")));
-            let parts = vec![part("-iA", "install, by its name in nixpkgs")];
-            shown(c, old, keep, parts)
+        match profile_add(sys) {
+            Some(add) => {
+                let c = format!("{allow}nix profile {add}{impure} {from}");
+                let parts = vec![part("profile", "your own set of packages")];
+                shown(c, None, keep, parts)
+            }
+            None => {
+                let at = format!("{}.{attr}", channel(sys));
+                let c = format!("{allow}nix-env -iA {}", quote(&at));
+                let parts = vec![part("-iA", "install, by its name in nixpkgs")];
+                shown(c, old, keep, parts)
+            }
         }
     });
 
@@ -1375,6 +1420,31 @@ mod tests {
             off.parts[0]
                 .part
                 .starts_with("--extra-experimental-features")
+        );
+    }
+
+    #[test]
+    fn your_profiles_commands_are_the_ones_this_nix_takes() {
+        let mut s = sys(true);
+        s.nixos = true;
+        let add = |s: &System| yours(s).add;
+        s.nix_version = Some("2.31.5".into());
+        assert_eq!(add(&s), "nix profile add nixpkgs#NAME");
+        s.nix_version = Some("2.28.4".into());
+        assert_eq!(add(&s), "nix profile install nixpkgs#NAME");
+        // Lix.
+        s.nix_version = Some("2.94.2".into());
+        assert_eq!(add(&s), "nix profile install nixpkgs#NAME");
+        s.flakes_enabled = false;
+        let y = yours(&s);
+        assert!(y.old);
+        assert_eq!(
+            [y.add, y.remove, y.back],
+            [
+                "nix-env -iA nixos.NAME",
+                "nix-env -e NAME",
+                "nix-env --rollback"
+            ]
         );
     }
 

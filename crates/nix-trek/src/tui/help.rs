@@ -7,6 +7,7 @@ use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Clear, Paragraph};
+use trek_core::commands;
 use trek_core::format::{bytes, count, ellipsize, plural};
 use trek_core::history::Profile;
 use trek_core::load::Loaded;
@@ -542,8 +543,12 @@ fn add_remove(d: &Loaded) -> Topic {
                 .into(),
         );
     }
-    p.push("Just for you: nix profile add nixpkgs#NAME".into());
-    p.push("To take that out again: nix profile remove NAME".into());
+    let yours = commands::yours(&d.system);
+    p.push(format!("Just for you: {}", yours.add));
+    p.push(format!("To take that out again: {}", yours.remove));
+    if yours.old {
+        p.push("Your Nix config hasn't turned on flakes, so these are the older commands.".into());
+    }
     p.push(
         "Taking something out doesn't free its space yet: older generations still have it.".into(),
     );
@@ -567,7 +572,7 @@ fn going_back(d: &Loaded) -> Topic {
     if d.system.nixos {
         p.push("The system: sudo nixos-rebuild switch --rollback".into());
     }
-    p.push("Your profile: nix profile rollback".into());
+    p.push(format!("Your profile: {}", commands::yours(&d.system).back));
     if d.system.nixos {
         p.push("You can also pick an older system from the menu when the machine boots.".into());
     }
