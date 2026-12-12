@@ -75,6 +75,24 @@ Output is coloured on a terminal and plain (tab-separated, raw bytes) when piped
 nix-trek only reads, except for `cleanup` (and `x` in the app), which shows the Nix commands
 it will run and asks first. It never writes to the store or its database itself.";
 
+/// The commands, as `HELP` lists them.
+const COMMANDS: [&str; 14] = [
+    "status",
+    "installed",
+    "find",
+    "preview",
+    "compare",
+    "cleanup",
+    "roots",
+    "shared",
+    "why",
+    "needs",
+    "closure",
+    "impact",
+    "config",
+    "settings",
+];
+
 /// What to do, with the options that only it has.
 #[derive(Debug, PartialEq)]
 enum Cmd {
@@ -289,8 +307,17 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
         },
         "config" => Cmd::Config,
         "settings" => Cmd::Settings,
-        "help" => Cmd::Help,
-        other => return Err(format!("unknown command `{other}` (try --help)")),
+        // Help is one page: `help roots` is on it too.
+        "help" => {
+            words.by_ref().for_each(drop);
+            Cmd::Help
+        }
+        other => {
+            return Err(format!(
+                "unknown command `{other}`: it's one of {} (try --help)",
+                COMMANDS.join(", ")
+            ));
+        }
     };
     if let Some(extra) = words.next() {
         return Err(format!("unexpected argument `{extra}`"));
@@ -1204,10 +1231,26 @@ mod tests {
             }
         );
         assert_eq!(cmd("cleanup --yes --help"), Cmd::Help);
+        assert_eq!(cmd("help roots"), Cmd::Help);
         let a = parse("roots --json --sudo --color never --flake ~/x#y").unwrap();
         assert!(a.json && a.sudo);
         assert_eq!(a.flags["color"], "never");
         assert_eq!(a.flags["flake"], "~/x#y");
+    }
+
+    #[test]
+    fn the_commands_are_those_help_lists() {
+        let listed: Vec<&str> = HELP
+            .lines()
+            .filter_map(|l| l.strip_prefix("  nix-trek "))
+            .filter(|l| !l.starts_with(' '))
+            .filter_map(|l| l.split_whitespace().next())
+            .collect();
+        assert_eq!(listed, COMMANDS);
+        for c in COMMANDS {
+            let r = parse(&format!("{c} x"));
+            assert!(!r.is_err_and(|e| e.contains("unknown command")), "{c}");
+        }
     }
 
     #[test]
@@ -1226,6 +1269,7 @@ mod tests {
         assert!(err("find").contains("something to look for"));
         assert!(err("roots extra").contains("unexpected argument"));
         assert!(err("frobnicate").contains("unknown command"));
+        assert!(err("instaled").contains("one of status, installed, find,"));
         assert!(err("--frobnicate").contains("frobnicate"));
     }
 }
