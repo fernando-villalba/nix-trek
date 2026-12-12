@@ -169,6 +169,10 @@ pub struct Origins {
     /// those written plainly enough to tell whose they are.
     #[serde(default)]
     pub users: BTreeMap<String, BTreeMap<String, Origin>>,
+    /// Which of a flake's machines was read: the one named, the host's, or
+    /// a flake's only one when none was named. `None` without a flake.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<String>,
 }
 
 /// What `origins.nix` prints.
@@ -184,6 +188,8 @@ struct Evaluated {
     /// The specialisation running now, when there is one.
     #[serde(default)]
     specialisation: Option<Special>,
+    #[serde(default)]
+    machine: Option<String>,
     /// A flake's inputs, by name, and where each is in the store.
     #[serde(skip)]
     inputs: Vec<(String, String)>,
@@ -439,6 +445,7 @@ impl Evaluated {
             by,
             no_switches: None,
             users,
+            machine: self.machine.clone(),
         }
     }
 }
@@ -862,7 +869,7 @@ pub(crate) fn cache_dir() -> Option<PathBuf> {
 /// Named anew whenever how it's worked out changes: an answer an older
 /// nix-trek remembered may be wrong.
 fn cache_file() -> Option<PathBuf> {
-    Some(cache_dir()?.join("origins-4.json"))
+    Some(cache_dir()?.join("origins-5.json"))
 }
 
 /// What an earlier run found out about the system running now. A store
@@ -1279,6 +1286,7 @@ mod tests {
             source: Some(p("source")),
             inputs: vec![("ext".into(), p("source-ext"))],
             specialisation: None,
+            machine: None,
             users: vec![
                 UserDefined {
                     user: "me".into(),

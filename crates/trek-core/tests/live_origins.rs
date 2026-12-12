@@ -423,3 +423,21 @@ fn config_read_in_part_says_why() {
     assert!(why.contains("broken on purpose"), "{why}");
     assert!(c.missing.contains(&trek_core::config::Missing::Values));
 }
+
+#[test]
+#[ignore]
+fn a_flakes_only_machine_is_named_as_it_was_read() {
+    if !nixos() {
+        return;
+    }
+    let f = flake("", &[]);
+    // No name given: the host's, which this flake hasn't, so its only one.
+    let o = read_config(&Config::Flake {
+        dir: f.0.to_string_lossy().into_owned(),
+        name: "not-this-host".into(),
+        exact: false,
+    })
+    .expect("read");
+    assert_eq!(o.machine.as_deref(), Some("pc"));
+    assert_eq!(read(&f, "pc").expect("read").machine.as_deref(), Some("pc"));
+}

@@ -9,15 +9,18 @@ let
   flake = builtins.getFlake url;
   machines = flake.nixosConfigurations or (throw "${dir}/flake.nix has no nixosConfigurations");
   names = builtins.attrNames machines;
-  nixos =
+  # Which of the flake's machines: the one named, or the host's; with no
+  # name given, a flake with one machine means that one.
+  machine =
     if url == "" then
-      import <nixpkgs/nixos> { }
+      null
     else if machines ? ${host} then
-      machines.${host}
+      host
     else if env "NIX_TREK_CONFIG_EXACT" == "" && builtins.length names == 1 then
-      machines.${builtins.head names}
+      builtins.head names
     else
       throw "${dir}/flake.nix has no configuration called `${host}' (it has: ${toString names})";
+  nixos = if url == "" then import <nixpkgs/nixos> { } else machines.${machine};
   inherit (nixos) options config;
   attempt =
     default: x:
@@ -242,6 +245,6 @@ in
     file = plain d.file;
     paths = paths d.value;
   }) defs;
-  inherit users;
+  inherit users machine;
   switches = if env "NIX_TREK_SWITCHES" == "" then [ ] else switches;
 }
