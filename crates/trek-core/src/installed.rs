@@ -600,6 +600,9 @@ pub(crate) fn reader(config: &Config) -> Command {
                 .args(["eval", "--json", "--read-only", "--no-write-lock-file"]);
         }
     }
+    if let Config::Flake { dir, .. } = config {
+        crate::flake::trust_repo(&mut c, dir);
+    }
     let special = running_specialisation().unwrap_or_default();
     c.env("NIX_TREK_SPECIALISATION", special);
     // Import from derivation reads what is built already and builds

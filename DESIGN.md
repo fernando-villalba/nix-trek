@@ -570,6 +570,16 @@ definition of `environment.systemPackages`, the file it is in.
   terminal (no Git or ssh prompt); the lock file stays as it was
   (`--no-write-lock-file`). With no network, it fails at once and says
   what it needed.
+- **Your config's repo is trusted, whoever owns it** (2026-12-12). Git
+  won't let Nix read a repo somebody else owns (a root-owned /etc/nixos,
+  read as you), because its settings could run commands as you. But this
+  is the repo your system is built from: whoever owns it already decides
+  what runs at the next rebuild. So reads of a flake in such a repo trust
+  it, that one repo and only for nix-trek's own commands
+  (`flake::trust_repo`): Nix's Git heeds only settings files, so the
+  command gets a settings folder of its own in nix-trek's cache, with your
+  Git settings included and Nix's own folder linked to yours. Your
+  settings are never changed.
 - **Errors say what to do** for the usual ones (`installed::explain`): a
   file Git doesn't know (`git add`, or, if Git ignores it, that it does), a
   repo that isn't yours (`safe.directory`), a file Nix can't copy from a

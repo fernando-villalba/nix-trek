@@ -671,7 +671,7 @@ fn kept_key(config: &Config) -> String {
 }
 
 /// FNV-1a: the same number from one run to the next.
-fn fnv(s: &str) -> u64 {
+pub(crate) fn fnv(s: &str) -> u64 {
     let mut h: u64 = 0xcbf29ce484222325;
     for b in s.bytes() {
         h = (h ^ b as u64).wrapping_mul(0x100000001b3);
@@ -681,7 +681,7 @@ fn fnv(s: &str) -> u64 {
 
 /// The folder kept readings are in, if it's yours alone: a reading in a
 /// folder others can write to could be one they made.
-fn kept_dir() -> Option<PathBuf> {
+pub(crate) fn kept_dir() -> Option<PathBuf> {
     use std::os::unix::fs::MetadataExt;
     let dir = crate::installed::cache_dir()?;
     let _ = std::fs::create_dir_all(&dir);

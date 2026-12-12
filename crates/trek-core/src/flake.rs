@@ -54,6 +54,7 @@ pub(crate) fn resolved(dir: &str) -> Result<Resolved, String> {
         .arg(dir)
         .stdin(Stdio::null());
     offline(&mut c);
+    trust_repo(&mut c, dir);
     let resolved = crate::installed::read::<Metadata>(c)?.resolved();
     Ok(Resolved {
         flake_nix,
@@ -187,12 +188,66 @@ pub(crate) fn fetch_inputs(dir: &str) -> Result<(), String> {
         .stdin(Stdio::null())
         .stdout(Stdio::null());
     quiet_fetch(&mut c);
+    trust_repo(&mut c, dir);
     let out = crate::children::output(&mut c).map_err(|e| format!("could not run Nix: {e}"))?;
     match out.status.success() {
         true => Ok(()),
         false => Err(crate::installed::complaint(&String::from_utf8_lossy(
             &out.stderr,
         ))),
+    }
+}
+
+/// Lets Nix read the Git repo a flake in `dir` is in when somebody else
+/// owns it (a root-owned /etc/nixos, read as you), for this command only.
+/// Git refuses such a repo because its settings could run commands as you;
+/// but this is the repo your system is built from, and whoever owns it
+/// already decides what runs at the next rebuild. Nix's Git (libgit2)
+/// heeds no switch in the environment, only Git's settings files, so the
+/// command gets a settings folder of its own: your Git settings, included,
+/// and that one repo trusted; Nix's own folder in it is a link to yours.
+/// Your settings themselves are left alone.
+pub(crate) fn trust_repo(c: &mut Command, dir: &str) {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(Some(mut top)) = folder(dir) else {
+        return;
+    };
+    while !top.join(".git").exists() {
+        if !top.pop() {
+            return;
+        }
+    }
+    let theirs = top
+        .metadata()
+        .is_ok_and(|m| m.uid() != crate::system::effective_uid());
+    if !theirs {
+        return;
+    }
+    let yours = match std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
+        Some(x) => PathBuf::from(x),
+        None => match std::env::var_os("HOME") {
+            Some(h) => PathBuf::from(h).join(".config"),
+            None => return,
+        },
+    };
+    let Some(kept) = crate::config::kept_dir() else {
+        return;
+    };
+    let top = top.to_string_lossy().into_owned();
+    let here = kept.join(format!("git-{:016x}", crate::config::fnv(&top)));
+    let _ = std::fs::create_dir_all(here.join("git"));
+    let nix = here.join("nix");
+    if nix.symlink_metadata().is_err() {
+        let _ = std::os::unix::fs::symlink(yours.join("nix"), &nix);
+    }
+    let quoted = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
+    let settings = format!(
+        "[include]\n\tpath = {}\n[safe]\n\tdirectory = {}\n",
+        quoted(&yours.join("git/config").to_string_lossy()),
+        quoted(&top)
+    );
+    if std::fs::write(here.join("git/config"), settings).is_ok() {
+        c.env("XDG_CONFIG_HOME", &here);
     }
 }
 
