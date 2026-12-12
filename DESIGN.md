@@ -562,8 +562,11 @@ definition of `environment.systemPackages`, the file it is in.
   Installed; `--fetch` on `nix-trek config` and `installed`). A flake's
   missing inputs are fetched by `nix flake archive`, which reads only the
   lock file, and the read stays offline: it is impure, and an impure read
-  with the network open could send what it reads anywhere. A config of
-  channels is read once with the network, as `nixos-rebuild` reads it.
+  with the network open could send what it reads anywhere. What a flake
+  fetches while it's read (a `fetchTarball`, not an input) isn't fetched:
+  the message says `nixos-rebuild dry-build` gets it. A config of channels
+  is read once with the network, as `nixos-rebuild` reads it: it has no
+  pure way in, and that's the one exception (asked for, once).
   Either way nothing is refreshed that was fetched before, and nothing asks
   on the terminal (no Git or ssh prompt). While it fetches, the page says
   so. Copying

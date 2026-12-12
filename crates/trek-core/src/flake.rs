@@ -157,18 +157,28 @@ pub(crate) fn no_network(c: &mut Command) {
 /// given as `github:me/cfg` stays the one you had), and nothing asks for a
 /// password or a host key on the terminal, which the app has.
 pub(crate) fn quiet_fetch(c: &mut Command) {
+    use std::os::unix::process::CommandExt;
     c.env("GIT_TERMINAL_PROMPT", "0")
         .args(["--option", "download-attempts", "1"])
         .args(["--option", "tarball-ttl", "4294967295"]);
-    if std::env::var_os("GIT_SSH_COMMAND").is_none() {
-        c.env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes");
+    // Away from the terminal, so ssh can't ask there either, whatever
+    // command Git has it run (`core.sshCommand` stays yours).
+    // SAFETY: between fork and exec only setsid, which is
+    // async-signal-safe.
+    unsafe {
+        c.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
     }
 }
 
-/// Fetches what a flake's lock file names and isn't here (asked for, after
-/// a read said it needs it): `nix flake archive`, which reads no config,
-/// only the lock file, so nothing of yours can go anywhere. The read after
-/// is offline as ever. The lock file is left as it was.
+/// Fetches a flake's inputs that aren't here (asked for, after a read said
+/// it needs one): `nix flake archive`, which evaluates only the top of
+/// flake.nix, purely, never your config, so nothing of yours can go
+/// anywhere. All its inputs, not only the one named; with no lock file, or
+/// one that lacks an input, the newest of what isn't locked. The lock file
+/// is left as it was, and the read after is offline as ever.
 pub(crate) fn fetch_inputs(dir: &str) -> Result<(), String> {
     let mut c = Command::new("nix");
     c.args(["--extra-experimental-features", "nix-command flakes"])

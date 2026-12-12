@@ -462,7 +462,8 @@ pub fn read_config(config: &Config) -> Result<Origins, String> {
 /// The same, letting Nix download what it needs (`downloads`): only when
 /// asked, after a read that said what it needs.
 pub fn read_config_with(config: &Config, downloads: bool) -> Result<Origins, String> {
-    let offline = !downloads;
+    // A flake's read is offline either way: only its inputs are fetched.
+    let offline = !downloads || matches!(config, Config::Flake { .. });
     let reader =
         Reader::with_downloads(config, downloads).map_err(|e| explain(config, &e, offline))?;
     let evaluate = |switches: bool| -> Result<Origins, String> {
@@ -488,6 +489,26 @@ pub fn read_config_with(config: &Config, downloads: bool) -> Result<Origins, Str
     evaluate(true)
         .or_else(fewer)
         .map_err(|e| explain(config, &e, offline))
+        .map_err(|e| fetched_while_read(config, downloads, e))
+}
+
+/// A flake whose inputs were just fetched that still needs something:
+/// what it fetches while it's read (a `fetchTarball`, say), which isn't an
+/// input, and which nix-trek doesn't let an impure read do.
+pub(crate) fn fetched_while_read(config: &Config, downloads: bool, said: String) -> String {
+    let flake = match config {
+        Config::Flake { dir, name, .. } => format!("{dir}#{name}"),
+        Config::File => return said,
+    };
+    match downloads && needs_download(&said) {
+        true => format!(
+            "its inputs are here now, but it also fetches something while it's read (a \
+             fetchTarball, say), which nix-trek doesn't let a read do with the network open. \
+             `nixos-rebuild dry-build --flake {}` gets it.",
+            crate::commands::quote(&flake)
+        ),
+        false => said,
+    }
 }
 
 /// What `explain` says when a read needs something that isn't here.
@@ -1804,6 +1825,19 @@ mod tests {
         );
         let said = "it needs github:a/b, which isn't on this machine yet, and so on";
         assert!(needs_download(said));
+        // After a flake's inputs were fetched: what it fetches while read.
+        let flake = Config::Flake {
+            dir: "/c".into(),
+            name: "pc".into(),
+            exact: true,
+        };
+        let after = fetched_while_read(&flake, true, said.into());
+        assert!(
+            after.contains("while it's read") && after.contains("dry-build --flake"),
+            "{after}"
+        );
+        assert_eq!(fetched_while_read(&flake, false, said.into()), said);
+        assert_eq!(fetched_while_read(&Config::File, true, said.into()), said);
         assert!(!needs_download("undefined variable 'foo'"));
     }
 

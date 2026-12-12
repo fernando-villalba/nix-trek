@@ -520,9 +520,14 @@ pub fn read_config(config: &Config) -> Result<YourConfig, String> {
 /// The same, letting Nix download what it needs: only when asked, after
 /// a read that said what it needs (`installed::needs_download`).
 pub fn read_config_with(config: &Config, downloads: bool) -> Result<YourConfig, String> {
-    let mut c = read_settings(config, downloads).map_err(|e| explain(config, &e, !downloads))?;
+    // A flake's read is offline either way: only its inputs are fetched.
+    let offline = !downloads || matches!(config, Config::Flake { .. });
+    let said = |e: String| {
+        crate::installed::fetched_while_read(config, downloads, explain(config, &e, offline))
+    };
+    let mut c = read_settings(config, downloads).map_err(said)?;
     // Why part of it can't be is said the same way.
-    c.problem = c.problem.map(|e| explain(config, &e, !downloads));
+    c.problem = c.problem.map(said);
     Ok(c)
 }
 
