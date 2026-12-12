@@ -493,7 +493,7 @@ pub fn find(doc: &report::FindDoc, p: &Painter, plain: bool) -> String {
     head(&mut o, "in your store", doc.store_total, "");
     for s in doc.store.iter().take(8) {
         // Among what you were looking for, it isn't that.
-        let recipe = match s.path.ends_with(".drv") {
+        let recipe = match trek_core::store::is_derivation(&s.path) {
             true => p.paint(Token::Muted, "  recipe"),
             false => String::new(),
         };

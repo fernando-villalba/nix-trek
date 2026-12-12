@@ -23,6 +23,11 @@ pub const DEFAULT_DB: &str = "/nix/var/nix/db/db.sqlite";
 /// for years; Lix uses it too.
 pub const KNOWN_SCHEMA: &str = "10";
 
+/// Whether a store path, by its path or its name, is a recipe (`.drv`).
+pub fn is_derivation(path: &str) -> bool {
+    path.ends_with(".drv")
+}
+
 /// Where a snapshot came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -255,7 +260,7 @@ impl Snapshot {
     }
 
     pub fn is_derivation(&self, id: u32) -> bool {
-        self.base_name(id).ends_with(".drv")
+        is_derivation(self.base_name(id))
     }
 
     /// Finds the store path containing `path`, which may be a full path, a
