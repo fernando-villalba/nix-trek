@@ -638,10 +638,26 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, at: usize) -> Line<'a> {
         },
         Row::Setting(f, s, said) => {
             match cx.app.yours.read.as_ref().and_then(|c| c.setting(*f, *s)) {
-                Some((_, s)) => super::config::row(t, s, *said, w),
+                Some((file, s)) => {
+                    let page = &cx.app.yours;
+                    let fold = super::config::long_list(s)
+                        .then(|| page.is_open(file, &s.name, s.value.items.len()));
+                    super::config::row(t, s, *said, fold, w)
+                }
                 None => Line::default(),
             }
         }
+        Row::Bunch(f, first) => match cx.app.yours.read.as_ref().and_then(|c| c.files.get(*f)) {
+            Some(file) => super::config::bunch_row(t, &cx.app.yours, file, *first, w),
+            None => Line::default(),
+        },
+        Row::Item(f, i, k) => match cx.app.yours.read.as_ref().and_then(|c| c.setting(*f, *i)) {
+            Some((file, s)) => {
+                let grouped = file.groups().iter().any(|g| (g.0..g.0 + g.1).contains(i));
+                super::config::item_row(t, s, *k, grouped, w)
+            }
+            None => Line::default(),
+        },
         Row::Idle(f, s) => match cx.app.yours.read.as_ref().and_then(|c| c.setting(*f, *s)) {
             Some((_, s)) => super::config::idle_row(t, s, w),
             None => Line::default(),

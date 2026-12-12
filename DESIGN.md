@@ -912,6 +912,15 @@ config; it never edits one (`c` has the command).
 - Names that start the same, two or more in a row, share a heading
   (`services.locate` over `enable` and `package`). Three were the rule
   first, which left a pair looking like two unrelated lines.
+- **Headings and long lists open and close** (2026-12-12). A heading over
+  more than 5 settings starts closed, saying how many and their names
+  ("▸ programs.zsh  6 settings: enable, enableCompletion, …"); 5 or fewer
+  start open. A list of more than 5 things (`systemPackages`, mime types)
+  starts closed with its count and first names; open, each is a row of its
+  own, so a long list is read in the list that scrolls, not cut off in
+  the inspector. ▸ / ▾ before a name says it opens. Enter or → opens or
+  closes, ← closes or goes up to the heading, `e` opens all or closes
+  all. A filter looks in everything, closed or not.
 
 ### ¹ Overview: the store at a glance
 

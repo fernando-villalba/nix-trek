@@ -1,6 +1,7 @@
 //! Your config: what each of your files sets. Reading it is
 //! `trek_core::config`'s job.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
@@ -40,6 +41,74 @@ pub struct Page {
     rest: Duration,
     /// What it's made from, if it's a flake.
     pub flake: Option<Arc<Flake>>,
+    /// Headings and lists opened or closed by hand, away from how they
+    /// start: by file and name, so a reading again keeps them.
+    flipped: HashSet<String>,
+}
+
+/// More than this many settings under a heading, or things in a list,
+/// and it starts closed.
+pub const OPEN_UP_TO: usize = 5;
+
+/// What opens and closes: a heading, or a list.
+fn key(f: &File, name: &str) -> String {
+    format!("{}\u{0}{name}", f.name)
+}
+
+impl Page {
+    /// Whether a heading or list of `n` is open.
+    pub fn is_open(&self, f: &File, name: &str, n: usize) -> bool {
+        (n <= OPEN_UP_TO) != self.flipped.contains(&key(f, name))
+    }
+
+    pub fn flip(&mut self, f: &File, name: &str) {
+        let k = key(f, name);
+        if !self.flipped.remove(&k) {
+            self.flipped.insert(k);
+        }
+    }
+
+    /// Everything that opens, each with whether it starts open.
+    fn foldable(&self) -> Vec<(String, bool)> {
+        let Some(c) = &self.read else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for f in &c.files {
+            for (_, n, name) in f.groups() {
+                out.push((key(f, &name), n <= OPEN_UP_TO));
+            }
+            for s in f.settings.iter().filter(|s| long_list(s)) {
+                out.push((key(f, &s.name), false));
+            }
+        }
+        out
+    }
+
+    /// Whether everything that opens is open.
+    pub fn all_open(&self) -> bool {
+        let all = self.foldable();
+        !all.is_empty()
+            && all
+                .iter()
+                .all(|(k, open)| *open != self.flipped.contains(k))
+    }
+
+    /// Opens everything, or, when it all is, closes everything.
+    pub fn flip_all(&mut self) {
+        let open = !self.all_open();
+        self.flipped = self
+            .foldable()
+            .into_iter()
+            .filter(|(_, starts)| *starts != open)
+            .map(|(k, _)| k)
+            .collect();
+    }
+}
+
+/// A list too long to read on its row: it opens into a row for each.
+pub fn long_list(s: &Setting) -> bool {
+    s.value.kind == "list" && s.value.items.len() > OPEN_UP_TO
 }
 
 /// How long a config that can't be read waits at least to be read again,
@@ -147,14 +216,122 @@ impl App {
 
     pub fn setting(&self) -> Option<(&File, &Setting)> {
         match self.selected_row()? {
-            Row::Setting(f, s, _) | Row::Idle(f, s) => self.yours.read.as_ref()?.setting(*f, *s),
+            Row::Setting(f, s, _) | Row::Idle(f, s) | Row::Item(f, s, _) => {
+                self.yours.read.as_ref()?.setting(*f, *s)
+            }
+            Row::Bunch(f, first) => self.yours.read.as_ref()?.setting(*f, *first),
             _ => None,
+        }
+    }
+
+    /// What the selected row opens and closes: its file, its name, and how
+    /// many it has.
+    fn fold_here(&self) -> Option<(usize, String, usize)> {
+        let c = self.yours.read.as_ref()?;
+        match *self.selected_row()? {
+            Row::Bunch(f, first) => {
+                let (_, n, name) = c
+                    .files
+                    .get(f)?
+                    .groups()
+                    .into_iter()
+                    .find(|g| g.0 == first)?;
+                Some((f, name, n))
+            }
+            Row::Setting(f, s, _) => {
+                let (_, s) = c.setting(f, s)?;
+                long_list(s).then(|| (f, s.name.clone(), s.value.items.len()))
+            }
+            _ => None,
+        }
+    }
+
+    pub fn can_fold(&self) -> bool {
+        self.fold_here().is_some()
+    }
+
+    /// Whether the selected row is open, if it opens.
+    pub fn is_folded_open(&self) -> Option<bool> {
+        let (f, name, n) = self.fold_here()?;
+        let file = self.yours.read.as_ref()?.files.get(f)?;
+        Some(self.yours.is_open(file, &name, n))
+    }
+
+    /// Opens or closes the selected heading or list.
+    pub(super) fn flip_fold(&mut self) {
+        let Some((f, name, _)) = self.fold_here() else {
+            return;
+        };
+        let Some(c) = self.yours.read.clone() else {
+            return;
+        };
+        self.yours.flip(&c.files[f], &name);
+        self.rebuild_rows();
+    }
+
+    /// ←: closes the selected heading or list when it's open; on what is
+    /// under one, goes up to it. False when there is nothing of the kind.
+    pub(super) fn close_fold(&mut self) -> bool {
+        if self.is_folded_open() == Some(true) {
+            self.flip_fold();
+            return true;
+        }
+        let rows = &self.level().rows;
+        let at = self.level().selected;
+        let up = match rows.get(at) {
+            Some(Row::Item(f, s, _)) => {
+                let (f, s) = (*f, *s);
+                rows[..at]
+                    .iter()
+                    .rposition(|r| matches!(r, Row::Setting(a, b, _) if (*a, *b) == (f, s)))
+            }
+            Some(Row::Setting(_, _, said)) if *said > 0 => {
+                rows[..at].iter().rposition(|r| matches!(r, Row::Bunch(..)))
+            }
+            _ => None,
+        };
+        match up {
+            Some(i) => {
+                self.move_to(i);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// `e`: opens every heading and list, or closes them all when they are.
+    pub(super) fn flip_all_folds(&mut self) {
+        if self.tab != Tab::Config || self.yours.read.is_none() {
+            return;
+        }
+        self.name_moved_selections();
+        self.yours.flip_all();
+        self.rebuild_rows();
+        self.select_named();
+        // What it was on may have closed: then the heading it is under.
+        let name = self.level().on.clone();
+        if let (Some(name), Some(c)) = (name, self.yours.read.clone()) {
+            let here = self.selected_row().and_then(|r| self.row_name(r));
+            if here.as_ref() != Some(&name) {
+                let bunch = self.level().rows.iter().rposition(|r| match r {
+                    Row::Bunch(f, first) => c.files.get(*f).is_some_and(|file| {
+                        file.groups().iter().any(|g| {
+                            g.0 == *first && name.starts_with(&format!("{} {}", file.name, g.2))
+                        })
+                    }),
+                    _ => false,
+                });
+                if let Some(i) = bunch {
+                    self.move_to(i);
+                }
+            }
         }
     }
 }
 
-/// `ask`: reading it takes a key press.
-pub fn rows(page: &Page, has_config: bool, ask: bool) -> Vec<Row> {
+/// `ask`: reading it takes a key press. `fold`: headings and lists may be
+/// closed; a filter looks in all of them.
+pub fn rows(page: &Page, has_config: bool, ask: bool, fold: bool) -> Vec<Row> {
     let mut rows = Vec::new();
     if let Some(e) = &page.error {
         rows.push(Row::Said(e.clone()));
@@ -235,13 +412,27 @@ pub fn rows(page: &Page, has_config: bool, ask: bool) -> Vec<Row> {
         };
         rows.push(Row::divider(&f.name, &note));
         let groups = f.groups();
+        let open = |name: &str, n: usize| !fold || page.is_open(f, name, n);
         for s in 0..f.settings.len() {
             let group = groups.iter().find(|g| (g.0..g.0 + g.1).contains(&s));
-            if let Some(g) = group.filter(|g| g.0 == s) {
-                rows.push(Row::Note(g.2.clone()));
+            if group.is_some_and(|g| g.0 == s) {
+                rows.push(Row::Bunch(i, s));
+            }
+            if group.is_some_and(|g| !open(&g.2, g.1)) {
+                continue;
             }
             let said = group.map_or(0, |g| g.2.len() + 1);
             rows.push(Row::Setting(i, s, said));
+            let setting = &f.settings[s];
+            if long_list(setting) && open(&setting.name, setting.value.items.len()) {
+                let items = setting.value.items.len();
+                rows.extend((0..items).map(|k| Row::Item(i, s, k)));
+                // Nix gives the first 60.
+                let all: usize = setting.value.text.parse().unwrap_or(items);
+                if all > items {
+                    rows.push(Row::Note(format!("        … and {} more", all - items)));
+                }
+            }
         }
     }
     if !c.missing.is_empty() {
@@ -259,17 +450,41 @@ pub fn name_width(w: usize) -> usize {
 }
 
 /// "networking.useDHCP        off". The first `said` of its name are in the
-/// heading above it.
-pub fn row(t: &Theme, s: &Setting, said: usize, w: usize) -> Line<'static> {
+/// heading above it. `fold`: a list that opens, and whether it is open.
+pub fn row(t: &Theme, s: &Setting, said: usize, fold: Option<bool>, w: usize) -> Line<'static> {
     let col = name_width(w);
-    let indent = if said > 0 { "    " } else { "  " };
-    let col = col + 2 - indent.len();
+    let indent = match (said > 0, fold) {
+        (true, None) => "    ",
+        (false, None) => "  ",
+        (true, Some(open)) => {
+            if open {
+                "  ▾ "
+            } else {
+                "  ▸ "
+            }
+        }
+        (false, Some(open)) => {
+            if open {
+                "▾ "
+            } else {
+                "▸ "
+            }
+        }
+    };
+    let col = col + 2 - indent.width();
     let last = s.parts().last().map_or("", |l| *l);
     let path = s.name.get(said..s.name.len() - last.len());
     let path = path.unwrap_or_default();
     // Why is said at the top.
     let mark = if s.idle.is_some() { "▲ " } else { "" };
-    let short = format!("{mark}{}", s.value.short());
+    let all: u64 = s.value.text.parse().unwrap_or(s.value.items.len() as u64);
+    let short = match fold {
+        // Its things are the rows below.
+        Some(true) => plural(all, "thing", "things"),
+        Some(false) => format!("{}: {}", plural(all, "thing", "things"), s.value.short()),
+        None => s.value.short(),
+    };
+    let short = format!("{mark}{short}");
     // A short value leaves its name more than the column: the start of a
     // long name is what tells it from the rows around it.
     let name_room = (col - 2).max(w.saturating_sub(indent.len() + short.width() + 2));
@@ -291,12 +506,90 @@ pub fn row(t: &Theme, s: &Setting, said: usize, w: usize) -> Line<'static> {
         false => "",
     };
     Line::from(vec![
-        Span::raw(indent),
+        Span::styled(indent, t.muted()),
         Span::styled(path, t.muted()),
         Span::styled(last, t.heading()),
         Span::raw(" ".repeat(gap)),
         Span::styled(value, style),
         Span::styled(tag, t.muted()),
+    ])
+}
+
+/// "▸ programs.zsh            6 settings: enable, enableCompletion, …": a
+/// heading over settings whose names start the same, which opens.
+pub fn bunch_row(t: &Theme, page: &Page, f: &File, first: usize, w: usize) -> Line<'static> {
+    let Some((_, n, name)) = f.groups().into_iter().find(|g| g.0 == first) else {
+        return Line::default();
+    };
+    let open = page.is_open(f, &name, n);
+    let col = name_width(w) + 2;
+    let mark = if open { "▾ " } else { "▸ " };
+    let full = name.len();
+    let name = ellipsize(&name, col.saturating_sub(4));
+    let gap = col.saturating_sub(2 + name.width()).max(2);
+    let count = plural(n as u64, "setting", "settings");
+    let said = match open {
+        true => count,
+        false => {
+            let rest = |s: &Setting| s.name.get(full + 1..).unwrap_or(&s.name).to_string();
+            let names: Vec<String> = f.settings[first..first + n].iter().map(rest).collect();
+            format!("{count}: {}", names.join(", "))
+        }
+    };
+    let room = w.saturating_sub(2 + name.width() + gap);
+    Line::from(vec![
+        Span::styled(mark, t.muted()),
+        Span::styled(name, t.muted()),
+        Span::raw(" ".repeat(gap)),
+        Span::styled(cut(&said, room), t.muted()),
+    ])
+}
+
+/// A heading's card: what is under it.
+pub fn bunch_card(t: &Theme, f: &File, first: usize, w: usize) -> Vec<CardLine<'static>> {
+    let Some((_, n, name)) = f.groups().into_iter().find(|g| g.0 == first) else {
+        return Vec::new();
+    };
+    let mut out = vec![CardLine::heading(Span::styled(name.clone(), t.heading()))];
+    out.push(CardLine::from(""));
+    out.push(kv(t, "in", f.name.clone()));
+    out.push(kv(t, "settings", plural(n as u64, "setting", "settings")));
+    out.push(CardLine::from(""));
+    for s in &f.settings[first..first + n] {
+        let rest = s.name.get(name.len() + 1..).unwrap_or(&s.name);
+        out.push(CardLine::from(cut(
+            &format!("{rest}  {}", s.value.short()),
+            w,
+        )));
+    }
+    out
+}
+
+/// One thing in an open list: "nautilus     51.1", under its setting.
+pub fn item_row(t: &Theme, s: &Setting, k: usize, grouped: bool, w: usize) -> Line<'static> {
+    let Some(item) = s.value.items.get(k) else {
+        return Line::default();
+    };
+    let item = trek_core::roots::printable(item.trim().lines().next().unwrap_or(""));
+    let indent = if grouped { "      " } else { "    " };
+    let col = name_width(w) + 2 - indent.len();
+    let (name, version) = trek_core::history::package(&item);
+    let (name, version) = match version.is_empty() {
+        true => (item.clone(), String::new()),
+        false => (name, version),
+    };
+    let name = ellipsize(
+        &name,
+        col.saturating_sub(2)
+            .max(w.saturating_sub(indent.len() + version.width() + 2)),
+    );
+    let gap = col.saturating_sub(name.width()).max(2);
+    let room = w.saturating_sub(indent.len() + name.width() + gap);
+    Line::from(vec![
+        Span::raw(indent),
+        Span::raw(name),
+        Span::raw(" ".repeat(gap)),
+        Span::styled(cut(&version, room), t.muted()),
     ])
 }
 
@@ -776,13 +1069,13 @@ mod tests {
         let s = &mut c.files[0].settings[0];
         s.name = "systemd.services.systemd-oomd.serviceConfig.WatchdogSec".into();
         let said = "systemd.services.".len();
-        let line = row(&t, s, said, 48).to_string();
+        let line = row(&t, s, said, None, 48).to_string();
         assert!(
             line.contains("systemd-oomd.serviceConfig.WatchdogSec"),
             "{line}"
         );
         // Where even that doesn't fit, the start stays.
-        let line = row(&t, s, said, 34).to_string();
+        let line = row(&t, s, said, None, 34).to_string();
         assert!(
             line.contains("systemd-oomd.") && line.contains("…WatchdogSec"),
             "{line}"

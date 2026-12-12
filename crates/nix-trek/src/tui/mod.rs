@@ -421,6 +421,8 @@ fn on_key(app: &mut App, k: KeyEvent) {
         KeyCode::Home | KeyCode::Char('g') => app.move_to(0),
         KeyCode::End | KeyCode::Char('G') => app.move_to(usize::MAX),
         KeyCode::Enter | KeyCode::Right | KeyCode::Char('l') => app.open(),
+        // On your config, ← closes what is open, or goes up to it.
+        KeyCode::Left | KeyCode::Char('h') if app.tab == app::Tab::Config && app.close_fold() => {}
         KeyCode::Esc | KeyCode::Left | KeyCode::Backspace | KeyCode::Char('h') => app.back(),
         KeyCode::Char(c @ '1'..='9') => {
             if let Some(&tab) = app.tabs().get(c as usize - '1' as usize) {
@@ -446,6 +448,7 @@ fn on_key(app: &mut App, k: KeyEvent) {
         KeyCode::Char('/') => app.start_filter(),
         KeyCode::Char('s') => app.start_search(),
         KeyCode::Char('o') => app.next_order(),
+        KeyCode::Char('e') => app.flip_all_folds(),
         // Home has neither a map to swap nor an inspector to hide.
         KeyCode::Char('i') if app.level().view == app::View::Home => {}
         KeyCode::Char('i') => {
@@ -2912,6 +2915,117 @@ mod tests {
             let s = render(&mut a, w, h);
             // Where the file would be, there's none: the details take it.
             assert!(s.contains("be read "), "{w}x{h}:\n{s}");
+        }
+    }
+
+    /// A config with a long list, a heading over six settings and one over
+    /// two.
+    fn config_with_much() -> trek_core::config::YourConfig {
+        use trek_core::config::{Setting, Value};
+        let mut c = trek_core::config::sample();
+        let setting = |name: &str, kind: &str, text: &str, items: Vec<String>| Setting {
+            name: name.into(),
+            option: Some(name.into()),
+            line: Some(3),
+            value: Value {
+                kind: kind.into(),
+                text: text.into(),
+                items,
+                ..Default::default()
+            },
+            on: true,
+            sure: true,
+            ..Setting::default()
+        };
+        let f = &mut c.files[0];
+        let packages = (1..=14).map(|i| format!("pkg{i}-1.{i}")).collect();
+        f.settings.push(setting(
+            "environment.systemPackages",
+            "list",
+            "14",
+            packages,
+        ));
+        for o in ["enable", "enableCompletion", "promptInit", "a", "b", "c"] {
+            f.settings.push(setting(
+                &format!("programs.zsh.{o}"),
+                "bool",
+                "true",
+                vec![],
+            ));
+        }
+        for o in ["enable", "package"] {
+            f.settings.push(setting(
+                &format!("services.locate.{o}"),
+                "bool",
+                "true",
+                vec![],
+            ));
+        }
+        c
+    }
+
+    #[test]
+    fn headings_and_long_lists_open_and_close() {
+        let mut a = app();
+        a.config = Some(trek_core::installed::Config::File);
+        press(&mut a, KeyCode::Char('5'));
+        a.on_msg(app::Msg::Settings(Box::new(Ok(config_with_much()))));
+        let s = render(&mut a, 137, 41);
+        // Big ones start closed, saying what's in them; small ones open.
+        assert!(s.contains("▸ environment.systemPackages"), "{s}");
+        assert!(s.contains("14 things: pkg1-1.1"), "{s}");
+        assert!(s.contains("▸ programs.zsh"), "{s}");
+        assert!(s.contains("6 settings: enable"), "{s}");
+        assert!(!s.contains("enableCompletion  "), "{s}");
+        assert!(s.contains("▾ services.locate"), "{s}");
+        assert!(s.contains("package"), "{s}");
+        // Enter opens the list: a row for each, read in the list.
+        let at = |a: &App, f: &dyn Fn(&app::Row) -> bool| a.level().rows.iter().position(f);
+        let list = at(&a, &|r| matches!(r, app::Row::Setting(0, 3, _))).unwrap();
+        a.move_to(list);
+        press(&mut a, KeyCode::Enter);
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("▾ environment.systemPackages"), "{s}");
+        assert!(s.contains("pkg14"), "{s}");
+        assert_eq!(
+            a.level()
+                .rows
+                .iter()
+                .filter(|r| matches!(r, app::Row::Item(..)))
+                .count(),
+            14
+        );
+        // ← on a thing in it goes up to it; ← again closes it.
+        press(&mut a, KeyCode::Down);
+        assert!(matches!(a.selected_row(), Some(app::Row::Item(0, 3, 0))));
+        press(&mut a, KeyCode::Left);
+        assert!(matches!(a.selected_row(), Some(app::Row::Setting(0, 3, _))));
+        press(&mut a, KeyCode::Left);
+        let items = |a: &App| {
+            a.level()
+                .rows
+                .iter()
+                .filter(|r| matches!(r, app::Row::Item(..)))
+                .count()
+        };
+        assert_eq!(items(&a), 0);
+        assert_eq!(a.tab, app::Tab::Config);
+        // e opens everything, then closes everything.
+        press(&mut a, KeyCode::Char('e'));
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("enableCompletion"), "{s}");
+        assert_eq!(items(&a), 14);
+        assert!(a.yours.all_open());
+        press(&mut a, KeyCode::Char('e'));
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("▸ services.locate"), "{s}");
+        // A filter looks inside what's closed.
+        press(&mut a, KeyCode::Char('/'));
+        typed(&mut a, "pkg13");
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("pkg13"), "{s}");
+        for (w, h) in [(60, 16), (80, 24), (320, 75)] {
+            render(&mut a, w, h);
         }
     }
 

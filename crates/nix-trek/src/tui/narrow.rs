@@ -135,9 +135,14 @@ fn only(rows: Vec<Row>, matches: impl Fn(&Row) -> bool) -> Vec<Row> {
         }
         match r {
             Row::Note(ref s) => group = (!s.is_empty()).then_some(r),
+            // A heading over settings: kept for those under it that match,
+            // or shown itself when its name does.
+            Row::Bunch(..) if !matches(&r) => group = Some(r),
             r => {
                 // It says its whole name: the group above isn't its own.
-                if !matches!(r, Row::Setting(_, _, said) if said > 0) {
+                let under =
+                    matches!(r, Row::Setting(_, _, said) if said > 0) || matches!(r, Row::Item(..));
+                if !under {
                     group = None;
                 }
                 if !matches(&r) {
@@ -218,6 +223,19 @@ fn words(r: &Row, d: &Loaded, sh: Option<&Sharing>, facts: &Facts) -> Option<Str
             let (f, i) = facts.yours.read.as_ref()?.setting(*f, *i)?;
             let v = &i.value;
             format!("{} {} {} {}", f.name, i.name, v.text, v.items.join(" "))
+        }
+        Row::Item(f, i, k) => {
+            let (f, i) = facts.yours.read.as_ref()?.setting(*f, *i)?;
+            format!("{} {} {}", f.name, i.name, i.value.items.get(*k)?)
+        }
+        Row::Bunch(f, first) => {
+            let f = facts.yours.read.as_ref()?.files.get(*f)?;
+            let (_, n, name) = f.groups().into_iter().find(|g| g.0 == *first)?;
+            let names: Vec<&str> = f.settings[*first..*first + n]
+                .iter()
+                .map(|s| s.name.as_str())
+                .collect();
+            format!("{} {name} {}", f.name, names.join(" "))
         }
         Row::Input(i) | Row::Worry(i) => {
             let i = facts.yours.flake.as_ref()?.inputs.get(*i)?;

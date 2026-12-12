@@ -689,6 +689,9 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
             Some(Row::Link(Link::Cost)) => "ask",
             Some(Row::Link(Link::SearchFor)) => "search",
             Some(Row::Link(Link::ShowPrograms)) => "ask",
+            Some(Row::Bunch(..) | Row::Setting(..)) if app.is_folded_open() == Some(true) => {
+                "close"
+            }
             _ => "open",
         };
         keys.push(("⏎", does));
@@ -725,6 +728,16 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
         }
         View::Home | View::Space | View::Garbage => {
             keys.push(("x", "clean up"));
+        }
+        View::Config if app.yours.read.is_some() => {
+            keys.push((
+                "e",
+                if app.yours.all_open() {
+                    "close all"
+                } else {
+                    "open all"
+                },
+            ));
         }
         View::Needs(_) | View::Build(_, false) => keys.push(("a", "every level")),
         View::NeedsAll(_) | View::Build(_, true) => keys.push(("a", "direct only")),

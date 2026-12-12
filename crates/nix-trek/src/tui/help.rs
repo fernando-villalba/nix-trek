@@ -195,6 +195,8 @@ fn page(view: &View, nixos: bool) -> (&'static str, &'static str, Keys) {
             "What your NixOS config sets, file by file, in the order it's written. It reads \
              your files; it never changes them.",
             &[
+                ("⏎ →", "open a heading (▸) or a long list; ← closes it"),
+                ("e", "open them all, or close them all"),
                 ("/", "filter: by setting or file"),
                 ("c", "edit the file, or read more about the setting"),
                 ("y", "copy the setting's name"),

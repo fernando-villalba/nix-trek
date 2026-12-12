@@ -127,7 +127,11 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
             Some(c) => super::update::change_card(&t, c, app.comparing(), w),
             None => vec![],
         },
-        Some(Row::Setting(i, j, _) | Row::Idle(i, j)) => {
+        Some(Row::Bunch(i, first)) => match app.yours.read.as_ref().and_then(|c| c.files.get(*i)) {
+            Some(f) => super::config::bunch_card(&t, f, *first, w),
+            None => vec![],
+        },
+        Some(Row::Setting(i, j, _) | Row::Idle(i, j) | Row::Item(i, j, _)) => {
             let c = app.yours.read.as_ref();
             match c.and_then(|c| Some((c, c.setting(*i, *j)?))) {
                 Some((c, (f, s))) => super::config::card(&t, c, f, s, w),

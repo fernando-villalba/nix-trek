@@ -284,6 +284,12 @@ pub enum Row {
     /// A setting of your config: its file, its place in it, and how much
     /// of its name the heading above it says.
     Setting(usize, usize, usize),
+    /// Settings whose names start the same, under one heading that opens
+    /// and closes: their file, and the first of them.
+    Bunch(usize, usize),
+    /// One thing in a list a setting is: its file, the setting, and its
+    /// place in the list.
+    Item(usize, usize, usize),
     /// A setting that does nothing: its file, and its place in it.
     Idle(usize, usize),
     /// One of your flake's inputs; one that is worth a look; and several
@@ -436,7 +442,7 @@ pub struct Level {
     /// Set when the list was cut short.
     pub truncated: Option<usize>,
     /// What the cursor was on before a reload, until it's found again.
-    on: Option<String>,
+    pub(super) on: Option<String>,
     /// The filter, and the order.
     pub narrow: Narrow,
 }
@@ -1197,7 +1203,7 @@ impl App {
 
     /// What the cursor is on, named so as to survive a reload: ids and row
     /// numbers don't.
-    fn row_name(&self, r: &Row) -> Option<String> {
+    pub(super) fn row_name(&self, r: &Row) -> Option<String> {
         let d = self.data.as_ref()?;
         Some(match r {
             Row::Gen(g) => {
@@ -1211,6 +1217,15 @@ impl App {
             Row::Setting(f, s, _) | Row::Idle(f, s) => {
                 let (f, s) = self.yours.read.as_ref()?.setting(*f, *s)?;
                 format!("{} {}", f.name, s.name)
+            }
+            Row::Item(f, s, k) => {
+                let (f, s) = self.yours.read.as_ref()?.setting(*f, *s)?;
+                format!("{} {} {}", f.name, s.name, s.value.items.get(*k)?)
+            }
+            Row::Bunch(f, first) => {
+                let f = self.yours.read.as_ref()?.files.get(*f)?;
+                let (_, _, name) = f.groups().into_iter().find(|g| g.0 == *first)?;
+                format!("{} {name}", f.name)
             }
             Row::Project(i) => self.projects.get(*i)?.dir.clone(),
             Row::Gens(i) => {
@@ -1327,10 +1342,13 @@ impl App {
                 Some(p) => down(d, p),
                 None => return,
             },
+            Row::Bunch(..) | Row::Setting(..) if self.can_fold() => return self.flip_fold(),
             Row::Said(_)
             | Row::Fact(..)
             | Row::Piece(_)
             | Row::Setting(..)
+            | Row::Bunch(..)
+            | Row::Item(..)
             | Row::Input(_)
             | Row::Copies(_) => {
                 return;
@@ -1528,10 +1546,11 @@ impl App {
             Row::Group(_) => self.sharing.is_some(),
             Row::Package(p) => p.path.is_some(),
             Row::Change(_, p) => p.is_some(),
+            Row::Bunch(..) | Row::Setting(..) => self.can_fold(),
             Row::Said(_)
             | Row::Fact(..)
             | Row::Piece(_)
-            | Row::Setting(..)
+            | Row::Item(..)
             | Row::Input(_)
             | Row::Copies(_) => false,
             r => r.selectable(),

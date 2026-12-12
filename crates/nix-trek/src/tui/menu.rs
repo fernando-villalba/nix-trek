@@ -84,6 +84,11 @@ pub(super) fn path_to_copy(app: &App) -> Option<String> {
             Some(d.snapshot.full_path(d.analysis.holders[*i].target))
         }
         Row::Setting(..) | Row::Idle(..) => Some(app.setting()?.1.name.clone()),
+        Row::Item(_, _, k) => app.setting()?.1.value.items.get(*k).cloned(),
+        Row::Bunch(f, first) => {
+            let f = app.yours.read.as_ref()?.files.get(*f)?;
+            Some(f.groups().into_iter().find(|g| g.0 == *first)?.2)
+        }
         Row::Found(i, _) => Some(app.packages()?.get(*i).attr.to_string()),
         r => r.path().map(|p| d.snapshot.full_path(p)),
     }
