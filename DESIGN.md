@@ -1343,7 +1343,10 @@ Plain Unicode only. Nerd Font icons are an optional theme, never required.
 
 Themes map tokens to colours. Ship two (dark, light) plus one with personality;
 detect `NO_COLOR` and fall back to glyphs + bold. Truecolor gradients in
-meters, with degradation to 256 and 16 colours.
+meters, with degradation to 256 and 16 colours. On the Linux text console
+(`TERM=linux`, 16 colours) the app draws without colour, where the
+selection is reversed and the map's states are fills, unless colour is
+asked for (`--color always`).
 
 ### Words and numbers
 

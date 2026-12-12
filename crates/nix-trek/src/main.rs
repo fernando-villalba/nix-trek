@@ -705,7 +705,9 @@ fn open_app(run: Run) -> ExitCode {
     if let Some(why) = cant_draw(tty.0, tty.1, term.as_deref()) {
         return fail(false, "usage", why, 2);
     }
-    match tui::run(run.opts, run.painter.color, run.sudo, flake) {
+    let asked = run.settings.get("color") == "always";
+    let color = app_colour(run.painter.color, asked, term.as_deref());
+    match tui::run(run.opts, color, run.sudo, flake) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => fail(false, "tui", &e, 1),
     }
@@ -715,6 +717,14 @@ fn open_app(run: Run) -> ExitCode {
 /// from a terminal and the screen go to one that can move its cursor. Not
 /// `Run::plain`, which asking for colour turns off: the app still can't be
 /// drawn into a file.
+/// Whether the app draws in colour. The Linux text console has 16
+/// colours: with the theme's, the selection and the map's states can't be
+/// told apart, while without colour the app marks them by fill and
+/// reverse. Asking for colour (`asked`) still gets it.
+fn app_colour(color: bool, asked: bool, term: Option<&std::ffi::OsStr>) -> bool {
+    color && (asked || term.is_none_or(|t| t != "linux"))
+}
+
 fn cant_draw(stdin: bool, stdout: bool, term: Option<&std::ffi::OsStr>) -> Option<&'static str> {
     if !(stdin && stdout) {
         Some("the full-screen app needs a terminal; try `nix-trek status` (or --help)")
@@ -1274,6 +1284,17 @@ mod tests {
         // Emacs's shell, some editors' consoles.
         let dumb = cant_draw(true, true, Some("dumb".as_ref()));
         assert!(dumb.is_some_and(|w| w.contains("TERM=dumb")));
+    }
+
+    #[test]
+    fn the_linux_console_gets_the_app_without_colour_unless_asked() {
+        let linux = Some(std::ffi::OsStr::new("linux"));
+        let xterm = Some(std::ffi::OsStr::new("xterm-256color"));
+        assert!(!app_colour(true, false, linux));
+        assert!(app_colour(true, true, linux));
+        assert!(app_colour(true, false, xterm));
+        assert!(app_colour(true, false, None));
+        assert!(!app_colour(false, false, xterm));
     }
 
     fn parse(line: &str) -> Result<Args, String> {
