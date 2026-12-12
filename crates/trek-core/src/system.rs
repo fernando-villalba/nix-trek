@@ -235,10 +235,13 @@ fn boot_differs(a: &Path, b: &Path) -> bool {
 
 impl System {
     pub fn probe() -> System {
+        let said = Command::new("nix").arg("--version").output();
+        let said = said.map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
+        let said = said.unwrap_or_default();
         let mut sys = System {
             os: std::env::consts::OS.to_string(),
             nixos: Path::new("/etc/NIXOS").exists(),
-            nix_version: nix_version(),
+            nix_version: version_of(&said),
             nix_command_enabled: true,
             flakes_enabled: true,
             keep_derivations: true,
@@ -258,6 +261,12 @@ impl System {
         sys.boot = sys.nixos.then(Boot::detect).flatten();
         sys.menu_behind = sys.nixos && crate::cleanup::menu_shown_behind();
         sys.read_settings();
+        if determinate(&said) {
+            // Its flakes and new CLI are no longer experimental, so they
+            // aren't in the list `experimental-features`, and always on.
+            sys.nix_command_enabled = true;
+            sys.flakes_enabled = true;
+        }
         if sys.gc_runs_in_daemon() {
             sys.read_daemon_gc_settings();
         }
@@ -435,9 +444,12 @@ pub fn same(a: impl AsRef<Path>, b: impl AsRef<Path>) -> bool {
     real(a.as_ref()) == real(b.as_ref())
 }
 
-fn nix_version() -> Option<String> {
-    let out = Command::new("nix").arg("--version").output().ok()?;
-    version_of(&String::from_utf8_lossy(&out.stdout))
+/// Whether `nix --version` says this is Determinate Nix:
+/// `nix (Determinate Nix 3.8.2) 2.30.1`.
+fn determinate(said: &str) -> bool {
+    said.lines()
+        .next()
+        .is_some_and(|l| l.contains("(Determinate Nix"))
 }
 
 /// The version in what `nix --version` prints: the first line's last word.
@@ -502,6 +514,13 @@ mod tests {
                    Data directory: /nix/store/6y09aaaa-lix-2.95.4/share\n";
         assert_eq!(v(lix).as_deref(), Some("2.95.4"));
         assert_eq!(v(""), None);
+    }
+
+    #[test]
+    fn determinate_nix_is_known_by_its_version() {
+        assert!(determinate("nix (Determinate Nix 3.8.2) 2.30.1\n"));
+        assert!(!determinate("nix (Nix) 2.31.5\n"));
+        assert!(!determinate("nix (Lix, like Nix) 2.95.4\n"));
     }
 
     #[test]

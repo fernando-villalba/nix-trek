@@ -92,7 +92,7 @@ add up to `store.bytes`.
 | `breakdown[].bucket` | `only` (one kind of root; see `category`), `shared`, or `garbage` |
 | `breakdown[].category` | `system_generations`, `profile_generations`, `channels`, `build_results`, `dev_shells`, `running_programs`, `other` |
 | `system_generation` | NixOS only: generation numbers of `/run/current-system` and `/run/booted-system`, and `profile`: the one the system profile points to, which NixOS starts at the next restart (not `current` after `nixos-rebuild boot`; `null` when the profile can't be read). `switched_since_boot`: they differ (true after any `nixos-rebuild switch`). `reboot_pending`: their kernel, initrd, kernel modules or kernel parameters differ, so only a reboot applies the change |
-| `system.flakes_enabled` | your Nix settings allow flakes; without, `nixpkgs#hello` is refused, so the commands shown use other forms |
+| `system.flakes_enabled` | your Nix settings allow flakes (always so on Determinate Nix, where they aren't experimental); without, `nixpkgs#hello` is refused, so the commands shown use other forms |
 | `system.reboot_pending` | part of the running system only applies after a reboot (as `system_generation.reboot_pending`) |
 | `system.boot` | the boot partition, when it has one of its own (NixOS): `free_bytes`, and `kernel_bytes`, what a new kernel and initrd take; with GRUB, `unused` (left out when empty): the kernels and initrds in /boot/kernels that no generation, profile of the system's, specialisation or running system starts with, and `unused_bytes`, what they take; otherwise `null` |
 | `provenance.store_source` | `database` (Nix's database, read-only) or `nix_command` (`nix path-info`, slower); `fallback_reason` says why it isn't the database when it was meant to be |
