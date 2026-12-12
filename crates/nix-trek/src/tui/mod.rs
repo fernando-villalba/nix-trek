@@ -106,7 +106,12 @@ fn off_the_terminal(
     vec![
         ("GIT_TERMINAL_PROMPT", "0".into()),
         ("SSH_ASKPASS_REQUIRE", "force".into()),
-        ("SSH_ASKPASS", askpass.unwrap_or_else(|| "false".into())),
+        (
+            "SSH_ASKPASS",
+            askpass
+                .filter(|a| !a.is_empty())
+                .unwrap_or_else(|| "false".into()),
+        ),
     ]
 }
 
@@ -645,6 +650,8 @@ mod tests {
                 "SSH_ASKPASS=false"
             ]
         );
+        // Set to nothing is none.
+        assert!(env(Some("")).contains(&"SSH_ASKPASS=false".into()));
         // A window of yours to ask in is kept.
         assert!(
             env(Some("/usr/bin/ksshaskpass")).contains(&"SSH_ASKPASS=/usr/bin/ksshaskpass".into())
