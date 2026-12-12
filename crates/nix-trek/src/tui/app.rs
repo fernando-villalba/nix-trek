@@ -1038,9 +1038,11 @@ impl App {
         if self.tab == Tab::Config && (self.yours.read.is_some() || self.yours.error.is_some()) {
             self.read_settings();
         }
+        // What is being worked out stays: forgotten, Nix would go on
+        // working at it, and another could start beside it.
         if self.level().view == View::Next {
             self.look_for_update();
-        } else {
+        } else if !self.update.busy() {
             self.update.reset();
         }
         self.reload_asked();

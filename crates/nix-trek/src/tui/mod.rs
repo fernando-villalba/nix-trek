@@ -1237,6 +1237,39 @@ mod tests {
         a
     }
 
+    #[test]
+    fn a_refresh_elsewhere_keeps_what_is_being_worked_out() {
+        let mut a = next_app();
+        // What there is to preview, and one of them being read.
+        let check = trek_core::update::Check::sample();
+        answer(&mut a, update::Answer::Check(Ok(check)));
+        let at = a
+            .level()
+            .rows
+            .iter()
+            .position(|r| matches!(r, app::Row::Link(app::Link::Preview(_))));
+        a.move_to(at.unwrap());
+        press(&mut a, KeyCode::Enter);
+        assert!(a.update.busy());
+        press(&mut a, KeyCode::Char('2'));
+        press(&mut a, KeyCode::Char('r'));
+        assert!(a.update.busy());
+        // So another waits for it.
+        press(&mut a, KeyCode::Char('3'));
+        let next = a
+            .level()
+            .rows
+            .iter()
+            .position(|r| matches!(r, app::Row::Link(app::Link::Preview(1))));
+        a.move_to(next.unwrap());
+        press(&mut a, KeyCode::Enter);
+        let said = a.toast.as_ref().map(|(s, _)| s.as_str());
+        assert_eq!(
+            said,
+            Some("wait for the one being read: one is read at a time")
+        );
+    }
+
     fn answer(a: &mut App, x: update::Answer) {
         // The rounds so far: one, from opening the page.
         a.on_msg(app::Msg::Update(1, Box::new(x)));
