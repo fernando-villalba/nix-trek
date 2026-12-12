@@ -516,7 +516,7 @@ many days ago.
 |---|---|
 | `frees_bytes` | what would leave the store: everything garbage, and what only the selected generations keep |
 | `steps[].kind` | `remove_links`, `delete_generations`, `boot_menu` or `collect`, in the order they would run; use it rather than `what` |
-| `generations[].kept` | why it is never deleted: `in_use`, `running` or `booted`; `null` when it may be |
+| `generations[].kept` | why it is never deleted: `in_use` (its profile points to it and, for the system, it runs), `starts_next` (the system profile points to it while another runs, so NixOS starts it at the next restart), `running` or `booted`; `null` when it may be |
 | `generations[].selected` | whether this cleanup would delete it |
 | `projects[]` | your folders with a `result` link or a dev shell; `selected` with `--projects` (with `--older-than`, those at least that old) |
 

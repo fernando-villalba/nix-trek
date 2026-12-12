@@ -123,7 +123,7 @@ impl App {
             return;
         };
         if let Some(k) = c.kept {
-            return self.toast(format!("the {} generation can't be deleted", k.why()));
+            return self.toast(k.refusal());
         }
         if !self.ticked.remove(&c.link) {
             self.ticked.insert(c.link);

@@ -27,8 +27,11 @@ use crate::roots::{Context, Root, RootKind, Sudo, printable};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kept {
-    /// Its profile points at it.
+    /// Its profile points at it (and, for the system, it runs).
     InUse,
+    /// The system profile points at it while another runs: NixOS starts it
+    /// at the next restart.
+    StartsNext,
     /// It's the system running now, though the profile has moved on.
     Running,
     /// It's the system this machine booted.
@@ -36,12 +39,23 @@ pub enum Kept {
 }
 
 impl Kept {
-    /// One word for it.
+    /// A word or two for it, as the generations list says it.
     pub fn why(self) -> &'static str {
         match self {
             Kept::InUse => "current",
+            Kept::StartsNext => "starts next",
             Kept::Running => "running",
             Kept::Booted => "booted",
+        }
+    }
+
+    /// Why it can't be deleted, as a sentence.
+    pub fn refusal(self) -> String {
+        match self {
+            Kept::StartsNext => {
+                "the generation that starts at the next restart can't be deleted".into()
+            }
+            k => format!("the {} generation can't be deleted", k.why()),
         }
     }
 }
@@ -140,7 +154,9 @@ pub fn choices(l: &Loaded, history: &[Profile]) -> Vec<Choice> {
                 .generations
                 .iter()
                 .any(|o| o.holder == g.holder && (o.current || o.number > g.number));
-            let kept = if g.current {
+            let kept = if g.starts_next {
+                Some(Kept::StartsNext)
+            } else if g.current {
                 Some(Kept::InUse)
             } else if twin {
                 None
@@ -1009,6 +1025,21 @@ mod tests {
         assert_eq!(p.generations, 1);
         let cmd = &p.steps[0].argv;
         assert_eq!(cmd[2..], [SYSTEM, "--delete-generations", "0"]);
+    }
+
+    #[test]
+    fn the_generation_that_starts_next_is_said_so() {
+        let l = fixture::after_boot();
+        let h = history(&l);
+        let kept: Vec<_> = choices(&l, &h).iter().map(|c| (c.number, c.kept)).collect();
+        assert_eq!(
+            kept,
+            [
+                (3, Some(Kept::StartsNext)),
+                (2, Some(Kept::Running)),
+                (1, Some(Kept::Booted))
+            ]
+        );
     }
 
     #[test]
