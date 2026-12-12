@@ -1227,10 +1227,19 @@ through the CLI, and still well under a second through SQLite.
 - **Refresh on change.** The database is not the only thing that changes:
   a rollback moves a profile link without touching it, and `nix build -o
   result` of an existing path only adds a root. So nix-trek fingerprints
-  the database, its write-ahead log, `/nix/var/nix/gcroots` (and `auto/`),
-  the profile folders and `/run/current-system`: a few `stat` calls every
-  two seconds, nothing measurable. Running programs leave no trace there,
-  so every view shows when its roots were read.
+  the database, its write-ahead log, `/run/current-system`, the profile
+  folders (the system's, yours under `/nix/var/nix/profiles/per-user`, and
+  `$XDG_STATE_HOME/nix/profiles`, else `~/.local/state/nix/profiles`),
+  `/nix/var/nix/gcroots`, and the targets of the live links in
+  `gcroots/auto`. Not `auto/`'s own time: listing roots makes Nix delete
+  its dead links, which is no change. Every profile a reading finds,
+  wherever it is (`nix-env -p`, `nix develop --profile ./dev`), is watched
+  too: its link and its generations' links, never its folder, which may be
+  a project where editors and Git change files all the time. The
+  fingerprint is taken before a reading, so a change while it reads is
+  read again. A few `stat` calls every two seconds, nothing measurable.
+  Running programs leave no trace there, so every view shows when its
+  roots were read.
 - **Fall back automatically** for unreadable DBs or unknown schemas.
   The rest of the engine sees one normalised snapshot (paths, sizes,
   references, derivers, derivation outputs) and never knows which backend

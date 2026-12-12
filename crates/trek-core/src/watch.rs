@@ -27,7 +27,8 @@ type Stat = Option<(SystemTime, u64)>;
 pub struct Fingerprint {
     store: Vec<Stat>,
     roots: Vec<Stat>,
-    /// Profiles found by the last reading, anywhere: their links and folders.
+    /// Profiles found by the last reading, anywhere: each profile's link and
+    /// its generations' links.
     profiles: BTreeMap<PathBuf, Stat>,
 }
 
@@ -78,17 +79,20 @@ impl Watcher {
     }
 
     /// Watches every profile a reading found, wherever it is (`nix-env -p`,
-    /// root's, `nixos-rebuild -p`): a switch or rollback there changes its
-    /// link and nothing else.
+    /// root's, `nixos-rebuild -p`). A switch, a rollback or a new generation
+    /// replaces the profile's link, and deleting a generation removes its
+    /// link, so those links are all that's looked at. Not the folder: a
+    /// profile made with `nix develop --profile ./dev` sits in a project,
+    /// where editors and Git change files all the time.
     pub fn follow(&mut self, roots: &[Root]) {
         self.profiles = roots
             .iter()
             .filter(|r| crate::report::generation_of(&r.kind).is_some())
-            .filter_map(|r| crate::roots::profile_of(&r.link))
-            .flat_map(|p| {
-                let p = Path::new(p);
-                [p.to_path_buf(), p.parent().unwrap_or(p).to_path_buf()]
+            .flat_map(|r| {
+                let profile = crate::roots::profile_of(&r.link);
+                [Some(r.link.as_str()), profile].into_iter().flatten()
             })
+            .map(PathBuf::from)
             .collect();
     }
 
@@ -178,10 +182,48 @@ mod tests {
             root("/home/me/proj/my-shell-2-link"),
             root("/home/me/result"),
         ]);
-        let want: BTreeSet<PathBuf> = ["/home/me/proj/my-shell", "/home/me/proj"]
+        let want: BTreeSet<PathBuf> = ["/home/me/proj/my-shell", "/home/me/proj/my-shell-2-link"]
             .map(PathBuf::from)
             .into();
         assert_eq!(w.profiles, want);
+    }
+
+    #[test]
+    fn only_a_profiles_own_links_are_watched_not_its_folder() {
+        let dir = std::env::temp_dir().join(format!("trek-profile-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let link = |name: &str, to: &str| std::os::unix::fs::symlink(to, dir.join(name)).unwrap();
+        link("dev-1-link", "/nix/store/a");
+        link("dev-10-link", "/nix/store/b");
+        link("dev", "dev-1-link");
+        let root = |name: &str| {
+            let link = dir.join(name).display().to_string();
+            crate::roots::classify(&link, "/nix/store/a".into(), &Default::default())
+        };
+        let mut w = Watcher::new(Path::new("/nowhere/db.sqlite"));
+        w.follow(&[root("dev-1-link"), root("dev-10-link")]);
+        let at_first = w.fingerprint();
+
+        // Editors, saves and Git in the project folder: no change.
+        std::fs::write(dir.join(".notes.swp"), "x").unwrap();
+        std::fs::write(dir.join("notes"), "x").unwrap();
+        std::fs::remove_file(dir.join("notes")).unwrap();
+        let unrelated = w.fingerprint();
+
+        // A switch replaces the profile's link.
+        std::fs::remove_file(dir.join("dev")).unwrap();
+        link("dev", "dev-10-link");
+        let switched = w.fingerprint();
+
+        // Deleting a generation removes its link.
+        std::fs::remove_file(dir.join("dev-1-link")).unwrap();
+        let deleted = w.fingerprint();
+
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(at_first, unrelated);
+        assert_ne!(unrelated, switched);
+        assert_ne!(switched, deleted);
     }
 
     #[test]
