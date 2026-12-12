@@ -197,6 +197,34 @@ pub fn with_a_busy_nix() -> Loaded {
     build(paths, roots, |_| false)
 }
 
+/// The same, with a build result whose recipe is kept (keep-derivations):
+/// the recipe refers to two patches. One is reached only through it; the
+/// other also through a longer chain of references from the result.
+pub fn with_a_recipe() -> Loaded {
+    let mut hello = path(
+        'h',
+        "hello-2.12",
+        500_000,
+        &[('g', "glibc-2.40"), ('w', "hello-share")],
+    );
+    hello.deriver = Some(name('y', "hello-2.12.drv"));
+    let paths = vec![
+        hello,
+        path(
+            'y',
+            "hello-2.12.drv",
+            3_000,
+            &[('z', "hello-fix.patch"), ('q', "hello-doc.patch")],
+        ),
+        path('z', "hello-fix.patch", 1_000, &[]),
+        path('w', "hello-share", 1_000, &[('v', "hello-data")]),
+        path('v', "hello-data", 1_000, &[('q', "hello-doc.patch")]),
+        path('q', "hello-doc.patch", 1_000, &[]),
+    ];
+    let roots = vec![root("/home/alice/hello/result", 'h', "hello-2.12")];
+    build(paths, roots, |_| false)
+}
+
 fn with_roots(more: Vec<Root>) -> Loaded {
     build(vec![], more, |_| false)
 }

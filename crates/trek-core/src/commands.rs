@@ -281,14 +281,23 @@ pub fn referrers(path: &str) -> Shown {
     )
 }
 
-/// Why one path depends on another: the chain from `from` to `to`.
-pub fn why_depends(sys: &System, from: &str, to: &str) -> Shown {
+/// Why one path depends on another: the chain from `from` to `to`. `from`
+/// is where references reach `to` (`explore::Why::depends_from`): the
+/// route's root when `from_root`, else a path further along it.
+pub fn why_depends(sys: &System, from: &str, to: &str, from_root: bool) -> Shown {
     let mut parts = flag_part(sys);
     parts.extend([
         part("why-depends A B", "the chain of references from A to B"),
         part(
             "A",
-            "the root's target nix-trek's shortest route starts from",
+            match from_root {
+                true => "the root's target nix-trek's shortest route starts from",
+                false => {
+                    "where references alone reach it on nix-trek's route: Nix keeps the step \
+                     before without a reference (a recipe, kept for what it built), and \
+                     why-depends follows references only"
+                }
+            },
         ),
     ]);
     shown(

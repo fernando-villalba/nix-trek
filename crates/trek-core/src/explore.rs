@@ -35,6 +35,14 @@ pub struct Why {
     /// The shortest chain from a root's target to the path, both ends
     /// included. Empty when the path is garbage.
     pub route: Vec<u32>,
+    /// Per step of `route`, where `nix why-depends` can start to show how
+    /// that step is reached. It follows references only, while the route
+    /// follows gc, which also keeps a live path's recipe (keep-derivations)
+    /// and what a live recipe built (keep-outputs). The route's start when
+    /// references alone reach the step from it; else the path just after
+    /// the route's last step that isn't a reference. `None` for the start
+    /// itself, and when that path is the step (a recipe kept that way).
+    pub depends_from: Vec<Option<u32>>,
     /// The holder the route starts from.
     pub route_holder: Option<usize>,
     /// A holder whose target is the path itself (a running program that
@@ -243,9 +251,39 @@ impl Explorer {
             direct_holder,
             kept_by,
             route_holder: found.map(|v| holder_of[v as usize] as usize),
+            depends_from: self.depends_from(snap, &route),
             route,
             direct_users,
         }
+    }
+
+    /// `Why::depends_from` for `route`.
+    fn depends_from(&mut self, snap: &Snapshot, route: &[u32]) -> Vec<Option<u32>> {
+        let Some(&start) = route.first() else {
+            return vec![];
+        };
+        let at: std::collections::HashMap<u32, usize> =
+            route.iter().enumerate().map(|(i, &v)| (v, i)).collect();
+        let mut reached = vec![false; route.len()];
+        self.marks.reach(&snap.refs, &[start], |v| {
+            if let Some(&i) = at.get(&v) {
+                reached[i] = true;
+            }
+        });
+        let mut after = None;
+        let mut out = vec![None];
+        for (i, pair) in route.windows(2).enumerate() {
+            let (from, v) = (pair[0], pair[1]);
+            if !snap.refs.succ(from).contains(&v) {
+                after = Some(v);
+            }
+            out.push(match (reached[i + 1], after) {
+                (true, _) => Some(start),
+                (false, Some(a)) if a != v => Some(a),
+                _ => None,
+            });
+        }
+        out
     }
 }
 
@@ -447,6 +485,30 @@ mod tests {
         // A shared library used by both systems: kept by more than one.
         let glibc = id(s, "glibc-2.40");
         assert!(e.why(s, a, &current, glibc).kept_by.len() > 1);
+    }
+
+    #[test]
+    fn why_depends_starts_where_references_reach_the_path() {
+        let l = fixture::with_a_recipe();
+        let (s, a) = (&l.snapshot, &l.analysis);
+        let current = vec![false; a.holders.len()];
+        let mut e = Explorer::new(s);
+        let (hello, drv) = (id(s, "hello-2.12"), id(s, "hello-2.12.drv"));
+        // Kept only as the recipe's input: why-depends starts at the recipe.
+        let w = e.why(s, a, &current, id(s, "hello-fix.patch"));
+        assert_eq!(w.route, [hello, drv, id(s, "hello-fix.patch")]);
+        assert_eq!(w.depends_from, [None, None, Some(drv)]);
+        // The recipe itself: references don't reach it at all.
+        let w = e.why(s, a, &current, drv);
+        assert_eq!(w.depends_from, [None, None]);
+        // The route goes through the recipe, but a longer chain of
+        // references reaches it from the root too.
+        let w = e.why(s, a, &current, id(s, "hello-doc.patch"));
+        assert_eq!(w.route[1], drv);
+        assert_eq!(w.depends_from, [None, None, Some(hello)]);
+        // References all the way.
+        let w = e.why(s, a, &current, id(s, "hello-data"));
+        assert_eq!(w.depends_from, [None, Some(hello), Some(hello)]);
     }
 
     #[test]

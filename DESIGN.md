@@ -410,7 +410,7 @@ in three groups, with the highlighted one explained underneath:
 ```
 
 - **For the selection:** why (`nix why-depends` from the root the why
-  view's route starts at), needs (`--references`), size (`path-info
+  view's route starts at; see below for routes through a recipe), needs (`--references`), size (`path-info
   -Sh`), roots (`--query --roots`). The first is what `c` used to copy,
   so `c c` still copies it in two keys.
 - **For this page:** the command behind the list itself, whatever is
@@ -944,7 +944,12 @@ question, so it gets its own key instead of hiding behind Enter. (An
 earlier build sent Enter on a root to "frees" and Enter on a path to
 "needs", plus a `d` key for "needs" on roots; the trail mixed two kinds
 of step and `d` was redundant.) `c` on a route step gives `nix why-depends` from the
-route's root to that step.
+route's root to that step. The route follows gc, which keeps a live path's
+recipe (keep-derivations) without a reference to it, and why-depends follows
+references only. So the command starts at the root only when references
+alone reach the step from it; otherwise at the path just after the route's
+last step that isn't a reference (`nix why-depends glibc.drv the.patch`);
+for a recipe kept that way there is no why-depends, only `--query --roots`.
 
 **A root's own target is not "kept alive by 1 root".** That's true and
 useless: every root keeps its own target. The why view says "it is a GC

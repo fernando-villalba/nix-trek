@@ -651,11 +651,12 @@ pub fn why_doc(l: &Loaded, e: &mut Explorer, path: u32) -> WhyDoc {
     let w = e.why(&l.snapshot, &l.analysis, &current_holders(l), path);
     let full = l.snapshot.full_path(path);
     let mut commands = vec![];
-    if let (Some(&from), true) = (w.route.first(), w.route.len() > 1) {
+    if let Some(from) = w.depends_from.last().copied().flatten() {
         commands.push(commands::why_depends(
             &l.system,
             &l.snapshot.full_path(from),
             &full,
+            w.route.first() == Some(&from),
         ));
     }
     commands.push(commands::roots_of(&full));
@@ -1102,6 +1103,35 @@ mod shared_tests {
         assert_eq!(ticked(&doc), (0, 1));
         assert_eq!(plan.links, 1);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn why_depends_is_offered_only_from_where_references_reach_the_path() {
+        let l = crate::fixture::with_a_recipe();
+        let mut e = Explorer::new(&l.snapshot);
+        let why = |e: &mut Explorer, c: char, n: &str| {
+            let p = l
+                .snapshot
+                .lookup(&format!("{}-{n}", c.to_string().repeat(32)))
+                .unwrap();
+            let doc = why_doc(&l, e, p);
+            doc.commands
+                .iter()
+                .filter_map(|c| c.command.clone())
+                .find(|c| c.contains("why-depends"))
+        };
+        let patch = why(&mut e, 'z', "hello-fix.patch").unwrap();
+        assert!(
+            patch.contains(&format!("{}-hello-2.12.drv ", "y".repeat(32))),
+            "{patch}"
+        );
+        // Kept only as a recipe: no reference leads to it.
+        assert_eq!(why(&mut e, 'y', "hello-2.12.drv"), None);
+        let data = why(&mut e, 'v', "hello-data").unwrap();
+        assert!(
+            data.contains(&format!("{}-hello-2.12 ", "h".repeat(32))),
+            "{data}"
+        );
     }
 
     #[test]

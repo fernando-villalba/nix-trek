@@ -264,9 +264,10 @@ pub enum Row {
     Holder(usize),
     /// A store path id.
     Path(u32),
-    /// One step of a route from a root: the path, and where the route
-    /// starts (a root's target).
-    Step(u32, u32),
+    /// One step of a route from a root: the path, where the route starts
+    /// (a root's target), and where `nix why-depends` can start for it
+    /// (`Why::depends_from`).
+    Step(u32, u32, Option<u32>),
     /// A recipe a build uses, and the size of what it makes when that is
     /// on this machine.
     Recipe(u32, Option<u64>),
@@ -332,7 +333,7 @@ impl Row {
     /// The store path a row stands for, if it is one.
     pub fn path(&self) -> Option<u32> {
         match self {
-            Row::Path(p) | Row::Step(p, _) | Row::Recipe(p, _) => Some(*p),
+            Row::Path(p) | Row::Step(p, ..) | Row::Recipe(p, _) => Some(*p),
             Row::Dep(d) => Some(d.path),
             Row::Package(p) => p.path,
             Row::Change(_, p) => *p,
@@ -1212,7 +1213,7 @@ impl App {
                 down(d, t)
             }
             Row::Dep(dep) => down(d, dep.path),
-            Row::Path(p) | Row::Step(p, _) | Row::Recipe(p, _) => down(d, p),
+            Row::Path(p) | Row::Step(p, ..) | Row::Recipe(p, _) => down(d, p),
             Row::Group(g) => {
                 let Some(sh) = &self.sharing else { return };
                 group_view(d, sh, g as usize)
@@ -1288,9 +1289,11 @@ impl App {
         }
     }
 
-    /// Where the most telling route to `path` starts (a root's target), as
-    /// the why view would show it; `None` when it's garbage or a root itself.
-    pub fn route_start(&mut self, path: u32) -> Option<u32> {
+    /// Where `nix why-depends` can start to show the route the why view
+    /// shows to `path`, and whether that is the route's root
+    /// (`Why::depends_from`); `None` when it's garbage, a root itself, or
+    /// references don't reach it.
+    pub fn why_depends_from(&mut self, path: u32) -> Option<(u32, bool)> {
         let d = self.data.as_ref()?;
         let e = self
             .explorer
@@ -1301,7 +1304,8 @@ impl App {
             &trek_core::report::current_holders(d),
             path,
         );
-        (w.route.len() > 1).then(|| w.route[0])
+        let from = w.depends_from.last().copied().flatten()?;
+        Some((from, w.route.first() == Some(&from)))
     }
 
     /// `w`: why the selected path is here.

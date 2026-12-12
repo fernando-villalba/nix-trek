@@ -507,7 +507,9 @@ fn why(d: &Loaded, ex: &mut Option<Explorer>, facts: &Facts, base: &str) -> List
         if w.route.len() > 1 {
             rows.push(Row::Note(String::new()));
             rows.push(Row::Section("shortest route from a root".into()));
-            rows.extend(w.route.iter().map(|&v| Row::Step(v, w.route[0])));
+            rows.extend(
+                (w.route.iter().zip(&w.depends_from)).map(|(&v, &d)| Row::Step(v, w.route[0], d)),
+            );
         }
     }
     rows.push(Row::Note(String::new()));

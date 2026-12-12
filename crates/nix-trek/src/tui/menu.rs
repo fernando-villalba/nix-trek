@@ -32,13 +32,14 @@ pub(super) fn shown_for(app: &App) -> Option<Shown> {
             &d.snapshot.full_path(d.analysis.holders[*i].target),
         ),
         Some(Row::Dep(dep)) => commands::closure(&d.system, &d.snapshot.full_path(dep.path)),
-        Some(Row::Step(p, from)) if p != from => commands::why_depends(
+        Some(Row::Step(p, root, Some(from))) => commands::why_depends(
             &d.system,
             &d.snapshot.full_path(*from),
             &d.snapshot.full_path(*p),
+            from == root,
         ),
         Some(Row::Recipe(p, _)) => commands::show_recipe(&d.system, &d.snapshot.full_path(*p)),
-        Some(Row::Path(p) | Row::Step(p, _)) => commands::roots_of(&d.snapshot.full_path(*p)),
+        Some(Row::Path(p) | Row::Step(p, ..)) => commands::roots_of(&d.snapshot.full_path(*p)),
         Some(Row::Package(r)) if r.path.is_some() => {
             commands::roots_of(&d.snapshot.full_path(r.path?))
         }
@@ -120,7 +121,9 @@ pub(super) fn shared_script() -> Shown {
 }
 
 /// The command behind the page itself, whatever is selected.
-pub(super) fn page_shown(d: &Loaded, view: &View, route: Option<u32>) -> Option<Shown> {
+/// `route`: where `nix why-depends` starts on a why page, and whether that
+/// is the route's root (`App::why_depends_from`).
+pub(super) fn page_shown(d: &Loaded, view: &View, route: Option<(u32, bool)>) -> Option<Shown> {
     let s = &d.snapshot;
     let path = |b: &str| s.lookup(b).map(|p| s.full_path(p));
     Some(match view {
@@ -143,7 +146,7 @@ pub(super) fn page_shown(d: &Loaded, view: &View, route: Option<u32>) -> Option<
         View::Cleanup | View::Next | View::Compare(..) | View::Config => return None,
         View::Frees(_) => return None,
         View::Why(b) => match route {
-            Some(r) => commands::why_depends(&d.system, &s.full_path(r), &path(b)?),
+            Some((r, root)) => commands::why_depends(&d.system, &s.full_path(r), &path(b)?, root),
             None => commands::roots_of(&path(b)?),
         },
         View::Needs(b) => commands::references(&path(b)?),
@@ -176,9 +179,9 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
         }
         _ => None,
     };
-    let sel_route = sel.and_then(|p| app.route_start(p));
+    let sel_route = sel.and_then(|p| app.why_depends_from(p));
     let page_route = match view {
-        View::Why(_) => page_path.and_then(|p| app.route_start(p)),
+        View::Why(_) => page_path.and_then(|p| app.why_depends_from(p)),
         _ => None,
     };
     let d = app.data.as_ref()?;
@@ -253,7 +256,7 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
         let group = format!("for {} (selected)", ellipsize(name, 44));
         let label = match &row {
             Some(Row::Holder(_) | Row::Gen(_) | Row::Dep(_)) => "size",
-            Some(Row::Step(p, from)) if p != from => "why",
+            Some(Row::Step(_, _, Some(_))) => "why",
             Some(Row::Recipe(..)) => "recipe",
             Some(Row::Path(_) | Row::Package(_) | Row::Step(..) | Row::Group(_)) => "roots",
             _ => "list",
@@ -261,12 +264,11 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
         add(&group, label, first);
         if let Some(p) = sel {
             let full = s.full_path(p);
-            // Nothing needs a recipe to run.
-            if let Some(r) = sel_route.filter(|_| !s.is_derivation(p)) {
+            if let Some((r, root)) = sel_route {
                 add(
                     &group,
                     "why",
-                    commands::why_depends(sys, &s.full_path(r), &full),
+                    commands::why_depends(sys, &s.full_path(r), &full, root),
                 );
             }
             add(&group, "needs", commands::references(&full));

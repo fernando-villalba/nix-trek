@@ -535,7 +535,7 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, row: &Row) -> Line<'a> {
         Row::Bucket(b) => bucket_row(cx, b),
         Row::Holder(i) => holder_row(cx, i),
         Row::Path(p) => path_row(cx, p),
-        Row::Step(p, from) => step_row(cx, p, from),
+        Row::Step(p, from, _) => step_row(cx, p, from),
         Row::Recipe(p, result) => recipe_row(cx, p, result),
         Row::Dep(dep) => dep_row(cx, dep),
     }
