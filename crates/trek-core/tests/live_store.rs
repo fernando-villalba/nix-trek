@@ -22,17 +22,36 @@ fn nix_store(args: &[&str]) -> String {
     String::from_utf8(out.stdout).unwrap()
 }
 
+fn names(s: &Snapshot) -> BTreeSet<String> {
+    (0..s.len() as u32)
+        .map(|i| s.base_name(i).to_string())
+        .collect()
+}
+
+fn database() -> Snapshot {
+    Snapshot::from_database(&LoadOptions::default().db_path).expect("database")
+}
+
+/// `read` (what the database is read with), then `nix` (Nix's own
+/// answer), then the database again: a build or gc in between would make
+/// the two disagree for no fault of ours. Then it starts over, once.
+fn steadily<A, B>(read: impl Fn() -> A, nix: impl Fn() -> B) -> (A, B) {
+    for _ in 0..2 {
+        let before = names(&database());
+        let (a, b) = (read(), nix());
+        if names(&database()) == before {
+            return (a, b);
+        }
+    }
+    panic!("the store kept changing while it was read");
+}
+
 #[test]
 #[ignore]
 fn database_and_nix_command_agree() {
-    let db = Snapshot::from_database(&LoadOptions::default().db_path).expect("database");
-    let cli = Snapshot::from_nix_command().expect("nix command");
-    // A build or gc between the two reads would make this flaky; retry once.
-    let names = |s: &Snapshot| {
-        (0..s.len() as u32)
-            .map(|i| s.base_name(i).to_string())
-            .collect::<BTreeSet<_>>()
-    };
+    let (db, cli) = steadily(database, || {
+        Snapshot::from_nix_command().expect("nix command")
+    });
     let (a, b) = (names(&db), names(&cli));
     let diff: Vec<_> = a.symmetric_difference(&b).take(10).collect();
     assert!(diff.is_empty(), "path sets differ (first 10): {diff:?}");
@@ -62,14 +81,14 @@ fn database_and_nix_command_agree() {
 #[test]
 #[ignore]
 fn garbage_paths_match_print_garbage() {
-    let loaded = load(
-        &LoadOptions {
+    let read = || {
+        let o = LoadOptions {
             source: SourceChoice::Database,
             ..Default::default()
-        },
-        Sudo::No,
-    )
-    .expect("load");
+        };
+        load(&o, Sudo::No).expect("load")
+    };
+    let (loaded, dead) = steadily(read, || nix_store(&["--gc", "--print-dead"]));
     assert!(loaded.roots_error.is_none(), "{:?}", loaded.roots_error);
     let ours: BTreeSet<String> = loaded
         .analysis
@@ -83,7 +102,7 @@ fn garbage_paths_match_print_garbage() {
     // (stale `.lock` files, a `.check` left by `--rebuild`, interrupted
     // builds). The database cannot know about those, so compare registered
     // paths only. A stray shares its path's hash, so match the whole name.
-    let theirs: BTreeSet<String> = nix_store(&["--gc", "--print-dead"])
+    let theirs: BTreeSet<String> = dead
         .lines()
         .filter(|l| l.starts_with("/nix/store/"))
         .filter(|l| {
