@@ -672,9 +672,12 @@ fn kept_or_used() -> Topic {
     )
 }
 
+/// The keys' column.
+const KEY_WIDTH: usize = 11;
+
 fn key_line(t: &Theme, k: &str, v: &str) -> Line<'static> {
     Line::from(vec![
-        Span::styled(format!("{k:<11}"), t.accent()),
+        Span::styled(format!("{k:<KEY_WIDTH$}"), t.accent()),
         Span::raw(v.to_string()),
     ])
 }
@@ -875,7 +878,12 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
     let (title, about, keys) = page(&view, nixos);
     let mut lines: Vec<Line> = wrap(about, inner).into_iter().map(Line::from).collect();
     lines.push(Line::from(""));
-    lines.extend(keys.iter().map(|(k, v)| key_line(&t, k, v)));
+    // What a key does goes on under itself, not under the keys.
+    let wrap_line = super::inspector::wrap_line;
+    lines.extend(
+        keys.iter()
+            .flat_map(|(k, v)| wrap_line(key_line(&t, k, v), inner, KEY_WIDTH)),
+    );
     h.spans.clear();
     for (i, topic) in topics.into_iter().enumerate() {
         // Each heading over its topics, where there are any.
@@ -914,8 +922,14 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
                         lines.extend(rows.into_iter().map(|r| Line::from(format!("  {r}"))));
                     }
                     Body::Line(mut l) => {
+                        // A key or a mark, then what it means: that goes
+                        // on under itself.
+                        let mark = match l.spans.len() {
+                            0 | 1 => 0,
+                            _ => l.spans[0].content.width(),
+                        };
                         l.spans.insert(0, Span::raw("  "));
-                        lines.push(l);
+                        lines.extend(wrap_line(l, inner, 2 + mark));
                     }
                 }
             }

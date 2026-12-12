@@ -2307,6 +2307,23 @@ mod tests {
     }
 
     #[test]
+    fn a_long_hint_in_help_goes_on_under_itself() {
+        let mut a = app();
+        press(&mut a, KeyCode::Char('3'));
+        press(&mut a, KeyCode::Down);
+        press(&mut a, KeyCode::Char('?'));
+        let s = render(&mut a, 60, 40);
+        let lines: Vec<&str> = s.lines().collect();
+        let at = lines
+            .iter()
+            .position(|l| l.contains("filter: by number"))
+            .unwrap();
+        let next = lines[at + 1];
+        let col = lines[at].find("filter").unwrap();
+        assert_eq!(next.find("changed"), Some(col), "{s}");
+    }
+
+    #[test]
     fn an_inspector_cut_short_says_there_is_more() {
         let mut a = app();
         press(&mut a, KeyCode::Char('3'));
