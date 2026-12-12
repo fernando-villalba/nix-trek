@@ -1305,9 +1305,6 @@ pub type Have = std::collections::HashMap<String, std::collections::BTreeSet<Str
 /// of a package that isn't the package (its manual, its libraries, its
 /// headers) doesn't count: `ghostty-1.3.1-terminfo` is not the terminal.
 pub fn have(l: &Loaded) -> Have {
-    const PARTS: [&str; 10] = [
-        "lib", "libgcc", "man", "doc", "devdoc", "info", "dev", "terminfo", "static", "debug",
-    ];
     let mut out = Have::new();
     for p in 0..l.snapshot.len() as u32 {
         let base = l.snapshot.display_name(p);
@@ -1323,7 +1320,7 @@ pub fn have(l: &Loaded) -> Have {
             true => "",
             false => base.get(name.len() + 1 + version.len()..).unwrap_or(""),
         };
-        if PARTS.contains(&output.trim_start_matches('-')) {
+        if crate::history::PARTS.contains(&output.trim_start_matches('-')) {
             continue;
         }
         out.entry(name).or_default().insert(version);

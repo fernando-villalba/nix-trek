@@ -102,21 +102,19 @@ impl Profile {
     }
 }
 
+/// The outputs of a package that are the package: all of it, or its
+/// programs.
+const WHOLE: [&str; 2] = ["out", "bin"];
+
+/// The outputs of a package that are only a part of it: its manual, its
+/// libraries, its headers. Having one of these isn't having the package.
+pub const PARTS: [&str; 10] = [
+    "lib", "libgcc", "man", "doc", "devdoc", "info", "dev", "terminfo", "static", "debug",
+];
+
 /// `jq-1.8.1-bin` → `("jq", "1.8.1")`. A package split over several outputs
 /// (its manual, its libraries) is still one package.
 pub fn package(name: &str) -> (String, String) {
-    const OUTPUTS: [&str; 10] = [
-        "-bin",
-        "-man",
-        "-doc",
-        "-dev",
-        "-info",
-        "-lib",
-        "-out",
-        "-terminfo",
-        "-devdoc",
-        "-static",
-    ];
     let mut name = name;
     // Only after a version: `nix-info` is a package.
     let versioned = |s: &str| {
@@ -124,9 +122,10 @@ pub fn package(name: &str) -> (String, String) {
             .skip(1)
             .any(|p| p.starts_with(|c: char| c.is_ascii_digit()))
     };
-    while let Some(s) = OUTPUTS
+    while let Some(s) = WHOLE
         .iter()
-        .find_map(|o| name.strip_suffix(o))
+        .chain(&PARTS)
+        .find_map(|o| name.strip_suffix(o)?.strip_suffix('-'))
         .filter(|s| versioned(s))
     {
         name = s;
@@ -591,6 +590,9 @@ mod tests {
             ("glibc-2.40-224", ("glibc", "2.40-224")),
             ("foo-1.0-rc1", ("foo", "1.0-rc1")),
             ("perl5.40.0-CGI-4.59", ("perl5.40.0-CGI", "4.59")),
+            ("gcc-14.3.0-libgcc", ("gcc", "14.3.0")),
+            ("curl-8.20.0-devdoc", ("curl", "8.20.0")),
+            ("glibc-2.40-224-debug", ("glibc", "2.40-224")),
         ] {
             let (n, v) = package(name);
             assert_eq!((n.as_str(), v.as_str()), want);
