@@ -303,8 +303,14 @@ impl App {
         self.relist();
     }
 
-    /// ⏎ while typing.
+    /// ⏎ while typing. A filter keeps no spaces at its ends: spaces alone
+    /// narrow nothing, so they leave no filter on.
     pub fn done_typing(&mut self) {
+        if self.filtering()
+            && let Some(l) = self.stack.last_mut()
+        {
+            l.narrow.filter = l.narrow.filter.trim().to_string();
+        }
         self.typing = false;
         if self.selected_row() == Some(&Row::Link(Link::SearchFor)) {
             self.open();

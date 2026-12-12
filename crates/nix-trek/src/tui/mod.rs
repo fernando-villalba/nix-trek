@@ -2635,6 +2635,18 @@ mod tests {
     }
 
     #[test]
+    fn a_filter_of_spaces_is_no_filter() {
+        let mut a = app();
+        press(&mut a, KeyCode::Char('2'));
+        press(&mut a, KeyCode::Char('/'));
+        typed(&mut a, "  ");
+        press(&mut a, KeyCode::Enter);
+        assert!(a.level().narrow.filter.is_empty());
+        let s = render(&mut a, 100, 30);
+        assert!(!s.contains("clear filter") && !s.contains("matches"), "{s}");
+    }
+
+    #[test]
     fn a_filter_shows_what_matches_under_its_heading() {
         let mut a = app();
         press(&mut a, KeyCode::Char('3'));
