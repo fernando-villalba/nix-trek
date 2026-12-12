@@ -553,9 +553,12 @@ impl<'a> Reader<'a> {
         let mut c = reader(self.config);
         match (self.config, &self.flake) {
             (Config::Flake { dir, name, exact }, Some(f)) => {
+                // Where errors say its flake.nix is; one not on this
+                // machine (`github:me/cfg`) is named as given.
+                let flake_nix = f.flake_nix.as_deref().unwrap_or(Path::new(dir));
                 c.arg("--impure")
                     .env("NIX_TREK_FLAKE_URL", &f.url)
-                    .env("NIX_TREK_CONFIG_DIR", dir)
+                    .env("NIX_TREK_CONFIG_DIR", flake_nix)
                     .env("NIX_TREK_CONFIG_NAME", name)
                     .env("NIX_TREK_CONFIG_EXACT", if *exact { "1" } else { "" });
                 crate::flake::offline(&mut c);
@@ -1692,6 +1695,7 @@ mod tests {
                 url: "path:/home/me/cfg".into(),
                 folder: Some("/home/me/cfg".into()),
                 store: Some("/nix/store/abc-source".into()),
+                flake_nix: None,
             }),
         };
         let said = |stderr: &str| reader.complaint(stderr);
@@ -1705,6 +1709,33 @@ mod tests {
             Some(("a:b.nix".into(), 3))
         );
         assert_eq!(place("error: x"), None);
+    }
+
+    #[test]
+    fn errors_name_the_flake_nix_nix_reads() {
+        let config = Config::Flake {
+            dir: "/home/me/cfg/hosts".into(),
+            name: "pc".into(),
+            exact: true,
+        };
+        let said = |flake_nix: Option<&str>| {
+            let reader = Reader {
+                config: &config,
+                flake: Some(crate::flake::Resolved {
+                    url: "path:/home/me/cfg".into(),
+                    folder: Some("/home/me/cfg".into()),
+                    store: None,
+                    flake_nix: flake_nix.map(PathBuf::from),
+                }),
+            };
+            let c = reader.command();
+            let mut envs = c.get_envs();
+            let dir = envs.find(|(k, _)| *k == "NIX_TREK_CONFIG_DIR");
+            dir.and_then(|(_, v)| v)
+                .map(|v| v.to_string_lossy().into_owned())
+        };
+        assert_eq!(said(Some("/home/me/cfg")).as_deref(), Some("/home/me/cfg"));
+        assert_eq!(said(None).as_deref(), Some("/home/me/cfg/hosts"));
     }
 
     #[test]

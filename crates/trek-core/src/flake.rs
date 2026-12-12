@@ -41,18 +41,24 @@ pub(crate) struct Resolved {
     pub folder: Option<String>,
     /// Where it's copied to.
     pub store: Option<String>,
+    /// The folder of its flake.nix, for a flake given as a path (`folder`).
+    pub flake_nix: Option<PathBuf>,
 }
 
 /// The flake in `dir`, as Nix resolves it from the command line.
 pub(crate) fn resolved(dir: &str) -> Result<Resolved, String> {
-    folder(dir)?;
+    let flake_nix = folder(dir)?;
     let mut c = Command::new("nix");
     c.args(["--extra-experimental-features", "nix-command flakes"])
         .args(["flake", "metadata", "--json", "--no-write-lock-file"])
         .arg(dir)
         .stdin(Stdio::null());
     offline(&mut c);
-    Ok(crate::installed::read::<Metadata>(c)?.resolved())
+    let resolved = crate::installed::read::<Metadata>(c)?.resolved();
+    Ok(Resolved {
+        flake_nix,
+        ..resolved
+    })
 }
 
 /// The folder whose flake.nix Nix reads, for a flake given as a path
@@ -180,6 +186,7 @@ impl Metadata {
             url: self.url,
             folder,
             store: self.path,
+            flake_nix: None,
         }
     }
 }
