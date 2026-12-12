@@ -189,10 +189,8 @@ fn words(r: &Row, d: &Loaded, sh: Option<&Sharing>, facts: &Facts) -> Option<Str
                 let updated = c.updated.iter();
                 w.extend(updated.map(|(name, old, new)| format!("{name} {old} {new}")));
                 w.extend(c.pieces.iter().map(|p| p.name.clone()));
-                if !c.packages_changed() && c.pieces.is_empty() {
-                    w.push("settings only".into());
-                }
             }
+            w.extend(super::home::quiet_words(g));
             w.join(" ")
         }
         Row::Holder(h) => {

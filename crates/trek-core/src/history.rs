@@ -61,6 +61,9 @@ pub struct Change {
     pub gone_paths: usize,
     /// A system's services and files in /etc, when its packages are the same.
     pub pieces: Vec<Piece>,
+    /// Services and files in /etc were compared (a system's, with the same
+    /// packages), so none in `pieces` means none differ.
+    pub pieces_read: bool,
 }
 
 impl Change {
@@ -306,6 +309,7 @@ fn add_settings(c: &mut Change, p: crate::update::Preview, with_pieces: bool) {
     }
     if with_pieces {
         c.pieces = p.rebuild.map(|r| r.pieces).unwrap_or_default();
+        c.pieces_read = true;
     }
 }
 

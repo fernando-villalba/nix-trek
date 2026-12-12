@@ -219,21 +219,35 @@ fn knowing(t: &Theme, app: &App, w: usize, details: usize) -> Words {
     (lines, sel)
 }
 
-/// What a generation changed, in a few coloured words that fit `w`.
-pub fn change_words(t: &Theme, g: &Generation, w: usize) -> Vec<Span<'static>> {
+/// What a row says of a generation that changed nothing it can name: "same
+/// as 3", "first one kept", "no change", "settings only". `None` when it
+/// names what changed.
+pub fn quiet_words(g: &Generation) -> Option<String> {
     if let Some(n) = g.same_as {
-        return vec![Span::styled(format!("same as {n}"), t.muted())];
+        return Some(format!("same as {n}"));
     }
     let Some(c) = &g.change else {
-        return vec![Span::styled("first one kept", t.muted())];
+        return Some("first one kept".into());
     };
-    if !c.packages_changed() && c.pieces.is_empty() {
-        let s = match c.new_paths {
-            0 if c.gone_paths == 0 => "no change".to_string(),
-            _ => "settings only".to_string(),
-        };
+    if c.packages_changed() || !c.pieces.is_empty() {
+        return None;
+    }
+    Some(match (c.new_paths, c.gone_paths) {
+        (0, 0) => "no change".into(),
+        // A system's services and files were compared too.
+        _ if c.pieces_read => "settings only".into(),
+        _ => "same versions".into(),
+    })
+}
+
+/// What a generation changed, in a few coloured words that fit `w`.
+pub fn change_words(t: &Theme, g: &Generation, w: usize) -> Vec<Span<'static>> {
+    if let Some(s) = quiet_words(g) {
         return vec![Span::styled(ellipsize(&s, w), t.muted())];
     }
+    let Some(c) = &g.change else {
+        return vec![];
+    };
     let items = change_items(t, c);
     let total = items.len();
     let mut out = Vec::new();
@@ -603,7 +617,16 @@ pub fn change_panel(f: &mut Frame, t: &Theme, name: &str, g: &Generation, area: 
     );
     f.render_widget(Paragraph::new(Span::styled(summary, t.muted())), foot);
     if groups.is_empty() {
-        let s = "The same packages, services and files in /etc. What changed is another setting, or what the packages need.";
+        let s = match c.pieces_read {
+            true => {
+                "The same packages, services and files in /etc. What changed is another setting, \
+                 or what the packages need."
+            }
+            false => {
+                "The same packages at the same versions. Something they're made of, or a file, is \
+                 different."
+            }
+        };
         return f.render_widget(plain(s.into()), top);
     }
     let cols = Layout::horizontal(vec![Constraint::Fill(1); groups.len()]).split(top);
@@ -654,7 +677,14 @@ mod tests {
             home_manager: false,
         };
         let words = |g: &Generation, w| Line::from(change_words(&t, g, w)).to_string();
+        // A profile's: nothing but its packages was compared.
+        assert_eq!(words(&g, 40), "same versions");
+        g.change.as_mut().unwrap().pieces_read = true;
         assert_eq!(words(&g, 40), "settings only");
+        // Exactly like an older one: only that is said, and found.
+        g.same_as = Some(1);
+        assert_eq!(quiet_words(&g).as_deref(), Some("same as 1"));
+        g.same_as = None;
         let piece = |kind, name: &str, what| Piece {
             kind,
             name: name.into(),
