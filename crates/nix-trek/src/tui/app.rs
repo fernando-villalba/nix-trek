@@ -1213,7 +1213,11 @@ impl App {
                 let g = self.sharing.as_ref()?.groups.get(*g as usize)?;
                 format!("group {}", d.snapshot.base_name(g.biggest))
             }
-            Row::Link(l) => format!("link {l:?}"),
+            // Its index is into the last check: the target is what stays.
+            Row::Link(Link::Preview(i)) => format!("preview {}", self.update.target_at(*i)?.name),
+            // Any other link is the one of its kind on its page; what it
+            // carries (how many were found) changes with a reading.
+            Row::Link(l) => format!("link {:?}", std::mem::discriminant(l)),
             Row::Bucket(b) => format!("bucket {b:?}"),
             Row::Input(i) => format!("input {}", self.yours.flake.as_ref()?.inputs.get(*i)?.name),
             Row::Worry(i) => format!("worry {}", self.yours.flake.as_ref()?.inputs.get(*i)?.name),

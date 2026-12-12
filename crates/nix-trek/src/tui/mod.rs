@@ -2207,6 +2207,46 @@ mod tests {
     }
 
     #[test]
+    fn the_cursor_stays_on_a_link_whose_count_changes() {
+        let mut a = search_for("fire");
+        let link = |shown, all| app::Row::Link(app::Link::AllFound(shown, all));
+        let rows = &a.level().rows;
+        let path = rows.iter().find(|r| matches!(r, app::Row::Path(_)));
+        let path = path.cloned().unwrap();
+        a.stack.last_mut().unwrap().rows = vec![path.clone(), link(500, 1_769)];
+        a.move_to(1);
+        a.name_selections();
+        // A reading finds one more, and the link is first now.
+        a.stack.last_mut().unwrap().rows = vec![link(500, 1_770), path];
+        a.select_named();
+        assert_eq!(a.selected_row(), Some(&link(500, 1_770)));
+    }
+
+    #[test]
+    fn the_cursor_stays_on_the_target_it_was_on() {
+        let mut a = next_app();
+        let check = trek_core::update::Check::sample();
+        answer(&mut a, update::Answer::Check(Ok(check)));
+        let rows = &a.level().rows;
+        let last = rows
+            .iter()
+            .rposition(|r| matches!(r, app::Row::Link(app::Link::Preview(_))));
+        a.move_to(last.unwrap());
+        let on = |a: &App| match a.selected_row() {
+            Some(app::Row::Link(app::Link::Preview(i))) => a.update.target_at(*i).unwrap().name,
+            r => format!("{r:?}"),
+        };
+        let was = on(&a);
+        a.name_selections();
+        // The same targets, in another order.
+        if let Some(Ok(c)) = &mut a.update.check {
+            c.targets.reverse();
+        }
+        a.select_named();
+        assert_eq!(on(&a), was);
+    }
+
+    #[test]
     fn a_reading_asked_for_while_one_is_under_way_follows_it() {
         let mut a = app();
         // As when sudo has just been given: the reading under way doesn't
