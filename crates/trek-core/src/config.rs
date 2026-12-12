@@ -22,10 +22,12 @@ pub struct YourConfig {
     /// Why part of it can't be read, when the rest can: `missing` says
     /// which part.
     pub problem: Option<String>,
-    /// When reading it began: a file changed after that may have been read
-    /// as it was before.
+    /// When reading it began and ended: a file changed in between may have
+    /// been read as it was before.
     #[serde(skip)]
     pub began: Option<SystemTime>,
+    #[serde(skip)]
+    pub ended: Option<SystemTime>,
 }
 
 /// What a config can have that isn't read.
@@ -455,21 +457,22 @@ impl YourConfig {
             .collect()
     }
 
-    /// Whether a file has been edited since it was read.
+    /// Whether a file has been edited since it was read: its time isn't the
+    /// one read, or it falls while it was read. Only while: a file can carry
+    /// a time still to come (unpacked, or made where the clock is ahead).
     pub fn is_stale(&self) -> bool {
-        let during = |m: SystemTime| self.began.is_some_and(|b| m > b);
+        let during =
+            |m: SystemTime| self.began.is_some_and(|b| m > b) && self.ended.is_some_and(|e| m <= e);
         self.files.iter().any(|f| {
             let now = changed(&f.path);
             now != f.changed || now.is_some_and(during)
         })
     }
 
-    /// Whether a file has been edited since `t`, or is gone.
-    pub fn edited_since(&self, t: SystemTime) -> bool {
-        self.files.iter().any(|f| {
-            let now = changed(&f.path);
-            now != f.changed && now.is_none_or(|m| m > t)
-        })
+    /// When each file was last changed, in order, or `None` if it's gone:
+    /// one edited later has a time that isn't this.
+    pub fn times(&self) -> Vec<Option<SystemTime>> {
+        self.files.iter().map(|f| changed(&f.path)).collect()
     }
 }
 
@@ -541,6 +544,8 @@ fn read_settings(config: &Config) -> Result<YourConfig, String> {
     let mut c = assemble(r, &dir);
     c.problem = problem;
     c.began = Some(began);
+    // After each file's time is taken, so an edit before then is in.
+    c.ended = Some(SystemTime::now());
     if alone {
         c.missing.push(Missing::HomeManager);
     }
@@ -659,6 +664,7 @@ fn assemble(r: Read, dir: &str) -> YourConfig {
         missing,
         problem: None,
         began: None,
+        ended: None,
     };
     c.judge();
     c
@@ -856,6 +862,7 @@ pub fn sample() -> YourConfig {
         missing: vec![Missing::HomeManager],
         problem: None,
         began: None,
+        ended: None,
     };
     c.judge();
     c
@@ -899,43 +906,49 @@ mod tests {
     }
 
     #[test]
-    fn an_edit_after_a_time_is_told() {
+    fn an_edit_is_told_by_the_time_on_the_file() {
         let dir = std::env::temp_dir().join(format!("trek-edited-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("configuration.nix");
         std::fs::write(&path, "{ }").unwrap();
-        let c = YourConfig {
-            files: vec![File {
-                changed: changed(&path),
-                path: path.clone(),
-                ..File::default()
-            }],
-            ..YourConfig::default()
-        };
-        let t = SystemTime::now() + std::time::Duration::from_secs(60);
-        assert!(!c.edited_since(t));
-        // Edited, but before then: the reading that failed had it.
+        let secs = std::time::Duration::from_secs;
         let set = |at| {
             let f = std::fs::File::options().write(true).open(&path).unwrap();
             f.set_modified(at).unwrap();
         };
-        set(t - std::time::Duration::from_secs(30));
-        assert!(c.is_stale() && !c.edited_since(t));
-        set(t + std::time::Duration::from_secs(1));
-        assert!(c.edited_since(t));
-        // Edited while it was read: Nix may have seen it as it was.
-        let mut c = YourConfig {
+        // Read from t + 1 s to t + 3 s.
+        let t = SystemTime::now();
+        let read = || YourConfig {
             files: vec![File {
                 changed: changed(&path),
                 path: path.clone(),
                 ..File::default()
             }],
-            began: Some(t),
+            began: Some(t + secs(1)),
+            ended: Some(t + secs(3)),
             ..YourConfig::default()
         };
-        assert!(c.is_stale());
-        c.began = Some(t + std::time::Duration::from_secs(2));
+        // Last edited before it was read.
+        set(t);
+        let c = read();
         assert!(!c.is_stale());
+        let times = c.times();
+        assert_eq!(times, vec![changed(&path)]);
+        // Edited since.
+        set(t + secs(5));
+        assert!(c.is_stale());
+        assert_ne!(c.times(), times);
+        // Edited while it was read: Nix may have seen it as it was.
+        set(t + secs(2));
+        assert!(read().is_stale());
+        // A time still to come that it had when it was read isn't an edit.
+        set(t + secs(3600));
+        assert!(!read().is_stale());
+        // Gone.
+        let c = read();
+        std::fs::remove_file(&path).unwrap();
+        assert!(c.is_stale());
+        assert_eq!(c.times(), vec![None]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1031,6 +1044,7 @@ mod tests {
             missing: vec![],
             problem: None,
             began: None,
+            ended: None,
         };
         c.judge();
         let idle = |f: usize, s: usize| c.files[f].settings[s].idle.as_ref().map(|i| i.short());

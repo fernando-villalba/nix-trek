@@ -31,6 +31,9 @@ pub struct Page {
     pub reading: bool,
     /// When the last reading began.
     pub tried: Option<SystemTime>,
+    /// The times on the files known then: after a failure, one edited since
+    /// has another.
+    seen: Vec<Option<SystemTime>>,
     /// What it's made from, if it's a flake.
     pub flake: Option<Arc<Flake>>,
 }
@@ -44,17 +47,20 @@ impl Page {
     fn begin(&mut self, now: SystemTime) {
         self.reading = true;
         self.tried = Some(now);
+        self.seen = self.read.as_ref().map(|c| c.times()).unwrap_or_default();
     }
 
     /// Whether to read it again: a file was edited since it was read, or,
-    /// when that failed, since it was tried, or a while has passed.
+    /// when that failed, since it was tried (by the times on the files, not
+    /// the clock: a file can carry a time still to come), or a while has
+    /// passed.
     pub fn due(&self, now: SystemTime) -> bool {
         if self.reading {
             return false;
         }
         match (&self.error, self.tried) {
             (Some(_), Some(at)) => {
-                let edited = self.read.as_ref().is_some_and(|c| c.edited_since(at));
+                let edited = self.read.as_ref().is_some_and(|c| c.times() != self.seen);
                 edited || now.duration_since(at).is_ok_and(|d| d >= RETRY)
             }
             (Some(_), None) => false,
@@ -675,5 +681,37 @@ mod tests {
         // Nor when it was never read.
         p.read = None;
         assert!(p.due(now + RETRY));
+    }
+
+    #[test]
+    fn a_config_that_cant_be_read_is_read_again_when_a_file_is_edited() {
+        let dir = std::env::temp_dir().join(format!("trek-failed-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("configuration.nix");
+        std::fs::write(&path, "{ }").unwrap();
+        let set = |at| {
+            let f = std::fs::File::options().write(true).open(&path).unwrap();
+            f.set_modified(at).unwrap();
+        };
+        let now = SystemTime::now();
+        // It carries a time still to come, and was edited since it was last
+        // read whole: that's what failed, so not again until it's edited.
+        set(now + Duration::from_secs(3600));
+        let mut file = File::default();
+        file.path = path.clone();
+        let mut p = Page {
+            read: Some(Arc::new(YourConfig {
+                files: vec![file],
+                ..YourConfig::default()
+            })),
+            error: Some("syntax error".into()),
+            ..Page::default()
+        };
+        p.begin(now);
+        p.reading = false;
+        assert!(!p.due(now + Duration::from_secs(2)));
+        set(now + Duration::from_secs(7200));
+        assert!(p.due(now + Duration::from_secs(2)));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
