@@ -630,7 +630,9 @@ definition of `environment.systemPackages`, the file it is in.
   else when the step under way has ended. The steps don't hear it
   themselves: one runs away from the terminal, or, when sudo may have to
   ask there for a password, ignoring it (sudo passes that on, and still
-  lets ctrl-c answer the password). Ended before the boot menu is written,
+  lets ctrl-c answer the password). SIGTERM, or SIGINT from `kill`, does
+  in the app what ctrl-c does, within two seconds, and gives the terminal
+  back as it was. Ended before the boot menu is written,
   with generations of the system deleted, it says the menu still lists
   them and gives the command to write it now. Left from the app, what it
   did is said once the terminal is back, however it ended.

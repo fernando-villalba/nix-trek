@@ -20,6 +20,7 @@ mod treemap;
 mod ui;
 mod update;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -45,6 +46,7 @@ pub fn run(
         unsafe { std::env::set_var(name, value) };
     }
     few_arenas();
+    end_as_ctrl_c();
     let theme = Theme::new(color, crate::style::truecolor());
     let mut app = App::new(opts, theme, sudo, flake);
     let mut terminal = start();
@@ -107,6 +109,36 @@ fn off_the_terminal(
     ]
 }
 
+/// Set when nix-trek is told to end (SIGTERM, or SIGINT from `kill`: ctrl-c
+/// on the keyboard comes as a key).
+static TOLD_TO_END: AtomicBool = AtomicBool::new(false);
+
+/// Being told to end does what ctrl-c does: the terminal is given back as
+/// it was, and a cleanup under way first finishes its step, which may be
+/// writing the boot menu. Not SIGHUP: when the terminal has gone, there is
+/// nothing to give back, and the default ends nix-trek at once.
+fn end_as_ctrl_c() {
+    extern "C" fn told(_: i32) {
+        TOLD_TO_END.store(true, Ordering::Relaxed);
+    }
+    const SIGINT: i32 = 2;
+    const SIGTERM: i32 = 15;
+    for s in [SIGINT, SIGTERM] {
+        // SAFETY: the handler only stores to an atomic.
+        unsafe { crate::signal(s, told as *const () as usize) };
+    }
+}
+
+/// Acts on being told to end, once the loop comes round.
+fn if_told_to_end(app: &mut App) {
+    if TOLD_TO_END.swap(false, Ordering::Relaxed) {
+        on_key(
+            app,
+            KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
+        );
+    }
+}
+
 /// Each reading of the store happens on a thread of its own, and glibc would
 /// keep what each has freed for that thread alone.
 fn few_arenas() {
@@ -138,6 +170,7 @@ pub(crate) fn give_back_memory() {
 fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<(), String> {
     let mut dirty = true;
     while !app.quit {
+        if_told_to_end(app);
         while let Ok(msg) = app.rx.try_recv() {
             app.on_msg(msg);
             dirty = true;
@@ -2880,6 +2913,20 @@ mod tests {
         a.reload_with(trek_core::fixture::loaded());
         let s = render(&mut a, 100, 30);
         assert!(s.contains("Your Nix store is"), "{s}");
+    }
+
+    #[test]
+    fn being_told_to_end_is_ctrl_c() {
+        let mut a = cleanup_app();
+        a.pretend = false;
+        let job = std::sync::Arc::new(trek_core::cleanup::Job::default());
+        a.cleaning = Some(cleanup::Cleaning::Running(Default::default(), job.clone()));
+        TOLD_TO_END.store(true, Ordering::Relaxed);
+        if_told_to_end(&mut a);
+        // The step under way ends first.
+        assert!(job.stopping() && !a.quit);
+        a.on_msg(app::Msg::Cleaned(Box::new(Ok(Default::default()))));
+        assert!(a.quit);
     }
 
     #[test]
