@@ -38,6 +38,8 @@ pub struct Holder {
     /// The target plus everything it refers to, transitively.
     pub closure_bytes: u64,
     pub closure_paths: u32,
+    /// Of that, what something else keeps too, so it doesn't free.
+    pub shares_bytes: u64,
     /// The target is also kept alive by another root, so removing these
     /// links frees nothing.
     pub held_elsewhere: bool,
@@ -145,6 +147,7 @@ pub fn analyse(snap: &Snapshot, roots: &[Root], sys: &System) -> Analysis {
             frees_alone_paths: 0,
             closure_bytes: 0,
             closure_paths: 0,
+            shares_bytes: 0,
             held_elsewhere: false,
         })
         .collect();
@@ -280,13 +283,21 @@ pub fn analyse(snap: &Snapshot, roots: &[Root], sys: &System) -> Analysis {
     for h in &mut holders {
         h.held_elsewhere = !free_target[h.target as usize];
         (h.frees_alone_bytes, h.frees_alone_paths) = frees[h.target as usize];
-        let (mut bytes, mut paths) = (0u64, 0u32);
+        let (mut bytes, mut paths, mut shares) = (0u64, 0u32, 0u64);
         marks.reach(&snap.refs, &[h.target], |v| {
-            bytes += snap.nar_size[v as usize];
+            let size = snap.nar_size[v as usize];
+            bytes += size;
             paths += 1;
+            // What it frees alone also counts recipes and, with
+            // keep-outputs, what it was built from, which aren't in here:
+            // so what it shares is counted, not taken from the rest.
+            if owner[v as usize] != h.target {
+                shares += size;
+            }
         });
         h.closure_bytes = bytes;
         h.closure_paths = paths;
+        h.shares_bytes = shares;
     }
     holders.sort_by(|a, b| {
         b.frees_alone_bytes
@@ -486,6 +497,32 @@ mod tests {
     }
 
     #[test]
+    fn what_a_root_shares_is_counted_not_guessed() {
+        // Its recipe, which keep-derivations keeps, is freed with it but
+        // isn't among what it uses.
+        let mut app = path('a', "app", 10, &[('g', "glibc")]);
+        app.deriver = Some(name('d', "app.drv"));
+        let snap = Snapshot::from_raw(
+            vec![
+                app,
+                path('d', "app.drv", 5000, &[]),
+                path('g', "glibc", 1000, &[]),
+                path('o', "other", 1, &[('g', "glibc")]),
+            ],
+            &[],
+        );
+        let roots = vec![
+            root("/home/u/app/result", 'a', "app"),
+            root("/home/u/other/result", 'o', "other"),
+        ];
+        let a = analyse(&snap, &roots, &sys());
+        let app = snap.lookup(&name('a', "app")).unwrap();
+        let h = a.holders.iter().find(|h| h.target == app).unwrap();
+        assert_eq!((h.frees_alone_bytes, h.closure_bytes), (5010, 1010));
+        assert_eq!(h.shares_bytes, 1000);
+    }
+
+    #[test]
     fn frees_alone_credits_only_unshared_space() {
         let (snap, roots) = fixture();
         let a = analyse(&snap, &roots, &sys());
@@ -502,6 +539,7 @@ mod tests {
         assert_eq!(g2.roots.len(), 2);
         assert_eq!(g2.frees_alone_bytes, 210);
         assert_eq!(g2.closure_bytes, 1210);
+        assert_eq!(g2.shares_bytes, 1000);
         assert_eq!(by_name("profile").frees_alone_bytes, 55);
         assert!(!g2.held_elsewhere);
         // The owner map lists exactly what each holder frees.

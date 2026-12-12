@@ -987,10 +987,9 @@ fn holder_row<'a>(cx: &RowCtx<'a>, i: &usize) -> Line<'a> {
         return columns(left, right, w);
     }
     // What it frees alone, then what it shares.
-    let shares = h.closure_bytes.saturating_sub(h.frees_alone_bytes);
     let parts = [
         (cx.frac(h.frees_alone_bytes), style),
-        (cx.frac(shares), t.shared()),
+        (cx.frac(h.shares_bytes), t.shared()),
     ];
     columns_bar(t, left, &parts, right, w)
 }

@@ -611,11 +611,7 @@ pub(super) fn holder_card<'a>(t: &Theme, d: &Loaded, i: usize, w: usize) -> Vec<
                 plural(h.closure_paths as u64, "path", "paths")
             ),
         ),
-        kv(
-            t,
-            "shares",
-            bytes(h.closure_bytes.saturating_sub(h.frees_alone_bytes)),
-        ),
+        kv(t, "shares", bytes(h.shares_bytes)),
         Line::from(""),
         Line::from(verdict(d, i)),
     ]);
