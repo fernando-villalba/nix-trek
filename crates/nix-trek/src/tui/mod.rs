@@ -39,6 +39,11 @@ pub fn run(
     if sudo && !sudo_validate() {
         return Err("sudo did not succeed".into());
     }
+    for (name, value) in off_the_terminal(std::env::var_os("SSH_ASKPASS")) {
+        // SAFETY: no other thread has been started yet, so nothing can be
+        // reading the environment meanwhile.
+        unsafe { std::env::set_var(name, value) };
+    }
     few_arenas();
     let theme = Theme::new(color, crate::style::truecolor());
     let mut app = App::new(opts, theme, sudo, flake);
@@ -72,6 +77,22 @@ fn start() -> ratatui::DefaultTerminal {
 fn stop() {
     let _ = ratatui::crossterm::execute!(std::io::stdout(), event::DisableBracketedPaste);
     ratatui::restore();
+}
+
+/// What the programs the app starts need, so that none takes the terminal
+/// from it: git asking for a username (a private flake input), or ssh for a
+/// passphrase or about a host key, would draw over the app and take keys
+/// meant for it, even send them off as a password. They fail instead, and
+/// the page says why. ssh asks a program of yours if you have one (it shows
+/// a window of its own); else `false`, which answers nothing.
+fn off_the_terminal(
+    askpass: Option<std::ffi::OsString>,
+) -> Vec<(&'static str, std::ffi::OsString)> {
+    vec![
+        ("GIT_TERMINAL_PROMPT", "0".into()),
+        ("SSH_ASKPASS_REQUIRE", "force".into()),
+        ("SSH_ASKPASS", askpass.unwrap_or_else(|| "false".into())),
+    ]
 }
 
 /// Each reading of the store happens on a thread of its own, and glibc would
@@ -512,6 +533,28 @@ mod tests {
 
     fn press(app: &mut App, code: KeyCode) {
         on_key(app, KeyEvent::new(code, KeyModifiers::NONE));
+    }
+
+    #[test]
+    fn what_the_app_starts_never_asks_on_its_terminal() {
+        let env = |a: Option<&str>| {
+            let v = off_the_terminal(a.map(Into::into));
+            v.into_iter()
+                .map(|(k, v)| format!("{k}={}", v.to_string_lossy()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            env(None),
+            [
+                "GIT_TERMINAL_PROMPT=0",
+                "SSH_ASKPASS_REQUIRE=force",
+                "SSH_ASKPASS=false"
+            ]
+        );
+        // A window of yours to ask in is kept.
+        assert!(
+            env(Some("/usr/bin/ksshaskpass")).contains(&"SSH_ASKPASS=/usr/bin/ksshaskpass".into())
+        );
     }
 
     #[test]

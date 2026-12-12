@@ -1506,6 +1506,11 @@ normal user).
   full before it runs.
 - For either, the TUI suspends its screen so `sudo` can ask for the
   password normally, then resumes.
+- Nothing else the app starts may ask on its terminal: git is told not to
+  (`GIT_TERMINAL_PROMPT=0`), and ssh asks your own askpass program if you
+  have one, else nothing. A private input that needs a password then fails
+  with a message on the page, instead of a prompt drawn over the app that
+  takes its keys.
 
 Built in iteration 1: hidden roots are marked (CLI, JSON, TUI); a line in the list of roots / `--sudo`
 elevates only `nix-store --gc --print-roots`; the header shows "running as
