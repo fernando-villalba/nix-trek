@@ -212,10 +212,16 @@ pub struct Context {
 impl Context {
     pub fn detect() -> Context {
         Context {
-            home: std::env::var_os("HOME").map(PathBuf::from),
+            home: home(std::env::var_os("HOME")),
             read_proc: Path::new("/proc/self/comm").exists(),
         }
     }
+}
+
+/// A home folder that is one: an empty HOME, or `/` (some services and
+/// containers have it), would make every path somebody's own.
+fn home(var: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    var.map(PathBuf::from).filter(|h| h.parent().is_some())
 }
 
 /// Parses `--print-roots` output. Lines look like
@@ -485,6 +491,14 @@ mod tests {
             home: Some("/home/alice".into()),
             read_proc: false,
         }
+    }
+
+    #[test]
+    fn an_empty_or_root_home_is_nobodys() {
+        assert_eq!(home(Some("".into())), None);
+        assert_eq!(home(Some("/".into())), None);
+        assert_eq!(home(Some("/home/alice".into())), Some("/home/alice".into()));
+        assert_eq!(home(None), None);
     }
 
     #[test]
