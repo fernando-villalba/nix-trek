@@ -1318,6 +1318,12 @@ work from day one for everything that isn't NixOS-specific.
 
 A view never shows an empty NixOS-only panel on a Mac. It just isn't there.
 
+On a Mac Nix finds what's in use with lsof: open files, not a process's
+environment, so what an open `nix shell` or `nix develop` only has on its
+PATH is garbage to it. The cleanup page and question, the help and the
+garbage card say so there (close them first), and don't say "nothing in
+use would be lost"; JSON has `open_shells_kept: false`.
+
 ---
 
 ## 11. Performance

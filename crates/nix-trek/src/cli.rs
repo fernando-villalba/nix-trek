@@ -282,10 +282,14 @@ pub fn status(l: &Loaded, p: &Painter, plain: bool) -> String {
             Warning::GcAvailable { bytes: b, paths } => {
                 let _ = writeln!(
                     o,
-                    "{} gc would free {} ({}); nothing in use would be lost",
+                    "{} gc would free {} ({}){}",
                     p.paint(Token::Warn, "⚠"),
                     bytes(*b),
-                    plural(*paths as u64, "path", "paths")
+                    plural(*paths as u64, "path", "paths"),
+                    match l.keeps_open_shells() {
+                        true => "; nothing in use would be lost",
+                        false => "",
+                    }
                 );
                 let _ = writeln!(o, "  {}", shown(p, &commands::garbage()));
             }
@@ -1077,6 +1081,7 @@ pub fn cleanup(
         let notes = [
             (doc.finishes_stopped, trek_core::cleanup::UNFINISHED),
             (doc.boot_menu_behind, trek_core::cleanup::MENU_BEHIND),
+            (!doc.open_shells_kept, trek_core::cleanup::OPEN_SHELLS),
         ];
         for (_, s) in notes.into_iter().filter(|(on, _)| *on) {
             let _ = writeln!(o, "{}", p.paint(Token::Muted, s));
@@ -1808,6 +1813,7 @@ mod tests {
             steps: vec![],
             boot_menu_behind: false,
             finishes_stopped: false,
+            open_shells_kept: true,
             system_runs_from: None,
             generations,
             projects: vec![],

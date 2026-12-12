@@ -432,6 +432,9 @@ fn what_stays(d: &Loaded) -> Topic {
             .into(),
         "Older generations stay too, unless you tick them.".into(),
     ];
+    if !d.keeps_open_shells() {
+        p.push(trek_core::cleanup::OPEN_SHELLS.into());
+    }
     if !d.system.is_root {
         p.push("Other people's profiles aren't listed: those are for them to tidy.".into());
     }

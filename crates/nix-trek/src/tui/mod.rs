@@ -2284,6 +2284,25 @@ mod tests {
     }
 
     #[test]
+    fn where_nix_cant_see_open_shells_the_question_says_to_close_them() {
+        let open = |read_proc| {
+            let mut l = trek_core::fixture::with_old_generation();
+            l.ctx.read_proc = read_proc;
+            let mut a = App::new_with(l, Theme::new(true, true));
+            a.rebuild_rows();
+            press(&mut a, KeyCode::Char('x'));
+            press(&mut a, KeyCode::Char('x'));
+            render(&mut a, 137, 60)
+        };
+        // macOS: no /proc.
+        let note = "On this machine Nix sees only the programs running";
+        let s = open(false);
+        assert!(s.contains(note), "{s}");
+        let s = open(true);
+        assert!(!s.contains(note), "{s}");
+    }
+
+    #[test]
     fn cleanup_asks_and_enter_is_not_yes() {
         let mut a = cleanup_app();
         press(&mut a, KeyCode::Char('a'));

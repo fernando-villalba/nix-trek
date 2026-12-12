@@ -1509,6 +1509,9 @@ pub struct CleanupDoc {
     /// The last cleanup was stopped while Nix was deleting from the store:
     /// this one finishes it. What that frees isn't known.
     pub finishes_stopped: bool,
+    /// What an open `nix shell` or `nix develop` only has on its PATH is
+    /// kept. False on macOS, where Nix sees only open files.
+    pub open_shells_kept: bool,
     /// The generations that could go too.
     pub generations: Vec<CleanupGeneration>,
     /// The projects that could let go of what they built.
@@ -1576,6 +1579,7 @@ pub fn cleanup_doc(
         frees_paths: plan.paths.len(),
         boot_menu_behind: plan.menu_behind,
         finishes_stopped: plan.unfinished,
+        open_shells_kept: plan.open_shells_kept,
         system_runs_from: crate::cleanup::runs_elsewhere(l),
         steps: plan
             .steps

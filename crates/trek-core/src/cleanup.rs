@@ -490,6 +490,9 @@ pub struct Plan {
     /// it. Nix drops a path from its database before deleting its files,
     /// so nothing else can tell.
     pub unfinished: bool,
+    /// What an open `nix shell` or `nix develop` only has on its PATH is
+    /// kept (`Loaded::keeps_open_shells`); if not, the question says so.
+    pub open_shells_kept: bool,
     /// Where to keep notes of what a cleanup that ends part way leaves to
     /// do: nix-trek's cache. None keeps none (a test's plan).
     notes: Option<PathBuf>,
@@ -524,6 +527,10 @@ pub const UNFINISHED: &str = "The last cleanup was stopped while Nix was deletin
      it had started on may still be on disk. This deletes it too.";
 
 /// Why a cleanup writes the boot menu when it's behind.
+/// Said where an open shell's packages aren't kept (`Loaded::keeps_open_shells`).
+pub const OPEN_SHELLS: &str = "On this machine Nix sees only the programs running, not what an \
+open nix shell or nix develop has: close those first, or what they use may be deleted.";
+
 pub const MENU_BEHIND: &str = "An earlier cleanup deleted generations of the system but didn't \
      take them out of the boot menu, so it may list some that no longer start. This brings it \
      up to date first.";
@@ -677,6 +684,7 @@ fn plan_full(
             .map(|&p| (s.base_name(p).to_string(), s.nar_size[p as usize]))
             .collect(),
         paths,
+        open_shells_kept: l.keeps_open_shells(),
         ..Plan::default()
     };
     // First: if it goes wrong, nothing else has happened yet.

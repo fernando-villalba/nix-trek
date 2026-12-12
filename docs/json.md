@@ -539,6 +539,7 @@ older generation.
   "schema": 1,
   "frees_bytes": 3402708664, "frees_paths": 775,
   "boot_menu_behind": false, "finishes_stopped": false, "system_runs_from": null,
+  "open_shells_kept": true,
   "steps": [
     {"kind": "delete_generations", "what": "delete generations 3, 4 of the system",
      "command": "sudo nix-env -p /nix/var/nix/profiles/system --delete-generations 3 4",
@@ -561,6 +562,7 @@ older generation.
 | `frees_bytes` | what would leave the store: everything garbage, and what only the selected generations and projects keep |
 | `boot_menu_behind` | an earlier cleanup deleted generations of the system but couldn't take them out of the boot menu; this one brings it up to date first, even with nothing to delete |
 | `system_runs_from` | the name of the profile of its own (`nixos-rebuild -p`) the running system is from, or `null`; then the system's generations aren't listed and the boot menu isn't written, which would choose what starts |
+| `open_shells_kept` | what an open `nix shell` or `nix develop` only has on its PATH counts as in use; `false` on macOS, where Nix sees only the programs running, so a cleanup can delete it |
 | `finishes_stopped` | the last cleanup was stopped while Nix was deleting from the store, so part of what it started on may still be on disk; this one deletes it too, which `frees_bytes` can't count |
 | `steps[].kind` | `remove_links`, `delete_generations`, `boot_menu` or `collect`, in the order they would run; use it rather than `what` |
 | `generations[].kept` | why it is never deleted: `in_use` (its profile points to it and, for the system, it runs), `starts_next` (the system profile points to it while another runs, so NixOS starts it at the next restart), `running` or `booted`; `null` when it may be |

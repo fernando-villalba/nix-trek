@@ -668,6 +668,9 @@ pub fn card(t: &Theme, p: &Plan, w: usize) -> Vec<Line<'static>> {
     if let Some(s) = lately(p) {
         say(&s);
     }
+    if !p.open_shells_kept {
+        say(cleanup::OPEN_SHELLS);
+    }
     if p.generations + p.links == 0 {
         say("To free more, tick some older generations. You see every command before it runs.");
         return out;
@@ -878,6 +881,9 @@ fn confirm(t: &Theme, p: &Plan, w: usize) -> Vec<Line<'static>> {
     }
     if p.menu_behind {
         out.extend(text(cleanup::MENU_BEHIND, t.muted(), w));
+    }
+    if !p.open_shells_kept && !p.deletes_nothing() {
+        out.extend(text(cleanup::OPEN_SHELLS, t.warn(), w));
     }
     if p.generations > 0 {
         let s = match p.generations {

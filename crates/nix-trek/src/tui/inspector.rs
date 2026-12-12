@@ -367,7 +367,13 @@ pub(super) fn bucket_card<'a>(t: &Theme, d: &Loaded, b: Bucket, w: usize) -> Vec
             out.push(kv(t, "size", bytes(a.garbage_bytes)));
             out.push(kv(t, "paths", count(a.garbage_paths as u64)));
             out.push(Line::from(""));
-            out.push(para(t, "Nothing points at these, so gc would delete them and nothing in use would be lost. Usually leftovers: build-time dependencies, removed generations, things built with --no-link."));
+            out.push(para(t, match d.keeps_open_shells() {
+                true => "Nothing points at these, so gc would delete them and nothing in use would be lost. Usually leftovers: build-time dependencies, removed generations, things built with --no-link.",
+                false => "Nothing points at these, so gc would delete them. Usually leftovers: build-time dependencies, removed generations, things built with --no-link.",
+            }));
+            if !d.keeps_open_shells() {
+                out.push(para(t, trek_core::cleanup::OPEN_SHELLS));
+            }
             push_biggest(t, d, &mut out, &a.biggest_garbage, w);
         }
     }

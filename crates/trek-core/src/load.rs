@@ -52,6 +52,14 @@ impl Loaded {
     pub fn can_name_programs(&self) -> bool {
         self.ctx.read_proc
     }
+
+    /// Whether what an open `nix shell` or `nix develop` only has on its
+    /// PATH counts as in use. Nix finds that in `/proc` (Linux); on macOS it
+    /// sees only open files, so a cleanup can delete it
+    /// (`cleanup::OPEN_SHELLS`).
+    pub fn keeps_open_shells(&self) -> bool {
+        self.ctx.read_proc
+    }
 }
 
 impl Loaded {
