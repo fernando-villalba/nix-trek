@@ -353,7 +353,7 @@ pub fn copies_row(t: &Theme, c: &Copies, w: usize) -> Line<'static> {
 }
 
 /// As much as fits, from the start.
-fn cut(s: &str, w: usize) -> String {
+pub(super) fn cut(s: &str, w: usize) -> String {
     if s.width() <= w {
         return s.to_string();
     }

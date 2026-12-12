@@ -2214,6 +2214,22 @@ mod tests {
     }
 
     #[test]
+    fn a_wider_window_says_more_of_what_a_generation_changed() {
+        let mut a = app();
+        press(&mut a, KeyCode::Char('3'));
+        for (w, h) in [(80, 24), (160, 45), (320, 75)] {
+            let s = render(&mut a, w, h);
+            assert!(s.contains("~ firefox 145.0 → 146.0"), "{w}:\n{s}");
+            assert!(s.contains("made"), "{w}:\n{s}");
+        }
+        // Too little room: cut at its end, not through a word's middle.
+        let s = render(&mut a, 100, 30);
+        let row = s.lines().find(|l| l.contains("◉ 2")).unwrap();
+        let after = row.split_once('…').map(|(_, r)| r.chars().next());
+        assert_eq!(after, Some(Some(' ')), "{row}");
+    }
+
+    #[test]
     fn an_inspector_cut_short_says_there_is_more() {
         let mut a = app();
         press(&mut a, KeyCode::Char('3'));

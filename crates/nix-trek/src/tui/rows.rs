@@ -101,21 +101,25 @@ pub(super) fn view_heading<'a>(
             }
             heading_cols(t, "PACKAGE", &cols, w)
         }
-        View::AllRoots | View::Category(_) | View::Generations => {
+        View::Generations => {
+            let (made, deps) = gen_columns(w);
+            let mut cols = vec![("frees alone", 11)];
+            if deps {
+                cols.push(("with deps", 9));
+            }
+            if made {
+                cols.insert(0, ("made", MADE_WIDTH));
+            }
+            heading_cols(t, "GENERATION   WHAT CHANGED", &cols, w)
+        }
+        View::AllRoots | View::Category(_) => {
             let mut cols = vec![("frees alone", 11)];
             if !with_deps(w) && order == Some(Order::WithDeps) {
                 cols = vec![("with deps", 11)];
             } else if with_deps(w) {
                 cols.push(("with deps", 9));
             }
-            if matches!(view, View::Generations) && w >= GEN_AGE_WIDTH {
-                cols.insert(0, ("made", 14));
-            }
-            let what = match view {
-                View::Generations => "GENERATION   WHAT CHANGED",
-                _ => "ROOT",
-            };
-            heading_cols(t, what, &cols, w)
+            heading_cols(t, "ROOT", &cols, w)
         }
         View::Group(names, running) => {
             let who = super::lists::find_group_label(d, names, *running);
@@ -352,8 +356,24 @@ impl RowCtx<'_> {
     }
 }
 
-/// From this width a generation's row says when it was made.
-pub(super) const GEN_AGE_WIDTH: usize = 70;
+/// The room a generation's changes keep before a column is added beside
+/// them: enough for "~ firefox 145.0 → 146.0  +2 more".
+const CHANGED_ROOM: usize = 28;
+/// When a generation was made, at its longest: "59 minutes".
+const MADE_WIDTH: usize = 10;
+
+/// The columns beside a generation's changes in a list `w` wide: when it
+/// was made, and its size with deps. What removing it frees is always
+/// there; the others while the changes keep their room, "made" first.
+pub(super) fn gen_columns(w: usize) -> (bool, bool) {
+    // The mark and the number, and what it frees.
+    let mut room = w.saturating_sub(16 + 13);
+    let made = room >= CHANGED_ROOM + MADE_WIDTH + 2;
+    if made {
+        room -= MADE_WIDTH + 2;
+    }
+    (made, room >= CHANGED_ROOM + 11)
+}
 
 /// What a row's bar measures.
 pub(super) fn row_value(d: &Loaded, sharing: Option<&Sharing>, row: &Row) -> u64 {
@@ -760,16 +780,17 @@ fn generation_row<'a>(cx: &RowCtx<'a>, g: &GenRow) -> Line<'a> {
     } else {
         ("◉", t.muted())
     };
+    let (made, deps) = gen_columns(w);
     let mut right = vec![(Span::raw(bytes(h.frees_alone_bytes)), 11)];
-    if with_deps(w) {
+    if deps {
         right.push((Span::styled(bytes(h.closure_bytes), t.muted()), 9));
     }
-    if w >= GEN_AGE_WIDTH {
+    if made {
         let when = it
             .created
             .map(|c| age(now().saturating_sub(c)))
             .unwrap_or_default();
-        right.insert(0, (Span::styled(when, t.muted()), 14));
+        right.insert(0, (Span::styled(when, t.muted()), MADE_WIDTH));
     }
     let used: usize = right.iter().map(|(_, cw)| cw + 2).sum::<usize>() + 16;
     let mut left = vec![

@@ -288,11 +288,12 @@ pub fn change_words(t: &Theme, g: &Generation, w: usize) -> Vec<Span<'static>> {
         let more = format!("+{left} more");
         let need = s.width() + 2 + if left > 1 { more.width() } else { 0 };
         if used + need > w {
+            // Shortened at its end, never through the middle of a word.
             if i == 0 && total > 1 {
                 let s = format!("{total} changes");
-                out.push(Span::styled(ellipsize(&s, w), style));
+                out.push(Span::styled(super::config::cut(&s, w), style));
             } else if i == 0 {
-                out.push(Span::styled(ellipsize(&s, w), style));
+                out.push(Span::styled(super::config::cut(&s, w), style));
             } else {
                 out.push(Span::styled(more, t.muted()));
             }
