@@ -26,7 +26,7 @@ use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, Ke
 use trek_core::roots::Sudo;
 use trek_core::store::LoadOptions;
 
-use app::{App, Tab};
+use app::App;
 use theme::Theme;
 
 /// `flake`: the `flake` setting, and whether it was given on the command
@@ -267,15 +267,16 @@ fn on_key(app: &mut App, k: KeyEvent) {
         KeyCode::Enter | KeyCode::Right | KeyCode::Char('l') => app.open(),
         KeyCode::Esc | KeyCode::Left | KeyCode::Backspace | KeyCode::Char('h') => app.back(),
         KeyCode::Char(c @ '1'..='9') => {
-            if let Some(&tab) = Tab::ALL.get(c as usize - '1' as usize) {
+            if let Some(&tab) = app.tabs().get(c as usize - '1' as usize) {
                 app.switch_tab(tab);
             }
         }
         KeyCode::Tab | KeyCode::BackTab => {
-            let n = Tab::ALL.len();
-            let at = Tab::ALL.iter().position(|&t| t == app.tab).unwrap_or(0);
+            let tabs = app.tabs();
+            let n = tabs.len();
+            let at = tabs.iter().position(|&t| t == app.tab).unwrap_or(0);
             let step = if k.code == KeyCode::Tab { 1 } else { n - 1 };
-            app.switch_tab(Tab::ALL[(at + step) % n]);
+            app.switch_tab(tabs[(at + step) % n]);
         }
         KeyCode::Char('w') => app.open_why(),
         KeyCode::Char('f') => app.open_frees(),
@@ -440,6 +441,7 @@ fn escape(s: ratatui::style::Style) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use app::Tab;
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
 
@@ -2857,6 +2859,32 @@ mod tests {
         render(&mut a, 130, 32);
         press(&mut a, KeyCode::Enter);
         assert!(matches!(a.selected_row(), Some(app::Row::Group(_))));
+    }
+
+    #[test]
+    fn off_nixos_there_is_no_config_page() {
+        let mut l = trek_core::fixture::loaded();
+        l.system.nixos = false;
+        let mut a = App::new_with(l, Theme::new(true, true));
+        a.rebuild_rows();
+        let s = render(&mut a, 100, 30);
+        assert!(s.contains("4 space") && !s.contains("config"), "{s}");
+        press(&mut a, KeyCode::Char('4'));
+        press(&mut a, KeyCode::Char('5'));
+        assert_eq!(a.tab, Tab::Space);
+        press(&mut a, KeyCode::Tab);
+        assert_eq!(a.tab, Tab::Home);
+        press(&mut a, KeyCode::BackTab);
+        assert_eq!(a.tab, Tab::Space);
+        press(&mut a, KeyCode::Char('1'));
+        press(&mut a, KeyCode::Char('?'));
+        let s = render(&mut a, 130, 40);
+        assert!(s.contains("1-4") && !s.contains("1-5"), "{s}");
+        press(&mut a, KeyCode::Esc);
+        // On NixOS it's there.
+        let mut a = app();
+        press(&mut a, KeyCode::Char('5'));
+        assert_eq!(a.tab, Tab::Config);
     }
 
     #[test]

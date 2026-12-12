@@ -9,7 +9,7 @@ use trek_core::format::{age, bytes, count, ellipsize};
 use trek_core::load::{Loaded, now};
 use unicode_width::UnicodeWidthStr;
 
-use super::app::{App, Link, Row, Tab, View};
+use super::app::{App, Link, Row, View};
 use super::inspector::draw_inspector;
 use super::menu::draw_command;
 use super::rows::{RowCtx, row_line, row_value, view_heading};
@@ -309,7 +309,7 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
 fn tabs<'a>(app: &App) -> Vec<Span<'a>> {
     let t = &app.theme;
     let mut v = Vec::new();
-    for (i, tab) in Tab::ALL.into_iter().enumerate() {
+    for (i, tab) in app.tabs().into_iter().enumerate() {
         let n = i + 1;
         if tab == app.tab {
             v.push(Span::styled(format!(" {n} {} ", tab.name()), t.pill()));

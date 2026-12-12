@@ -80,20 +80,33 @@ fn text(title: &str, paras: Vec<String>) -> Topic {
 
 type Keys = &'static [(&'static str, &'static str)];
 
-/// What a page is for, and the keys that matter on it.
-fn page(view: &View) -> (&'static str, &'static str, Keys) {
+/// What a page is for, and the keys that matter on it. `nixos`: whether
+/// the machine is NixOS, so has the config page and a config to read.
+fn page(view: &View, nixos: bool) -> (&'static str, &'static str, Keys) {
     const DOWN: (&str, &str) = ("⏎", "what it needs");
     const WHY: (&str, &str) = ("w", "why it's here");
     const BACK: (&str, &str) = ("esc", "back");
+    const HOME: &str = "How this machine is doing. The map is everything Nix has stored: the \
+                        bigger the box, the more space it takes, and its colour says whether \
+                        anything needs it.";
     match view {
-        View::Home => (
+        View::Home if nixos => (
             "home",
-            "How this machine is doing. The map is everything Nix has stored: the bigger the \
-             box, the more space it takes, and its colour says whether anything needs it.",
+            HOME,
             &[
                 ("↑↓", "choose something"),
                 ("⏎", "see more about it"),
                 ("1-5", "the pages"),
+                ("s", "search"),
+            ],
+        ),
+        View::Home => (
+            "home",
+            HOME,
+            &[
+                ("↑↓", "choose something"),
+                ("⏎", "see more about it"),
+                ("1-4", "the pages"),
                 ("s", "search"),
             ],
         ),
@@ -689,13 +702,17 @@ fn symbols(t: &Theme) -> Topic {
     }
 }
 
-fn all_keys(t: &Theme) -> Topic {
-    let keys: Keys = &[
+fn all_keys(t: &Theme, nixos: bool) -> Topic {
+    let pages = match nixos {
+        true => ("1-5  tab", "home, installed, generations, space, config"),
+        false => ("1-4  tab", "home, installed, generations, space"),
+    };
+    let keys: &[(&str, &str)] = &[
         ("↑ ↓  j k", "move"),
         ("PgUp PgDn", "move a page (g / G: top / bottom)"),
         ("⏎  →  l", "open, or go down to what this needs"),
         ("esc ←  h", "back one step"),
-        ("1-5  tab", "home, installed, generations, space, config"),
+        pages,
         ("w", "why this is here"),
         ("f", "what removing this root would free"),
         ("a", "switch between direct and all needs"),
@@ -757,7 +774,7 @@ fn topics(
         },
     };
     v.push(symbols(t));
-    v.push(all_keys(t));
+    v.push(all_keys(t, d.is_none_or(|d| d.system.nixos)));
     if let Some(d) = d {
         let limits = report::limits(d);
         if !limits.is_empty() {
@@ -837,7 +854,8 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
 
     let w = 76.min(area.width.saturating_sub(4));
     let inner = w.saturating_sub(4) as usize;
-    let (title, about, keys) = page(&view);
+    let nixos = app.data.as_ref().is_none_or(|d| d.system.nixos);
+    let (title, about, keys) = page(&view, nixos);
     let mut lines: Vec<Line> = wrap(about, inner).into_iter().map(Line::from).collect();
     lines.push(Line::from(""));
     lines.extend(keys.iter().map(|(k, v)| key_line(&t, k, v)));

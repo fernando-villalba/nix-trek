@@ -741,7 +741,8 @@ question.
 
 > *"What did I ask for, and where?"*
 
-Tab 5: what each file of a NixOS config sets, in the order it's written. The
+Tab 5, on NixOS only (elsewhere there is no tab 5, its key or its help):
+what each file of a NixOS config sets, in the order it's written. The
 file itself is on the right, at that line, and below it what the setting is
 normally, who else sets it and what NixOS says it's for. It explains a
 config; it never edits one (`c` has the command).

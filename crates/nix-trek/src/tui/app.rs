@@ -859,6 +859,9 @@ impl App {
                         self.page_map = None;
                         self.data_seq = seq;
                         self.sharing = None;
+                        if !self.tabs().contains(&self.tab) {
+                            self.switch_tab(Tab::Home);
+                        }
                         let tx = self.tx.clone();
                         std::thread::spawn(move || {
                             let sh = sharing(&l.snapshot, &l.analysis);
@@ -1562,6 +1565,15 @@ impl App {
         if self.stack.len() > 1 {
             self.stack.pop();
         }
+    }
+
+    /// The pages there are, in order: the first is key `1`. Config only on
+    /// NixOS: elsewhere there's no NixOS config to read, and a page that
+    /// can't show anything isn't there (DESIGN.md, "Platforms").
+    pub fn tabs(&self) -> Vec<Tab> {
+        let nixos = self.data.as_ref().is_none_or(|d| d.system.nixos);
+        let all = Tab::ALL.into_iter();
+        all.filter(|&t| t != Tab::Config || nixos).collect()
     }
 
     pub fn switch_tab(&mut self, tab: Tab) {
