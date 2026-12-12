@@ -610,7 +610,12 @@ definition of `environment.systemPackages`, the file it is in.
   its database before its files, so nothing can see it after. So
   `~/.cache/nix-trek/collecting` is there from the start of that step to
   its end, and while it is, a cleanup is offered to finish it, with
-  nothing else to delete. Ctrl-c during one waits for the step to end.
+  nothing else to delete. Ctrl-c during one, in the app or on the command
+  line, stops it as esc does: at once while Nix deletes from the store,
+  else when the step under way has ended. The steps don't hear it
+  themselves: one runs away from the terminal, or, when sudo may have to
+  ask there for a password, ignoring it (sudo passes that on, and still
+  lets ctrl-c answer the password).
 - **All of the question has to have been on screen** before `y` works.
 - **`nix-trek cleanup` asks on the terminal**; `--yes` doesn't ask. With
   nobody to ask (a script, cron, `echo y |`) it deletes nothing and says so

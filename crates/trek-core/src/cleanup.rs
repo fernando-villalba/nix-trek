@@ -832,6 +832,25 @@ impl Job {
             c.args(&step.argv[1..]);
             c
         };
+        // A step ends by itself, or when the job stops it. Ctrl-c on a
+        // terminal goes to every program there, and must not cut the boot
+        // menu off half written. So a step doesn't hear it: in a process
+        // group of its own, away from the terminal, unless sudo may have to
+        // ask there for a password. Then it ignores it, which sudo passes
+        // on to what it runs (and still lets ctrl-c answer its password).
+        use std::os::unix::process::CommandExt;
+        let alone = !step.sudo;
+        // SAFETY: between fork and exec only `signal` and `setpgid`, which
+        // are async-signal-safe.
+        unsafe {
+            cmd.pre_exec(move || {
+                signal(SIGINT, SIG_IGN);
+                if alone {
+                    setpgid(0, 0);
+                }
+                Ok(())
+            })
+        };
         let mut child = cmd
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -888,6 +907,14 @@ impl Job {
             Err(e) => Err(e.to_string()),
         }
     }
+}
+
+const SIGINT: i32 = 2;
+const SIG_IGN: usize = 1;
+
+unsafe extern "C" {
+    fn signal(signum: i32, handler: usize) -> usize;
+    fn setpgid(pid: i32, pgid: i32) -> i32;
 }
 
 /// The links a step removes that are still there. Anything else there by
@@ -1466,6 +1493,23 @@ mod tests {
             ..Plan::default()
         };
         assert!(job.run(&plan, Sudo::No).unwrap_err().stopped);
+    }
+
+    #[test]
+    fn ctrl_c_on_the_terminal_does_not_cut_a_step_short() {
+        // What the terminal does to all on it, the step's program included.
+        let plan = Plan {
+            steps: vec![sh(StepKind::BootMenu, "kill -INT $$; echo written")],
+            ..Plan::default()
+        };
+        Job::default().run(&plan, Sudo::No).unwrap();
+        // Nix hears ctrl-c even so: away from the terminal it isn't sent.
+        let alone = r#"[ "$(ps -o pgid= -p $$ | tr -d ' ')" = "$$" ]"#;
+        let plan = Plan {
+            steps: vec![sh(StepKind::Collect, alone)],
+            ..Plan::default()
+        };
+        Job::default().run(&plan, Sudo::No).unwrap();
     }
 
     #[test]

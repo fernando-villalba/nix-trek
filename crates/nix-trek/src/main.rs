@@ -920,17 +920,37 @@ fn agreed() -> bool {
     matches!(s.trim().to_lowercase().as_str(), "y" | "yes")
 }
 
+/// Ctrl-c was pressed during a cleanup.
+static INTERRUPTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+extern "C" fn interrupted(_: i32) {
+    INTERRUPTED.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
 fn run_cleanup(plan: &trek_core::cleanup::Plan) -> ExitCode {
+    use std::sync::atomic::Ordering;
     use trek_core::format::{bytes, plural};
     let job = trek_core::cleanup::Job::default();
     let tty = std::io::stderr().is_terminal();
+    // Ctrl-c stops it as the app's esc does: at once while deleting from the
+    // store, else once the step under way has ended. The steps themselves
+    // don't hear it.
+    const SIGINT: i32 = 2;
+    // SAFETY: the handler only sets an atomic, which is safe at any moment.
+    let before = unsafe { signal(SIGINT, interrupted as *const () as usize) };
     let r = std::thread::scope(|s| {
         let run = s.spawn(|| job.run(plan, Sudo::Ask));
-        // sudo may be asking for a password on the last line: leave it be
-        // until something has been deleted.
-        while tty && !run.is_finished() {
+        while !run.is_finished() {
+            if INTERRUPTED.swap(false, Ordering::SeqCst) && !job.stopping() {
+                job.stop();
+                if tty {
+                    eprintln!("\r\x1b[Kstopping…");
+                }
+            }
+            // sudo may be asking for a password on the last line: leave it
+            // be until something has been deleted.
             let p = job.progress();
-            if p.paths > 0 {
+            if tty && p.paths > 0 && !job.stopping() {
                 eprint!(
                     "\r\x1b[K{} of {} freed, {} of {}",
                     bytes(p.bytes),
@@ -943,6 +963,8 @@ fn run_cleanup(plan: &trek_core::cleanup::Plan) -> ExitCode {
         }
         run.join().expect("the cleanup thread panicked")
     });
+    // SAFETY: what `signal` just said was there.
+    unsafe { signal(SIGINT, before) };
     if tty {
         eprint!("\r\x1b[K");
     }
