@@ -325,7 +325,7 @@ The UI ideas we're building on, and what each one becomes here.
 ## 6. Layout
 
 ```
- ① nix-trek  [1 home]  2 installed  3 generations  4 space    4.8 GiB · 3.1 GiB garbage · NixOS
+ ① nix-trek  1 home  2 installed  3 generations  [4 space]  5 config    4.8 GiB · 3.1 GiB garbage · NixOS
 ╭ ② space › system generations ────────╮╭ ⑥ MAP ───────────────────────────────╮
 │ ③ LIST  ■ system generations 864 MiB ││ ███████████████ ████████ █████ ███    │
 │         ■ garbage            3.1 GiB ││ ███████████████ ▓▓▓▓▓▓▓▓ ████ ▓▓▓    │
@@ -333,7 +333,7 @@ The UI ideas we're building on, and what each one becomes here.
 │                                      │╭ ④ inspector ─────────────────────────╮
 │                                      ││ everything about the selection        │
 ╰──────────────────────────────────────╯╰───────────────────────────────────────╯
- ⑤ ↑↓ move  ⏎ open  w why  f frees  / search  c nix commands  ? help  q quit
+ ⑤ ↑↓ move  ⏎ open  esc back  w why  f frees  / filter  o sort  c nix commands  ? help  q quit
 ```
 
 **Nothing moves (decided 2026-12-10).** The panes are in the same place on
@@ -345,7 +345,7 @@ their rows, and Enter on home jumped to another tab; it felt jarring. So:
 - Going in and out changes what the panes say, never where they are. A
   test walks through the pages and checks the edges.
 - Enter or → goes in, Esc or ← comes back, in the same tab, to the row you
-  left. Only `1`–`4` and Tab change tabs; Esc never does.
+  left. Only `1`–`5` and Tab change tabs; Esc never does.
 - Under 96 columns the map is above the list, on every page, and `i` swaps
   it for the inspector.
 - On a wide screen what's inside the selection sits beside the inspector:
@@ -396,7 +396,7 @@ under the cursor. Drawn in half-rows.
 | Zone | Job | Rules |
 |---|---|---|
 | ① Header | the pages, and the headline: how big, how much garbage | one line; the headline is left out on home, which says it better; what doesn't fit goes, least important first; unreadable roots and running as root always show: in a narrow window the name and the other pages' names go first, then the error, then the words ("▲ numbers wrong", "▲ root") |
-| ② Trek trail | where you are and how you got here | Esc walks back one step; clicking a crumb jumps |
+| ② Trek trail | where you are and how you got here | Esc walks back one step |
 | ③ Main list | the view's rows | every number labelled; bundles named "biggest + N paths" |
 | ④ Inspector | full card for the selection | same card layout everywhere; hidden under 96 columns, `i` shows it; a root's card says first whether it can go; cut short, its frame says "↓ more: shift ↓ or J", and shift ↑↓ (PgUp/PgDn) or J/K scroll it while ↑↓ keep moving the list (some terminals keep shift PgUp/PgDn, and the Linux console shift ↑↓, for themselves); only while it's on screen; another row starts at its top (a trial, 2026-12-12: kept if it doesn't get in the way) |
 | ⑤ Keys | the keys valid *here*: only those that work on the selected row (no `w` on a bucket, no `f` on a path no root points at) | sheds the least important keys when narrow; help and quit stay |
@@ -464,6 +464,7 @@ Each page answers a question a newcomer would ask out loud:
 | **Installed** | what do I have, and did I ask for it? | built: your system config, your profile, what came with NixOS, other users (see below) |
 | **Generations** | what can I go back to, and what changed? | built: each generation says what it changed from the one before, in packages; `d` compares any two |
 | **Space** | what's taking up room, and what can go? | built: the breakdown, with cleaning up, the roots and the sharing map one step in |
+| **Config** | what did I ask for, and where? | built, NixOS only: what each file of your config sets, in the order it's written (see "The config page") |
 
 What a path needs, what building it takes and why it's here are questions
 about *one thing*, so they are keys that work everywhere, not pages. Roots
