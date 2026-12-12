@@ -610,7 +610,7 @@ impl Fetch {
                 }
             };
             let packed = File::open(&json).map_err(|e| e.to_string())?;
-            let lines = read_packages(packed, commands.as_ref())?;
+            let lines = read_packages(packed, commands.as_ref(), UNPACKED_MAX)?;
             if lines.is_empty() {
                 return Err("the list came back empty".to_string());
             }
@@ -815,8 +815,17 @@ struct Meta {
     unfree: serde_json::Value,
 }
 
-/// The 400 MB of `packages.json`, read as it unpacks and never held whole.
-fn read_packages(packed: impl Read, commands: Option<&Commands>) -> Result<Vec<String>, String> {
+/// The most `packages.json` may unpack to: it's about 422 MB, and over
+/// twice that is surely wrong (and would only fill memory).
+const UNPACKED_MAX: u64 = 1 << 30;
+
+/// The 400 MB of `packages.json`, read as it unpacks and never held whole,
+/// nor past `max` bytes.
+fn read_packages(
+    packed: impl Read,
+    commands: Option<&Commands>,
+    max: u64,
+) -> Result<Vec<String>, String> {
     struct List<'c>(&'c Option<&'c Commands>);
     impl<'de> serde::de::DeserializeSeed<'de> for List<'_> {
         type Value = Vec<String>;
@@ -860,9 +869,17 @@ fn read_packages(packed: impl Read, commands: Option<&Commands>) -> Result<Vec<S
         }
     }
     let open = brotli_decompressor::Decompressor::new(BufReader::new(packed), 64 * 1024);
-    let mut json = serde_json::Deserializer::from_reader(BufReader::with_capacity(1 << 20, open));
-    serde::Deserializer::deserialize_map(&mut json, Top(commands))
-        .map_err(|e| format!("couldn't read the list: {e}"))
+    let mut open = open.take(max);
+    let mut json =
+        serde_json::Deserializer::from_reader(BufReader::with_capacity(1 << 20, &mut open));
+    let read = serde::Deserializer::deserialize_map(&mut json, Top(commands));
+    read.map_err(|e| match open.limit() {
+        0 => format!(
+            "couldn't read the list: it unpacks to over {}",
+            crate::format::bytes(max)
+        ),
+        _ => format!("couldn't read the list: {e}"),
+    })
 }
 
 /// Whether a name is one that nixpkgs uses, and so safe to put in a
@@ -1163,6 +1180,24 @@ mod tests {
         let imv =
             |platform| Package::parse(&line("imv", &entry("imv"), None, platform)).elsewhere();
         assert!(imv("aarch64-darwin") && !imv("aarch64-linux"));
+    }
+
+    #[test]
+    fn a_list_that_unpacks_to_too_much_is_refused() {
+        // brotli of a 5,088-byte packages.json: one package, a long description.
+        let packed: &[u8] = &[
+            0xd1, 0xf8, 0x9e, 0x00, 0xe6, 0x38, 0xb0, 0x63, 0xc8, 0x1f, 0x20, 0x0e, 0x06, 0xed,
+            0xdb, 0x52, 0x04, 0x6e, 0x2f, 0x41, 0x62, 0xf0, 0xb2, 0x4f, 0x87, 0x05, 0x6a, 0x72,
+            0x0b, 0x58, 0xff, 0x96, 0xfc, 0x3c, 0x0b, 0xa4, 0x44, 0x22, 0xb0, 0xdc, 0xc6, 0x96,
+            0xc7, 0x21, 0xed, 0x0a, 0x3b, 0xde, 0x6a, 0xa9, 0x5b, 0x5b, 0xb8, 0xa1, 0x73, 0x8d,
+            0x6c, 0x74, 0x58, 0x0a, 0x4e, 0x3c, 0x74, 0xb0, 0x78, 0x0f, 0x69, 0xf4, 0x41, 0x0b,
+            0x00, 0xd7, 0x00,
+        ];
+        let lines = read_packages(packed, None, 1 << 20).unwrap();
+        assert_eq!(lines.len(), 1);
+        assert!(lines[0].starts_with("hello\thello\t1\t"));
+        let e = read_packages(packed, None, 4096).unwrap_err();
+        assert!(e.contains("unpacks to over 4.0 KiB"), "{e}");
     }
 
     #[test]
