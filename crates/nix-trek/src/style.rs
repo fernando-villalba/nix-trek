@@ -46,13 +46,13 @@ impl Painter {
             (Token::Shared, true) => "38;2;230;180;90",
             (Token::Garbage, true) => "38;2;220;110;110",
             (Token::Current, true) => "38;2;120;170;255",
-            (Token::Warn, true) => "38;2;240;190;80",
+            (Token::Warn, true) => "38;2;255;150;70",
             (Token::Muted, true) => "38;2;125;130;145",
             (Token::Live, false) => "38;5;115",
             (Token::Shared, false) => "38;5;179",
             (Token::Garbage, false) => "38;5;167",
             (Token::Current, false) => "38;5;111",
-            (Token::Warn, false) => "38;5;221",
+            (Token::Warn, false) => "38;5;208",
             (Token::Muted, false) => "38;5;245",
         };
         format!("\x1b[{code}m{s}\x1b[0m")

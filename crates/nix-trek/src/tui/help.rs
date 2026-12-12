@@ -722,6 +722,7 @@ fn symbols(t: &Theme) -> Topic {
             shape("○", "a package that isn't in your store"),
             shape("◉", "a generation"),
             shape("■", "a group of paths"),
+            shape("▲", "something that needs your attention"),
             Body::Text("The colour says how it's doing, on any shape:".into()),
             swatch(t.live(), "kept by one kind of root", Some(State::Kept)),
             swatch(
@@ -735,6 +736,7 @@ fn symbols(t: &Theme) -> Topic {
                 Some(State::Garbage),
             ),
             swatch(t.current(), "current: the generation in use now", None),
+            swatch(t.warn(), "a warning", None),
             swatch(
                 t.muted(),
                 "not in use, not here, or a root that frees nothing by itself",

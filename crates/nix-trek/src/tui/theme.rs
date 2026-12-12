@@ -39,7 +39,8 @@ impl Theme {
             shared: c(230, 180, 90, 179),
             garbage: c(220, 110, 110, 167),
             current: c(120, 170, 255, 111),
-            warn: c(240, 190, 80, 221),
+            // Orange: apart from shared's amber and garbage's red.
+            warn: c(255, 150, 70, 208),
             muted: c(125, 130, 145, 245),
             border: c(72, 78, 94, 239),
             accent: c(190, 160, 255, 183),
@@ -131,6 +132,25 @@ impl Theme {
 mod tests {
     use super::*;
     use ratatui::text::{Line, Span};
+
+    #[test]
+    fn the_text_and_the_app_warn_in_one_colour_of_its_own() {
+        use crate::style::{Painter, Token};
+        for truecolor in [true, false] {
+            let t = Theme::new(true, truecolor);
+            assert!(t.warn != t.shared && t.warn != t.garbage);
+            let p = Painter {
+                color: true,
+                truecolor,
+            };
+            let code = match t.warn {
+                Color::Rgb(r, g, b) => format!("38;2;{r};{g};{b}m"),
+                Color::Indexed(i) => format!("38;5;{i}m"),
+                c => panic!("{c:?}"),
+            };
+            assert!(p.paint(Token::Warn, "x").contains(&code), "{truecolor}");
+        }
+    }
 
     #[test]
     fn muted_words_on_the_selection_are_lighter() {
