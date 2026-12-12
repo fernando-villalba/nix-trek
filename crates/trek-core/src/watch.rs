@@ -24,6 +24,14 @@ pub fn retry_after(last: Option<Duration>) -> Duration {
     })
 }
 
+/// How long to rest after a reading that took `took` before reading again
+/// for a change nobody asked about: ten times as long, from 2 s to 30 s.
+/// While a build changes the store every second, nix-trek then takes at
+/// most a tenth of a core from it.
+pub fn rest_after(took: Duration) -> Duration {
+    (took * 10).clamp(Duration::from_secs(2), Duration::from_secs(30))
+}
+
 /// When something last changed, and its size; `None` if it isn't there.
 type Stat = Option<(SystemTime, u64)>;
 
@@ -171,6 +179,14 @@ mod tests {
         assert_eq!(retry_after(Some(s(5))), s(10));
         assert_eq!(retry_after(Some(s(40))), s(60));
         assert_eq!(retry_after(Some(s(60))), s(60));
+    }
+
+    #[test]
+    fn a_change_is_read_after_a_rest_that_grows_with_the_reading() {
+        let ms = Duration::from_millis;
+        assert_eq!(rest_after(ms(20)), ms(2000));
+        assert_eq!(rest_after(ms(600)), ms(6000));
+        assert_eq!(rest_after(ms(9000)), ms(30_000));
     }
 
     #[test]

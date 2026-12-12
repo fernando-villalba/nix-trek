@@ -610,6 +610,11 @@ pub struct App {
     told: Option<u64>,
     /// A reading was asked for while one was under way: another follows it.
     again: bool,
+    /// How long the last reading took to be read, by when it was.
+    read_took: (Duration, Instant),
+    /// When the last reading was done, sharing map and all, and how long
+    /// to rest after it before reading a change nobody asked about.
+    rest: (Instant, Duration),
 }
 
 pub const ROW_LIMIT: usize = 500;
@@ -692,6 +697,8 @@ impl App {
             retry: None,
             told: None,
             again: false,
+            read_took: (Duration::ZERO, Instant::now()),
+            rest: (Instant::now(), Duration::ZERO),
         }
     }
 
@@ -779,6 +786,9 @@ impl App {
         match msg {
             Msg::Sharing(seq, sh) => {
                 if seq == self.data_seq {
+                    let (read, at) = self.read_took;
+                    let rest = trek_core::watch::rest_after(read + at.elapsed());
+                    self.rest = (Instant::now(), rest);
                     self.sharing = Some(*sh);
                     self.rebuild_rows();
                     // Back on the group a reload took away for a moment.
@@ -863,6 +873,7 @@ impl App {
                     }
                 }
                 self.retry = None;
+                self.read_took = (self.load_started.elapsed(), Instant::now());
                 self.watcher.follow(&l.roots);
                 if let Some(fp) = &mut self.last_fp {
                     fp.follow_new(&self.watcher.fingerprint());
@@ -956,7 +967,11 @@ impl App {
         self.watch_settings();
         let fp = self.watcher.fingerprint();
         let again = self.retry.is_some_and(|(at, _)| at <= Instant::now());
-        if again || self.last_fp.as_ref() != Some(&fp) {
+        // Not until the last reading is all there, and has rested: during a
+        // build the store changes all the time.
+        let done = self.data.is_none() || self.sharing.is_some();
+        let rested = done && self.rest.0.elapsed() >= self.rest.1;
+        if again || rested && self.last_fp.as_ref() != Some(&fp) {
             self.reload();
         }
     }

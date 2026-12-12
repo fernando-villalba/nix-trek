@@ -1322,7 +1322,11 @@ through the CLI, and still well under a second through SQLite.
   a project where editors and Git change files all the time. The
   fingerprint is taken before a reading, so a change while it reads is
   read again. A few `stat` calls every two seconds, nothing measurable.
-  Running programs leave no trace there, so every view shows when its
+  After a reading (sharing map included) nix-trek rests ten times as long
+  as it took, 2 s to 30 s, before reading a change by itself: a build
+  changes the store every second, and nix-trek takes at most a tenth of a
+  core from it (on a 100k-path store touched every second: 4 s of CPU in
+  40 s, from 16 s). `r` reads at once. Running programs leave no trace there, so every view shows when its
   roots were read. A reading nobody asked for says nothing (a build can
   bring one every few seconds); `r` is answered with "refreshed".
 - **Fall back automatically** for unreadable DBs or unknown schemas.
