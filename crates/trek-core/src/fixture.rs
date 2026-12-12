@@ -225,6 +225,25 @@ pub fn with_a_recipe() -> Loaded {
     build(paths, roots, |_| false)
 }
 
+/// The same, with a result that keeps parts of packages (a manual, a
+/// library, a terminal's description), one package's program, and a Python
+/// library.
+pub fn with_parts() -> Loaded {
+    let parts = [
+        ('f', "ghostty-1.3.1-terminfo"),
+        ('i', "ghostty-1.3.1-man"),
+        ('j', "gcc-14.3.0-lib"),
+        ('l', "gcc-14.3.0-libgcc"),
+        ('m', "curl-8.20.0-bin"),
+        ('p', "curl-8.20.0-man"),
+        ('u', "python3.14-numpy-2.5.4"),
+    ];
+    let mut paths: Vec<RawPath> = parts.iter().map(|&(c, n)| path(c, n, 1_000, &[])).collect();
+    paths.push(path('1', "parts-env", 1_000, &parts));
+    let roots = vec![root("/home/alice/parts/result", '1', "parts-env")];
+    build(paths, roots, |_| false)
+}
+
 fn with_roots(more: Vec<Root>) -> Loaded {
     build(vec![], more, |_| false)
 }

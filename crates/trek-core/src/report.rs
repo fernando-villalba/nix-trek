@@ -1275,8 +1275,13 @@ pub struct FindInstall {
 /// The kept packages' versions, by name.
 pub type Have = std::collections::HashMap<String, std::collections::BTreeSet<String>>;
 
-/// The versions of everything here that something keeps, by name.
+/// The versions of everything here that something keeps, by name. A part
+/// of a package that isn't the package (its manual, its libraries, its
+/// headers) doesn't count: `ghostty-1.3.1-terminfo` is not the terminal.
 pub fn have(l: &Loaded) -> Have {
+    const PARTS: [&str; 10] = [
+        "lib", "libgcc", "man", "doc", "devdoc", "info", "dev", "terminfo", "static", "debug",
+    ];
     let mut out = Have::new();
     for p in 0..l.snapshot.len() as u32 {
         let base = l.snapshot.display_name(p);
@@ -1287,6 +1292,14 @@ pub fn have(l: &Loaded) -> Have {
             continue;
         }
         let (name, version) = crate::history::package(base);
+        // What follows `name-version`: `-bin`, `-man`, or nothing.
+        let output = match version.is_empty() {
+            true => "",
+            false => base.get(name.len() + 1 + version.len()..).unwrap_or(""),
+        };
+        if PARTS.contains(&output.trim_start_matches('-')) {
+            continue;
+        }
         out.entry(name).or_default().insert(version);
     }
     out
@@ -1366,6 +1379,21 @@ fn find_list(n: &crate::nixpkgs::Packages) -> FindList {
         checked_at: n.checked,
         packages: n.len(),
         knows_commands: n.commands,
+    }
+}
+
+#[cfg(test)]
+mod find_tests {
+    use super::*;
+
+    #[test]
+    fn what_you_have_is_the_package_not_a_part_of_it() {
+        let h = have(&crate::fixture::with_parts());
+        // Its manual and terminal description, its libraries: not it.
+        assert!(!h.contains_key("ghostty"), "{h:?}");
+        assert!(!h.contains_key("gcc"), "{h:?}");
+        // Its program is.
+        assert!(h["curl"].contains("8.20.0"));
     }
 }
 
