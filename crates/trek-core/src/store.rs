@@ -18,6 +18,28 @@ use serde::Serialize;
 use crate::graph::{Csr, NONE};
 
 pub const STORE_DIR: &str = "/nix/store";
+
+/// Reads a small file that anyone may have made, like one in somebody's
+/// store path: a link in it can lead anywhere. Only a plain file of at most
+/// `max` bytes is read; a FIFO (which would wait for a writer for ever) or
+/// a device such as /dev/zero (which never ends) is an error.
+pub fn read_small_file(path: &Path, max: u64) -> std::io::Result<String> {
+    use std::io::{Error, ErrorKind, Read};
+    use std::os::unix::fs::OpenOptionsExt;
+    // Opening a FIFO waits for a writer; this way it doesn't.
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(path)?;
+    let meta = file.metadata()?;
+    if !meta.is_file() || meta.len() > max {
+        let e = format!("{} isn't a file of at most {max} bytes", path.display());
+        return Err(Error::new(ErrorKind::InvalidData, e));
+    }
+    let mut text = String::new();
+    file.take(max).read_to_string(&mut text)?;
+    Ok(text)
+}
 pub const DEFAULT_DB: &str = "/nix/var/nix/db/db.sqlite";
 /// The database schema version this reader understands. Nix has used 10
 /// for years; Lix uses it too.
@@ -242,7 +264,7 @@ impl Snapshot {
             };
             let version = match name.split_once('-').filter(|_| channel) {
                 Some((_, v)) => v.to_string(),
-                None => std::fs::read_to_string(root.join("lib/.version"))
+                None => read_small_file(&root.join("lib/.version"), 64)
                     .map(|v| v.trim().to_string())
                     .unwrap_or_default(),
             };
@@ -592,6 +614,28 @@ pub fn parse_path_info_json(bytes: &[u8]) -> Result<Vec<RawPath>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_small_file_is_read_and_nothing_that_could_hang() {
+        let dir = std::env::temp_dir().join(format!("trek-small-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("version"), "25.11\n").unwrap();
+        std::fs::write(dir.join("big"), "x".repeat(65)).unwrap();
+        let fifo = std::ffi::CString::new(dir.join("fifo").to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+        std::os::unix::fs::symlink(dir.join("fifo"), dir.join("to-fifo")).unwrap();
+        std::os::unix::fs::symlink("/dev/zero", dir.join("to-zero")).unwrap();
+        std::os::unix::fs::symlink(dir.join("version"), dir.join("to-version")).unwrap();
+        let read = |f: &str| read_small_file(&dir.join(f), 64).ok();
+        assert_eq!(read("version").as_deref(), Some("25.11\n"));
+        assert_eq!(read("to-version").as_deref(), Some("25.11\n"));
+        assert_eq!(read("big"), None);
+        assert_eq!(read("to-fifo"), None);
+        assert_eq!(read("to-zero"), None);
+        assert_eq!(read("missing"), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_database_that_isnt_one_is_named() {

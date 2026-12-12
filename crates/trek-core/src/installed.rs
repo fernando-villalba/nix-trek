@@ -422,7 +422,7 @@ impl Evaluated {
         for d in &self.packages {
             for p in &d.paths {
                 let list = Path::new(p).join("nix-support/propagated-user-env-packages");
-                let Ok(list) = std::fs::read_to_string(list) else {
+                let Ok(list) = crate::store::read_small_file(&list, 1 << 20) else {
                     continue;
                 };
                 let Some(origin) = by.get(&package_of(p)).cloned() else {
@@ -1193,7 +1193,7 @@ fn user_packages(l: &Loaded) -> Vec<(String, u32)> {
 
 /// What each package of a profile was installed as, by package name.
 fn manifest(profile: &str) -> HashMap<String, String> {
-    std::fs::read_to_string(Path::new(profile).join("manifest.json"))
+    crate::store::read_small_file(&Path::new(profile).join("manifest.json"), 16 << 20)
         .map(|s| parse_manifest(&s))
         .unwrap_or_default()
 }

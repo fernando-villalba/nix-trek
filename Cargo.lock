@@ -1622,6 +1622,7 @@ name = "trek-core"
 version = "0.1.0"
 dependencies = [
  "brotli-decompressor",
+ "libc",
  "rusqlite",
  "ruzstd",
  "serde",

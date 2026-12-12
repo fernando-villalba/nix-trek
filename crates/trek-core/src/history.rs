@@ -242,7 +242,7 @@ fn made_from(path: &std::path::Path) -> Option<String> {
         .map(|e| e.path())
         .find(|d| d.is_dir())?;
     let read = |f: &str| {
-        let text = std::fs::read_to_string(inner.join(f)).ok()?;
+        let text = crate::store::read_small_file(&inner.join(f), 4096).ok()?;
         let text = text.trim();
         (!text.is_empty()).then(|| text.to_string())
     };
