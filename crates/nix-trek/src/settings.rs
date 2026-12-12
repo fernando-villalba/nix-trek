@@ -85,8 +85,8 @@ pub fn config_file() -> Option<PathBuf> {
     Some(base.join("nix-trek").join("config.toml"))
 }
 
-/// Parses the small subset of TOML we need: `key = value` lines, with
-/// optional quotes, and `#` comments.
+/// Parses the small subset of TOML we need: `key = value` lines, the value
+/// in double quotes, single quotes or none, and `#` comments.
 pub fn parse_file(text: &str) -> Result<HashMap<String, String>, String> {
     let mut out = HashMap::new();
     for (n, line) in text.lines().enumerate() {
@@ -97,23 +97,32 @@ pub fn parse_file(text: &str) -> Result<HashMap<String, String>, String> {
         let Some((k, v)) = line.split_once('=') else {
             return Err(format!("line {}: expected `key = value`", n + 1));
         };
-        let v = v.trim();
-        let value = if let Some(rest) = v.strip_prefix('"') {
-            // A quoted value ends at the closing quote; `#` inside is text.
-            let Some(end) = rest.find('"') else {
-                return Err(format!("line {}: missing closing quote", n + 1));
-            };
-            rest[..end].to_string()
-        } else {
-            v.split_once('#')
-                .map(|(a, _)| a)
-                .unwrap_or(v)
-                .trim()
-                .to_string()
-        };
+        let value = parse_value(v.trim()).map_err(|e| format!("line {}: {e}", n + 1))?;
         out.insert(k.trim().to_string(), value);
     }
     Ok(out)
+}
+
+/// One value. A quoted one ends at the same quote it starts with, and only
+/// a comment may follow it. Without quotes, `#` starts a comment only after
+/// a space, so `folder#name` stays whole.
+fn parse_value(v: &str) -> Result<String, String> {
+    if let Some(quote) = v.chars().next().filter(|c| *c == '"' || *c == '\'') {
+        let rest = &v[1..];
+        let Some(end) = rest.find(quote) else {
+            return Err("missing closing quote".into());
+        };
+        let after = rest[end + 1..].trim_start();
+        if !after.is_empty() && !after.starts_with('#') {
+            return Err(format!("unexpected `{after}` after the closing quote"));
+        }
+        return Ok(rest[..end].to_string());
+    }
+    let end = v
+        .char_indices()
+        .find(|&(i, c)| c == '#' && (i == 0 || v[..i].ends_with(char::is_whitespace)))
+        .map_or(v.len(), |(i, _)| i);
+    Ok(v[..end].trim().to_string())
 }
 
 impl Settings {
@@ -203,6 +212,25 @@ mod tests {
         assert!(parse_file("nonsense").is_err());
         let q = parse_file("db = \"/tmp/a #b\" # comment").unwrap();
         assert_eq!(q["db"], "/tmp/a #b");
+    }
+
+    #[test]
+    fn a_hash_without_a_space_before_it_is_text() {
+        let f = parse_file("flake = /etc/nixos#myhost\ndb = /tmp/x # note").unwrap();
+        assert_eq!(f["flake"], "/etc/nixos#myhost");
+        assert_eq!(f["db"], "/tmp/x");
+        assert_eq!(parse_file("flake = #x").unwrap()["flake"], "");
+    }
+
+    #[test]
+    fn single_quotes_work_and_text_after_a_quote_is_refused() {
+        let f = parse_file("color = 'never'\nflake = '/etc/nixos#h' # c").unwrap();
+        assert_eq!(f["color"], "never");
+        assert_eq!(f["flake"], "/etc/nixos#h");
+        assert_eq!(parse_file("db = \"it's\"").unwrap()["db"], "it's");
+        let e = parse_file("\ncolor = \"never\" junk").unwrap_err();
+        assert_eq!(e, "line 2: unexpected `junk` after the closing quote");
+        assert!(parse_file("color = 'never").is_err());
     }
 
     #[test]
