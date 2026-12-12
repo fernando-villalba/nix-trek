@@ -270,7 +270,7 @@ pub enum Row {
     /// One step of a route from a root: the path, where the route starts
     /// (a root's target), and where `nix why-depends` can start for it
     /// (`Why::depends_from`).
-    Step(u32, u32, Option<u32>),
+    Step(u32, u32, Option<u32>, usize),
     /// A recipe a build uses, and the size of what it makes when that is
     /// on this machine.
     Recipe(u32, Option<u64>),

@@ -32,7 +32,7 @@ pub(super) fn shown_for(app: &App) -> Option<Shown> {
             &d.snapshot.full_path(d.analysis.holders[*i].target),
         ),
         Some(Row::Dep(dep)) => commands::closure(&d.system, &d.snapshot.full_path(dep.path)),
-        Some(Row::Step(p, root, Some(from))) => commands::why_depends(
+        Some(Row::Step(p, root, Some(from), _)) => commands::why_depends(
             &d.system,
             &d.snapshot.full_path(*from),
             &d.snapshot.full_path(*p),
@@ -251,7 +251,7 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
         let group = format!("for {} (selected)", ellipsize(name, 44));
         let label = match &row {
             Some(Row::Holder(_) | Row::Gen(_) | Row::Dep(_)) => "size",
-            Some(Row::Step(_, _, Some(_))) => "why",
+            Some(Row::Step(_, _, Some(_), _)) => "why",
             Some(Row::Recipe(..)) => "recipe",
             Some(Row::Group(_)) => "roots",
             Some(r) if r.path().is_some() => "roots",

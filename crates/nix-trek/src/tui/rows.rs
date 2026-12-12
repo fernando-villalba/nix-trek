@@ -724,7 +724,7 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, at: usize) -> Line<'a> {
         Row::Bucket(b) => bucket_row(cx, b),
         Row::Holder(i) => holder_row(cx, i),
         Row::Path(p) => path_row(cx, p),
-        Row::Step(p, from, _) => step_row(cx, p, from),
+        Row::Step(p, from, _, depth) => step_row(cx, p, from, *depth),
         Row::Recipe(p, result) => recipe_row(cx, p, result),
         Row::Dep(dep) => dep_row(cx, dep),
     }
@@ -1209,7 +1209,10 @@ fn path_row<'a>(cx: &RowCtx<'a>, p: &u32) -> Line<'a> {
     )
 }
 
-fn step_row<'a>(cx: &RowCtx<'a>, p: &u32, from: &u32) -> Line<'a> {
+/// A step of a route, under the one that needs it: each one in further, as
+/// in a tree of folders, so the route reads as a chain, not a list. The
+/// indent stops growing where it would crowd out names.
+fn step_row<'a>(cx: &RowCtx<'a>, p: &u32, from: &u32, depth: usize) -> Line<'a> {
     let RowCtx { t, d, w, .. } = *cx;
     let a = &d.analysis;
     let s = &d.snapshot;
@@ -1221,10 +1224,15 @@ fn step_row<'a>(cx: &RowCtx<'a>, p: &u32, from: &u32) -> Line<'a> {
             Span::styled("  ◆ ", holder_style(t, d, &a.holders[i])),
             Span::raw(report::describe_holder(d, i)),
         ],
-        None => vec![
-            Span::styled("    → ", t.muted()),
-            Span::raw(s.display_name(*p).to_string()),
-        ],
+        None => {
+            let deepest = if w < 70 { 4 } else { 8 };
+            let indent = "  ".repeat(1 + depth.clamp(1, deepest));
+            vec![
+                Span::raw(indent),
+                Span::styled("└ ", t.muted()),
+                Span::raw(s.display_name(*p).to_string()),
+            ]
+        }
     };
     columns(
         left,

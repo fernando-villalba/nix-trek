@@ -763,6 +763,34 @@ mod tests {
     }
 
     #[test]
+    fn a_route_reads_as_a_staircase() {
+        let mut a = app();
+        press(&mut a, KeyCode::Char('s'));
+        typed(&mut a, "glibc");
+        press(&mut a, KeyCode::Enter);
+        press(&mut a, KeyCode::Char('w'));
+        for w in [130, 60] {
+            let s = render(&mut a, w, 40);
+            let lines: Vec<&str> = s.lines().collect();
+            let at = lines
+                .iter()
+                .position(|l| l.contains("shortest route from a root"));
+            let route: Vec<&str> = lines[at.expect(&s) + 1..]
+                .iter()
+                .take_while(|l| l.contains('◆') || l.contains('└'))
+                .copied()
+                .collect();
+            assert!(route.len() >= 2, "{s}");
+            assert!(route[0].contains('◆'), "{s}");
+            // Each step sits further in than the one that needs it.
+            let col = |l: &str| l.chars().position(|c| c == '└' || c == '◆').unwrap();
+            for pair in route.windows(2) {
+                assert!(col(pair[1]) > col(pair[0]), "{s}");
+            }
+        }
+    }
+
+    #[test]
     fn search_then_why_then_needs() {
         let mut a = app();
         // Typing a search: letters go to the query, even q.

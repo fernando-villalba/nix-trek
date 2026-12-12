@@ -512,7 +512,9 @@ fn why(d: &Loaded, ex: &mut Option<Explorer>, facts: &Facts, base: &str) -> List
             rows.push(Row::Note(String::new()));
             rows.push(Row::Section("shortest route from a root".into()));
             rows.extend(
-                (w.route.iter().zip(&w.depends_from)).map(|(&v, &d)| Row::Step(v, w.route[0], d)),
+                (w.route.iter().zip(&w.depends_from))
+                    .enumerate()
+                    .map(|(i, (&v, &d))| Row::Step(v, w.route[0], d, i)),
             );
         }
     }

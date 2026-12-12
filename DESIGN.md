@@ -1010,13 +1010,18 @@ page rather than an Inspector tab:
 
    shortest route from a root
    ◆ system, generation 6 (current)                             15.7 KiB
-     → systemd-258.7                                             69.4 MiB
-     → zlib-1.3.2                                                 144 KiB
+     └ systemd-258.7                                             69.4 MiB
+       └ zlib-1.3.2                                               144 KiB
 
    used directly by 35
    ● python3-3.13.12                       110 MiB                 system
    ▣ systemd-258.7                        69.4 MiB       system + running
 ```
+
+The route is a staircase (2026-12-12): each step sits under the one that
+needs it, as in a tree of folders. Drawn flat, with arrows, it read as
+things side by side under the root. The indent stops growing after 8
+steps (4 under 70 columns), so names keep their room.
 
 **Enter goes down, `w` goes up, `f` frees.** Enter (or →) always opens
 what the selection needs, for a root as for a path, so every hop is the
