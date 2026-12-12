@@ -24,7 +24,6 @@ use trek_core::installed::Place;
 pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
     let Some(d) = app.data.clone() else { return };
     let t = app.theme;
-    let on_history = matches!(app.selected_row(), Some(Row::Gen(_)));
     let p = panes(area, app.inspector);
     if let Some(map) = p.map.or(p.about) {
         map_panel(f, &t, app, &d, map);
@@ -37,13 +36,23 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
     let room = list.height as usize;
     let mut installed = false;
     let places = app.places.clone();
+    // Where the cursor is among a panel's items, if it's in that panel.
+    let level = app.level();
+    let at = |items: fn(&Row) -> bool| {
+        let all = level.rows.iter().filter(|r| items(r)).count();
+        let upto = level.rows.iter().take(level.selected + 1);
+        let on = level.rows.get(level.selected).is_some_and(items);
+        on.then(|| (upto.filter(|r| items(r)).count(), all))
+    };
+    let (every, gens) = (at(Row::selectable), at(|r| matches!(r, Row::Gen(_))));
+    let insights = at(|r| matches!(r, Row::Insight(_)));
     if know.0.len() + hist.0.len() + 4 > room {
         // Not enough room for both: one after the other, scrolling.
         let (mut lines, mut sel) = know;
         lines.push(Line::from(""));
         sel = sel.or(hist.1.map(|(a, b)| (a + lines.len(), b + lines.len())));
         lines.extend(hist.0);
-        words(f, &t, list, "home", "", (lines, sel), true);
+        words(f, &t, list, ("home", ""), (lines, sel), every);
     } else {
         // Two lines a generation if there's room to breathe.
         let hist = if know.0.len() + spaced.0.len() + 4 <= room {
@@ -53,15 +62,15 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
         };
         let kh = know.0.len() as u16 + 2;
         let [k, g] = Layout::vertical([Constraint::Length(kh), Constraint::Fill(1)]).areas(list);
-        words(f, &t, k, "status", "", know, !on_history);
+        words(f, &t, k, ("status", ""), know, insights);
         let hh = hist.0.len() as u16 + 2;
         installed = g.height >= hh + 8;
         if installed {
             let [g, i] = Layout::vertical([Constraint::Length(hh), Constraint::Fill(1)]).areas(g);
-            words(f, &t, g, "generations", "3", hist, on_history);
+            words(f, &t, g, ("generations", "3"), hist, gens);
             installed_panel(f, &t, &places, i);
         } else {
-            words(f, &t, g, "generations", "3", hist, on_history);
+            words(f, &t, g, ("generations", "3"), hist, gens);
         }
     }
 
@@ -97,21 +106,36 @@ fn biggest_paths(groups: &[treemap::Group], d: &Loaded) -> Vec<u32> {
 /// Lines, and the first and last line of the selected item.
 type Words = (Vec<Line<'static>>, Option<(usize, usize)>);
 
-/// A panel of words, scrolled to the selection.
-fn words(f: &mut Frame, t: &Theme, area: Rect, title: &str, key: &str, w: Words, focus: bool) {
+/// A panel of words, scrolled to the selection. `at` is where the
+/// selection is among the panel's items, and how many there are.
+fn words(
+    f: &mut Frame,
+    t: &Theme,
+    area: Rect,
+    title: (&str, &str),
+    w: Words,
+    at: Option<(usize, usize)>,
+) {
     let (lines, sel) = w;
     let room = area.height.saturating_sub(2) as usize;
-    let skip = match sel {
-        Some((_, end)) if focus && end >= room => end + 1 - room,
+    let mut skip = match sel {
+        Some((_, end)) if at.is_some() && end >= room => end + 1 - room,
         _ => 0,
     };
+    // A blank line on top says nothing: one more line of the list instead.
+    if skip > 0 && lines.get(skip).is_some_and(|l| l.width() == 0) {
+        skip += 1;
+    }
     let more = lines.len() > skip + room;
-    let mut b = block(t, title_line(t, title, key));
-    if more {
-        let n = lines.len() - skip - room;
-        b = b.title_bottom(
-            Line::from(Span::styled(format!(" ↓ {n} more "), t.muted())).right_aligned(),
-        );
+    let mut b = block(t, title_line(t, title.0, title.1));
+    if more || skip > 0 {
+        // As on every list: where the cursor is, of how many.
+        let down = if more { "↓ " } else { "" };
+        let said = match at {
+            Some((n, of)) => format!(" {down}{n}/{of} "),
+            None => format!(" {down}more "),
+        };
+        b = b.title_bottom(Line::from(Span::styled(said, t.muted())).right_aligned());
     }
     let shown: Vec<Line> = lines.into_iter().skip(skip).take(room).collect();
     f.render_widget(Paragraph::new(shown).block(b), area);

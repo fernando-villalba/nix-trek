@@ -1168,6 +1168,20 @@ mod tests {
     }
 
     #[test]
+    fn home_scrolled_says_where_the_cursor_is() {
+        let mut a = app();
+        press(&mut a, KeyCode::Char('1'));
+        let items = a.level().rows.iter().filter(|r| r.selectable()).count();
+        // Scrolled to the end, it says there's more above.
+        press(&mut a, KeyCode::End);
+        let s = render(&mut a, 60, 16);
+        assert!(s.contains(&format!(" {items}/{items} ")), "{s}");
+        press(&mut a, KeyCode::Home);
+        let s = render(&mut a, 60, 16);
+        assert!(s.contains(&format!("↓ 1/{items}")), "{s}");
+    }
+
+    #[test]
     fn every_page_draws_at_every_size_in_colour_and_without() {
         for color in [true, false] {
             let mut a = App::new_with(trek_core::fixture::loaded(), Theme::new(color, color));
