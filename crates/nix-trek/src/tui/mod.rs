@@ -2332,6 +2332,7 @@ mod tests {
             what: what.into(),
             argv: argv.iter().map(|s| s.to_string()).collect(),
             sudo: false,
+            by_path: false,
         };
         let mut plan = Plan::default();
         plan.steps = vec![
@@ -2520,6 +2521,7 @@ mod tests {
             what: "take them out of the boot menu".into(),
             argv: vec!["switch".into(), "boot".into()],
             sudo: true,
+            by_path: false,
         }];
         a.cleaning = Some(cleanup::Cleaning::Running(plan, job));
         on_key(

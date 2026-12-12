@@ -429,6 +429,9 @@ pub struct Step {
     pub what: String,
     pub argv: Vec<String>,
     pub sudo: bool,
+    /// As a command to copy, the program is named by where it is
+    /// (`commands::sudo_by_path`).
+    pub by_path: bool,
 }
 
 impl Step {
@@ -450,11 +453,16 @@ impl Step {
 
     /// The command as you would type it.
     pub fn command(&self) -> String {
-        let words: Vec<String> = self
+        let mut words: Vec<String> = self
             .argv
             .iter()
             .map(|a| crate::commands::quote(a))
             .collect();
+        if let (true, true, Some(first)) = (self.sudo, self.by_path, self.argv.first()) {
+            // As run_step runs it.
+            let at = crate::roots::program(first);
+            words[0] = crate::commands::quote(&at.to_string_lossy());
+        }
         let sudo = if self.sudo { "sudo " } else { "" };
         printable(&format!("{sudo}{}", words.join(" ")))
     }
@@ -651,6 +659,7 @@ fn plan_full(
     let links: HashSet<&str> = generations.iter().chain(&theirs).copied().collect();
     let paths = would_go(l, &links);
     let s = &l.snapshot;
+    let by_path = crate::commands::sudo_by_path(&l.system);
     let mut plan = Plan {
         generations: generations.len(),
         links: theirs.len(),
@@ -684,6 +693,7 @@ fn plan_full(
             what: format!("remove the link{s} to what {of} built"),
             argv,
             sudo: false,
+            by_path,
         });
     }
     let mut profiles: BTreeMap<usize, Vec<&Choice>> = BTreeMap::new();
@@ -719,6 +729,7 @@ fn plan_full(
             },
             argv,
             sudo: gens[0].sudo,
+            by_path,
         });
     }
     // Even with nothing else to do: the menu may list generations whose
@@ -735,6 +746,7 @@ fn plan_full(
             .into(),
             argv: vec![SWITCH.into(), "boot".into()],
             sudo: !l.system.is_root,
+            by_path,
         });
     }
     let collect: &[&str] = if l.system.nix_command_enabled {
@@ -747,6 +759,7 @@ fn plan_full(
         what: "collect the garbage".into(),
         argv: collect.iter().map(|s| s.to_string()).collect(),
         sudo: false,
+        by_path,
     });
     plan
 }
@@ -1145,6 +1158,7 @@ mod tests {
                 .chain(links.iter().map(|l| l.to_string()))
                 .collect(),
             sudo: false,
+            by_path: false,
         };
         let run =
             |links: &[&String]| Job::default().run_step(&Plan::default(), &step(links), Sudo::No);
@@ -1326,6 +1340,19 @@ mod tests {
             "sudo nix-env -p /nix/var/nix/profiles/system --delete-generations 0"
         );
         assert!(!plan_with(&l, &h, &[old], Menu::None).boot_menu());
+        // On Linux but not NixOS, sudo's own PATH may leave Nix out: the
+        // program is named as nix-trek runs it.
+        let mut other = crate::fixture::loaded();
+        other.system.nixos = false;
+        let p = plan_with(&other, &h, &[old], Menu::None);
+        assert!(p.steps.iter().all(|s| s.by_path));
+        let step = Step {
+            argv: vec!["sh".into(), "-c".into(), "x".into()],
+            sudo: true,
+            ..p.steps[0].clone()
+        };
+        let sh = crate::roots::program("sh");
+        assert_eq!(step.command(), format!("sudo {} -c x", sh.display()));
     }
 
     #[test]
@@ -1472,6 +1499,7 @@ mod tests {
             what: String::new(),
             argv: ["sh", "-c", script].map(String::from).to_vec(),
             sudo: false,
+            by_path: false,
         }
     }
 
@@ -1536,6 +1564,7 @@ mod tests {
                 .map(String::from)
                 .to_vec(),
             sudo: false,
+            by_path: false,
         };
         let plan = |menu: &str| Plan {
             steps: vec![delete.clone(), sh(StepKind::BootMenu, menu)],
@@ -1587,6 +1616,7 @@ mod tests {
                 .map(String::from)
                 .to_vec(),
             sudo: false,
+            by_path: false,
         };
         assert!(step.deletes_from(&profile) && !step.deletes_from(SYSTEM));
         let links = step.links();

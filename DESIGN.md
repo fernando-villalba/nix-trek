@@ -161,7 +161,10 @@ in one look.
    shown with `--extra-experimental-features nix-command` added, and a one-line
    hint about how to enable it for good. A command that reads a flake, or a
    profile (which may hold something from one: `nix profile list`, `history`,
-   `rollback`), gets `'nix-command flakes'` when flakes are off.
+   `rollback`), gets `'nix-command flakes'` when flakes are off. On Linux but
+   not NixOS, sudo's own PATH tends to leave Nix out (Ubuntu's
+   `secure_path`), so a program run with sudo is named by where it is, as
+   nix-trek runs it.
 3. **Honest about being an equivalent.** We read the store from SQLite, not
    by running the command we show. So the dialog says "same answer as" rather
    than implying we ran it. A test runs every shown command on the dev VM and

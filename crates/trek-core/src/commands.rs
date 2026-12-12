@@ -107,6 +107,27 @@ fn flakes_part(sys: &System) -> Vec<Part> {
         .collect()
 }
 
+/// Whether a command to copy names a program it runs with sudo by where it
+/// is: on Linux but not NixOS, sudo's own PATH tends to leave Nix out
+/// (Ubuntu's secure_path), so `sudo nix-store` isn't found.
+pub fn sudo_by_path(sys: &System) -> bool {
+    sys.os == "linux" && !sys.nixos
+}
+
+/// `command` (a program and what follows) run with sudo, as nix-trek runs
+/// it (`sudo_by_path`).
+fn sudo(sys: &System, command: &str) -> String {
+    let (program, rest) = command.split_once(' ').unwrap_or((command, ""));
+    let program = match sudo_by_path(sys) {
+        true => quote(&crate::roots::program(program).to_string_lossy()),
+        false => program.to_string(),
+    };
+    match rest {
+        "" => format!("sudo {program}"),
+        _ => format!("sudo {program} {rest}"),
+    }
+}
+
 fn part(p: &str, meaning: &'static str) -> Part {
     Part {
         part: p.to_string(),
@@ -536,7 +557,10 @@ pub fn category(sys: &System, c: Category, profile: Option<&str>) -> Shown {
         // Nix 2.35 quotes each link; it names programs by /proc, so only on
         // Linux, and only to root.
         Category::RunningPrograms if sys.os == "linux" => shown(
-            "sudo nix-store --gc --print-roots | grep -E '^\"?(/proc/|\\{)'".into(),
+            format!(
+                "{} | grep -E '^\"?(/proc/|\\{{)'",
+                sudo(sys, "nix-store --gc --print-roots")
+            ),
             Some(NOTE_PIPELINE),
             "Lists the roots held by running programs, named by process.",
             vec![
@@ -1305,10 +1329,7 @@ pub fn go_to(
                 false => format!(" --profile {p}"),
             };
             use crate::cleanup::{Access, access};
-            let sudo = match access(root, ctx, sys.is_root) {
-                Access::Mine => "",
-                Access::Sudo | Access::Theirs => "sudo ",
-            };
+            let mine = access(root, ctx, sys.is_root) == Access::Mine;
             let to = profile.generations.iter().find(|g| g.number == generation);
             let what = match to.is_some_and(|g| profile.leaves_home_manager(g)) {
                 true => {
@@ -1321,15 +1342,12 @@ pub fn go_to(
                     "Makes it the current generation. The others stay, so you can switch again."
                 }
             };
-            vec![one(
-                "switch",
-                format!(
-                    "{sudo}{} profile rollback{which} --to {generation}",
-                    nix_flakes(sys)
-                ),
-                what,
-                for_profile,
-            )]
+            let back = format!(
+                "{} profile rollback{which} --to {generation}",
+                nix_flakes(sys)
+            );
+            let back = if mine { back } else { sudo(sys, &back) };
+            vec![one("switch", back, what, for_profile)]
         }
         HomeManagerGeneration { .. } => vec![one(
             "switch",
@@ -1340,7 +1358,7 @@ pub fn go_to(
         )],
         ChannelsGeneration { .. } if profile.path.contains("/root/") => vec![one(
             "switch",
-            format!("sudo nix-channel --rollback {generation}"),
+            sudo(sys, &format!("nix-channel --rollback {generation}")),
             "Goes back to the nixpkgs of then. Your system stays as it is until you rebuild it.",
             "changes which nixpkgs a rebuild uses",
         )],
@@ -2000,7 +2018,23 @@ mod tests {
         assert_eq!(command, Some("nix-channel --rollback 1"));
         assert!(!steps[0].1.needs_root);
         let (p, root) = generation("/nix/var/nix/profiles/per-user/root", "channels", 1);
-        let command = go_to(&s, &home(), &p, 1, &root)[0].1.command.clone();
+        let mut nixos = s.clone();
+        nixos.nixos = true;
+        let command = go_to(&nixos, &home(), &p, 1, &root)[0].1.command.clone();
         assert_eq!(command.as_deref(), Some("sudo nix-channel --rollback 1"));
+    }
+
+    #[test]
+    fn on_linux_but_not_nixos_sudo_is_given_the_program_by_where_it_is() {
+        // sh is somewhere on PATH, wherever that is.
+        let at = crate::roots::program("sh");
+        assert!(at.is_absolute());
+        let mut s = sys(true);
+        assert_eq!(sudo(&s, "sh -c x"), format!("sudo {} -c x", at.display()));
+        s.nixos = true;
+        assert_eq!(sudo(&s, "sh -c x"), "sudo sh -c x");
+        s.nixos = false;
+        s.os = "macos".into();
+        assert_eq!(sudo(&s, "sh"), "sudo sh");
     }
 }
