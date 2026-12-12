@@ -135,7 +135,7 @@ Every GC root, grouped by the store path it keeps alive.
 | `frees_alone_*` | what gc could delete if **every** link in `links` were removed. Removing only some of them frees nothing |
 | `closure_*` | the target plus everything it refers to |
 | `held_elsewhere` | another root also keeps the target, so these links free nothing |
-| `links[].kind` | `system_generation`, `current_system`, `booted_system`, `profile_generation`, `channels_generation`, `home_manager_generation`, `build_result`, `dev_shell`, `running_program`, `nix_cache`, `other` |
+| `links[].kind` | `system_generation`, `current_system`, `booted_system`, `profile_generation`, `channels_generation`, `home_manager_generation`, `current_home` (Home Manager's own root for the generation in use), `build_result`, `dev_shell`, `running_program`, `nix_cache`, `other` |
 | `links[].attribution` | `known` (Nix's naming says so), `inferred` (guessed from the name: `result`, `.direnv`), `unknown` |
 | `links[].process` | for running programs, when it can be read (Linux, `--sudo`) |
 

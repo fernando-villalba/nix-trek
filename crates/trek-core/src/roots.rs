@@ -40,6 +40,9 @@ pub enum RootKind {
     HomeManagerGeneration {
         generation: u32,
     },
+    /// Home Manager's own link to the generation in use
+    /// (`~/.local/state/home-manager/gcroots/current-home`).
+    CurrentHome,
     /// A `result` link left by `nix build` or `nix-build`.
     BuildResult,
     /// A development shell kept alive by direnv or `nix develop --profile`.
@@ -105,9 +108,9 @@ impl RootKind {
             RootKind::SystemGeneration { .. }
             | RootKind::CurrentSystem
             | RootKind::BootedSystem => Category::SystemGenerations,
-            RootKind::ProfileGeneration { .. } | RootKind::HomeManagerGeneration { .. } => {
-                Category::ProfileGenerations
-            }
+            RootKind::ProfileGeneration { .. }
+            | RootKind::HomeManagerGeneration { .. }
+            | RootKind::CurrentHome => Category::ProfileGenerations,
             RootKind::ChannelsGeneration { .. } => Category::Channels,
             RootKind::BuildResult => Category::BuildResults,
             RootKind::DevShell => Category::DevShells,
@@ -345,6 +348,11 @@ pub fn classify(link: &str, target: String, ctx: &Context) -> Root {
     }
     let path = Path::new(link);
     let file = path.file_name().and_then(|f| f.to_str()).unwrap_or("");
+    if file == "current-home" && home_manager_roots(path) {
+        root.kind = RootKind::CurrentHome;
+        root.current = true;
+        return root;
+    }
     // A dev shell's own profile is no history to go back to.
     let shell = link.contains("/.direnv/") || link.contains("/.devenv/");
     if let Some((profile, generation)) = generation_link(file).filter(|_| !shell) {
@@ -384,6 +392,14 @@ pub fn classify(link: &str, target: String, ctx: &Context) -> Root {
         root.attribution = Attribution::Unknown;
     }
     root
+}
+
+/// Whether a link is in the folder Home Manager keeps its own roots in: its
+/// state folder's `gcroots`, or, before that, Nix's per-user roots.
+fn home_manager_roots(link: &Path) -> bool {
+    let dir = link.parent().unwrap_or(Path::new("/"));
+    dir.ends_with("home-manager/gcroots")
+        || dir.parent() == Some(Path::new("/nix/var/nix/gcroots/per-user"))
 }
 
 /// A link a build was told to make by another name (`-o image.tar.gz`): in
@@ -513,6 +529,7 @@ impl Root {
             RootKind::HomeManagerGeneration { generation } => {
                 format!("home-manager, generation {generation}")
             }
+            RootKind::CurrentHome => format!("Home Manager in use {}", tilde(&self.link, ctx)),
             RootKind::BuildResult => format!("build result {}", tilde(&self.link, ctx)),
             RootKind::DevShell => format!("dev shell {}", tilde(&self.link, ctx)),
             RootKind::RunningProgram => {
@@ -573,6 +590,23 @@ mod tests {
         assert!(read_roots("", &ctx()).is_ok_and(|r| r.is_empty()));
         let one = "/nix/var/nix/profiles/system-3-link -> /nix/store/w27grslaqfxbz8bnsjd39ha13p23fmyr-x\n";
         assert!(read_roots(one, &ctx()).is_ok_and(|r| r.len() == 1));
+    }
+
+    #[test]
+    fn home_managers_own_root_is_its_generation_in_use() {
+        let c = ctx();
+        let t = || "/nix/store/x".to_string();
+        for link in [
+            "/home/alice/.local/state/home-manager/gcroots/current-home",
+            "/nix/var/nix/gcroots/per-user/alice/current-home",
+        ] {
+            let r = classify(link, t(), &c);
+            assert_eq!(r.kind, RootKind::CurrentHome, "{link}");
+            assert_eq!(r.kind.category(), Category::ProfileGenerations);
+        }
+        // Any other file of that name is no more than that.
+        let r = classify("/home/alice/src/current-home", t(), &c);
+        assert_ne!(r.kind, RootKind::CurrentHome);
     }
 
     #[test]
@@ -693,7 +727,7 @@ removing stale link from '/nix/var/nix/gcroots/auto/x' to '/tmp/result'
         assert_eq!(image.attribution, Attribution::Inferred);
         // A tool's, in a hidden folder; or somewhere not yours.
         for link in [
-            "/home/alice/.local/state/home-manager/gcroots/current-home",
+            "/home/alice/.local/state/some-tool/gcroots/x",
             "/home/bob/os/image",
             "/srv/os/image",
         ] {

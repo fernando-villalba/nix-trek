@@ -335,7 +335,7 @@ pub fn best_root(l: &Loaded, i: usize) -> &Root {
             | ProfileGeneration { .. }
             | ChannelsGeneration { .. }
             | HomeManagerGeneration { .. } => 0,
-            CurrentSystem => 1,
+            CurrentSystem | CurrentHome => 1,
             BootedSystem => 2,
             BuildResult | DevShell => 3,
             NixCache | Other => 4,

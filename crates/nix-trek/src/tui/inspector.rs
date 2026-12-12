@@ -527,6 +527,10 @@ pub(super) fn verdict(d: &Loaded, i: usize) -> String {
                     .into()
             }
         }
+        RootKind::CurrentHome => {
+            "Home Manager's own link to the generation in use. It moves when you switch to another."
+                .into()
+        }
         RootKind::ChannelsGeneration { .. } => {
             "The nixpkgs sources a channel provides (`<nixpkgs>`).".into()
         }
