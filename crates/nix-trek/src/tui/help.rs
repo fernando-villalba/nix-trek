@@ -735,7 +735,11 @@ fn symbols(t: &Theme) -> Topic {
                 Some(State::Garbage),
             ),
             swatch(t.current(), "current: the generation in use now", None),
-            swatch(t.muted(), "a root that frees nothing by itself", None),
+            swatch(
+                t.muted(),
+                "not in use, not here, or a root that frees nothing by itself",
+                None,
+            ),
         ],
     }
 }
