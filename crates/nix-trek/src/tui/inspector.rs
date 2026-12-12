@@ -97,7 +97,19 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
     let b = block(&t, Line::from(Span::styled(" inspector ", t.muted())));
     let inner = b.inner(area);
     f.render_widget(b, area);
-    let row = app.selected_row().cloned();
+    // A page about one path with nothing to select on it (it needs
+    // nothing): the inspector stays on that path.
+    let row = app.selected_row().cloned().or_else(|| {
+        let d = app.data.as_ref()?;
+        match &app.level().view {
+            View::Needs(b)
+            | View::NeedsAll(b)
+            | View::Why(b)
+            | View::Frees(b)
+            | View::Build(b, _) => d.snapshot.lookup(b).map(Row::Path),
+            _ => None,
+        }
+    });
     let impact = match row {
         Some(ref r) if r.path().is_some() => app.impact_of(r.path().unwrap()).cloned(),
         _ => None,

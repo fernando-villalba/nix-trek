@@ -899,6 +899,23 @@ mod tests {
     }
 
     #[test]
+    fn a_page_with_nothing_to_select_keeps_its_path_in_the_inspector() {
+        let mut a = app();
+        let d = a.data.clone().unwrap();
+        let s = &d.snapshot;
+        // Something that needs nothing else.
+        let lone = (0..s.len() as u32)
+            .find(|&v| s.refs.succ(v).iter().all(|&r| r == v) && d.analysis.mask[v as usize] != 0)
+            .unwrap();
+        a.push(app::View::Needs(s.base_name(lone).to_string()));
+        let out = render(&mut a, 137, 41);
+        assert!(a.selected_row().is_none(), "{out}");
+        assert!(!out.contains("nothing selected"), "{out}");
+        let name = s.display_name(lone);
+        assert!(out.matches(name).count() >= 2, "{name}:\n{out}");
+    }
+
+    #[test]
     fn c_menu_offers_why_needs_page_and_script() {
         let mut a = app();
         press(&mut a, KeyCode::Enter); // system generations
