@@ -485,8 +485,14 @@ pub(super) fn short_hashes(cmd: &str) -> String {
 }
 
 /// The details of one command: what it does, its parts, what it changes,
-/// and how its answer differs from nix-trek's.
-pub(super) fn command_details<'a>(t: &Theme, s: &'a Shown, inner: usize) -> Vec<Line<'a>> {
+/// and how its answer differs from nix-trek's. `short`: for a window too
+/// short for all that, only what it changes and does, without blank lines.
+pub(super) fn command_details<'a>(
+    t: &Theme,
+    s: &'a Shown,
+    inner: usize,
+    short: bool,
+) -> Vec<Line<'a>> {
     let mut lines: Vec<Line> = Vec::new();
     match &s.command {
         Some(c) => lines.push(Line::from(vec![
@@ -526,6 +532,10 @@ pub(super) fn command_details<'a>(t: &Theme, s: &'a Shown, inner: usize) -> Vec<
                 }),
             ]));
         }
+    }
+    if short {
+        lines.push(Line::from(s.what.clone()));
+        return lines;
     }
     lines.push(Line::from(""));
     lines.push(Line::from(s.what.clone()));
@@ -592,10 +602,11 @@ pub(super) fn draw_command(f: &mut Frame, t: &Theme, m: &CommandMenu, area: Rect
             Line::from(Span::raw(text))
         });
     }
-    let details = m
-        .current()
-        .map(|c| command_details(t, &c.shown, inner))
-        .unwrap_or_default();
+    let explain = |short| {
+        m.current()
+            .map(|c| command_details(t, &c.shown, inner, short))
+            .unwrap_or_default()
+    };
     let can_copy = m.current().is_some_and(|c| c.shown.command.is_some());
     let mut foot = vec![
         Span::styled("↑↓", t.accent()),
@@ -609,12 +620,21 @@ pub(super) fn draw_command(f: &mut Frame, t: &Theme, m: &CommandMenu, area: Rect
     foot.push(Span::styled(" close", t.muted()));
 
     // With too little room the list gives way first: what a command does is
-    // what must be seen before it's copied.
+    // what must be seen before it's copied. Then blank lines, the parts and
+    // how it differs from nix-trek; down to the selected one and its
+    // heading in the list. What still doesn't fit ends with "…".
     const FEW: usize = 4;
     let room = (area.height.saturating_sub(2) as usize).saturating_sub(2);
-    let words = wrapped_rows(&details, inner) + 1;
     let rest = room.saturating_sub(2);
-    let words = words.min(rest.saturating_sub(list.len().min(FEW)));
+    let rows = |d: &[Line]| wrapped_rows(d, inner) + 1;
+    let mut details = explain(false);
+    let mut few = list.len().min(FEW);
+    if rows(&details) > rest.saturating_sub(few) {
+        details = explain(true);
+        few = list.len().min(2);
+    }
+    let words = rows(&details).min(rest.saturating_sub(few));
+    let cut = rows(&details) > words;
     let shown = list.len().min(rest.saturating_sub(words));
     let h = (shown + words + 4) as u16;
     let popup = Rect {
@@ -649,6 +669,16 @@ pub(super) fn draw_command(f: &mut Frame, t: &Theme, m: &CommandMenu, area: Rect
     part(f, shown, Paragraph::new(seen));
     let rule = Line::from(Span::styled("─".repeat(inner), t.border()));
     part(f, 1, Paragraph::new(rule));
-    part(f, words, Paragraph::new(details).wrap(Wrap { trim: false }));
+    if cut {
+        let words = words.saturating_sub(1);
+        part(f, words, Paragraph::new(details).wrap(Wrap { trim: false }));
+        part(
+            f,
+            1,
+            Paragraph::new(Line::from(Span::styled("…", t.muted()))),
+        );
+    } else {
+        part(f, words, Paragraph::new(details).wrap(Wrap { trim: false }));
+    }
     part(f, 1, Paragraph::new(Line::from(foot)));
 }

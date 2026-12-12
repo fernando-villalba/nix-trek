@@ -1442,6 +1442,32 @@ mod tests {
     }
 
     #[test]
+    fn what_a_command_does_is_seen_in_a_small_window() {
+        let mut a = app();
+        press(&mut a, KeyCode::Char('3'));
+        // An older system generation: going back switches the system.
+        let old = a.level().rows.iter().position(|r| {
+            let app::Row::Gen(g) = r else { return false };
+            a.history[g.profile].generations[g.index].number == 1
+                && a.history[g.profile].name == "system"
+        });
+        a.move_to(old.unwrap());
+        press(&mut a, KeyCode::Char('c'));
+        let items = &a.command.as_ref().unwrap().items;
+        let two = items.iter().position(|i| i.label == "2").unwrap();
+        a.command.as_mut().unwrap().selected = two;
+        let s = render(&mut a, 60, 16);
+        assert!(s.contains("Switches to it now"), "{s}");
+        assert!(s.contains("switches your running system"), "{s}");
+        // What doesn't fit says so.
+        assert!(s.contains("…"), "{s}");
+        for (w, h) in [(80, 24), (100, 30), (137, 41), (320, 75)] {
+            let s = render(&mut a, w, h);
+            assert!(s.contains("Switches to it now"), "{w}x{h}: {s}");
+        }
+    }
+
+    #[test]
     fn the_next_pages_commands_are_about_the_selected_row() {
         let mut a = next_app();
         answer(
