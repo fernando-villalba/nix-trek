@@ -847,7 +847,7 @@ fn wrap_words<'a>(words: impl Iterator<Item = &'a str>, w: usize) -> Vec<String>
 
 /// The most of `s` that fits in `w` columns, and the rest. At least one
 /// letter, however wide, so that breaking a word always gets somewhere.
-fn split_at_width(s: &str, w: usize) -> (&str, &str) {
+pub(super) fn split_at_width(s: &str, w: usize) -> (&str, &str) {
     use unicode_width::UnicodeWidthChar;
     let mut used = 0;
     for (i, c) in s.char_indices() {

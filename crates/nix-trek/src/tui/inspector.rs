@@ -3,7 +3,7 @@
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Paragraph, Wrap};
+use ratatui::widgets::Paragraph;
 use trek_core::analysis::Impact;
 use trek_core::format::{age, bytes, count, ellipsize, plural};
 use trek_core::load::{Loaded, now};
@@ -23,6 +23,8 @@ use super::ui::block;
 /// arrowed lines ("↑ kept alive by") too.
 pub(super) const LABEL: usize = 16;
 
+/// A label and its value. Its label is `LABEL` wide, ending in a space: a
+/// value too long for a line goes on under the value (`hanging`).
 pub(super) fn kv<'a>(t: &Theme, k: &str, v: String) -> Line<'a> {
     Line::from(vec![
         Span::styled(format!("{k:<LABEL$}"), t.muted()),
@@ -286,7 +288,67 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
             None => vec![],
         },
     };
-    f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+    let lines = lines.into_iter().flat_map(|l| {
+        let indent = hanging(&l);
+        wrap_line(l, w, indent)
+    });
+    let lines: Vec<Line> = lines.collect();
+    f.render_widget(Paragraph::new(lines), inner);
+}
+
+/// How far a line's second and later rows are in: a `kv` line's go under
+/// its value.
+fn hanging(line: &Line) -> usize {
+    let label = line.spans.first().filter(|_| line.spans.len() > 1);
+    match label {
+        Some(s) if s.content.width() == LABEL && s.content.ends_with(' ') => LABEL,
+        _ => 0,
+    }
+}
+
+/// A line in rows of `w` columns, broken between words, each word in its
+/// own style; rows after the first start `indent` columns in. A word
+/// longer than a row breaks where it must.
+pub(super) fn wrap_line<'a>(line: Line<'a>, w: usize, indent: usize) -> Vec<Line<'a>> {
+    if line.width() <= w || w == 0 {
+        return vec![line];
+    }
+    let indent = indent.min(w / 2);
+    let (style, alignment) = (line.style, line.alignment);
+    let mut out: Vec<Line<'a>> = Vec::new();
+    let mut row: Vec<Span<'a>> = Vec::new();
+    let mut used = 0;
+    for span in line.spans {
+        for word in span.content.split_inclusive(' ') {
+            let mut word = word.to_string();
+            while !word.is_empty() {
+                if used + word.trim_end().width() <= w {
+                    used += word.width();
+                    row.push(Span::styled(word, span.style));
+                    break;
+                }
+                if used <= indent {
+                    // Longer than a row: as much as fits, the rest below.
+                    let (head, rest) = super::help::split_at_width(&word, w - used);
+                    row.push(Span::styled(head.to_string(), span.style));
+                    word = rest.to_string();
+                } else {
+                    word = word.trim_start().to_string();
+                }
+                out.push(Line::from(std::mem::take(&mut row)));
+                row.push(Span::raw(" ".repeat(indent)));
+                used = indent;
+            }
+        }
+    }
+    if used > indent || out.is_empty() {
+        out.push(Line::from(row));
+    }
+    for l in &mut out {
+        l.style = style;
+        l.alignment = alignment;
+    }
+    out
 }
 
 pub(super) fn para<'a>(t: &Theme, s: &str) -> Line<'a> {
@@ -897,5 +959,32 @@ mod tests {
         if private {
             assert!(v.contains("which one they use is private"), "{v}");
         }
+    }
+
+    #[test]
+    fn a_long_value_goes_on_under_itself() {
+        let t = Theme::new(true, true);
+        let line = kv(
+            &t,
+            "frees alone",
+            "8.6 MiB (118 paths, 1,534 recipes)".into(),
+        );
+        let rows: Vec<String> = wrap_line(line.clone(), 36, hanging(&line))
+            .iter()
+            .map(|l| l.to_string())
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                "frees alone     8.6 MiB (118 paths, ",
+                &format!("{}1,534 recipes)", " ".repeat(LABEL))
+            ]
+        );
+        // A word longer than a row breaks; nothing is lost.
+        let long = Line::from("/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-hello");
+        let rows = wrap_line(long, 20, 0);
+        assert_eq!(rows.len(), 3);
+        let all: String = rows.iter().map(|l| l.to_string()).collect();
+        assert_eq!(all, "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-hello");
     }
 }

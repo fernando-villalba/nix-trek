@@ -552,10 +552,12 @@ pub(super) fn command_details<'a>(
         let pw = s.parts.iter().map(|p| p.part.width()).max().unwrap_or(0);
         let pw = pw.min(inner / 2);
         for p in &s.parts {
-            lines.push(Line::from(vec![
+            let line = Line::from(vec![
                 Span::styled(format!("  {:<pw$}  ", ellipsize(&p.part, pw)), t.accent()),
                 Span::styled(p.meaning, t.muted()),
-            ]));
+            ]);
+            // What a part means goes on under itself, not under the parts.
+            lines.extend(super::inspector::wrap_line(line, inner, pw + 4));
         }
     }
     if let Some(d) = &s.differs {
