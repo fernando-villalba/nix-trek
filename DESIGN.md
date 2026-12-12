@@ -1383,7 +1383,7 @@ bench -- 100000`), and on the real Mac and VM stores:
 
 | Budget | Target | Measured |
 |---|---|---|
-| engine at 100k paths | < 300 ms | database read 87 ms + analysis 68 ms; the sharing map (TUI: after the first frame) 110 ms |
+| engine at 100k paths | < 300 ms | database read 87 ms + analysis 68 ms; the sharing map (TUI: after the first frame) 110 ms. Before its first frame with data the app also works out history and insights, the cleanup's groups and the projects: on the Mac 38, 78 and 159 ms with 100 system generations of as many releases and 200 projects |
 | memory at 100k paths | < 50 MiB | 39.8 MiB peak on Linux, sharing map included; heap peak 32.7 MiB. The app gives back what the reading before took once a refresh is in (glibc keeps it otherwise): 39 MiB after four refreshes, where it had grown to 84. The Mac's peak RSS swings 43–55 MiB between identical runs (its allocator), so the budget is judged on Linux and on heap |
 | first frame | < 100 ms | immediate; data fills in when Nix lists roots (40 ms on the VM, ~300 ms on the Mac, Nix's own time) |
 | idle CPU | 0% | 0.12 s CPU over 15 s, almost all of it the initial load |

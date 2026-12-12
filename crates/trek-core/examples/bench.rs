@@ -38,8 +38,26 @@ fn main() {
     measure(n, &db);
 }
 
-fn name(i: usize) -> String {
-    format!("/nix/store/{:032}-pkg-{i}", i)
+/// Of the newest 300 paths, every third is a system generation, each made
+/// from another release of NixOS (as when updating every week for two
+/// years); the rest are a project's `result`.
+fn name(n: usize, i: usize) -> String {
+    match generation(n, i) {
+        Some(k) => format!(
+            "/nix/store/{i:032}-nixos-system-bench-{}.{:02}.2026{:02}{:02}.abcdef0",
+            20 + k / 10,
+            k % 10 + 1,
+            k % 12 + 1,
+            k % 28 + 1
+        ),
+        None => format!("/nix/store/{i:032}-pkg-{i}"),
+    }
+}
+
+/// Which system generation path `i` is, counting from 0, if it is one.
+fn generation(n: usize, i: usize) -> Option<usize> {
+    let first = n.saturating_sub(300);
+    (i >= first && i.is_multiple_of(3)).then(|| (i - first) / 3)
 }
 
 fn build(n: usize, dir: &std::path::Path, db: &std::path::Path) {
@@ -73,7 +91,7 @@ fn build(n: usize, dir: &std::path::Path, db: &std::path::Path) {
         let mut edges = 0usize;
         for i in 0..n {
             let size = 1_000 + rand() % 5_000_000;
-            ins.execute(rusqlite::params![i as i64 + 1, name(i), size as i64])
+            ins.execute(rusqlite::params![i as i64 + 1, name(n, i), size as i64])
                 .unwrap();
             if i == 0 {
                 continue;
@@ -104,18 +122,33 @@ fn measure(n: usize, db: &std::path::Path) {
     let snap = Snapshot::from_database(db).unwrap();
     let read = t.elapsed();
 
-    // ~300 roots: the newest paths, like generations and results.
+    // ~300 roots: the newest paths, like generations and results. A
+    // project's link is a real one, in a folder of its own: only those
+    // are a project's.
     let ctx = Context::default();
+    let projects = std::fs::canonicalize(db.parent().unwrap()).unwrap();
     let roots: Vec<_> = (n.saturating_sub(300)..n)
         .map(|i| {
-            let link = if i % 3 == 0 {
-                format!("/nix/var/nix/profiles/system-{i}-link")
-            } else {
-                format!("/home/u/p{i}/result")
+            let link = match generation(n, i) {
+                Some(k) => format!("/nix/var/nix/profiles/system-{}-link", k + 1),
+                None => {
+                    let dir = projects.join(format!("p{i}"));
+                    let link = dir.join("result");
+                    std::fs::create_dir_all(&dir).unwrap();
+                    let _ = std::fs::remove_file(&link);
+                    std::os::unix::fs::symlink(name(n, i), &link).unwrap();
+                    link.to_string_lossy().into_owned()
+                }
             };
-            classify(&link, name(i), &ctx)
+            classify(&link, name(n, i), &ctx)
         })
         .collect();
+    // The newest generation runs.
+    let newest = (0..n).rev().find(|&i| generation(n, i).is_some());
+    let mut roots = roots;
+    if let Some(i) = newest {
+        roots.push(classify("/run/current-system", name(n, i), &ctx));
+    }
     let sys = System {
         os: "linux".into(),
         nixos: true,
@@ -127,7 +160,7 @@ fn measure(n: usize, db: &std::path::Path) {
         auto_optimise_store: false,
         store_optimised: false,
         is_root: false,
-        current_system: None,
+        current_system: newest.map(|i| name(n, i)),
         booted_system: None,
         reboot_pending: false,
         boot: None,
@@ -200,6 +233,20 @@ fn measure(n: usize, db: &std::path::Path) {
     println!(
         "history and insights {:?} ({gens} generations, {n} insights)",
         t.elapsed()
+    );
+    // What the app works out before its first frame with data, beside the
+    // above.
+    let t = Instant::now();
+    let choices = trek_core::cleanup::choices(&l, &h);
+    let groups = trek_core::cleanup::groups(&l, &h, &choices);
+    let cleanup = t.elapsed();
+    let t = Instant::now();
+    let projects = trek_core::projects::projects(&l);
+    println!(
+        "cleanup choices and groups {cleanup:?} ({} groups) · projects {:?} ({} projects)",
+        groups.groups.len(),
+        t.elapsed(),
+        projects.len()
     );
     println!(
         "peak memory: {} (heap peak {:.1} MiB)",
