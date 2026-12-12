@@ -1067,7 +1067,8 @@ fn link_row<'a>(cx: &RowCtx<'a>, link: &Link) -> Line<'a> {
         }
         Link::Roots => (
             "every root, and what removing it frees",
-            plural(a.holders.len() as u64, "root", "roots"),
+            // As status and help count them: links, not what they lead to.
+            plural(d.roots.len() as u64, "root", "roots"),
         ),
         Link::Sharing => (
             "shared space, by who shares it",

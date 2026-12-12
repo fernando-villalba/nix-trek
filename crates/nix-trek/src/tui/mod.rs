@@ -3695,6 +3695,19 @@ mod tests {
     }
 
     #[test]
+    fn space_counts_roots_as_status_and_help_do() {
+        let mut a = app();
+        press(&mut a, KeyCode::Char('4'));
+        let s = render(&mut a, 137, 41);
+        let d = a.data.as_ref().unwrap();
+        // Links, not the paths they lead to: several can share one.
+        assert_ne!(d.roots.len(), d.analysis.holders.len());
+        let n = trek_core::format::plural(d.roots.len() as u64, "root", "roots");
+        let row = s.lines().find(|l| l.contains("every root")).unwrap();
+        assert!(row.contains(&format!(" {n}")), "{s}");
+    }
+
+    #[test]
     fn the_roots_list_can_name_hidden_programs() {
         // Not where Nix can't name them, even for root (macOS).
         let mut a = app();
