@@ -244,10 +244,7 @@ pub fn limits(l: &Loaded) -> Vec<Limit> {
         out.push(Limit::HiddenRoots {
             count: hidden,
             fix: match l.can_name_programs() {
-                true => {
-                    "run with sudo to name the programs (nix-trek asks for sudo for this one query \
-                     only)"
-                }
+                true => "--sudo names them (only Nix's list of roots is read with sudo)",
                 false => "Nix can't name running programs on this system, even with sudo",
             },
         });

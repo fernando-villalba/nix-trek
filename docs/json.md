@@ -79,7 +79,7 @@ add up to `store.bytes`.
   ],
   "limits": [
     {"kind": "hidden_roots", "count": 118,
-     "fix": "run with sudo to name the programs (nix-trek asks for sudo for this one query only)"}
+     "fix": "--sudo names them (only Nix's list of roots is read with sudo)"}
   ]
 }
 ```

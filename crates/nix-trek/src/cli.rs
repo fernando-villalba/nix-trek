@@ -315,9 +315,15 @@ pub fn status(l: &Loaded, p: &Painter, plain: bool) -> String {
     o
 }
 
+/// "3 running-program roots hidden".
+pub fn hidden_roots(n: usize) -> String {
+    let n = plural(n as u64, "running-program root", "running-program roots");
+    format!("{n} hidden")
+}
+
 pub fn limit_text(l: &Limit) -> String {
     match l {
-        Limit::HiddenRoots { count: c, fix } => format!("{c} running-program roots hidden: {fix}"),
+        Limit::HiddenRoots { count: c, fix } => format!("{}: {fix}", hidden_roots(*c)),
         Limit::SlowMode { reason } => format!("slow mode, using the nix command: {reason}"),
         Limit::NixCommandDisabled { fix } => format!("nix-command is not enabled: {fix}"),
         Limit::HardLinks { detail } => detail.to_string(),

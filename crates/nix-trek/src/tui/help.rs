@@ -799,16 +799,27 @@ fn topics(
     let about_nix = v.len();
     v.push(symbols(t));
     v.push(all_keys(t, d.is_none_or(|d| d.system.nixos)));
-    if let Some(d) = d {
-        let limits = report::limits(d);
-        if !limits.is_empty() {
-            v.push(text(
-                &format!("What nix-trek can't see right now ({})", limits.len()),
-                limits.iter().map(crate::cli::limit_text).collect(),
-            ));
-        }
-    }
+    v.extend(d.and_then(cant_see));
     (v, about_nix)
+}
+
+/// "What nix-trek can't see right now", when there is something.
+fn cant_see(d: &Loaded) -> Option<Topic> {
+    let limits = report::limits(d);
+    let lines = limits.iter().map(|l| match l {
+        // Not a flag here: a row of the app.
+        report::Limit::HiddenRoots { count, .. } if d.can_name_programs() => format!(
+            "{}: the list of roots, under space, can name them",
+            crate::cli::hidden_roots(*count)
+        ),
+        l => crate::cli::limit_text(l),
+    });
+    (!limits.is_empty()).then(|| {
+        text(
+            &format!("What nix-trek can't see right now ({})", limits.len()),
+            lines.collect(),
+        )
+    })
 }
 
 /// Words wrapped to `w` columns.
@@ -1016,6 +1027,23 @@ mod tests {
             panic!()
         };
         assert!(unless.contains("projects") && unless.ends_with("unless you tick them."));
+    }
+
+    #[test]
+    fn hidden_roots_are_named_by_a_row_not_a_flag() {
+        let mut l = trek_core::fixture::loaded();
+        l.ctx.read_proc = true;
+        l.roots.iter_mut().take(2).for_each(|r| r.hidden = true);
+        let t = cant_see(&l).unwrap();
+        let Body::Text(hidden) = &t.body[0] else {
+            panic!()
+        };
+        assert!(
+            hidden.contains("roots hidden: the list of roots"),
+            "{hidden}"
+        );
+        assert!(!hidden.contains("sudo"), "{hidden}");
+        assert_eq!(crate::cli::hidden_roots(1), "1 running-program root hidden");
     }
 
     #[test]
