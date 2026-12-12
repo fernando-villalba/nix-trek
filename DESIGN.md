@@ -1341,10 +1341,11 @@ through the CLI, and still well under a second through SQLite.
   After a reading (sharing map included) nix-trek rests ten times as long
   as it took, 2 s to 30 s, before reading a change by itself: a build
   changes the store every second, and nix-trek takes at most a tenth of a
-  core from it (on a 100k-path store touched every second: 4 s of CPU in
-  40 s, from 16 s). `r` reads at once. Running programs leave no trace there, so every view shows when its
-  roots were read. A reading nobody asked for says nothing (a build can
-  bring one every few seconds); `r` is answered with "refreshed".
+  core from it (on a 100k-path store touched every second: 2.3 s of CPU
+  in 40 s, from 16 s). `r` reads at once. Running programs leave no trace
+  there, so every view shows when its roots were read. A reading nobody
+  asked for says nothing (a build can bring one every few seconds); `r` is
+  answered with "refreshed".
 - **Fall back automatically** for unreadable DBs or unknown schemas.
   The rest of the engine sees one normalised snapshot (paths, sizes,
   references, derivers, derivation outputs) and never knows which backend
@@ -1399,7 +1400,7 @@ bench -- 100000`), and on the real Mac and VM stores:
 
 | Budget | Target | Measured |
 |---|---|---|
-| engine at 100k paths | < 300 ms | database read 87 ms + analysis 68 ms; the sharing map (TUI: after the first frame) 110 ms. Before its first frame with data the app also works out history and insights, the cleanup's groups and the projects: on the Mac 38, 78 and 159 ms with 100 system generations of as many releases and 200 projects |
+| engine at 100k paths | < 300 ms | database read 87 ms + analysis 68 ms; the sharing map (TUI: after the first frame) 110 ms. Before its first frame with data the app also works out history and insights, the cleanup's groups and the projects. With 100 system generations of as many releases and 200 projects, these take 38, 78 and 159 ms on the Mac one after another (the bench); the app works out insights, groups and projects side by side, so they take 197 ms in all there rather than 275. On the VM the projects alone take 160 ms, so side by side gains little |
 | memory at 100k paths | < 50 MiB | 39.8 MiB peak on Linux, sharing map included; heap peak 32.7 MiB. The app gives back what the reading before took once a refresh is in (glibc keeps it otherwise): 39 MiB after four refreshes, where it had grown to 84. The Mac's peak RSS swings 43–55 MiB between identical runs (its allocator), so the budget is judged on Linux and on heap |
 | first frame | < 100 ms | immediate; data fills in when Nix lists roots (40 ms on the VM, ~300 ms on the Mac, Nix's own time) |
 | idle CPU | 0% | 0.12 s CPU over 15 s, almost all of it the initial load |
