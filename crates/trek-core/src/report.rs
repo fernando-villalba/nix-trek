@@ -364,13 +364,17 @@ pub fn generation_of(kind: &crate::roots::RootKind) -> Option<(String, u32)> {
     }
 }
 
-/// Every generation a holder is.
-fn generations_held(l: &Loaded, i: usize) -> Vec<(String, u32)> {
+/// Every generation a holder is: its profile's path (two profiles can
+/// have the same name), whose it is, and its number.
+fn generations_held(l: &Loaded, i: usize) -> Vec<(String, String, u32)> {
     let roots = &l.analysis.holders[i].roots;
-    roots
-        .iter()
-        .filter_map(|&r| generation_of(&l.roots[r].kind))
-        .collect()
+    let held = roots.iter().filter_map(|&r| {
+        let root = &l.roots[r];
+        let (who, n) = generation_of(&root.kind)?;
+        let path = crate::roots::profile_of(&root.link).map_or(who.clone(), str::to_string);
+        Some((path, who, n))
+    });
+    held.collect()
 }
 
 /// A holder in a few words: "system, generation 3 (current system)".
@@ -381,10 +385,11 @@ pub fn describe_holder(l: &Loaded, i: usize) -> String {
     // Generations with the same contents share one store path: name them
     // all, or one of them seems to be missing.
     if let Some((who, n)) = generation_of(&best.kind) {
+        let path = crate::roots::profile_of(&best.link).map_or(who.clone(), str::to_string);
         let all: Vec<u32> = generations_held(l, i)
             .into_iter()
-            .filter(|(w, _)| *w == who)
-            .map(|(_, n)| n)
+            .filter(|(p, _, _)| *p == path)
+            .map(|(_, _, n)| n)
             .collect();
         if all.len() > 1
             && let Some(stem) = s.strip_suffix(&format!(", generation {n}"))
@@ -986,14 +991,15 @@ pub fn singular(c: Category) -> &'static str {
 /// A set of holders in a few words: "system gens 1–6, your profile gen 5,
 /// dev shell, 2 build results".
 pub fn describe_set(l: &Loaded, holders: &[usize]) -> String {
-    let mut gens: Vec<(String, Vec<u32>)> = Vec::new();
+    // By profile: two of the same name are still two.
+    let mut gens: Vec<(String, String, Vec<u32>)> = Vec::new();
     let mut others: Vec<(Category, Vec<usize>)> = Vec::new();
     for &h in holders {
         let held = generations_held(l, h);
-        for (who, n) in &held {
-            match gens.iter_mut().find(|(w, _)| w == who) {
-                Some((_, v)) => v.push(*n),
-                None => gens.push((who.clone(), vec![*n])),
+        for (path, who, n) in &held {
+            match gens.iter_mut().find(|(p, _, _)| p == path) {
+                Some((_, _, v)) => v.push(*n),
+                None => gens.push((path.clone(), who.clone(), vec![*n])),
             }
         }
         if held.is_empty() {
@@ -1006,7 +1012,7 @@ pub fn describe_set(l: &Loaded, holders: &[usize]) -> String {
     }
     let mut parts: Vec<String> = gens
         .into_iter()
-        .map(|(who, v)| {
+        .map(|(_, who, v)| {
             let word = if v.len() == 1 { "gen" } else { "gens" };
             format!("{who} {word} {}", runs(v))
         })
@@ -1272,6 +1278,14 @@ mod shared_tests {
             "system, generations 2, 4 (current system)"
         );
         assert_eq!(describe_set(&l, &[i]), "system gens 2, 4");
+    }
+
+    #[test]
+    fn two_profiles_of_one_name_are_two() {
+        let l = crate::fixture::with_two_profiles();
+        let all: Vec<usize> = (0..l.analysis.holders.len()).collect();
+        let s = describe_set(&l, &all);
+        assert_eq!(s.matches("your profile gen 3").count(), 2, "{s}");
     }
 
     #[test]
