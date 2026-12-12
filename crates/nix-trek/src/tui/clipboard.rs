@@ -6,6 +6,7 @@
 
 use std::io::Write;
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 /// Where copied text went.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,16 +78,24 @@ impl Place {
     }
 }
 
+/// How long copying may take in all: a clipboard program that hangs (X
+/// over a connection that's gone) mustn't freeze the app.
+const LIMIT: Duration = Duration::from_secs(1);
+
 /// Copies `text`, and says where it went.
 pub fn copy(text: &str) -> Copied {
     if cfg!(test) || std::env::var_os("NIX_TREK_SNAPSHOT").is_some() {
         return Copied::Picture;
     }
     let place = Place::here();
+    let until = Instant::now() + LIMIT;
     for (program, args, said) in place.programs() {
+        let Some(left) = until.checked_duration_since(Instant::now()) else {
+            break;
+        };
         let mut cmd = Command::new(program);
         cmd.args(args);
-        if gave(cmd, text) {
+        if gave(cmd, text, left) {
             return said;
         }
     }
@@ -96,8 +105,9 @@ pub fn copy(text: &str) -> Copied {
     Copied::Asked
 }
 
-/// Whether `cmd` took `text` on its input and ended well.
-fn gave(mut cmd: Command, text: &str) -> bool {
+/// Whether `cmd` took `text` on its input and ended well within `limit`.
+/// One that hasn't ended by then is stopped; it is always waited for.
+fn gave(mut cmd: Command, text: &str, limit: Duration) -> bool {
     let child = cmd
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
@@ -106,11 +116,33 @@ fn gave(mut cmd: Command, text: &str) -> bool {
     let Ok(mut child) = child else {
         return false;
     };
-    let written = child
-        .stdin
-        .take()
-        .is_some_and(|mut s| s.write_all(text.as_bytes()).is_ok());
-    written && child.wait().is_ok_and(|s| s.success())
+    // Written from a thread of its own: to a program that doesn't read,
+    // the writing would block too.
+    let input = child.stdin.take().map(|mut stdin| {
+        let text = text.to_string();
+        std::thread::spawn(move || stdin.write_all(text.as_bytes()).is_ok())
+    });
+    let until = Instant::now() + limit;
+    let ended = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(10)),
+            _ => break None,
+        }
+    };
+    if ended.is_none() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    // Its input closes as it ends, so the writing ends too, unless a
+    // program it started holds it open: then that's left to end by itself.
+    let written = input.is_some_and(|t| {
+        while !t.is_finished() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        t.is_finished() && t.join().unwrap_or(false)
+    });
+    written && ended.is_some_and(|s| s.success())
 }
 
 pub fn base64(input: &[u8]) -> String {
@@ -180,8 +212,19 @@ mod tests {
             c.args(["-c", script]);
             c
         };
-        assert!(gave(sh("cat >/dev/null"), "hello"));
-        assert!(!gave(sh("cat >/dev/null; exit 1"), "hello"));
-        assert!(!gave(Command::new("/nonexistent/xclip"), "hello"));
+        assert!(gave(sh("cat >/dev/null"), "hello", LIMIT));
+        assert!(!gave(sh("cat >/dev/null; exit 1"), "hello", LIMIT));
+        assert!(!gave(Command::new("/nonexistent/xclip"), "hello", LIMIT));
+    }
+
+    #[test]
+    fn a_program_that_hangs_is_given_up_on() {
+        // It never reads, nor ends, and what it's given is more than a
+        // pipe holds; nor does what it starts.
+        let mut sh = Command::new("sh");
+        sh.args(["-c", "sleep 30; true"]);
+        let t = Instant::now();
+        assert!(!gave(sh, &"x".repeat(1 << 20), Duration::from_millis(300)));
+        assert!(t.elapsed() < Duration::from_secs(5));
     }
 }
