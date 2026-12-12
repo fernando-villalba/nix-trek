@@ -998,7 +998,13 @@ pub fn config(doc: &report::ConfigDoc, p: &Painter, plain: bool) -> String {
 }
 
 /// What a cleanup would do.
-pub fn cleanup(doc: &report::CleanupDoc, p: &Painter, plain: bool) -> String {
+/// What a cleanup would do; `older_than` is what `--older-than` was given.
+pub fn cleanup(
+    doc: &report::CleanupDoc,
+    older_than: Option<u64>,
+    p: &Painter,
+    plain: bool,
+) -> String {
     let mut o = String::new();
     if plain {
         let _ = writeln!(o, "frees\t{}\t{}", doc.frees_bytes, doc.frees_paths);
@@ -1071,20 +1077,35 @@ pub fn cleanup(doc: &report::CleanupDoc, p: &Painter, plain: bool) -> String {
             );
         }
     }
-    let free = |g: &&report::CleanupGeneration| g.kept.is_none() && !g.selected;
-    let more = doc.generations.iter().filter(free).count();
-    if more > 0 {
-        let _ = writeln!(
-            o,
-            "\n{}",
-            p.paint(
-                Token::Muted,
-                format!(
-                    "{} could go too: add --older-than 30d (or 0d for every older one).",
-                    plural(more as u64, "generation", "generations")
-                )
-            )
-        );
+    let left = |older: bool| {
+        let left = doc.generations.iter();
+        left.filter(|g| g.kept.is_none() && !g.selected && g.older == older)
+            .count() as u64
+    };
+    let more = match (left(true), older_than) {
+        (0, _) => None,
+        (n, None) => Some(format!(
+            "{} could go too: add --older-than 30d (or 0d for every older one).",
+            plural(n, "older generation", "older generations")
+        )),
+        (n, Some(_)) => Some(format!(
+            "{} could go too: --older-than 0d takes every older one.",
+            plural(n, "older generation", "older generations")
+        )),
+    };
+    let newer = match left(false) {
+        0 => None,
+        1 => Some(
+            "1 generation is newer than the one in use: it goes only if ticked in the app (x)."
+                .into(),
+        ),
+        n => Some(format!(
+            "{} generations are newer than the one in use: they go only if ticked in the app (x).",
+            trek_core::format::count(n)
+        )),
+    };
+    for s in more.into_iter().chain(newer) {
+        let _ = writeln!(o, "\n{}", p.paint(Token::Muted, s));
     }
     if !letting {
         let frees: u64 = doc.projects.iter().map(|p| p.frees_alone_bytes).sum();
@@ -1691,6 +1712,62 @@ pub fn closure(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cleanup_suggests_only_what_would_take_more() {
+        let generation = |generation: u32, older: bool, selected: bool| report::CleanupGeneration {
+            profile: "system".into(),
+            generation,
+            created: None,
+            frees_alone_bytes: 0,
+            needs_sudo: true,
+            older,
+            selected,
+            kept: None,
+        };
+        let doc = |generations| report::CleanupDoc {
+            schema: 1,
+            nix_trek_version: "0",
+            frees_bytes: 0,
+            frees_paths: 0,
+            steps: vec![],
+            generations,
+            projects: vec![],
+        };
+        let p = Painter {
+            color: false,
+            truecolor: false,
+        };
+        // Gone back to 3, of 1 to 5.
+        let d = doc(vec![
+            generation(1, true, false),
+            generation(2, true, false),
+            generation(5, false, false),
+        ]);
+        let s = cleanup(&d, None, &p, false);
+        assert!(
+            s.contains("2 older generations could go too: add --older-than 30d"),
+            "{s}"
+        );
+        assert!(
+            s.contains("1 generation is newer than the one in use"),
+            "{s}"
+        );
+        let s = cleanup(&d, Some(30), &p, false);
+        assert!(
+            s.contains("2 older generations could go too: --older-than 0d"),
+            "{s}"
+        );
+        // Every older one going: newer ones never do by a flag.
+        let d = doc(vec![
+            generation(1, true, true),
+            generation(2, true, true),
+            generation(5, false, false),
+        ]);
+        let s = cleanup(&d, Some(0), &p, false);
+        assert!(!s.contains("--older-than"), "{s}");
+        assert!(s.contains("only if ticked in the app"), "{s}");
+    }
 
     #[test]
     fn roots_being_built_arent_called_stale() {

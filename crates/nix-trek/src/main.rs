@@ -654,7 +654,9 @@ fn cleanup(
 ) -> Result<ExitCode, ExitCode> {
     let l = run.load_with_roots()?;
     let (plan, doc) = report::cleanup_doc(&l, older_than, projects);
-    run.print(&doc, || cli::cleanup(&doc, &run.painter, run.plain));
+    run.print(&doc, || {
+        cli::cleanup(&doc, older_than, &run.painter, run.plain)
+    });
     if run.json || plan.is_empty() || !(yes || agreed()) {
         if !run.json && !plan.is_empty() && std::io::stdin().is_terminal() && !run.plain {
             println!("Nothing was deleted.");

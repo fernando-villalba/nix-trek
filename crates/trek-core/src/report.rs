@@ -1443,6 +1443,9 @@ pub struct CleanupGeneration {
     pub created: Option<u64>,
     pub frees_alone_bytes: u64,
     pub needs_sudo: bool,
+    /// Older than the one in use. A newer one is there because you went
+    /// back, and `--older-than` never takes it.
+    pub older: bool,
     /// Whether this cleanup deletes it.
     pub selected: bool,
     /// Why it's never deleted; `null` when it may be.
@@ -1493,6 +1496,7 @@ pub fn cleanup_doc(
                     0
                 },
                 needs_sudo: c.sudo,
+                older: c.older,
                 selected: picked(c),
                 kept: c.kept,
             })
