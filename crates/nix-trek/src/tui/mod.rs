@@ -1182,6 +1182,16 @@ mod tests {
     }
 
     #[test]
+    fn page_down_on_home_moves_by_what_home_shows() {
+        let mut a = app();
+        press(&mut a, KeyCode::Char('1'));
+        render(&mut a, 60, 16);
+        press(&mut a, KeyCode::PageDown);
+        let last = a.level().rows.len() - 1;
+        assert!((1..last).contains(&a.level().selected), "{}", a.page);
+    }
+
+    #[test]
     fn every_page_draws_at_every_size_in_colour_and_without() {
         for color in [true, false] {
             let mut a = App::new_with(trek_core::fixture::loaded(), Theme::new(color, color));

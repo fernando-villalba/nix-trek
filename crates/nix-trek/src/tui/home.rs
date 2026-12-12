@@ -46,12 +46,15 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
     };
     let (every, gens) = (at(Row::selectable), at(|r| matches!(r, Row::Gen(_))));
     let insights = at(|r| matches!(r, Row::Insight(_)));
+    let items = level.rows.iter().filter(|r| r.selectable()).count();
+    let shown;
     if know.0.len() + hist.0.len() + 4 > room {
         // Not enough room for both: one after the other, scrolling.
         let (mut lines, mut sel) = know;
         lines.push(Line::from(""));
         sel = sel.or(hist.1.map(|(a, b)| (a + lines.len(), b + lines.len())));
         lines.extend(hist.0);
+        shown = (room.saturating_sub(2), lines.len());
         words(f, &t, list, ("home", ""), (lines, sel), every);
     } else {
         // Two lines a generation if there's room to breathe.
@@ -62,6 +65,7 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
         };
         let kh = know.0.len() as u16 + 2;
         let [k, g] = Layout::vertical([Constraint::Length(kh), Constraint::Fill(1)]).areas(list);
+        shown = (room.saturating_sub(4), know.0.len() + hist.0.len());
         words(f, &t, k, ("status", ""), know, insights);
         let hh = hist.0.len() as u16 + 2;
         installed = g.height >= hh + 8;
@@ -73,6 +77,8 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
             words(f, &t, g, ("generations", "3"), hist, gens);
         }
     }
+    // A page is as many items as the lines on screen hold, as they're drawn.
+    app.page = (shown.0 * items / shown.1.max(1)).max(1);
 
     let (Some(about), Some(_)) = (p.about, p.map) else {
         return;
