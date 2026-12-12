@@ -2158,6 +2158,35 @@ mod tests {
     }
 
     #[test]
+    fn the_headers_warnings_are_read_whole_at_every_width() {
+        let mut l = trek_core::fixture::loaded();
+        l.roots_error = Some("cannot connect to the daemon".into());
+        l.system.is_root = true;
+        let mut a = App::new_with(l, Theme::new(true, true));
+        a.rebuild_rows();
+        press(&mut a, KeyCode::Char('2'));
+        for (w, h) in [(60, 16), (80, 24), (100, 30), (137, 41), (320, 75)] {
+            let s = render(&mut a, w, h);
+            let top = s.lines().next().unwrap();
+            let roots = [
+                "▲ numbers wrong",
+                "▲ GC roots unreadable, so every number is wrong",
+            ];
+            assert!(roots.iter().any(|r| top.contains(r)), "{w}: {top}");
+            assert!(
+                top.contains("▲ root") || top.contains("running as root"),
+                "{w}: {top}"
+            );
+            assert!(top.contains("2 installed"), "{w}: {top}");
+        }
+        let s = render(&mut a, 320, 75);
+        assert!(
+            s.contains("so every number is wrong: cannot connect to the daemon"),
+            "{s}"
+        );
+    }
+
+    #[test]
     fn reading_roots_with_sudo_says_why_it_failed() {
         let mut a = app();
         a.sudo = Sudo::NoPrompt;

@@ -388,7 +388,7 @@ under the cursor. Drawn in half-rows.
 
 | Zone | Job | Rules |
 |---|---|---|
-| ① Header | the pages, and the headline: how big, how much garbage | one line; the headline is left out on home, which says it better; what doesn't fit goes, least important first; unreadable roots always show |
+| ① Header | the pages, and the headline: how big, how much garbage | one line; the headline is left out on home, which says it better; what doesn't fit goes, least important first; unreadable roots and running as root always show: in a narrow window the name and the other pages' names go first, then the error, then the words ("▲ numbers wrong", "▲ root") |
 | ② Trek trail | where you are and how you got here | Esc walks back one step; clicking a crumb jumps |
 | ③ Main list | the view's rows | every number labelled; bundles named "biggest + N paths" |
 | ④ Inspector | full card for the selection | same card layout everywhere; hidden under 96 columns, `i` shows it |

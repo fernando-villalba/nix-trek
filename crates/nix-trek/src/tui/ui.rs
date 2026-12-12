@@ -221,40 +221,56 @@ fn platform(d: &Loaded) -> String {
 fn draw_header(f: &mut Frame, app: &App, area: Rect) {
     let t = &app.theme;
     let width = area.width as usize;
-    let tabs = tabs(app);
-    let mut left = vec![Span::styled(" nix-trek  ", t.accent())];
-    // The pages matter more than the name.
-    if tabs.iter().map(|s| s.content.width()).sum::<usize>() + 11 > width {
-        left.clear();
-    }
-    left.extend(tabs);
-    let spinner = SPINNER[app.spinner % SPINNER.len()];
-    match (&app.data, &app.error) {
-        (None, Some(e)) => left.push(Span::styled(
-            format!("  could not read the store: {e}"),
-            t.warn(),
-        )),
-        (None, None) => left.push(Span::styled(
-            format!("  {spinner} reading the store and its roots…"),
-            t.muted(),
-        )),
-        (Some(d), _) => {
-            if let Some(e) = &d.roots_error {
-                left.push(Span::styled(
-                    format!("  ▲ GC roots unreadable, so every number is wrong: {e}"),
-                    t.warn(),
-                ));
-            }
-            if d.system.is_root {
-                left.push(Span::styled("  running as root", t.warn()));
-            }
+    // Warnings, each as long as it can be: whole, without the error, short.
+    let mut warnings: Vec<[String; 3]> = Vec::new();
+    if let Some(d) = &app.data {
+        if let Some(e) = &d.roots_error {
+            let what = "▲ GC roots unreadable, so every number is wrong";
+            warnings.push([
+                format!("{what}: {e}"),
+                what.into(),
+                "▲ numbers wrong".into(),
+            ]);
+        }
+        if d.system.is_root {
+            let root = "running as root".to_string();
+            warnings.push([root.clone(), root, "▲ root".into()]);
         }
     }
+    // While there's nothing read, the page itself says what is happening.
+    // A warning stays in sight before the name, then the pages' names, go;
+    // the error is said only where it fits.
+    let ways = [
+        (true, true, 0),
+        (false, true, 0),
+        (false, true, 1),
+        (false, false, 1),
+        (false, true, 2),
+        (false, false, 2),
+    ];
+    let line = |(name, named, long): (bool, bool, usize)| {
+        let mut v = Vec::new();
+        if name {
+            v.push(Span::styled(" nix-trek  ", t.accent()));
+        }
+        v.extend(tabs(app, named));
+        for w in &warnings {
+            v.push(Span::styled(format!("  {}", w[long]), t.warn()));
+        }
+        v
+    };
+    let wide = |v: &[Span]| v.iter().map(|s| s.content.width()).sum::<usize>();
+    let left = ways
+        .into_iter()
+        .map(line)
+        .find(|v| wide(v) <= width)
+        .unwrap_or_else(|| line((false, false, 2)));
     let used: usize = left.iter().map(|s| s.content.width()).sum();
     f.render_widget(Paragraph::new(Line::from(left)), area);
 
     let Some(d) = &app.data else { return };
     // On the right, as much as fits; the first to go comes first.
+    let spinner = SPINNER[app.spinner % SPINNER.len()];
     let read = age(now().saturating_sub(d.roots_read_at));
     let fresh = if app.loading {
         format!("{spinner} refreshing")
@@ -292,6 +308,9 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
     while !right.is_empty() && used + w(&right) + 1 > width {
         right.remove(0);
     }
+    if right.is_empty() {
+        return;
+    }
     right.reverse();
     let mut line = Vec::new();
     for (i, s) in right.into_iter().enumerate() {
@@ -306,7 +325,9 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
 
 // --- main list -----------------------------------------------------------------
 
-fn tabs<'a>(app: &App) -> Vec<Span<'a>> {
+/// The pages, by key; the one on screen by name too, and the others if
+/// `named`.
+fn tabs<'a>(app: &App, named: bool) -> Vec<Span<'a>> {
     let t = &app.theme;
     let mut v = Vec::new();
     for (i, tab) in app.tabs().into_iter().enumerate() {
@@ -315,7 +336,9 @@ fn tabs<'a>(app: &App) -> Vec<Span<'a>> {
             v.push(Span::styled(format!(" {n} {} ", tab.name()), t.pill()));
         } else {
             v.push(Span::styled(format!(" {n} "), t.accent()));
-            v.push(Span::styled(format!("{} ", tab.name()), t.muted()));
+            if named {
+                v.push(Span::styled(format!("{} ", tab.name()), t.muted()));
+            }
         }
     }
     v
