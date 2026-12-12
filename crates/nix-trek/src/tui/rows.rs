@@ -781,7 +781,9 @@ fn generation_row<'a>(cx: &RowCtx<'a>, g: &GenRow) -> Line<'a> {
         ("◉", t.muted())
     };
     let (made, deps) = gen_columns(w);
-    let mut right = vec![(Span::raw(bytes(h.frees_alone_bytes)), 11)];
+    // This generation alone: nothing while another link keeps the same.
+    let frees = trek_core::cleanup::one_link_frees(h);
+    let mut right = vec![(Span::raw(bytes(frees)), 11)];
     if deps {
         right.push((Span::styled(bytes(h.closure_bytes), t.muted()), 9));
     }

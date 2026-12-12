@@ -242,8 +242,14 @@ pub fn choices(l: &Loaded, history: &[Profile]) -> Vec<Choice> {
 /// points at the same thing.
 pub fn frees_alone(l: &Loaded, history: &[Profile], c: &Choice) -> u64 {
     let g = &history[c.profile].generations[c.index];
-    match &l.analysis.holders[g.holder] {
-        h if h.roots.len() == 1 => h.frees_alone_bytes,
+    one_link_frees(&l.analysis.holders[g.holder])
+}
+
+/// What deleting one of a root's links alone frees: nothing, if another
+/// link points at the same thing.
+pub fn one_link_frees(h: &crate::analysis::Holder) -> u64 {
+    match h.roots.len() {
+        1 => h.frees_alone_bytes,
         _ => 0,
     }
 }

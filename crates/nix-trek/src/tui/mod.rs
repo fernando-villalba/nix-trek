@@ -2230,6 +2230,19 @@ mod tests {
     }
 
     #[test]
+    fn twin_generations_each_free_nothing_alone() {
+        let l = trek_core::fixture::with_twins();
+        let mut a = App::new_with(l, Theme::new(true, true));
+        a.rebuild_rows();
+        press(&mut a, KeyCode::Char('3'));
+        let s = render(&mut a, 137, 41);
+        for n in ["◉ 1 ", "◉ 0 "] {
+            let row = s.lines().find(|l| l.contains(n)).unwrap();
+            assert!(row.trim_end_matches(['│', ' ']).ends_with(" 0 B"), "{row}");
+        }
+    }
+
+    #[test]
     fn a_generations_details_say_when_it_was_made() {
         let mut a = app();
         press(&mut a, KeyCode::Char('3'));
