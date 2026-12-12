@@ -1116,18 +1116,28 @@ mod tests {
         a.list = find::List::Missing;
         a.rebuild_rows();
         press(&mut a, KeyCode::Char('G'));
+        // Whole, where the list is narrowest.
+        for (w, h) in [
+            (60, 16),
+            (80, 24),
+            (100, 30),
+            (112, 30),
+            (125, 40),
+            (137, 41),
+            (320, 75),
+        ] {
+            let s = render(&mut a, w, h);
+            let all = "→ search nixpkgs too: downloads 12 MB, once";
+            assert!(s.contains(all), "{w}x{h}:\n{s}");
+        }
         let s = render(&mut a, 137, 41);
-        assert!(
-            s.contains("→ search all of nixpkgs too: downloads 12 MB, once"),
-            "{s}"
-        );
         assert!(s.contains("From channels.nixos.org"), "{s}");
         // It failed: say why, and leave the way to try again.
         a.list_error = Some("couldn't download: no network".into());
         a.rebuild_rows();
         let s = render(&mut a, 137, 41);
         assert!(s.contains("no network"), "{s}");
-        assert!(s.contains("→ search all of nixpkgs too"), "{s}");
+        assert!(s.contains("→ search nixpkgs too"), "{s}");
         // An old one says so.
         let mut l = trek_core::nixpkgs::Packages::sample();
         l.checked -= 9 * 86_400;

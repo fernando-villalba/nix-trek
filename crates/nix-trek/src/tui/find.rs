@@ -248,7 +248,8 @@ pub fn get_label(app_list: &List, fetching: Option<&Fetch>) -> String {
         (Some(k), _) if k >= 1.0 => "unpacking the list…".into(),
         (Some(k), _) => format!("downloading the list… {:.0}%", k * 100.0),
         (None, List::Ready(_)) => "get the latest list".into(),
-        (None, _) => format!("search all of nixpkgs too: downloads {DOWNLOAD}, once"),
+        // Whole in the narrowest list beside a map (46 columns at 100).
+        (None, _) => format!("search nixpkgs too: downloads {DOWNLOAD}, once"),
     }
 }
 
