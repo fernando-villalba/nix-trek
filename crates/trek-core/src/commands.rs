@@ -135,15 +135,27 @@ fn part(p: &str, meaning: &'static str) -> Part {
     }
 }
 
+/// `path` as one word for a shell: sh, bash, zsh and fish alike. Within
+/// single quotes fish takes `\\` and `\'` as escapes and the others don't,
+/// so a quote or a backslash is put between double quotes, which all of
+/// them read the same way.
 pub fn quote(path: &str) -> String {
     if path
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || "/._-+=:@".contains(c))
     {
-        path.to_string()
-    } else {
-        format!("'{}'", path.replace('\'', "'\\''"))
+        return path.to_string();
     }
+    let mut out = String::from("'");
+    for c in path.chars() {
+        match c {
+            '\'' => out.push_str("'\"'\"'"),
+            '\\' => out.push_str("'\"\\\\\"'"),
+            c => out.push(c),
+        }
+    }
+    out.push('\'');
+    out
 }
 
 fn shown(command: String, note: Option<&'static str>, what: &str, parts: Vec<Part>) -> Shown {
@@ -1817,6 +1829,21 @@ mod tests {
         assert_eq!(kept(" HELLO "), ["hello-2.12"]);
         assert_eq!(kept("-doc"), ["x-doc"]);
         assert_eq!(kept("a.b"), ["a.b"]);
+    }
+
+    #[test]
+    fn a_quote_or_a_backslash_reads_the_same_in_every_shell() {
+        assert_eq!(quote("/a b"), "'/a b'");
+        assert_eq!(quote("/it's"), r#"'/it'"'"'s'"#);
+        assert_eq!(quote(r"/back\'q"), r#"'/back'"\\"''"'"'q'"#);
+        // As sh reads it back.
+        for p in ["/it's", r"/back\'q", r"/a\\b", "/$HOME `x` !!"] {
+            let out = std::process::Command::new("sh")
+                .args(["-c", &format!("printf %s {}", quote(p))])
+                .output()
+                .unwrap();
+            assert_eq!(String::from_utf8_lossy(&out.stdout), p);
+        }
     }
 
     #[test]
