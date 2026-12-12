@@ -48,6 +48,12 @@ pub fn run(
     few_arenas();
     end_as_ctrl_c();
     when_the_terminal_goes();
+    // crossterm drops every colour when NO_COLOR is set, writing `ESC[;m`,
+    // which also drops bold and reverse: the selection would vanish. An
+    // explicit `--color always` wins, as in the text.
+    if color {
+        ratatui::crossterm::style::force_color_output(true);
+    }
     let theme = Theme::new(color, crate::style::truecolor());
     let mut app = App::new(opts, theme, sudo, flake);
     let mut terminal = start();
