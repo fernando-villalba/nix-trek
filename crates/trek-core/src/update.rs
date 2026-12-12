@@ -512,8 +512,10 @@ fn from_version(v: &str) -> (Option<String>, Option<String>) {
 fn from_lock(text: &str, running: Option<&str>) -> Result<Source, String> {
     let lock: serde_json::Value =
         serde_json::from_str(text).map_err(|e| format!("couldn't read flake.lock: {e}"))?;
-    let s = |v: &serde_json::Value, k: &str| v[k].as_str().map(String::from);
-    let root = s(&lock, "root").unwrap_or("root".into());
+    let raw = |v: &serde_json::Value, k: &str| v[k].as_str().map(String::from);
+    // Shown and copied: whoever wrote the file chose them.
+    let s = |v: &serde_json::Value, k: &str| v[k].as_str().map(printable);
+    let root = raw(&lock, "root").unwrap_or("root".into());
     let inputs = lock["nodes"][&root]["inputs"].as_object();
     let is = |node: &serde_json::Value| {
         let o = &node["original"];
@@ -540,7 +542,7 @@ fn from_lock(text: &str, running: Option<&str>) -> Result<Source, String> {
         }
     }
     // Of several, the one the system running now was made from.
-    let rev = |node: &str| s(&lock["nodes"][node]["locked"], "rev").unwrap_or_default();
+    let rev = |node: &str| raw(&lock["nodes"][node]["locked"], "rev").unwrap_or_default();
     let made_from = |(_, node): &&(Vec<String>, String)| {
         running.is_some_and(|r| !r.is_empty() && rev(node).starts_with(r))
     };
@@ -557,10 +559,10 @@ fn from_lock(text: &str, running: Option<&str>) -> Result<Source, String> {
     };
     let of_several: Vec<String> = match sure {
         true => vec![],
-        false => found.iter().map(|(p, _)| p.join("/")).collect(),
+        false => found.iter().map(|(p, _)| printable(&p.join("/"))).collect(),
     };
     // One that follows another input's is overridden where it comes from.
-    let name = &path.join("/");
+    let name = &printable(&path.join("/"));
     let node = &lock["nodes"][&node];
     let (o, locked) = (&node["original"], &node["locked"]);
     if o["rev"].is_string() {
@@ -602,7 +604,7 @@ fn from_lock(text: &str, running: Option<&str>) -> Result<Source, String> {
         other => {
             return Err(format!(
                 "your flake's {name} comes from a {}, which nix-trek can't look for a newer one of",
-                other.unwrap_or("place it doesn't know")
+                other.map_or("place it doesn't know".into(), printable)
             ));
         }
     };
@@ -1106,6 +1108,31 @@ mod tests {
         // Following round in circles is no answer.
         let lock = r#"{"root": "root", "nodes": {"root": {"inputs": {"nixpkgs": ["nixpkgs"]}}}}"#;
         assert!(from_lock(lock, None).is_err());
+    }
+
+    #[test]
+    fn what_flake_lock_says_cannot_reach_the_terminal() {
+        let err = from_lock(
+            r#"{"root": "root", "nodes": {
+                "root": {"inputs": {"nixpkgs": "n"}},
+                "n": {"original": {"type": "\u001b]0;PWNED\u0007"}, "locked": {}}
+            }}"#,
+            None,
+        )
+        .unwrap_err();
+        assert!(
+            !err.contains('\u{1b}') && err.contains("?]0;PWNED?"),
+            "{err}"
+        );
+        let s = from_lock(
+            r#"{"root": "root", "nodes": {
+                "root": {"inputs": {"nixpkgs": "n"}},
+                "n": {"original": {"type": "github", "owner": "NixOS", "repo": "nixpkgs", "ref": "x\u001b[31m"}, "locked": {}}
+            }}"#,
+            None,
+        )
+        .unwrap();
+        assert_eq!(s.input.unwrap().url, "github:NixOS/nixpkgs/x?[31m");
     }
 
     #[test]
