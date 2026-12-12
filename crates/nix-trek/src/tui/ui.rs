@@ -5,7 +5,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Padding, Paragraph, Wrap};
-use trek_core::format::{age, bytes, count, ellipsize};
+use trek_core::format::{age, ago, bytes, count, ellipsize};
 use trek_core::load::{Loaded, now};
 use unicode_width::UnicodeWidthStr;
 
@@ -281,10 +281,7 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
     let fresh = if app.loading {
         format!("{spinner} refreshing")
     } else if app.retry.is_some() {
-        let when = match read.as_str() {
-            "just now" => read.clone(),
-            _ => format!("{read} ago"),
-        };
+        let when = ago(now().saturating_sub(d.roots_read_at));
         format!("▲ couldn't refresh: read {when}")
     } else if read == "just now" {
         "just read".to_string()

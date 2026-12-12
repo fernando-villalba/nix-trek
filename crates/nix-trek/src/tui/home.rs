@@ -6,7 +6,7 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
-use trek_core::format::{age, bytes, count, ellipsize, plural};
+use trek_core::format::{ago, bytes, count, ellipsize, plural};
 use trek_core::history::{Change, Generation, package};
 use trek_core::insights::Level;
 use trek_core::load::{Loaded, now};
@@ -334,10 +334,7 @@ fn history(t: &Theme, app: &App, w: usize, rows: usize) -> Words {
                     holder: g.holder,
                 }));
             let when = match g.created {
-                Some(c) if w >= 36 => match age(now().saturating_sub(c)) {
-                    a if a == "just now" => a,
-                    a => format!("{a} ago"),
-                },
+                Some(c) if w >= 36 => ago(now().saturating_sub(c)),
                 _ => String::new(),
             };
             let (dot, style) = if g.current {

@@ -7,7 +7,7 @@
 use std::fmt::Write as _;
 
 use trek_core::commands::{self, Shown};
-use trek_core::format::{age, bytes, count, ellipsize, plural};
+use trek_core::format::{ago, bytes, count, ellipsize, plural};
 use trek_core::load::Loaded;
 use trek_core::rebuild::{Piece, PieceKind, What};
 use trek_core::report::{self, Limit, Warning};
@@ -511,11 +511,7 @@ pub fn find(doc: &report::FindDoc, p: &Painter, plain: bool) -> String {
         );
         return o;
     };
-    let when = age(trek_core::load::now().saturating_sub(list.checked_at));
-    let when = match when.as_str() {
-        "just now" => when,
-        _ => format!("{when} ago"),
-    };
+    let when = ago(trek_core::load::now().saturating_sub(list.checked_at));
     let from = format!(", {} as of {when}", list.channel);
     head(&mut o, "all of nixpkgs", doc.packages_total, &from);
     let shown = doc.packages.iter().take(12);
