@@ -660,6 +660,10 @@ pub fn offer(p: &Plan) -> String {
             plural(p.generations as u64, "generation", "generations")
         ),
         0 if p.links > 0 => format!("remove {}", plural(p.links as u64, "link", "links")),
+        // Garbage that takes no room.
+        0 if !p.paths.is_empty() => {
+            format!("delete {}", plural(p.paths.len() as u64, "path", "paths"))
+        }
         0 if p.deletes_nothing() && p.unfinished => "finish the last cleanup".into(),
         0 if p.deletes_nothing() => "bring the boot menu up to date".into(),
         b => format!("free {}", bytes(b)),
@@ -1246,5 +1250,12 @@ mod tests {
         let lines = running(&t, &plan, &now, 0, 80, 20);
         let text: String = lines.iter().map(|l| l.to_string() + "\n").collect();
         assert!(text.contains("5,306 of 13,266 paths"), "{text}");
+    }
+
+    #[test]
+    fn garbage_that_takes_no_room_says_what_goes() {
+        let mut plan = Plan::default();
+        plan.paths = vec![0, 1];
+        assert_eq!(offer(&plan), "delete 2 paths");
     }
 }

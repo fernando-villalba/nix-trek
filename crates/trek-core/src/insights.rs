@@ -143,6 +143,17 @@ pub fn insights(l: &Loaded, history: &[Profile]) -> Vec<Insight> {
             ),
             Goto::Cleanup,
         );
+    } else if a.garbage_paths > 0 {
+        // Garbage that takes no room (empty files) is garbage all the same.
+        add(
+            Level::Info,
+            format!(
+                "{} to clean up",
+                plural(a.garbage_paths as u64, "garbage path", "garbage paths")
+            ),
+            "Nothing you're keeping needs them, and they take no room.".into(),
+            Goto::Cleanup,
+        );
     } else {
         add(
             Level::Good,
@@ -247,6 +258,24 @@ mod tests {
         assert!(
             all.iter()
                 .any(|i| i.title.contains("booted into generation 1")),
+            "{all:?}"
+        );
+    }
+
+    #[test]
+    fn garbage_that_takes_no_room_is_still_offered() {
+        let mut l = crate::fixture::loaded();
+        assert!(l.analysis.garbage_paths > 0);
+        l.analysis.garbage_bytes = 0;
+        let h = crate::history::history(&l);
+        let all = insights(&l, &h);
+        assert!(
+            !all.iter().any(|i| i.title == "Nothing to clean up"),
+            "{all:?}"
+        );
+        assert!(
+            all.iter()
+                .any(|i| i.title.ends_with("garbage paths to clean up")),
             "{all:?}"
         );
     }
