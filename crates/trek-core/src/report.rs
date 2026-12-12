@@ -1305,9 +1305,29 @@ pub fn have(l: &Loaded) -> Have {
     out
 }
 
+/// The versions here of a package of nixpkgs, by its name. A Python
+/// library's store name starts with its Python (`python3.14-numpy`), which
+/// the list leaves out of some (`numpy`, in python314Packages): that is
+/// added from the set it's in, so python313's copy doesn't count for 3.14.
+pub fn kept<'a>(
+    have: &'a Have,
+    p: &crate::nixpkgs::Package,
+) -> Option<&'a std::collections::BTreeSet<String>> {
+    let parts = crate::nixpkgs::attr_parts(p.attr);
+    let minor = parts
+        .first()
+        .filter(|_| parts.len() > 1)
+        .and_then(|set| set.strip_prefix("python3")?.strip_suffix("Packages"))
+        .filter(|m| !m.is_empty() && m.bytes().all(|b| b.is_ascii_digit()));
+    match minor {
+        Some(m) if !p.name.starts_with("python3.") => have.get(&format!("python3.{m}-{}", p.name)),
+        _ => have.get(p.name),
+    }
+}
+
 /// Whether this very package and version is here.
 pub fn is_here(have: &Have, p: &crate::nixpkgs::Package) -> bool {
-    have.get(p.name).is_some_and(|v| v.contains(p.version))
+    kept(have, p).is_some_and(|v| v.contains(p.version))
 }
 
 pub fn find_doc(l: &Loaded, list: Option<&crate::nixpkgs::Packages>, query: &str) -> FindDoc {
@@ -1394,6 +1414,18 @@ mod find_tests {
         assert!(!h.contains_key("gcc"), "{h:?}");
         // Its program is.
         assert!(h["curl"].contains("8.20.0"));
+    }
+
+    #[test]
+    fn a_python_library_is_had_by_its_python() {
+        let h = have(&crate::fixture::with_parts());
+        let l = crate::nixpkgs::Packages::of(&[
+            "python314Packages.numpy\tnumpy\t2.5.4\t\t\t\t",
+            "python313Packages.numpy\tnumpy\t2.5.4\t\t\t\t",
+            "python314Packages.numpy\tpython3.14-numpy\t2.5.4\t\t\t\t",
+        ]);
+        let here: Vec<bool> = (0..l.len()).map(|i| is_here(&h, &l.get(i))).collect();
+        assert_eq!(here, [true, false, true]);
     }
 }
 

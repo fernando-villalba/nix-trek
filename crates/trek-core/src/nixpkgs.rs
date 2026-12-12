@@ -909,6 +909,13 @@ impl Packages {
         let text = text.join("\n") + "\n";
         Packages::new(text).expect("well formed")
     }
+
+    /// A list of these lines (attr, name, version, main command, others,
+    /// flags, what it's for; by tabs), for tests.
+    pub fn of(lines: &[&str]) -> Packages {
+        let head = head_line("nixos-25.11", true, "");
+        Packages::new(format!("{head}\n{}\n", lines.join("\n"))).expect("well formed")
+    }
 }
 
 #[cfg(test)]
@@ -976,9 +983,9 @@ mod tests {
         }
         // Without python3 or python3Minimal: the newest set.
         let r = |set: &str| format!("{set}.requests\trequests\t2.32.5\t\t\t\t");
-        let l = of(&[&r("python313Packages"), &r("python314Packages")]);
+        let l = Packages::of(&[&r("python313Packages"), &r("python314Packages")]);
         assert_eq!(l.python.as_deref(), Some("python314packages."));
-        let l = of(&[
+        let l = Packages::of(&[
             &r("python313Packages"),
             &r("python314Packages"),
             "python3\tpython3\t3.13.12\tpython3\t\t\t",
@@ -998,15 +1005,9 @@ mod tests {
         assert_eq!(names("postgresql 18.7"), ["postgresql"]);
     }
 
-    /// A list of these lines, after the sample's head.
-    fn of(lines: &[&str]) -> Packages {
-        let head = head_line("nixos-25.11", true, "");
-        Packages::new(format!("{head}\n{}\n", lines.join("\n"))).expect("well formed")
-    }
-
     #[test]
     fn capitals_with_accents_match() {
-        let l = of(&["love\tlove\t11.5\tlove\t\t\tGames built with LÖVE"]);
+        let l = Packages::of(&["love\tlove\t11.5\tlove\t\t\tGames built with LÖVE"]);
         for q in ["LÖVE", "löve", "Löve"] {
             assert_eq!(l.search(q, 10).1, 1, "{q}");
         }
