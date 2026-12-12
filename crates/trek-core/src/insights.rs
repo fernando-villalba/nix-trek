@@ -137,6 +137,19 @@ pub fn insights(l: &Loaded, history: &[Profile]) -> Vec<Insight> {
             Goto::Update,
         );
     }
+    // A cleanup deleted generations and didn't get to write the menu: it
+    // still lists them, and they start only until Nix collects their files.
+    let menu_owed = l.system.nixos && crate::cleanup::menu_owed();
+    if menu_owed {
+        add(
+            Level::Warn,
+            "The boot menu lists generations that were deleted".into(),
+            "They start only until Nix collects their files. A cleanup here brings the menu \
+             up to date first; a gc by itself doesn't."
+                .into(),
+            Goto::Cleanup,
+        );
+    }
     if a.garbage_bytes > 0 {
         let biggest = a.biggest_garbage.first().map(|&p| {
             let size = l.snapshot.nar_size[p as usize];
@@ -146,10 +159,13 @@ pub fn insights(l: &Loaded, history: &[Profile]) -> Vec<Insight> {
         add(
             Level::Warn,
             format!("{} of garbage to clean up", bytes(a.garbage_bytes)),
-            format!(
-                "Nothing you're keeping needs it.{}",
-                biggest.unwrap_or_default()
-            ),
+            match menu_owed {
+                false => format!(
+                    "Nothing you're keeping needs it.{}",
+                    biggest.unwrap_or_default()
+                ),
+                true => "Only the boot menu's old entries still point at some of it.".into(),
+            },
             Goto::Cleanup,
         );
     } else if a.garbage_paths > 0 {

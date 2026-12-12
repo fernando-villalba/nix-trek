@@ -618,7 +618,7 @@ fn their_menu_note() -> Option<PathBuf> {
 
 /// Not cleared by a rebuild, which may have failed at the menu too: only by
 /// seeing the menu written.
-fn menu_owed() -> bool {
+pub fn menu_owed() -> bool {
     menu_notes().iter().any(|n| owed(n))
 }
 
@@ -884,7 +884,7 @@ fn plan_full(
             what: if menu_changes {
                 "take them out of the boot menu"
             } else {
-                "bring the boot menu up to date"
+                "bring the boot menu up to date: it lists generations deleted earlier"
             }
             .into(),
             argv: vec![menu_switch(l), "boot".into()],
@@ -1591,7 +1591,10 @@ mod tests {
         let p = plan_with(&l, &history(&l), &[], Menu::Behind);
         let kinds: Vec<_> = p.steps.iter().map(|s| s.kind).collect();
         assert_eq!(kinds, [StepKind::BootMenu, StepKind::Collect]);
-        assert_eq!(p.steps[0].what, "bring the boot menu up to date");
+        assert_eq!(
+            p.steps[0].what,
+            "bring the boot menu up to date: it lists generations deleted earlier"
+        );
         assert!(p.sudo());
     }
 

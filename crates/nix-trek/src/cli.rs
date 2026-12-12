@@ -286,9 +286,10 @@ pub fn status(l: &Loaded, p: &Painter, plain: bool) -> String {
                     p.paint(Token::Warn, "⚠"),
                     bytes(*b),
                     plural(*paths as u64, "path", "paths"),
-                    match l.keeps_open_shells() {
-                        true => "; nothing in use would be lost",
-                        false => "",
+                    match (trek_core::cleanup::menu_owed(), l.keeps_open_shells()) {
+                        (true, _) => "; the boot menu still lists generations it frees",
+                        (false, true) => "; nothing in use would be lost",
+                        (false, false) => "",
                     }
                 );
                 let _ = writeln!(o, "  {}", shown(p, &commands::garbage()));
