@@ -210,9 +210,15 @@ fn parse(lock: &str, text: &str, now: u64) -> Result<Flake, String> {
         });
         let branch = string(&o["ref"]);
         let date = locked_date(locked);
+        // A channel's address has its release: channels.nixos.org/nixos-25.11/….
+        let url = o["url"].as_str().unwrap_or_default();
+        let channel = url.split_once("channels.nixos.org/").map(|(_, r)| r);
+        let release = branch
+            .as_deref()
+            .or(channel.and_then(|c| c.split('/').next()));
         let worry = if !is_nixpkgs(&id) {
             None
-        } else if branch.as_deref().and_then(ends).is_some_and(|e| now > e) {
+        } else if release.and_then(ends).is_some_and(|e| now > e) {
             Some(Worry::Ended)
         } else {
             date.filter(|d| now.saturating_sub(*d) > OLD_DAYS * DAY)
@@ -331,7 +337,20 @@ fn identity(locked: &Json) -> String {
             let url = url.split("://").last().unwrap_or(url);
             let url = url.trim_start_matches("git@");
             let url = url.trim_end_matches(".git");
-            url.strip_prefix("github.com/").unwrap_or(url).to_string()
+            let lower = url.to_lowercase();
+            // FlakeHub's: `flakehub.com/f/NixOS/nixpkgs/0.1.tar.gz`, or
+            // `api.flakehub.com/f/pinned/NixOS/nixpkgs/…`.
+            let hub = ["flakehub.com/f/pinned/", "flakehub.com/f/"]
+                .iter()
+                .find_map(|p| lower.split_once(p).map(|(_, rest)| rest));
+            if let Some(rest) = hub {
+                return rest.splitn(3, '/').take(2).collect::<Vec<_>>().join("/");
+            }
+            match url.strip_prefix("github.com/") {
+                // `github.com/owner/repo/archive/….tar.gz`.
+                Some(rest) => rest.splitn(3, '/').take(2).collect::<Vec<_>>().join("/"),
+                None => url.to_string(),
+            }
         }
         (owner, repo) => format!("{owner}/{repo}"),
     };
@@ -577,11 +596,28 @@ pub(crate) mod tests {
             r#"{"type": "git", "url": "https://github.com/NixOS/nixpkgs"}"#,
             r#"{"type": "git", "url": "ssh://git@github.com/nixos/nixpkgs.git"}"#,
             r#"{"type": "tarball", "url": "https://channels.nixos.org/nixos-25.11/nixexprs.tar.xz"}"#,
+            r#"{"type": "tarball", "url": "https://github.com/NixOS/nixpkgs/archive/abc.tar.gz"}"#,
+            r#"{"type": "tarball", "url": "https://flakehub.com/f/NixOS/nixpkgs/0.2511.tar.gz"}"#,
+            r#"{"type": "tarball", "url": "https://api.flakehub.com/f/pinned/NixOS/nixpkgs/0.2511.1/0193/source.tar.gz"}"#,
         ];
         for s in all {
             assert!(is_nixpkgs(&id(s)), "{s}");
         }
         assert_eq!(id("{}"), "");
+        let hm = r#"{"type": "tarball", "url": "https://github.com/nix-community/home-manager/archive/master.tar.gz"}"#;
+        assert_eq!(id(hm), "nix-community/home-manager");
+    }
+
+    #[test]
+    fn an_ended_channel_is_known_by_its_address() {
+        let lock = r#"{"root": "root", "nodes": {
+            "root": {"inputs": {"nixpkgs": "nixpkgs"}},
+            "nixpkgs": {"original": {"type": "tarball",
+                    "url": "https://channels.nixos.org/nixos-24.05/nixexprs.tar.xz"},
+                "locked": {"type": "tarball",
+                    "url": "https://releases.nixos.org/nixos/24.05/nixos-24.05.1/nixexprs.tar.xz"}}}}"#;
+        let f = parse(lock, "", 1_796_947_200).unwrap();
+        assert_eq!(f.inputs[0].worry, Some(Worry::Ended));
     }
 
     #[test]
