@@ -145,9 +145,13 @@ fn draw_map(f: &mut Frame, app: &mut App, area: Rect) {
     let data = app.data.clone();
     let gone = app.gone();
     let (Some(d), Some(m)) = (data, app.page_map()) else {
-        // The pane stays, so nothing jumps when there is a map again.
+        // The pane stays, so nothing jumps when there is a map again. Before
+        // the store is read, the list beside it says so.
         let b = block(&t, Line::default());
-        let words = Line::from(Span::styled("nothing to draw here", t.muted()));
+        let words = match app.data {
+            Some(_) => Line::from(Span::styled("nothing to draw here", t.muted())),
+            None => Line::default(),
+        };
         f.render_widget(Paragraph::new(words).block(b), area);
         return;
     };
@@ -609,6 +613,20 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
         };
         let mut spans = vec![Span::styled(what, t.muted())];
         for (k, v) in [("↑↓", "move"), ("⏎", "done"), ("esc", "cancel")] {
+            spans.push(Span::styled(k, t.accent()));
+            spans.push(Span::styled(format!(" {v}  "), t.muted()));
+        }
+        f.render_widget(Paragraph::new(Line::from(spans)), area);
+        return;
+    }
+    // Nothing read yet: nothing to move in or act on.
+    if app.data.is_none() {
+        let mut keys = vec![("?", "help"), ("q", "quit")];
+        if app.error.is_some() {
+            keys.insert(0, ("r", "try again"));
+        }
+        let mut spans = vec![Span::raw(" ")];
+        for (k, v) in keys {
             spans.push(Span::styled(k, t.accent()));
             spans.push(Span::styled(format!(" {v}  "), t.muted()));
         }

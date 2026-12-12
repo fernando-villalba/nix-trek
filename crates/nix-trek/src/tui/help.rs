@@ -749,14 +749,15 @@ fn all_keys(t: &Theme, nixos: bool) -> Topic {
     }
 }
 
-/// `rebuild`: what rebuilds this machine's config, with sudo.
+/// `rebuild`: what rebuilds this machine's config, with sudo. Also how
+/// many of them, at the start, are about Nix rather than nix-trek.
 fn topics(
     t: &Theme,
     d: Option<&Loaded>,
     hist: &[Profile],
     view: &View,
     rebuild: &str,
-) -> Vec<Topic> {
+) -> (Vec<Topic>, usize) {
     let mut v = match d {
         None => vec![],
         Some(d) => match view {
@@ -788,6 +789,7 @@ fn topics(
             View::Search(_) => vec![nixpkgs(), getting(d), store(d), recipe()],
         },
     };
+    let about_nix = v.len();
     v.push(symbols(t));
     v.push(all_keys(t, d.is_none_or(|d| d.system.nixos)));
     if let Some(d) = d {
@@ -799,7 +801,7 @@ fn topics(
             ));
         }
     }
-    v
+    (v, about_nix)
 }
 
 /// Words wrapped to `w` columns.
@@ -862,7 +864,7 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
     let view = app.level().view.clone();
     let rebuild = commands::rebuild("switch", app.config.as_ref(), app.machine());
     let rebuild = format!("sudo {rebuild}");
-    let topics = topics(&t, app.data.as_deref(), &app.history, &view, &rebuild);
+    let (topics, about_nix) = topics(&t, app.data.as_deref(), &app.history, &view, &rebuild);
     let Some(h) = &mut app.help else { return };
     h.open.resize(topics.len(), false);
     h.selected = h.selected.min(topics.len().saturating_sub(1));
@@ -874,13 +876,17 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
     let mut lines: Vec<Line> = wrap(about, inner).into_iter().map(Line::from).collect();
     lines.push(Line::from(""));
     lines.extend(keys.iter().map(|(k, v)| key_line(&t, k, v)));
-    lines.push(Line::from(""));
-    lines.push(Line::from(Span::styled("new to Nix?", t.heading())));
     h.spans.clear();
     for (i, topic) in topics.into_iter().enumerate() {
-        if topic.title == "Symbols and colours" {
+        // Each heading over its topics, where there are any.
+        let heading = match i {
+            0 if about_nix > 0 => Some("new to Nix?"),
+            i if i == about_nix => Some("about nix-trek"),
+            _ => None,
+        };
+        if let Some(heading) = heading {
             lines.push(Line::from(""));
-            lines.push(Line::from(Span::styled("about nix-trek", t.heading())));
+            lines.push(Line::from(Span::styled(heading, t.heading())));
         }
         let start = lines.len();
         let open = h.open[i];

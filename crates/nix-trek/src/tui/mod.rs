@@ -2158,6 +2158,30 @@ mod tests {
     }
 
     #[test]
+    fn before_the_store_is_read_the_page_says_so_and_nothing_else() {
+        let mut a = app();
+        a.data = None;
+        a.error = Some("the database is locked".into());
+        for (w, h) in [(60, 16), (100, 30)] {
+            let s = render(&mut a, w, h);
+            assert!(s.contains("could not read the store"), "{s}");
+            assert!(!s.contains("nothing to draw here"), "{s}");
+            let bar = s.lines().nth(h as usize - 1).unwrap();
+            assert!(
+                bar.contains("r try again") && !bar.contains("clean up"),
+                "{bar}"
+            );
+            assert!(!s.lines().next().unwrap().contains("could"), "{s}");
+        }
+        press(&mut a, KeyCode::Char('?'));
+        let s = render(&mut a, 100, 30);
+        assert!(
+            !s.contains("new to Nix?") && s.contains("about nix-trek"),
+            "{s}"
+        );
+    }
+
+    #[test]
     fn the_headers_warnings_are_read_whole_at_every_width() {
         let mut l = trek_core::fixture::loaded();
         l.roots_error = Some("cannot connect to the daemon".into());
