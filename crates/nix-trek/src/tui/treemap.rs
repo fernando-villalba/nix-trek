@@ -454,8 +454,30 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
     let mut callout: Option<(Cells, String, String)> = None;
     let mut strips: Vec<Strip> = Vec::new();
     let mut titles: Vec<(usize, usize, usize, &Group)> = Vec::new();
-    for (g, b) in groups.iter().zip(squarify(&sizes, whole)) {
-        let Some(spot) = spot(b, w, h, groups.len() > 1) else {
+    // Each group's share of the map is what its boxes show: laid out by
+    // their totals first, then again by the paths that got a box (or all
+    // of it, where one box stands for everything), so a box is to scale
+    // with every other on the map, not only with those of its group. The
+    // headings and the bottom lines keep the totals.
+    let many = groups.len() > 1;
+    let mut shown = sizes.clone();
+    if many {
+        for (i, (g, b)) in groups.iter().zip(squarify(&sizes, whole)).enumerate() {
+            let Some(spot) = spot(b, w, h, many) else {
+                continue;
+            };
+            let n = arrange(d, g, &spot).0;
+            let named: u64 = g.top[..n]
+                .iter()
+                .map(|&p| d.snapshot.nar_size[p as usize])
+                .sum();
+            if named > 0 {
+                shown[i] = named as f64;
+            }
+        }
+    }
+    for (g, b) in groups.iter().zip(squarify(&shown, whole)) {
+        let Some(spot) = spot(b, w, h, many) else {
             continue;
         };
         let Spot {
