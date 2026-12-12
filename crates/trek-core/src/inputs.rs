@@ -368,17 +368,32 @@ pub(crate) fn ends(branch: &str) -> Option<u64> {
     days_from(&day).map(|d| (d + 1) * DAY)
 }
 
-/// Where flake.nix names an input.
+/// Where flake.nix names an input. `inputs.nixpkgs.follows` inside
+/// another input's block is about that one's nixpkgs: a line of the input's
+/// own comes first, and that only if there is none.
 fn line_of(text: &str, name: &str) -> Option<u32> {
     let quoted = format!("\"{name}\"");
-    let is = |l: &str| {
+    // Some(true): names it, but as what it follows.
+    let names = |l: &str| {
         let l = l.trim_start();
-        let l = l.strip_prefix("inputs.").unwrap_or(l);
-        let rest = l.strip_prefix(name).or_else(|| l.strip_prefix(&quoted));
-        rest.is_some_and(|r| r.trim_start().starts_with(['.', '=']))
+        let (nested, l) = match l.strip_prefix("inputs.") {
+            Some(rest) => (true, rest),
+            None => (false, l),
+        };
+        let rest = l.strip_prefix(name).or_else(|| l.strip_prefix(&quoted))?;
+        let rest = rest.trim_start();
+        let follows = rest
+            .strip_prefix('.')
+            .is_some_and(|r| r.trim_start().starts_with("follows"));
+        rest.starts_with(['.', '=']).then_some(nested && follows)
     };
-    let at = text.lines().position(is)?;
-    Some(at as u32 + 1)
+    let all: Vec<(usize, bool)> = text
+        .lines()
+        .enumerate()
+        .filter_map(|(n, l)| Some((n, names(l)?)))
+        .collect();
+    let (at, _) = all.iter().find(|(_, f)| !f).or(all.first())?;
+    Some(*at as u32 + 1)
 }
 
 /// When what a lock file pins was made, if that's known. Nix writes 0
@@ -567,6 +582,16 @@ pub(crate) mod tests {
             Some(2)
         );
         assert_eq!(line_of("nixpkgs-unstable.url = 1;", "nixpkgs"), None);
+        // Another input's nixpkgs isn't this one's line.
+        let text = "  hm.url = \"x\";\n  hm.inputs.nixpkgs.follows = \"nixpkgs\";\n\
+                    tool = {\n    inputs.nixpkgs.follows = \"nixpkgs\";\n  };\n\
+                    nixpkgs.url = \"y\";\n";
+        assert_eq!(line_of(text, "nixpkgs"), Some(6));
+        // Unless it's all there is: your own input that follows another.
+        assert_eq!(
+            line_of("inputs.nixpkgs.follows = \"x\";", "nixpkgs"),
+            Some(1)
+        );
     }
 
     /// A lock of a kilobyte or so whose lists name lists, `depth` deep and
