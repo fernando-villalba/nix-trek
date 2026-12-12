@@ -962,6 +962,11 @@ fn generation_row<'a>(cx: &RowCtx<'a>, g: &GenRow) -> Line<'a> {
             .unwrap_or_default();
         right.insert(0, (Span::styled(when, t.muted()), MADE_WIDTH));
     }
+    // The first column is right-aligned, so what it doesn't fill is the
+    // words' to use: "2 changes" rather than "2 ch…ges".
+    if let Some((s, cw)) = right.first_mut() {
+        *cw = s.content.width().min(*cw);
+    }
     let used: usize = right.iter().map(|(_, cw)| cw + 2).sum::<usize>() + 16;
     let mut left = vec![
         Span::styled(format!("  {dot} "), style),
@@ -1065,8 +1070,10 @@ fn link_row<'a>(cx: &RowCtx<'a>, link: &Link) -> Line<'a> {
         Link::Cost | Link::CleanNow | Link::Next | Link::Preview(_) | Link::LookForUpdate => {
             unreachable!("drawn by row_line")
         }
+        // Where the whole of it doesn't fit, the part that names the page.
+        Link::Roots if w < 50 => ("every root", plural(d.roots.len() as u64, "root", "roots")),
         Link::Roots => (
-            "every root, and what removing it frees",
+            "every root, and what it frees",
             // As status and help count them: links, not what they lead to.
             plural(d.roots.len() as u64, "root", "roots"),
         ),

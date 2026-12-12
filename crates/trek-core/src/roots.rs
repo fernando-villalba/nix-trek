@@ -88,7 +88,7 @@ impl Category {
         match self {
             Category::SystemGenerations => "system generations",
             Category::ProfileGenerations => "profile generations",
-            Category::Channels => "channels (nixpkgs sources)",
+            Category::Channels => "channels",
             Category::BuildResults => "build results",
             Category::DevShells => "dev shells",
             Category::RunningPrograms => "running programs",

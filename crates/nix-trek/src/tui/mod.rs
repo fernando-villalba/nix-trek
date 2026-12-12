@@ -916,6 +916,21 @@ mod tests {
     }
 
     #[test]
+    fn own_words_fit_whole_at_100_columns() {
+        let mut a = app();
+        press(&mut a, KeyCode::Char('3'));
+        let s = render(&mut a, 100, 30);
+        // Room the size column doesn't use is the words'; what still
+        // doesn't fit is cut where a word ends.
+        assert!(s.contains("current  ~ firefox"), "{s}");
+        assert!(s.contains("booted  the oldest"), "{s}");
+        press(&mut a, KeyCode::Char('4'));
+        let s = render(&mut a, 100, 30);
+        let list: Vec<&str> = s.lines().map(|l| l.split("││").next().unwrap()).collect();
+        assert!(list.iter().all(|l| !l.contains('…')), "{s}");
+    }
+
+    #[test]
     fn c_menu_offers_why_needs_page_and_script() {
         let mut a = app();
         press(&mut a, KeyCode::Enter); // system generations
@@ -2552,10 +2567,7 @@ mod tests {
         assert!(a.toast.is_some());
         let y = a.cursor_y.unwrap() as usize;
         let row = s.lines().nth(y).unwrap();
-        assert!(
-            row.contains("every root, and what removing it frees"),
-            "{s}"
-        );
+        assert!(row.contains("every root"), "{s}");
         assert!(!row.contains('╭') && !row.contains('╰'), "{s}");
     }
 

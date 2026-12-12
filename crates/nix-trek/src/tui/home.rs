@@ -288,21 +288,26 @@ pub fn change_words(t: &Theme, g: &Generation, w: usize) -> Vec<Span<'static>> {
     for (i, (s, style)) in items.into_iter().enumerate() {
         let left = total - i;
         let more = format!("+{left} more");
-        let need = s.width() + 2 + if left > 1 { more.width() } else { 0 };
+        // The last one has nothing after it, so no gap to pay for.
+        let need = match left {
+            1 => s.width(),
+            _ => s.width() + 2 + more.width(),
+        };
         if used + need > w {
             // Shortened at its end, never through the middle of a word.
             if i == 0 && total > 1 {
                 let s = format!("{total} changes");
-                out.push(Span::styled(super::config::cut(&s, w), style));
+                out.push(Span::styled(super::find::cut(&s, w), style));
             } else if i == 0 {
-                out.push(Span::styled(super::config::cut(&s, w), style));
+                out.push(Span::styled(super::find::cut(&s, w), style));
             } else {
                 out.push(Span::styled(more, t.muted()));
             }
             break;
         }
         used += s.width() + 2;
-        out.push(Span::styled(format!("{s}  "), style));
+        let gap = if left > 1 { "  " } else { "" };
+        out.push(Span::styled(format!("{s}{gap}"), style));
     }
     out
 }
