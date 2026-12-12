@@ -704,20 +704,30 @@ struct There {
 }
 
 pub(crate) fn curl(args: &[&str]) -> Result<Vec<u8>, String> {
-    let out = Command::new("curl")
-        .args(args)
-        .stdin(std::process::Stdio::null())
-        .output()
-        .map_err(|e| match e.kind() {
-            std::io::ErrorKind::NotFound => "downloading takes curl, which isn't installed".into(),
-            _ => format!("cannot run curl: {e}"),
-        })?;
+    let out = curl_command(args).output().map_err(cannot_run_curl)?;
     if out.status.success() {
         return Ok(out.stdout);
     }
-    let said = String::from_utf8_lossy(&out.stderr);
+    Err(curl_failed(&out.stderr))
+}
+
+fn curl_command(args: &[&str]) -> Command {
+    let mut cmd = Command::new("curl");
+    cmd.args(args).stdin(std::process::Stdio::null());
+    cmd
+}
+
+fn cannot_run_curl(e: std::io::Error) -> String {
+    match e.kind() {
+        std::io::ErrorKind::NotFound => "downloading takes curl, which isn't installed".into(),
+        _ => format!("cannot run curl: {e}"),
+    }
+}
+
+fn curl_failed(stderr: &[u8]) -> String {
+    let said = String::from_utf8_lossy(stderr);
     let said = crate::roots::printable(said.trim().trim_start_matches("curl: "));
-    Err(format!("couldn't download: {said}"))
+    format!("couldn't download: {said}")
 }
 
 /// Asks about a file without getting it. `None`: it isn't there. A server
@@ -769,10 +779,16 @@ fn headers(text: &str) -> Result<Option<There>, String> {
     }
 }
 
+/// Downloads to a file. nix-trek writes it, not curl, so a full disk or a
+/// folder it may not write to is said in words.
 fn get(url: &str, to: &Path) -> Result<(), String> {
-    let to = to.to_str().ok_or("the cache folder's name isn't text")?;
+    let cannot_write = |e: std::io::Error| {
+        let dir = to.parent().unwrap_or(to);
+        format!("couldn't save the list in {}: {e}", dir.display())
+    };
+    let mut file = File::create(to).map_err(cannot_write)?;
     // Gives up when nothing comes for half a minute, however slow the rest.
-    curl(&[
+    let mut child = curl_command(&[
         "-sSfL",
         "--proto",
         "=https",
@@ -782,11 +798,47 @@ fn get(url: &str, to: &Path) -> Result<(), String> {
         "100",
         "--speed-time",
         "30",
-        "-o",
-        to,
         url,
     ])
-    .map(|_| ())
+    .stdout(std::process::Stdio::piped())
+    .stderr(std::process::Stdio::piped())
+    .spawn()
+    .map_err(cannot_run_curl)?;
+    let poured = pour(child.stdout.take().expect("piped"), &mut file);
+    if let Err(Spill::Writing(e)) = poured {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(cannot_write(e));
+    }
+    let out = child.wait_with_output().map_err(cannot_run_curl)?;
+    if !out.status.success() {
+        return Err(curl_failed(&out.stderr));
+    }
+    poured.map_err(|e| match e {
+        Spill::Reading(e) => format!("couldn't download: {e}"),
+        Spill::Writing(e) => cannot_write(e),
+    })
+}
+
+/// Which side of a copy failed.
+#[derive(Debug)]
+enum Spill {
+    Reading(std::io::Error),
+    Writing(std::io::Error),
+}
+
+/// Copies all of `from` into `to`.
+fn pour(mut from: impl Read, mut to: impl Write) -> Result<(), Spill> {
+    let mut buf = vec![0; 64 * 1024];
+    loop {
+        let n = match from.read(&mut buf) {
+            Ok(0) => return to.flush().map_err(Spill::Writing),
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(Spill::Reading(e)),
+        };
+        to.write_all(&buf[..n]).map_err(Spill::Writing)?;
+    }
 }
 
 // --- reading what came ----------------------------------------------------------------
@@ -1180,6 +1232,34 @@ mod tests {
         let imv =
             |platform| Package::parse(&line("imv", &entry("imv"), None, platform)).elsewhere();
         assert!(imv("aarch64-darwin") && !imv("aarch64-linux"));
+    }
+
+    #[test]
+    fn a_download_that_cant_be_saved_says_why() {
+        // Where nothing can be written, before anything is asked of anyone.
+        let e = get(
+            "https://example.invalid/x",
+            Path::new("/nonexistent-dir/x.part"),
+        )
+        .unwrap_err();
+        assert!(
+            e.starts_with("couldn't save the list in /nonexistent-dir: "),
+            "{e}"
+        );
+        // A disk that fills up is the writing's fault, not the download's.
+        struct Full;
+        impl Write for Full {
+            fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::from_raw_os_error(28))
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        assert!(matches!(pour(&b"data"[..], Full), Err(Spill::Writing(_))));
+        let mut got = Vec::new();
+        pour(&b"data"[..], &mut got).unwrap();
+        assert_eq!(got, b"data");
     }
 
     #[test]
