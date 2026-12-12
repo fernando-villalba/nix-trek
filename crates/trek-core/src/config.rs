@@ -38,8 +38,9 @@ pub enum Missing {
     FlakeNix,
     /// Home Manager's files, when it isn't a part of this config.
     HomeManager,
-    /// What settings come to, and so which seem to do nothing: when only
-    /// what's written could be read.
+    /// What settings come to, and so which seem to do nothing, and what
+    /// they are normally unless NixOS's text says: when only what's written
+    /// could be read.
     Values,
 }
 

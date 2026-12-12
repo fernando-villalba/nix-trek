@@ -477,7 +477,7 @@ What each file of your NixOS config sets.
 | `value.kind` | `bool`, `int`, `string`, `list`, `package`, `null`…; `unknown` when it can't be looked at |
 | `value.text` | at most its first 300 characters; `value.lines` is then how many lines it has in all |
 | `value.items` | a list's, or its first 60 |
-| `missing` | what isn't read: `flake_nix` (modules written straight into flake.nix, when they can't be), `home_manager` (when it isn't part of this config, or its part can't be read), `values` (what settings come to, when only what's written can be read) |
+| `missing` | what isn't read: `flake_nix` (modules written straight into flake.nix, when they can't be), `home_manager` (when it isn't part of this config, or its part can't be read), `values` (what settings come to, and an option's default unless NixOS's `defaultText` gives it, when only what's written can be read) |
 | `problem` | why part of it can't be read, when the rest could; `missing` says which part |
 | `settings[].home` | whose Home Manager sets it; `null` for NixOS. Its options are under `home-manager.users.<name>.` in `options` |
 | `flake` | `null` without one; `problem` says why there are no inputs |

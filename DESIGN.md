@@ -780,6 +780,11 @@ config; it never edits one (`c` has the command).
   place in nixpkgs isn't given: a line of the module system says nothing of
   where the mistake is. With no file to show (an error, a link), the
   details take the file's place too, so the error is read whole at any size.
+  When only part can't, it asks for less: without Home Manager's part, then
+  without what's written in flake.nix, then without what settings come to,
+  and says which part isn't shown. Without what settings come to, "normally"
+  is only NixOS's own text for it (`defaultText`): no default is worked
+  out, as any one may need something built first, which stops Nix outright.
 - It's read again by itself when one of the files is edited (or was while
   it was read). When it can't be read, the error stays, without the page
   jumping, until a reading works: it's read again when a file is edited, and
