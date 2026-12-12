@@ -1225,8 +1225,7 @@ fn step_row<'a>(cx: &RowCtx<'a>, p: &u32, from: &u32, depth: usize) -> Line<'a> 
             Span::raw(report::describe_holder(d, i)),
         ],
         None => {
-            let deepest = if w < 70 { 4 } else { 8 };
-            let indent = "  ".repeat(1 + depth.clamp(1, deepest));
+            let indent = " ".repeat(step_indent(depth, w));
             vec![
                 Span::raw(indent),
                 Span::styled("└ ", t.muted()),
@@ -1239,6 +1238,15 @@ fn step_row<'a>(cx: &RowCtx<'a>, p: &u32, from: &u32, depth: usize) -> Line<'a> 
         vec![(Span::raw(bytes(s.nar_size[*p as usize])), 9)],
         w,
     )
+}
+
+/// How far in a route's step `depth` starts: two more each step, while a
+/// name of 24 and the size column still fit in `w`; past that, as far in as
+/// the last that fit, which only routes deeper than a narrow list has room
+/// for reach.
+fn step_indent(depth: usize, w: usize) -> usize {
+    let deepest = (w.saturating_sub(2 + 24 + 9 + 2) / 2).max(1);
+    2 + 2 * depth.clamp(1, deepest)
 }
 
 fn recipe_row<'a>(cx: &RowCtx<'a>, p: &u32, result: &Option<u64>) -> Line<'a> {
@@ -1335,5 +1343,16 @@ mod tests {
         let view = View::NeedsAll(base.clone());
         let line = needs_heading(&t, &d, &view, &base, 2_941, 120).to_string();
         assert!(line.contains("all 2,940"), "{line}");
+    }
+
+    #[test]
+    fn a_long_route_keeps_stepping_in_on_a_narrow_list() {
+        // A list 58 columns wide, as at 60x45 or 137x41: ten steps in.
+        let at: Vec<usize> = (1..=10).map(|d| step_indent(d, 58)).collect();
+        assert!(at.windows(2).all(|p| p[1] > p[0]), "{at:?}");
+        // Names keep 24 columns and the size its 9.
+        assert!(step_indent(10, 58) + 2 + 24 + 9 <= 58 + 2);
+        // Very narrow: as far in as fits, never past.
+        assert_eq!(step_indent(30, 40), step_indent(31, 40));
     }
 }
