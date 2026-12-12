@@ -909,7 +909,9 @@ config; it never edits one (`c` has the command).
   told by a file's time changing, not by it being later than the clock: a
   file can carry a time still to come (unpacked, or made where the clock is
   ahead).
-- Names that start the same, three or more in a row, share a heading.
+- Names that start the same, two or more in a row, share a heading
+  (`services.locate` over `enable` and `package`). Three were the rule
+  first, which left a pair looking like two unrelated lines.
 
 ### ¹ Overview: the store at a glance
 

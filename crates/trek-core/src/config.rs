@@ -314,7 +314,7 @@ impl File {
         let mut out = Vec::new();
         let mut i = 0;
         while i < names.len() {
-            let first = names.get(i..i + 3).unwrap_or_default();
+            let first = names.get(i..i + 2).unwrap_or_default();
             let same = |k: usize| first.iter().all(|n| n.len() > k + 1 && n[k] == first[0][k]);
             let n = match first.is_empty() {
                 true => 0,
@@ -986,7 +986,12 @@ mod tests {
         assert_eq!(f.groups(), [(1, 3, "u.u.a".to_string())]);
         let f = file(&["a.\"b.c\".d", "a.\"b.c\".e", "a.\"b.c\".f"]);
         assert_eq!(f.groups(), [(0, 3, "a.\"b.c\"".to_string())]);
-        assert!(file(&["a.b.c", "a.b.d"]).groups().is_empty());
+        // Two are enough (services.locate.enable and .package).
+        assert_eq!(
+            file(&["a.b.c", "a.b.d"]).groups(),
+            [(0, 2, "a.b".to_string())]
+        );
+        assert!(file(&["a.b.c"]).groups().is_empty());
     }
 
     #[test]
