@@ -94,9 +94,14 @@ impl Watcher {
     /// profile made with `nix develop --profile ./dev` sits in a project,
     /// where editors and Git change files all the time.
     pub fn follow(&mut self, roots: &[Root]) {
+        // A dev shell's profile is one too.
+        let shell = |r: &Root| {
+            r.kind == crate::roots::RootKind::DevShell
+                && crate::roots::profile_of(&r.link).is_some()
+        };
         self.profiles = roots
             .iter()
-            .filter(|r| crate::report::generation_of(&r.kind).is_some())
+            .filter(|r| crate::report::generation_of(&r.kind).is_some() || shell(r))
             .flat_map(|r| {
                 let profile = crate::roots::profile_of(&r.link);
                 [Some(r.link.as_str()), profile].into_iter().flatten()
@@ -204,6 +209,22 @@ mod tests {
             .map(PathBuf::from)
             .into();
         assert_eq!(w.profiles, want);
+    }
+
+    #[test]
+    fn a_dev_shells_profile_is_followed() {
+        let dir = std::env::temp_dir().join(format!("trek-devwatch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let env = dir.join(format!("{}-hello-env", "a".repeat(32)));
+        std::fs::write(&env, "declare -x HOME").unwrap();
+        let link = "/home/me/proj/dev-1-link";
+        let r = crate::roots::classify(link, env.display().to_string(), &Default::default());
+        assert_eq!(r.kind, crate::roots::RootKind::DevShell);
+        let mut w = Watcher::new(Path::new("/nowhere/db.sqlite"));
+        w.follow(&[r]);
+        let want: BTreeSet<PathBuf> = ["/home/me/proj/dev", link].map(PathBuf::from).into();
+        assert_eq!(w.profiles, want);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

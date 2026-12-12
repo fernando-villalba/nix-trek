@@ -590,7 +590,12 @@ definition of `environment.systemPackages`, the file it is in.
   points at, and is soon forgotten. So does a link a build was told to make
   by another name (`-o image.tar.gz`): any link into the store in your home,
   outside hidden folders (where tools such as Home Manager keep theirs),
-  counts as a build result of its folder. Ticking a project removes its
+  counts as a build result of its folder. A profile `nix develop
+  --profile ./dev` made is a dev shell, not a profile of packages: its
+  generations point at one file (`…-env`), never a folder, and it isn't
+  where profiles are kept. Its generations' links go; `dev` itself, a
+  link to them rather than into the store, stays, pointing at nothing.
+  Ticking a project removes its
   links with `rm`, and nothing else of its: only symbolic links into the
   store, in folders you own, looked at again just before. Any that has
   become something else stops the step before it starts. It's the first

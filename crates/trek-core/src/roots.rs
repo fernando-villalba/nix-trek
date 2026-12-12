@@ -45,8 +45,8 @@ pub enum RootKind {
     CurrentHome,
     /// A `result` link left by `nix build` or `nix-build`.
     BuildResult,
-    /// A development shell kept by direnv, devenv or devbox. (`nix develop
-    /// --profile` makes a profile.)
+    /// A development shell kept by direnv, devenv, devbox or `nix develop
+    /// --profile`.
     DevShell,
     /// Held by a running program.
     RunningProgram,
@@ -359,9 +359,9 @@ pub fn classify(link: &str, target: String, ctx: &Context) -> Root {
         return root;
     }
     // A dev shell's own profile is no history to go back to.
-    let shell = SHELLS.iter().any(|d| link.contains(d));
+    let dir = path.parent().unwrap_or(Path::new("/"));
+    let shell = SHELLS.iter().any(|d| link.contains(d)) || dev_profile(dir, &root.target);
     if let Some((profile, generation)) = generation_link(file).filter(|_| !shell) {
-        let dir = path.parent().unwrap_or(Path::new("/"));
         root.current = std::fs::read_link(dir.join(profile))
             .ok()
             .and_then(|t| t.file_name().map(|f| f == file))
@@ -410,6 +410,18 @@ fn home_manager_roots(link: &Path) -> bool {
 /// Folders dev shell tools keep their roots in: a project's own, or, for
 /// direnv's `direnv_layout_dir`, one per project under `layouts`.
 pub(crate) const SHELLS: [&str; 4] = ["/.direnv/", "/.devenv/", "/.devbox/", "/direnv/layouts/"];
+
+/// A profile `nix develop --profile` made: its generations are the shell's
+/// environment, one file (`…-hello-2.12.2-env`), where a profile of
+/// packages is a folder. Only outside the folders profiles of packages are
+/// kept in, where nothing else makes those.
+fn dev_profile(dir: &Path, target: &str) -> bool {
+    let standard = dir.starts_with("/nix/var/nix/profiles")
+        || dir.to_string_lossy().contains("/.local/state/nix/profiles");
+    !standard
+        && target.ends_with("-env")
+        && std::fs::symlink_metadata(target).is_ok_and(|m| m.is_file())
+}
 
 /// A link a build was told to make by another name (`-o image.tar.gz`): in
 /// a folder of your home, and not a hidden one, where tools keep theirs
@@ -638,6 +650,35 @@ mod tests {
         ] {
             assert_eq!(classify(link, t(), &c).kind, RootKind::DevShell, "{link}");
         }
+    }
+
+    #[test]
+    fn nix_develop_keeps_a_dev_shell_in_a_profile() {
+        let c = ctx();
+        let dir = std::env::temp_dir().join(format!("trek-devprofile-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join(format!("{}-hello-2.12.2-env", "a".repeat(32)));
+        std::fs::write(&file, "declare -x HOME").unwrap();
+        let folder = dir.join(format!("{}-hello-env", "b".repeat(32)));
+        std::fs::create_dir_all(&folder).unwrap();
+        let (file, folder) = (file.to_string_lossy(), folder.to_string_lossy());
+        let kind = |link: &str, target: &str| classify(link, target.to_string(), &c).kind;
+        assert_eq!(
+            kind("/home/alice/proj/p/dev-1-link", &file),
+            RootKind::DevShell
+        );
+        // A profile of packages, set with nix-env -p, is a folder.
+        assert!(matches!(
+            kind("/home/alice/proj/p/dev-1-link", &folder),
+            RootKind::ProfileGeneration { .. }
+        ));
+        // Where profiles of packages are kept, it's one.
+        let yours = "/home/alice/.local/state/nix/profiles/dev-1-link";
+        assert!(matches!(
+            kind(yours, &file),
+            RootKind::ProfileGeneration { .. }
+        ));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
