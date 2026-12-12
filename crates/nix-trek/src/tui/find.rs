@@ -260,8 +260,14 @@ pub fn row(t: &Theme, l: &Packages, i: usize, why: &Why, here: bool, w: usize) -
     } else {
         ("○", t.muted())
     };
-    let tag = if here { "in your store" } else { "" };
-    let room = w.saturating_sub(4 + if here { tag.width() + 2 } else { 0 });
+    // What would stop it, where "in your store" goes when it's here.
+    let warning = p.warnings().into_iter().find(|w| w.refused);
+    let (tag, tag_style) = match (here, warning) {
+        (true, _) => ("in your store".to_string(), t.live()),
+        (false, Some(w)) => (format!("▲ {}", w.tag), t.warn()),
+        (false, None) => (String::new(), t.live()),
+    };
+    let room = w.saturating_sub(4 + if tag.is_empty() { 0 } else { tag.width() + 2 });
     // Names line up what's said about them, unless they're long.
     let col = (room * 2 / 5).clamp(18, 44);
     let attr = ellipsize(p.attr, room);
@@ -287,7 +293,7 @@ pub fn row(t: &Theme, l: &Packages, i: usize, why: &Why, here: bool, w: usize) -
     // To the edge, for the highlight.
     let used = 4 + left + tag.width();
     spans.push(Span::raw(" ".repeat(w.saturating_sub(used))));
-    spans.push(Span::styled(tag, t.live()));
+    spans.push(Span::styled(tag, tag_style));
     Line::from(spans)
 }
 
@@ -328,18 +334,8 @@ pub fn card(
     if !p.about.is_empty() {
         say(&format!("{}.", p.about.trim_end_matches('.')), Style::new());
     }
-    for (is, what) in [
-        (p.elsewhere(), "Not made for this kind of machine."),
-        (p.broken(), "Marked broken: it probably won't build."),
-        (
-            p.insecure(),
-            "Nix refuses it by default: it has known security holes.",
-        ),
-        (p.unfree(), "Not free software: Nix asks you to allow that."),
-    ] {
-        if is {
-            say(&format!("▲ {what}"), t.warn());
-        }
+    for w in p.warnings() {
+        say(&format!("▲ {}", w.said), t.warn());
     }
     out.push(Line::from(""));
     // By name and version: another build of them can't be told apart.
@@ -444,9 +440,23 @@ pub fn ways_panel(f: &mut Frame, app: &App, area: Rect) {
     ]);
     let b = block(t, title).title_bottom(foot);
     let inner = b.inner(area);
-    let (w, room) = (inner.width as usize, inner.height as usize);
+    let (w, mut room) = (inner.width as usize, inner.height as usize);
     f.render_widget(Clear, area);
     f.render_widget(b, area);
+    // What would stop the commands working, first: on a small screen this
+    // is all there is of the details. (That it isn't free, they say.)
+    let mut out: Vec<Line> = Vec::new();
+    for warning in l.get(i).warnings().iter().filter(|w| w.refused) {
+        let said = wrap(&format!("▲ {}", warning.said), w);
+        out.extend(
+            said.into_iter()
+                .map(|s| Line::from(Span::styled(s, t.warn()))),
+        );
+    }
+    if !out.is_empty() && room > out.len() + 2 {
+        out.push(Line::from(""));
+    }
+    room = room.saturating_sub(out.len());
     let ways = app.ways();
     let groups = |ways: &[Way]| {
         let mut g: Vec<&str> = ways.iter().map(|w| w.group).collect();
@@ -464,7 +474,6 @@ pub fn ways_panel(f: &mut Frame, app: &App, area: Rect) {
     let what = |x: &Way| wrap(&x.shown.what, w - 2);
     let said: usize = ways.iter().map(|x| what(x).len() + 1).sum();
     let explained = room >= lines + groups(&ways) * 2 + said;
-    let mut out: Vec<Line> = Vec::new();
     let mut last = "";
     for way in &ways {
         if headed && way.group != last {

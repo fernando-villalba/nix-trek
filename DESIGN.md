@@ -733,7 +733,9 @@ can look for it.
   ready to copy: run it once, a shell, your profile, a line for NixOS,
   nix-darwin or Home Manager. What "run it" runs: the command looked for,
   else the main one, else the one called like the package, else the only
-  one; a package with several and none of those has nothing to run. They suit the machine: older commands
+  one; a package with several and none of those has nothing to run. One
+  Nix would refuse (broken, insecure, made for other machines) says so on
+  its row, where "in your store" goes, and above its commands. They suit the machine: older commands
   without flakes, the extra words for non-free software.
 - **Limits**: the index leaves out packages Nix's public server doesn't
   have, mostly non-free ones (their names are still found), and describes

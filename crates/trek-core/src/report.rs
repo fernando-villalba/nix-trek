@@ -1262,6 +1262,9 @@ pub struct FindPackage {
     /// Made for other kinds of machine.
     pub unsupported: bool,
     pub install: Vec<FindInstall>,
+    /// The flags above, said for people (the JSON has the flags).
+    #[serde(skip)]
+    pub warnings: Vec<crate::nixpkgs::Warning>,
 }
 
 #[derive(Debug, Serialize)]
@@ -1352,6 +1355,7 @@ pub fn find_doc(l: &Loaded, list: Option<&crate::nixpkgs::Packages>, query: &str
             broken: p.broken(),
             insecure: p.insecure(),
             unsupported: p.elsewhere(),
+            warnings: p.warnings(),
             install: crate::commands::ways(&l.system, &p, command.as_deref(), None)
                 .into_iter()
                 .filter_map(|w| {

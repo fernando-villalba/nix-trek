@@ -102,6 +102,52 @@ impl<'a> Package<'a> {
     pub fn elsewhere(&self) -> bool {
         self.flags.contains('p')
     }
+
+    /// What may stop it from working here, the worst first.
+    pub fn warnings(&self) -> Vec<Warning> {
+        let all = [
+            (
+                self.elsewhere(),
+                "not for this machine",
+                "Not made for this kind of machine.",
+                true,
+            ),
+            (
+                self.broken(),
+                "broken",
+                "Marked broken: it probably won't build.",
+                true,
+            ),
+            (
+                self.insecure(),
+                "insecure",
+                "Nix refuses it by default: it has known security holes.",
+                true,
+            ),
+            (
+                self.unfree(),
+                "not free",
+                "Not free software: Nix asks you to allow that.",
+                false,
+            ),
+        ];
+        all.into_iter()
+            .filter(|w| w.0)
+            .map(|(_, tag, said, refused)| Warning { tag, said, refused })
+            .collect()
+    }
+}
+
+/// Something that may stop a package from working here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Warning {
+    /// A few words, for a list: "broken".
+    pub tag: &'static str,
+    /// A sentence.
+    pub said: &'static str,
+    /// Nix refuses it even with the commands offered; non-free software
+    /// only needs the word that they already have.
+    pub refused: bool,
 }
 
 /// Why a package came up.

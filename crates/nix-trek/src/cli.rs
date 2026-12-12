@@ -520,17 +520,18 @@ pub fn find(doc: &report::FindDoc, p: &Painter, plain: bool) -> String {
             Some(c) => format!("has the command {c}"),
             None => f.description.clone(),
         };
-        let here = if f.here == Some(true) {
-            "  (in your store)"
-        } else {
-            ""
+        // What would stop it, where "in your store" goes when it's here.
+        let refused = f.warnings.iter().find(|w| w.refused);
+        let tag = match (f.here == Some(true), refused) {
+            (true, _) => p.paint(Token::Live, "  (in your store)"),
+            (false, Some(w)) => p.paint(Token::Warn, format!("  ▲ {}", w.tag)),
+            (false, None) => String::new(),
         };
         let _ = writeln!(
             o,
-            "  {}  {}{}",
+            "  {}  {}{tag}",
             pad(&label(f), w),
             p.paint(Token::Muted, ellipsize(&why, 70)),
-            p.paint(Token::Live, here)
         );
     }
     more(&mut o, doc.packages.len().min(12), doc.packages_total);
@@ -540,6 +541,9 @@ pub fn find(doc: &report::FindDoc, p: &Painter, plain: bool) -> String {
             "\n{}",
             p.paint(Token::Heading, format!("to get {}", f.attr))
         );
+        for w in &f.warnings {
+            let _ = writeln!(o, "  {}", p.paint(Token::Warn, format!("▲ {}", w.said)));
+        }
         for i in &f.install {
             let _ = writeln!(o, "  {}", p.paint(Token::Muted, &i.how));
             let _ = writeln!(o, "    {}", i.command);
@@ -1851,6 +1855,23 @@ mod tests {
         let s = cleanup(&d, Some(0), &p, false);
         assert!(!s.contains("--older-than"), "{s}");
         assert!(s.contains("only if ticked in the app"), "{s}");
+    }
+
+    #[test]
+    fn find_says_what_would_stop_a_package() {
+        let l = trek_core::fixture::loaded();
+        let list = trek_core::nixpkgs::Packages::sample();
+        let doc = report::find_doc(&l, Some(&list), "xnest");
+        let p = Painter {
+            color: false,
+            truecolor: false,
+        };
+        let s = find(&doc, &p, false);
+        let row = s.lines().find(|l| l.contains("xnest 1.0")).unwrap();
+        assert!(row.ends_with("▲ not for this machine"), "{s}");
+        let to_get = s.split("to get xnest").nth(1).unwrap();
+        let first = to_get.lines().nth(1).unwrap();
+        assert_eq!(first, "  ▲ Not made for this kind of machine.", "{s}");
     }
 
     #[test]

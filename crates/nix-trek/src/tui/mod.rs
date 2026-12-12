@@ -1074,6 +1074,22 @@ mod tests {
     }
 
     #[test]
+    fn search_says_what_would_stop_a_package() {
+        let mut a = search_for("xnest");
+        while !matches!(a.selected_row(), Some(app::Row::Found(..))) {
+            press(&mut a, KeyCode::Down);
+        }
+        let s = render(&mut a, 137, 41);
+        let row = s.lines().find(|l| l.contains("○ xnest 1.0")).unwrap();
+        assert!(row.contains("▲ not for this machine"), "{s}");
+        // Small: there's no room for the details, but this stays.
+        for (w, h) in [(60, 16), (80, 24)] {
+            let s = render(&mut a, w, h);
+            assert!(s.contains("▲ Not made for this kind"), "{w}x{h}:\n{s}");
+        }
+    }
+
+    #[test]
     fn search_shows_both_and_says_what_you_have() {
         // ripgrep 14 is in the fixture's store; the list has 15.
         let mut a = search_for("ripgrep");
