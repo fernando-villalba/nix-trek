@@ -2324,6 +2324,31 @@ mod tests {
     }
 
     #[test]
+    fn the_command_menu_says_what_it_leaves_out() {
+        let mut a = app();
+        press(&mut a, KeyCode::Char('1'));
+        press(&mut a, KeyCode::Char('c'));
+        let s = render(&mut a, 60, 16);
+        let lines: Vec<&str> = s.lines().collect();
+        // Commands below: counted on the rule.
+        let rule = lines.iter().position(|l| l.contains("more ─")).expect(&s);
+        // The list over it ends on a command, not on a heading.
+        assert!(
+            lines[rule - 1].contains("  nix ") || lines[rule - 1].contains("▸"),
+            "{s}"
+        );
+        // What the command does: whole, or "…" where it's cut.
+        let foot = lines.iter().position(|l| l.contains("↑↓ choose")).unwrap();
+        let words: Vec<&str> = lines[rule + 1..foot].to_vec();
+        let last = words
+            .iter()
+            .rev()
+            .find(|l| !l.trim_matches(['│', ' ']).is_empty());
+        let whole = |l: &&&str| l.trim_end_matches(['│', ' ']).ends_with(['.', ')', '…']);
+        assert!(last.is_some_and(|l| whole(&l)), "{s}");
+    }
+
+    #[test]
     fn an_inspector_cut_short_says_there_is_more() {
         let mut a = app();
         press(&mut a, KeyCode::Char('3'));

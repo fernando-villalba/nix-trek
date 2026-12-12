@@ -4,7 +4,7 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Modifier;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Clear, Paragraph, Wrap};
+use ratatui::widgets::{Clear, Paragraph};
 use trek_core::commands::{self, Shown};
 use trek_core::format::ellipsize;
 use trek_core::load::Loaded;
@@ -88,15 +88,6 @@ pub(super) fn path_to_copy(app: &App) -> Option<String> {
         Row::Found(i, _) => Some(app.packages()?.get(*i).attr.to_string()),
         r => r.path().map(|p| d.snapshot.full_path(p)),
     }
-}
-
-/// Rows `lines` take when wrapped to `w` columns (word wrapping can take a
-/// little more; the caller leaves a spare row).
-pub(super) fn wrapped_rows(lines: &[Line], w: usize) -> usize {
-    lines
-        .iter()
-        .map(|l| l.width().max(1).div_ceil(w.max(1)))
-        .sum()
 }
 
 /// One `nix-trek …` command, as the menu shows it.
@@ -576,6 +567,8 @@ pub(super) fn draw_command(f: &mut Frame, t: &Theme, m: &CommandMenu, area: Rect
     let w = 84.min(area.width.saturating_sub(4));
     let inner = w.saturating_sub(4) as usize;
     let mut list: Vec<Line> = Vec::new();
+    // Which of those lines are commands, not headings or gaps.
+    let mut items: Vec<bool> = Vec::new();
     // The selected line, and its group's heading.
     let (mut at, mut head) = (0, 0);
     let mut group = "";
@@ -583,6 +576,7 @@ pub(super) fn draw_command(f: &mut Frame, t: &Theme, m: &CommandMenu, area: Rect
         if it.group != group {
             if !group.is_empty() {
                 list.push(Line::from(""));
+                items.push(false);
             }
             group = &it.group;
             if i <= m.selected {
@@ -590,7 +584,9 @@ pub(super) fn draw_command(f: &mut Frame, t: &Theme, m: &CommandMenu, area: Rect
             }
             let name = ellipsize(group, inner);
             list.push(Line::from(Span::styled(name, t.heading())));
+            items.push(false);
         }
+        items.push(true);
         let cmd = it
             .shown
             .command
@@ -612,10 +608,14 @@ pub(super) fn draw_command(f: &mut Frame, t: &Theme, m: &CommandMenu, area: Rect
             Line::from(Span::raw(text))
         });
     }
+    // Wrapped here, so what is cut is known to the row.
     let explain = |short| {
-        m.current()
-            .map(|c| command_details(t, &c.shown, inner, short))
-            .unwrap_or_default()
+        let lines = m
+            .current()
+            .map(|c| command_details(t, &c.shown, inner, short));
+        let lines = lines.unwrap_or_default().into_iter();
+        let lines = lines.flat_map(|l| super::inspector::wrap_line(l, inner, 0));
+        lines.collect::<Vec<Line>>()
     };
     let can_copy = m.current().is_some_and(|c| c.shown.command.is_some());
     let mut foot = vec![
@@ -636,16 +636,15 @@ pub(super) fn draw_command(f: &mut Frame, t: &Theme, m: &CommandMenu, area: Rect
     const FEW: usize = 4;
     let room = (area.height.saturating_sub(2) as usize).saturating_sub(2);
     let rest = room.saturating_sub(2);
-    let rows = |d: &[Line]| wrapped_rows(d, inner) + 1;
+    let rows = |d: &[Line]| d.len() + 1;
     let mut details = explain(false);
     let mut few = list.len().min(FEW);
     if rows(&details) > rest.saturating_sub(few) {
         details = explain(true);
         few = list.len().min(2);
     }
-    let words = rows(&details).min(rest.saturating_sub(few));
-    let cut = rows(&details) > words;
-    let shown = list.len().min(rest.saturating_sub(words));
+    let mut words = rows(&details).min(rest.saturating_sub(few));
+    let mut shown = list.len().min(rest.saturating_sub(words));
     let h = (shown + words + 4) as u16;
     let popup = Rect {
         x: area.x + (area.width - w) / 2,
@@ -675,20 +674,37 @@ pub(super) fn draw_command(f: &mut Frame, t: &Theme, m: &CommandMenu, area: Rect
         _ if at - head < shown => head.min(list.len() - shown),
         _ => at + 1 - shown,
     };
+    // A heading or a gap at the bottom with nothing under it: its row goes
+    // to what the command does.
+    while shown > 0 && !items[skip + shown - 1] {
+        shown -= 1;
+        words += 1;
+    }
     let seen: Vec<Line> = list.into_iter().skip(skip).take(shown).collect();
+    let hidden = items[skip + shown..].iter().filter(|&&i| i).count();
     part(f, shown, Paragraph::new(seen));
-    let rule = Line::from(Span::styled("─".repeat(inner), t.border()));
-    part(f, 1, Paragraph::new(rule));
-    if cut {
+    let mut rule = vec![];
+    let mut used = 0;
+    if hidden > 0 {
+        let more = format!("↓ {hidden} more ");
+        used = more.width();
+        rule.push(Span::styled(more, t.muted()));
+    }
+    rule.push(Span::styled(
+        "─".repeat(inner.saturating_sub(used)),
+        t.border(),
+    ));
+    part(f, 1, Paragraph::new(Line::from(rule)));
+    if rows(&details) > words {
         let words = words.saturating_sub(1);
-        part(f, words, Paragraph::new(details).wrap(Wrap { trim: false }));
+        part(f, words, Paragraph::new(details));
         part(
             f,
             1,
             Paragraph::new(Line::from(Span::styled("…", t.muted()))),
         );
     } else {
-        part(f, words, Paragraph::new(details).wrap(Wrap { trim: false }));
+        part(f, words, Paragraph::new(details));
     }
     part(f, 1, Paragraph::new(Line::from(foot)));
 }
