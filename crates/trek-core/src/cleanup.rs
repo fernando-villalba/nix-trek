@@ -663,6 +663,68 @@ fn menu_caught_up(notes: &Path) {
     }
 }
 
+/// What writes the boot menu. With GRUB, a specialisation's own
+/// `switch-to-configuration boot` makes it the default entry (as
+/// `nixos-rebuild boot --specialisation` does) and the system's makes the
+/// plain one the default: so the one that is the default now writes it
+/// again, or a cleanup would change what the machine starts.
+/// systemd-boot's default doesn't depend on which one writes the menu.
+fn menu_switch(l: &Loaded) -> String {
+    let profile = "/nix/var/nix/profiles/system";
+    let grub = std::fs::read("/run/current-system/bin/switch-to-configuration")
+        .is_ok_and(|s| String::from_utf8_lossy(&s).contains("install-grub"));
+    let specs: Vec<(String, String)> = match std::fs::read_dir(format!("{profile}/specialisation"))
+    {
+        Ok(dir) if grub => dir
+            .flatten()
+            .filter_map(|e| {
+                let to = std::fs::canonicalize(e.path()).ok()?;
+                Some((
+                    e.file_name().to_string_lossy().into_owned(),
+                    to.to_string_lossy().into_owned(),
+                ))
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    let menu = std::fs::read_to_string("/boot/grub/grub.cfg").ok();
+    let running = l.system.current_system.as_deref();
+    match default_specialisation(menu.as_deref(), running, &specs) {
+        Some(name) => format!("{profile}/specialisation/{name}/bin/switch-to-configuration"),
+        None => SWITCH.into(),
+    }
+}
+
+/// Which specialisation GRUB's menu starts by default, by the `init=` of
+/// its first entry. When the menu can't be read (a FAT /boot only root
+/// reads) or picks its entry otherwise (`saved_entry`), the specialisation
+/// that runs, since starting it by default is the likelier reason it does.
+fn default_specialisation(
+    menu: Option<&str>,
+    running: Option<&str>,
+    specs: &[(String, String)],
+) -> Option<String> {
+    let named = |path: &str| {
+        specs
+            .iter()
+            .find(|(_, to)| to == path)
+            .map(|(name, _)| name.clone())
+    };
+    let first_init = menu.and_then(|m| {
+        let fixed = m.lines().all(|l| {
+            let l = l.trim();
+            !l.starts_with("set default=") || matches!(l, "set default=0" | "set default=\"0\"")
+        });
+        let at = m.find("init=")? + "init=".len();
+        let path = m[at..].split_whitespace().next()?;
+        fixed.then(|| path.strip_suffix("/init").unwrap_or(path).to_string())
+    });
+    match first_init {
+        Some(path) => named(&path),
+        None => named(running?),
+    }
+}
+
 /// The lines a step that failed said, kept from its start.
 const SAID_KEPT: usize = 3;
 
@@ -802,7 +864,7 @@ fn plan_full(
                 "bring the boot menu up to date"
             }
             .into(),
-            argv: vec![SWITCH.into(), "boot".into()],
+            argv: vec![menu_switch(l), "boot".into()],
             sudo: !l.system.is_root,
             by_path,
         });
@@ -1338,6 +1400,47 @@ mod tests {
         ));
         assert_eq!(runs_elsewhere(&l), None);
         assert_eq!(runs_elsewhere(&fixture::loaded()), None);
+    }
+
+    #[test]
+    fn grub_keeps_starting_the_specialisation_it_starts() {
+        let specs = [(
+            "gpu".to_string(),
+            "/nix/store/s-nixos-system-spec".to_string(),
+        )];
+        let menu = |init: &str| {
+            format!(
+                "set default=0\nmenuentry \"NixOS - Default\" {{\n  linux /kernels/k init={init}/init loglevel=4\n}}\n\
+                 menuentry \"NixOS - gpu\" {{\n  linux /kernels/k init=/nix/store/s-nixos-system-spec/init\n}}\n"
+            )
+        };
+        let plain = "/nix/store/p-nixos-system-3";
+        let spec = "/nix/store/s-nixos-system-spec";
+        // The menu says which: the specialisation, or the plain one, whatever runs.
+        assert_eq!(
+            default_specialisation(Some(&menu(spec)), Some(plain), &specs),
+            Some("gpu".into())
+        );
+        assert_eq!(
+            default_specialisation(Some(&menu(plain)), Some(spec), &specs),
+            None
+        );
+        // Unreadable, or a saved entry: what runs.
+        assert_eq!(
+            default_specialisation(None, Some(spec), &specs),
+            Some("gpu".into())
+        );
+        assert_eq!(default_specialisation(None, Some(plain), &specs), None);
+        let saved = menu(plain).replace("set default=0", "set default=\"${saved_entry}\"");
+        assert_eq!(
+            default_specialisation(Some(&saved), Some(spec), &specs),
+            Some("gpu".into())
+        );
+        // No specialisations (or not GRUB): the system's own.
+        assert_eq!(
+            default_specialisation(Some(&menu(spec)), Some(spec), &[]),
+            None
+        );
     }
 
     #[test]
