@@ -552,29 +552,24 @@ definition of `environment.systemPackages`, the file it is in.
   `?dir=` then goes down from there), and flake.lock is read beside the
   flake.nix found; with none, nix-trek says so before Nix copies anything
   (`flake::folder`).
-- **Offline, really.** `--offline` alone still lets Nix fetch what isn't
-  here, so every read of your config (Config, Installed, the rebuild
-  preview and an update's "now") also gets proxies on a closed port and Git
-  only local repos: a config that needs something not on this machine yet
-  fails at once and says what, and that `nixos-rebuild dry-build` gets it.
-  Nothing it reads can leave the machine either.
-- **Unless you say so** (2026-12-12). A read that failed only for something
-  to download offers "fetch what it needs and read again" (Config,
-  Installed; `--fetch` on `nix-trek config` and `installed`). A flake's
-  missing inputs are fetched by `nix flake archive`, which reads only the
-  lock file, and the read stays offline: it is impure, and an impure read
-  with the network open could send what it reads anywhere. What a flake
-  fetches while it's read (a `fetchTarball`, not an input) isn't fetched:
-  the message says `nixos-rebuild dry-build` gets it. A config of channels
-  is read once with the network, as `nixos-rebuild` reads it: it has no
-  pure way in, and that's the one exception (asked for, once).
-  Either way nothing is refreshed that was fetched before, and nothing asks
-  on the terminal (no Git or ssh prompt). While it fetches, the page says
-  so. Copying
-  the command was tedious when you just wanted the page. Nix can't say how
-  much it fetches before it starts, so the offer says what, not how much.
-  The lock file stays as it was (`--no-write-lock-file`); reads after are
-  offline again.
+- **Offline first, then what it needs** (2026-12-12). Every read of your
+  config (Config, Installed, the rebuild preview and an update's "now") is
+  tried offline first: `--offline` alone still lets Nix fetch what isn't
+  here, so it also gets proxies on a closed port and Git only local repos.
+  That's quick, and nothing is fetched that's already here. A read that
+  failed only for something not on this machine yet is read again at once,
+  by itself, letting Nix download it, as a rebuild would: asking first was
+  only a button to press for what Nix does anyway. A flake's missing inputs
+  are fetched by `nix flake archive`, which reads only the lock file, and
+  the read stays offline: it is impure, and an impure read with the
+  network open could send what it reads anywhere. What a flake fetches
+  while it's read (a `fetchTarball`, not an input) isn't fetched: the
+  message says `nixos-rebuild dry-build` gets it. A config of channels is
+  read again with the network, as `nixos-rebuild` reads it. Either way
+  nothing is refreshed that was fetched before, and nothing asks on the
+  terminal (no Git or ssh prompt); the lock file stays as it was
+  (`--no-write-lock-file`). With no network, it fails at once and says
+  what it needed.
 - **Errors say what to do** for the usual ones (`installed::explain`): a
   file Git doesn't know (`git add`, or, if Git ignores it, that it does), a
   repo that isn't yours (`safe.directory`), a file Nix can't copy from a

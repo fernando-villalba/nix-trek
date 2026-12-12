@@ -209,9 +209,6 @@ fn installed_rows(facts: &Facts) -> Listing {
     // Selectable, so the inspector shows all of it.
     if let Asked::Failed(e) = facts.asked {
         rows.push(Row::Said(format!("couldn't read your config: {e}")));
-        if trek_core::installed::needs_download(e) {
-            rows.push(Row::Link(Link::FetchAndRead));
-        }
         rows.push(Row::Link(Link::ReadConfig));
     } else if let Some(e) = facts.no_switches {
         rows.push(Row::Said(format!(

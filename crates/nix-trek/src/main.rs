@@ -50,8 +50,6 @@ OPTIONS
   --json            print JSON (schema 1) instead of text
   --build           needs and closure only: what it takes to build it, not to run it
   --no-config       installed only: don't read the config, so it can't say who asked
-  --fetch           installed, config: let Nix download what reading your config
-                    needs (it says what), this once; reads are offline otherwise
   --rebuild         preview only: what your own edits would change, without updating
   --release         preview only: the newest NixOS release, rather than yours
   --cost            preview only: also what it would download and compile
@@ -103,11 +101,9 @@ enum Cmd {
     Status {
         watch: bool,
     },
-    /// `config`: read it, to say who asked for what. `fetch`: let Nix
-    /// download what reading it needs.
+    /// `config`: read it, to say who asked for what.
     Installed {
         config: bool,
-        fetch: bool,
     },
     Find {
         query: String,
@@ -143,9 +139,7 @@ enum Cmd {
         build: bool,
     },
     Impact(String),
-    Config {
-        fetch: bool,
-    },
+    Config,
     Settings,
     Help,
     Version,
@@ -162,9 +156,8 @@ struct Args {
 
 fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
     use lexopt::prelude::*;
-    const OF_ONE_COMMAND: [&str; 11] = [
+    const OF_ONE_COMMAND: [&str; 10] = [
         "watch",
-        "fetch",
         "build",
         "no-config",
         "yes",
@@ -237,15 +230,9 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
         "status" => Cmd::Status {
             watch: given("watch"),
         },
-        "installed" => {
-            let (config, fetch) = (!given("no-config"), given("fetch"));
-            if fetch && !config {
-                return Err(
-                    "--fetch is for reading your config, which --no-config leaves out".into(),
-                );
-            }
-            Cmd::Installed { config, fetch }
-        }
+        "installed" => Cmd::Installed {
+            config: !given("no-config"),
+        },
         "find" => {
             let query = words.by_ref().collect::<Vec<_>>().join(" ");
             let update = given("update");
@@ -319,9 +306,7 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
             what: what()?,
             build: given("build"),
         },
-        "config" => Cmd::Config {
-            fetch: given("fetch"),
-        },
+        "config" => Cmd::Config,
         "settings" => Cmd::Settings,
         // Help is one page: `help roots` is on it too.
         "help" => {
@@ -559,12 +544,12 @@ fn main() -> ExitCode {
     }
     let done = match args.cmd {
         Cmd::Help | Cmd::Version => unreachable!("answered before reading the settings"),
-        Cmd::Config { fetch } => Ok(your_config(&run, fetch)),
+        Cmd::Config => Ok(your_config(&run)),
         Cmd::Settings => Ok(show_settings(&run)),
         Cmd::Tui => Ok(open_app(run)),
         Cmd::Status { watch: true } => Ok(watch_status(&run)),
         Cmd::Status { watch: false } => status(&run),
-        Cmd::Installed { config, fetch } => installed(&run, config, fetch),
+        Cmd::Installed { config } => installed(&run, config),
         Cmd::Find { query, update } => find(&run, &query, update),
         Cmd::Preview { kind, cost } => Ok(preview(&run, kind, cost)),
         Cmd::Compare { profile, a, b } => compare(&run, profile.as_deref(), a, b),
@@ -610,15 +595,7 @@ fn no_config(nixos: bool, doing: &str) -> String {
     }
 }
 
-/// What a read that needs a download says, with the way to let it.
-fn with_fetch(said: String, cmd: &str) -> String {
-    match trek_core::installed::needs_download(&said) {
-        true => format!("{said} Or let Nix download it for this read: nix-trek {cmd} --fetch"),
-        false => said,
-    }
-}
-
-fn your_config(run: &Run, fetch: bool) -> ExitCode {
+fn your_config(run: &Run) -> ExitCode {
     let nixos = std::path::Path::new("/etc/NIXOS").exists();
     let Some(config) = trek_core::installed::find_config(run.settings.get("flake"), nixos) else {
         return run.fail("no_config", &no_config(nixos, READING));
@@ -626,8 +603,7 @@ fn your_config(run: &Run, fetch: bool) -> ExitCode {
     // From flake.lock alone: there even when Nix can't read the config.
     let flake = trek_core::inputs::Flake::read(&config);
     run.progress("reading your config: this can take a few seconds…");
-    let read = trek_core::config::read_config_with(&config, fetch);
-    let read = read.map_err(|e| with_fetch(e, "config"));
+    let read = trek_core::config::read_config(&config);
     run.progress("");
     match read {
         Ok(yours) => {
@@ -764,15 +740,14 @@ fn status(run: &Run) -> Result<ExitCode, ExitCode> {
     Ok(code)
 }
 
-fn installed(run: &Run, config: bool, fetch: bool) -> Result<ExitCode, ExitCode> {
+fn installed(run: &Run, config: bool) -> Result<ExitCode, ExitCode> {
     use trek_core::installed;
     let l = run.load_with_roots()?;
     let flake = run.settings.get("flake");
     let config = match config.then(|| installed::find_config(flake, l.system.nixos)) {
         Some(Some(c)) => {
             run.progress("reading your config, to say who asked for what…");
-            let read =
-                installed::read_config_with(&c, fetch).map_err(|e| with_fetch(e, "installed"));
+            let read = installed::read_config(&c);
             run.progress("");
             Some(read)
         }
@@ -1382,10 +1357,7 @@ mod tests {
         );
         assert_eq!(
             cmd("installed --no-config"),
-            Cmd::Installed {
-                config: false,
-                fetch: false
-            }
+            Cmd::Installed { config: false }
         );
         assert_eq!(
             cmd("needs --build hello"),

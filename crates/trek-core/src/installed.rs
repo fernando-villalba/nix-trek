@@ -484,14 +484,17 @@ impl Evaluated {
     }
 }
 
-/// Has Nix evaluate the config, read-only and offline: nothing is built or
-/// downloaded. Takes seconds.
+/// Has Nix evaluate the config, read-only: nothing is built. Takes
+/// seconds. Read offline first; if that needs something that isn't here,
+/// Nix downloads it and it is read again, as a rebuild would.
 pub fn read_config(config: &Config) -> Result<Origins, String> {
-    read_config_with(config, false)
+    match read_config_with(config, false) {
+        Err(e) if needs_download(&e) => read_config_with(config, true),
+        r => r,
+    }
 }
 
-/// The same, letting Nix download what it needs (`downloads`): only when
-/// asked, after a read that said what it needs.
+/// The same, letting Nix download what it needs (`downloads`).
 pub fn read_config_with(config: &Config, downloads: bool) -> Result<Origins, String> {
     // A flake's read is offline either way: only its inputs are fetched.
     let offline = !downloads || matches!(config, Config::Flake { .. });
@@ -617,12 +620,13 @@ pub(crate) struct Reader<'a> {
     config: &'a Config,
     /// `None` for `Config::File`.
     pub flake: Option<crate::flake::Resolved>,
-    /// Nix may download what the read needs: only when asked, this once.
+    /// Nix may download what the read needs: after an offline read said
+    /// it needs something.
     pub downloads: bool,
 }
 
 impl<'a> Reader<'a> {
-    /// `downloads`: Nix may download what reading it needs, this once.
+    /// `downloads`: Nix may download what reading it needs.
     /// For a flake, what it needs is fetched first, purely (`flake::
     /// fetch_inputs`), and the read stays offline: it is impure, to read
     /// the flake from its folder, and an impure read with the network open
@@ -799,8 +803,8 @@ pub(crate) fn explain(config: &Config, error: &str, offline: bool) -> String {
     }
     if let Some(url) = needs.filter(|_| offline) {
         return format!(
-            "it needs {}, {NOT_HERE}, and nix-trek doesn't download anything to read it \
-             unless you say so. `nixos-rebuild dry-build{of}` gets it too.",
+            "it needs {}, {NOT_HERE}, and it couldn't be downloaded (is the network \
+             up?). `nixos-rebuild dry-build{of}` gets it too.",
             printable(&url)
         );
     }

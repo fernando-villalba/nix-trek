@@ -393,7 +393,8 @@ latest nixpkgs is and, if there is a newer one, has Nix download it and read
 your config against it. `--release` previews the newest NixOS release
 instead, and `--unstable` NixOS unstable. `--rebuild` previews a rebuild
 with the nixpkgs you have, so what your own edits would change: it compares
-with what is running, and downloads nothing. `--cost` fills in `cost`: what
+with what is running, and downloads only what your edited config needs
+that isn't on this machine yet. `--cost` fills in `cost`: what
 it would take.
 
 ```json

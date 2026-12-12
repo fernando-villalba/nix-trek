@@ -10,7 +10,7 @@ use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
-use trek_core::config::{File, Idle, Setting, Value, YourConfig, plain_text, read_config_with};
+use trek_core::config::{File, Idle, Setting, Value, YourConfig, plain_text, read_config};
 use trek_core::format::{ago, ellipsize, plural};
 use trek_core::inputs::{Copies, Flake, Input, Worry};
 use trek_core::installed::Config;
@@ -31,8 +31,6 @@ pub struct Page {
     /// doesn't jump while it's read again.
     pub error: Option<String>,
     pub reading: bool,
-    /// The reading under way may download what it needs (asked for).
-    pub fetching: bool,
     /// When the last reading began.
     pub tried: Option<SystemTime>,
     /// The times on the files known then: after a failure, one edited since
@@ -205,12 +203,6 @@ impl App {
 
     /// Reads it, or reads it again.
     pub(super) fn read_settings(&mut self) {
-        self.read_settings_with(false);
-    }
-
-    /// `downloads`: Nix may download what it needs, this once (asked for
-    /// after a read said what it needs).
-    pub(super) fn read_settings_with(&mut self, downloads: bool) {
         let Some(config) = self.config.clone() else {
             return;
         };
@@ -218,10 +210,9 @@ impl App {
             return;
         }
         self.yours.begin(SystemTime::now());
-        self.yours.fetching = downloads;
         let tx = self.tx.clone();
         std::thread::spawn(move || {
-            let read = read_config_with(&config, downloads);
+            let read = read_config(&config);
             let _ = tx.send(Msg::Settings(Box::new(read)));
         });
         self.rebuild_rows();
@@ -432,11 +423,8 @@ pub fn rows(page: &Page, no_config: &str, ask: bool, fold: bool) -> Vec<Row> {
         rows.push(Row::Said(e.clone()));
         // While it's read again, what it says then is the next thing.
         if page.reading {
-            rows.push(Row::Note(reading_note(page).into()));
+            rows.push(Row::Note(READING.into()));
         } else {
-            if trek_core::installed::needs_download(e) {
-                rows.push(Row::Link(Link::FetchAndRead));
-            }
             rows.push(Row::Link(Link::ReadConfig));
         }
         rows.push(Row::Note(String::new()));
@@ -487,7 +475,7 @@ pub fn rows(page: &Page, no_config: &str, ask: bool, fold: bool) -> Vec<Row> {
             rows.extend(no_config_rows(no_config, "say where yours is:"));
         } else if page.reading && page.error.is_none() {
             gap(&mut rows);
-            rows.push(Row::Note(reading_note(page).into()));
+            rows.push(Row::Note(READING.into()));
         } else if page.error.is_none() && ask {
             gap(&mut rows);
             rows.push(Row::Link(Link::ReadConfig));
@@ -559,14 +547,8 @@ pub fn kept_note(page: &Page) -> String {
     }
 }
 
-/// What a reading under way says: one that downloads first can take a
-/// while, and says so.
-fn reading_note(page: &Page) -> &'static str {
-    match page.fetching {
-        true => "fetching what it needs, then reading it…",
-        false => "reading your config…",
-    }
-}
+/// What a reading under way says.
+const READING: &str = "reading your config…";
 
 /// The width of the names.
 pub fn name_width(w: usize) -> usize {

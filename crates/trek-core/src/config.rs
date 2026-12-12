@@ -512,13 +512,19 @@ fn item_lines(lists: &crate::syntax::Lists, s: &Setting) -> Vec<u32> {
     lines
 }
 
-/// Has Nix read it. Takes a second or so; builds and downloads nothing.
+/// Has Nix read it. Takes a second or so; builds nothing. Read offline
+/// first; if that needs something that isn't here, Nix downloads it and it
+/// is read again, as a rebuild would (`read_config_with`).
 pub fn read_config(config: &Config) -> Result<YourConfig, String> {
-    read_config_with(config, false)
+    let needs = |p: &Option<String>| p.as_deref().is_some_and(crate::installed::needs_download);
+    match read_config_with(config, false) {
+        Err(e) if crate::installed::needs_download(&e) => read_config_with(config, true),
+        Ok(c) if needs(&c.problem) => read_config_with(config, true).or(Ok(c)),
+        r => r,
+    }
 }
 
-/// The same, letting Nix download what it needs: only when asked, after
-/// a read that said what it needs (`installed::needs_download`).
+/// The same, letting Nix download what it needs (`downloads`).
 pub fn read_config_with(config: &Config, downloads: bool) -> Result<YourConfig, String> {
     // A flake's read is offline either way: only its inputs are fetched.
     let offline = !downloads || matches!(config, Config::Flake { .. });

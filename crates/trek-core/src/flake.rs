@@ -152,7 +152,7 @@ pub(crate) fn no_network(c: &mut Command) {
     quiet_fetch(c);
 }
 
-/// What a read keeps even when Nix may download (asked for): only what is
+/// What a read keeps even when Nix may download: only what is
 /// missing is fetched, what was fetched before isn't refreshed (a config
 /// given as `github:me/cfg` stays the one you had), and nothing asks for a
 /// password or a host key on the terminal, which the app has.
@@ -173,7 +173,7 @@ pub(crate) fn quiet_fetch(c: &mut Command) {
     }
 }
 
-/// Fetches a flake's inputs that aren't here (asked for, after a read said
+/// Fetches a flake's inputs that aren't here (after an offline read said
 /// it needs one): `nix flake archive`, which evaluates only the top of
 /// flake.nix, purely, never your config, so nothing of yours can go
 /// anywhere. All its inputs, not only the one named; with no lock file, or

@@ -777,17 +777,37 @@ pub(crate) fn look(
     check: &Check,
     target: Option<&Target>,
 ) -> Result<Look, String> {
-    let error = match evaluate(config, check, target, true) {
+    let offline = target.is_none_or(|t| t.kind == Kind::Rebuild);
+    let mut downloads = false;
+    let error = match evaluate(config, check, target, true, false) {
         Ok(l) => return Ok(l),
+        // Read offline, it needs something that isn't here (an edited
+        // config's new input): Nix gets it, and it's read again, as a
+        // rebuild would.
+        Err(e)
+            if offline
+                && crate::installed::needs_download(&crate::installed::explain(
+                    config, &e, true,
+                )) =>
+        {
+            downloads = true;
+            if let Config::Flake { dir, .. } = config {
+                crate::flake::fetch_inputs(dir)
+                    .map_err(|f| crate::installed::explain(config, &f, true))?;
+            }
+            match evaluate(config, check, target, true, true) {
+                Ok(l) => return Ok(l),
+                Err(e) => e,
+            }
+        }
         Err(e) => e,
     };
-    let offline = target.is_none_or(|t| t.kind == Kind::Rebuild);
     let said = crate::installed::explain(config, &error, offline);
     if is_fetching(&error) {
         return Err(said);
     }
     // NixOS's own checks can be what fails. The rest is still worth knowing.
-    let mut l = evaluate(config, check, target, false).map_err(|_| said.clone())?;
+    let mut l = evaluate(config, check, target, false, downloads).map_err(|_| said.clone())?;
     l.problems.push(said);
     Ok(l)
 }
@@ -797,6 +817,7 @@ fn evaluate(
     check: &Check,
     target: Option<&Target>,
     checks: bool,
+    downloads: bool,
 ) -> Result<Look, String> {
     let whole = target.is_some_and(|t| t.kind == Kind::Rebuild);
     // An update downloads another nixpkgs. Your config as it is needs
@@ -837,6 +858,7 @@ fn evaluate(
             _ if other.is_some() && !impure => {
                 cmd.args(["--option", "connect-timeout", "20"]);
             }
+            Config::File if downloads => crate::flake::quiet_fetch(&mut cmd),
             Config::File => crate::flake::no_network(&mut cmd),
             // What --impure lets it read can't then leave the machine.
             Config::Flake { .. } => crate::flake::offline(&mut cmd),
