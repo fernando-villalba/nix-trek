@@ -327,7 +327,6 @@ pub fn holder_doc(l: &Loaded, i: usize) -> HolderDoc {
     }
 }
 
-/// "system, generation 3 (current)" for the most telling link of a holder.
 /// The link that says most about a holder: a generation link over
 /// `/run/current-system`, which over anything else.
 pub fn best_root(l: &Loaded, i: usize) -> &Root {
@@ -377,6 +376,7 @@ fn generations_held(l: &Loaded, i: usize) -> Vec<(String, u32)> {
         .collect()
 }
 
+/// A holder in a few words: "system, generation 3 (current system)".
 pub fn describe_holder(l: &Loaded, i: usize) -> String {
     let h = &l.analysis.holders[i];
     let best = best_root(l, i);

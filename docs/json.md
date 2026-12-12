@@ -1,14 +1,14 @@
 # JSON output
 
-Every command takes `--json`. The documents are a public contract for
-scripts, agents and desktop widgets.
+Every command but `--help` and `--version` takes `--json`. The documents
+are a public contract for scripts, agents and desktop widgets.
 
 ## The rules
 
 - **Every document has `"schema": 1`.** New fields may appear at any time.
   Renaming or removing a field means `schema: 2`. Every document (not an
   error) also has `nix_trek_version`, and `generated_at`: when it was made,
-  in Unix seconds. The examples below leave those two out.
+  in Unix seconds. Some examples below leave those two out.
 - **Raw numbers.** Sizes in bytes, times in Unix seconds. Format them
   yourself; nix-trek never sends `"1.2 GiB"`.
 - **The same words as the screen.** `frees_alone_bytes`, `garbage_bytes`,
@@ -47,11 +47,13 @@ add up to `store.bytes`.
   "generated_at": 1796863211,
   "system": {
     "os": "linux", "nixos": true, "nix_version": "2.31.5",
-    "nix_command_enabled": true,
+    "nix_command_enabled": true, "flakes_enabled": true,
     "keep_derivations": true, "keep_outputs": false, "auto_optimise_store": false,
     "is_root": false,
     "current_system": "/nix/store/w27g…-nixos-system-nix-trek-…",
-    "booted_system": "/nix/store/sd5q…-nixos-system-nix-trek-…"
+    "booted_system": "/nix/store/sd5q…-nixos-system-nix-trek-…",
+    "reboot_pending": false,
+    "boot": {"path": "/boot", "free_bytes": 402653184, "kernel_bytes": 52428800}
   },
   "provenance": {
     "store_source": "database", "fallback_reason": null,
@@ -90,6 +92,10 @@ add up to `store.bytes`.
 | `breakdown[].bucket` | `only` (one kind of root; see `category`), `shared`, or `garbage` |
 | `breakdown[].category` | `system_generations`, `profile_generations`, `channels`, `build_results`, `dev_shells`, `running_programs`, `other` |
 | `system_generation` | NixOS only: generation numbers of `/run/current-system` and `/run/booted-system`, and `profile`: the one the system profile points to, which NixOS starts at the next restart (not `current` after `nixos-rebuild boot`; `null` when the profile can't be read). `switched_since_boot`: they differ (true after any `nixos-rebuild switch`). `reboot_pending`: their kernel, initrd, kernel modules or kernel parameters differ, so only a reboot applies the change |
+| `system.flakes_enabled` | your Nix settings allow flakes; without, `nixpkgs#hello` is refused, so the commands shown use other forms |
+| `system.reboot_pending` | part of the running system only applies after a reboot (as `system_generation.reboot_pending`) |
+| `system.boot` | the boot partition, when it has one of its own (NixOS): `free_bytes`, and `kernel_bytes`, what a new kernel and initrd take; otherwise `null` |
+| `provenance.store_source` | `database` (Nix's database, read-only) or `nix_command` (`nix path-info`, slower); `fallback_reason` says why it isn't the database when it was meant to be |
 | `roots.hidden` | roots held by running programs that Nix hides from normal users (`{censored}`). They still count; `--sudo` names them on Linux (on macOS Nix doesn't, even to root, and `limits` says so) |
 | `provenance.*_read_at` | when each source was read. Sources are read in parallel, not atomically; running-program roots go stale fastest |
 | `warnings[].kind` | `roots_unavailable` (the store's size is right; every kept/garbage number is not), `gc_available`, `reboot_pending` |
@@ -125,7 +131,7 @@ Every GC root, grouped by the store path it keeps alive.
       "target": "/nix/store/w27g…-nixos-system-nix-trek-…",
       "name": "nixos-system-nix-trek-lxc-25.11.12484.b6018f87da91",
       "category": "system_generations",
-      "description": "system, generation 3 (current)",
+      "description": "system, generation 3 (current system)",
       "frees_alone_bytes": 137363456, "frees_alone_paths": 67,
       "closure_bytes": 1181116006, "closure_paths": 555,
       "held_elsewhere": false,
@@ -150,6 +156,8 @@ Every GC root, grouped by the store path it keeps alive.
 | `unresolved` | roots whose target isn't in the store: a running program's (`running_program`) is something Nix is building or fetching right now; any other is a stale link |
 | `held_elsewhere` | another root also keeps the target, so these links free nothing |
 | `links[].kind` | `system_generation`, `current_system`, `booted_system`, `profile_generation`, `channels_generation`, `home_manager_generation`, `current_home` (Home Manager's own root for the generation in use), `build_result`, `dev_shell`, `running_program`, `nix_cache`, `other` |
+| `links[].generation`, `links[].profile` | for a generation's link: its number, and for a profile's or channels' generation, which profile, in words: `your profile`, `root's channels`, `default (system-wide)`, or its folder (`~/dev/profile`) |
+| `description` | the holder in a few words: its kind, generation numbers, and `(current system)`, `(running)` or `(starts next)` for a system generation that is |
 | `links[].attribution` | `known` (Nix's naming says so), `inferred` (guessed from the name: `result`, `.direnv`), `unknown` |
 | `links[].process` | for running programs, when it can be read (Linux, `--sudo`) |
 
@@ -171,7 +179,7 @@ argument can be a store path, a path inside one, a symlink into the store
   "closure_bytes": 199229440, "closure_paths": 22,
   "came_from": {"kind": "cache", "cache": "cache.nixos.org"},
   "garbage": false,
-  "held_by": [ { "description": "system, generation 3 (current)", "…": "a holder, as in roots" } ],
+  "held_by": [ { "description": "system, generation 3 (current system)", "…": "a holder, as in roots" } ],
   "direct_users": [ {"path": "/nix/store/…-git-2.51.2", "name": "git-2.51.2", "size_bytes": 56540160} ],
   "frees_if_holders_removed_bytes": 910201376,
   "frees_if_holders_removed_paths": 2582,
@@ -222,9 +230,9 @@ from one of them, and what uses it directly.
   "schema": 1, "nix_trek_version": "0.1.0", "generated_at": 1796899696,
   "path": "/nix/store/5zq1…-zlib-1.3.2", "name": "zlib-1.3.2", "size_bytes": 147080,
   "garbage": false,
-  "kept_by": [ { "description": "system, generation 6 (current)", "…": "a holder, as in roots" } ],
+  "kept_by": [ { "description": "system, generation 6 (current system)", "…": "a holder, as in roots" } ],
   "held_directly_by": { "description": "zlib-1.3.2 (in use)", "…": "a holder, or null" },
-  "route_from": { "description": "system, generation 6 (current)", "…": "a holder, or null when garbage" },
+  "route_from": { "description": "system, generation 6 (current system)", "…": "a holder, or null when garbage" },
   "shortest_route": [
     {"path": "/nix/store/7ylb…-nixos-system-…", "name": "nixos-system-…", "size_bytes": 16076},
     {"path": "/nix/store/…-systemd-258.7", "name": "systemd-258.7", "size_bytes": 34000000},
@@ -410,6 +418,7 @@ it would take.
 | `previewed`, `preview` | `null` when there was nothing to preview |
 | `outcome` | what the preview comes to: `would_not_build` (`problems` says why), `nothing` (a rebuild gives what is running, or an update the same packages), `listed` (what would change is listed) or `unnamed` (the system would change, but in nothing nix-trek can name: a user, a group or a startup script, say); `null` with no preview |
 | `changes[].old`, `.new` | `null`: not there before, or gone after |
+| `preview.old_version`, `.new_version` | NixOS's version before and after, as `nixos-version` prints it: with `--rebuild` that's the system's label, which starts with any `system.nixos.tags` (`lxc-25.11…`) |
 | `preview.machine` | which of a flake's machines it is about; `null` with channels |
 | `changes[].origin` | what asks for it, as in `installed`; `null` when that isn't known |
 | `changes[].yours` | your config asks for it; `null` when that isn't known |
@@ -504,12 +513,13 @@ What each file of your NixOS config sets.
 | `settings[].idle` | why it seems to do nothing: `"not_now"`, `{"overruled": [files]}` or `{"off": "services.nginx.enable"}`; otherwise `null` |
 | `settings[].as_normal` | it's set to the option's default, and nothing of yours says it beats another (`mkForce`, or another line of yours) |
 | `value.kind` | `bool`, `int`, `string`, `list`, `package`, `null`…; `unknown` when it can't be looked at |
-| `value.text` | at most its first 300 characters; `value.lines` is then how many lines it has in all |
+| `value.text` | at most its first 300 characters; `value.lines` is then how many lines it has in all. A list's `text` is how many items it has (`"2"`) |
 | `value.items` | a list's, or its first 60 |
 | `missing` | what isn't read: `flake_nix` (modules written straight into flake.nix, when they can't be), `home_manager` (when it isn't part of this config, or its part can't be read), `values` (what settings come to, and an option's default unless NixOS's `defaultText` gives it, when only what's written can be read) |
 | `problem` | why part of it can't be read, when the rest could; `missing` says which part |
 | `settings[].home` | whose Home Manager sets it; `null` for NixOS. Its options are under `home-manager.users.<name>.` in `options` |
 | `flake` | `null` without one; `problem` says why there are no inputs |
+| `options.*.off` | the switch above it that is off (`services.nginx.enable` for `services.nginx.virtualHosts`), so what it sets does nothing; otherwise `null` |
 | `inputs[].worry` | `ended` (a NixOS release that gets no more updates), `old` (a nixpkgs from over 60 days ago) or `null` |
 | `copies` | what there are several versions of; `instead` is the line for flake.nix that makes do with yours |
 | `options.*.value` | what it comes to once every file has had its say; `null` unless it's simple |
@@ -586,11 +596,36 @@ roots in `kept_by` (running programs aside), so removing all of them, and
 nothing else, lets gc delete it. Running programs count as one root:
 `running_programs` lists those that use any of it, and when it is not empty
 every path in the group is used by at least one of them. Paths kept by one
-root are not listed: they are that root's `frees_alone` in `roots`.
+root are not listed: they are that root's `frees_alone` in `roots`. Nor
+are paths only running programs keep: when two or more programs share
+them, they are in no program's `frees_alone` either, and are freed only
+once all of those programs have stopped.
 
 `shared_bytes` here is what two or more *roots* keep. In `status` it's what
 two or more *kinds* of root keep, so it's less: four system generations are
 one kind.
+
+## `nix-trek settings --json`
+
+nix-trek's own settings, and where each came from.
+
+```json
+{
+  "schema": 1, "nix_trek_version": "0.1.0", "generated_at": 1796899696,
+  "file": "/home/me/.config/nix-trek/config.toml",
+  "settings": [
+    {"key": "color", "env": "NIX_TREK_COLOR", "value": "never", "origin": "config file"},
+    {"key": "flake", "env": "NIX_TREK_FLAKE", "value": "", "origin": "default"}
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `file` | the config file in use; `null` when there is none |
+| `settings[].key` | its name in the config file; the flag is `--<key>` |
+| `settings[].env` | the environment variable that sets it |
+| `settings[].origin` | where `value` came from: `flag`, `environment`, `config file` or `default` |
 
 ## Plain text (piped)
 
@@ -599,7 +634,7 @@ raw bytes, one record per line.
 
 ```
 $ nix-trek roots | sort -n | tail -3
-137363456	1181116006	system_generations	/nix/store/w27g…	system, generation 3 (current)
+137363456	1181116006	system_generations	/nix/store/w27g…	system, generation 3 (current system)
 ```
 
 Fields: frees-alone bytes, closure bytes, category, target, description.
