@@ -189,19 +189,6 @@ pub struct Dominators {
     pub rpo: Vec<u32>,
 }
 
-/// Computes immediate dominators with the Cooper–Harvey–Kennedy iterative
-/// algorithm ("A Simple, Fast Dominance Algorithm", 2001). Node `v`
-/// dominates `w` when every path from `root` to `w` passes through `v`.
-pub fn dominators(g: &Csr, root: u32) -> Dominators {
-    let preds = g.reversed();
-    dominators_with(
-        g.len(),
-        root,
-        |v| g.succ(v),
-        |v, f| preds.succ(v).iter().for_each(|&p| f(p)),
-    )
-}
-
 /// Dominators from a virtual root, node `g.len()`, that points at every node
 /// in `starts`. `preds` must be `g.reversed()`; passing it in lets callers
 /// that already have it avoid building a second copy of the graph.
@@ -231,6 +218,9 @@ pub fn dominators_from(g: &Csr, preds: &Csr, starts: &[u32]) -> Dominators {
     )
 }
 
+/// Immediate dominators with the Cooper–Harvey–Kennedy iterative algorithm
+/// ("A Simple, Fast Dominance Algorithm", 2001). Node `v` dominates `w` when
+/// every path from `root` to `w` passes through `v`.
 fn dominators_with<'a>(
     n: usize,
     root: u32,
@@ -303,6 +293,17 @@ fn dominators_with<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Dominators from a single real root, to check `dominators_from` against.
+    fn dominators(g: &Csr, root: u32) -> Dominators {
+        let preds = g.reversed();
+        dominators_with(
+            g.len(),
+            root,
+            |v| g.succ(v),
+            |v, f| preds.succ(v).iter().for_each(|&p| f(p)),
+        )
+    }
 
     #[test]
     fn csr_drops_self_edges_and_duplicates() {
