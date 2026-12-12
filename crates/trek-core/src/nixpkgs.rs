@@ -185,19 +185,29 @@ impl Packages {
     pub fn search(&self, query: &str, limit: usize) -> (Vec<Hit>, usize) {
         let query = crate::store::pasted(query).map_or(query, crate::store::name_of);
         let q = query.trim().to_lowercase();
-        let words: Vec<&str> = q.split_whitespace().collect();
+        let words: Vec<String> = q.split_whitespace().map(String::from).collect();
         if words.is_empty() {
             return (vec![], 0);
+        }
+        // "ripgrep-15.1.0", as the store spells it, is also a name and its
+        // version.
+        let split: Vec<String> = words.iter().flat_map(|w| name_and_version(w)).collect();
+        let mut tries = vec![Try::new(words)];
+        if split.len() > tries[0].words.len() {
+            tries.push(Try::new(split));
         }
         let mut found: Vec<(u32, bool, usize, usize)> = Vec::new();
         let mut low = String::new();
         for i in 0..self.len() {
             lower(self.line(i), &mut low);
-            if !words.iter().all(|w| low.contains(w)) {
+            if !tries
+                .iter()
+                .any(|t| t.words.iter().all(|w| low.contains(w)))
+            {
                 continue;
             }
             let p = Package::parse(&low);
-            if let Some((rank, _)) = rank(&p, &q, &words) {
+            if let Some((rank, _)) = fit(&tries, &p) {
                 // Of several alike, the plainest: one that says what it is,
                 // and has the shortest name.
                 found.push((rank, p.about.is_empty(), p.attr.len(), i));
@@ -212,7 +222,7 @@ impl Packages {
         let hits = found.into_iter().filter_map(|(_, _, _, index)| {
             let mut low = String::new();
             lower(self.line(index), &mut low);
-            let (_, fit) = rank(&Package::parse(&low), &q, &words)?;
+            let (_, fit) = fit(&tries, &Package::parse(&low))?;
             let why = match fit {
                 Fit::Name => Why::Name,
                 Fit::About => Why::About,
@@ -242,6 +252,62 @@ fn lower(s: &str, into: &mut String) {
     }
 }
 
+/// `ripgrep-15.1.0` → `ripgrep`, `15.1.0`; anything else as it is.
+fn name_and_version(word: &str) -> Vec<String> {
+    match crate::history::package(word) {
+        (name, version) if !name.is_empty() && !version.is_empty() => vec![name, version],
+        _ => vec![word.to_string()],
+    }
+}
+
+/// One way to read the words of a search.
+struct Try {
+    q: String,
+    words: Vec<String>,
+    /// The words that aren't a version, for a package whose version starts
+    /// with the others: "firefox 146" is firefox at 146.0.
+    named: Option<(String, Vec<String>, Vec<String>)>,
+}
+
+impl Try {
+    fn new(words: Vec<String>) -> Try {
+        let (versions, names): (Vec<String>, Vec<String>) = words
+            .iter()
+            .cloned()
+            .partition(|w| w.starts_with(|c: char| c.is_ascii_digit()));
+        // A version alone is not a name.
+        let named =
+            (!versions.is_empty() && !names.is_empty()).then(|| (names.join(" "), names, versions));
+        Try {
+            q: words.join(" "),
+            words,
+            named,
+        }
+    }
+
+    fn fit<'a>(&self, p: &Package<'a>) -> Option<(u32, Fit<'a>)> {
+        if let Some((q, names, versions)) = &self.named
+            && versions.iter().all(|v| version_starts(p.version, v))
+            && let Some(r) = rank(p, q, names)
+        {
+            return Some(r);
+        }
+        rank(p, &self.q, &self.words)
+    }
+}
+
+/// How well the first reading of the words that fits does.
+fn fit<'a>(tries: &[Try], p: &Package<'a>) -> Option<(u32, Fit<'a>)> {
+    tries.iter().find_map(|t| t.fit(p))
+}
+
+/// `15.1.0` starts with `15` and `15.1`, not with `1`.
+fn version_starts(version: &str, v: &str) -> bool {
+    version
+        .strip_prefix(v)
+        .is_some_and(|rest| !rest.starts_with(|c: char| c.is_ascii_digit()))
+}
+
 /// `Why`, before there is a point in copying it.
 enum Fit<'a> {
     Name,
@@ -251,7 +317,7 @@ enum Fit<'a> {
 
 /// How well a package (in lower case) fits, 0 the best. `None` when the
 /// words are only in its version.
-fn rank<'a>(p: &Package<'a>, q: &str, words: &[&str]) -> Option<(u32, Fit<'a>)> {
+fn rank<'a>(p: &Package<'a>, q: &str, words: &[String]) -> Option<(u32, Fit<'a>)> {
     let parts = attr_parts(p.attr);
     let last = parts.last().map_or(p.attr, |l| l.trim_matches('"'));
     // A Python library called `requests` is not what `requests` gives you
@@ -284,20 +350,20 @@ fn rank<'a>(p: &Package<'a>, q: &str, words: &[&str]) -> Option<(u32, Fit<'a>)> 
     if let Some(c) = command(&|c| c.starts_with(q)) {
         return Some((50 + nested, Fit::Command(c)));
     }
-    if words.iter().all(|w| p.attr.contains(w)) {
+    if words.iter().all(|w| p.attr.contains(w.as_str())) {
         return Some((60 + nested, Fit::Name));
     }
-    if words.iter().all(|w| p.name.contains(w)) {
+    if words.iter().all(|w| p.name.contains(w.as_str())) {
         return Some((65 + nested, Fit::Name));
     }
     if let Some(c) = command(&|c| c.contains(q)) {
         return Some((70 + nested, Fit::Command(c)));
     }
-    let said = |w: &&str| p.attr.contains(*w) || p.about.contains(*w);
+    let said = |w: &String| p.attr.contains(w.as_str()) || p.about.contains(w.as_str());
     if words.iter().all(said) {
         // Whole words first: "git" is not in "digital".
         let all: Vec<&str> = p.about.split(|c: char| !c.is_alphanumeric()).collect();
-        let whole = words.iter().all(|w| all.contains(w));
+        let whole = words.iter().all(|w| all.contains(&w.as_str()));
         return Some((80 + nested + if whole { 0 } else { 10 }, Fit::About));
     }
     None
@@ -801,6 +867,18 @@ mod tests {
         assert!(names(" ").is_empty());
         // A version is not a name.
         assert!(names("17.12").is_empty());
+    }
+
+    #[test]
+    fn a_name_with_its_version() {
+        assert_eq!(names("ripgrep 15"), ["ripgrep"]);
+        assert_eq!(names("15.1 ripgrep"), ["ripgrep"]);
+        // As the store spells it.
+        assert_eq!(names("ripgrep-15.1.0"), ["ripgrep"]);
+        assert!(names("ripgrep 1").is_empty());
+        assert!(names("ripgrep 16").is_empty());
+        assert_eq!(names("postgresql 17"), ["postgresql_17"]);
+        assert_eq!(names("postgresql 18.7"), ["postgresql"]);
     }
 
     /// A list of these lines, after the sample's head.

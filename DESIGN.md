@@ -716,7 +716,9 @@ can look for it.
   lists changed first, so nothing is downloaded twice. Never by itself.
 - **Ranking**: its name, its main command, any command, a prefix, part of
   a name, then what it's for. Libraries inside sets (`python3Packages.…`)
-  and packages for other machines come later.
+  and packages for other machines come later. A version after a name
+  (`ripgrep 15`, or `ripgrep-15.1.0` as the store spells it) keeps the
+  packages at that version; a version alone is not a name.
 - **nix-trek doesn't install.** Enter or `c` on a package lists the ways,
   ready to copy: run it once, a shell, your profile, a line for NixOS,
   nix-darwin or Home Manager. They suit the machine: older commands
