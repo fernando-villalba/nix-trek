@@ -140,6 +140,10 @@ fn stamps(dir: &Path) -> [Option<SystemTime>; 2] {
     })
 }
 
+/// The most steps finding where one input of a flake.lock really is may
+/// take.
+pub(crate) const FOLLOW_STEPS: u32 = 1000;
+
 /// A flake.lock, as a graph of inputs.
 struct Lock<'a> {
     nodes: &'a Json,
@@ -155,19 +159,22 @@ impl<'a> Lock<'a> {
     /// The node an input is. A list is the way there from the top: it
     /// follows another.
     fn resolve(&self, to: &'a Json) -> Option<&'a str> {
-        // Going round in circles would never end.
-        fn walk<'a>(l: &Lock<'a>, to: &'a Json, left: u8) -> Option<&'a str> {
+        // Going round in circles would never end, and lists that name
+        // lists can take for ever: a real lock needs a few steps.
+        fn walk<'a>(l: &Lock<'a>, to: &'a Json, left: &mut u32) -> Option<&'a str> {
+            *left = left.checked_sub(1)?;
             if let Some(name) = to.as_str() {
                 return Some(name);
             }
             let mut at = l.root;
             for step in to.as_array()? {
                 let next = &l.nodes[at]["inputs"][step.as_str()?];
-                at = walk(l, next, left.checked_sub(1)?)?;
+                at = walk(l, next, left)?;
             }
             Some(at)
         }
-        walk(self, to, 16)
+        let mut left = FOLLOW_STEPS;
+        walk(self, to, &mut left)
     }
 }
 
@@ -371,7 +378,7 @@ pub fn sample() -> Flake {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -498,5 +505,30 @@ mod tests {
             Some(2)
         );
         assert_eq!(line_of("nixpkgs-unstable.url = 1;", "nixpkgs"), None);
+    }
+
+    /// A lock of a kilobyte or so whose lists name lists, `depth` deep and
+    /// `wide` across: followed naively, its last input takes wide^depth steps.
+    pub(crate) fn branching_lock(depth: usize, wide: usize) -> String {
+        let mut inputs = vec![r#""a0": "root""#.to_string()];
+        for d in 1..=depth {
+            let list = vec![format!("\"a{}\"", d - 1); wide].join(", ");
+            inputs.push(format!(r#""a{d}": [{list}]"#));
+        }
+        inputs.push(format!(r#""nixpkgs": ["a{depth}"]"#));
+        format!(
+            r#"{{"root": "root", "nodes": {{"root": {{"inputs": {{{}}}}}}}}}"#,
+            inputs.join(", ")
+        )
+    }
+
+    #[test]
+    fn a_lock_whose_lists_name_lists_is_read_soon() {
+        let lock = branching_lock(15, 10);
+        assert!(lock.len() < 2048);
+        let f = parse(&lock, "", 0).unwrap();
+        // The deep ones lead nowhere in time; the shallow ones still do.
+        assert!(f.inputs.iter().any(|i| i.name == "a1"));
+        assert!(!f.inputs.iter().any(|i| i.name == "nixpkgs"));
     }
 }

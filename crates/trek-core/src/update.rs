@@ -525,7 +525,10 @@ fn from_lock(text: &str, running: Option<&str>) -> Result<Source, String> {
             .unwrap_or_default();
         repo.to_lowercase().contains("nixpkgs") || repo.contains("channels.nixos.org")
     };
-    let at = |name: &str| follow(&lock, &root, &[name.to_string()], 16);
+    let at = |name: &str| {
+        let mut left = crate::inputs::FOLLOW_STEPS;
+        follow(&lock, &root, &[name.to_string()], &mut left)
+    };
     // The one called nixpkgs, whatever its address; then those whose
     // address says they're nixpkgs, the nearest first. Several that follow
     // one are that one.
@@ -660,14 +663,17 @@ fn is_channel(c: &str) -> bool {
 
 /// Where an input, by its path of names from the root, really is: the path
 /// to the one it follows, if it follows another, and its node.
+/// `left`: how many more steps it may take, as going round in circles, or
+/// lists that name lists, would take for ever.
 fn follow(
     lock: &serde_json::Value,
     root: &str,
     steps: &[String],
-    left: u8,
+    left: &mut u32,
 ) -> Option<(Vec<String>, String)> {
     let (mut path, mut node) = (Vec::new(), root.to_string());
     for step in steps {
+        *left = left.checked_sub(1)?;
         match &lock["nodes"][&node]["inputs"][step] {
             serde_json::Value::String(n) => {
                 path.push(step.clone());
@@ -677,7 +683,7 @@ fn follow(
             serde_json::Value::Array(more) => {
                 let more: Option<Vec<String>> =
                     more.iter().map(|s| s.as_str().map(String::from)).collect();
-                (path, node) = follow(lock, root, &more?, left.checked_sub(1)?)?;
+                (path, node) = follow(lock, root, &more?, left)?;
             }
             _ => return None,
         }
@@ -1161,6 +1167,12 @@ mod tests {
         // Following round in circles is no answer.
         let lock = r#"{"root": "root", "nodes": {"root": {"inputs": {"nixpkgs": ["nixpkgs"]}}}}"#;
         assert!(from_lock(lock, None).is_err());
+    }
+
+    #[test]
+    fn a_lock_whose_lists_name_lists_is_read_soon() {
+        let lock = crate::inputs::tests::branching_lock(15, 10);
+        assert!(from_lock(&lock, None).is_err());
     }
 
     #[test]
