@@ -2724,10 +2724,10 @@ mod tests {
         let mut a = app();
         // A build changes the store every second: each reading it brings
         // says nothing, nor covers what was said before.
-        a.toast("copied the command (pbcopy)".into());
+        a.toast("copied the command".into());
         a.reload_with(trek_core::fixture::loaded());
         let said = a.toast.as_ref().map(|(s, _)| s.as_str());
-        assert_eq!(said, Some("copied the command (pbcopy)"));
+        assert_eq!(said, Some("copied the command"));
         a.toast = None;
         a.reload_with(trek_core::fixture::loaded());
         assert!(a.toast.is_none());

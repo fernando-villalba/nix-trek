@@ -34,7 +34,8 @@ impl Copied {
     /// What to say about copying `what` ("the command", a path).
     pub fn said(self, what: &str) -> String {
         match self {
-            Copied::Program(p) => format!("copied {what} ({p})"),
+            // Which program took it is nothing anyone can act on.
+            Copied::Program(_) => format!("copied {what}"),
             Copied::Tmux => format!("copied {what} into tmux"),
             Copied::Asked => {
                 format!("asked your terminal to copy {what}; not every terminal does")
@@ -266,6 +267,7 @@ mod tests {
     fn only_a_program_that_took_it_counts() {
         assert!(Copied::Program("pbcopy").sure() && Copied::Tmux.sure());
         assert!(!Copied::Asked.sure() && !Copied::Nowhere.sure());
+        assert_eq!(Copied::Program("pbcopy").said("it"), "copied it");
         assert_eq!(
             Copied::Asked.said("the command"),
             "asked your terminal to copy the command; not every terminal does"
