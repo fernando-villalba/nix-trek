@@ -1083,7 +1083,8 @@ $ nix-trek status --json --watch
 ```
 
 The plugin starts one long-running process and gets a new line only when
-something changed. That means no polling and no CPU use while idle. (Polling
+something changed, or when a reading that failed (the daemon restarting)
+works again: that is tried by itself, after 5 s and then less often. That means no polling and no CPU use while idle. (Polling
 would also work: startup is ~20 ms. But watching is cleaner.) The same
 output feeds a Mac menu-bar widget, a status line, or an agent.
 

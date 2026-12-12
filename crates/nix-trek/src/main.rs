@@ -1066,38 +1066,65 @@ fn run_cleanup(plan: &trek_core::cleanup::Plan) -> ExitCode {
     }
 }
 
-/// `status --watch`: one document now, then another after each change.
+/// `status --watch`: one document now, then another after each change. A
+/// reading that failed, or couldn't read the roots, is tried again by
+/// itself (a daemon restarting, a locked database pass), soon and then less
+/// often; a retry that fails the same way prints nothing new.
 fn watch_status(run: &Run) -> ExitCode {
+    use std::time::{Duration, Instant};
     let mut watcher = Watcher::new(&run.opts.db_path);
     let mut last = None;
+    // When to try again, and the wait that led there.
+    let mut retry: Option<(Instant, Duration)> = None;
+    // What went wrong with the last reading printed.
+    let mut said: Option<String> = None;
     loop {
         let mut fp = watcher.fingerprint();
-        if last.as_ref() != Some(&fp) {
+        let changed = last.as_ref() != Some(&fp);
+        if changed || retry.is_some_and(|(at, _)| at <= Instant::now()) {
             // Let a burst of writes (a build, a gc) settle before reading.
-            if last.is_some() {
-                std::thread::sleep(std::time::Duration::from_millis(500));
+            if changed && last.is_some() {
+                std::thread::sleep(Duration::from_millis(500));
                 fp = watcher.fingerprint();
             }
-            match load(&run.opts, if run.sudo { Sudo::Ask } else { Sudo::No }) {
+            let wrong = match load(&run.opts, if run.sudo { Sudo::Ask } else { Sudo::No }) {
                 Ok(l) => {
-                    if run.json {
-                        print_json(&report::status(&l), false);
-                    } else {
-                        let text = cli::status(&l, &run.painter, run.plain);
-                        say(&format!("{text}{}\n", "─".repeat(40)));
+                    let wrong = l.roots_error.as_ref().map(|e| no_roots(e));
+                    if worth_printing(changed, &wrong, &said) {
+                        if run.json {
+                            print_json(&report::status(&l), false);
+                        } else {
+                            let text = cli::status(&l, &run.painter, run.plain);
+                            say(&format!("{text}{}\n", "─".repeat(40)));
+                        }
                     }
                     watcher.follow(&l.roots);
                     fp.follow_new(&watcher.fingerprint());
+                    wrong
                 }
                 Err(e) => {
-                    let _ = run.fail("load", &e);
+                    if worth_printing(changed, &Some(e.clone()), &said) {
+                        let _ = run.fail("load", &e);
+                    }
+                    Some(e)
                 }
-            }
+            };
+            retry = wrong.as_ref().map(|_| {
+                let wait = trek_core::watch::retry_after(retry.map(|(_, w)| w));
+                (Instant::now() + wait, wait)
+            });
+            said = wrong;
             // Taken before it read: what changed meanwhile is read again.
             last = Some(fp);
         }
-        std::thread::sleep(std::time::Duration::from_secs(2));
+        std::thread::sleep(Duration::from_secs(2));
     }
+}
+
+/// Whether `status --watch` prints a reading: after a change always; after
+/// a retry only when it went otherwise than the last one printed.
+fn worth_printing(changed: bool, wrong: &Option<String>, said: &Option<String>) -> bool {
+    changed || wrong != said
 }
 
 #[cfg(test)]
@@ -1119,6 +1146,18 @@ mod tests {
         // --json, or nothing to do: never, --yes or not.
         assert_eq!(go(true, true, TTY, TTY), Go::No);
         assert_eq!(go(true, false, PIPE, PIPE), Go::No);
+    }
+
+    #[test]
+    fn a_watch_retry_prints_only_what_is_new() {
+        let broken = Some("could not read GC roots".to_string());
+        // Retried, and it works again: the good reading is printed.
+        assert!(worth_printing(false, &None, &broken));
+        // Retried, and it fails the same way: nothing new.
+        assert!(!worth_printing(false, &broken, &broken));
+        // Fails otherwise, or something changed: printed.
+        assert!(worth_printing(false, &Some("locked".into()), &broken));
+        assert!(worth_printing(true, &broken, &broken));
     }
 
     #[test]

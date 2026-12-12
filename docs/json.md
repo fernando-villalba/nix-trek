@@ -104,6 +104,13 @@ now, then another whenever the store, the GC roots or a profile changes.
 Nothing is printed while nothing changes. Made for desktop widgets: run it
 once, read lines as they come.
 
+Programs starting and stopping don't count as a change: their roots are
+read again with the next line. A reading that fails prints an error line
+(`{"schema": 1, "error": …}`), or a document with a `roots_unavailable`
+warning, and watching goes on: it is read again by itself after 5 s, then
+less often, up to once a minute, until it works. A retry that fails the same
+way prints nothing new.
+
 ## `nix-trek roots --json`
 
 Every GC root, grouped by the store path it keeps alive.
