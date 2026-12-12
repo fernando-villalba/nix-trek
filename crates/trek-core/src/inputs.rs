@@ -334,12 +334,9 @@ fn line_of(text: &str, name: &str) -> Option<u32> {
 
 /// When what a lock file pins was made, if that's known. Nix writes 0
 /// for a `path:` input with no time of its own, and a store path's files
-/// all say 1 (1970): neither is a date. Nothing pinned by a flake was made
-/// before 2001.
+/// all say 1 (1970): neither is a date.
 pub(crate) fn locked_date(locked: &Json) -> Option<u64> {
-    locked["lastModified"]
-        .as_u64()
-        .filter(|d| *d > 1_000_000_000)
+    locked["lastModified"].as_u64().filter(|d| *d > 1)
 }
 
 /// A flake with something wrong, for tests.
@@ -410,6 +407,8 @@ mod tests {
         assert_eq!(date(r#"{"lastModified": 1782847189}"#), Some(1782847189));
         assert_eq!(date(r#"{"lastModified": 0}"#), None);
         assert_eq!(date(r#"{"lastModified": 1}"#), None);
+        // Any other time is when it was made, however long ago.
+        assert_eq!(date(r#"{"lastModified": 2}"#), Some(2));
         assert_eq!(date(r#"{}"#), None);
         // Nor is it called old.
         let lock = r#"{"root": "root", "nodes": {
