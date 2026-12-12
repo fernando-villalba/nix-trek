@@ -163,18 +163,19 @@ fn draw_map(f: &mut Frame, app: &mut App, area: Rect) {
         bytes_in = left.map(|&p| d.snapshot.nar_size[p as usize]).sum();
         name = "left to delete";
     }
-    // The numbers whole, then as much of the name as fits.
-    let width = area.width as usize;
+    // The numbers whole, then as much of the name as fits: in the frame,
+    // between its corners and a space each side of the name.
+    let width = (area.width as usize).saturating_sub(4);
     let mut size = String::new();
     if m.groups.len() == 1 {
         size = format!("{} ", bytes(bytes_in));
         let of =
             m.of.map(|all| format!("of the {} it needs in all ", bytes(all)));
-        if let Some(of) = of.filter(|o| name.width() + size.width() + o.width() + 6 <= width) {
+        if let Some(of) = of.filter(|o| name.width() + size.width() + o.width() <= width) {
             size.push_str(&of);
         }
     }
-    let room = width.saturating_sub(size.width() + 6);
+    let room = width.saturating_sub(size.width());
     let title = vec![
         Span::styled(format!(" {} ", ellipsize(name, room)), t.heading()),
         Span::styled(size, t.muted()),

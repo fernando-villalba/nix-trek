@@ -2296,6 +2296,17 @@ mod tests {
     }
 
     #[test]
+    fn a_maps_title_uses_the_whole_frame() {
+        let mut a = app();
+        press(&mut a, KeyCode::Char('3'));
+        let s = render(&mut a, 100, 30);
+        assert!(
+            s.contains("everything system, generation 2 needs 277 MiB"),
+            "{s}"
+        );
+    }
+
+    #[test]
     fn an_inspector_cut_short_says_there_is_more() {
         let mut a = app();
         press(&mut a, KeyCode::Char('3'));
