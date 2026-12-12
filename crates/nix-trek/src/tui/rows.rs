@@ -976,9 +976,9 @@ fn link_row<'a>(cx: &RowCtx<'a>, link: &Link) -> Line<'a> {
         ),
         Link::SearchFor => ("search your store and nixpkgs for it", String::new()),
         Link::ShowPrograms => {
-            let name = "  → name hidden programs";
+            let name = super::find::cut("name hidden programs", w.saturating_sub(22 + 3 + 4));
             return columns(
-                vec![Span::raw(name)],
+                vec![Span::raw(format!("  → {name}"))],
                 vec![(Span::styled("asks for your password", t.muted()), 22)],
                 w,
             );
