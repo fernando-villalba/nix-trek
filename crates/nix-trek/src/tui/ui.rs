@@ -555,13 +555,15 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
         format!(
             " {}{}/{}",
             if more { "↓ " } else { "" },
-            level
-                .rows
-                .iter()
-                .take(level.selected + 1)
-                .filter(|r| r.selectable())
-                .count(),
-            level.rows.iter().filter(|r| r.selectable()).count()
+            count(
+                level
+                    .rows
+                    .iter()
+                    .take(level.selected + 1)
+                    .filter(|r| r.selectable())
+                    .count() as u64
+            ),
+            count(level.rows.iter().filter(|r| r.selectable()).count() as u64)
         ),
         t.muted(),
     )];
@@ -580,7 +582,11 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
             _ => level.rows.iter().filter(|r| r.selectable()).count(),
         };
         foot.push(Span::styled(
-            format!(" · biggest {} of {} shown", shown, count(total as u64)),
+            format!(
+                " · biggest {} of {} shown",
+                count(shown as u64),
+                count(total as u64)
+            ),
             t.muted(),
         ));
     }

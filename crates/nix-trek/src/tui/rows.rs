@@ -208,7 +208,10 @@ pub(super) fn needs_heading<'a>(
     } else {
         &[("only via", 9), ("with deps", 9)]
     };
-    let (direct, all) = (format!("direct {direct}"), format!("all {all}"));
+    let (direct, all) = (
+        format!("direct {}", count(direct as u64)),
+        format!("all {}", count(all as u64)),
+    );
     // "NEEDS" goes before a number does.
     let tight = w < "  NEEDS    · ".width() + direct.width() + all.width() + 22;
     let right: usize = cols.iter().map(|(_, cw)| cw + 2).sum();
@@ -1162,5 +1165,20 @@ pub(super) fn state_style(t: &Theme, mask: u8) -> Style {
         t.shared()
     } else {
         t.live()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_big_count_over_a_list_has_thousands_marked() {
+        let d = trek_core::fixture::loaded();
+        let t = Theme::new(true, true);
+        let base = d.snapshot.base_name(0).to_string();
+        let view = View::NeedsAll(base.clone());
+        let line = needs_heading(&t, &d, &view, &base, 2_941, 120).to_string();
+        assert!(line.contains("all 2,940"), "{line}");
     }
 }
