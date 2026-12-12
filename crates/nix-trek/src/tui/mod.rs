@@ -29,9 +29,13 @@ use trek_core::store::LoadOptions;
 use app::App;
 use theme::Theme;
 
-/// `flake`: the `flake` setting, and whether it was given on the command
-/// line.
-pub fn run(opts: LoadOptions, color: bool, sudo: bool, flake: (&str, bool)) -> Result<(), String> {
+/// `flake`: the `flake` setting, and where it came from.
+pub fn run(
+    opts: LoadOptions,
+    color: bool,
+    sudo: bool,
+    flake: (&str, crate::settings::Origin),
+) -> Result<(), String> {
     if sudo && !sudo_validate() {
         return Err("sudo did not succeed".into());
     }
@@ -325,7 +329,7 @@ pub fn snapshot(
     opts: LoadOptions,
     size: &str,
     keys: &str,
-    flake: (&str, bool),
+    flake: (&str, crate::settings::Origin),
 ) -> Result<String, String> {
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
@@ -3040,12 +3044,19 @@ mod tests {
                 .filter(is_ours)
                 .collect()
         };
+        use crate::settings::Origin;
         let mut a = app();
         assert!(scripts(&mut a, '5').contains(&"nix-trek config".to_string()));
-        a.given_flake("/home/me/my cfg");
         let flag = " --flake '/home/me/my cfg'";
-        assert!(scripts(&mut a, '5').contains(&format!("nix-trek config{flag}")));
-        assert!(scripts(&mut a, '2').contains(&format!("nix-trek installed{flag}")));
+        // A flag, or NIX_TREK_FLAKE set for this run only, is said again.
+        for origin in [Origin::Flag, Origin::Environment] {
+            a.given_flake("/home/me/my cfg", origin);
+            assert!(scripts(&mut a, '5').contains(&format!("nix-trek config{flag}")));
+            assert!(scripts(&mut a, '2').contains(&format!("nix-trek installed{flag}")));
+        }
+        // The settings file is read again by the command itself.
+        a.given_flake("/home/me/my cfg", Origin::File);
+        assert!(scripts(&mut a, '5').contains(&"nix-trek config".to_string()));
     }
 
     #[test]

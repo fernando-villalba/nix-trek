@@ -664,7 +664,7 @@ fn show_settings(run: &Run) -> ExitCode {
 
 fn open_app(run: Run) -> ExitCode {
     let flake = run.settings.entry("flake");
-    let flake = (flake.value.as_str(), flake.origin == settings::Origin::Flag);
+    let flake = (flake.value.as_str(), flake.origin);
     if let Ok(size) = std::env::var("NIX_TREK_SNAPSHOT") {
         let keys = std::env::var("NIX_TREK_KEYS").unwrap_or_default();
         return match tui::snapshot(run.opts, &size, &keys, flake) {

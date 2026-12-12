@@ -32,6 +32,7 @@ use super::narrow::Narrow;
 use super::theme::Theme;
 use super::treemap;
 use super::update::{self, Update};
+use crate::settings::Origin;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Tab {
@@ -535,9 +536,8 @@ pub struct App {
     read_again: bool,
     /// The `flake` setting.
     flake: String,
-    /// It was given on the command line, so a `nix-trek …` command to copy
-    /// must say it again to read the same config.
-    flake_given: bool,
+    /// Where the `flake` setting came from (`flake_arg`).
+    flake_origin: Origin,
     /// The next generation, as far as it is known.
     pub update: Update,
     /// The generation to compare others with, by link.
@@ -598,16 +598,15 @@ pub struct App {
 pub const ROW_LIMIT: usize = 500;
 
 impl App {
-    /// `flake`: the `flake` setting, and whether it was given on the
-    /// command line.
-    pub fn new(opts: LoadOptions, theme: Theme, sudo: bool, flake: (&str, bool)) -> App {
+    /// `flake`: the `flake` setting, and where it came from.
+    pub fn new(opts: LoadOptions, theme: Theme, sudo: bool, flake: (&str, Origin)) -> App {
         let mut app = App::blank(opts, theme, sudo, flake);
         app.reload();
         app
     }
 
     /// An app with nothing read yet.
-    fn blank(opts: LoadOptions, theme: Theme, sudo: bool, flake: (&str, bool)) -> App {
+    fn blank(opts: LoadOptions, theme: Theme, sudo: bool, flake: (&str, Origin)) -> App {
         let (tx, rx) = channel();
         let watcher = Watcher::new(&opts.db_path);
         App {
@@ -642,7 +641,7 @@ impl App {
             peek: None,
             places: Arc::default(),
             flake: flake.0.to_string(),
-            flake_given: flake.1,
+            flake_origin: flake.1,
             origins: None,
             config: None,
             asked: Asked::No,
@@ -691,14 +690,14 @@ impl App {
             data: Some(Arc::new(r.data)),
             pretend: true,
             offline: true,
-            ..App::blank(LoadOptions::default(), theme, false, ("", false))
+            ..App::blank(LoadOptions::default(), theme, false, ("", Origin::Default))
         }
     }
 
-    /// The `flake` setting given on the command line (tests).
+    /// The `flake` setting, and where it came from (tests).
     #[cfg(test)]
-    pub fn given_flake(&mut self, flake: &str) {
-        (self.flake, self.flake_given) = (flake.into(), true);
+    pub fn given_flake(&mut self, flake: &str, origin: Origin) {
+        (self.flake, self.flake_origin) = (flake.into(), origin);
     }
 
     /// What a reload does, at once and without the sharing map (tests).
@@ -1305,13 +1304,18 @@ impl App {
     }
 
     /// What a `nix-trek …` command to copy that reads your config needs to
-    /// read the same one: ` --flake …` when it was given on the command
-    /// line, as the settings file and NIX_TREK_FLAKE carry over by
-    /// themselves.
+    /// read the same one: ` --flake …` when it came from a flag or from
+    /// NIX_TREK_FLAKE, which may have been set for this run only
+    /// (`NIX_TREK_FLAKE=~/cfg nix-trek`). The settings file and the default
+    /// carry over by themselves.
     pub fn flake_arg(&self) -> String {
-        match self.flake_given && !self.flake.is_empty() {
-            true => format!(" --flake {}", trek_core::commands::quote(&self.flake)),
-            false => String::new(),
+        let carries_over = match self.flake_origin {
+            Origin::Flag | Origin::Environment => false,
+            Origin::File | Origin::Default => true,
+        };
+        match carries_over || self.flake.is_empty() {
+            true => String::new(),
+            false => format!(" --flake {}", trek_core::commands::quote(&self.flake)),
         }
     }
 
