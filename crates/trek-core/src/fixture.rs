@@ -61,6 +61,19 @@ pub fn with_old_generation() -> Loaded {
     with_roots(vec![root(link, 'd', "python3-3.13.12")])
 }
 
+/// The oldest system generation, also kept by a `result` link in a
+/// project.
+pub fn with_old_generation_and_a_result() -> Loaded {
+    with_roots(vec![
+        root(
+            "/nix/var/nix/profiles/system-0-link",
+            'd',
+            "python3-3.13.12",
+        ),
+        root("/home/alice/proj/result", 'd', "python3-3.13.12"),
+    ])
+}
+
 /// The same, with the oldest system generation twice.
 pub fn with_twins() -> Loaded {
     let link = "/nix/var/nix/profiles/system-0-link";

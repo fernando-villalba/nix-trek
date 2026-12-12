@@ -238,14 +238,9 @@ pub fn choices(l: &Loaded, history: &[Profile]) -> Vec<Choice> {
     out
 }
 
-/// What deleting one generation alone frees: nothing, if another link
-/// points at the same thing.
+/// What deleting one generation alone frees: `history::frees_alone`.
 pub fn frees_alone(l: &Loaded, history: &[Profile], c: &Choice) -> u64 {
-    let g = &history[c.profile].generations[c.index];
-    match &l.analysis.holders[g.holder] {
-        h if h.roots.len() == 1 => h.frees_alone_bytes,
-        _ => 0,
-    }
+    crate::history::frees_alone(l, &history[c.profile].generations[c.index])
 }
 
 /// Generations that were built from the same packages, and so keep mostly

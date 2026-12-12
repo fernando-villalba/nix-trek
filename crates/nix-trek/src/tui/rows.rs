@@ -918,7 +918,7 @@ fn generation_row<'a>(cx: &RowCtx<'a>, g: &GenRow) -> Line<'a> {
         ("◉", t.muted())
     };
     let (made, deps) = gen_columns(w);
-    let frees = trek_core::history::frees_alone(d, &cx.app.history, it);
+    let frees = trek_core::history::frees_alone(d, it);
     let mut right = vec![(Span::raw(bytes(frees)), 11)];
     if deps {
         right.push((Span::styled(bytes(h.closure_bytes), t.muted()), 9));

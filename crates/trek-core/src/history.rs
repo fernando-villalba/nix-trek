@@ -102,13 +102,26 @@ impl Profile {
     }
 }
 
-/// What deleting `g` alone frees: nothing while another generation has
-/// the same contents. The one in use and the booted one keep their
-/// figure: /run's links to them aren't generations.
-pub fn frees_alone(l: &Loaded, history: &[Profile], g: &Generation) -> u64 {
-    let all = history.iter().flat_map(|p| &p.generations);
-    match all.filter(|o| o.holder == g.holder).count() {
-        1 => l.analysis.holders[g.holder].frees_alone_bytes,
+/// What deleting `g` alone frees: nothing while any other link keeps the
+/// same thing, be it a twin generation, a `result` link or a gcroot,
+/// since a cleanup of `g` then leaves it all in place. /run's links to the
+/// system in use and the booted one, and Home Manager's to its current
+/// generation, aren't counted: they follow the generation, so the one in
+/// use and the booted one keep their figure.
+pub fn frees_alone(l: &Loaded, g: &Generation) -> u64 {
+    let holder = &l.analysis.holders[g.holder];
+    let follows = |kind: &RootKind| {
+        matches!(
+            kind,
+            RootKind::CurrentSystem | RootKind::BootedSystem | RootKind::CurrentHome
+        )
+    };
+    let others = holder
+        .roots
+        .iter()
+        .filter(|&&r| r != g.root && !follows(&l.roots[r].kind));
+    match others.count() {
+        0 => holder.frees_alone_bytes,
         _ => 0,
     }
 }
@@ -591,9 +604,8 @@ mod tests {
 
     #[test]
     fn only_a_twin_generation_frees_nothing_alone() {
-        let figure = |l: &Loaded, h: &[Profile], g: &Generation| {
-            (frees_alone(l, h, g), l.analysis.holders[g.holder].clone())
-        };
+        let figure =
+            |l: &Loaded, g: &Generation| (frees_alone(l, g), l.analysis.holders[g.holder].clone());
         // The one in use and the booted one have links in /run too, but
         // those aren't generations: they keep their figure.
         let l = crate::fixture::loaded();
@@ -601,7 +613,7 @@ mod tests {
         let gens = || h.iter().flat_map(|p| &p.generations);
         for g in [gens().find(|g| g.current), gens().find(|g| g.booted)] {
             let g = g.unwrap();
-            let (frees, holder) = figure(&l, &h, g);
+            let (frees, holder) = figure(&l, g);
             assert!(holder.roots.len() > 1, "{}", g.number);
             assert!(frees > 0, "{}", g.number);
             assert_eq!(frees, holder.frees_alone_bytes, "{}", g.number);
@@ -615,10 +627,36 @@ mod tests {
         let twins: Vec<_> = gens().filter(|g| g.holder == booted.holder).collect();
         assert_eq!(twins.len(), 2);
         for g in twins {
-            let (frees, holder) = figure(&l, &h, g);
+            let (frees, holder) = figure(&l, g);
             assert!(holder.frees_alone_bytes > 0, "{}", g.number);
             assert_eq!(frees, 0, "{}", g.number);
         }
+    }
+
+    #[test]
+    fn a_generation_a_result_link_also_keeps_frees_nothing_alone() {
+        let l = crate::fixture::with_old_generation_and_a_result();
+        let h = history(&l);
+        let g = h
+            .iter()
+            .flat_map(|p| &p.generations)
+            .find(|g| g.number == 0)
+            .unwrap();
+        assert!(l.analysis.holders[g.holder].frees_alone_bytes > 0);
+        assert_eq!(frees_alone(&l, g), 0);
+        // Without the link it frees what it keeps.
+        let l = crate::fixture::with_old_generation();
+        let h = history(&l);
+        let g = h
+            .iter()
+            .flat_map(|p| &p.generations)
+            .find(|g| g.number == 0)
+            .unwrap();
+        assert_eq!(
+            frees_alone(&l, g),
+            l.analysis.holders[g.holder].frees_alone_bytes
+        );
+        assert!(frees_alone(&l, g) > 0);
     }
 
     #[test]

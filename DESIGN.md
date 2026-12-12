@@ -241,6 +241,11 @@ one from passing for another.
 `only` + `shared` + `garbage` partition the store, so they add up to its total
 by construction (a test checks it on real stores). Two links to one path
 are one holder: removing one of them frees nothing, and the screen says so.
+A generation follows that rule on every page and in `--json` alike: deleting
+it frees nothing while any other link keeps it (a twin generation, a
+`result` link, a gcroot). Only /run's links to the running and booted
+system, and Home Manager's to its current generation, don't count: they
+follow the generation (`history::frees_alone`).
 
 ### Two kinds of impact, never confused
 
