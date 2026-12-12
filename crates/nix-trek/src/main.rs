@@ -967,7 +967,7 @@ fn watch_status(run: &Run) -> ExitCode {
                 }
             }
             let _ = std::io::stdout().flush();
-            fp.forgive_tidying(watcher.fingerprint());
+            // Taken before it read: what changed meanwhile is read again.
             last = Some(fp);
         }
         std::thread::sleep(std::time::Duration::from_secs(2));

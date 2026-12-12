@@ -782,9 +782,6 @@ impl App {
                         flake,
                     }) => {
                         let first = self.data.is_none();
-                        if let Some(fp) = &mut self.last_fp {
-                            fp.forgive_tidying(self.watcher.fingerprint());
-                        }
                         if let Some(e) = &l.roots_error {
                             if self.sudo != Sudo::No {
                                 // sudo expired: keep what we had, read again as

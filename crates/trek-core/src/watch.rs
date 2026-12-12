@@ -15,20 +15,15 @@ use std::time::SystemTime;
 /// When something last changed, and its size; `None` if it isn't there.
 type Stat = Option<(SystemTime, u64)>;
 
+/// Listing roots makes Nix delete links in `gcroots/auto` whose target is
+/// gone, which is no change worth reading everything again for. So that
+/// folder's own time isn't looked at, nor such links: only the targets that
+/// are there. A root added or removed still changes it, during a reading or
+/// not.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fingerprint {
     store: Vec<Stat>,
     roots: Vec<Stat>,
-}
-
-impl Fingerprint {
-    /// Listing roots makes Nix delete links that lead nowhere, which is not
-    /// a change worth reading everything again for. So after a reading,
-    /// what it found of the roots counts as seen. The store doesn't: what
-    /// changed there meanwhile may have been missed.
-    pub fn forgive_tidying(&mut self, after: Fingerprint) {
-        self.roots = after.roots;
-    }
 }
 
 pub struct Watcher {
@@ -52,10 +47,9 @@ impl Watcher {
         if let Some(home) = std::env::var_os("HOME") {
             paths.push(PathBuf::from(home).join(".local/state/nix/profiles"));
         }
-        let roots = ["/nix/var/nix/gcroots", "/nix/var/nix/gcroots/auto"];
         Watcher {
             paths,
-            roots: roots.map(PathBuf::from).into(),
+            roots: vec![PathBuf::from("/nix/var/nix/gcroots")],
         }
     }
 
@@ -81,18 +75,26 @@ fn stat_all(paths: &[PathBuf]) -> Vec<Stat> {
 
 /// `nix build -o result` registers an indirect root in
 /// `/nix/var/nix/gcroots/auto` pointing at the `result` link. Deleting
-/// `result` changes nothing in that folder, so watch the links' targets too:
-/// whether each still exists, and when it last changed.
+/// `result` changes nothing in that folder, so watch the links' targets:
+/// those that are there, and when each last changed.
 fn auto_root_targets() -> Vec<Stat> {
     let Ok(dir) = std::fs::read_dir("/nix/var/nix/gcroots/auto") else {
         return Vec::new();
     };
-    let mut out: Vec<Stat> = dir
-        .filter_map(|e| e.ok())
-        .map(|e| {
-            let target = std::fs::read_link(e.path()).ok()?;
-            let m = std::fs::symlink_metadata(target).ok()?;
-            Some((m.modified().ok()?, m.len()))
+    let links = dir.filter_map(|e| e.ok());
+    let targets: Vec<PathBuf> = links
+        .filter_map(|e| std::fs::read_link(e.path()).ok())
+        .collect();
+    targets_in(&targets)
+}
+
+/// The targets that are there, in order.
+fn targets_in(targets: &[PathBuf]) -> Vec<Stat> {
+    let mut out: Vec<Stat> = targets
+        .iter()
+        .filter_map(|t| {
+            let m = std::fs::symlink_metadata(t).ok()?;
+            Some(Some((m.modified().ok()?, m.len())))
         })
         .collect();
     out.sort();
@@ -104,19 +106,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tidied_links_are_forgiven_and_a_changed_store_is_not() {
-        let at = |n: u64| Some((SystemTime::UNIX_EPOCH, n));
-        let fp = |store: u64, roots: u64| Fingerprint {
-            store: vec![at(store)],
-            roots: vec![at(roots)],
-        };
-        // Nix tidied the roots during the reading.
-        let mut seen = fp(1, 1);
-        seen.forgive_tidying(fp(1, 2));
-        assert_eq!(seen, fp(1, 2));
-        // Something was also built during it: read again.
-        let mut seen = fp(1, 1);
-        seen.forgive_tidying(fp(5, 2));
-        assert_ne!(seen, fp(5, 2));
+    fn links_nix_tidies_away_are_no_change() {
+        let dir = std::env::temp_dir().join(format!("trek-auto-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (live, dead) = (dir.join("result"), dir.join("gone"));
+        std::fs::write(&live, "").unwrap();
+        let before = targets_in(&[live.clone(), dead.clone()]);
+        // Nix removed the link to `gone`: only live targets are looked at.
+        let after = targets_in(std::slice::from_ref(&live));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(before, after);
+        assert_eq!(after.len(), 1);
     }
 }
