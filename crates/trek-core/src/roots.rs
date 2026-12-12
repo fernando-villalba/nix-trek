@@ -200,9 +200,15 @@ pub fn list_roots(sudo: Sudo) -> Result<Vec<Root>, String> {
     cmd.stdin(std::process::Stdio::inherit());
     let out = cmd.output().map_err(|e| cannot_run(&cmd, &e))?;
     if !out.status.success() {
+        // It may quote a link's name, which anyone can choose.
+        let said: Vec<String> = String::from_utf8_lossy(&out.stderr)
+            .trim()
+            .lines()
+            .map(printable)
+            .collect();
         return Err(format!(
             "nix-store --gc --print-roots failed: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
+            said.join("\n")
         ));
     }
     let ctx = Context::detect();
@@ -448,6 +454,8 @@ fn generation_link(file: &str) -> Option<(&str, u32)> {
 /// "alice's channels", or the path.
 fn profile_label(dir: &Path, profile: &str, ctx: &Context) -> String {
     let dir_s = dir.to_string_lossy();
+    // Its owner names it, and it may be anyone's.
+    let profile = printable(profile);
     if let Some(who) = whose(dir, ctx) {
         return format!("{who} {profile}");
     }
@@ -679,6 +687,23 @@ mod tests {
             RootKind::ProfileGeneration { .. }
         ));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_profile_name_cannot_reach_the_terminal() {
+        let kind = classify(
+            "/home/bob/.local/state/nix/profiles/evil\x1b]0;PWNED\x07\x1b[31mRED-1-link",
+            "/nix/store/x".to_string(),
+            &ctx(),
+        )
+        .kind;
+        assert_eq!(
+            kind,
+            RootKind::ProfileGeneration {
+                profile: "bob's evil?]0;PWNED??[31mRED".into(),
+                generation: 1
+            }
+        );
     }
 
     #[test]
