@@ -25,20 +25,29 @@ pub const KNOWN_SCHEMA: &str = "10";
 
 /// Reads a small file that anyone may have made, like one in somebody's
 /// store path: a link in it can lead anywhere. Only a plain file of at most
-/// `max` bytes is read; a FIFO (which would wait for a writer for ever) or
-/// a device such as /dev/zero (which never ends) is an error.
+/// `max` bytes is read; anything else is refused without being opened,
+/// because opening one can act: a FIFO waits for a writer, a tape rewinds,
+/// a watchdog starts counting down to a reboot.
 pub fn read_small_file(path: &Path, max: u64) -> std::io::Result<String> {
     use std::io::{Error, ErrorKind, Read};
     use std::os::unix::fs::OpenOptionsExt;
-    // Opening a FIFO waits for a writer; this way it doesn't.
+    let small_file = |meta: std::fs::Metadata| meta.is_file() && meta.len() <= max;
+    let refused = || {
+        let e = format!("{} isn't a file of at most {max} bytes", path.display());
+        Err(Error::new(ErrorKind::InvalidData, e))
+    };
+    // Follows links, so it is what the link leads to that is looked at.
+    if !small_file(std::fs::metadata(path)?) {
+        return refused();
+    }
+    // The link can be changed to lead elsewhere before the open: opened
+    // without waiting, in case it is a FIFO by then, and looked at again.
     let file = std::fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NONBLOCK)
         .open(path)?;
-    let meta = file.metadata()?;
-    if !meta.is_file() || meta.len() > max {
-        let e = format!("{} isn't a file of at most {max} bytes", path.display());
-        return Err(Error::new(ErrorKind::InvalidData, e));
+    if !small_file(file.metadata()?) {
+        return refused();
     }
     let mut text = String::new();
     file.take(max).read_to_string(&mut text)?;
@@ -728,6 +737,29 @@ mod tests {
         assert_eq!(read("to-fifo"), None);
         assert_eq!(read("to-zero"), None);
         assert_eq!(read("missing"), None);
+        // A device is refused before it is opened: one this user may not
+        // open gives the refusal, not the open's "permission denied". Found
+        // by its mode alone, as opening one is what must not happen.
+        // (Root may open any of them, so there it isn't tried.)
+        let me = unsafe { libc::geteuid() };
+        let shut_device = std::fs::read_dir("/dev")
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .find(|p| {
+                use std::os::unix::fs::{FileTypeExt, MetadataExt};
+                std::fs::symlink_metadata(p).is_ok_and(|m| {
+                    m.file_type().is_char_device() && m.mode() & 0o044 == 0 && m.uid() != me
+                })
+            })
+            .filter(|_| me != 0);
+        if let Some(device) = shut_device {
+            std::os::unix::fs::symlink(&device, dir.join("to-device")).unwrap();
+            let err = read_small_file(&dir.join("to-device"), 64).unwrap_err();
+            let shown = device.display();
+            assert_eq!(err.kind(), std::io::ErrorKind::InvalidData, "{shown}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
