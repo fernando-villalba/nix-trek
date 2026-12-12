@@ -526,11 +526,11 @@ impl Plan {
 pub const UNFINISHED: &str = "The last cleanup was stopped while Nix was deleting, so some of what \
      it had started on may still be on disk. This deletes it too.";
 
-/// Why a cleanup writes the boot menu when it's behind.
 /// Said where an open shell's packages aren't kept (`Loaded::keeps_open_shells`).
 pub const OPEN_SHELLS: &str = "On this machine Nix sees only the programs running, not what an \
-open nix shell or nix develop has: close those first, or what they use may be deleted.";
+     open nix shell or nix develop has: close those first, or what they use may be deleted.";
 
+/// Why a cleanup writes the boot menu when it's behind.
 pub const MENU_BEHIND: &str = "An earlier cleanup deleted generations of the system but didn't \
      take them out of the boot menu, so it may list some that no longer start. This brings it \
      up to date first.";
