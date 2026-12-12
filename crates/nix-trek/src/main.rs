@@ -229,7 +229,7 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
     let mut what = || {
         words
             .next()
-            .ok_or_else(|| format!("{name} needs a store path or a name: nix-trek {name} hello"))
+            .ok_or_else(|| format!("which one? Give a store path or a name: nix-trek {name} hello"))
     };
     args.cmd = match name.as_str() {
         "tui" => Cmd::Tui,
@@ -1429,7 +1429,13 @@ mod tests {
         assert!(err("--watch").contains("needs a command"));
         assert!(err("cleanup --json --yes").contains("leave out --yes"));
         assert!(err("cleanup --older-than soon").contains("takes days"));
-        assert!(err("why").contains("needs a store path"));
+        assert!(err("why").contains("which one? Give a store path"));
+        // Not "needs needs".
+        assert!(
+            err("needs").ends_with("nix-trek needs hello"),
+            "{}",
+            err("needs")
+        );
         assert!(err("find").contains("something to look for"));
         assert!(err("roots extra").contains("unexpected argument"));
         assert!(err("frobnicate").contains("unknown command"));

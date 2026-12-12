@@ -297,16 +297,24 @@ fn root(d: &Loaded) -> Topic {
         yours.push_str(" One is your current system, so a cleanup never deletes it.");
     }
     p.push(yours);
-    if d.hidden_roots() > 0 && d.can_name_programs() {
+    let n = d.hidden_roots();
+    let (of_them, are) = match n {
+        1 => ("One of them".to_string(), "is"),
+        n => (format!("{} of them", count(n as u64)), "are"),
+    };
+    if n > 0 && d.can_name_programs() {
         p.push(format!(
-            "{} of them are hidden: running programs Nix won't name without sudo. The \
-             list of roots, under space, can name them.",
-            count(d.hidden_roots() as u64)
+            "{of_them} {are} hidden: running programs Nix won't name without sudo. The \
+             list of roots, under space, can name them."
         ));
-    } else if d.hidden_roots() > 0 {
+    } else if n > 0 {
+        let what = if n == 1 {
+            "a running program"
+        } else {
+            "running programs"
+        };
         p.push(format!(
-            "{} of them are running programs, which Nix can't name here.",
-            count(d.hidden_roots() as u64)
+            "{of_them} {are} {what}, which Nix can't name here."
         ));
     }
     text("What's a root?", p)
@@ -1044,6 +1052,27 @@ mod tests {
         );
         assert!(!hidden.contains("sudo"), "{hidden}");
         assert_eq!(crate::cli::hidden_roots(1), "1 running-program root hidden");
+    }
+
+    #[test]
+    fn one_hidden_root_is_one() {
+        let mut l = trek_core::fixture::loaded();
+        for (i, r) in l.roots.iter_mut().enumerate() {
+            r.hidden = i == 0;
+        }
+        let t = root(&l);
+        let said: Vec<&str> = t
+            .body
+            .iter()
+            .filter_map(|b| match b {
+                Body::Text(s) => Some(s.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            said.contains(&"One of them is a running program, which Nix can't name here."),
+            "{said:?}"
+        );
     }
 
     #[test]
