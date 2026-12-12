@@ -139,13 +139,14 @@ pub fn insights(l: &Loaded, history: &[Profile]) -> Vec<Insight> {
     }
     // A cleanup deleted generations and didn't get to write the menu: it
     // still lists them, and they start only until Nix collects their files.
-    let menu_owed = l.system.nixos && crate::cleanup::menu_owed();
+    let menu_owed = l.system.menu_behind;
     if menu_owed {
         add(
             Level::Warn,
-            "The boot menu lists generations that were deleted".into(),
-            "They start only until Nix collects their files. A cleanup here brings the menu \
-             up to date first; a gc by itself doesn't."
+            "The boot menu may list generations that were deleted".into(),
+            "A cleanup didn't get to write it. Those entries start only until Nix collects \
+             their files: a cleanup here brings the menu up to date first, a gc by itself \
+             doesn't."
                 .into(),
             Goto::Cleanup,
         );
@@ -164,7 +165,7 @@ pub fn insights(l: &Loaded, history: &[Profile]) -> Vec<Insight> {
                     "Nothing you're keeping needs it.{}",
                     biggest.unwrap_or_default()
                 ),
-                true => "Only the boot menu's old entries still point at some of it.".into(),
+                true => "Only the boot menu's old entries may still start from some of it.".into(),
             },
             Goto::Cleanup,
         );
@@ -399,6 +400,30 @@ mod tests {
                 .any(|s| s.contains("Generation 2 starts at the next restart")
                     && s.contains("runs generation 1")),
             "{said:#?}"
+        );
+    }
+
+    #[test]
+    fn a_boot_menu_left_behind_is_said() {
+        let mut l = crate::fixture::loaded();
+        let h = crate::history::history(&l);
+        let said = |l: &Loaded| -> Vec<String> {
+            insights(l, &h)
+                .iter()
+                .map(|i| format!("{} {}", i.title, i.detail))
+                .collect()
+        };
+        assert!(said(&l).iter().all(|s| !s.contains("boot menu")));
+        l.system.menu_behind = true;
+        let all = said(&l);
+        assert!(
+            all.iter().any(|s| s.starts_with("The boot menu may list")),
+            "{all:#?}"
+        );
+        assert!(
+            all.iter()
+                .any(|s| s.contains("old entries may still start")),
+            "{all:#?}"
         );
     }
 }

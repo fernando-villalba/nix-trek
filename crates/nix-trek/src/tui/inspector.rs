@@ -515,12 +515,12 @@ pub(super) fn bucket_card<'a>(t: &Theme, d: &Loaded, b: Bucket, w: usize) -> Vec
             if !d.keeps_open_shells() {
                 out.push(para(t, trek_core::cleanup::OPEN_SHELLS));
             }
-            if d.system.nixos && trek_core::cleanup::menu_owed() {
+            if d.system.menu_behind {
                 out.push(para(
                     t,
-                    "The boot menu still lists generations a cleanup deleted, and they need some \
-                     of this to start. A cleanup here brings the menu up to date first; a gc by \
-                     itself doesn't.",
+                    "The boot menu may still list generations a cleanup deleted, which need \
+                     some of this to start. A cleanup here brings the menu up to date first; a \
+                     gc by itself doesn't.",
                 ));
             }
             push_biggest(t, d, &mut out, &a.biggest_garbage, w);

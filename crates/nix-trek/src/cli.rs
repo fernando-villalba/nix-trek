@@ -286,8 +286,9 @@ pub fn status(l: &Loaded, p: &Painter, plain: bool) -> String {
                     p.paint(Token::Warn, "⚠"),
                     bytes(*b),
                     plural(*paths as u64, "path", "paths"),
-                    match (trek_core::cleanup::menu_owed(), l.keeps_open_shells()) {
-                        (true, _) => "; the boot menu still lists generations it frees",
+                    match (l.system.menu_behind, l.keeps_open_shells()) {
+                        (true, _) =>
+                            "; the boot menu's old entries may still start from some of it",
                         (false, true) => "; nothing in use would be lost",
                         (false, false) => "",
                     }

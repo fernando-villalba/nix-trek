@@ -37,6 +37,10 @@ pub struct System {
     pub reboot_pending: bool,
     /// The boot partition, if it has one of its own.
     pub boot: Option<Boot>,
+    /// A cleanup deleted system generations and didn't get to write the
+    /// boot menu, which hasn't been written since: it may list them.
+    #[serde(skip)]
+    pub menu_behind: bool,
     /// Nix's `store` setting, which `NIX_REMOTE` sets too: the store its
     /// commands use. `None` when it couldn't be read.
     #[serde(skip)]
@@ -246,11 +250,13 @@ impl System {
             booted_system: resolve("/run/booted-system"),
             reboot_pending: false,
             boot: None,
+            menu_behind: false,
             store: None,
             notes: Vec::new(),
         };
         sys.reboot_pending = sys.needs_reboot();
         sys.boot = sys.nixos.then(Boot::detect).flatten();
+        sys.menu_behind = sys.nixos && crate::cleanup::menu_shown_behind();
         sys.read_settings();
         if sys.gc_runs_in_daemon() {
             sys.read_daemon_gc_settings();

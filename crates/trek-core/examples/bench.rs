@@ -164,6 +164,7 @@ fn measure(n: usize, db: &std::path::Path) {
         booted_system: None,
         reboot_pending: false,
         boot: None,
+        menu_behind: false,
         store: None,
         notes: vec![],
     };

@@ -640,17 +640,24 @@ definition of `environment.systemPackages`, the file it is in.
     `switch-to-configuration boot` makes it GRUB's default
     (`nixos-rebuild boot --specialisation`), the system's makes the plain
     one the default. So the menu is written by the one the first entry's
-    `init=` names in /boot/grub/grub.cfg, or, if that can't be read, by the
-    specialisation that runs.
+    `init=` names in /boot/grub/grub.cfg (past the `${next_entry}` line
+    every menu has for `grub-reboot`). /boot/grub is usually root's alone,
+    and then it's the profile's specialisation of the name that runs: the
+    likelier reason it runs. That's a guess, so the question says which
+    it keeps ("keeping specialisation gpu the default").
   - **A full /boot names what to delete.** GRUB copies every generation's
     kernel before removing old ones, so after an update filled /boot the
     menu step fails every time. The failure, and Home's "nearly full"
-    card, list the files in /boot/kernels no generation starts with (and
-    `.tmp` leftovers), with the command to copy. nix-trek doesn't run it.
+    card, list the kernels and initrds in /boot/kernels that nothing the
+    menu is made from starts with: generations of the system and of its
+    own profiles (`--profile-name`), their specialisations, what runs and
+    what was booted. Other files there (an initrd's `-secrets`, Xen) are
+    never listed. The command is to copy; nix-trek doesn't run it.
   - A failed step says why: its first and last lines, without a Python
     traceback's frames.
-  - While the menu is behind, Home, the garbage card and the CLI say so:
-    a gc by itself would leave entries that start nothing.
+  - While the menu may be behind, Home, the garbage card and the CLI say
+    so: a gc by itself would leave entries that start nothing. Not once
+    the menu's folder has changed since (a rebuild wrote it).
 - **Any failure stops it.** The menu comes before the store, so if it
   can't be written, what it lists still boots. Until it is, the next cleanup tries
   it first, even with nothing else to do, however the last one ended: `~/.cache/nix-trek/boot-menu-behind`

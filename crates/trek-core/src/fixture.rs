@@ -45,6 +45,7 @@ pub fn system() -> System {
         booted_system: Some(format!("/nix/store/{}", name('a', "nixos-system-1"))),
         reboot_pending: false,
         boot: None,
+        menu_behind: false,
         store: None,
         notes: vec![],
     }

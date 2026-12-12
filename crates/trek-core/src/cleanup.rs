@@ -618,8 +618,25 @@ fn their_menu_note() -> Option<PathBuf> {
 
 /// Not cleared by a rebuild, which may have failed at the menu too: only by
 /// seeing the menu written.
-pub fn menu_owed() -> bool {
+fn menu_owed() -> bool {
     menu_notes().iter().any(|n| owed(n))
+}
+
+/// Whether to say the menu may list deleted generations: it is owed, and
+/// no menu has been written since the note was (a rebuild, say). Going by
+/// when the folders the menu is written to last changed, where they can
+/// be looked at; where none can, it's still owed.
+pub fn menu_shown_behind() -> bool {
+    if !menu_owed() {
+        return false;
+    }
+    let when = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    let noted = menu_notes().iter().filter_map(|n| when(n)).max();
+    let menu = ["/boot/grub", "/boot/loader/entries"]
+        .iter()
+        .filter_map(|d| when(Path::new(d)))
+        .max();
+    !matches!((noted, menu), (Some(n), Some(m)) if m > n)
 }
 
 /// The note holds the generations a cleanup was about to delete, written
@@ -673,55 +690,80 @@ fn menu_switch(l: &Loaded) -> String {
     let profile = "/nix/var/nix/profiles/system";
     let grub = std::fs::read("/run/current-system/bin/switch-to-configuration")
         .is_ok_and(|s| String::from_utf8_lossy(&s).contains("install-grub"));
-    let specs: Vec<(String, String)> = match std::fs::read_dir(format!("{profile}/specialisation"))
-    {
-        Ok(dir) if grub => dir
+    let specs_of = |system: &Path| -> Vec<(String, String)> {
+        let dir = std::fs::read_dir(system.join("specialisation"));
+        dir.into_iter()
+            .flatten()
             .flatten()
             .filter_map(|e| {
                 let to = std::fs::canonicalize(e.path()).ok()?;
-                Some((
-                    e.file_name().to_string_lossy().into_owned(),
-                    to.to_string_lossy().into_owned(),
-                ))
+                let name = e.file_name().to_string_lossy().into_owned();
+                Some((name, to.to_string_lossy().into_owned()))
             })
-            .collect(),
-        _ => Vec::new(),
+            .collect()
     };
+    let specs = if grub {
+        specs_of(Path::new(profile))
+    } else {
+        Vec::new()
+    };
+    if specs.is_empty() {
+        return SWITCH.into();
+    }
+    // Which specialisation runs, by its name: of any generation, since
+    // the profile may have moved on since the machine started.
+    let running = l.system.current_system.as_deref().and_then(|r| {
+        let gens = std::fs::read_dir("/nix/var/nix/profiles")
+            .into_iter()
+            .flatten()
+            .flatten();
+        gens.filter(|e| e.file_name().to_string_lossy().starts_with("system-"))
+            .flat_map(|e| specs_of(&e.path()))
+            .find(|(_, to)| to == r)
+            .map(|(name, _)| name)
+    });
     let menu = std::fs::read_to_string("/boot/grub/grub.cfg").ok();
-    let running = l.system.current_system.as_deref();
-    match default_specialisation(menu.as_deref(), running, &specs) {
+    match default_specialisation(menu.as_deref(), running.as_deref(), &specs) {
         Some(name) => format!("{profile}/specialisation/{name}/bin/switch-to-configuration"),
         None => SWITCH.into(),
     }
 }
 
-/// Which specialisation GRUB's menu starts by default, by the `init=` of
-/// its first entry. When the menu can't be read (a FAT /boot only root
-/// reads) or picks its entry otherwise (`saved_entry`), the specialisation
-/// that runs, since starting it by default is the likelier reason it does.
+/// The specialisation a `switch-to-configuration` is of, if it is one.
+fn specialisation_of(switch: &str) -> Option<&str> {
+    switch.split("/specialisation/").nth(1)?.split('/').next()
+}
+
+/// Which of the profile's specialisations GRUB's menu starts by default:
+/// the one the first entry's `init=` is, when its default is that entry
+/// (it always says `${next_entry}` first, for `grub-reboot`, which is
+/// passed over). When the menu can't be read (/boot/grub is root's alone)
+/// or picks its entry otherwise, the one of that name that runs, since
+/// starting it by default is the likelier reason it does.
 fn default_specialisation(
     menu: Option<&str>,
     running: Option<&str>,
     specs: &[(String, String)],
 ) -> Option<String> {
-    let named = |path: &str| {
-        specs
-            .iter()
-            .find(|(_, to)| to == path)
-            .map(|(name, _)| name.clone())
-    };
     let first_init = menu.and_then(|m| {
-        let fixed = m.lines().all(|l| {
-            let l = l.trim();
-            !l.starts_with("set default=") || matches!(l, "set default=0" | "set default=\"0\"")
+        let fixed = m.lines().map(str::trim).all(|l| {
+            !l.starts_with("set default=")
+                || l.contains("next_entry")
+                || matches!(l, "set default=0" | "set default=\"0\"")
         });
         let at = m.find("init=")? + "init=".len();
         let path = m[at..].split_whitespace().next()?;
         fixed.then(|| path.strip_suffix("/init").unwrap_or(path).to_string())
     });
     match first_init {
-        Some(path) => named(&path),
-        None => named(running?),
+        Some(path) => specs
+            .iter()
+            .find(|(_, to)| *to == path)
+            .map(|(n, _)| n.clone()),
+        None => specs
+            .iter()
+            .find(|(n, _)| Some(n.as_str()) == running)
+            .map(|(n, _)| n.clone()),
     }
 }
 
@@ -748,6 +790,12 @@ fn with_room_to_make(said: String) -> String {
     }
 }
 
+/// A line a step said, as it is kept: safe to print, and as indented as
+/// it was.
+fn said_line(raw: &[u8]) -> String {
+    printable(String::from_utf8_lossy(raw).trim_end())
+}
+
 /// The lines a step that failed said, kept from its start.
 const SAID_KEPT: usize = 3;
 
@@ -771,7 +819,7 @@ fn why_failed(said: &[String]) -> String {
             continue;
         }
         in_trace = false;
-        kept.push(line);
+        kept.push(l);
     }
     if kept.len() > 2 * SAID_KEPT {
         let end = kept.len() - SAID_KEPT;
@@ -879,15 +927,21 @@ fn plan_full(
     // files have gone since, which don't start.
     plan.menu_behind = menu == Menu::Behind;
     if menu == Menu::Behind || menu_changes && menu != Menu::None {
+        let switch = menu_switch(l);
+        let what = if menu_changes {
+            "take them out of the boot menu"
+        } else {
+            "bring the boot menu up to date: it may list generations deleted earlier"
+        };
+        // Said, so that a wrong guess of which is the default can be seen.
+        let what = match specialisation_of(&switch) {
+            Some(name) => format!("{what}, keeping specialisation {name} the default"),
+            None => what.to_string(),
+        };
         plan.steps.push(Step {
             kind: StepKind::BootMenu,
-            what: if menu_changes {
-                "take them out of the boot menu"
-            } else {
-                "bring the boot menu up to date: it lists generations deleted earlier"
-            }
-            .into(),
-            argv: vec![menu_switch(l), "boot".into()],
+            what,
+            argv: vec![switch, "boot".into()],
             sudo: !l.system.is_root,
             by_path,
         });
@@ -1003,6 +1057,9 @@ impl Job {
                 // writes it out leaves a broken or old menu, the old one
                 // listing what the next step deletes: so it goes to disk
                 // before that step, and before the note says it's done.
+                // All of them, not /boot's alone: syncfs needs it open, and
+                // a FAT /boot may be root's alone. A stuck network mount
+                // would hold this up.
                 // SAFETY: sync takes nothing and can't fail.
                 unsafe { libc::sync() };
                 if let Some(d) = menu {
@@ -1082,7 +1139,10 @@ impl Job {
         let mut err = BufReader::new(err);
         let mut raw = Vec::new();
         while matches!(err.by_ref().take(64 * 1024).read_until(b'\n', &mut raw), Ok(n) if n > 0) {
-            let line = String::from_utf8_lossy(&raw).trim().to_string();
+            // Kept as indented as it was: a traceback's frames are told
+            // apart by that.
+            let said_line = said_line(&raw);
+            let line = said_line.trim().to_string();
             raw.clear();
             match deleting(&line) {
                 Some(base) => {
@@ -1098,10 +1158,10 @@ impl Job {
                 None if line.is_empty() => {}
                 // Enough for a traceback and the line before it that says
                 // why; a step that says more is cut from the middle.
-                None if said.len() < 400 => said.push(printable(&line)),
+                None if said.len() < 400 => said.push(said_line),
                 None => {
                     said.remove(SAID_KEPT);
-                    said.push(printable(&line));
+                    said.push(said_line);
                 }
             }
         }
@@ -1435,39 +1495,41 @@ mod tests {
             "gpu".to_string(),
             "/nix/store/s-nixos-system-spec".to_string(),
         )];
+        // As install-grub.pl writes it: next_entry first, for grub-reboot.
         let menu = |init: &str| {
             format!(
-                "set default=0\nmenuentry \"NixOS - Default\" {{\n  linux /kernels/k init={init}/init loglevel=4\n}}\n\
+                "if [ -s $prefix/grubenv ]; then\n  load_env\nfi\n\
+                 if [ \"${{next_entry}}\" ]; then\n  set default=\"${{next_entry}}\"\n  \
+                 set next_entry=\n  save_env next_entry\n  set timeout=1\n  set boot_once=true\n\
+                 else\n  set default=0\n  set timeout=5\nfi\n\
+                 menuentry \"NixOS - Default\" {{\n  linux /kernels/k init={init}/init loglevel=4\n}}\n\
                  menuentry \"NixOS - gpu\" {{\n  linux /kernels/k init=/nix/store/s-nixos-system-spec/init\n}}\n"
             )
         };
         let plain = "/nix/store/p-nixos-system-3";
         let spec = "/nix/store/s-nixos-system-spec";
-        // The menu says which: the specialisation, or the plain one, whatever runs.
+        // The menu says which, whatever runs.
         assert_eq!(
-            default_specialisation(Some(&menu(spec)), Some(plain), &specs),
+            default_specialisation(Some(&menu(spec)), None, &specs),
             Some("gpu".into())
         );
         assert_eq!(
-            default_specialisation(Some(&menu(plain)), Some(spec), &specs),
+            default_specialisation(Some(&menu(plain)), Some("gpu"), &specs),
             None
         );
-        // Unreadable, or a saved entry: what runs.
+        // Unreadable, or a saved entry: the one of that name that runs.
         assert_eq!(
-            default_specialisation(None, Some(spec), &specs),
+            default_specialisation(None, Some("gpu"), &specs),
             Some("gpu".into())
         );
-        assert_eq!(default_specialisation(None, Some(plain), &specs), None);
+        assert_eq!(default_specialisation(None, None, &specs), None);
         let saved = menu(plain).replace("set default=0", "set default=\"${saved_entry}\"");
         assert_eq!(
-            default_specialisation(Some(&saved), Some(spec), &specs),
+            default_specialisation(Some(&saved), Some("gpu"), &specs),
             Some("gpu".into())
         );
-        // No specialisations (or not GRUB): the system's own.
-        assert_eq!(
-            default_specialisation(Some(&menu(spec)), Some(spec), &[]),
-            None
-        );
+        // A name the profile has no specialisation of: the system's own.
+        assert_eq!(default_specialisation(None, Some("old"), &specs), None);
     }
 
     #[test]
@@ -1484,7 +1546,7 @@ mod tests {
             "subprocess.CalledProcessError: Command '['check-mountpoints']' returned non-zero exit status 1.",
             "Failed to install bootloader",
         ]
-        .map(String::from)
+        .map(|l| said_line(format!("{l}\n").as_bytes()))
         .to_vec();
         assert_eq!(
             why_failed(&said),
@@ -1593,7 +1655,7 @@ mod tests {
         assert_eq!(kinds, [StepKind::BootMenu, StepKind::Collect]);
         assert_eq!(
             p.steps[0].what,
-            "bring the boot menu up to date: it lists generations deleted earlier"
+            "bring the boot menu up to date: it may list generations deleted earlier"
         );
         assert!(p.sudo());
     }

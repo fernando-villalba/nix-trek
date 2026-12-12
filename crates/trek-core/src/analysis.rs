@@ -434,6 +434,7 @@ mod tests {
             booted_system: None,
             reboot_pending: false,
             boot: None,
+            menu_behind: false,
             store: None,
             notes: vec![],
         }
