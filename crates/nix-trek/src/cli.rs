@@ -235,7 +235,7 @@ pub fn status(l: &Loaded, p: &Painter, plain: bool) -> String {
             )
         } else if g.switched_since_boot && next.is_none() {
             format!(
-                "generation {} running · booted {} · same kernel and boot files, no reboot needed",
+                "generation {} running · booted {} · same kernel, kernel parameters and boot files, no reboot needed",
                 gen_no(g.current),
                 gen_no(g.booted)
             )
@@ -288,7 +288,7 @@ pub fn status(l: &Loaded, p: &Painter, plain: bool) -> String {
             Warning::RebootPending { .. } => {
                 let _ = writeln!(
                     o,
-                    "{} reboot pending: the running system's kernel or boot files differ from the booted one's",
+                    "{} reboot pending: the running system's kernel, its parameters or boot files differ from the booted one's",
                     p.paint(Token::Warn, "⚠")
                 );
             }

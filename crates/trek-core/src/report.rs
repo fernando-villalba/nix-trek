@@ -63,8 +63,9 @@ pub struct SystemGeneration {
     /// The one the system profile points to: what NixOS starts at the next
     /// restart. Not `current` after `nixos-rebuild boot`.
     pub profile: Option<u32>,
-    /// The kernel, initrd or kernel modules differ between the running and
-    /// the booted system: only a reboot applies them.
+    /// The kernel, initrd, kernel modules or kernel parameters differ
+    /// between the running and the booted system: only a reboot applies
+    /// them.
     pub reboot_pending: bool,
     /// The running system is not the booted one (after any switch).
     pub switched_since_boot: bool,

@@ -96,7 +96,8 @@ pub fn insights(l: &Loaded, history: &[Profile]) -> Vec<Insight> {
         add(
             Level::Warn,
             "Restart to finish your last change".into(),
-            "The kernel or boot files changed since this machine booted.".into(),
+            "The kernel, its parameters or the boot files changed since this machine booted."
+                .into(),
             Goto::Generations,
         );
     }

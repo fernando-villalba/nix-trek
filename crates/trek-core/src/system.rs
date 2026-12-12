@@ -99,6 +99,17 @@ fn parse_df(said: &str, dir: &str) -> Option<u64> {
     Some(words.get(3)?.parse::<u64>().ok()? * 1024)
 }
 
+/// Whether two systems differ in what only booting applies: the kernel,
+/// initrd and kernel modules, and the kernel's parameters.
+fn boot_differs(a: &Path, b: &Path) -> bool {
+    let parts = ["kernel", "initrd", "kernel-modules"].iter().any(|part| {
+        let resolve = |sys: &Path| std::fs::canonicalize(sys.join(part)).ok();
+        resolve(a) != resolve(b)
+    });
+    let params = |sys: &Path| std::fs::read_to_string(sys.join("kernel-params")).ok();
+    parts || params(a) != params(b)
+}
+
 impl System {
     pub fn probe() -> System {
         let mut sys = System {
@@ -127,17 +138,13 @@ impl System {
     }
 
     /// Looks whether the running system differs from the booted one in a
-    /// way only a reboot applies: kernel, initrd or kernel modules. (After
-    /// any `nixos-rebuild switch` the two differ, but usually not there.)
+    /// way only a reboot applies. (After any `nixos-rebuild switch` the two
+    /// differ, but usually not there.)
     fn needs_reboot(&self) -> bool {
         let (Some(c), Some(b)) = (&self.current_system, &self.booted_system) else {
             return false;
         };
-        c != b
-            && ["kernel", "initrd", "kernel-modules"].iter().any(|part| {
-                let resolve = |sys: &str| std::fs::canonicalize(Path::new(sys).join(part)).ok();
-                resolve(c) != resolve(b)
-            })
+        c != b && boot_differs(Path::new(c), Path::new(b))
     }
 
     /// The running system is not the booted one (any difference).
@@ -290,6 +297,26 @@ unsafe extern "C" {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_kernel_parameters_take_a_restart() {
+        let dir = std::env::temp_dir().join(format!("trek-params-{}", std::process::id()));
+        let (a, b) = (dir.join("a"), dir.join("b"));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("bzImage"), "").unwrap();
+        for sys in [&a, &b] {
+            std::fs::create_dir_all(sys).unwrap();
+            std::os::unix::fs::symlink(dir.join("bzImage"), sys.join("kernel")).unwrap();
+        }
+        // Neither has any: no difference.
+        assert!(!boot_differs(&a, &b));
+        std::fs::write(a.join("kernel-params"), "quiet").unwrap();
+        std::fs::write(b.join("kernel-params"), "quiet").unwrap();
+        assert!(!boot_differs(&a, &b));
+        std::fs::write(b.join("kernel-params"), "quiet mitigations=off").unwrap();
+        assert!(boot_differs(&a, &b));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn grubs_efi_partition_holds_no_kernels() {
