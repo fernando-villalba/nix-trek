@@ -24,6 +24,7 @@ if [ "${1:-}" = "--quick" ]; then
 fi
 step "live store: answers match Nix's own commands"
 nix develop --quiet --command cargo test --quiet --release -p trek-core --test live_store -- --ignored
+nix develop --quiet --command cargo test --quiet --release -p nix-trek --test live_cli -- --ignored
 
 if [ "${1:-}" = "--here" ] || ! command -v orb >/dev/null; then
   step "no VM: skipped its checks"
@@ -32,5 +33,6 @@ else
   scripts/vm.sh cargo test --quiet
   step "live store (VM): answers match Nix's own commands"
   scripts/vm.sh cargo test --quiet --release -p trek-core --test live_store --test live_flake --test live_origins --test live_channels --test live_config -- --ignored
+  scripts/vm.sh cargo test --quiet --release -p nix-trek --test live_cli -- --ignored
 fi
 step "all checks passed"

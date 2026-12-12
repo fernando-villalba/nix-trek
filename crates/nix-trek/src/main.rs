@@ -445,15 +445,15 @@ impl Run {
         }
     }
 
-    /// `load`, for what is still true without them; and the exit code.
+    /// `load`, for what is still partly true without them; and the exit
+    /// code. Why it's partial goes to stderr, JSON or not: it can't spoil
+    /// the document on stdout.
     fn load_anyway(&self) -> Result<(Loaded, ExitCode), ExitCode> {
         let l = self.load()?;
         let Some(e) = &l.roots_error else {
             return Ok((l, ExitCode::SUCCESS));
         };
-        if !self.json {
-            eprintln!("nix-trek: {}", no_roots(e));
-        }
+        eprintln!("nix-trek: {}", no_roots(e));
         Ok((l, ExitCode::from(1)))
     }
 }
@@ -816,7 +816,8 @@ fn impact(run: &Run, q: &str) -> Result<ExitCode, ExitCode> {
 
 /// What something needs, directly or (`all`) at every level.
 fn needs(run: &Run, q: &str, build: bool, all: bool) -> Result<ExitCode, ExitCode> {
-    let (l, code) = run.load_anyway()?;
+    // What it needs is in the store's graph: the roots don't come into it.
+    let l = run.load()?;
     let id = resolve(run, &l, q)?;
     let mut e = Explorer::new(&l.snapshot);
     if build {
@@ -826,13 +827,13 @@ fn needs(run: &Run, q: &str, build: bool, all: bool) -> Result<ExitCode, ExitCod
             return Err(run.fail("no_recipe", &message));
         };
         run.print(&doc, || cli::build(&doc, &run.painter, run.plain));
-        return Ok(code);
+        return Ok(ExitCode::SUCCESS);
     }
     let doc = report::closure_doc(&l, &mut e, id, all);
     run.print(&doc, || {
         cli::closure(&l, &mut e, id, all, &run.painter, run.plain)
     });
-    Ok(code)
+    Ok(ExitCode::SUCCESS)
 }
 
 fn find(run: &Run, q: &str, update: bool) -> Result<ExitCode, ExitCode> {
@@ -847,13 +848,20 @@ fn find(run: &Run, q: &str, update: bool) -> Result<ExitCode, ExitCode> {
         }
         return Ok(ExitCode::SUCCESS);
     }
-    let (l, code) = run.load_anyway()?;
+    let l = run.load()?;
     let doc = report::find_doc(&l, list.as_ref(), q);
     run.print(&doc, || cli::find(&doc, &run.painter, run.plain));
     if run.plain && !run.json && list.is_none() {
         eprintln!("nix-trek: only the store was searched; --update gets the list of nixpkgs");
     }
-    Ok(code)
+    // Everything is found all the same; only which packages are here isn't
+    // known (`here` is null).
+    if let Some(e) = &l.roots_error {
+        eprintln!(
+            "nix-trek: could not read GC roots, so this can't say which packages are here: {e}"
+        );
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn preview(run: &Run, kind: Kind, cost: bool) -> ExitCode {

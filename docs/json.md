@@ -19,10 +19,13 @@ scripts, agents and desktop widgets.
   `no_recipe`, `no_config`, `config`, `check` and `preview` (looking for an update),
   `download`, `other_store` (`cleanup` of a database that isn't the one of the
   store Nix uses, such as a copy given with `--db`).
-- **No confident wrong answers.** If the GC roots can't be read, `roots`
-  and `impact` fail with `roots_unavailable` instead of reporting the whole
-  store as garbage; `status` still prints (its sizes are right) with a
-  `roots_unavailable` warning, a message on stderr, and exit code 1.
+- **No confident wrong answers.** If the GC roots can't be read, `roots`,
+  `shared`, `why`, `impact`, `installed`, `compare` and `cleanup` fail with
+  `roots_unavailable` instead of reporting the whole store as garbage;
+  `status` still prints (its sizes are right) with a `roots_unavailable`
+  warning, a message on stderr, and exit code 1. `needs` and `closure`
+  don't use the roots, and `find` only can't say which packages are `here`
+  (`null`, and a message on stderr): they answer, with exit code 0.
 
 | Exit code | Meaning |
 |---|---|
@@ -244,6 +247,9 @@ What a path needs: its closure size and each direct dependency.
 dependency: the part of its closure reached only through it. It is 0 when
 another dependency brings it in too. The answer depends only on the store,
 not on GC roots, so both commands work even when roots can't be read.
+Then a bare name that several store paths share can't be settled by which
+of them is kept, so it may come back `ambiguous` where it otherwise
+wouldn't.
 
 `needs` prints the document above. `closure` adds a `closure` list (and
 its first command is `nix-store -qR`): the path itself and everything it
