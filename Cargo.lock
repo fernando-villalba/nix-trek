@@ -751,6 +751,7 @@ name = "nix-trek"
 version = "0.1.0"
 dependencies = [
  "lexopt",
+ "libc",
  "ratatui",
  "serde",
  "serde_json",

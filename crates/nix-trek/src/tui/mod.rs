@@ -47,6 +47,7 @@ pub fn run(
     }
     few_arenas();
     end_as_ctrl_c();
+    when_the_terminal_goes();
     let theme = Theme::new(color, crate::style::truecolor());
     let mut app = App::new(opts, theme, sudo, flake);
     let mut terminal = start();
@@ -126,6 +127,54 @@ fn end_as_ctrl_c() {
     for s in [SIGINT, SIGTERM] {
         // SAFETY: the handler only stores to an atomic.
         unsafe { crate::signal(s, told as *const () as usize) };
+    }
+}
+
+/// Ends nix-trek when its terminal goes away (a window closed) though
+/// SIGHUP, which would have ended it, is ignored (`nohup`, a shell's
+/// `trap '' HUP`): reading keys from a terminal that's gone never waits,
+/// and the app would spin on it for ever. A cleanup under way is stopped
+/// first, as ctrl-c does, and waited for: its step may be writing the boot
+/// menu.
+fn when_the_terminal_goes() {
+    std::thread::spawn(|| {
+        if !wait_for_hangup() {
+            return;
+        }
+        if let Some(job) = cleanup::RUNNING.lock().unwrap().as_ref() {
+            job.stop();
+        }
+        while cleanup::RUNNING.lock().unwrap().is_some() {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        trek_core::children::stop_all();
+        const HUNG_UP: i32 = 128 + libc::SIGHUP;
+        std::process::exit(HUNG_UP);
+    });
+}
+
+/// Waits until the terminal keys come from has gone: true then, false if
+/// that can't be told. A key waiting to be read wakes it too; the app reads
+/// it in a moment, so it looks again after that.
+fn wait_for_hangup() -> bool {
+    loop {
+        let mut p = libc::pollfd {
+            fd: libc::STDIN_FILENO,
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: one pollfd, which lives across the call.
+        let n = unsafe { libc::poll(&mut p, 1, -1) };
+        if n < 0 {
+            if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            return false;
+        }
+        if p.revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0 {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(50));
     }
 }
 

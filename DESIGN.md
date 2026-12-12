@@ -632,7 +632,9 @@ definition of `environment.systemPackages`, the file it is in.
   ask there for a password, ignoring it (sudo passes that on, and still
   lets ctrl-c answer the password). SIGTERM, or SIGINT from `kill`, does
   in the app what ctrl-c does, within two seconds, and gives the terminal
-  back as it was. Ended before the boot menu is written,
+  back as it was. A terminal that goes away while SIGHUP is ignored
+  (`nohup`) ends it the same way, rather than leaving it spinning on a
+  full core. Ended before the boot menu is written,
   with generations of the system deleted, it says the menu still lists
   them and gives the command to write it now. Left from the app, what it
   did is said once the terminal is back, however it ended.

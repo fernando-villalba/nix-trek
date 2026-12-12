@@ -23,6 +23,10 @@ use super::theme::Theme;
 use super::ui::{SPINNER, block};
 use trek_core::projects::Project;
 
+/// The cleanup under way, seen from outside the app: if the terminal goes
+/// away, nix-trek waits for it to stop (`super::when_the_terminal_goes`).
+pub(super) static RUNNING: std::sync::Mutex<Option<Arc<Job>>> = std::sync::Mutex::new(None);
+
 /// The dialog over everything else, from the question to the result.
 pub enum Cleaning {
     /// The question; how far down it is scrolled.
@@ -263,7 +267,9 @@ impl App {
         }
         let tx = self.tx.clone();
         std::thread::spawn(move || {
+            *RUNNING.lock().unwrap() = Some(job.clone());
             let r = job.run(&plan, Sudo::NoPrompt);
+            *RUNNING.lock().unwrap() = None;
             let _ = tx.send(Msg::Cleaned(Box::new(r)));
         });
     }
