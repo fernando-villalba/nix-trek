@@ -488,15 +488,21 @@ fn from_lock(text: &str) -> Result<Source, String> {
             .unwrap_or_default();
         repo.to_lowercase().contains("nixpkgs") || repo.contains("channels.nixos.org")
     };
-    let found = inputs.into_iter().flatten().filter_map(|(name, to)| {
-        // A list is an input of another input.
-        let node = &lock["nodes"][to.as_str()?];
-        is(node).then_some((name, node))
-    });
-    // One called nixpkgs, if there are several.
-    let (name, node) = found
-        .min_by_key(|(name, _)| (*name != "nixpkgs", name.len()))
+    let at = |name: &str| follow(&lock, &root, &[name.to_string()], 16);
+    // The one called nixpkgs, whatever its address; else the one whose
+    // address says it's nixpkgs.
+    let by_address = || {
+        let all = inputs.into_iter().flatten();
+        let found =
+            all.filter_map(|(name, _)| at(name).filter(|(_, node)| is(&lock["nodes"][node])));
+        found.min_by_key(|(path, _)| path.len())
+    };
+    let (path, node) = at("nixpkgs")
+        .or_else(by_address)
         .ok_or("your flake has no nixpkgs among its inputs")?;
+    // One that follows another input's is overridden where it comes from.
+    let name = &path.join("/");
+    let node = &lock["nodes"][&node];
     let (o, locked) = (&node["original"], &node["locked"]);
     if o["rev"].is_string() {
         return Err(format!(
@@ -556,6 +562,33 @@ fn from_lock(text: &str) -> Result<Source, String> {
             url,
         }),
     })
+}
+
+/// Where an input, by its path of names from the root, really is: the path
+/// to the one it follows, if it follows another, and its node.
+fn follow(
+    lock: &serde_json::Value,
+    root: &str,
+    steps: &[String],
+    left: u8,
+) -> Option<(Vec<String>, String)> {
+    let (mut path, mut node) = (Vec::new(), root.to_string());
+    for step in steps {
+        match &lock["nodes"][&node]["inputs"][step] {
+            serde_json::Value::String(n) => {
+                path.push(step.clone());
+                node = n.clone();
+            }
+            // `follows`: a path from the root.
+            serde_json::Value::Array(more) => {
+                let more: Option<Vec<String>> =
+                    more.iter().map(|s| s.as_str().map(String::from)).collect();
+                (path, node) = follow(lock, root, &more?, left.checked_sub(1)?)?;
+            }
+            _ => return None,
+        }
+    }
+    Some((path, node))
 }
 
 // --- what it would change -------------------------------------------------------
@@ -933,8 +966,36 @@ mod tests {
         assert!(lock(o).unwrap_err().contains("pins nixpkgs"));
         let o = r#"{"type": "path", "url": "/home/x/nixpkgs"}"#;
         assert!(lock(o).unwrap_err().contains("comes from a path"));
+        // Called nixpkgs, wherever it's from.
+        let o = r#"{"type": "path", "path": "/nix/store/x-source"}"#;
+        assert!(
+            lock(o)
+                .unwrap_err()
+                .contains("your flake's nixpkgs comes from a path")
+        );
+        let o = r#"{"type": "github", "owner": "me", "repo": "pkgs", "ref": "nixos-25.11"}"#;
+        assert_eq!(url(o), "github:me/pkgs/nixos-25.11");
         assert!(from_lock("{}").is_err());
         assert!(from_lock("nonsense").is_err());
+    }
+
+    #[test]
+    fn a_nixpkgs_that_follows_another_inputs_is_that_one() {
+        let s = from_lock(
+            r#"{"root": "root", "nodes": {
+                "root": {"inputs": {"cfg": "cfg", "nixpkgs": ["cfg", "nixpkgs"]}},
+                "cfg": {"inputs": {"nixpkgs": "nixpkgs_2"}, "original": {"type": "github", "owner": "me", "repo": "cfg"}, "locked": {}},
+                "nixpkgs_2": {"original": {"type": "github", "owner": "NixOS", "repo": "nixpkgs", "ref": "nixos-25.11"}, "locked": {"rev": "abc1234"}}
+            }}"#,
+        )
+        .unwrap();
+        assert_eq!(s.channel.as_deref(), Some("nixos-25.11"));
+        assert_eq!(s.revision.as_deref(), Some("abc1234"));
+        // Overridden where it comes from, so both have the new one.
+        assert_eq!(s.input.unwrap().name, "cfg/nixpkgs");
+        // Following round in circles is no answer.
+        let lock = r#"{"root": "root", "nodes": {"root": {"inputs": {"nixpkgs": ["nixpkgs"]}}}}"#;
+        assert!(from_lock(lock).is_err());
     }
 
     fn look(kernel: &str, packages: &[&str]) -> Look {
