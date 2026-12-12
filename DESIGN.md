@@ -979,7 +979,10 @@ question, so it gets its own key instead of hiding behind Enter. (An
 earlier build sent Enter on a root to "frees" and Enter on a path to
 "needs", plus a `d` key for "needs" on roots; the trail mixed two kinds
 of step and `d` was redundant.) `c` on a route step gives `nix why-depends` from the
-route's root to that step. The route follows gc, which keeps a live path's
+route's root to that step. The route goes through what uses the path when
+references reach it from a root as good (a current generation, else any
+but a running program): a shorter way through recipes explains it worse.
+Otherwise it follows gc, which keeps a live path's
 recipe (keep-derivations) without a reference to it, and why-depends follows
 references only. So the command starts at the root only when references
 alone reach the step from it; otherwise at the path just after the route's

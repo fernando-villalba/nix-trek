@@ -163,14 +163,11 @@ impl Explorer {
     pub fn why(&mut self, snap: &Snapshot, a: &Analysis, current: &[bool], path: u32) -> Why {
         let i = impact(snap, a, path);
         let n = snap.len();
-        // Breadth-first up gc's graph from the path until a holder's target.
+        // Each holder, by the path it keeps.
         let mut holder_of = vec![NONE; n];
         for (h, holder) in a.holders.iter().enumerate() {
             holder_of[holder.target as usize] = h as u32;
         }
-        let mut parent = vec![NONE; n];
-        let mut seen = vec![false; n];
-        seen[path as usize] = true;
         let direct_holder = match holder_of[path as usize] {
             NONE => None,
             h => Some(h as usize),
@@ -188,35 +185,21 @@ impl Explorer {
                 1
             }
         };
-        let mut best: Option<(u8, u32, u32)> = None; // (rank, distance, node)
-        let mut level = vec![path];
-        let mut dist = 0u32;
-        while !level.is_empty() {
-            for &v in &level {
-                let h = holder_of[v as usize];
-                if h != NONE && v != path {
-                    let key = (rank(h as usize), dist, v);
-                    if best.is_none_or(|b| (key.0, key.1) < (b.0, b.1)) {
-                        best = Some(key);
-                    }
+        // Through what uses it first: a shorter way through recipes (with
+        // keep-outputs, what built it) explains it worse. Through gc's own
+        // graph only when that finds a better kind of root, or none.
+        let uses = search_up(&self.refs_preds, path, &holder_of, &rank);
+        let (best, parent) = match uses.0 {
+            Some(u) if u.0 == 0 => uses,
+            _ => {
+                let gc = search_up(&a.gc_preds, path, &holder_of, &rank);
+                match (uses.0, gc.0) {
+                    (Some(u), Some(g)) if g.0 >= u.0 => uses,
+                    (Some(_), None) => uses,
+                    _ => gc,
                 }
             }
-            if best.is_some_and(|b| b.0 == 0) {
-                break; // nothing beats a current generation found this early
-            }
-            let mut next = Vec::new();
-            for &v in &level {
-                for &p in a.gc_preds.succ(v) {
-                    if !seen[p as usize] {
-                        seen[p as usize] = true;
-                        parent[p as usize] = v;
-                        next.push(p);
-                    }
-                }
-            }
-            level = next;
-            dist += 1;
-        }
+        };
         let mut found = best.map(|b| b.2);
         if found.is_none() && direct_holder.is_some() {
             found = Some(path);
@@ -342,6 +325,51 @@ pub fn search(snap: &Snapshot, a: &Analysis, query: &str, limit: usize) -> (Vec<
     }
     hits.sort_unstable();
     (hits.into_iter().map(|h| h.4).collect(), total)
+}
+
+/// Breadth-first up `preds` from `path` to the targets of holders: the best
+/// one found, by `rank` and then distance, as (rank, distance, node), and
+/// each node's next step back towards `path`.
+fn search_up(
+    preds: &Csr,
+    path: u32,
+    holder_of: &[u32],
+    rank: &dyn Fn(usize) -> u8,
+) -> (Option<(u8, u32, u32)>, Vec<u32>) {
+    let n = holder_of.len();
+    let mut parent = vec![NONE; n];
+    let mut seen = vec![false; n];
+    seen[path as usize] = true;
+    let mut best: Option<(u8, u32, u32)> = None;
+    let mut level = vec![path];
+    let mut dist = 0u32;
+    while !level.is_empty() {
+        for &v in &level {
+            let h = holder_of[v as usize];
+            if h != NONE && v != path {
+                let key = (rank(h as usize), dist, v);
+                if best.is_none_or(|b| (key.0, key.1) < (b.0, b.1)) {
+                    best = Some(key);
+                }
+            }
+        }
+        if best.is_some_and(|b| b.0 == 0) {
+            break; // nothing beats a current generation found this early
+        }
+        let mut next = Vec::new();
+        for &v in &level {
+            for &p in preds.succ(v) {
+                if !seen[p as usize] {
+                    seen[p as usize] = true;
+                    parent[p as usize] = v;
+                    next.push(p);
+                }
+            }
+        }
+        level = next;
+        dist += 1;
+    }
+    (best, parent)
 }
 
 #[cfg(test)]
@@ -518,11 +546,15 @@ mod tests {
         // The recipe itself: references don't reach it at all.
         let w = e.why(s, a, &current, drv);
         assert_eq!(w.depends_from, [None, None]);
-        // The route goes through the recipe, but a longer chain of
-        // references reaches it from the root too.
+        // Used by what it's in, and a source of its recipe: the route goes
+        // through what uses it, though the recipe is the shorter way.
         let w = e.why(s, a, &current, id(s, "hello-doc.patch"));
-        assert_eq!(w.route[1], drv);
-        assert_eq!(w.depends_from, [None, None, Some(hello)]);
+        let (share, data) = (id(s, "hello-share"), id(s, "hello-data"));
+        assert_eq!(w.route, [hello, share, data, id(s, "hello-doc.patch")]);
+        assert_eq!(
+            w.depends_from,
+            [None, Some(hello), Some(hello), Some(hello)]
+        );
         // References all the way.
         let w = e.why(s, a, &current, id(s, "hello-data"));
         assert_eq!(w.depends_from, [None, Some(hello), Some(hello)]);
