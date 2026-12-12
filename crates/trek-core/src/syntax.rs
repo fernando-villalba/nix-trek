@@ -54,8 +54,9 @@ impl Lists {
 
 /// What a module file sets, as written, before Nix has read it: each
 /// setting by its whole name, the line it starts on, and its value's first
-/// line. Only the module's own: not `let` bindings, `imports` or the
-/// options it declares; `config = { … }` counts as the settings in it.
+/// line. Only the module's own: not `let` bindings, `imports`, the options
+/// it declares or the module system's own keys; `config = { … }` counts as
+/// the settings in it, and `mkIf`/`mkMerge` are looked through.
 pub fn written(text: &str) -> Vec<(String, u32, String)> {
     let starts: Vec<usize> = std::iter::once(0)
         .chain(text.match_indices('\n').map(|(i, _)| i + 1))
@@ -63,23 +64,62 @@ pub fn written(text: &str) -> Vec<(String, u32, String)> {
     let line_of = |at: usize| starts.partition_point(|&s| s <= at) as u32;
     let mut out = Vec::new();
     let root = rnix::Root::parse(text).tree();
-    if let Some(set) = root.expr().and_then(module_body) {
+    for set in root.expr().map(module_sets).unwrap_or_default() {
         settings_in(&set, "", &line_of, &mut out);
     }
     out
 }
 
-/// The set a module returns, past its arguments, `let … in` and `with`.
-fn module_body(e: Expr) -> Option<ast::AttrSet> {
+/// The sets a module returns, past its arguments, `let … in`, `with`,
+/// and `mkIf c { … }` / `mkMerge [ … ]`.
+fn module_sets(e: Expr) -> Vec<ast::AttrSet> {
     match e {
-        Expr::AttrSet(s) => Some(s),
-        Expr::Lambda(l) => module_body(l.body()?),
-        Expr::LetIn(l) => module_body(l.body()?),
-        Expr::With(w) => module_body(w.body()?),
-        Expr::Paren(p) => module_body(p.expr()?),
-        _ => None,
+        Expr::AttrSet(s) => vec![s],
+        Expr::Lambda(l) => l.body().map(module_sets).unwrap_or_default(),
+        Expr::LetIn(l) => l.body().map(module_sets).unwrap_or_default(),
+        Expr::With(w) => w.body().map(module_sets).unwrap_or_default(),
+        Expr::Paren(p) => p.expr().map(module_sets).unwrap_or_default(),
+        Expr::Apply(a) => {
+            let f = a
+                .lambda()
+                .map(|f| f.syntax().text().to_string())
+                .unwrap_or_default();
+            let f = f.split_whitespace().collect::<String>();
+            let name = f.rsplit('.').next().unwrap_or("");
+            match (name, a.argument()) {
+                // `mkIf c { … }` is applied twice: its last argument.
+                (_, Some(arg)) if f.ends_with("mkIf") || is_mk_if(&a) => module_sets(arg),
+                ("mkMerge", Some(Expr::List(l))) => l.items().flat_map(module_sets).collect(),
+                _ => Vec::new(),
+            }
+        }
+        _ => Vec::new(),
     }
 }
+
+/// `mkIf c` applied to its set: the function is itself `mkIf` applied.
+fn is_mk_if(a: &ast::Apply) -> bool {
+    match a.lambda() {
+        Some(Expr::Apply(inner)) => inner
+            .lambda()
+            .map(|f| f.syntax().text().to_string())
+            .is_some_and(|f| f.trim().rsplit('.').next() == Some("mkIf")),
+        _ => false,
+    }
+}
+
+/// The module system's own keys, not settings.
+const NOT_SETTINGS: [&str; 9] = [
+    "imports",
+    "options",
+    "_module",
+    "meta",
+    "disabledModules",
+    "key",
+    "_file",
+    "_class",
+    "freeformType",
+];
 
 fn settings_in(
     set: &ast::AttrSet,
@@ -90,25 +130,30 @@ fn settings_in(
     use rnix::ast::HasEntry;
     for a in set.attrpath_values() {
         let Some(path) = a.attrpath() else { continue };
-        let own: String = path
-            .syntax()
-            .text()
-            .to_string()
-            .split_whitespace()
-            .collect();
+        let mut parts = names_of(&path);
+        if prefix.is_empty() {
+            match parts.first().map(String::as_str) {
+                Some(first) if NOT_SETTINGS.contains(&first) => continue,
+                // `config.services.x = …`: set at the top.
+                Some("config") if parts.len() > 1 => {
+                    parts.remove(0);
+                }
+                _ => {}
+            }
+        }
+        let own = parts.join(".");
         let name = if prefix.is_empty() {
             own.clone()
         } else {
             format!("{prefix}.{own}")
         };
-        let first = own.split('.').next().unwrap_or("");
-        if prefix.is_empty() && matches!(first, "imports" | "options" | "_module" | "meta") {
-            continue;
-        }
         match a.value() {
-            // `config = { … }`: what's in it is set at the top.
-            Some(Expr::AttrSet(inner)) if prefix.is_empty() && own == "config" => {
-                settings_in(&inner, "", line_of, out)
+            // `config = { … }`, or `config = mkIf c { … }`: what's in it is
+            // set at the top.
+            Some(v) if prefix.is_empty() && own == "config" => {
+                for inner in module_sets(v) {
+                    settings_in(&inner, "", line_of, out);
+                }
             }
             Some(Expr::AttrSet(inner)) if inner.rec_token().is_none() => {
                 settings_in(&inner, &name, line_of, out)
@@ -129,42 +174,122 @@ fn settings_in(
     }
 }
 
-/// The files a Nix file brings in by path: the ones in its `imports`, and
-/// a flake's `modules`, relative to its folder.
-pub fn brought_in(text: &str, folder: &std::path::Path) -> Vec<std::path::PathBuf> {
+/// An attribute path's names as Nix shows them: a string that is a plain
+/// name loses its quotes (`"alice"` is `alice`); others keep them.
+fn names_of(path: &ast::Attrpath) -> Vec<String> {
+    path.attrs()
+        .map(|a| {
+            let raw = a.syntax().text().to_string();
+            let inner = raw.strip_prefix('"').and_then(|r| r.strip_suffix('"'));
+            let plain = |s: &str| {
+                !s.is_empty()
+                    && s.chars()
+                        .all(|c| c.is_ascii_alphanumeric() || "_'-".contains(c))
+                    && !s.starts_with(|c: char| c.is_ascii_digit() || c == '-' || c == '\'')
+            };
+            match inner {
+                Some(s) if plain(s) => s.to_string(),
+                _ => raw.trim().to_string(),
+            }
+        })
+        .collect()
+}
+
+/// The files a module brings in by path: its own top-level `imports`.
+/// Paths as they are on disk, links followed.
+pub fn imports_of(text: &str, folder: &std::path::Path) -> Vec<std::path::PathBuf> {
+    use rnix::ast::HasEntry;
     let root = rnix::Root::parse(text).tree();
     let mut out = Vec::new();
+    for set in root.expr().map(module_sets).unwrap_or_default() {
+        for a in set.attrpath_values() {
+            let named = a.attrpath().map(|p| names_of(&p));
+            if named.as_deref() == Some(&["imports".to_string()]) {
+                out.extend(paths_in(a.value(), folder));
+            }
+        }
+    }
+    out
+}
+
+/// The files a flake's machine is made from: the `modules` of
+/// `nixosConfigurations.<machine>` (or of its only one), by path. Nothing
+/// when that can't be told from what's written.
+pub fn machine_modules(
+    text: &str,
+    machine: Option<&str>,
+    folder: &std::path::Path,
+) -> Vec<std::path::PathBuf> {
+    let root = rnix::Root::parse(text).tree();
+    // Each machine: its name, and the expression that makes it.
+    let mut machines: Vec<(String, rowan::SyntaxNode<rnix::NixLanguage>)> = Vec::new();
     for a in root
         .syntax()
         .descendants()
         .filter_map(ast::AttrpathValue::cast)
     {
-        let named = a.attrpath().map(|p| p.syntax().text().to_string());
-        if !matches!(named.as_deref(), Some("imports" | "modules")) {
-            continue;
-        }
-        let Some(list) = a.value().and_then(list_in) else {
-            continue;
-        };
-        for item in list.items() {
-            if let Expr::Path(p) = item {
-                let raw = p.syntax().text().to_string();
-                let path = match raw.strip_prefix("./") {
-                    Some(rest) => folder.join(rest),
-                    None if raw.starts_with('/') => raw.into(),
-                    None => folder.join(raw),
-                };
-                // A folder means its default.nix.
-                let path = if path.is_dir() {
-                    path.join("default.nix")
-                } else {
-                    path
-                };
-                out.push(path);
+        let Some(path) = a.attrpath() else { continue };
+        let names = names_of(&path);
+        let Some(value) = a.value() else { continue };
+        match names.as_slice() {
+            [c, m] if c == "nixosConfigurations" => {
+                machines.push((m.clone(), value.syntax().clone()))
             }
+            [c] if c == "nixosConfigurations" => {
+                if let Expr::AttrSet(set) = value {
+                    use rnix::ast::HasEntry;
+                    for e in set.attrpath_values() {
+                        let n = e.attrpath().map(|p| names_of(&p)).unwrap_or_default();
+                        if let ([m], Some(v)) = (n.as_slice(), e.value()) {
+                            machines.push((m.clone(), v.syntax().clone()));
+                        }
+                    }
+                }
+            }
+            _ => {}
         }
     }
-    out
+    let chosen = match machine {
+        Some(m) => machines.iter().find(|(n, _)| n == m),
+        None if machines.len() == 1 => machines.first(),
+        None => None,
+    };
+    let Some((_, node)) = chosen else {
+        return Vec::new();
+    };
+    let modules = node
+        .descendants()
+        .filter_map(ast::AttrpathValue::cast)
+        .find(|a| a.attrpath().map(|p| names_of(&p)).as_deref() == Some(&["modules".to_string()]));
+    modules
+        .map(|m| paths_in(m.value(), folder))
+        .unwrap_or_default()
+}
+
+/// The path literals in a list: relative to `folder`, a folder meaning its
+/// default.nix, links followed.
+fn paths_in(e: Option<Expr>, folder: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let Some(list) = e.and_then(list_in) else {
+        return Vec::new();
+    };
+    list.items()
+        .filter_map(|item| match item {
+            Expr::Path(p) => Some(p.syntax().text().to_string()),
+            _ => None,
+        })
+        .filter_map(|raw| {
+            let path = match raw.strip_prefix('/') {
+                Some(_) => std::path::PathBuf::from(&raw),
+                None => folder.join(&raw),
+            };
+            let path = if path.is_dir() {
+                path.join("default.nix")
+            } else {
+                path
+            };
+            std::fs::canonicalize(path).ok()
+        })
+        .collect()
 }
 
 /// A file as settings and the rest: each setting's own text by its whole
@@ -216,18 +341,20 @@ pub fn shape(text: &str) -> Shape {
     Shape { rest, leaves }
 }
 
-/// A binding's whole name, nested sets joined.
+/// A binding's whole name, nested sets joined, as Nix shows it.
 fn whole_name(a: &ast::AttrpathValue) -> Option<String> {
-    let path = a.attrpath()?;
-    let mut names = vec![path.syntax().text().to_string()];
-    let above = a
+    let mut names = names_of(&a.attrpath()?);
+    for p in a
         .syntax()
         .ancestors()
         .skip(1)
-        .filter_map(ast::AttrpathValue::cast);
-    names.extend(above.filter_map(|p| Some(p.attrpath()?.syntax().text().to_string())));
-    names.reverse();
-    Some(names.join(".").split_whitespace().collect())
+        .filter_map(ast::AttrpathValue::cast)
+    {
+        let mut above = names_of(&p.attrpath()?);
+        above.extend(names);
+        names = above;
+    }
+    Some(names.join("."))
 }
 
 /// The list an expression is, through `with pkgs;` and brackets.
@@ -263,7 +390,7 @@ mod tests {
 
     #[test]
     fn a_module_says_what_it_sets_as_written() {
-        let text = "{ config, pkgs, ... }:\nlet x = 1; in\n{\n  imports = [ ./hw.nix ];\n  services.openssh = {\n    enable = true;\n    ports = [\n      22\n    ];\n  };\n  networking.hostName = \"pc\";\n  options.foo = 1;\n}\n";
+        let text = "{ config, pkgs, ... }:\nlet x = 1; in\n{\n  imports = [ ./hw.nix ];\n  disabledModules = [ ];\n  services.openssh = {\n    enable = true;\n    ports = [\n      22\n    ];\n  };\n  networking.hostName = \"pc\";\n  options.foo = 1;\n  users.users.\"alice\".uid = 1;\n  config.boot.x = 1;\n  home-manager.users.me = { imports = [ ./home.nix ]; };\n}\n";
         let w = written(text);
         let names: Vec<&str> = w.iter().map(|(n, _, _)| n.as_str()).collect();
         assert_eq!(
@@ -271,13 +398,50 @@ mod tests {
             [
                 "services.openssh.enable",
                 "services.openssh.ports",
-                "networking.hostName"
+                "networking.hostName",
+                "users.users.alice.uid",
+                "boot.x",
+                "home-manager.users.me.imports",
             ]
         );
-        assert_eq!(w[0], ("services.openssh.enable".into(), 6, "true".into()));
+        assert_eq!(w[0], ("services.openssh.enable".into(), 7, "true".into()));
         assert_eq!(w[1].2, "[ …");
-        let files = brought_in(text, std::path::Path::new("/etc/nixos"));
-        assert_eq!(files, [std::path::PathBuf::from("/etc/nixos/hw.nix")]);
+        // A module of your own, behind an if: what's in it.
+        let own = written(
+            "{ lib, cfg, ... }: {\n  options.x = 1;\n  config = lib.mkIf cfg.enable {\n    a.b = 1;\n  };\n}\n",
+        );
+        assert_eq!(
+            own.iter().map(|(n, _, _)| n.as_str()).collect::<Vec<_>>(),
+            ["a.b"]
+        );
+        let merged = written("lib.mkMerge [ { a = 1; } (lib.mkIf c { b = 2; }) ]");
+        assert_eq!(
+            merged
+                .iter()
+                .map(|(n, _, _)| n.as_str())
+                .collect::<Vec<_>>(),
+            ["a", "b"]
+        );
+    }
+
+    #[test]
+    fn only_this_machines_modules_and_top_imports_are_followed() {
+        let dir = std::env::temp_dir().join(format!("nix-trek-written-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("hosts")).unwrap();
+        for f in ["hosts/laptop.nix", "hosts/server.nix", "home.nix", "hw.nix"] {
+            std::fs::write(dir.join(f), "{ }").unwrap();
+        }
+        let flake = "{ outputs = { nixpkgs, ... }: {\n  nixosConfigurations.laptop = nixpkgs.lib.nixosSystem { modules = [ ./hosts/laptop.nix ]; };\n  nixosConfigurations.server = nixpkgs.lib.nixosSystem { modules = [ ./hosts/server.nix ]; };\n  homeConfigurations.me = x { modules = [ ./home.nix ]; };\n}; }";
+        let real = |f: &str| std::fs::canonicalize(dir.join(f)).unwrap();
+        assert_eq!(
+            machine_modules(flake, Some("laptop"), &dir),
+            [real("hosts/laptop.nix")]
+        );
+        // Two machines and none named: no telling.
+        assert!(machine_modules(flake, None, &dir).is_empty());
+        let module = "{ imports = [ ./hw.nix ./hosts/../hw.nix ]; home-manager.users.me = { imports = [ ./home.nix ]; }; }";
+        assert_eq!(imports_of(module, &dir), [real("hw.nix"), real("hw.nix")]);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -743,25 +743,48 @@ pub fn kept(config: &Config) -> Option<(YourConfig, u64)> {
 /// they come to, nor of files brought in any other way: it's only to show
 /// while Nix reads it, and says so.
 pub fn written(config: &Config) -> Option<YourConfig> {
-    let (start, dir) = match config {
+    // Where it starts, the files it starts with, and the folder names go by.
+    let (starts, dir): (Vec<PathBuf>, String) = match config {
         Config::File => {
+            // As `<nixos-config>` is found: NIXOS_CONFIG, then NIX_PATH.
+            let from_path = std::env::var("NIX_PATH").ok().and_then(|p| {
+                p.split(':')
+                    .find_map(|e| e.strip_prefix("nixos-config=").map(PathBuf::from))
+            });
             let start = std::env::var_os("NIXOS_CONFIG")
                 .map(PathBuf::from)
+                .or(from_path)
                 .unwrap_or_else(|| "/etc/nixos/configuration.nix".into());
             let start = if start.is_dir() {
                 start.join("default.nix")
             } else {
                 start
             };
-            (start, "/etc/nixos".to_string())
+            (
+                vec![std::fs::canonicalize(start).ok()?],
+                "/etc/nixos".to_string(),
+            )
         }
-        Config::Flake { dir, .. } => {
+        Config::Flake { dir, name, exact } => {
             let folder = crate::flake::folder(dir).ok().flatten()?;
-            let d = folder.to_string_lossy().into_owned();
-            (folder.join("flake.nix"), d)
+            let text = std::fs::read_to_string(folder.join("flake.nix")).ok()?;
+            let machine = crate::syntax::machine_modules(&text, Some(name), &folder);
+            // The host's name, and not one of its machines: its only one.
+            let modules = match (machine.is_empty(), exact) {
+                (true, false) => crate::syntax::machine_modules(&text, None, &folder),
+                _ => machine,
+            };
+            // Named from the top of its Git repo, as Nix's reading names them.
+            let top = folder
+                .ancestors()
+                .find(|d| d.join(".git").exists())
+                .unwrap_or(&folder)
+                .to_string_lossy()
+                .into_owned();
+            (modules, top)
         }
     };
-    let mut todo = vec![start];
+    let mut todo: Vec<PathBuf> = starts.into_iter().rev().collect();
     let mut seen: Vec<PathBuf> = Vec::new();
     let mut files = Vec::new();
     while let Some(path) = todo.pop() {
@@ -773,17 +796,10 @@ pub fn written(config: &Config) -> Option<YourConfig> {
             continue;
         };
         let folder = path.parent().unwrap_or(Path::new("/"));
-        let mut more = crate::syntax::brought_in(&text, folder);
+        let mut more = crate::syntax::imports_of(&text, folder);
         more.reverse();
         todo.extend(more);
-        // flake.nix isn't a module: only what it brings in is.
-        let module = path.file_name().is_none_or(|n| n != "flake.nix");
-        let found = if module {
-            crate::syntax::written(&text)
-        } else {
-            Vec::new()
-        };
-        let settings: Vec<Setting> = found
+        let settings: Vec<Setting> = crate::syntax::written(&text)
             .into_iter()
             .map(|(name, line, value)| Setting {
                 name,
