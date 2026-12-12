@@ -1350,6 +1350,19 @@ mod tests {
         answer(&mut a, update::Answer::Preview("rebuild".into(), Ok(group)));
         let s = render(&mut a, 60, 16);
         assert!(s.contains("something changes ↓"), "{s}");
+        // Its card says so in a sentence, not as nothing at all.
+        let s = render(&mut a, 100, 34);
+        assert!(
+            s.contains("Something would change that nix-trek can't"),
+            "{s}"
+        );
+        assert!(
+            !s.contains("0 packages") && !s.contains("0 services"),
+            "{s}"
+        );
+        let rows = update::changes(&rebuild(Some(false), &[]), &[], false);
+        let whole = |r: &app::Row| matches!(r, app::Row::Said(s) if s.ends_with("script, say."));
+        assert!(rows.iter().any(whole), "{rows:?}");
     }
 
     #[test]

@@ -442,17 +442,25 @@ pub fn changes(p: &Preview, places: &[Place], past: bool) -> Vec<Row> {
     let changed_word = if past { "changed" } else { "would change" };
     let rebuild = p.rebuild.as_ref();
     if let Some(r) = rebuild {
-        let unnamed = p.outcome() == Outcome::Unnamed;
         let s = match r.applied {
             Some(true) if past => "✓ exactly the same",
-            _ if unnamed && past => "they differ, but in nothing nix-trek can name",
             Some(true) => "✓ nothing to rebuild: it's all running",
-            _ if unnamed => "something would change, but nothing nix-trek can name",
             _ => "",
         };
         if !s.is_empty() {
             rows.push(Row::Note(String::new()));
             rows.push(Row::Note(s.into()));
+        }
+        // Long: a row of its own, whole in the inspector.
+        if p.outcome() == Outcome::Unnamed {
+            rows.push(Row::Note(String::new()));
+            rows.push(Row::Said(format!(
+                "{} {UNNAMED}",
+                match past {
+                    true => "They differ, but in nothing nix-trek can name:",
+                    false => "Something would change that nix-trek can't name:",
+                }
+            )));
         }
         if !r.unknown_to_git.is_empty() {
             rows.push(Row::Note(String::new()));
@@ -549,6 +557,9 @@ pub fn changes(p: &Preview, places: &[Place], past: bool) -> Vec<Row> {
     }
     rows
 }
+
+/// What nix-trek can't name, when only that changes.
+const UNNAMED: &str = "a user, a group or a startup script, say.";
 
 /// "nixos-26.11" → "NixOS 26.11".
 fn release_name(t: &Target) -> String {
@@ -861,15 +872,23 @@ pub fn target_card(app: &App, i: usize, w: usize) -> Vec<Line<'static>> {
             out.push(super::inspector::kv(t, "now", p.old_version.clone()));
             out.push(super::inspector::kv(t, "after", p.new_version.clone()));
         }
-        let n = plural(p.changes.len() as u64, "package", "packages");
-        out.push(super::inspector::kv(t, "would change", n));
-        if let Some(r) = &p.rebuild {
+        if p.outcome() == Outcome::Unnamed {
+            out.extend(text(
+                t,
+                &format!("Something would change that nix-trek can't name: {UNNAMED}"),
+                w,
+            ));
+        } else {
+            let n = plural(p.changes.len() as u64, "package", "packages");
+            out.push(super::inspector::kv(t, "would change", n));
             for (kind, one, many) in [
                 (PieceKind::Service, "service", "services"),
                 (PieceKind::File, "file in /etc", "files in /etc"),
             ] {
-                let n = plural(r.of(kind).count() as u64, one, many);
-                out.push(super::inspector::kv(t, "", n));
+                let n = p.rebuild.as_ref().map_or(0, |r| r.of(kind).count() as u64);
+                if n > 0 {
+                    out.push(super::inspector::kv(t, "", plural(n, one, many)));
+                }
             }
         }
         out.push(Line::from(""));
