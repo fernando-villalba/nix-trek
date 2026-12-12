@@ -80,12 +80,16 @@ fn garbage_paths_match_print_garbage() {
         .map(|(i, _)| loaded.snapshot.full_path(i as u32))
         .collect();
     // gc also deletes stray files in /nix/store that were never registered
-    // (stale `.lock` files, interrupted builds). The database cannot know
-    // about those, so compare registered paths only.
+    // (stale `.lock` files, a `.check` left by `--rebuild`, interrupted
+    // builds). The database cannot know about those, so compare registered
+    // paths only. A stray shares its path's hash, so match the whole name.
     let theirs: BTreeSet<String> = nix_store(&["--gc", "--print-dead"])
         .lines()
         .filter(|l| l.starts_with("/nix/store/"))
-        .filter(|l| loaded.snapshot.lookup(l).is_some())
+        .filter(|l| {
+            let found = loaded.snapshot.lookup(l);
+            found.is_some_and(|i| loaded.snapshot.full_path(i) == *l)
+        })
         .map(str::to_string)
         .collect();
     let only_ours: Vec<_> = ours.difference(&theirs).take(10).collect();
