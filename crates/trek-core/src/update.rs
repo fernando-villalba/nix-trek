@@ -992,11 +992,31 @@ pub fn made_from(l: &Loaded, history: &[Profile]) -> Option<u64> {
     if let Some(d) = day {
         return Some(d * 86_400);
     }
-    // Channels: when they were last updated.
+    // Channels: when the one the system was made from came. Leftover
+    // channels a system isn't made from say nothing about it.
     let channels = history
         .iter()
         .find(|p| p.path.ends_with("/root/channels"))?;
-    channels.current()?.created
+    let (current, older): (Vec<_>, Vec<_>) = channels.generations.iter().partition(|g| g.current);
+    let made = |g: &&crate::history::Generation| {
+        let target = l.analysis.holders.get(g.holder)?.target;
+        let dir = l.snapshot.full_path(target);
+        let rev = crate::history::made_from(std::path::Path::new(&dir))?;
+        Some(made_of(name, &rev))
+    };
+    let g = current
+        .iter()
+        .chain(&older)
+        .find(|g| made(g) == Some(true))?;
+    g.created
+}
+
+/// Whether a system's name has a channel's revision in it:
+/// `nixos-system-x-25.11.12484.b6018f87da91` and `12484.b6018f87da91`, or
+/// a `.git-revision`'s first 12.
+fn made_of(system: &str, revision: &str) -> bool {
+    let short = revision.rsplit('.').next().unwrap_or(revision);
+    short.len() >= 7 && system.contains(short)
 }
 
 /// `20251201` → days since 1970.
@@ -1018,6 +1038,15 @@ pub(crate) fn days_from(s: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_system_is_made_from_a_channel_with_its_revision() {
+        let system = "nixos-system-x-25.11.12484.b6018f87da91";
+        assert!(made_of(system, "12484.b6018f87da91"));
+        assert!(made_of(system, "b6018f87da91"));
+        assert!(!made_of(system, "12000.aaaaaaaaaaaa"));
+        assert!(!made_of(system, ""));
+    }
 
     #[test]
     fn versions_say_which_channel() {

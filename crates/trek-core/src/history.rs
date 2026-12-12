@@ -295,7 +295,7 @@ pub fn channel_version(snap: &Snapshot, p: u32, version: &str) -> String {
 
 /// The revision a channel says it was made from. The channel is a folder
 /// in its store path, named after it.
-fn made_from(path: &std::path::Path) -> Option<String> {
+pub(crate) fn made_from(path: &std::path::Path) -> Option<String> {
     let inner = std::fs::read_dir(path)
         .ok()?
         .flatten()
