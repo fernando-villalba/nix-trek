@@ -363,6 +363,79 @@ fn readable(full: &str, size: &str, at: Cells) -> bool {
     name && (rows >= 2 && size.width() <= w || rows == 1 && short + 1 + size.width() <= w)
 }
 
+/// Where a group goes in its share of the map: its edges in cells, on
+/// whole rows so a heading has a line to itself, and the space its boxes
+/// have, with and without the line at the bottom that counts the rest.
+#[derive(Clone, Copy)]
+struct Spot {
+    x0: usize,
+    x1: usize,
+    y0: usize,
+    y1: usize,
+    headed: bool,
+    inner: Box2,
+    short: Box2,
+}
+
+/// `b` of a map `w` by `h`; `many` groups share it, so each has a heading
+/// where there's room.
+fn spot(b: Box2, w: usize, h: usize, many: bool) -> Option<Spot> {
+    let c = cells(b);
+    let (x0, x1) = (c.x0, if b.x + b.w >= w as f64 - 0.5 { w } else { c.x1 });
+    let (y0, y1) = (c.y0.div_ceil(2), c.y1.div_ceil(2).min(h));
+    if x1 <= x0 || y1 <= y0 {
+        return None;
+    }
+    let headed = many && y1 - y0 >= 3 && x1 - x0 >= 12;
+    let top = y0 + usize::from(headed);
+    let inner = Box2 {
+        x: x0 as f64,
+        y: (top * 2) as f64,
+        // One past the edge: the last box in a row needs no gap.
+        w: (x1 - x0) as f64 + 1.0,
+        h: ((y1 - top) * 2) as f64 + 1.0,
+    };
+    let short = Box2 {
+        h: ((y1 - top) * 2) as f64 - 2.0,
+        ..inner
+    };
+    Some(Spot {
+        x0,
+        x1,
+        y0,
+        y1,
+        headed,
+        inner,
+        short,
+    })
+}
+
+impl Spot {
+    /// A box, in cells, kept inside the group.
+    fn place(&self, b: Box2) -> Cells {
+        let mut at = cells(b);
+        at.x1 = at.x1.min(self.x1);
+        at.y1 = at.y1.min(self.y1 * 2);
+        at
+    }
+}
+
+/// As many of a group's biggest paths as can say what they are, to scale
+/// with each other, and their boxes; one line at the bottom counts the
+/// rest.
+fn arrange(d: &Loaded, g: &Group, spot: &Spot) -> (usize, Vec<Box2>) {
+    let size = |p: u32| d.snapshot.nar_size[p as usize];
+    let sizes: Vec<f64> = g.top.iter().map(|&p| size(p) as f64).collect();
+    best_arrangement(&sizes, spot.inner, spot.short, |i, b| {
+        let p = g.top[i];
+        readable(
+            &trek_core::report::called(d, p),
+            &bytes(size(p)),
+            spot.place(b),
+        )
+    })
+}
+
 pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], hi: Highlight) {
     let (w, h) = (area.width as usize, area.height as usize);
     if w < 4 || h < 1 {
@@ -382,43 +455,24 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
     let mut strips: Vec<Strip> = Vec::new();
     let mut titles: Vec<(usize, usize, usize, &Group)> = Vec::new();
     for (g, b) in groups.iter().zip(squarify(&sizes, whole)) {
-        // On whole rows, so a heading has a line to itself.
-        let c = cells(b);
-        let (x0, x1) = (c.x0, if b.x + b.w >= w as f64 - 0.5 { w } else { c.x1 });
-        let (y0, y1) = (c.y0.div_ceil(2), c.y1.div_ceil(2).min(h));
-        if x1 <= x0 || y1 <= y0 {
+        let Some(spot) = spot(b, w, h, groups.len() > 1) else {
             continue;
-        }
-        let headed = groups.len() > 1 && y1 - y0 >= 3 && x1 - x0 >= 12;
+        };
+        let Spot {
+            x0,
+            x1,
+            y0,
+            y1,
+            headed,
+            inner,
+            ..
+        } = spot;
         if headed {
             titles.push((x0, y0, x1 - x0, g));
         }
-        let top = y0 + usize::from(headed);
-        let inner = Box2 {
-            x: x0 as f64,
-            y: (top * 2) as f64,
-            // One past the edge: the last box in a row needs no gap.
-            w: (x1 - x0) as f64 + 1.0,
-            h: ((y1 - top) * 2) as f64 + 1.0,
-        };
-        // As many boxes as can say what they are, to scale with each other;
-        // one line at the bottom counts the rest.
         let size = |p: u32| d.snapshot.nar_size[p as usize];
-        let place = |b: Box2| {
-            let mut at = cells(b);
-            at.x1 = at.x1.min(x1);
-            at.y1 = at.y1.min(y1 * 2);
-            at
-        };
-        let short = Box2 {
-            h: ((y1 - top) * 2) as f64 - 2.0,
-            ..inner
-        };
-        let sizes: Vec<f64> = g.top.iter().map(|&p| size(p) as f64).collect();
-        let (n, mut boxes) = best_arrangement(&sizes, inner, short, |i, b| {
-            let p = g.top[i];
-            readable(&trek_core::report::called(d, p), &bytes(size(p)), place(b))
-        });
+        let place = |b: Box2| spot.place(b);
+        let (n, mut boxes) = arrange(d, g, &spot);
         let mut tiles: Vec<(u64, Option<u32>)> =
             g.top[..n].iter().map(|&p| (size(p), Some(p))).collect();
         let named: u64 = tiles.iter().map(|t| t.0).sum();
