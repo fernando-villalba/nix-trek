@@ -1255,13 +1255,14 @@ pub fn installed(doc: &report::InstalledDoc, p: &Painter, plain: bool) -> String
             for i in &g.packages {
                 let _ = writeln!(
                     o,
-                    "{}\t{}\t{}\t{}\t{}\t{}",
+                    "{}\t{}\t{}\t{}\t{}\t{}\t{}",
                     kind.as_str().unwrap_or_default(),
                     i.name,
                     i.version,
                     i.bytes,
                     asked(i).unwrap_or_default(),
                     i.path.as_deref().unwrap_or_default(),
+                    i.takes_bytes,
                 );
             }
         }
@@ -1274,18 +1275,23 @@ pub fn installed(doc: &report::InstalledDoc, p: &Painter, plain: bool) -> String
         if n > 0 {
             o.push('\n');
         }
+        let what = plural(g.packages.len() as u64, "package", "packages");
         let _ = writeln!(
             o,
             "{}  {}",
             p.paint(Token::Heading, &g.title),
-            p.paint(
-                Token::Muted,
-                plural(g.packages.len() as u64, "package", "packages")
-            )
+            p.paint(Token::Muted, what)
+        );
+        // As the app says: with what only it needs.
+        let _ = writeln!(
+            o,
+            "  {}  {}",
+            " ".repeat(name_w),
+            p.paint(Token::Muted, rpad("takes up", 9))
         );
         for i in &g.packages {
             let size = match i.path {
-                Some(_) => bytes(i.bytes),
+                Some(_) => bytes(i.takes_bytes),
                 None => "—".into(),
             };
             let _ = writeln!(
@@ -1991,6 +1997,29 @@ mod tests {
         assert_eq!(heading(&i), heading(&w), "{i}\n{w}");
         assert!(i.contains("of them garbage, not listed"), "{i}");
         assert!(w.contains("garbage"), "{w}");
+    }
+
+    #[test]
+    fn installed_shows_what_the_app_shows() {
+        let l = trek_core::fixture::loaded();
+        let p = Painter {
+            color: false,
+            truecolor: false,
+        };
+        let mut doc = report::installed_doc(&l, None);
+        // What only it needs makes it bigger than its own paths.
+        let i = doc
+            .groups
+            .iter_mut()
+            .flat_map(|g| &mut g.packages)
+            .find(|i| i.path.is_some())
+            .unwrap();
+        i.takes_bytes = i.bytes + (7 << 30);
+        let (name, takes) = (i.name.clone(), bytes(i.takes_bytes));
+        let s = installed(&doc, &p, false);
+        assert!(s.contains("takes up"), "{s}");
+        let line = s.lines().find(|l| l.contains(&name)).unwrap();
+        assert!(line.contains(&takes), "{line}");
     }
 
     #[test]

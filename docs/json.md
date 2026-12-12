@@ -655,8 +655,9 @@ $ nix-trek roots | sort -n | tail -3
 
 Fields: frees-alone bytes, closure bytes, category, target, description.
 
-`nix-trek installed` piped: group kind, name, version, bytes, where it
-comes from, path.
+`nix-trek installed` piped: group kind, name, version, bytes (its own
+paths), where it comes from, path, and what it takes up with what only it
+needs (as the app shows, and the text under "takes up").
 
 `nix-trek find` piped: `store`, name, path; or `nixpkgs`, name to install
 it by, version, the command that matched, description.
