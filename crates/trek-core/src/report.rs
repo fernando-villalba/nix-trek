@@ -795,7 +795,13 @@ pub fn build_doc(l: &Loaded, e: &mut Explorer, path: u32, all: bool) -> Option<B
 
 /// What a name the user typed could mean.
 pub enum Resolved {
-    Found(u32),
+    /// `whole`: when a name meant what's installed by that name, and that is
+    /// one of a package's outputs (`glibc` is glibc-2.40-224-bin), the
+    /// package itself, if it's in the store too.
+    Found {
+        path: u32,
+        whole: Option<u32>,
+    },
     /// Several store paths match; live ones first.
     Ambiguous(Vec<u32>),
     NotFound,
@@ -806,13 +812,14 @@ pub enum Resolved {
 /// (`hello`, `hello-2.12.3`).
 pub fn resolve(l: &Loaded, query: &str) -> Resolved {
     let s = &l.snapshot;
+    let found = |path| Resolved::Found { path, whole: None };
     if let Some(id) = s.lookup(query) {
-        return Resolved::Found(id);
+        return found(id);
     }
     if let Ok(real) = std::fs::canonicalize(query)
         && let Some(id) = s.lookup(&real.to_string_lossy())
     {
-        return Resolved::Found(id);
+        return found(id);
     }
     // What is installed by that name is what people mean, rather than one of
     // its manuals, or something of the same name deep in the store.
@@ -822,10 +829,11 @@ pub fn resolve(l: &Loaded, query: &str) -> Resolved {
         .filter(|i| i.name == query)
         .filter_map(|i| i.path)
         .collect();
-    if here.len() == 1 {
-        return here
-            .first()
-            .map_or(Resolved::NotFound, |&p| Resolved::Found(p));
+    if here.len() == 1
+        && let Some(&path) = here.first()
+    {
+        let whole = whole_package(l, path);
+        return Resolved::Found { path, whole };
     }
     let mut exact = Vec::new();
     let mut versioned = Vec::new();
@@ -856,7 +864,7 @@ pub fn resolve(l: &Loaded, query: &str) -> Resolved {
     }
     match hits.len() {
         0 => Resolved::NotFound,
-        1 => Resolved::Found(hits[0]),
+        1 => found(hits[0]),
         _ => {
             let live: Vec<u32> = hits
                 .iter()
@@ -864,7 +872,7 @@ pub fn resolve(l: &Loaded, query: &str) -> Resolved {
                 .filter(|&h| l.analysis.mask[h as usize] != 0)
                 .collect();
             if live.len() == 1 {
-                return Resolved::Found(live[0]);
+                return found(live[0]);
             }
             hits.sort_by_key(|&h| {
                 (
@@ -880,7 +888,7 @@ pub fn resolve(l: &Loaded, query: &str) -> Resolved {
 /// When `id` is one of a package's outputs other than the package itself
 /// (`glibc-2.40-224-bin`, which is what's installed by the name `glibc`):
 /// the package itself, if it's in the store too.
-pub fn whole_package(l: &Loaded, id: u32) -> Option<u32> {
+fn whole_package(l: &Loaded, id: u32) -> Option<u32> {
     let s = &l.snapshot;
     let name = s.display_name(id);
     let (n, version) = crate::history::package(name);
@@ -1468,6 +1476,22 @@ mod find_tests {
         assert_eq!(whole("gcc-14.3.0"), None);
         // Its package isn't here.
         assert_eq!(whole("curl-8.20.0-bin"), None);
+    }
+
+    #[test]
+    fn a_name_that_means_a_side_output_names_the_package() {
+        let l = crate::fixture::with_a_side_output();
+        let name = |v: Option<u32>| v.map(|v| l.snapshot.display_name(v));
+        let Resolved::Found { path, whole } = resolve(&l, "curl") else {
+            panic!("curl isn't found");
+        };
+        assert_eq!(name(Some(path)), Some("curl-8.20.0-bin"));
+        assert_eq!(name(whole), Some("curl-8.20.0"));
+        // Asked for by its own name, it says nothing more.
+        let Resolved::Found { whole, .. } = resolve(&l, "curl-8.20.0-bin") else {
+            panic!("curl-8.20.0-bin isn't found");
+        };
+        assert_eq!(whole, None);
     }
 
     #[test]

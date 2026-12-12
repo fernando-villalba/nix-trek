@@ -811,18 +811,13 @@ fn go(only_shown: bool, yes: bool, stdin: bool, stdout: bool) -> Go {
 /// The store path a query means, for `command`.
 fn resolve(run: &Run, l: &Loaded, q: &str, command: &str) -> Result<u32, ExitCode> {
     match report::resolve(l, q) {
-        Resolved::Found(id) => {
+        Resolved::Found { path, whole } => {
             // A name that meant a part of a package: say which, and how to
             // ask about the rest of it.
-            let part = l.snapshot.display_name(id);
-            let a_name = part != q
-                && l.snapshot.lookup(q).is_none()
-                && std::fs::symlink_metadata(q).is_err();
-            if a_name && let Some(whole) = report::whole_package(l, id) {
-                let whole = l.snapshot.display_name(whole);
-                eprintln!("{}", output_note(q, part, whole, command));
+            if let Some(whole) = whole {
+                eprintln!("{}", output_note(l, q, path, whole, command));
             }
-            Ok(id)
+            Ok(path)
         }
         Resolved::NotFound => Err(run.fail("not_found", &format!("nothing in your store is called `{q}`. To search by part of a name, and all of nixpkgs: nix-trek find {}", trek_core::commands::quote(q)))),
         Resolved::Ambiguous(ids) => {
@@ -836,7 +831,11 @@ fn resolve(run: &Run, l: &Loaded, q: &str, command: &str) -> Result<u32, ExitCod
 }
 
 /// `glibc` meant `glibc-2.40-224-bin`, though `glibc-2.40-224` is here too.
-fn output_note(q: &str, part: &str, whole: &str, command: &str) -> String {
+fn output_note(l: &Loaded, q: &str, part: u32, whole: u32, command: &str) -> String {
+    let (part, whole) = (
+        l.snapshot.display_name(part),
+        l.snapshot.display_name(whole),
+    );
     format!(
         "nix-trek: `{q}` is {part}, what's installed by that name; for {whole}: nix-trek {command} {}",
         trek_core::commands::quote(whole)
@@ -1185,6 +1184,23 @@ fn worth_printing(changed: bool, wrong: &Option<String>, said: &Option<String>) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_side_output_says_how_to_ask_about_its_package() {
+        let l = trek_core::fixture::with_a_side_output();
+        let Resolved::Found {
+            path,
+            whole: Some(whole),
+        } = report::resolve(&l, "curl")
+        else {
+            panic!("curl's package isn't named");
+        };
+        assert_eq!(
+            output_note(&l, "curl", path, whole, "why"),
+            "nix-trek: `curl` is curl-8.20.0-bin, what's installed by that name; \
+             for curl-8.20.0: nix-trek why curl-8.20.0"
+        );
+    }
 
     #[test]
     fn a_cleanup_runs_only_when_agreed_to() {
