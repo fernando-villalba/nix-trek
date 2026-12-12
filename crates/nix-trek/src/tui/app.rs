@@ -359,10 +359,21 @@ fn snap(rows: &[Row], i: usize, dir: isize) -> usize {
 }
 
 /// Where the cursor starts on a page.
-fn first_row(l: &Level) -> usize {
+fn first_row(d: &Loaded, l: &Level) -> usize {
     // What is there before what could be.
     let generation = |r: &Row| matches!(r, Row::Gen(_));
+    let recipe = |r: &Row| matches!(r, Row::Path(p) if d.snapshot.is_derivation(*p));
     match l.view {
+        // Only recipes in the store: what you were after is in nixpkgs.
+        View::Search(_)
+            if l.rows.iter().any(recipe)
+                && l.rows
+                    .iter()
+                    .all(|r| !matches!(r, Row::Path(_)) || recipe(r)) =>
+        {
+            let found = l.rows.iter().position(|r| matches!(r, Row::Found(..)));
+            found.unwrap_or_else(|| snap(&l.rows, 0, 1))
+        }
         View::Generations => {
             let first = l.rows.iter().position(generation);
             first.unwrap_or_else(|| snap(&l.rows, 0, 1))
@@ -1057,7 +1068,7 @@ impl App {
             lvl.truncated = truncated;
             let i = lvl.selected.min(lvl.rows.len().saturating_sub(1));
             lvl.selected = match lvl.selected {
-                0 => first_row(lvl),
+                0 => first_row(d, lvl),
                 _ => snap(&lvl.rows, i, 1),
             };
         }
@@ -1288,7 +1299,7 @@ impl App {
             truncated,
             ..Level::new(view)
         };
-        level.selected = first_row(&level);
+        level.selected = first_row(d, &level);
         self.stack.push(level);
     }
 
@@ -1548,7 +1559,7 @@ impl App {
         );
         lvl.rows = rows;
         lvl.truncated = truncated;
-        lvl.selected = first_row(lvl);
+        lvl.selected = first_row(d, lvl);
         lvl.offset = 0;
         lvl.on = None;
     }

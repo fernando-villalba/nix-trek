@@ -982,8 +982,12 @@ N roots, directly or through other paths"), or "no other root needs it".
 "Kept alive by" always means every root whose closure contains the path,
 not its immediate parents; those are "used directly by".
 
-**Search (`s`)** looks through the whole store by name as you type (every word, in any order: `git 2.51`) or by a pasted path or the start of a hash, live paths
-first, biggest first; Enter finishes typing, then `w` or Enter as anywhere.
+**Search (`s`)** looks through the whole store by name as you type (every
+word, in any order: `git 2.51`) or by a pasted path or the start of a hash,
+live paths first, biggest first; Enter finishes typing, then `w` or Enter as
+anywhere. A recipe (`.drv`) says "recipe" on its row and "a recipe, not the
+program" in the inspector; when recipes are all the store has, the cursor
+starts on nixpkgs' first result.
 
 The original sketch of the why tab, which the
 view above grew from:

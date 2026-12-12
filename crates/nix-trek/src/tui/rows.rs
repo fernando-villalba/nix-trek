@@ -985,6 +985,10 @@ fn path_row<'a>(cx: &RowCtx<'a>, p: &u32) -> Line<'a> {
     }
     let mut left = vec![Span::styled(format!("  {glyph} "), style)];
     left.extend(path_name(t, d, *p));
+    // Among what you were looking for, it isn't that.
+    if matches!(view, View::Search(_)) && s.is_derivation(*p) {
+        left.push(Span::styled("  recipe", t.muted()));
+    }
     columns_bar(
         t,
         left,

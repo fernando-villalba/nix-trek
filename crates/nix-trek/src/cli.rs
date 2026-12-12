@@ -492,7 +492,13 @@ pub fn find(doc: &report::FindDoc, p: &Painter, plain: bool) -> String {
     };
     head(&mut o, "in your store", doc.store_total, "");
     for s in doc.store.iter().take(8) {
-        let _ = writeln!(o, "  {}  {}", rpad(&bytes(s.size_bytes), 9), s.name);
+        // Among what you were looking for, it isn't that.
+        let recipe = match s.path.ends_with(".drv") {
+            true => p.paint(Token::Muted, "  recipe"),
+            false => String::new(),
+        };
+        let size = rpad(&bytes(s.size_bytes), 9);
+        let _ = writeln!(o, "  {size}  {}{recipe}", s.name);
     }
     more(&mut o, doc.store.len().min(8), doc.store_total);
     o.push('\n');
@@ -1872,6 +1878,18 @@ mod tests {
         let to_get = s.split("to get xnest").nth(1).unwrap();
         let first = to_get.lines().nth(1).unwrap();
         assert_eq!(first, "  ▲ Not made for this kind of machine.", "{s}");
+    }
+
+    #[test]
+    fn find_tells_a_recipe_from_the_program() {
+        let l = trek_core::fixture::with_a_lone_recipe();
+        let doc = report::find_doc(&l, None, "vimpager");
+        let p = Painter {
+            color: false,
+            truecolor: false,
+        };
+        let s = find(&doc, &p, false);
+        assert!(s.contains("vimpager-2.06.drv  recipe"), "{s}");
     }
 
     #[test]

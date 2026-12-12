@@ -685,6 +685,9 @@ pub(super) fn path_card<'a>(
         let real = trek_core::store::name_of(s.base_name(p));
         out.push(kv(t, "Nix calls it", real.to_string()));
         out.push(kv(t, "what it is", "the recipes for every package".into()));
+    } else if s.is_derivation(p) {
+        let what = "a recipe, not the program";
+        out.push(kv(t, "what it is", what.into()));
     }
     let Some(i) = imp else { return out };
     out.push(kv(

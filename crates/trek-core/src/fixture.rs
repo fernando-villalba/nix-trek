@@ -244,6 +244,13 @@ pub fn with_parts() -> Loaded {
     build(paths, roots, |_| false)
 }
 
+/// The same, with the recipe of a package that isn't here, left behind as
+/// garbage.
+pub fn with_a_lone_recipe() -> Loaded {
+    let paths = vec![path('3', "vimpager-2.06.drv", 3_000, &[])];
+    build(paths, vec![], |_| false)
+}
+
 fn with_roots(more: Vec<Root>) -> Loaded {
     build(vec![], more, |_| false)
 }

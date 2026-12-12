@@ -1074,6 +1074,30 @@ mod tests {
     }
 
     #[test]
+    fn search_tells_a_recipe_from_the_program() {
+        let mut a = App::new_with(
+            trek_core::fixture::with_a_lone_recipe(),
+            Theme::new(true, true),
+        );
+        a.rebuild_rows();
+        let l = trek_core::nixpkgs::Packages::sample();
+        a.list = find::List::Ready(std::sync::Arc::new(l));
+        press(&mut a, KeyCode::Char('s'));
+        "vimpager"
+            .chars()
+            .for_each(|c| press(&mut a, KeyCode::Char(c)));
+        press(&mut a, KeyCode::Enter);
+        // Only its recipe is here: what you were after is in nixpkgs.
+        assert!(matches!(a.selected_row(), Some(app::Row::Found(..))));
+        let s = render(&mut a, 137, 41);
+        let row = s.lines().find(|l| l.contains("vimpager-2.06.drv")).unwrap();
+        assert!(row.contains("recipe"), "{s}");
+        press(&mut a, KeyCode::Up);
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("a recipe, not the program"), "{s}");
+    }
+
+    #[test]
     fn search_says_what_would_stop_a_package() {
         let mut a = search_for("xnest");
         while !matches!(a.selected_row(), Some(app::Row::Found(..))) {
