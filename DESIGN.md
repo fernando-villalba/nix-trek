@@ -641,10 +641,12 @@ definition of `environment.systemPackages`, the file it is in.
     (`nixos-rebuild boot --specialisation`), the system's makes the plain
     one the default. So the menu is written by the one the first entry's
     `init=` names in /boot/grub/grub.cfg (past the `${next_entry}` line
-    every menu has for `grub-reboot`). /boot/grub is usually root's alone,
-    and then it's the profile's specialisation of the name that runs: the
-    likelier reason it runs. That's a guess, so the question says which
-    it keeps ("keeping specialisation gpu the default").
+    every menu has for `grub-reboot`), and the question says which it
+    keeps. /boot/grub is usually root's alone; then what runs can't tell
+    (picked once from the menu, or made the default, look the same), so
+    nothing is guessed: the system's writes it, and the question says GRUB
+    then starts the plain system by default. A menu a rebuild has written
+    since a cleanup failed isn't written again.
   - **A full /boot names what to delete.** GRUB copies every generation's
     kernel before removing old ones, so after an update filled /boot the
     menu step fails every time. The failure, and Home's "nearly full"

@@ -565,7 +565,10 @@ fn has_boot_menu(l: &Loaded) -> bool {
 /// The cleanup that also deletes the generations with these links. Links
 /// that may not go are ignored, whoever asks.
 pub fn plan(l: &Loaded, history: &[Profile], ticked: &[&Choice], projects: &[&Project]) -> Plan {
-    let menu = match (has_boot_menu(l) && runs_elsewhere(l).is_none(), menu_owed()) {
+    let menu = match (
+        has_boot_menu(l) && runs_elsewhere(l).is_none(),
+        menu_shown_behind(),
+    ) {
         (false, _) => Menu::None,
         (true, false) => Menu::Fresh,
         (true, true) => Menu::Behind,
@@ -680,52 +683,41 @@ fn menu_caught_up(notes: &Path) {
     }
 }
 
-/// What writes the boot menu. With GRUB, a specialisation's own
-/// `switch-to-configuration boot` makes it the default entry (as
-/// `nixos-rebuild boot --specialisation` does) and the system's makes the
-/// plain one the default: so the one that is the default now writes it
-/// again, or a cleanup would change what the machine starts.
-/// systemd-boot's default doesn't depend on which one writes the menu.
-fn menu_switch(l: &Loaded) -> String {
+/// What writes the boot menu, and, with GRUB, whether a specialisation
+/// that may be the default would stop being it. A specialisation's own
+/// `switch-to-configuration boot` makes it GRUB's default (as `nixos-rebuild
+/// boot --specialisation` does), the system's makes the plain one the
+/// default: so the one the menu starts now writes it again. Which that is
+/// only the menu says; when it can't be read (/boot/grub is root's alone),
+/// there's no telling from what runs, so the system's writes it, and the
+/// question says so. systemd-boot's default doesn't depend on who writes.
+fn menu_switch() -> (String, bool) {
     let profile = "/nix/var/nix/profiles/system";
     let grub = std::fs::read("/run/current-system/bin/switch-to-configuration")
         .is_ok_and(|s| String::from_utf8_lossy(&s).contains("install-grub"));
-    let specs_of = |system: &Path| -> Vec<(String, String)> {
-        let dir = std::fs::read_dir(system.join("specialisation"));
-        dir.into_iter()
-            .flatten()
+    let dir = std::fs::read_dir(format!("{profile}/specialisation"));
+    let specs: Vec<(String, String)> = match dir {
+        Ok(dir) if grub => dir
             .flatten()
             .filter_map(|e| {
                 let to = std::fs::canonicalize(e.path()).ok()?;
                 let name = e.file_name().to_string_lossy().into_owned();
                 Some((name, to.to_string_lossy().into_owned()))
             })
-            .collect()
-    };
-    let specs = if grub {
-        specs_of(Path::new(profile))
-    } else {
-        Vec::new()
+            .collect(),
+        _ => Vec::new(),
     };
     if specs.is_empty() {
-        return SWITCH.into();
+        return (SWITCH.into(), false);
     }
-    // Which specialisation runs, by its name: of any generation, since
-    // the profile may have moved on since the machine started.
-    let running = l.system.current_system.as_deref().and_then(|r| {
-        let gens = std::fs::read_dir("/nix/var/nix/profiles")
-            .into_iter()
-            .flatten()
-            .flatten();
-        gens.filter(|e| e.file_name().to_string_lossy().starts_with("system-"))
-            .flat_map(|e| specs_of(&e.path()))
-            .find(|(_, to)| to == r)
-            .map(|(name, _)| name)
-    });
     let menu = std::fs::read_to_string("/boot/grub/grub.cfg").ok();
-    match default_specialisation(menu.as_deref(), running.as_deref(), &specs) {
-        Some(name) => format!("{profile}/specialisation/{name}/bin/switch-to-configuration"),
-        None => SWITCH.into(),
+    match default_specialisation(menu.as_deref(), &specs) {
+        Some(Some(name)) => (
+            format!("{profile}/specialisation/{name}/bin/switch-to-configuration"),
+            false,
+        ),
+        Some(None) => (SWITCH.into(), false),
+        None => (SWITCH.into(), true),
     }
 }
 
@@ -734,37 +726,33 @@ fn specialisation_of(switch: &str) -> Option<&str> {
     switch.split("/specialisation/").nth(1)?.split('/').next()
 }
 
-/// Which of the profile's specialisations GRUB's menu starts by default:
-/// the one the first entry's `init=` is, when its default is that entry
-/// (it always says `${next_entry}` first, for `grub-reboot`, which is
-/// passed over). When the menu can't be read (/boot/grub is root's alone)
-/// or picks its entry otherwise, the one of that name that runs, since
-/// starting it by default is the likelier reason it does.
+/// Which of the profile's specialisations GRUB's menu starts by default,
+/// `Some(None)` for none: the one the first entry's `init=` is, when its
+/// default is that entry (it always says `${next_entry}` first, for
+/// `grub-reboot`, which is passed over). `None` when that can't be told:
+/// the menu can't be read, or picks its entry otherwise (`saved_entry`).
 fn default_specialisation(
     menu: Option<&str>,
-    running: Option<&str>,
     specs: &[(String, String)],
-) -> Option<String> {
-    let first_init = menu.and_then(|m| {
-        let fixed = m.lines().map(str::trim).all(|l| {
-            !l.starts_with("set default=")
-                || l.contains("next_entry")
-                || matches!(l, "set default=0" | "set default=\"0\"")
-        });
-        let at = m.find("init=")? + "init=".len();
-        let path = m[at..].split_whitespace().next()?;
-        fixed.then(|| path.strip_suffix("/init").unwrap_or(path).to_string())
+) -> Option<Option<String>> {
+    let m = menu?;
+    let fixed = m.lines().map(str::trim).all(|l| {
+        !l.starts_with("set default=")
+            || l.contains("next_entry")
+            || matches!(l, "set default=0" | "set default=\"0\"")
     });
-    match first_init {
-        Some(path) => specs
-            .iter()
-            .find(|(_, to)| *to == path)
-            .map(|(n, _)| n.clone()),
-        None => specs
-            .iter()
-            .find(|(n, _)| Some(n.as_str()) == running)
-            .map(|(n, _)| n.clone()),
+    if !fixed {
+        return None;
     }
+    let at = m.find("init=")? + "init=".len();
+    let path = m[at..].split_whitespace().next()?;
+    let path = path.strip_suffix("/init").unwrap_or(path);
+    Some(
+        specs
+            .iter()
+            .find(|(_, to)| to == path)
+            .map(|(n, _)| n.clone()),
+    )
 }
 
 /// A boot menu that couldn't be written for want of room in /boot: with
@@ -927,16 +915,20 @@ fn plan_full(
     // files have gone since, which don't start.
     plan.menu_behind = menu == Menu::Behind;
     if menu == Menu::Behind || menu_changes && menu != Menu::None {
-        let switch = menu_switch(l);
+        let (switch, unsure) = menu_switch();
         let what = if menu_changes {
             "take them out of the boot menu"
         } else {
             "bring the boot menu up to date: it may list generations deleted earlier"
         };
-        // Said, so that a wrong guess of which is the default can be seen.
-        let what = match specialisation_of(&switch) {
-            Some(name) => format!("{what}, keeping specialisation {name} the default"),
-            None => what.to_string(),
+        // Said, so that what it does to the default can be seen.
+        let what = match (specialisation_of(&switch), unsure) {
+            (Some(name), _) => format!("{what}, keeping specialisation {name} the default"),
+            (None, true) => format!(
+                "{what}; GRUB then starts the plain system by default, even if a \
+                 specialisation was"
+            ),
+            (None, false) => what.to_string(),
         };
         plan.steps.push(Step {
             kind: StepKind::BootMenu,
@@ -1508,28 +1500,23 @@ mod tests {
         };
         let plain = "/nix/store/p-nixos-system-3";
         let spec = "/nix/store/s-nixos-system-spec";
-        // The menu says which, whatever runs.
         assert_eq!(
-            default_specialisation(Some(&menu(spec)), None, &specs),
-            Some("gpu".into())
+            default_specialisation(Some(&menu(spec)), &specs),
+            Some(Some("gpu".into()))
         );
         assert_eq!(
-            default_specialisation(Some(&menu(plain)), Some("gpu"), &specs),
-            None
+            default_specialisation(Some(&menu(plain)), &specs),
+            Some(None)
         );
-        // Unreadable, or a saved entry: the one of that name that runs.
-        assert_eq!(
-            default_specialisation(None, Some("gpu"), &specs),
-            Some("gpu".into())
-        );
-        assert_eq!(default_specialisation(None, None, &specs), None);
+        // Not to be told: unreadable, or a saved entry.
+        assert_eq!(default_specialisation(None, &specs), None);
         let saved = menu(plain).replace("set default=0", "set default=\"${saved_entry}\"");
+        assert_eq!(default_specialisation(Some(&saved), &specs), None);
         assert_eq!(
-            default_specialisation(Some(&saved), Some("gpu"), &specs),
-            Some("gpu".into())
+            specialisation_of("/p/system/specialisation/gpu/bin/s"),
+            Some("gpu")
         );
-        // A name the profile has no specialisation of: the system's own.
-        assert_eq!(default_specialisation(None, Some("old"), &specs), None);
+        assert_eq!(specialisation_of(SWITCH), None);
     }
 
     #[test]
