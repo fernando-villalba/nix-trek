@@ -349,8 +349,8 @@ impl App {
                 KeyCode::Char('c') => {
                     // Pasted, each line runs only if the one before worked.
                     let all: Vec<String> = plan.steps.iter().map(|s| s.command()).collect();
-                    let via = super::clipboard::copy(&all.join(" &&\n"));
-                    self.toast(format!("copied the commands ({via})"));
+                    let copied = super::clipboard::copy(&all.join(" &&\n"));
+                    self.toast(copied.said("the commands"));
                 }
                 KeyCode::Esc | KeyCode::Char('n' | 'q') => self.cleaning = None,
                 _ => {}

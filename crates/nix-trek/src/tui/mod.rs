@@ -396,11 +396,16 @@ fn on_key(app: &mut App, k: KeyEvent) {
             KeyCode::Up | KeyCode::Char('k') => menu.move_by(-1),
             KeyCode::Char('c') | KeyCode::Enter => {
                 let cmd = menu.current().and_then(|i| i.shown.command.clone());
-                app.command = None;
-                if let Some(c) = cmd {
-                    let via = clipboard::copy(&c);
-                    app.toast(format!("copied the command ({via})"));
+                let Some(c) = cmd else {
+                    app.command = None;
+                    return;
+                };
+                let copied = clipboard::copy(&c);
+                // Where it may not be there to paste, it can still be read.
+                if copied.sure() {
+                    app.command = None;
                 }
+                app.toast(copied.said("the command"));
             }
             KeyCode::Esc | KeyCode::Char('q') => app.command = None,
             _ => {}
@@ -461,8 +466,8 @@ fn on_key(app: &mut App, k: KeyEvent) {
         },
         KeyCode::Char('y') => match menu::path_to_copy(app) {
             Some(p) => {
-                let via = clipboard::copy(&p);
-                app.toast(format!("copied {p} ({via})"));
+                let said = clipboard::copy(&p).said(&p);
+                app.toast(said);
             }
             None => app.toast("select a root or a path to copy it".into()),
         },

@@ -67,7 +67,11 @@ These are the product:
 7. **The command behind every view.** `c` opens it in a dialog: what it
    does, what each part means, whether it changes anything, and where its
    answer differs from nix-trek's. `c` again copies it; Esc closes. The
-   tool teaches Nix instead of hiding it.
+   tool teaches Nix instead of hiding it. Copying says where the text went:
+   "copied" only when a clipboard program (pbcopy, wl-copy, xclip, xsel)
+   or tmux took it; when the terminal could only be asked (OSC 52, which
+   some ignore), it says that, and the dialog stays open so the command
+   can still be read.
 
 ### Closures and roots: what must be covered
 
