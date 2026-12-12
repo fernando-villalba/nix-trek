@@ -739,7 +739,9 @@ definition of `environment.systemPackages`, the file it is in.
 - A project's links are offered only in a folder of yours that nobody else
   can change: no linked folder on the way, every folder above yours or
   root's, none writable by others unless sticky like /tmp. Otherwise another
-  user could make a link of yours look like theirs. Checked again just
+  user could make a link of yours look like theirs. A link of yours in a
+  sticky folder (`result` in /tmp, root's) is offered too (2026-12-12):
+  there only its owner can rename or remove it. Checked again just
   before `rm`. One left out says it's in a folder nix-trek can't be sure
   only you can change, which covers a linked folder of your own too.
 - Pasted text is text, never keys: a `y` in a paste mustn't answer the

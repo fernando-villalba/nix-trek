@@ -124,7 +124,9 @@ fn folder(link: &str) -> String {
 }
 
 /// A link to something in the store, in a folder of yours that nobody else
-/// can change. Checked again just before it is removed.
+/// can change, or a link of yours in a sticky folder like /tmp, where
+/// nobody else can rename or remove it. Checked again just before it is
+/// removed.
 ///
 /// Another user must not be able to make one of yours look like theirs, or
 /// theirs like yours: so no linked folder anywhere on the way (which
@@ -148,10 +150,15 @@ pub fn removable(link: &str) -> bool {
             m.is_dir() && (m.uid() == me || (!own && m.uid() == 0)) && !others_write
         })
     };
+    // In a sticky folder (root's /tmp) only the link's owner can rename
+    // or remove it, so a link of yours there stays yours.
+    let sticky_and_mine = std::fs::symlink_metadata(parent).is_ok_and(|m| {
+        m.is_dir() && m.permissions().mode() & 0o1000 != 0 && (m.uid() == me || m.uid() == 0)
+    }) && std::fs::symlink_metadata(link).is_ok_and(|m| m.uid() == me);
     is_link_to_store(link)
         && !nix
         && plain
-        && safe(parent, true)
+        && (safe(parent, true) || sticky_and_mine)
         && parent.ancestors().skip(1).all(|d| safe(d, false))
 }
 
@@ -262,6 +269,11 @@ mod tests {
         let open = std::fs::Permissions::from_mode(0o777);
         std::fs::set_permissions(at("open"), open).unwrap();
         assert!(!removable(&at("open/result")));
+        // Unless it's sticky, like /tmp: then nobody else can rename or
+        // remove a link of yours there.
+        let sticky = std::fs::Permissions::from_mode(0o1777);
+        std::fs::set_permissions(at("open"), sticky).unwrap();
+        assert!(removable(&at("open/result")));
         assert!(!removable("/run/current-system"));
         assert!(made(&at("result")).is_some());
         std::fs::remove_dir_all(&dir).unwrap();
