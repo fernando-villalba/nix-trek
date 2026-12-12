@@ -663,6 +663,38 @@ fn menu_caught_up(notes: &Path) {
     }
 }
 
+/// The lines a step that failed said, kept from its start.
+const SAID_KEPT: usize = 3;
+
+/// What a failed step said, short: its first and last lines, which hold
+/// the reason and the end of it, without a Python traceback's frames, or
+/// the lines of `^` and `~` that point into them. NixOS's boot menu
+/// builders say why, then show a traceback.
+fn why_failed(said: &[String]) -> String {
+    let mut kept: Vec<&str> = Vec::new();
+    let mut in_trace = false;
+    for line in said {
+        let l = line.trim();
+        if l.starts_with("Traceback (most recent call last)") {
+            in_trace = true;
+            continue;
+        }
+        let pointer = !l.is_empty() && l.chars().all(|c| matches!(c, '^' | '~' | ' '));
+        // A frame and its source line are indented; the exception that
+        // ends the traceback isn't.
+        if pointer || (in_trace && line.starts_with(' ')) {
+            continue;
+        }
+        in_trace = false;
+        kept.push(line);
+    }
+    if kept.len() > 2 * SAID_KEPT {
+        let end = kept.len() - SAID_KEPT;
+        kept.drain(SAID_KEPT..end);
+    }
+    kept.join("\n")
+}
+
 #[cfg(test)]
 fn plan_with(l: &Loaded, history: &[Profile], ticked: &[&Choice], menu: Menu) -> Plan {
     plan_full(l, history, ticked, &[], menu)
@@ -975,11 +1007,12 @@ impl Job {
                     }
                 }
                 None if line.is_empty() => {}
+                // Enough for a traceback and the line before it that says
+                // why; a step that says more is cut from the middle.
+                None if said.len() < 400 => said.push(printable(&line)),
                 None => {
+                    said.remove(SAID_KEPT);
                     said.push(printable(&line));
-                    if said.len() > 6 {
-                        said.remove(0);
-                    }
                 }
             }
         }
@@ -990,7 +1023,7 @@ impl Job {
         match status {
             Ok(s) if s.success() => Ok(()),
             Ok(s) if said.is_empty() => Err(format!("{} failed: {s}", step.argv[0])),
-            Ok(_) => Err(said.join("\n")),
+            Ok(_) => Err(why_failed(&said)),
             Err(e) => Err(e.to_string()),
         }
     }
@@ -1305,6 +1338,36 @@ mod tests {
         ));
         assert_eq!(runs_elsewhere(&l), None);
         assert_eq!(runs_elsewhere(&fixture::loaded()), None);
+    }
+
+    #[test]
+    fn a_failed_step_says_why_without_its_traceback() {
+        let said: Vec<String> = [
+            "efiSysMountPoint = '/boot' is not a mounted partition. Is the path configured correctly?",
+            "Traceback (most recent call last):",
+            "  File \"/nix/store/x-systemd-boot-builder.py\", line 430, in <module>",
+            "    main()",
+            "    ~~~~^^",
+            "  File \"/nix/store/y-python3/lib/subprocess.py\", line 577, in run",
+            "    raise CalledProcessError(retcode, process.args,",
+            "                             output=stdout, stderr=stderr)",
+            "subprocess.CalledProcessError: Command '['check-mountpoints']' returned non-zero exit status 1.",
+            "Failed to install bootloader",
+        ]
+        .map(String::from)
+        .to_vec();
+        assert_eq!(
+            why_failed(&said),
+            "efiSysMountPoint = '/boot' is not a mounted partition. Is the path configured correctly?\n\
+             subprocess.CalledProcessError: Command '['check-mountpoints']' returned non-zero exit status 1.\n\
+             Failed to install bootloader"
+        );
+        // Long and plain: its start and its end.
+        let said: Vec<String> = (1..=20).map(|i| format!("line {i}")).collect();
+        let why = why_failed(&said);
+        assert!(why.starts_with("line 1\nline 2\nline 3\n"), "{why}");
+        assert!(why.ends_with("line 18\nline 19\nline 20"), "{why}");
+        assert_eq!(why.lines().count(), 6);
     }
 
     #[test]
