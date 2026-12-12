@@ -19,6 +19,7 @@ use unicode_width::UnicodeWidthStr;
 
 use super::app::{App, Facts, GenRow, Link, Msg, Row, View};
 use super::help::{wrap, wrap_exact};
+use super::inspector::CardLine;
 use super::theme::Theme;
 use super::ui::{SPINNER, block};
 use trek_core::projects::Project;
@@ -610,20 +611,21 @@ pub fn group_row(t: &Theme, app: &App, i: usize, w: usize) -> Line<'static> {
 }
 
 /// A group of generations, in full.
-pub fn group_card(t: &Theme, app: &App, i: usize, w: usize) -> Vec<Line<'static>> {
+pub fn group_card(t: &Theme, app: &App, i: usize, w: usize) -> Vec<CardLine<'static>> {
     use super::inspector::kv;
     let Some((g, links, ticked)) = app.group_links(i) else {
         return vec![];
     };
     let n = links.len();
-    let mut out = text(&group_title(g), t.heading(), w);
-    out.push(Line::from(match ticked {
+    let title = text(&group_title(g), t.heading(), w).into_iter();
+    let mut out: Vec<CardLine> = title.map(CardLine::heading).collect();
+    out.push(CardLine::from(match ticked {
         0 if g.newer => Span::styled("tick them one by one", t.muted()),
         0 => Span::styled(format!("⏎ ticks all {n}"), t.muted()),
         k if k == n => Span::styled("ticked: they will all be deleted", t.garbage()),
         k => Span::styled(format!("{k} of {n} ticked"), t.garbage()),
     }));
-    out.push(Line::from(""));
+    out.push(CardLine::from(""));
     let numbers = g.members.iter().filter_map(|&m| app.choices.get(m));
     let numbers: Vec<String> = numbers.map(|c| c.number.to_string()).collect();
     out.push(kv(
@@ -632,22 +634,24 @@ pub fn group_card(t: &Theme, app: &App, i: usize, w: usize) -> Vec<Line<'static>
         format!("{} if {}", bytes(g.frees), all_go(n)),
     ));
     out.push(kv(t, "generations", numbers.join(", ")));
-    out.push(Line::from(""));
-    out.extend(text(
+    out.push(CardLine::from(""));
+    let said = text(
         "What generations share stays until the last one that needs it goes. So deleting a few \
          of these can free much less than deleting them all. The button shows the total for \
          what you have ticked.",
         t.muted(),
         w,
-    ));
+    );
+    out.extend(said.into_iter().map(CardLine::from));
     if g.as_now {
-        out.push(Line::from(""));
-        out.extend(text(
+        out.push(CardLine::from(""));
+        let said = text(
             "The generation in use comes from the same packages, so much of what these need \
              stays anyway.",
             t.muted(),
             w,
-        ));
+        );
+        out.extend(said.into_iter().map(CardLine::from));
     }
     out
 }
@@ -679,14 +683,14 @@ pub fn made(created: Option<u64>) -> String {
 }
 
 /// The details of the button: what pressing it would do.
-pub fn card(t: &Theme, p: &Plan, w: usize) -> Vec<Line<'static>> {
-    let mut out = vec![Line::from(Span::styled("clean up", t.heading()))];
+pub fn card(t: &Theme, p: &Plan, w: usize) -> Vec<CardLine<'static>> {
+    let mut out = vec![CardLine::heading(Span::styled("clean up", t.heading()))];
     let mut say = |s: &str| {
-        out.push(Line::from(""));
+        out.push(CardLine::from(""));
         out.extend(
             wrap(s, w)
                 .into_iter()
-                .map(|l| Line::from(Span::styled(l, t.muted()))),
+                .map(|l| CardLine::from(Span::styled(l, t.muted()))),
         );
     };
     if p.is_empty() {
@@ -719,9 +723,10 @@ pub fn card(t: &Theme, p: &Plan, w: usize) -> Vec<Line<'static>> {
         say("To free more, tick some older generations. You see every command before it runs.");
         return out;
     }
-    out.push(Line::from(""));
+    out.push(CardLine::from(""));
     for (i, s) in p.steps.iter().enumerate() {
-        out.extend(step_lines(t, &format!("{} ", i + 1), t.accent(), s, w));
+        let lines = step_lines(t, &format!("{} ", i + 1), t.accent(), s, w);
+        out.extend(lines.into_iter().map(CardLine::from));
     }
     out
 }
@@ -1186,32 +1191,33 @@ pub fn project_card(
     p: &Project,
     ticked: bool,
     w: usize,
-) -> Vec<Line<'static>> {
+) -> Vec<CardLine<'static>> {
     use super::inspector::kv;
     let tilde = |s: &str| trek_core::roots::tilde(s, &d.ctx);
-    let mut out = vec![Line::from(Span::styled(tilde(&p.dir), t.heading()))];
-    out.push(Line::from(match ticked {
+    let mut out = vec![CardLine::heading(Span::styled(tilde(&p.dir), t.heading()))];
+    out.push(CardLine::from(match ticked {
         true => Span::styled("ticked: its links will be removed", t.garbage()),
         false => Span::styled("⏎ ticks it", t.muted()),
     }));
-    out.push(Line::from(""));
+    out.push(CardLine::from(""));
     out.push(kv(t, "keeps", p.what()));
     out.push(kv(t, "made", made(p.made)));
     out.push(kv(t, "frees alone", bytes(p.frees)));
-    out.push(Line::from(""));
-    out.extend(text(
+    out.push(CardLine::from(""));
+    let said = text(
         "Only the links below go: they tell Nix to keep what was built here. Your own files \
          stay, and Nix makes it all again the next time you build it or open its shell.",
         t.muted(),
         w,
-    ));
-    out.push(Line::from(""));
+    );
+    out.extend(said.into_iter().map(CardLine::from));
+    out.push(CardLine::from(""));
     for l in p.links.iter().take(6) {
-        out.push(Line::from(ellipsize(&tilde(l), w)));
+        out.push(CardLine::from(ellipsize(&tilde(l), w)));
     }
     if p.links.len() > 6 {
         let more = format!("… and {} more", p.links.len() - 6);
-        out.push(Line::from(Span::styled(more, t.muted())));
+        out.push(CardLine::from(Span::styled(more, t.muted())));
     }
     out
 }

@@ -14,6 +14,7 @@ use unicode_width::UnicodeWidthStr;
 
 use super::app::{App, Link, Msg, Row, View};
 use super::help::wrap;
+use super::inspector::CardLine;
 use super::theme::Theme;
 
 /// What is known so far. Nothing is looked for until asked.
@@ -476,7 +477,7 @@ pub fn fact_row(t: &Theme, label: &str, value: &str, w: usize) -> Line<'static> 
 }
 
 /// What one of those means.
-pub fn fact_card(t: &Theme, label: &str, value: &str, w: usize) -> Vec<Line<'static>> {
+pub fn fact_card(t: &Theme, label: &str, value: &str, w: usize) -> Vec<CardLine<'static>> {
     let what: &[&str] = match label {
         "download" => &[
             "What Nix would fetch. Anything you have already isn't counted.",
@@ -496,8 +497,8 @@ pub fn fact_card(t: &Theme, label: &str, value: &str, w: usize) -> Vec<Line<'sta
         ],
     };
     let mut out = vec![
-        Line::from(Span::styled(format!("{label}: {value}"), t.heading())),
-        Line::from(""),
+        CardLine::heading(Span::styled(format!("{label}: {value}"), t.heading())),
+        CardLine::from(""),
     ];
     out.extend(paras(t, what, w));
     out
@@ -513,7 +514,7 @@ pub fn cost_label(app: &App) -> String {
     }
 }
 
-pub fn cost_card(t: &Theme, w: usize) -> Vec<Line<'static>> {
+pub fn cost_card(t: &Theme, w: usize) -> Vec<CardLine<'static>> {
     paras(
         t,
         &[
@@ -821,10 +822,10 @@ pub fn change_card(
     c: &Change,
     between: Option<(u32, u32)>,
     w: usize,
-) -> Vec<Line<'static>> {
+) -> Vec<CardLine<'static>> {
     let mut out = vec![
-        Line::from(Span::styled(c.name.clone(), t.heading())),
-        Line::from(""),
+        CardLine::heading(Span::styled(c.name.clone(), t.heading())),
+        CardLine::from(""),
     ];
     let mut row = |k: &str, v: &Option<String>, none: &str| {
         let v = match v.as_deref() {
@@ -844,7 +845,7 @@ pub fn change_card(
             row("after", &c.new, "gone");
         }
     }
-    out.push(Line::from(""));
+    out.push(CardLine::from(""));
     let mut say = |s: &str| out.extend(text(t, s, w));
     match (&c.old, &c.new) {
         (None, _) | (_, None) if between.is_some() => {}
@@ -867,12 +868,15 @@ pub fn change_card(
     out
 }
 
-pub fn piece_card(t: &Theme, p: &Piece, past: bool, w: usize) -> Vec<Line<'static>> {
+pub fn piece_card(t: &Theme, p: &Piece, past: bool, w: usize) -> Vec<CardLine<'static>> {
     let name = match p.kind {
         PieceKind::Service => p.name.clone(),
         PieceKind::File => format!("/etc/{}", p.name),
     };
-    let mut out = vec![Line::from(Span::styled(name, t.heading())), Line::from("")];
+    let mut out = vec![
+        CardLine::heading(Span::styled(name, t.heading())),
+        CardLine::from(""),
+    ];
     out.extend(text(
         t,
         match (p.kind, p.what) {
@@ -911,31 +915,36 @@ pub fn piece_card(t: &Theme, p: &Piece, past: bool, w: usize) -> Vec<Line<'stati
     out
 }
 
-fn text(t: &Theme, s: &str, w: usize) -> Vec<Line<'static>> {
+fn text(t: &Theme, s: &str, w: usize) -> Vec<CardLine<'static>> {
     let style = t.muted();
     let lines = wrap(s, w).into_iter();
-    lines.map(|l| Line::from(Span::styled(l, style))).collect()
+    lines
+        .map(|l| CardLine::from(Span::styled(l, style)))
+        .collect()
 }
 
 /// A few paragraphs.
-fn paras(t: &Theme, all: &[&str], w: usize) -> Vec<Line<'static>> {
+fn paras(t: &Theme, all: &[&str], w: usize) -> Vec<CardLine<'static>> {
     let mut out = Vec::new();
     for p in all {
         if !out.is_empty() {
-            out.push(Line::from(""));
+            out.push(CardLine::from(""));
         }
         out.extend(text(t, p, w));
     }
     out
 }
 
-pub fn next_card(app: &App, w: usize) -> Vec<Line<'static>> {
+pub fn next_card(app: &App, w: usize) -> Vec<CardLine<'static>> {
     let t = &app.theme;
     let enter = match app.update.check {
         None => "Press Enter to check for updates",
         Some(_) => "Press Enter to see what would change",
     };
-    let mut out = vec![Line::from(Span::styled(enter, t.heading())), Line::from("")];
+    let mut out = vec![
+        CardLine::heading(Span::styled(enter, t.heading())),
+        CardLine::from(""),
+    ];
     out.extend(paras(
         t,
         &[
@@ -947,7 +956,7 @@ pub fn next_card(app: &App, w: usize) -> Vec<Line<'static>> {
     out
 }
 
-pub fn look_card(t: &Theme, w: usize) -> Vec<Line<'static>> {
+pub fn look_card(t: &Theme, w: usize) -> Vec<CardLine<'static>> {
     paras(
         t,
         &["Asks channels.nixos.org what the latest nixpkgs is. A few small requests."],
@@ -955,7 +964,7 @@ pub fn look_card(t: &Theme, w: usize) -> Vec<Line<'static>> {
     )
 }
 
-pub fn target_card(app: &App, i: usize, w: usize) -> Vec<Line<'static>> {
+pub fn target_card(app: &App, i: usize, w: usize) -> Vec<CardLine<'static>> {
     let t = &app.theme;
     let Some(target) = &app.update.targets().get(i).cloned() else {
         return vec![];
@@ -965,12 +974,15 @@ pub fn target_card(app: &App, i: usize, w: usize) -> Vec<Line<'static>> {
         true => "your config, as it is now".into(),
         false => target.name.clone(),
     };
-    let mut out = vec![Line::from(Span::styled(name, t.heading()))];
+    let mut out = vec![CardLine::heading(Span::styled(name, t.heading()))];
     if let Some(r) = &target.revision {
         let r: String = r.chars().take(12).collect();
-        out.push(Line::from(Span::styled(format!("commit {r}"), t.muted())));
+        out.push(CardLine::from(Span::styled(
+            format!("commit {r}"),
+            t.muted(),
+        )));
     }
-    out.push(Line::from(""));
+    out.push(CardLine::from(""));
     if target.kind == Kind::Unstable {
         out.extend(paras(
             t,
@@ -980,7 +992,7 @@ pub fn target_card(app: &App, i: usize, w: usize) -> Vec<Line<'static>> {
             ],
             w,
         ));
-        out.push(Line::from(""));
+        out.push(CardLine::from(""));
     }
     if let Some(Ok(p)) = app.update.result(&target.name) {
         if p.rebuild.as_ref().is_some_and(|r| r.applied == Some(true)) {
@@ -1010,7 +1022,7 @@ pub fn target_card(app: &App, i: usize, w: usize) -> Vec<Line<'static>> {
                 }
             }
         }
-        out.push(Line::from(""));
+        out.push(CardLine::from(""));
         out.extend(text(t, "To do it yourself: c has the commands.", w));
         return out;
     }
@@ -1037,8 +1049,8 @@ pub fn target_card(app: &App, i: usize, w: usize) -> Vec<Line<'static>> {
 }
 
 /// What something said, in full.
-pub fn said_card(s: &str, w: usize) -> Vec<Line<'static>> {
-    wrap(s, w).into_iter().map(Line::from).collect()
+pub fn said_card(s: &str, w: usize) -> Vec<CardLine<'static>> {
+    wrap(s, w).into_iter().map(CardLine::from).collect()
 }
 
 /// For the map: the packages that would change, as they are now.

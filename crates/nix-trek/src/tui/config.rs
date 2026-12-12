@@ -18,6 +18,7 @@ use unicode_width::UnicodeWidthStr;
 
 use super::app::{App, Asked, Link, Msg, Row, Tab};
 use super::help::wrap;
+use super::inspector::CardLine;
 use super::inspector::kv;
 use super::theme::Theme;
 
@@ -369,12 +370,12 @@ pub(super) fn cut(s: &str, w: usize) -> String {
 }
 
 /// A setting, in full.
-pub fn card(t: &Theme, c: &YourConfig, f: &File, s: &Setting, w: usize) -> Vec<Line<'static>> {
-    let mut out: Vec<Line> = wrap(&s.name, w)
+pub fn card(t: &Theme, c: &YourConfig, f: &File, s: &Setting, w: usize) -> Vec<CardLine<'static>> {
+    let mut out: Vec<CardLine> = wrap(&s.name, w)
         .into_iter()
-        .map(|l| Line::from(Span::styled(l, t.heading())))
+        .map(|l| CardLine::heading(Span::styled(l, t.heading())))
         .collect();
-    out.push(Line::from(""));
+    out.push(CardLine::from(""));
     let room = w.saturating_sub(super::inspector::LABEL).max(8);
     let mut row = |label: &str, text: &str| {
         for (i, l) in wrap(text, room).into_iter().enumerate() {
@@ -415,7 +416,7 @@ pub fn card(t: &Theme, c: &YourConfig, f: &File, s: &Setting, w: usize) -> Vec<L
         }
     }
     let mut say = |s: &str, style| {
-        out.push(Line::from(""));
+        out.push(CardLine::from(""));
         out.extend(rich(t, s, style, w));
     };
     match &s.idle {
@@ -479,10 +480,10 @@ pub fn card(t: &Theme, c: &YourConfig, f: &File, s: &Setting, w: usize) -> Vec<L
 }
 
 /// One of a flake's inputs, in full.
-pub fn input_card(t: &Theme, i: &Input, w: usize) -> Vec<Line<'static>> {
+pub fn input_card(t: &Theme, i: &Input, w: usize) -> Vec<CardLine<'static>> {
     let mut out = vec![
-        Line::from(Span::styled(i.name.clone(), t.heading())),
-        Line::from(""),
+        CardLine::heading(Span::styled(i.name.clone(), t.heading())),
+        CardLine::from(""),
     ];
     let room = w.saturating_sub(super::inspector::LABEL).max(8);
     let mut row = |label: &str, text: &str| {
@@ -513,7 +514,7 @@ pub fn input_card(t: &Theme, i: &Input, w: usize) -> Vec<Line<'static>> {
         row("needs", &needs.join(", "));
     }
     let mut say = |s: &str, style| {
-        out.push(Line::from(""));
+        out.push(CardLine::from(""));
         out.extend(rich(t, s, style, w));
     };
     match i.worry {
@@ -548,9 +549,12 @@ pub fn input_card(t: &Theme, i: &Input, w: usize) -> Vec<Line<'static>> {
 }
 
 /// Several versions of one thing.
-pub fn copies_card(t: &Theme, c: &Copies, w: usize) -> Vec<Line<'static>> {
+pub fn copies_card(t: &Theme, c: &Copies, w: usize) -> Vec<CardLine<'static>> {
     let title = format!("{} versions of {}", c.all.len(), c.what);
-    let mut out = vec![Line::from(Span::styled(title, t.heading())), Line::from("")];
+    let mut out = vec![
+        CardLine::heading(Span::styled(title, t.heading())),
+        CardLine::from(""),
+    ];
     for copy in &c.all {
         let who = match copy.path.as_slice() {
             [_] => "yours".to_string(),
@@ -567,7 +571,7 @@ pub fn copies_card(t: &Theme, c: &Copies, w: usize) -> Vec<Line<'static>> {
         ));
     }
     let mut say = |s: &str, style| {
-        out.push(Line::from(""));
+        out.push(CardLine::from(""));
         out.extend(rich(t, s, style, w));
     };
     say(
@@ -583,11 +587,11 @@ pub fn copies_card(t: &Theme, c: &Copies, w: usize) -> Vec<Line<'static>> {
     let lines: Vec<&String> = c.all.iter().filter_map(|c| c.instead.as_ref()).collect();
     if !lines.is_empty() {
         say("To make do with yours, add to flake.nix:", t.muted());
-        out.push(Line::from(""));
+        out.push(CardLine::from(""));
         for l in lines {
-            out.extend(wrap(l, w).into_iter().map(Line::from));
+            out.extend(wrap(l, w).into_iter().map(CardLine::from));
         }
-        out.push(Line::from(""));
+        out.push(CardLine::from(""));
         let but = "Not always better: whoever wrote it tested it with theirs, and may offer it \
                    ready-built only that way.";
         out.extend(rich(t, but, t.muted(), w));
@@ -596,14 +600,14 @@ pub fn copies_card(t: &Theme, c: &Copies, w: usize) -> Vec<Line<'static>> {
 }
 
 /// A paragraph, with what is between ** in bold.
-fn rich(t: &Theme, s: &str, style: Style, w: usize) -> Vec<Line<'static>> {
+fn rich(t: &Theme, s: &str, style: Style, w: usize) -> Vec<CardLine<'static>> {
     let marked = s.matches("**").count().is_multiple_of(2);
     let mut bold = false;
     let lines = wrap(s, w).into_iter();
     lines
         .map(|l| {
             if !marked {
-                return Line::from(Span::styled(l, style));
+                return CardLine::from(Span::styled(l, style));
             }
             let mut spans = Vec::new();
             for (i, part) in l.split("**").enumerate() {
@@ -611,7 +615,7 @@ fn rich(t: &Theme, s: &str, style: Style, w: usize) -> Vec<Line<'static>> {
                 let style = if bold { t.heading() } else { style };
                 spans.push(Span::styled(part.to_string(), style));
             }
-            Line::from(spans)
+            CardLine::from(spans)
         })
         .collect()
 }
@@ -693,7 +697,7 @@ mod tests {
                 ..Input::default()
             };
             let lines = input_card(&Theme::new(false, false), &i, 200);
-            let lines = lines.iter().map(|l| l.to_string()).collect::<Vec<_>>();
+            let lines = lines.iter().map(|l| l.line.to_string()).collect::<Vec<_>>();
             lines.join(" ")
         };
         let pinned = text(true);

@@ -1,6 +1,6 @@
 //! Two generations side by side: what differs is `trek_core::compare`'s job.
 
-use ratatui::text::{Line, Span};
+use ratatui::text::Span;
 use trek_core::compare::Pair;
 use trek_core::format::{ago, plural};
 use trek_core::history::Generation;
@@ -8,6 +8,7 @@ use trek_core::load::now;
 use trek_core::update::Preview;
 
 use super::app::{App, Facts, Row, View};
+use super::inspector::CardLine;
 use super::theme::Theme;
 
 /// What a comparison found. Working it out reads the store, so it's kept
@@ -144,18 +145,18 @@ pub fn rows(facts: &Facts, view: &View) -> Vec<Row> {
 }
 
 /// What the two are, when nothing is selected.
-pub fn card(app: &App) -> Option<Vec<Line<'static>>> {
+pub fn card(app: &App) -> Option<Vec<CardLine<'static>>> {
     let t = &app.theme;
     let pair = app.pair(&app.level().view)?;
     let mut out = vec![
-        Line::from(Span::styled(
+        CardLine::heading(Span::styled(
             format!(
                 "{}, {} and {}",
                 pair.profile.name, pair.old.number, pair.new.number
             ),
             t.heading(),
         )),
-        Line::from(""),
+        CardLine::from(""),
     ];
     for g in [pair.old, pair.new] {
         let made = g.created.map(|c| ago(now().saturating_sub(c)));

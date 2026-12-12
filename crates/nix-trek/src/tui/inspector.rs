@@ -23,13 +23,72 @@ use super::ui::block;
 /// arrowed lines ("↑ kept alive by") too.
 pub(super) const LABEL: usize = 16;
 
-/// A label and its value. Its label is `LABEL` wide, ending in a space: a
-/// value too long for a line goes on under the value (`hanging`).
-pub(super) fn kv<'a>(t: &Theme, k: &str, v: String) -> Line<'a> {
-    Line::from(vec![
-        Span::styled(format!("{k:<LABEL$}"), t.muted()),
-        Span::raw(v),
-    ])
+/// A line of a card, and what it is: how it wraps, and whether it heads
+/// what comes under it.
+#[derive(Debug, Clone, Default)]
+pub(super) struct CardLine<'a> {
+    pub line: Line<'a>,
+    /// How far in its rows after the first start, when it wraps.
+    pub hang: usize,
+    /// A heading: a card cut short doesn't end on one.
+    pub heading: bool,
+}
+
+impl<'a> CardLine<'a> {
+    pub(super) fn heading(line: impl Into<Line<'a>>) -> Self {
+        CardLine {
+            line: line.into(),
+            hang: 0,
+            heading: true,
+        }
+    }
+}
+
+impl<'a> From<Line<'a>> for CardLine<'a> {
+    fn from(line: Line<'a>) -> Self {
+        CardLine {
+            line,
+            hang: 0,
+            heading: false,
+        }
+    }
+}
+
+impl<'a> From<Span<'a>> for CardLine<'a> {
+    fn from(s: Span<'a>) -> Self {
+        Line::from(s).into()
+    }
+}
+
+impl<'a> From<Vec<Span<'a>>> for CardLine<'a> {
+    fn from(s: Vec<Span<'a>>) -> Self {
+        Line::from(s).into()
+    }
+}
+
+impl<'a> From<&'a str> for CardLine<'a> {
+    fn from(s: &'a str) -> Self {
+        Line::from(s).into()
+    }
+}
+
+impl From<String> for CardLine<'_> {
+    fn from(s: String) -> Self {
+        Line::from(s).into()
+    }
+}
+
+/// A label and its value. Its label is `LABEL` wide: a value too long for
+/// a line goes on under the value.
+pub(super) fn kv<'a>(t: &Theme, k: &str, v: String) -> CardLine<'a> {
+    CardLine {
+        line: Line::from(vec![
+            Span::styled(format!("{k:<LABEL$}"), t.muted()),
+            Span::raw(v),
+        ]),
+        hang: LABEL,
+        heading: false,
+    }
 }
 
 /// `changes`: what a generation changed too.
@@ -51,7 +110,7 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
     let w = inner.width as usize;
     let lines = match &row {
         None => super::compare::card(app)
-            .unwrap_or_else(|| vec![Line::from(Span::styled("nothing selected", t.muted()))]),
+            .unwrap_or_else(|| vec![CardLine::from(Span::styled("nothing selected", t.muted()))]),
         Some(r) if !r.selectable() => vec![],
         Some(Row::Found(i, why)) => match app.packages() {
             Some(l) => super::find::card(&t, l, *i, why, have.as_deref(), w),
@@ -142,7 +201,7 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
                     "NixOS puts what you asked for and its own packages in one list. Your config says which is which, so nix-trek has Nix read it."
                 },
             ),
-            Line::from(""),
+            CardLine::from(""),
             para(
                 &t,
                 match app.config {
@@ -160,13 +219,13 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
             let mut card = match r.path {
                 Some(p) => path_card(&t, d, p, impact.as_ref(), w),
                 None => vec![
-                    Line::from(Span::styled(i.name.clone(), t.heading())),
-                    Line::from(""),
+                    CardLine::heading(Span::styled(i.name.clone(), t.heading())),
+                    CardLine::from(""),
                     para(
                         &t,
                         "Your config has it, but the running system doesn't. The next rebuild installs it.",
                     ),
-                    Line::from(""),
+                    CardLine::from(""),
                 ],
             };
             // The list counts all its parts; this card is one of them.
@@ -186,9 +245,10 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
             if let Some(o) = &i.origin {
                 // First: it's what the page is about.
                 let at = if r.path.is_some() { 2 } else { card.len() };
-                let mut why: Vec<Line> = o.long().into_iter().map(|(k, v)| kv(&t, k, v)).collect();
+                let mut why: Vec<CardLine> =
+                    o.long().into_iter().map(|(k, v)| kv(&t, k, v)).collect();
                 if r.path.is_some() {
-                    why.push(Line::from(""));
+                    why.push(CardLine::from(""));
                 }
                 card.splice(at..at, why);
             }
@@ -217,15 +277,18 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
                     ),
                     None => ("⏎ ticks it".into(), t.muted()),
                 };
-                card.insert(1, Line::from(Span::styled(s, style)));
+                card.insert(1, CardLine::from(Span::styled(s, style)));
                 for l in &mut card {
-                    let words = l.to_string();
+                    let words = l.line.to_string();
                     if let Some(s) = words.strip_suffix(" (c says how). x adds it to a cleanup.") {
-                        *l = Line::from(format!("{s} (c says how)."));
+                        *l = CardLine::from(format!("{s} (c says how)."));
                     }
                 }
                 // Not what the keys do here.
-                if card.last().is_some_and(|l| l.to_string().starts_with('⏎')) {
+                if card
+                    .last()
+                    .is_some_and(|l| l.line.to_string().starts_with('⏎'))
+                {
                     card.pop();
                 }
             }
@@ -237,7 +300,8 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
                     let at = card
                         .iter()
                         .position(|l| {
-                            l.spans
+                            l.line
+                                .spans
                                 .first()
                                 .is_some_and(|s| s.content.starts_with("shares"))
                         })
@@ -261,7 +325,8 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
                 let at = card
                     .iter()
                     .position(|l| {
-                        l.spans
+                        l.line
+                            .spans
                             .first()
                             .is_some_and(|s| s.content.starts_with("shares"))
                     })
@@ -283,9 +348,9 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
                     .filter(|i| i.paths.contains(&p))
                     .find_map(|i| i.origin.as_ref());
                 if let Some(o) = origin {
-                    let mut why: Vec<Line> =
+                    let mut why: Vec<CardLine> =
                         o.long().into_iter().map(|(k, v)| kv(&t, k, v)).collect();
-                    why.push(Line::from(""));
+                    why.push(CardLine::from(""));
                     card.splice(2..2, why);
                 }
                 card
@@ -294,16 +359,18 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
         },
     };
     let lines = lines.into_iter().flat_map(|l| {
-        let indent = hanging(&l);
-        wrap_line(l, w, indent)
+        let rows = wrap_line(l.line, w, l.hang);
+        rows.into_iter().map(move |r| (r, l.heading))
     });
-    let mut lines: Vec<Line> = lines.collect();
+    let mut lines: Vec<(Line, bool)> = lines.collect();
     let room = inner.height as usize;
     if lines.len() > room {
         lines.truncate(room);
         // A heading or a gap with nothing under it says nothing.
-        let heading = |l: &Line| l.spans.iter().all(|s| s.style == t.heading());
-        while lines.last().is_some_and(|l| l.width() == 0 || heading(l)) {
+        while lines
+            .last()
+            .is_some_and(|(l, heading)| l.width() == 0 || *heading)
+        {
             lines.pop();
         }
         // On the frame, as the lists say so.
@@ -316,17 +383,8 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
         };
         f.render_widget(Paragraph::new(more), bottom);
     }
+    let lines: Vec<Line> = lines.into_iter().map(|(l, _)| l).collect();
     f.render_widget(Paragraph::new(lines), inner);
-}
-
-/// How far a line's second and later rows are in: a `kv` line's go under
-/// its value.
-fn hanging(line: &Line) -> usize {
-    let label = line.spans.first().filter(|_| line.spans.len() > 1);
-    match label {
-        Some(s) if s.content.width() == LABEL && s.content.ends_with(' ') => LABEL,
-        _ => 0,
-    }
 }
 
 /// A line in rows of `w` columns, broken between words, each word in its
@@ -374,25 +432,25 @@ pub(super) fn wrap_line<'a>(line: Line<'a>, w: usize, indent: usize) -> Vec<Line
     out
 }
 
-pub(super) fn para<'a>(t: &Theme, s: &str) -> Line<'a> {
-    Line::from(Span::styled(s.to_string(), t.muted()))
+pub(super) fn para<'a>(t: &Theme, s: &str) -> CardLine<'a> {
+    Span::styled(s.to_string(), t.muted()).into()
 }
 
-pub(super) fn bucket_card<'a>(t: &Theme, d: &Loaded, b: Bucket, w: usize) -> Vec<Line<'a>> {
+pub(super) fn bucket_card<'a>(t: &Theme, d: &Loaded, b: Bucket, w: usize) -> Vec<CardLine<'a>> {
     let a = &d.analysis;
     let mut out = Vec::new();
     match b {
         Bucket::Only(c) => {
             let st = a.categories.iter().find(|x| x.category == c).unwrap();
-            out.push(Line::from(vec![
+            out.push(CardLine::heading(vec![
                 Span::styled("■ ", t.live()),
                 Span::styled(c.label(), t.heading()),
             ]));
-            out.push(Line::from(""));
+            out.push(CardLine::from(""));
             out.push(kv(t, "size", bytes(st.only_bytes)));
             out.push(kv(t, "paths", count(st.only_paths as u64)));
             out.push(kv(t, "root links", count(st.roots as u64)));
-            out.push(Line::from(""));
+            out.push(CardLine::from(""));
             out.push(para(
                 t,
                 &format!(
@@ -414,15 +472,15 @@ pub(super) fn bucket_card<'a>(t: &Theme, d: &Loaded, b: Bucket, w: usize) -> Vec
                 .take(4)
                 .collect();
             if !top.is_empty() {
-                out.push(Line::from(""));
-                out.push(Line::from(Span::styled(
+                out.push(CardLine::from(""));
+                out.push(CardLine::heading(Span::styled(
                     "biggest here (frees alone)",
                     t.heading(),
                 )));
                 for i in top {
                     let h = &a.holders[i];
                     let label = ellipsize(&report::describe_holder(d, i), w.saturating_sub(11));
-                    out.push(Line::from(vec![
+                    out.push(CardLine::from(vec![
                         Span::styled(format!("{:>9} ", bytes(h.frees_alone_bytes)), t.muted()),
                         Span::raw(label),
                     ]));
@@ -430,26 +488,26 @@ pub(super) fn bucket_card<'a>(t: &Theme, d: &Loaded, b: Bucket, w: usize) -> Vec
             }
         }
         Bucket::Shared => {
-            out.push(Line::from(vec![
+            out.push(CardLine::heading(vec![
                 Span::styled("■ ", t.shared()),
                 Span::styled("shared by 2+ kinds of root", t.heading()),
             ]));
-            out.push(Line::from(""));
+            out.push(CardLine::from(""));
             out.push(kv(t, "size", bytes(a.shared_bytes)));
             out.push(kv(t, "paths", count(a.shared_paths as u64)));
-            out.push(Line::from(""));
+            out.push(CardLine::from(""));
             out.push(para(t, "Kept by more than one kind of root, so removing any one kind frees none of it. Typically glibc, bash and the other basics everything needs."));
             push_biggest(t, d, &mut out, &a.biggest_shared, w);
         }
         Bucket::Garbage => {
-            out.push(Line::from(vec![
+            out.push(CardLine::heading(vec![
                 Span::styled("■ ", t.garbage()),
                 Span::styled("garbage", t.heading()),
             ]));
-            out.push(Line::from(""));
+            out.push(CardLine::from(""));
             out.push(kv(t, "size", bytes(a.garbage_bytes)));
             out.push(kv(t, "paths", count(a.garbage_paths as u64)));
-            out.push(Line::from(""));
+            out.push(CardLine::from(""));
             out.push(para(t, match d.keeps_open_shells() {
                 true => "Nothing points at these, so gc would delete them and nothing in use would be lost. Usually leftovers: build-time dependencies, removed generations, things built with --no-link.",
                 false => "Nothing points at these, so gc would delete them. Usually leftovers: build-time dependencies, removed generations, things built with --no-link.",
@@ -469,16 +527,16 @@ pub(super) fn group_card<'a>(
     sh: &Sharing,
     g: usize,
     w: usize,
-) -> Vec<Line<'a>> {
+) -> Vec<CardLine<'a>> {
     let gr = &sh.groups[g];
     let hs = sh.holders(g).to_vec();
     let run = sh.running(g).to_vec();
     let mut out = vec![
-        Line::from(vec![
+        CardLine::heading(vec![
             Span::styled("■ ", t.shared()),
             Span::styled(report::group_name(d, gr), t.heading()),
         ]),
-        Line::from(""),
+        CardLine::from(""),
         kv(t, "size", bytes(gr.bytes)),
         kv(t, "paths", count(gr.paths as u64)),
         kv(t, "kept by", plural(hs.len() as u64, "root", "roots")),
@@ -490,17 +548,17 @@ pub(super) fn group_card<'a>(
             plural(run.len() as u64, "running thing", "running things"),
         ));
     }
-    out.push(Line::from(""));
-    out.push(Line::from(if run.is_empty() {
+    out.push(CardLine::from(""));
+    out.push(CardLine::from(if run.is_empty() {
         "Exactly these roots keep it. Removing all of them, and nothing else, frees it; removing only some frees none of it.".to_string()
     } else {
         "Exactly these roots keep it, and running programs use it. Removing all the roots frees it once those programs exit.".to_string()
     }));
-    out.push(Line::from(""));
-    out.push(Line::from(Span::styled("kept by", t.heading())));
+    out.push(CardLine::from(""));
+    out.push(CardLine::heading(Span::styled("kept by", t.heading())));
     const SHOWN: usize = 8;
     for &h in hs.iter().take(SHOWN) {
-        out.push(Line::from(vec![
+        out.push(CardLine::from(vec![
             Span::styled("◆ ", holder_style(t, d, &d.analysis.holders[h])),
             Span::raw(ellipsize(
                 &report::describe_holder(d, h),
@@ -521,7 +579,7 @@ pub(super) fn group_card<'a>(
         &sh.paths(&d.snapshot, g)[..gr.paths.min(5) as usize],
         w,
     );
-    out.push(Line::from(""));
+    out.push(CardLine::from(""));
     out.push(para(t, "⏎ its roots and paths"));
     out
 }
@@ -529,17 +587,17 @@ pub(super) fn group_card<'a>(
 pub(super) fn push_biggest<'a>(
     t: &Theme,
     d: &Loaded,
-    out: &mut Vec<Line<'a>>,
+    out: &mut Vec<CardLine<'a>>,
     paths: &[u32],
     w: usize,
 ) {
     if paths.is_empty() {
         return;
     }
-    out.push(Line::from(""));
-    out.push(Line::from(Span::styled("biggest", t.heading())));
+    out.push(CardLine::from(""));
+    out.push(CardLine::heading(Span::styled("biggest", t.heading())));
     for &p in paths.iter().take(5) {
-        out.push(Line::from(vec![
+        out.push(CardLine::from(vec![
             Span::styled(
                 format!("{:>9} ", bytes(d.snapshot.nar_size[p as usize])),
                 t.muted(),
@@ -680,19 +738,19 @@ pub(super) fn holder_card<'a>(
     i: usize,
     made: Option<u64>,
     w: usize,
-) -> Vec<Line<'a>> {
+) -> Vec<CardLine<'a>> {
     let h = &d.analysis.holders[i];
     let desc = report::describe_holder(d, i);
     let name = d.snapshot.display_name(h.target);
-    let mut out = vec![Line::from(vec![
+    let mut out = vec![CardLine::heading(vec![
         Span::styled("◆ ", holder_style(t, d, h)),
         Span::styled(desc.clone(), t.heading()),
     ])];
     if !desc.contains(name) {
-        out.push(Line::from(Span::styled(ellipsize(name, w), t.muted())));
+        out.push(CardLine::from(Span::styled(ellipsize(name, w), t.muted())));
     }
     // Whether it can go comes first: on a short pane it's what is read.
-    out.push(Line::from(verdict(d, i)));
+    out.push(CardLine::from(verdict(d, i)));
     // Nix keeps what it was made from too, unless told not to.
     if h.frees_alone_bytes > h.closure_bytes {
         out.push(para(
@@ -700,7 +758,7 @@ pub(super) fn holder_card<'a>(
             "It frees more than \"with deps\", as the recipe it was made from goes too.",
         ));
     }
-    out.push(Line::from(""));
+    out.push(CardLine::from(""));
     if let Some(made) = made {
         out.push(kv(t, "made", ago(now().saturating_sub(made))));
     }
@@ -716,8 +774,8 @@ pub(super) fn holder_card<'a>(
             ),
         ),
         kv(t, "shares", bytes(h.shares_bytes)),
-        Line::from(""),
-        Line::from(Span::styled(
+        CardLine::from(""),
+        CardLine::heading(Span::styled(
             if h.roots.len() == 1 {
                 "link".to_string()
             } else {
@@ -737,13 +795,13 @@ pub(super) fn holder_card<'a>(
         if root.attribution == trek_core::roots::Attribution::Inferred {
             spans.push(Span::styled(" (kind guessed from its name)", t.muted()));
         }
-        out.push(Line::from(spans));
+        out.push(CardLine::from(spans));
     }
     if h.roots.len() > 6 {
         out.push(para(t, &format!("… and {} more", h.roots.len() - 6)));
     }
     if h.frees_alone_paths > 0 {
-        out.push(Line::from(""));
+        out.push(CardLine::from(""));
         out.push(para(
             t,
             "⏎ what it needs · f what removing it frees · w why",
@@ -758,16 +816,16 @@ pub(super) fn path_card<'a>(
     p: u32,
     imp: Option<&Impact>,
     w: usize,
-) -> Vec<Line<'a>> {
+) -> Vec<CardLine<'a>> {
     let s = &d.snapshot;
     let m = d.analysis.mask[p as usize];
     let (glyph, style) = ("●", state_style(t, m));
     let mut out = vec![
-        Line::from(vec![
+        CardLine::heading(vec![
             Span::styled(format!("{glyph} "), style),
             Span::styled(s.display_name(p).to_string(), t.heading()),
         ]),
-        Line::from(""),
+        CardLine::from(""),
         kv(t, "alone", bytes(s.nar_size[p as usize])),
     ];
     if s.renamed(p) {
@@ -815,7 +873,7 @@ pub(super) fn path_card<'a>(
     let children = s.refs.succ(p).iter().filter(|&&c| c != p).count();
     let rel = |arrow: &str, k: &str, v: String, hint: &str| {
         let v_w = v.width();
-        Line::from(vec![
+        CardLine::from(vec![
             Span::styled(format!("{arrow} "), t.accent()),
             Span::styled(format!("{k:<w$}", w = LABEL - 2), t.muted()),
             Span::raw(v),
@@ -830,9 +888,9 @@ pub(super) fn path_card<'a>(
             ),
         ])
     };
-    out.push(Line::from(""));
+    out.push(CardLine::from(""));
     out.push(if i.garbage {
-        Line::from(vec![
+        CardLine::from(vec![
             Span::styled("↑ ", t.accent()),
             Span::styled(format!("{:<w$}", "kept alive by", w = LABEL - 2), t.muted()),
             Span::styled("nothing: garbage", t.garbage()),
@@ -860,18 +918,18 @@ pub(super) fn path_card<'a>(
         format!("{} directly", plural(children as u64, "path", "paths")),
         "⏎ open",
     ));
-    out.push(Line::from(""));
+    out.push(CardLine::from(""));
     if i.garbage {
         out.push(para(t, "gc would delete it: nothing keeps it alive."));
         return out;
     }
-    out.push(Line::from(Span::styled(
+    out.push(CardLine::heading(Span::styled(
         "the roots that keep it",
         t.heading(),
     )));
     for &h in i.held_by.iter().take(5) {
         let hs = holder_style(t, d, &d.analysis.holders[h]);
-        out.push(Line::from(vec![
+        out.push(CardLine::from(vec![
             Span::styled("◆ ", hs),
             Span::raw(ellipsize(
                 &report::describe_holder(d, h),
@@ -885,12 +943,12 @@ pub(super) fn path_card<'a>(
             &format!("… and {} more · w lists them", i.held_by.len() - 5),
         ));
     }
-    out.push(Line::from(""));
+    out.push(CardLine::from(""));
     if let Some(how) = report::in_use_now(d, i.path, &i.held_by) {
         out.push(para(t, how.says()));
         return out;
     }
-    out.push(Line::from(vec![
+    out.push(CardLine::from(vec![
         Span::raw(if i.held_by.len() == 1 {
             "removing that root frees "
         } else {
@@ -1000,7 +1058,7 @@ mod tests {
             "frees alone",
             "8.6 MiB (118 paths, 1,534 recipes)".into(),
         );
-        let rows: Vec<String> = wrap_line(line.clone(), 36, hanging(&line))
+        let rows: Vec<String> = wrap_line(line.line, 36, line.hang)
             .iter()
             .map(|l| l.to_string())
             .collect();

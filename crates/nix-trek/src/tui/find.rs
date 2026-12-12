@@ -19,6 +19,7 @@ use unicode_width::UnicodeWidthStr;
 
 use super::app::{App, CommandMenu, Link, MenuItem, Msg, ROW_LIMIT, Row, View};
 use super::help::wrap;
+use super::inspector::CardLine;
 use super::theme::Theme;
 use super::ui::block;
 
@@ -338,21 +339,21 @@ pub fn card(
     why: &Why,
     have: Option<&Have>,
     w: usize,
-) -> Vec<Line<'static>> {
+) -> Vec<CardLine<'static>> {
     let p = l.get(i);
     let kept = have.and_then(|h| kept(h, &p));
     let mut out = vec![
-        Line::from(vec![
+        CardLine::heading(vec![
             Span::styled(p.attr.to_string(), t.heading()),
             Span::styled(format!(" {}", p.version), t.muted()),
         ]),
-        Line::from(""),
+        CardLine::from(""),
     ];
     let mut say = |s: &str, style: Style| {
         out.extend(
             wrap(s, w)
                 .into_iter()
-                .map(|s| Line::from(Span::styled(s, style))),
+                .map(|s| CardLine::from(Span::styled(s, style))),
         );
     };
     if !p.about.is_empty() {
@@ -361,17 +362,17 @@ pub fn card(
     for w in p.warnings() {
         say(&format!("▲ {}", w.said), t.warn());
     }
-    out.push(Line::from(""));
+    out.push(CardLine::from(""));
     // By name and version: another build of them can't be told apart.
     let others: Vec<&str> = kept.into_iter().flatten().map(String::as_str).collect();
     let not = |s: String| {
-        Line::from(vec![
+        CardLine::from(vec![
             Span::styled("○ ", t.muted()),
             Span::styled(s, t.muted()),
         ])
     };
     out.push(match others.as_slice() {
-        _ if others.contains(&p.version) => Line::from(vec![
+        _ if others.contains(&p.version) => CardLine::from(vec![
             Span::styled("● ", t.live()),
             Span::raw("this version is in your store"),
         ]),
@@ -390,9 +391,9 @@ pub fn card(
         all.insert(0, c);
     }
     if !all.is_empty() {
-        out.push(Line::from(""));
+        out.push(CardLine::from(""));
         let n = plural(all.len() as u64, "command", "commands");
-        out.push(Line::from(Span::styled(n, t.heading())));
+        out.push(CardLine::heading(Span::styled(n, t.heading())));
         const SHOWN: usize = 24;
         let mut s = all[..all.len().min(SHOWN)].join("  ");
         if all.len() > SHOWN {
@@ -403,11 +404,11 @@ pub fn card(
             let first = all[0];
             let matched = matches!(why, Why::Command(_));
             let line = match line.strip_prefix(first).filter(|_| n == 0 && matched) {
-                Some(rest) => Line::from(vec![
+                Some(rest) => CardLine::from(vec![
                     Span::styled(first.to_string(), t.accent()),
                     Span::styled(rest.to_string(), t.muted()),
                 ]),
-                None => Line::from(Span::styled(line, t.muted())),
+                None => CardLine::from(Span::styled(line, t.muted())),
             };
             out.push(line);
         }
@@ -416,15 +417,15 @@ pub fn card(
 }
 
 /// What downloading would get, for the row that does it.
-pub fn list_card(t: &Theme, l: Option<&Packages>, w: usize) -> Vec<Line<'static>> {
+pub fn list_card(t: &Theme, l: Option<&Packages>, w: usize) -> Vec<CardLine<'static>> {
     let mut out = Vec::new();
     let mut say = |s: &str| {
         out.extend(
             wrap(s, w)
                 .into_iter()
-                .map(|s| Line::from(Span::styled(s, t.muted()))),
+                .map(|s| CardLine::from(Span::styled(s, t.muted()))),
         );
-        out.push(Line::from(""));
+        out.push(CardLine::from(""));
     };
     match l {
         None => say(&format!(

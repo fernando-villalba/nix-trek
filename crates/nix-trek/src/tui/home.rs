@@ -15,6 +15,7 @@ use unicode_width::UnicodeWidthStr;
 
 use super::app::{App, GenRow, Row};
 use super::help::wrap;
+use super::inspector::CardLine;
 use super::rows::{place_note, state_style};
 use super::theme::Theme;
 use super::treemap::{self, Highlight};
@@ -578,18 +579,18 @@ fn change_items(t: &Theme, c: &Change) -> Vec<(String, Style)> {
 }
 
 /// What a generation changed, for the inspector: at most `room` lines.
-pub fn change_card(t: &Theme, g: &Generation, w: usize, room: usize) -> Vec<Line<'static>> {
+pub fn change_card(t: &Theme, g: &Generation, w: usize, room: usize) -> Vec<CardLine<'static>> {
     let mut out = vec![
-        Line::from(""),
-        Line::from(Span::styled("what changed", t.heading())),
+        CardLine::from(""),
+        CardLine::heading(Span::styled("what changed", t.heading())),
     ];
     let c = match &g.change {
         Some(c) if g.same_as.is_none() && (c.packages_changed() || !c.pieces.is_empty()) => c,
         _ => {
-            out.push(Line::from(change_words(t, g, w)));
+            out.push(CardLine::from(change_words(t, g, w)));
             if g.same_as.is_none() && g.change.is_some() && !g.current {
                 let s = "d compares it with the current one";
-                out.push(Line::from(Span::styled(s, t.muted())));
+                out.push(CardLine::from(Span::styled(s, t.muted())));
             }
             return out;
         }
@@ -602,10 +603,10 @@ pub fn change_card(t: &Theme, g: &Generation, w: usize, room: usize) -> Vec<Line
         room - 1
     };
     for (s, style) in items.iter().take(shown) {
-        out.push(Line::from(Span::styled(ellipsize(s, w), *style)));
+        out.push(CardLine::from(Span::styled(ellipsize(s, w), *style)));
     }
     if shown < items.len() {
-        out.push(Line::from(Span::styled(
+        out.push(CardLine::from(Span::styled(
             format!("… {} more", items.len() - shown),
             t.muted(),
         )));
@@ -745,7 +746,7 @@ mod tests {
         assert_eq!(words(&g, 40).trim(), "~ sshd  + /etc/ssh/sshd_config");
         let card: Vec<String> = change_card(&t, &g, 40, 9)
             .iter()
-            .map(|l| l.to_string())
+            .map(|l| l.line.to_string())
             .collect();
         assert!(card.contains(&"~ sshd".to_string()), "{card:?}");
     }
