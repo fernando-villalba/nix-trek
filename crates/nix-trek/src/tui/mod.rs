@@ -2496,7 +2496,7 @@ mod tests {
         press(&mut a, KeyCode::Char('f'));
         let s = render(&mut a, 60, 16);
         assert!(
-            s.contains("f works on a GC root") && s.contains(" space)"),
+            s.contains("f works on a root") && s.contains("on page 4"),
             "{s}"
         );
         // Over the row it's about it would hide it.

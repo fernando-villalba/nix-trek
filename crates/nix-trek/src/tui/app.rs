@@ -1677,7 +1677,9 @@ impl App {
                     self.push(v);
                 }
             }
-            _ => self.toast("f works on a GC root: select one (3: generations, 4: space)".into()),
+            _ => self.toast(
+                "f works on a root: pick one on page 3, or under \"every root\" on page 4".into(),
+            ),
         }
     }
 
