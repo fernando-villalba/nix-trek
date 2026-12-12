@@ -608,7 +608,10 @@ fn open_app(run: Run) -> ExitCode {
             Err(e) => fail(false, "snapshot", &e, 1),
         };
     }
-    if run.plain || !std::io::stdin().is_terminal() {
+    if !can_draw(
+        std::io::stdin().is_terminal(),
+        std::io::stdout().is_terminal(),
+    ) {
         let why = "the full-screen app needs a terminal; try `nix-trek status` (or --help)";
         return fail(false, "usage", why, 2);
     }
@@ -616,6 +619,13 @@ fn open_app(run: Run) -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => fail(false, "tui", &e, 1),
     }
+}
+
+/// Whether the full-screen app can be drawn: keys come from a terminal and
+/// the screen goes to one. Not `Run::plain`, which asking for colour turns
+/// off: the app still can't be drawn into a file.
+fn can_draw(stdin: bool, stdout: bool) -> bool {
+    stdin && stdout
 }
 
 fn status(run: &Run) -> Result<ExitCode, ExitCode> {
@@ -1053,6 +1063,14 @@ mod tests {
         // --json, or nothing to do: never, --yes or not.
         assert_eq!(go(true, true, TTY, TTY), Go::No);
         assert_eq!(go(true, false, PIPE, PIPE), Go::No);
+    }
+
+    #[test]
+    fn the_app_needs_a_terminal_both_ways() {
+        assert!(can_draw(true, true));
+        // `nix-trek > out.txt`, colour asked for or not.
+        assert!(!can_draw(true, false));
+        assert!(!can_draw(false, true));
     }
 
     fn parse(line: &str) -> Result<Args, String> {
