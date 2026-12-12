@@ -461,6 +461,9 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
     // headings and the bottom lines keep the totals.
     let many = groups.len() > 1;
     let mut shown = sizes.clone();
+    // Whether a group got boxes of its own the first time: if not, one box
+    // stands for all of it, and its share stays its total.
+    let mut named_any = vec![true; groups.len()];
     if many {
         for (i, (g, b)) in groups.iter().zip(squarify(&sizes, whole)).enumerate() {
             let Some(spot) = spot(b, w, h, many) else {
@@ -471,12 +474,13 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
                 .iter()
                 .map(|&p| d.snapshot.nar_size[p as usize])
                 .sum();
+            named_any[i] = named > 0;
             if named > 0 {
                 shown[i] = named as f64;
             }
         }
     }
-    for (g, b) in groups.iter().zip(squarify(&shown, whole)) {
+    for (i, (g, b)) in groups.iter().zip(squarify(&shown, whole)).enumerate() {
         let Some(spot) = spot(b, w, h, many) else {
             continue;
         };
@@ -494,7 +498,10 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
         }
         let size = |p: u32| d.snapshot.nar_size[p as usize];
         let place = |b: Box2| spot.place(b);
-        let (n, mut boxes) = arrange(d, g, &spot);
+        let (mut n, mut boxes) = arrange(d, g, &spot);
+        if !named_any[i] {
+            (n, boxes) = (0, Vec::new());
+        }
         let mut tiles: Vec<(u64, Option<u32>)> =
             g.top[..n].iter().map(|&p| (size(p), Some(p))).collect();
         let named: u64 = tiles.iter().map(|t| t.0).sum();
