@@ -2417,6 +2417,27 @@ mod tests {
     }
 
     #[test]
+    fn a_package_in_several_paths_lights_them_all_on_the_map() {
+        let mut a = app();
+        press(&mut a, KeyCode::Char('2'));
+        let Some(app::Row::Package(r)) = a.selected_row().cloned() else {
+            panic!("{:?}", a.selected_row());
+        };
+        // Its manual too, say.
+        let other = (0..a.data.as_ref().unwrap().snapshot.len() as u32)
+            .find(|p| !a.places[r.place].items[r.index].paths.contains(p))
+            .unwrap();
+        std::sync::Arc::make_mut(&mut a.places)[r.place].items[r.index]
+            .paths
+            .push(other);
+        let paths = a.places[r.place].items[r.index].paths.clone();
+        let m = a.page_map().unwrap();
+        assert_eq!(m.path, None);
+        let set = m.set.as_ref().unwrap();
+        assert!(paths.iter().all(|&p| set[p as usize]));
+    }
+
+    #[test]
     fn an_inspector_cut_short_says_there_is_more() {
         let mut a = app();
         press(&mut a, KeyCode::Char('3'));

@@ -184,9 +184,20 @@ impl App {
             });
         }
         // What the cursor is on.
+        // A package in several paths (its manual, its libraries): all of
+        // them light up, not the one the row goes to.
+        let parts: Option<Vec<u32>> = match &row {
+            Some(Row::Package(r)) => self
+                .places
+                .get(r.place)
+                .and_then(|p| p.items.get(r.index))
+                .map(|i| i.paths.clone())
+                .filter(|paths| paths.len() > 1),
+            _ => None,
+        };
         let m = self.page_map.as_mut()?;
         m.path = match (&view, sel) {
-            _ if follows => None,
+            _ if follows || parts.is_some() => None,
             (View::Space | View::AllRoots | View::Category(_) | View::Cleanup, _) => None,
             // A recipe stands for what it made.
             (View::Build(..), Some(p)) if build::is_recipe(s, p) => s
@@ -205,6 +216,13 @@ impl App {
                 v
             };
             m.set = match (&view, &row) {
+                (View::Installed, Some(Row::Package(_))) => parts.map(|paths| {
+                    let mut v = vec![false; s.len()];
+                    for p in paths {
+                        v[p as usize] = true;
+                    }
+                    v
+                }),
                 (View::Space, Some(Row::Bucket(b))) => {
                     Some(a.mask.iter().map(|&m| b.holds(m)).collect())
                 }
