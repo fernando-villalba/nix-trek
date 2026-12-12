@@ -368,6 +368,23 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
     });
     let mut lines: Vec<(Line, bool)> = lines.collect();
     let room = inner.height as usize;
+    // Scrolled with shift ↑↓, for what it shows now only.
+    let showing = Some((app.tab, app.stack.len(), app.level().selected));
+    if app.scrolled_for != showing {
+        (app.scrolled_for, app.inspector_scroll) = (showing, 0);
+    }
+    app.inspector_scroll = app.inspector_scroll.min(lines.len().saturating_sub(room));
+    if app.inspector_scroll > 0 {
+        lines.drain(..app.inspector_scroll);
+        let up = Line::from(Span::styled(" ↑ more ", t.muted())).right_aligned();
+        let top = Rect {
+            x: area.x + 1,
+            y: area.y,
+            width: area.width.saturating_sub(2),
+            height: 1,
+        };
+        f.render_widget(Paragraph::new(up), top);
+    }
     if lines.len() > room {
         lines.truncate(room);
         // A heading or a gap with nothing under it says nothing.
@@ -378,7 +395,7 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
             lines.pop();
         }
         // On the frame, as the lists say so.
-        let more = Line::from(Span::styled(" ↓ more ", t.muted())).right_aligned();
+        let more = Line::from(Span::styled(" shift ↓ more ", t.muted())).right_aligned();
         let bottom = Rect {
             x: area.x + 1,
             y: area.bottom().saturating_sub(1),

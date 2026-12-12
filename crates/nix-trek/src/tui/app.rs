@@ -615,6 +615,10 @@ pub struct App {
     parked: HashMap<Tab, Vec<Level>>,
     /// None: automatic (shown when wide enough).
     pub inspector: Option<bool>,
+    /// How far down the inspector is scrolled (shift ↑↓), and what it was
+    /// showing then: anything else starts at its top.
+    pub inspector_scroll: usize,
+    pub(super) scrolled_for: Option<(Tab, usize, usize)>,
     pub help: Option<Help>,
     /// The command menu (`c`), frozen at the moment it opened.
     pub command: Option<CommandMenu>,
@@ -720,6 +724,8 @@ impl App {
             stack: vec![Level::new(View::Home)],
             parked: HashMap::new(),
             inspector: None,
+            inspector_scroll: 0,
+            scrolled_for: None,
             help: None,
             command: None,
             toast: None,

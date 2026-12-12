@@ -349,6 +349,7 @@ fn on_paste(app: &mut App, text: &str) {
 
 fn on_key(app: &mut App, k: KeyEvent) {
     let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+    let shift = k.modifiers.contains(KeyModifiers::SHIFT);
     // With ctrl or alt, a letter means something else; only ctrl-c is ours.
     let other = k
         .modifiers
@@ -414,6 +415,11 @@ fn on_key(app: &mut App, k: KeyEvent) {
         KeyCode::Char('c') if ctrl => app.quit = true,
         KeyCode::Char('q') => app.quit = true,
         KeyCode::Char('?') => app.help = Some(help::Help::default()),
+        // Shift ↑↓: the inspector, when it has more than fits.
+        KeyCode::Down if shift => app.inspector_scroll += 1,
+        KeyCode::Up if shift => app.inspector_scroll = app.inspector_scroll.saturating_sub(1),
+        KeyCode::PageDown if shift => app.inspector_scroll += 10,
+        KeyCode::PageUp if shift => app.inspector_scroll = app.inspector_scroll.saturating_sub(10),
         KeyCode::Down | KeyCode::Char('j') => app.move_by(1),
         KeyCode::Up | KeyCode::Char('k') => app.move_by(-1),
         KeyCode::PageDown => app.move_by(app.page as isize),
@@ -2606,6 +2612,34 @@ mod tests {
         let row = s.lines().find(|l| l.contains("→ every root")).unwrap();
         let after = row.split_once('…').and_then(|(_, r)| r.chars().next());
         assert!(after.is_none_or(|c| !c.is_alphanumeric()), "{row}");
+    }
+
+    #[test]
+    fn shift_arrows_scroll_the_inspector_for_what_it_shows() {
+        let mut a = app();
+        press(&mut a, KeyCode::Char('3'));
+        press(&mut a, KeyCode::Down);
+        let first = render(&mut a, 100, 20);
+        assert!(first.contains("shift ↓ more"), "{first}");
+        let on = a.level().selected;
+        let shift = |code| KeyEvent::new(code, KeyModifiers::SHIFT);
+        on_key(&mut a, shift(KeyCode::Down));
+        on_key(&mut a, shift(KeyCode::Down));
+        let s = render(&mut a, 100, 20);
+        assert!(s.contains("↑ more"), "{s}");
+        assert_ne!(s, first);
+        // The list didn't move.
+        assert_eq!(a.level().selected, on);
+        // Never past its end.
+        for _ in 0..50 {
+            on_key(&mut a, shift(KeyCode::PageDown));
+        }
+        let end = render(&mut a, 100, 20);
+        assert!(!end.contains("shift ↓ more"), "{end}");
+        // Another row starts at its top.
+        press(&mut a, KeyCode::Down);
+        let s = render(&mut a, 100, 20);
+        assert!(!s.contains("↑ more"), "{s}");
     }
 
     #[test]
