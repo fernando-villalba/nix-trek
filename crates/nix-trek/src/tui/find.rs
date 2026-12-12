@@ -288,8 +288,9 @@ pub fn row(t: &Theme, l: &Packages, i: usize, why: &Why, here: bool, w: usize) -
         (false, None) => (String::new(), t.live()),
     };
     let room = w.saturating_sub(4 + if tag.is_empty() { 0 } else { tag.width() + 2 });
-    // Names line up what's said about them, unless they're long.
-    let col = (room * 2 / 5).clamp(18, 44);
+    // Names line up what's said about them, unless they're long: in every
+    // row, with a tag at its end or without.
+    let col = (w.saturating_sub(4) * 2 / 5).clamp(18, 44);
     let attr = ellipsize(p.attr, room);
     let mut left = attr.width();
     let mut spans = vec![Span::styled(format!("  {dot} "), style), Span::raw(attr)];
@@ -554,6 +555,13 @@ mod tests {
         };
         assert_eq!(at(0), at(1));
         assert!(at(2) > at(1));
+        // A tag at the end ("▲ broken") moves nothing.
+        let l = Packages::of(&[&row("a"), "b\tb\t\t\t\tb\tsaid"]);
+        assert_eq!(at_in(&t, &l, 0), at_in(&t, &l, 1));
+    }
+
+    fn at_in(t: &Theme, l: &Packages, i: usize) -> usize {
+        row_text(&row_of(t, l, i)).find("said").unwrap()
     }
 
     fn row_of(t: &Theme, l: &Packages, i: usize) -> Line<'static> {
