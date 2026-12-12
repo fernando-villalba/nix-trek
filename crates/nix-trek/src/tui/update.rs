@@ -661,6 +661,9 @@ fn release_name(t: &Target) -> String {
 }
 
 /// The row that previews a target.
+/// What reading another nixpkgs may download: its source, compressed.
+const NIXPKGS_DOWNLOAD: &str = "40 MB";
+
 pub fn target_row(app: &App, i: usize, w: usize) -> Line<'static> {
     let t = &app.theme;
     let u = &app.update;
@@ -700,6 +703,13 @@ pub fn target_row(app: &App, i: usize, w: usize) -> Line<'static> {
                     ("→", t.warn(), notes)
                 }
                 Some(Err(_)) => ("→", t.muted(), vec![("try again".into(), "")]),
+                // Enter goes straight to it: the row says what it may fetch,
+                // where the details aren't in sight.
+                None if target.kind != Kind::Rebuild => (
+                    "→",
+                    t.muted(),
+                    vec![(format!("downloads up to {NIXPKGS_DOWNLOAD}"), "")],
+                ),
                 None => ("→", t.muted(), vec![]),
             }
         };
@@ -1018,7 +1028,7 @@ pub fn target_card(app: &App, i: usize, w: usize) -> Vec<Line<'static>> {
     out.extend(paras(
         t,
         &[
-            "Downloads that nixpkgs, about 40 MB, unless it's here already. Then Nix reads your config against it. It can take a minute.",
+            &format!("Downloads that nixpkgs, about {NIXPKGS_DOWNLOAD}, unless it's here already. Then Nix reads your config against it. It can take a minute."),
             "Nothing is built or installed, and none of your files are changed. It leaves a copy of nixpkgs in the store, about 200 MiB, which the next cleanup takes.",
         ],
         w,

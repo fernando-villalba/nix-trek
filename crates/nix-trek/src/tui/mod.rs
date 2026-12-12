@@ -2031,6 +2031,23 @@ mod tests {
     }
 
     #[test]
+    fn a_preview_that_downloads_says_so_on_its_row() {
+        use trek_core::update::Check;
+        let mut a = next_app();
+        answer(&mut a, update::Answer::Check(Ok(Check::sample())));
+        for (w, h) in [(60, 16), (80, 24)] {
+            let s = render(&mut a, w, h);
+            let row = s
+                .lines()
+                .find(|l| l.contains("the latest nixos"))
+                .expect(&s);
+            assert!(row.contains("downloads up to 40 MB"), "{w}: {s}");
+            let edits = s.lines().find(|l| l.contains("your config edits")).unwrap();
+            assert!(!edits.contains("download"), "{edits}");
+        }
+    }
+
+    #[test]
     fn a_previews_answer_is_on_its_row_in_a_small_window() {
         use trek_core::rebuild::Rebuild;
         use trek_core::update::Preview;
