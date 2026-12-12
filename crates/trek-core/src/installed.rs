@@ -1060,8 +1060,10 @@ fn takes(s: &Snapshot, preds: &Csr, target: u32) -> Vec<u64> {
 fn items(s: &Snapshot, preds: &Csr, target: u32) -> Vec<Item> {
     let takes = takes(s, preds, target);
     let mut by: BTreeMap<String, (BTreeSet<String>, Vec<u32>)> = BTreeMap::new();
-    for p in package_paths(s, target) {
-        let (name, version) = package(s.display_name(p));
+    let paths = package_paths(s, target);
+    let names = crate::history::not_manuals(paths.iter().map(|&p| s.display_name(p)));
+    for p in paths {
+        let (name, version) = crate::history::package_with(s.display_name(p), &names);
         let e = by.entry(name).or_default();
         if !version.is_empty() {
             e.0.insert(version);

@@ -854,19 +854,21 @@ fn one_line(s: &str) -> String {
 /// A package's name and version, as `preview.nix` and the running
 /// system give them. One without a version carries its store path's hash
 /// after a `#` instead, kept as its "version" so that a change inside it
-/// is one; it is never shown.
-fn versioned(p: &str) -> (String, String) {
+/// is one; it is never shown. `others`: as `history::package_with`.
+fn versioned(p: &str, others: &BTreeSet<String>) -> (String, String) {
     match p.split_once('#') {
         Some((name, hash)) => (package(name).0, format!("#{hash}")),
-        None => package(p),
+        None => crate::history::package_with(p, others),
     }
 }
 
 pub(crate) fn compare(now: &Look, next: &Look, origins: Option<&Origins>) -> Preview {
     let by_name = |l: &Look| {
         let mut m: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-        for p in l.packages.iter().chain(&l.user_packages) {
-            let (name, version) = versioned(p);
+        let all = || l.packages.iter().chain(&l.user_packages);
+        let others = crate::history::not_manuals(all().map(|p| p.as_str()));
+        for p in all() {
+            let (name, version) = versioned(p, &others);
             m.entry(name).or_default().insert(version);
         }
         m
@@ -882,11 +884,9 @@ pub(crate) fn compare(now: &Look, next: &Look, origins: Option<&Origins>) -> Pre
             known.join(", ")
         })
     };
-    let users: BTreeSet<String> = [now, next]
-        .iter()
-        .flat_map(|l| &l.user_packages)
-        .map(|p| versioned(p).0)
-        .collect();
+    let all = || [now, next].into_iter().flat_map(|l| &l.user_packages);
+    let others = crate::history::not_manuals(all().map(|p| p.as_str()));
+    let users: BTreeSet<String> = all().map(|p| versioned(p, &others).0).collect();
     let yours = |name: &str| {
         if users.contains(name) {
             return Some(true);
@@ -1263,6 +1263,18 @@ mod tests {
             packages: packages.iter().map(|p| p.to_string()).collect(),
             ..Look::default()
         }
+    }
+
+    #[test]
+    fn a_terminal_description_added_is_not_the_terminal() {
+        let now = look("6.18", &["git-2.51.2"]);
+        let next = look(
+            "6.18",
+            &["git-2.51.2", "ghostty-1.3.1-terminfo", "ghostty-1.3.1-man"],
+        );
+        let p = compare(&now, &next, None);
+        let names: Vec<&str> = p.changes.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["ghostty terminfo"]);
     }
 
     #[test]

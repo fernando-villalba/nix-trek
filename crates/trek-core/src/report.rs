@@ -1363,6 +1363,9 @@ pub fn have(l: &Loaded) -> Have {
             continue;
         }
         let (name, version) = crate::history::package(base);
+        if name.ends_with(" terminfo") {
+            continue;
+        }
         // What follows `name-version`: `-bin`, `-man`, or nothing.
         let output = match version.is_empty() {
             true => "",

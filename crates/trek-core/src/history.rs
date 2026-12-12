@@ -136,9 +136,44 @@ pub const PARTS: [&str; 10] = [
     "lib", "libgcc", "man", "doc", "devdoc", "info", "dev", "terminfo", "static", "debug",
 ];
 
+/// Whether a store path's name is a package's manual.
+fn manual(name: &str) -> bool {
+    ["-man", "-doc", "-devdoc", "-info"]
+        .iter()
+        .any(|m| name.ends_with(m))
+}
+
+/// The packages of these store names, by what isn't a manual: what
+/// `package_with` needs to know.
+pub fn not_manuals<'a>(names: impl Iterator<Item = &'a str>) -> BTreeSet<String> {
+    names.filter(|n| !manual(n)).map(|n| package(n).0).collect()
+}
+
+/// `package`, for a path among others whose packages, manuals aside, are
+/// `others` (`not_manuals`). NixOS installs a package's manual alongside
+/// whatever part of it you asked for, so `ghostty-1.3.1-man` beside only
+/// `ghostty-1.3.1-terminfo` is "ghostty terminfo" too, not the terminal.
+pub fn package_with(name: &str, others: &BTreeSet<String>) -> (String, String) {
+    let (n, v) = package(name);
+    let with = format!("{n} terminfo");
+    if manual(name) && !others.contains(&n) && others.contains(&with) {
+        return (with, v);
+    }
+    (n, v)
+}
+
 /// `jq-1.8.1-bin` → `("jq", "1.8.1")`. A package split over several outputs
-/// (its manual, its libraries) is still one package.
+/// (its manual, its libraries) is still one package, but for its terminal
+/// description: `ghostty-1.3.1-terminfo` → `("ghostty terminfo", "1.3.1")`.
 pub fn package(name: &str) -> (String, String) {
+    // A terminal's description, which NixOS installs for terminals you
+    // don't have: having it isn't having the terminal.
+    if let Some(s) = name.strip_suffix("-terminfo") {
+        let (n, v) = package(s);
+        if !v.is_empty() {
+            return (format!("{n} terminfo"), v);
+        }
+    }
     let mut name = name;
     // Only after a version: `nix-info` is a package.
     let versioned = |s: &str| {
@@ -228,9 +263,10 @@ pub fn packages(snap: &Snapshot, target: u32) -> Packages {
 /// what each was made from (`channel_version`).
 pub fn packages_as(snap: &Snapshot, target: u32, channels: bool) -> Packages {
     let mut out = Packages::new();
-    for p in package_paths(snap, target) {
-        let name = snap.display_name(p);
-        let (name, version) = package(name);
+    let paths = package_paths(snap, target);
+    let names = not_manuals(paths.iter().map(|&p| snap.display_name(p)));
+    for p in paths {
+        let (name, version) = package_with(snap.display_name(p), &names);
         let version = match channels {
             true => channel_version(snap, p, &version),
             false => version,
@@ -660,10 +696,23 @@ mod tests {
     }
 
     #[test]
+    fn a_terminal_description_and_its_manual_are_not_the_terminal() {
+        let l = crate::fixture::with_parts();
+        let s = &l.snapshot;
+        let env = (0..s.len() as u32).find(|&p| s.display_name(p) == "parts-env");
+        let names: Vec<String> = packages(s, env.unwrap()).into_keys().collect();
+        assert!(names.contains(&"ghostty terminfo".to_string()), "{names:?}");
+        assert!(!names.contains(&"ghostty".to_string()), "{names:?}");
+        // With its program there, curl's manual is curl's.
+        assert!(names.contains(&"curl".to_string()), "{names:?}");
+    }
+
+    #[test]
     fn names_split_into_package_and_version() {
         for (name, want) in [
             ("jq-1.8.1-bin", ("jq", "1.8.1")),
-            ("ghostty-1.3.1-terminfo", ("ghostty", "1.3.1")),
+            ("ghostty-1.3.1-terminfo", ("ghostty terminfo", "1.3.1")),
+            ("kitty-terminfo", ("kitty-terminfo", "")),
             ("bash-interactive-5.3p3", ("bash-interactive", "5.3p3")),
             ("nixos-install", ("nixos-install", "")),
             ("nix-info", ("nix-info", "")),

@@ -1891,7 +1891,9 @@ the screens.
 - **What a generation changed** compares the packages in the environment
   itself (the system's `system-path`, a profile's own list), not all the
   hundreds of paths behind it, and treats a package's outputs (`-man`,
-  `-doc`) as one package. A system's kernel and people's own packages
+  `-doc`) as one package, but for a terminal's description: NixOS installs
+  `ghostty-1.3.1-terminfo` for terminals you may not have, so it is
+  "ghostty terminfo" everywhere, never "ghostty". A system's kernel and people's own packages
   (which NixOS keeps apart) are always named. With the same packages it
   names the services and files in /etc that differ instead (`~ sshd`), and
   only when there are none of those "settings only". A profile's or Home
