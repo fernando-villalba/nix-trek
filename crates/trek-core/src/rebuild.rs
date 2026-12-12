@@ -90,6 +90,11 @@ pub(crate) struct Whole {
     /// of a system that is built.
     #[serde(default)]
     shipped: BTreeSet<String>,
+    /// Services whose own file, as systemd or a package ships it, says
+    /// they can't be stopped by hand: a rebuild leaves them running,
+    /// whatever NixOS adds to them. Known only of a system that is built.
+    #[serde(default)]
+    unstoppable: BTreeSet<String>,
     files: Named,
     /// Its packages, all in one (`sw`).
     #[serde(default)]
@@ -183,10 +188,15 @@ pub(crate) fn difference(
         }
         // Only a service your config has: a rebuild doesn't restart a
         // target, reloads a mount, and so on.
+        // The file NixOS adds to is the running one's: one a package ships
+        // seldom changes in that.
         if let Some(services) = &will.services {
             let changed = |p: &&mut Piece| p.kind == PieceKind::Service && p.what == What::Changed;
             for p in r.pieces.iter_mut().filter(changed) {
-                p.on_change = services.get(&p.name).copied();
+                p.on_change = services.get(&p.name).map(|o| match o {
+                    OnChange::Restart if was.unstoppable.contains(&p.name) => OnChange::Nothing,
+                    o => *o,
+                });
             }
         }
     }
@@ -356,7 +366,7 @@ pub(crate) fn system_parts(
 ) {
     kernel_and_people(sys, out, refs);
     let w = out.whole.get_or_insert_default();
-    (w.units, w.shipped) = read_units(&sys.join("etc/systemd/system"));
+    read_units(&sys.join("etc/systemd/system"), w);
     read_files(&sys.join("etc"), "", &mut w.files);
 }
 
@@ -401,9 +411,10 @@ fn references(path: &Path) -> Result<Vec<String>, String> {
 
 /// The units NixOS made, each a store path of its own, and those switched
 /// off (`/dev/null`); and, by name, the ones systemd and other packages
-/// ship as they are.
-fn read_units(dir: &Path) -> (Named, BTreeSet<String>) {
-    let (mut out, mut shipped) = (Named::new(), BTreeSet::new());
+/// ship as they are, and of their services those that can't be stopped by
+/// hand.
+fn read_units(dir: &Path, w: &mut Whole) {
+    let (out, shipped) = (&mut w.units, &mut w.shipped);
     for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
         // `foo.service.d` has NixOS's additions to somebody else's unit.
@@ -421,10 +432,30 @@ fn read_units(dir: &Path) -> (Named, BTreeSet<String>) {
         } else if to.starts_with("/nix/store/") && name_of(base(&to)).starts_with("unit-") {
             out.insert(name, format!("/nix/store/{}", base(&to)));
         } else {
+            let file = || std::fs::read_to_string(&link).unwrap_or_default();
+            if name.ends_with(".service") && unstoppable(&file()) {
+                w.unstoppable.insert(name.clone());
+            }
             shipped.insert(name);
         }
     }
-    (out, shipped)
+}
+
+/// Whether a unit's file says it can't be stopped by hand, which
+/// switch-to-configuration takes as "leave it running".
+fn unstoppable(file: &str) -> bool {
+    let mut in_unit = false;
+    file.lines().map(str::trim).any(|l| {
+        if l.starts_with('[') {
+            in_unit = l == "[Unit]";
+            return false;
+        }
+        let Some((key, value)) = l.split_once('=') else {
+            return false;
+        };
+        let yes = ["1", "yes", "true", "on"].contains(&value.trim().to_ascii_lowercase().as_str());
+        in_unit && matches!(key.trim(), "RefuseManualStop" | "X-OnlyManualStart") && yes
+    })
 }
 
 /// The links of a system's `etc`, at any depth, and where they point.
@@ -592,6 +623,34 @@ mod tests {
     }
 
     #[test]
+    fn a_service_that_cant_be_stopped_by_hand_is_left_running() {
+        let mut now = system("one", &[]);
+        let w = now.whole.as_mut().unwrap();
+        w.units = named(&[("a.service", "x"), ("b.service", "x")]);
+        w.unstoppable = ["a.service".to_string(), "b.service".to_string()].into();
+        let mut next = system("two", &[]);
+        let w = next.whole.as_mut().unwrap();
+        w.units = named(&[("a.service", "y"), ("b.service", "y")]);
+        w.services = Some(services(&[
+            ("a.service", OnChange::Restart),
+            // Reloading comes first, as switch-to-configuration has it.
+            ("b.service", OnChange::Reload),
+        ]));
+        let r = difference(now, next, None, vec![]).rebuild.unwrap();
+        let how: Vec<_> = r.pieces.iter().map(|p| p.on_change).collect();
+        assert_eq!(how, [Some(OnChange::Nothing), Some(OnChange::Reload)]);
+    }
+
+    #[test]
+    fn only_the_unit_section_says_it_cant_be_stopped() {
+        assert!(unstoppable("[Unit]\nDescription=x\nRefuseManualStop=yes\n"));
+        assert!(unstoppable("[Unit]\nX-OnlyManualStart = true\n"));
+        assert!(!unstoppable("[Unit]\nRefuseManualStop=no\n"));
+        assert!(!unstoppable("[Service]\nRefuseManualStop=yes\n"));
+        assert!(!unstoppable("[Unit]\nRefuseManualStart=yes\n"));
+    }
+
+    #[test]
     fn a_folder_filled_from_a_pattern_is_one_thing() {
         let was = named(&[
             ("t/a", "/x/a"),
@@ -754,12 +813,22 @@ mod tests {
             &format!("{dbus}/dbus.service"),
             "dbus.service.d/overrides.conf",
         );
-        let (units, shipped) = read_units(&dir);
+        // Shipped, and saying it can't be stopped by hand.
+        let tmpfiles = dir.join("tmpfiles.txt");
+        std::fs::write(&tmpfiles, "[Unit]\nRefuseManualStop=yes\n[Service]\n").unwrap();
+        link(tmpfiles.to_str().unwrap(), "systemd-tmpfiles-setup.service");
+        let mut w = Whole::default();
+        read_units(&dir, &mut w);
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(
-            units,
+            w.units,
             named(&[("dbus.service", &dbus), ("sleep.target", OFF)])
         );
-        assert_eq!(shipped, ["basic.target".to_string()].into());
+        let tmpfiles = "systemd-tmpfiles-setup.service".to_string();
+        assert_eq!(
+            w.shipped,
+            ["basic.target".to_string(), tmpfiles.clone()].into()
+        );
+        assert_eq!(w.unstoppable, [tmpfiles].into());
     }
 }
