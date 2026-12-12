@@ -3709,6 +3709,11 @@ mod tests {
         to_roots(&mut a);
         let s = render(&mut a, 137, 41);
         assert!(s.contains("name hidden programs"), "{s}");
+        // Narrower, its name stays whole and the note goes.
+        for (w, h) in [(100, 30), (80, 24), (60, 16)] {
+            let s = render(&mut a, w, h);
+            assert!(s.contains("→ name hidden programs"), "{w}x{h}\n{s}");
+        }
         // The cursor doesn't start on it.
         assert!(matches!(a.selected_row(), Some(app::Row::Holder(_))));
         press(&mut a, KeyCode::Up);

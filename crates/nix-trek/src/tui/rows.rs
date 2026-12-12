@@ -1040,12 +1040,12 @@ fn link_row<'a>(cx: &RowCtx<'a>, link: &Link) -> Line<'a> {
         ),
         Link::SearchFor => ("search your store and nixpkgs for it", String::new()),
         Link::ShowPrograms => {
-            let name = super::find::cut("name hidden programs", w.saturating_sub(22 + 3 + 4));
-            return columns(
-                vec![Span::raw(format!("  → {name}"))],
-                vec![(Span::styled("asks for your password", t.muted()), 22)],
-                w,
-            );
+            // The name whole, or no note: the inspector says it too.
+            let label = "  → name hidden programs";
+            let note = "asks for your password";
+            let right = (label.width() + note.width() + 3 <= w)
+                .then(|| (Span::styled(note, t.muted()), note.width()));
+            return columns(vec![Span::raw(label)], right.into_iter().collect(), w);
         }
         Link::GetList => {
             let fetching = cx.app.fetching.as_deref();
