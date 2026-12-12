@@ -415,9 +415,10 @@ in three groups, with the highlighted one explained underneath:
 ```
 
 - **For the selection:** why (`nix why-depends` from the root the why
-  view's route starts at; see below for routes through a recipe), needs (`--references`), size (`path-info
-  -Sh`), roots (`--query --roots`). The first is what `c` used to copy,
-  so `c c` still copies it in two keys.
+  view's route starts at; see below for routes through a recipe), needs
+  (`--references`), size (`path-info -Sh`), roots (`--query --roots`).
+  The first is what `c` used to copy, so `c c` still copies it in two
+  keys.
 - **For this page:** the command behind the list itself, whatever is
   selected (the needs page's `--references`, the why page's
   `why-depends`, the overview's pipeline).
