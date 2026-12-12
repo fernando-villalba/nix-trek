@@ -34,19 +34,22 @@ pub struct Piece {
     /// "sshd.service", "ssh/sshd_config".
     pub name: String,
     pub what: What,
-    /// What a rebuild does to a service that changes, as your config says;
-    /// `None` when that isn't known, or it's no such thing.
+    /// What a rebuild does to a service of your config that changes, if
+    /// it's running; `None` when that isn't known, or it's no such thing
+    /// (a target, a timer, a mount, a unit only systemd or a package has).
     pub on_change: Option<OnChange>,
 }
 
 /// What `switch-to-configuration` does to a running service that changed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+/// One that isn't running isn't started for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OnChange {
     Restart,
     /// `reloadIfChanged`: told to read its settings again, as D-Bus is.
     Reload,
-    /// `restartIfChanged = false`: left running as it is.
+    /// `restartIfChanged = false`, or one that can't be stopped by hand:
+    /// left running as it is.
     Nothing,
 }
 
@@ -95,12 +98,11 @@ pub(crate) struct Whole {
     /// not known.
     #[serde(default)]
     links: Vec<String>,
-    /// Services a rebuild reloads rather than restarts, and those it
-    /// leaves running: known of a config.
+    /// Your config's services (`systemd.services`), by unit name, and what
+    /// a rebuild does to each that changes: known only of a config, not of
+    /// a system that is built.
     #[serde(default)]
-    reloads: BTreeSet<String>,
-    #[serde(default)]
-    stays: BTreeSet<String>,
+    services: Option<BTreeMap<String, OnChange>>,
 }
 
 impl Whole {
@@ -179,17 +181,13 @@ pub(crate) fn difference(
         ] {
             r.pieces.extend(pieces(kind, was, will, shipped));
         }
-        // Known only of a config: what is read from two systems leaves it.
-        let known = !(will.reloads.is_empty() && will.stays.is_empty());
-        let changed = |p: &&mut Piece| p.kind == PieceKind::Service && p.what == What::Changed;
-        for p in r.pieces.iter_mut().filter(changed).filter(|_| known) {
-            p.on_change = Some(
-                match (will.reloads.contains(&p.name), will.stays.contains(&p.name)) {
-                    (_, true) => OnChange::Nothing,
-                    (true, _) => OnChange::Reload,
-                    _ => OnChange::Restart,
-                },
-            );
+        // Only a service your config has: a rebuild doesn't restart a
+        // target, reloads a mount, and so on.
+        if let Some(services) = &will.services {
+            let changed = |p: &&mut Piece| p.kind == PieceKind::Service && p.what == What::Changed;
+            for p in r.pieces.iter_mut().filter(changed) {
+                p.on_change = services.get(&p.name).copied();
+            }
         }
     }
     p.rebuild = Some(r);
@@ -525,7 +523,10 @@ mod tests {
         let mut next = system("two", &[&git, &jq, &script]);
         let w = next.whole.as_mut().unwrap();
         w.units = named(&[("nginx.service", "c"), ("sshd.service", "d")]);
-        w.reloads = ["dbus.service".to_string()].into();
+        w.services = Some(services(&[
+            ("nginx.service", OnChange::Restart),
+            ("dbus.service", OnChange::Reload),
+        ]));
         // One that couldn't be worked out says nothing.
         w.files = named(&[("hosts", ""), ("systemd/system", "z"), ("new", "y")]);
         let p = difference(now, next, None, vec![]);
@@ -549,28 +550,45 @@ mod tests {
         assert_eq!(r.pieces[1].on_change, None);
     }
 
+    fn services(of: &[(&str, OnChange)]) -> BTreeMap<String, OnChange> {
+        of.iter().map(|(n, o)| (n.to_string(), *o)).collect()
+    }
+
     #[test]
-    fn dbus_is_reloaded_not_restarted() {
-        let mut now = system("one", &[]);
-        now.whole.as_mut().unwrap().units = named(&[("dbus.service", "a"), ("nginx.service", "a")]);
-        let mut next = system("two", &[]);
-        let w = next.whole.as_mut().unwrap();
-        w.units = named(&[("dbus.service", "b"), ("nginx.service", "b")]);
-        w.reloads = ["dbus.service".to_string()].into();
-        w.stays = ["nginx.service".to_string()].into();
-        let r = difference(now, next, None, vec![]).rebuild.unwrap();
-        let how: Vec<_> = r
-            .pieces
-            .iter()
-            .map(|p| (p.name.as_str(), p.on_change))
-            .collect();
-        assert_eq!(
-            how,
-            [
-                ("dbus.service", Some(OnChange::Reload)),
-                ("nginx.service", Some(OnChange::Nothing)),
-            ]
-        );
+    fn a_rebuild_says_what_it_does_only_to_a_service_of_your_config() {
+        let units = |v: &str| {
+            named(&[
+                ("dbus.service", v),
+                ("nginx.service", v),
+                ("multi-user.target", v),
+                ("systemd-journald.service", v),
+            ])
+        };
+        let with = |known: Option<BTreeMap<String, OnChange>>| {
+            let mut now = system("one", &[]);
+            now.whole.as_mut().unwrap().units = units("a");
+            let mut next = system("two", &[]);
+            let w = next.whole.as_mut().unwrap();
+            w.units = units("b");
+            w.services = known;
+            let r = difference(now, next, None, vec![]).rebuild.unwrap();
+            r.pieces
+                .into_iter()
+                .map(|p| (p.name, p.on_change))
+                .collect::<BTreeMap<_, _>>()
+        };
+        let how = with(Some(services(&[
+            ("dbus.service", OnChange::Reload),
+            ("nginx.service", OnChange::Nothing),
+        ])));
+        assert_eq!(how["dbus.service"], Some(OnChange::Reload));
+        assert_eq!(how["nginx.service"], Some(OnChange::Nothing));
+        // A target isn't restarted, and one systemd ships isn't the
+        // config's to say.
+        assert_eq!(how["multi-user.target"], None);
+        assert_eq!(how["systemd-journald.service"], None);
+        // Two systems that are built: no telling.
+        assert!(with(None).values().all(Option::is_none));
     }
 
     #[test]

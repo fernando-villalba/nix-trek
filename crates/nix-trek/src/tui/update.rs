@@ -821,19 +821,20 @@ pub fn piece_card(t: &Theme, p: &Piece, past: bool, w: usize) -> Vec<Line<'stati
             (PieceKind::Service, What::Removed) => "A rebuild would stop it and take it out.",
             (PieceKind::Service, What::Changed) => match p.on_change {
                 Some(OnChange::Reload) => {
-                    "Something it runs or is set to would change. A rebuild has it read its \
-                     settings again rather than restarting it."
+                    "Something it runs or is set to would change. If it's running, a rebuild \
+                     has it read its settings again rather than restarting it."
                 }
                 Some(OnChange::Nothing) => {
-                    "Something it runs or is set to would change, but a rebuild leaves it \
-                     running as it is: it changes when it next starts."
+                    "Something it runs or is set to would change, but a rebuild leaves it as \
+                     it is: it changes when it next starts."
                 }
                 Some(OnChange::Restart) => {
-                    "Something it runs or is set to would change, so a rebuild restarts it."
+                    "Something it runs or is set to would change, so a rebuild restarts it if \
+                     it's running."
                 }
                 None => {
-                    "Something it runs or is set to would change, so a rebuild usually restarts \
-                     it."
+                    "Something it runs or is set to would change. If it's running, a rebuild \
+                     may restart or reload it."
                 }
             },
             (PieceKind::File, What::Added) => "Not there now. A rebuild would add it.",
