@@ -472,11 +472,20 @@ impl Reading {
     fn new(data: Loaded) -> Reading {
         let history = trek_core::history::history(&data);
         let choices = cleanup::choices(&data, &history);
+        // Each walks the store again, apart from the others, and the first
+        // frame with data waits for all three: side by side.
+        let (insights, groups, projects) = std::thread::scope(|s| {
+            let insights = s.spawn(|| trek_core::insights::insights(&data, &history));
+            let projects = s.spawn(|| trek_core::projects::projects(&data));
+            let groups = cleanup::groups(&data, &history, &choices);
+            let insights = insights.join().expect("insights");
+            (insights, groups, projects.join().expect("projects"))
+        });
         Reading {
-            insights: trek_core::insights::insights(&data, &history),
-            groups: cleanup::groups(&data, &history, &choices),
+            insights,
+            groups,
             choices,
-            projects: trek_core::projects::projects(&data),
+            projects,
             history,
             data,
             origins: None,
