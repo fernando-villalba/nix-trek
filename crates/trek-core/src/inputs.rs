@@ -273,12 +273,31 @@ fn plain(name: &str) -> bool {
         && c.all(|c| c.is_ascii_alphanumeric() || "_'-".contains(c))
 }
 
+/// An input's name as a part of an attribute path in flake.nix: quoted
+/// when it isn't a plain name (`"nixos-25.11"`). `None` if it can't be
+/// written there safely (a control character).
+fn attr_part(name: &str) -> Option<String> {
+    if plain(name) {
+        return Some(name.to_string());
+    }
+    if printable(name) != name {
+        return None;
+    }
+    let escaped = name
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace("${", "\\${");
+    Some(format!("\"{escaped}\""))
+}
+
 /// Everything there are several versions of, at any depth.
 fn copies(l: &Lock, yours: &BTreeMap<String, Vec<Yours>>) -> Vec<Copies> {
     let mut seen = BTreeSet::from([l.root]);
-    let mut todo = std::collections::VecDeque::from([(l.root, Vec::<String>::new())]);
+    // A node, the way there, and that way as flake.nix writes it.
+    let start = (l.root, Vec::<String>::new(), Some(Vec::<String>::new()));
+    let mut todo = std::collections::VecDeque::from([start]);
     let mut by: BTreeMap<String, Vec<Copy>> = BTreeMap::new();
-    while let Some((node, path)) = todo.pop_front() {
+    while let Some((node, path, attr)) = todo.pop_front() {
         for (name, to) in l.inputs(node) {
             // What follows another is no copy of its own.
             let Some(next) = to.as_str().filter(|n| seen.insert(n)) else {
@@ -286,15 +305,18 @@ fn copies(l: &Lock, yours: &BTreeMap<String, Vec<Yours>>) -> Vec<Copies> {
             };
             let mut path = path.clone();
             path.push(printable(name));
+            let attr = attr.clone().and_then(|mut a| {
+                a.push(attr_part(name)?);
+                Some(a)
+            });
             let locked = &l.nodes[next]["locked"];
             let id = identity(locked);
             let branch = l.nodes[next]["original"]["ref"].as_str();
             let mine = yours.get(&id).and_then(|y| follow(y, name, branch));
-            let instead = match mine {
-                Some(y) if path.len() > 1 => Some(format!(
-                    "inputs.{}.follows = \"{y}\";",
-                    path.join(".inputs.")
-                )),
+            let instead = match (mine, &attr) {
+                (Some(y), Some(a)) if a.len() > 1 => {
+                    Some(format!("inputs.{}.follows = \"{y}\";", a.join(".inputs.")))
+                }
                 _ => None,
             };
             let version = |k: &str| locked[k].as_str().map(printable);
@@ -306,7 +328,7 @@ fn copies(l: &Lock, yours: &BTreeMap<String, Vec<Yours>>) -> Vec<Copies> {
                     instead,
                 });
             }
-            todo.push_back((next, path));
+            todo.push_back((next, path, attr));
         }
     }
     let several = by.into_iter().filter_map(|(id, mut all)| {
@@ -489,6 +511,31 @@ pub(crate) mod tests {
             Some("inputs.tool.inputs.nixpkgs.follows = \"nixpkgs\";")
         );
         assert_eq!(f.worries(), 2);
+    }
+
+    #[test]
+    fn a_follows_line_quotes_names_nix_would_split() {
+        let lock = r#"{"root": "root", "nodes": {
+            "root": {"inputs": {"nixpkgs": "a", "my.tool": "t", "bad": "b"}},
+            "a": {"original": {}, "locked": {"owner": "NixOS", "repo": "nixpkgs", "rev": "1"}},
+            "t": {"inputs": {"nixos-25.11": "c"}, "original": {}, "locked": {"owner": "x", "repo": "t"}},
+            "b": {"inputs": {"nixpkgs": "d"}, "original": {}, "locked": {"owner": "x", "repo": "b"}},
+            "c": {"original": {}, "locked": {"owner": "NixOS", "repo": "nixpkgs", "rev": "2"}},
+            "d": {"original": {}, "locked": {"owner": "NixOS", "repo": "nixpkgs", "rev": "3"}}}}"#;
+        let f = parse(lock, "", 0).unwrap();
+        let lines: Vec<_> = f.copies[0]
+            .all
+            .iter()
+            .filter_map(|c| c.instead.clone())
+            .collect();
+        assert!(
+            lines.contains(
+                &"inputs.\"my.tool\".inputs.\"nixos-25.11\".follows = \"nixpkgs\";".into()
+            ),
+            "{lines:?}"
+        );
+        assert_eq!(attr_part("a\u{1b}b"), None);
+        assert_eq!(attr_part("x\"${y}"), Some(r#""x\"\${y}""#.into()));
     }
 
     #[test]
