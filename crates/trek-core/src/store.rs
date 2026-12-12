@@ -315,11 +315,18 @@ impl Snapshot {
         if db_path.as_os_str().is_empty() {
             return Err("no database named: its path is empty".into());
         }
-        if !db_path.exists() {
-            return Err(format!("{db} does not exist"));
-        }
-        if db_path.is_dir() {
-            return Err(format!("{db} isn't a Nix database: it's a folder"));
+        match std::fs::metadata(db_path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Err(format!("{db} does not exist"));
+            }
+            // Not allowed to look, say.
+            Err(e) => return Err(format!("{db}: {e}")),
+            Ok(m) if m.is_dir() => {
+                return Err(format!(
+                    "{db} isn't a Nix database: it's a folder (the database is a file in it, db.sqlite)"
+                ));
+            }
+            Ok(_) => {}
         }
         // Nix keeps the version of its database's layout beside it.
         let schema_file = db_path.with_file_name("schema");
@@ -328,7 +335,8 @@ impl Snapshot {
             Ok(v) => return Err(format!("{db}: unknown Nix database schema {}", v.trim())),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 return Err(format!(
-                    "{db} isn't a Nix database: there's no schema file beside it"
+                    "{db} isn't a Nix database: there's no file `schema` beside it \
+                     (a copy needs the one from the folder it came from)"
                 ));
             }
             Err(e) => return Err(format!("cannot read {}: {e}", schema_file.display())),
@@ -654,14 +662,35 @@ mod tests {
         assert_eq!(
             err(&hosts),
             format!(
-                "{} isn't a Nix database: there's no schema file beside it",
+                "{} isn't a Nix database: there's no file `schema` beside it \
+                 (a copy needs the one from the folder it came from)",
                 name(&hosts)
             )
         );
         assert_eq!(
             err(&dir),
-            format!("{} isn't a Nix database: it's a folder", name(&dir))
+            format!(
+                "{} isn't a Nix database: it's a folder (the database is a file in it, db.sqlite)",
+                name(&dir)
+            )
         );
+        // One it may not look at isn't said not to be there.
+        let shut = dir.join("shut");
+        std::fs::create_dir_all(&shut).unwrap();
+        std::fs::set_permissions(&shut, std::os::unix::fs::PermissionsExt::from_mode(0o000))
+            .unwrap();
+        let inside = shut.join("db.sqlite");
+        if std::fs::metadata(&inside)
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied)
+        {
+            assert!(
+                err(&inside).ends_with("Permission denied (os error 13)"),
+                "{}",
+                err(&inside)
+            );
+        }
+        std::fs::set_permissions(&shut, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
         assert_eq!(err(Path::new("")), "no database named: its path is empty");
         std::fs::write(dir.join("schema"), "7\n").unwrap();
         assert_eq!(
