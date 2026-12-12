@@ -608,11 +608,12 @@ fn open_app(run: Run) -> ExitCode {
             Err(e) => fail(false, "snapshot", &e, 1),
         };
     }
-    if !can_draw(
+    let term = std::env::var_os("TERM");
+    let tty = (
         std::io::stdin().is_terminal(),
         std::io::stdout().is_terminal(),
-    ) {
-        let why = "the full-screen app needs a terminal; try `nix-trek status` (or --help)";
+    );
+    if let Some(why) = cant_draw(tty.0, tty.1, term.as_deref()) {
         return fail(false, "usage", why, 2);
     }
     match tui::run(run.opts, run.painter.color, run.sudo, flake) {
@@ -621,11 +622,20 @@ fn open_app(run: Run) -> ExitCode {
     }
 }
 
-/// Whether the full-screen app can be drawn: keys come from a terminal and
-/// the screen goes to one. Not `Run::plain`, which asking for colour turns
-/// off: the app still can't be drawn into a file.
-fn can_draw(stdin: bool, stdout: bool) -> bool {
-    stdin && stdout
+/// Why the full-screen app can't be drawn, if it can't: keys must come
+/// from a terminal and the screen go to one that can move its cursor. Not
+/// `Run::plain`, which asking for colour turns off: the app still can't be
+/// drawn into a file.
+fn cant_draw(stdin: bool, stdout: bool, term: Option<&std::ffi::OsStr>) -> Option<&'static str> {
+    if !(stdin && stdout) {
+        Some("the full-screen app needs a terminal; try `nix-trek status` (or --help)")
+    } else if term.is_some_and(|t| t == "dumb") {
+        Some(
+            "the full-screen app can't be drawn on this terminal (TERM=dumb); try `nix-trek status` (or --help)",
+        )
+    } else {
+        None
+    }
 }
 
 fn status(run: &Run) -> Result<ExitCode, ExitCode> {
@@ -1066,11 +1076,16 @@ mod tests {
     }
 
     #[test]
-    fn the_app_needs_a_terminal_both_ways() {
-        assert!(can_draw(true, true));
+    fn the_app_needs_a_terminal_that_can_show_it() {
+        let xterm = Some(std::ffi::OsStr::new("xterm-256color"));
+        assert_eq!(cant_draw(true, true, xterm), None);
+        assert_eq!(cant_draw(true, true, None), None);
         // `nix-trek > out.txt`, colour asked for or not.
-        assert!(!can_draw(true, false));
-        assert!(!can_draw(false, true));
+        assert!(cant_draw(true, false, xterm).is_some());
+        assert!(cant_draw(false, true, xterm).is_some());
+        // Emacs's shell, some editors' consoles.
+        let dumb = cant_draw(true, true, Some("dumb".as_ref()));
+        assert!(dumb.is_some_and(|w| w.contains("TERM=dumb")));
     }
 
     fn parse(line: &str) -> Result<Args, String> {
