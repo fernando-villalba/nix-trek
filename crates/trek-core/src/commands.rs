@@ -1254,7 +1254,9 @@ pub fn setting(
         value.changes = Some(COPIES_FLAKE);
     }
     if !names.is_empty() && value.command.as_deref().is_some_and(|c| c.ends_with(names)) {
-        value.parts.push(part("--apply", "prints each package by its name"));
+        value
+            .parts
+            .push(part("--apply", "prints each package by its name"));
     }
     out.push(("value", value));
     if let Some(o) = &s.option {
