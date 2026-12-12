@@ -158,8 +158,9 @@ pub enum Link {
     LookForUpdate,
     /// See what one of them would change: which, in the last check.
     Preview(usize),
-    /// All of this many store paths a search found.
-    AllFound(usize),
+    /// More of the store paths a search found: how many it would show (at
+    /// most `ROW_LIMIT`), of how many.
+    AllFound(usize, usize),
     /// Download the list of nixpkgs.
     GetList,
     /// The cleanup page.
@@ -1333,7 +1334,7 @@ impl App {
                 return;
             }
             Row::Link(Link::GetList) => return self.get_list(),
-            Row::Link(Link::AllFound(_)) => {
+            Row::Link(Link::AllFound(..)) => {
                 self.all_found = true;
                 return self.rebuild_rows();
             }

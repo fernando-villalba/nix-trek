@@ -1349,6 +1349,21 @@ mod tests {
     }
 
     #[test]
+    fn more_found_than_a_page_holds_says_how_many_it_shows() {
+        let mut a = search_for("fire");
+        let link = |shown, all| app::Row::Link(app::Link::AllFound(shown, all));
+        a.stack.last_mut().unwrap().rows = vec![link(500, 1_769)];
+        let s = render(&mut a, 100, 30);
+        assert!(
+            s.contains("show more of them") && s.contains("500 of 1,769"),
+            "{s}"
+        );
+        a.stack.last_mut().unwrap().rows = vec![link(40, 40)];
+        let s = render(&mut a, 100, 30);
+        assert!(s.contains("show them all") && s.contains(" 40"), "{s}");
+    }
+
+    #[test]
     fn search_tells_a_recipe_from_the_program() {
         let mut a = App::new_with(
             trek_core::fixture::with_a_lone_recipe(),

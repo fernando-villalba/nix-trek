@@ -187,7 +187,7 @@ pub fn rows(d: &Loaded, f: &Facts, q: &str) -> (Vec<Row>, Option<usize>) {
         };
         rows.extend(hits[..few].iter().map(|&p| Row::Path(p)));
         if hits.len() > few {
-            rows.push(Row::Link(Link::AllFound(total)));
+            rows.push(Row::Link(Link::AllFound(hits.len(), total)));
         } else if total > hits.len() {
             let more = count((total - hits.len()) as u64);
             rows.push(Row::Note(format!("… and {more} more")));
