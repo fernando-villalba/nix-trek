@@ -2106,7 +2106,13 @@ mod tests {
             at.contains(&(0, None)) && at.contains(&(1, Some(8))),
             "{at:?}"
         );
-        // Between two generations of your profile, it's that one.
+        // Between two generations of your profile, it's that one, when
+        // what's installed is the newer one's version (1 → 2: it's 1)…
+        let rows = update::changes(&p, &places, true);
+        assert!(rows.contains(&app::Row::Change(0, None)), "{rows:?}");
+        // …and only then.
+        let mut p = p;
+        p.changes[0].new = Some("1".into());
         let rows = update::changes(&p, &places, true);
         assert!(rows.contains(&app::Row::Change(0, Some(7))), "{rows:?}");
     }

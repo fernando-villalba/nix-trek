@@ -6,7 +6,7 @@ use ratatui::text::{Line, Span};
 use trek_core::cost::{self, Cost};
 use trek_core::format::{ago, bytes, ellipsize, plural};
 use trek_core::history::package;
-use trek_core::installed::{Origin, Place};
+use trek_core::installed::{Item, Origin, Place};
 use trek_core::load::now;
 use trek_core::rebuild::{OnChange, Piece, PieceKind, What};
 use trek_core::update::{self, Change, Check, Kind, Outcome, Preview, Target};
@@ -531,10 +531,18 @@ pub fn changes(p: &Preview, places: &[Place], past: bool) -> Vec<Row> {
     // What a rebuild or an update would change is the system's: a profile's
     // package of the same name is another thing.
     let places = places.iter().filter(|p| past || p.kind.running_system());
+    // The path a row opens: what is installed now, which a preview
+    // changes from. Between two generations, only if what's installed now
+    // is the newer one's version: else it's neither of the two compared.
     let here = |c: &Change| {
         let mut items = places.clone().flat_map(|p| &p.items);
-        let now = past || c.old.is_some();
-        items.find(|i| now && i.name == c.name).and_then(|i| i.path)
+        let is = |i: &&Item| match past {
+            true => c.new.as_deref() == Some(i.version.as_str()),
+            false => c.old.is_some(),
+        };
+        items
+            .find(|i| i.name == c.name && is(i))
+            .and_then(|i| i.path)
     };
     let changed_word = if past { "changed" } else { "would change" };
     let rebuild = p.rebuild.as_ref();
