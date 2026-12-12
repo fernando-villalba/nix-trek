@@ -106,12 +106,21 @@ pub fn insights(l: &Loaded, history: &[Profile]) -> Vec<Insight> {
         add(
             Level::Warn,
             format!("{} is nearly full", b.path),
-            format!(
-                "{} left, and a new kernel takes {}, so your next update could fail. Deleting \
-                 old generations makes room.",
-                bytes(b.free_bytes),
-                bytes(b.kernel_bytes)
-            ),
+            match b.delete_unused() {
+                // GRUB: the menu can't be written again until these go.
+                Some(cmd) => format!(
+                    "{} left. Kernel files no generation uses take {}; until they go, \
+                     writing the boot menu can fail, and with it a cleanup. To delete them: {cmd}",
+                    bytes(b.free_bytes),
+                    bytes(b.unused_bytes)
+                ),
+                None => format!(
+                    "{} left, and a new kernel takes {}, so your next update could fail. \
+                     Deleting old generations makes room.",
+                    bytes(b.free_bytes),
+                    bytes(b.kernel_bytes)
+                ),
+            },
             Goto::Cleanup,
         );
     }

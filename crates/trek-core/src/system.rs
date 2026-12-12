@@ -54,10 +54,30 @@ pub struct Boot {
     pub free_bytes: u64,
     /// What a new kernel takes, going by the one there is.
     pub kernel_bytes: u64,
+    /// GRUB only: files in /boot/kernels that no system generation starts
+    /// with, and what they take. GRUB copies every generation's kernel
+    /// before it removes old ones, so once an update has filled /boot
+    /// (leaving a `.tmp`), writing the menu fails until these go.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unused: Vec<String>,
+    pub unused_bytes: u64,
 }
 
 impl Boot {
-    fn detect() -> Option<Boot> {
+    /// The command that deletes GRUB's unused kernel files, to copy.
+    pub fn delete_unused(&self) -> Option<String> {
+        if self.unused.is_empty() {
+            return None;
+        }
+        let files: Vec<String> = self
+            .unused
+            .iter()
+            .map(|f| crate::commands::quote(f))
+            .collect();
+        Some(format!("sudo rm {}", files.join(" ")))
+    }
+
+    pub(crate) fn detect() -> Option<Boot> {
         let switch = std::fs::read("/run/current-system/bin/switch-to-configuration");
         let switch = switch.unwrap_or_default();
         let boot = kernel_folders(&String::from_utf8_lossy(&switch));
@@ -66,10 +86,18 @@ impl Boot {
             let m = std::fs::metadata(format!("/run/current-system/{f}"));
             m.map_or(0, |m| m.len())
         };
+        let grub = String::from_utf8_lossy(&switch).contains("install-grub");
+        let unused = if grub { unused_kernels() } else { Vec::new() };
+        let unused_bytes = unused
+            .iter()
+            .map(|f| std::fs::metadata(f).map_or(0, |m| m.len()))
+            .sum();
         Some(Boot {
             path: path.into(),
             free_bytes,
             kernel_bytes: size("kernel") + size("initrd"),
+            unused,
+            unused_bytes,
         })
     }
 
@@ -78,6 +106,60 @@ impl Boot {
     pub fn nearly_full(&self) -> bool {
         self.kernel_bytes > 0 && self.free_bytes < self.kernel_bytes * 3 / 2
     }
+}
+
+/// The files in GRUB's /boot/kernels that no system generation, nor any
+/// of their specialisations, starts with.
+fn unused_kernels() -> Vec<String> {
+    let dir = "/boot/kernels";
+    let Ok(files) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let files: Vec<String> = files
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    let profiles = "/nix/var/nix/profiles";
+    let mut systems = Vec::new();
+    for e in std::fs::read_dir(profiles).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if name.starts_with("system-") && name.ends_with("-link") {
+            systems.push(e.path());
+            let specs = std::fs::read_dir(e.path().join("specialisation"));
+            systems.extend(specs.into_iter().flatten().flatten().map(|s| s.path()));
+        }
+    }
+    // Nothing to go by: keep everything.
+    if systems.is_empty() {
+        return Vec::new();
+    }
+    let used: Vec<String> = systems
+        .iter()
+        .flat_map(|s| ["kernel", "initrd"].map(|f| s.join(f)))
+        .filter_map(|f| std::fs::canonicalize(f).ok())
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect();
+    unused_of(&files, &used)
+        .into_iter()
+        .map(|f| format!("{dir}/{f}"))
+        .collect()
+}
+
+/// GRUB's installer names its copy of a store file by the file's path
+/// without `/nix/store/`, `/` made `-`; a copy cut short ends in `.tmp`.
+fn unused_of(files: &[String], used: &[String]) -> Vec<String> {
+    let copies: std::collections::HashSet<String> = used
+        .iter()
+        .filter_map(|p| p.strip_prefix("/nix/store/"))
+        .map(|p| p.replace('/', "-"))
+        .collect();
+    let mut out: Vec<String> = files
+        .iter()
+        .filter(|f| f.ends_with(".tmp") || !copies.contains(f.as_str()))
+        .cloned()
+        .collect();
+    out.sort();
+    out
 }
 
 /// Where kernels may be copied to, going by the bootloader the system's
@@ -465,10 +547,34 @@ mod tests {
             path: "/boot".into(),
             free_bytes: free,
             kernel_bytes: kernel,
+            unused: Vec::new(),
+            unused_bytes: 0,
         };
         assert!(b(100, 80).nearly_full());
         assert!(!b(120, 80).nearly_full());
         // Not known how big a kernel is.
         assert!(!b(0, 0).nearly_full());
+    }
+
+    #[test]
+    fn grub_kernels_no_generation_starts_with_are_unused() {
+        let used = [
+            "/nix/store/aaa-linux-6.12/bzImage".to_string(),
+            "/nix/store/bbb-initrd-linux-6.12/initrd".to_string(),
+        ];
+        let files = [
+            "aaa-linux-6.12-bzImage",
+            "bbb-initrd-linux-6.12-initrd",
+            "ccc-linux-7.1.2-bzImage",
+            "ddd-initrd-linux-7.1.2-initrd.tmp",
+        ]
+        .map(String::from);
+        assert_eq!(
+            unused_of(&files, &used),
+            [
+                "ccc-linux-7.1.2-bzImage",
+                "ddd-initrd-linux-7.1.2-initrd.tmp"
+            ]
+        );
     }
 }

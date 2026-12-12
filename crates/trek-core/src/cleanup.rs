@@ -725,6 +725,29 @@ fn default_specialisation(
     }
 }
 
+/// A boot menu that couldn't be written for want of room in /boot: with
+/// GRUB, which copies every generation's kernel before removing old ones,
+/// running it again fails the same way until the files no generation uses
+/// go. Read now, after the generations went.
+fn with_room_to_make(said: String) -> String {
+    if !said.contains("No space left on device") {
+        return said;
+    }
+    let Some(b) = crate::system::Boot::detect() else {
+        return said;
+    };
+    match b.delete_unused() {
+        Some(cmd) => format!(
+            "{said}\n{} is full. GRUB copies every kernel before it removes old ones, so \
+             this fails again until the kernel files no generation uses go ({}). To \
+             delete them, then clean up again:\n  {cmd}",
+            b.path,
+            crate::format::bytes(b.unused_bytes)
+        ),
+        None => said,
+    }
+}
+
 /// The lines a step that failed said, kept from its start.
 const SAID_KEPT: usize = 3;
 
@@ -968,6 +991,10 @@ impl Job {
                 // Only the last step can be cut short; another that fails
                 // has really failed.
                 let cut = self.stopping() && step.kind == StepKind::Collect;
+                let e = match step.kind {
+                    StepKind::BootMenu => with_room_to_make(e),
+                    _ => e,
+                };
                 return Err(fail(cut, e));
             }
             if step.kind == StepKind::BootMenu {
