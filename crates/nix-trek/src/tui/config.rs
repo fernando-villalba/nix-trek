@@ -266,23 +266,24 @@ pub fn row(t: &Theme, s: &Setting, said: usize, w: usize) -> Line<'static> {
     let last = s.parts().last().map_or("", |l| *l);
     let path = s.name.get(said..s.name.len() - last.len());
     let path = path.unwrap_or_default();
-    let last = ellipsize(last, col - 2);
-    let path = match (col - 2).saturating_sub(last.width()) {
+    // Why is said at the top.
+    let mark = if s.idle.is_some() { "▲ " } else { "" };
+    let short = format!("{mark}{}", s.value.short());
+    // A short value leaves its name more than the column: the start of a
+    // long name is what tells it from the rows around it.
+    let name_room = (col - 2).max(w.saturating_sub(indent.len() + short.width() + 2));
+    let last = ellipsize(last, name_room);
+    let path = match name_room.saturating_sub(last.width()) {
         0..4 => String::new(),
-        room => ellipsize(path, room),
+        room => cut(path, room),
     };
-    let gap = col.saturating_sub(path.width() + last.width());
-    let room = w.saturating_sub(col + indent.len());
+    let gap = col.saturating_sub(path.width() + last.width()).max(2);
+    let room = w.saturating_sub(indent.len() + path.width() + last.width() + gap);
     let style = match s.idle {
         None => Style::default(),
         Some(_) => t.muted(),
     };
-    let mut value = cut(&s.value.short(), room);
-    if s.idle.is_some() {
-        // Why is said at the top.
-        let tag = format!("▲ {value}");
-        value = cut(&tag, room);
-    }
+    let value = cut(&short, room);
     let tag = if s.as_normal { "  as normal" } else { "" };
     let tag = match value.width() + tag.width() <= room {
         true => tag,
@@ -762,5 +763,25 @@ mod tests {
         set(now + Duration::from_secs(7200));
         assert!(p.due(now + Duration::from_secs(2)));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_long_name_beside_a_short_value_says_what_tells_it_apart() {
+        let t = Theme::new(true, true);
+        let mut c = trek_core::config::sample();
+        let s = &mut c.files[0].settings[0];
+        s.name = "systemd.services.systemd-oomd.serviceConfig.WatchdogSec".into();
+        let said = "systemd.services.".len();
+        let line = row(&t, s, said, 48).to_string();
+        assert!(
+            line.contains("systemd-oomd.serviceConfig.WatchdogSec"),
+            "{line}"
+        );
+        // Where even that doesn't fit, the start stays.
+        let line = row(&t, s, said, 34).to_string();
+        assert!(
+            line.contains("systemd-oomd.") && line.contains("…WatchdogSec"),
+            "{line}"
+        );
     }
 }
