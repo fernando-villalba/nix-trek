@@ -1507,7 +1507,9 @@ An update is **your next generation**, so that's where it is: the row
   made already, only put in place) is compiling, and only that is listed.
   What no cache has and Nix would fetch from where it comes from (VS Code's
   or NVIDIA's own download, source code to compile) has no size until it's
-  fetched: it's named and counted beside the download, never left out. 15 s, and it leaves recipes in the store (4,500 of
+  fetched: it's named and counted beside the download, never left out.
+  Offline, or with a cache out of reach, Nix plans to compile everything:
+  that is said as an error, never shown as the cost. 15 s, and it leaves recipes in the store (4,500 of
   them for a new release), which is why it asks first. The disk space is
   what's needed at first, since old versions stay beside new ones; "after
   cleanup" takes off what only system generations keep and the download has

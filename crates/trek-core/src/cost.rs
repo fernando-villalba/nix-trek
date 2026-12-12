@@ -92,6 +92,9 @@ pub fn cost(
     if !out.status.success() {
         return Err(crate::installed::complaint(&said));
     }
+    if let Some(e) = unasked(&said) {
+        return Err(e);
+    }
     let plan = parse(&said);
     let recipe = |d: &String| std::fs::read_to_string(d).unwrap_or_default();
     let mut c = Cost {
@@ -117,6 +120,31 @@ pub fn cost(
         v.dedup();
     }
     Ok(c)
+}
+
+/// Why Nix's plan can't be believed: it couldn't ask a cache what it has
+/// ready-made, and so plans to compile all of that.
+fn unasked(said: &str) -> Option<String> {
+    if said.contains("you don't have Internet access") {
+        return Some(
+            "Nix has no Internet access here, so it can't ask the caches what they have \
+             ready-made"
+                .into(),
+        );
+    }
+    // After its retries; one that worked in the end says nothing more.
+    let mut caches: Vec<&str> = said
+        .lines()
+        .filter_map(|l| l.strip_prefix("warning: unable to download '"))
+        .filter_map(|l| l.split_once('\'')?.0.strip_suffix("/nix-cache-info"))
+        .collect();
+    caches.dedup();
+    (!caches.is_empty()).then(|| {
+        format!(
+            "Nix couldn't reach {}, so it can't tell what is ready-made there",
+            printable(&caches.join(", "))
+        )
+    })
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -263,6 +291,27 @@ mod tests {
         assert_eq!(parse(""), Plan::default());
         assert_eq!(bytes("12 B download"), Some(12));
         assert_eq!(bytes("x MiB"), None);
+    }
+
+    #[test]
+    fn a_plan_made_without_the_caches_isnt_believed() {
+        let offline = "warning: you don't have Internet access; disabling some network-dependent features\n\
+                       these 177 derivations will be built:\n";
+        assert!(unasked(offline).unwrap().contains("no Internet access"));
+        let down = "warning: error: unable to download 'https://cache.nixos.org/nix-cache-info': \
+                    Could not resolve host: cache.nixos.org; retrying in 305 ms\n\
+                    warning: unable to download 'https://cache.nixos.org/nix-cache-info': \
+                    Could not resolve host: cache.nixos.org\n";
+        assert_eq!(
+            unasked(down).as_deref(),
+            Some(
+                "Nix couldn't reach https://cache.nixos.org, so it can't tell what is ready-made there"
+            )
+        );
+        // A hiccup it got over is no reason.
+        let hiccup = "warning: error: unable to download 'https://cache.nixos.org/nix-cache-info': \
+                      timeout; retrying in 305 ms\nthis path will be fetched (1 MiB download):\n";
+        assert_eq!(unasked(hiccup), None);
     }
 
     #[test]
