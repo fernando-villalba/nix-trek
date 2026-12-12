@@ -39,6 +39,9 @@ pub fn run(opts: LoadOptions, color: bool, sudo: bool, flake: &str) -> Result<()
     let mut terminal = start();
     let result = event_loop(&mut terminal, &mut app);
     stop();
+    if let Some(s) = app.cleanup_left() {
+        eprint!("{s}");
+    }
     // Nix reading a config for a page nobody will see.
     trek_core::children::stop_all();
     result
@@ -2343,6 +2346,40 @@ mod tests {
         assert!(job.stopping() && !a.quit);
         a.on_msg(app::Msg::Cleaned(Box::new(Ok(Default::default()))));
         assert!(a.quit);
+        assert_eq!(a.cleanup_left(), None);
+    }
+
+    #[test]
+    fn leaving_says_what_went_wrong_after() {
+        let mut a = cleanup_app();
+        a.pretend = false;
+        let job = std::sync::Arc::new(trek_core::cleanup::Job::default());
+        let mut plan = trek_core::cleanup::Plan::default();
+        plan.steps = vec![trek_core::cleanup::Step {
+            kind: trek_core::cleanup::StepKind::BootMenu,
+            what: "take them out of the boot menu".into(),
+            argv: vec!["switch".into(), "boot".into()],
+            sudo: true,
+        }];
+        a.cleaning = Some(cleanup::Cleaning::Running(plan, job));
+        on_key(
+            &mut a,
+            KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
+        );
+        a.on_msg(app::Msg::Cleaned(Box::new(Err(
+            trek_core::cleanup::Failure {
+                step: 0,
+                stopped: false,
+                message: "/boot is full".into(),
+            },
+        ))));
+        assert!(a.quit);
+        let said = a.cleanup_left().unwrap_or_default();
+        assert!(
+            said.contains("couldn't take them out of the boot menu"),
+            "{said}"
+        );
+        assert!(said.contains("/boot is full"), "{said}");
     }
 
     #[test]
