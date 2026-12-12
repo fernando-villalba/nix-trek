@@ -416,10 +416,23 @@ fn on_key(app: &mut App, k: KeyEvent) {
         KeyCode::Char('q') => app.quit = true,
         KeyCode::Char('?') => app.help = Some(help::Help::default()),
         // Shift ↑↓: the inspector, when it has more than fits.
-        KeyCode::Down if shift => app.inspector_scroll += 1,
-        KeyCode::Up if shift => app.inspector_scroll = app.inspector_scroll.saturating_sub(1),
-        KeyCode::PageDown if shift => app.inspector_scroll += 10,
-        KeyCode::PageUp if shift => app.inspector_scroll = app.inspector_scroll.saturating_sub(10),
+        // Shift ↑↓ or J K: the inspector, when it's there. Some terminals
+        // keep shift PgUp/PgDn, and the Linux console shift ↑↓, for
+        // themselves: J and K always reach it.
+        KeyCode::Down | KeyCode::Char('J')
+            if (shift || k.code != KeyCode::Down) && app.inspector_drawn =>
+        {
+            app.inspector_scroll += 1
+        }
+        KeyCode::Up | KeyCode::Char('K')
+            if (shift || k.code != KeyCode::Up) && app.inspector_drawn =>
+        {
+            app.inspector_scroll = app.inspector_scroll.saturating_sub(1)
+        }
+        KeyCode::PageDown if shift && app.inspector_drawn => app.inspector_scroll += 10,
+        KeyCode::PageUp if shift && app.inspector_drawn => {
+            app.inspector_scroll = app.inspector_scroll.saturating_sub(10)
+        }
         KeyCode::Down | KeyCode::Char('j') => app.move_by(1),
         KeyCode::Up | KeyCode::Char('k') => app.move_by(-1),
         KeyCode::PageDown => app.move_by(app.page as isize),
@@ -2620,7 +2633,7 @@ mod tests {
         press(&mut a, KeyCode::Char('3'));
         press(&mut a, KeyCode::Down);
         let first = render(&mut a, 100, 20);
-        assert!(first.contains("shift ↓ more"), "{first}");
+        assert!(first.contains("shift ↓ or J"), "{first}");
         let on = a.level().selected;
         let shift = |code| KeyEvent::new(code, KeyModifiers::SHIFT);
         on_key(&mut a, shift(KeyCode::Down));
@@ -2635,7 +2648,7 @@ mod tests {
             on_key(&mut a, shift(KeyCode::PageDown));
         }
         let end = render(&mut a, 100, 20);
-        assert!(!end.contains("shift ↓ more"), "{end}");
+        assert!(!end.contains("shift ↓ or J"), "{end}");
         // Another row starts at its top.
         press(&mut a, KeyCode::Down);
         let s = render(&mut a, 100, 20);

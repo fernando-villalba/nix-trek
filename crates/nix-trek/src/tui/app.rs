@@ -621,7 +621,9 @@ pub struct App {
     /// How far down the inspector is scrolled (shift ↑↓), and what it was
     /// showing then: anything else starts at its top.
     pub inspector_scroll: usize,
-    pub(super) scrolled_for: Option<(Tab, usize, usize)>,
+    pub(super) scrolled_for: Option<(View, Option<String>)>,
+    /// The last frame had an inspector: only then do its keys scroll it.
+    pub(super) inspector_drawn: bool,
     pub help: Option<Help>,
     /// The command menu (`c`), frozen at the moment it opened.
     pub command: Option<CommandMenu>,
@@ -729,6 +731,7 @@ impl App {
             inspector: None,
             inspector_scroll: 0,
             scrolled_for: None,
+            inspector_drawn: false,
             help: None,
             command: None,
             toast: None,

@@ -369,7 +369,12 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
     let mut lines: Vec<(Line, bool)> = lines.collect();
     let room = inner.height as usize;
     // Scrolled with shift ↑↓, for what it shows now only.
-    let showing = Some((app.tab, app.stack.len(), app.level().selected));
+    app.inspector_drawn = true;
+    // By what it is, not where: a re-read or a filter moves rows.
+    let named = app.selected_row().and_then(|r| app.row_name(r));
+    // A row with no name, by where it is.
+    let named = named.or_else(|| Some(format!("#{}", app.level().selected)));
+    let showing = Some((app.level().view.clone(), named));
     if app.scrolled_for != showing {
         (app.scrolled_for, app.inspector_scroll) = (showing, 0);
     }
@@ -395,7 +400,7 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
             lines.pop();
         }
         // On the frame, as the lists say so.
-        let more = Line::from(Span::styled(" shift ↓ more ", t.muted())).right_aligned();
+        let more = Line::from(Span::styled(" ↓ more: shift ↓ or J ", t.muted())).right_aligned();
         let bottom = Rect {
             x: area.x + 1,
             y: area.bottom().saturating_sub(1),
