@@ -253,6 +253,10 @@ pub struct Context {
     pub profiles: Option<PathBuf>,
     /// Read `/proc/<pid>/comm` for running programs (Linux only).
     pub read_proc: bool,
+    /// Read a profile's link to tell its generation in use. Only for this
+    /// machine's roots (`detect`): a made-up store in a test isn't this
+    /// machine's, whatever its links are called.
+    pub read_links: bool,
 }
 
 impl Context {
@@ -261,6 +265,7 @@ impl Context {
             home: home(std::env::var_os("HOME")),
             profiles: your_profiles(),
             read_proc: Path::new("/proc/self/comm").exists(),
+            read_links: true,
         }
     }
 }
@@ -392,10 +397,11 @@ pub fn classify(link: &str, target: String, ctx: &Context) -> Root {
     let dir = path.parent().unwrap_or(Path::new("/"));
     let shell = SHELLS.iter().any(|d| link.contains(d)) || dev_profile(dir, &root.target);
     if let Some((profile, generation)) = generation_link(file).filter(|_| !shell) {
-        root.current = std::fs::read_link(dir.join(profile))
-            .ok()
-            .and_then(|t| t.file_name().map(|f| f == file))
-            .unwrap_or(false);
+        root.current = ctx.read_links
+            && std::fs::read_link(dir.join(profile))
+                .ok()
+                .and_then(|t| t.file_name().map(|f| f == file))
+                .unwrap_or(false);
         let in_system_dir = dir == Path::new("/nix/var/nix/profiles");
         root.kind = if profile == "system" && in_system_dir {
             RootKind::SystemGeneration { generation }
@@ -739,6 +745,16 @@ mod tests {
         assert_eq!(printable("café 東京 שלום"), "café 東京 שלום");
         assert_eq!(printable("a\x1b[31mb\tc"), "a?[31mb?c");
         assert_eq!(printable("x\u{202e}gpj.exe\u{2066}y"), "x?gpj.exe?y");
+    }
+
+    #[test]
+    fn a_made_up_root_is_not_this_machines() {
+        // Whatever this machine's system profile points at.
+        for n in 1..4 {
+            let link = format!("/nix/var/nix/profiles/system-{n}-link");
+            let r = classify(&link, "/nix/store/x".into(), &Context::default());
+            assert!(!r.current, "{link}");
+        }
     }
 
     #[test]
