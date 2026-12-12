@@ -837,13 +837,20 @@ pub fn resolve(l: &Loaded, query: &str) -> Resolved {
     }
     let mut exact = Vec::new();
     let mut versioned = Vec::new();
+    let versioned_as = |name: &str| {
+        name.strip_prefix(query)
+            .and_then(|r| r.strip_prefix('-'))
+            .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
+    };
     for id in 0..s.len() as u32 {
-        let name = s.display_name(id);
-        if name == query {
+        // A path nix-trek names anew is found by the name Nix gives it too.
+        let real = s
+            .renamed(id)
+            .then(|| crate::store::name_of(s.base_name(id)));
+        let names = || std::iter::once(s.display_name(id)).chain(real);
+        if names().any(|n| n == query) {
             exact.push(id);
-        } else if let Some(rest) = name.strip_prefix(query).and_then(|r| r.strip_prefix('-'))
-            && rest.starts_with(|c: char| c.is_ascii_digit())
-        {
+        } else if names().any(versioned_as) {
             versioned.push(id);
         }
     }
@@ -1473,6 +1480,21 @@ mod find_tests {
         assert_eq!(whole("gcc-14.3.0"), None);
         // Its package isn't here.
         assert_eq!(whole("curl-8.20.0-bin"), None);
+    }
+
+    #[test]
+    fn a_renamed_path_is_found_by_its_own_name_too() {
+        let mut l = crate::fixture::loaded();
+        let rg = l
+            .snapshot
+            .lookup(&format!("/nix/store/{}-ripgrep-14.1.1", "r".repeat(32)));
+        l.snapshot.rename(rg.unwrap(), "nixpkgs-25.11");
+        for name in ["nixpkgs-25.11", "ripgrep-14.1.1", "ripgrep"] {
+            let Resolved::Found { path, .. } = resolve(&l, name) else {
+                panic!("{name} isn't found");
+            };
+            assert_eq!(Some(path), rg, "{name}");
+        }
     }
 
     #[test]

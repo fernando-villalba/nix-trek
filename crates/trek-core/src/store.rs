@@ -230,6 +230,12 @@ impl Snapshot {
         self.labels.contains_key(&id)
     }
 
+    /// Names a path anew, as `name_nixpkgs` does from what's in it.
+    #[cfg(test)]
+    pub(crate) fn rename(&mut self, id: u32, label: &str) {
+        self.labels.insert(id, label.into());
+    }
+
     pub fn came_from(&self, id: u32) -> &CameFrom {
         let i = self.came_from[id as usize];
         self.origins.get(i as usize).unwrap_or(&CameFrom::Copied)
