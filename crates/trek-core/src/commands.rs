@@ -1037,6 +1037,7 @@ pub fn generations(sys: &System, profile: &str, root: &crate::roots::RootKind) -
 /// Empty when there is no telling how.
 pub fn go_to(
     sys: &System,
+    ctx: &crate::roots::Context,
     profile: &crate::history::Profile,
     generation: u32,
     root: &crate::roots::Root,
@@ -1093,10 +1094,10 @@ pub fn go_to(
                 true => String::new(),
                 false => format!(" --profile {p}"),
             };
-            let sudo = if name.starts_with("your ") {
-                ""
-            } else {
-                "sudo "
+            use crate::cleanup::{Access, access};
+            let sudo = match access(root, ctx, sys.is_root) {
+                Access::Mine => "",
+                Access::Sudo | Access::Theirs => "sudo ",
             };
             let to = profile.generations.iter().find(|g| g.number == generation);
             let what = match to.is_some_and(|g| profile.leaves_home_manager(g)) {
@@ -1396,11 +1397,15 @@ mod tests {
     }
 
     /// A generation of the profile at `dir/name`, as nix-trek finds it.
-    fn generation(dir: &str, name: &str, n: u32) -> (crate::history::Profile, crate::roots::Root) {
-        let ctx = crate::roots::Context {
+    fn home() -> crate::roots::Context {
+        crate::roots::Context {
             home: Some("/home/me".into()),
             ..Default::default()
-        };
+        }
+    }
+
+    fn generation(dir: &str, name: &str, n: u32) -> (crate::history::Profile, crate::roots::Root) {
+        let ctx = home();
         let link = format!("{dir}/{name}-{n}-link");
         let target = format!("/nix/store/{}-x", "a".repeat(32));
         let root = crate::roots::classify(&link, target, &ctx);
@@ -1433,7 +1438,7 @@ mod tests {
         let h = crate::history::history(&l);
         let p = &h[0];
         let g = p.generations.iter().find(|g| g.number == 1).unwrap();
-        let steps = go_to(&l.system, p, 1, &l.roots[g.root]);
+        let steps = go_to(&l.system, &l.ctx, p, 1, &l.roots[g.root]);
         let what = &steps[0].1.what;
         assert!(what.contains("then generation 3 starts"), "{what}");
     }
@@ -1456,22 +1461,39 @@ mod tests {
             home_manager,
         };
         p.generations = vec![g(2, true, true), g(1, false, false)];
-        let what = |p: &crate::history::Profile| go_to(&s, p, 1, &root)[0].1.what.clone();
+        let what = |p: &crate::history::Profile| go_to(&s, &home(), p, 1, &root)[0].1.what.clone();
         assert!(what(&p).contains("without Home Manager"), "{}", what(&p));
         p.generations[1].home_manager = true;
         assert!(!what(&p).contains("Home Manager"), "{}", what(&p));
     }
 
     #[test]
+    fn a_profile_of_yours_anywhere_in_your_home_goes_back_without_sudo() {
+        let s = sys(true);
+        let (p, root) = generation("/home/me/proj", "my-shell", 1);
+        let command = go_to(&s, &home(), &p, 1, &root)[0].1.command.clone();
+        assert!(
+            command.as_deref().is_some_and(|c| c.starts_with("nix ")),
+            "{command:?}"
+        );
+        let (p, root) = generation("/nix/var/nix/profiles/per-user/bob", "profile", 1);
+        let command = go_to(&s, &home(), &p, 1, &root)[0].1.command.clone();
+        assert!(
+            command.as_deref().is_some_and(|c| c.starts_with("sudo ")),
+            "{command:?}"
+        );
+    }
+
+    #[test]
     fn your_own_channels_can_go_back() {
         let s = sys(true);
         let (p, root) = generation("/home/me/.local/state/nix/profiles", "channels", 1);
-        let steps = go_to(&s, &p, 1, &root);
+        let steps = go_to(&s, &home(), &p, 1, &root);
         let command = steps[0].1.command.as_deref();
         assert_eq!(command, Some("nix-channel --rollback 1"));
         assert!(!steps[0].1.needs_root);
         let (p, root) = generation("/nix/var/nix/profiles/per-user/root", "channels", 1);
-        let command = go_to(&s, &p, 1, &root)[0].1.command.clone();
+        let command = go_to(&s, &home(), &p, 1, &root)[0].1.command.clone();
         assert_eq!(command.as_deref(), Some("sudo nix-channel --rollback 1"));
     }
 }

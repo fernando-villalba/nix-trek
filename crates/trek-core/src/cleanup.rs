@@ -74,15 +74,17 @@ impl Choice {
     }
 }
 
+/// Who may change a generation's profile: one rule for cleanups, going back
+/// and what the inspector says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Access {
+pub enum Access {
     Mine,
     Sudo,
     /// Another person's: not ours to tidy.
     Theirs,
 }
 
-fn access(root: &Root, ctx: &Context, is_root: bool) -> Access {
+pub fn access(root: &Root, ctx: &Context, is_root: bool) -> Access {
     let path = Path::new(&root.link);
     let Some(dir) = path.parent() else {
         return Access::Theirs;

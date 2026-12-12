@@ -144,6 +144,12 @@ pub fn after_boot() -> Loaded {
     build(vec![path('h', NEW, 10_000, &firefox)], vec![new], |_| false)
 }
 
+/// The same, with an old generation of a profile at `link`, the only thing
+/// that keeps python.
+pub fn with_profile_at(link: &str) -> Loaded {
+    with_roots(vec![root(link, 'd', "python3-3.13.12")])
+}
+
 /// What a build does to the roots: hundreds in use, and one of yours that
 /// keeps less than any of them.
 pub fn with_a_busy_nix() -> Loaded {

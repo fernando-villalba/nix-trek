@@ -209,7 +209,7 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
             true => format!("to switch to generation {}", it.number),
             false => format!("to go back to generation {}", it.number),
         };
-        for (label, shown) in commands::go_to(sys, p, it.number, &d.roots[it.root]) {
+        for (label, shown) in commands::go_to(sys, &d.ctx, p, it.number, &d.roots[it.root]) {
             add(&group, label, shown);
         }
     }

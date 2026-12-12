@@ -497,25 +497,19 @@ pub(super) fn verdict(d: &Loaded, i: usize) -> String {
                 }
             }
         }
-        RootKind::ProfileGeneration { profile, .. } => {
+        RootKind::ProfileGeneration { .. } => {
+            use trek_core::cleanup::{Access, access};
             if current {
                 "This profile as it is now: what is installed.".into()
             } else {
-                if profile.starts_with("your ") {
+                let how = access(best, &d.ctx, d.system.is_root);
+                if how == Access::Mine {
                     "An old generation, kept so you can go back (c says how). x adds it to a cleanup.".into()
+                } else if how == Access::Sudo {
+                    "An old generation, kept so you can go back (c says how). x adds it to a cleanup, which asks for sudo.".into()
                 } else {
-                    let dir = std::path::Path::new(&best.link)
-                        .parent()
-                        .map(|p| p.to_path_buf());
-                    let name = std::path::Path::new(&best.link)
-                        .file_name()
-                        .and_then(|f| f.to_str())
-                        .and_then(|f| f.strip_suffix("-link"))
-                        .and_then(|f| f.rsplit_once('-').map(|(n, _)| n.to_string()));
-                    let path = match (dir, name) {
-                        (Some(dir), Some(n)) => tilde(&dir.join(n).to_string_lossy(), &d.ctx),
-                        _ => tilde(&best.link, &d.ctx),
-                    };
+                    let profile = trek_core::roots::profile_of(&best.link).unwrap_or(&best.link);
+                    let path = tilde(profile, &d.ctx);
                     format!(
                         "An old generation of a profile you don't own. Its owner (or root) can remove old ones: `nix profile wipe-history --profile {path}`."
                     )
@@ -813,5 +807,24 @@ mod tests {
             of("system, generation 3").starts_with("What this machine starts at the next restart")
         );
         assert!(of("system, generation 2").starts_with("The running system, though"));
+    }
+
+    #[test]
+    fn a_profile_in_your_home_is_yours() {
+        for (link, says) in [
+            ("/home/me/proj/my-shell-1-link", "x adds it to a cleanup."),
+            (
+                "/nix/var/nix/profiles/per-user/bob/profile-1-link",
+                "a profile you don't own",
+            ),
+        ] {
+            let mut d = trek_core::fixture::with_profile_at(link);
+            d.ctx.home = Some("/home/me".into());
+            let i = (0..d.analysis.holders.len())
+                .find(|&i| report::best_root(&d, i).link == link)
+                .unwrap();
+            let v = verdict(&d, i);
+            assert!(v.contains(says), "{link}: {v}");
+        }
     }
 }
