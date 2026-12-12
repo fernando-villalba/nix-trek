@@ -24,6 +24,14 @@
           # rusqlite bundles SQLite, but on some platforms the build links the
           # system library anyway; provide it so the sandboxed build finds one.
           buildInputs = [ pkgs.sqlite ];
+          # The tests start these, as nix-trek does on a machine.
+          nativeCheckInputs = [ pkgs.git pkgs.ps ];
+          # Notes of a cleanup go only in a home of your own: the sandbox's
+          # HOME is none.
+          preCheck = ''
+            export HOME="$TMPDIR/home"
+            mkdir -p "$HOME"
+          '';
           meta.mainProgram = "nix-trek";
         };
         # The same, built sooner: for a slow machine, or a quick look.

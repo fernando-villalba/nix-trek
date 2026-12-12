@@ -1354,10 +1354,10 @@ mod tests {
 
     #[test]
     fn a_link_that_is_something_else_by_now_stays() {
-        let dir = std::env::temp_dir().join(format!("trek-rm-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
         // Where it really is: on a Mac the temporary folder is reached by a link.
-        let dir = std::fs::canonicalize(dir).unwrap();
+        let Some(dir) = crate::fixture::owned_scratch("rm") else {
+            return;
+        };
         let at = |n: &str| dir.join(n).to_string_lossy().into_owned();
         let (a, b, gone) = (at("result"), at("result-2"), at("gone"));
         std::os::unix::fs::symlink("/nix/store/abc-x", &a).unwrap();
@@ -1840,7 +1840,7 @@ mod tests {
 
     #[test]
     fn a_cleanup_stopped_while_collecting_is_remembered() {
-        let dir = std::env::temp_dir().join(format!("trek-notes-{}", std::process::id()));
+        let dir = crate::fixture::scratch("notes");
         let note = dir.join(COLLECTING);
         let plan = |script: &str| Plan {
             steps: vec![sh(StepKind::Collect, script)],
@@ -1866,7 +1866,7 @@ mod tests {
 
     #[test]
     fn the_boot_menu_is_behind_from_when_a_system_generation_goes_until_it_is_written() {
-        let dir = std::env::temp_dir().join(format!("trek-menu-{}", std::process::id()));
+        let dir = crate::fixture::scratch("menu");
         let note = dir.join(MENU_NOTE);
         // `true` stands in for nix-env, which would delete this link.
         let gone = format!("{SYSTEM}-9999-link");
@@ -1899,7 +1899,7 @@ mod tests {
 
     #[test]
     fn a_step_that_fails_stops_the_rest() {
-        let dir = std::env::temp_dir().join(format!("trek-cleanup-{}", std::process::id()));
+        let dir = crate::fixture::scratch("cleanup");
         let touch = format!("touch {}", dir.display());
         let plan = Plan {
             steps: vec![
@@ -1919,7 +1919,7 @@ mod tests {
 
     #[test]
     fn a_step_knows_what_it_deletes() {
-        let dir = std::env::temp_dir().join(format!("trek-links-{}", std::process::id()));
+        let dir = crate::fixture::scratch("links");
         std::fs::create_dir_all(&dir).unwrap();
         let profile = dir.join("system").to_string_lossy().into_owned();
         let step = Step {
@@ -1990,7 +1990,7 @@ mod tests {
 
     #[test]
     fn stopping_never_cuts_the_boot_menu_short() {
-        let dir = std::env::temp_dir().join(format!("trek-stop-{}", std::process::id()));
+        let dir = crate::fixture::scratch("stop");
         std::fs::create_dir_all(&dir).unwrap();
         let (menu, store) = (dir.join("menu"), dir.join("store"));
         let plan = Plan {

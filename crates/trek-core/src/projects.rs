@@ -239,9 +239,9 @@ mod tests {
 
     #[test]
     fn only_a_link_to_the_store_may_go() {
-        let dir = std::env::temp_dir().join(format!("trek-projects-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let dir = std::fs::canonicalize(dir).unwrap();
+        let Some(dir) = crate::fixture::owned_scratch("projects") else {
+            return;
+        };
         let at = |n: &str| dir.join(n).to_string_lossy().into_owned();
         std::fs::write(at("file"), "mine").unwrap();
         let _ = std::os::unix::fs::symlink("/nix/store/abc-x", at("result"));

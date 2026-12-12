@@ -1115,9 +1115,9 @@ mod tests {
 
     #[test]
     fn a_result_a_cleanup_cant_take_isnt_offered() {
-        let dir = std::env::temp_dir().join(format!("trek-result-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let dir = std::fs::canonicalize(&dir).unwrap();
+        let Some(dir) = trek_core::fixture::owned_scratch("result") else {
+            return;
+        };
         let link = dir.join("result");
         let _ = std::fs::remove_file(&link);
         std::os::unix::fs::symlink("/nix/store/x", &link).unwrap();
@@ -1144,7 +1144,7 @@ mod tests {
     #[test]
     fn somebody_elses_hidden_profile_isnt_called_old() {
         use std::os::unix::fs::PermissionsExt;
-        let dir = std::env::temp_dir().join(format!("trek-private-{}", std::process::id()));
+        let dir = trek_core::fixture::scratch("private");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o000)).unwrap();
         let link = dir.join("profile-2-link").to_string_lossy().into_owned();

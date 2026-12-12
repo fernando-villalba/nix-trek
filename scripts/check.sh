@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Every check, on this machine and in the dev VM if there is one:
-#   formatting, lints, unit tests, render tests, and the live-store tests
+#   the flake for every platform, formatting, lints, unit tests, render
+#   tests, the package's own build, and the live-store tests
 #   that compare nix-trek's answers with Nix's own commands (and, in the
 #   VM, what reading a flake puts in the store).
 #
@@ -12,6 +13,8 @@ cd "$(dirname "$0")/.."
 
 step() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 
+step "flake: every platform evaluates"
+nix flake check --quiet --all-systems --no-build
 step "format"
 nix develop --quiet --command cargo fmt --check
 step "lints"
@@ -22,6 +25,8 @@ if [ "${1:-}" = "--quick" ]; then
   step "all quick checks passed"
   exit
 fi
+step "package: builds and passes its tests in Nix's sandbox"
+nix build --quiet --no-link .#default
 step "live store: answers match Nix's own commands"
 nix develop --quiet --command cargo test --quiet --release -p trek-core --test live_store -- --ignored
 nix develop --quiet --command cargo test --quiet --release -p nix-trek --test live_cli -- --ignored

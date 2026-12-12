@@ -374,3 +374,36 @@ fn build(paths: Vec<RawPath>, more: Vec<Root>, without: fn(&Root) -> bool) -> Lo
     roots.extend(more);
     Loaded::from_parts(snap, roots, system())
 }
+
+/// A folder for a test's own files, as a user's would be: the temporary
+/// folder, unless that is in /nix, where nix-trek takes nothing for
+/// anybody's own (Nix's build sandbox on a Mac has it in
+/// /nix/var/nix/builds). Then /private/tmp, which that sandbox lets a
+/// build write to.
+pub fn scratch(tag: &str) -> std::path::PathBuf {
+    let tmp = std::env::temp_dir();
+    let tmp = match tmp.starts_with("/nix") {
+        true => std::path::PathBuf::from("/private/tmp"),
+        false => tmp,
+    };
+    tmp.join(format!("trek-{tag}-{}", std::process::id()))
+}
+
+/// `scratch`, made, as its real path, when it can pass for a folder only
+/// you can change, as nix-trek wants of a project's before a cleanup may
+/// take its link. `None` where nothing can: in Nix's build sandbox on
+/// Linux, `/` belongs to nobody.
+pub fn owned_scratch(tag: &str) -> Option<std::path::PathBuf> {
+    let dir = scratch(tag);
+    std::fs::create_dir_all(&dir).ok()?;
+    let dir = std::fs::canonicalize(dir).ok()?;
+    let probe = dir.join("probe");
+    let _ = std::fs::remove_file(&probe);
+    std::os::unix::fs::symlink("/nix/store/probe", &probe).ok()?;
+    let ok = crate::projects::removable(&probe.to_string_lossy());
+    let _ = std::fs::remove_file(&probe);
+    if !ok {
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    ok.then_some(dir)
+}
