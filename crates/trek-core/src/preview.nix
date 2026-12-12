@@ -24,35 +24,48 @@ let
     in
     if r.success then r.value else default;
   plain = s: builtins.unsafeDiscardStringContext "${s}";
-  # NixOS also takes a store path, given as a string: its name is what
-  # follows the hash.
   # A package whose name has no version, such as a wrapper made with
   # symlinkJoin ("chromium-libsecret"), is named with the version of what
-  # it wraps; failing that, with its store path's hash after a `#`, so
-  # that a change inside it is still a change.
-  versionOf = p: attempt "" (builtins.parseDrvName p.name).version;
+  # it wraps: the one whose name its own starts with ("chromium"), or the
+  # only one there is. Failing that, with its store path's hash after a
+  # `#`, so that a change inside it is still a change. Whatever goes wrong
+  # reading it (one of them is gone or refused) leaves its plain name.
+  parsed = name: builtins.parseDrvName name;
   named =
     p:
     let
-      wrapped = attempt [ ] (p.paths or [ ]) ++ (if p ? unwrapped then [ p.unwrapped ] else [ ]);
+      paths = p.paths or [ ];
+      wrapped =
+        (if builtins.isList paths then paths else [ ])
+        ++ (if p ? unwrapped then [ p.unwrapped ] else [ ]);
       # symlinkJoin keeps them as store paths, as strings.
-      inner = builtins.filter (v: v != "") (
-        map (
-          q:
-          if builtins.isAttrs q && q ? name then
-            versionOf q
-          else if builtins.isString q then
-            attempt "" (builtins.parseDrvName (storeName (plain q))).version
-          else
-            ""
-        ) wrapped
-      );
-      hash = attempt null (builtins.substring 11 8 (plain p.outPath));
+      nameOf =
+        q:
+        if builtins.isAttrs q && q ? name then
+          q.name
+        else if builtins.isString q then
+          storeName (plain q)
+        else
+          "";
+      inner = builtins.filter (n: n.version != "") (map (q: parsed (nameOf q)) wrapped);
+      startsWith = a: b: builtins.substring 0 (builtins.stringLength a) b == a;
+      own = builtins.filter (n: startsWith n.name p.name) inner;
+      versions = builtins.foldl' (
+        seen: n: if builtins.elem n.version seen then seen else seen ++ [ n.version ]
+      ) [ ] inner;
+      version =
+        if own != [ ] then
+          (builtins.head own).version
+        else if builtins.length versions == 1 then
+          builtins.head versions
+        else
+          null;
+      hash = if p ? outPath then builtins.substring 11 8 (plain p.outPath) else null;
     in
-    if versionOf p != "" then
+    if (parsed p.name).version != "" then
       p.name
-    else if inner != [ ] then
-      "${p.name}-${builtins.head inner}"
+    else if version != null then
+      "${p.name}-${version}"
     else if hash != null then
       "${p.name}#${hash}"
     else
@@ -62,7 +75,9 @@ let
     if whole && p ? outPath then
       [ (plain p.outPath) ]
     else if p ? name then
-      [ (named p) ]
+      [ (attempt p.name (named p)) ]
+    # NixOS also takes a store path, given as a string: its name is what
+    # follows the hash.
     else if builtins.isString p then
       [ (if whole then plain p else storeName (plain p)) ]
     else

@@ -1618,10 +1618,12 @@ An update is **your next generation**, so that's where it is: the row
 - **Packages are compared by name and version.** One whose name has no
   version, such as a wrapper made with `symlinkJoin` around chromium, is
   named with the version of what it wraps (`chromium-libsecret 145 →
-  146`). With nothing to go by, it carries its store path's hash, never
-  shown: a package you asked for whose hash changes is "changed inside";
-  NixOS's own scripts (`nixos-help`), which change with nearly every
-  update, aren't listed for it.
+  146`): the one its own name starts with, or the only version there is.
+  With nothing to go by, it carries its store path's hash, never shown: a
+  package your config lists whose hash changes is "changed inside"; what
+  NixOS or Home Manager add themselves (`nixos-help`, `hm-session-vars.sh`),
+  which change with nearly every update, isn't listed for it. Anything
+  that fails reading it leaves its plain name.
 - **Pure, as a rebuild is.** A flake's systems are read as
   `nixos-rebuild --flake` reads them, without `--impure`, so a config that
   reads files outside its flake fails here as it would there. Then it is

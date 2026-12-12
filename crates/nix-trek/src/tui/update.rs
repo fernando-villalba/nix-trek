@@ -856,6 +856,10 @@ pub fn change_card(
         _ if c.major() => {
             say("The first number changes, which often means something works differently.")
         }
+        (Some(old), Some(new)) if old.is_empty() && new.is_empty() => say(
+            "It has no version to compare, but what it's made of changes: a wrapper's \
+             program, or a script's shell, say.",
+        ),
         _ => {}
     }
     match c.yours {

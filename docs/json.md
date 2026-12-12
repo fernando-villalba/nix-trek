@@ -423,7 +423,7 @@ it would take.
 | `targets[].kind` | `latest` (of what you follow), `release` (a newer NixOS), `unstable` or `rebuild` |
 | `previewed`, `preview` | `null` when there was nothing to preview |
 | `outcome` | what the preview comes to: `would_not_build` (`problems` says why), `nothing` (a rebuild gives what is running, or an update the same packages), `listed` (what would change is listed) or `unnamed` (the system would change, but in nothing nix-trek can name: a user, a group or a startup script, say); `null` with no preview |
-| `changes[].old`, `.new` | `null`: not there before, or gone after |
+| `changes[].old`, `.new` | `null`: not there before, or gone after. Both `""`: it has no version, but what it's made of changes (a wrapper or a script your config lists) |
 | `preview.old_version`, `.new_version` | NixOS's version before and after, as `nixos-version` prints it: with `--rebuild` that's the system's label, which starts with any `system.nixos.tags` (`lxc-25.11…`) |
 | `preview.machine` | which of a flake's machines it is about; `null` with channels |
 | `changes[].origin` | what asks for it, as in `installed`; `null` when that isn't known |

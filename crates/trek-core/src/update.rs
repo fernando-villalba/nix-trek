@@ -928,18 +928,30 @@ pub(crate) fn compare(now: &Look, next: &Look, origins: Option<&Origins>) -> Pre
         let (a, b) = (old.get(name), new.get(name));
         let yours = yours(name);
         // Only a hash changed, of something with no version: worth saying
-        // for what you asked for (a wrapper of yours), not for NixOS's own
-        // scripts, which change with nearly every update.
+        // for what your config lists (a wrapper of yours), not for what
+        // NixOS or Home Manager add themselves (nixos-help,
+        // hm-session-vars.sh), which change with nearly every update.
         let hash_only = a.is_some() && b.is_some() && text(a) == text(b);
-        if a == b || hash_only && yours != Some(true) {
+        let asked = origins.and_then(|o| o.by.get(name)).is_some_and(|o| {
+            matches!(
+                o,
+                Origin::Listed { .. } | Origin::Switch { .. } | Origin::Module { .. }
+            )
+        });
+        if a == b || hash_only && !asked {
             p.same += 1;
             p.yours_same += usize::from(yours == Some(true));
             continue;
         }
+        // Said as "changed inside", whatever version both sides share.
+        let (old, new) = match hash_only {
+            true => (Some(String::new()), Some(String::new())),
+            false => (text(a), text(b)),
+        };
         p.changes.push(Change {
             name: name.clone(),
-            old: text(a),
-            new: text(b),
+            old,
+            new,
             yours,
             origin: origins.and_then(|o| o.by.get(name)).cloned(),
         });
@@ -1292,6 +1304,18 @@ mod tests {
         // NixOS's own script, not asked for: its hash changing isn't news.
         assert!(c("nixos-help").is_none());
         assert_eq!(p.changes.len(), 2);
+        // Nor Home Manager's own, though it's among a user's packages.
+        let (mut now, mut next) = (look("6.18.66", &[]), look("6.18.66", &[]));
+        now.user_packages = vec!["hm-session-vars.sh#aaaaaaaa".into()];
+        next.user_packages = vec!["hm-session-vars.sh#bbbbbbbb".into()];
+        let p = compare(&now, &next, Some(&o));
+        assert!(p.changes.iter().all(|c| c.name != "hm-session-vars.sh"));
+        // A version both share, and a hash on one side: changed inside.
+        let now = look("6.18.66", &["ns-1.2"]);
+        let next = look("6.18.66", &["ns-1.2", "ns#bbbbbbbb"]);
+        let p = compare(&now, &next, Some(&o));
+        let ns = &p.changes[0];
+        assert_eq!((ns.old.as_deref(), ns.new.as_deref()), (Some(""), Some("")));
     }
 
     #[test]
