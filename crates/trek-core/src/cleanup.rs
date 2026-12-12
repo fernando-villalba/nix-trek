@@ -565,7 +565,7 @@ fn plan_full(
         let s = if theirs.len() == 1 { "" } else { "s" };
         plan.steps.push(Step {
             kind: StepKind::RemoveLinks,
-            what: format!("let go of {of}: remove the link{s} to what was built"),
+            what: format!("remove the link{s} to what {of} built"),
             argv,
             sudo: false,
         });
@@ -968,6 +968,11 @@ mod tests {
             ]
         );
         assert_eq!(plan.steps[0].argv, ["rm".to_string(), link]);
+        // It reads as a sentence after "It couldn't".
+        assert_eq!(
+            plan.steps[0].what,
+            "remove the link to what /home/alice/src/moo built"
+        );
         assert!(!plan.steps[0].sudo);
         assert_eq!((plan.generations, plan.links), (1, 1));
         assert!(plan.bytes > without.bytes);
