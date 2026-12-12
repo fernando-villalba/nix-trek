@@ -191,9 +191,7 @@ impl Packages {
         let mut found: Vec<(u32, bool, usize, usize)> = Vec::new();
         let mut low = String::new();
         for i in 0..self.len() {
-            low.clear();
-            low.push_str(self.line(i));
-            low.make_ascii_lowercase();
+            lower(self.line(i), &mut low);
             if !words.iter().all(|w| low.contains(w)) {
                 continue;
             }
@@ -211,7 +209,8 @@ impl Packages {
         }
         found.sort_unstable();
         let hits = found.into_iter().filter_map(|(_, _, _, index)| {
-            let low = self.line(index).to_ascii_lowercase();
+            let mut low = String::new();
+            lower(self.line(index), &mut low);
             let (_, fit) = rank(&Package::parse(&low), &q, &words)?;
             let why = match fit {
                 Fit::Name => Why::Name,
@@ -227,6 +226,18 @@ impl Packages {
         });
         let hits = hits.collect();
         (hits, total)
+    }
+}
+
+/// `s` in lower case, as the query is: "LÖVE" is "löve". Most lines are
+/// ASCII, and lowering those is cheaper.
+fn lower(s: &str, into: &mut String) {
+    into.clear();
+    if s.is_ascii() {
+        into.push_str(s);
+        into.make_ascii_lowercase();
+    } else {
+        into.push_str(&s.to_lowercase());
     }
 }
 
@@ -787,6 +798,20 @@ mod tests {
         assert!(names(" ").is_empty());
         // A version is not a name.
         assert!(names("17.12").is_empty());
+    }
+
+    /// A list of these lines, after the sample's head.
+    fn of(lines: &[&str]) -> Packages {
+        let head = head_line("nixos-25.11", true, "");
+        Packages::new(format!("{head}\n{}\n", lines.join("\n"))).expect("well formed")
+    }
+
+    #[test]
+    fn capitals_with_accents_match() {
+        let l = of(&["love\tlove\t11.5\tlove\t\t\tGames built with LÖVE"]);
+        for q in ["LÖVE", "löve", "Löve"] {
+            assert_eq!(l.search(q, 10).1, 1, "{q}");
+        }
     }
 
     #[test]
