@@ -851,11 +851,22 @@ fn one_line(s: &str) -> String {
     printable(&s.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
+/// A package's name and version, as `preview.nix` and the running
+/// system give them. One without a version carries its store path's hash
+/// after a `#` instead, kept as its "version" so that a change inside it
+/// is one; it is never shown.
+fn versioned(p: &str) -> (String, String) {
+    match p.split_once('#') {
+        Some((name, hash)) => (package(name).0, format!("#{hash}")),
+        None => package(p),
+    }
+}
+
 pub(crate) fn compare(now: &Look, next: &Look, origins: Option<&Origins>) -> Preview {
     let by_name = |l: &Look| {
         let mut m: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         for p in l.packages.iter().chain(&l.user_packages) {
-            let (name, version) = package(p);
+            let (name, version) = versioned(p);
             m.entry(name).or_default().insert(version);
         }
         m
@@ -866,7 +877,7 @@ pub(crate) fn compare(now: &Look, next: &Look, origins: Option<&Origins>) -> Pre
             let known: Vec<&str> = v
                 .iter()
                 .map(|s| s.as_str())
-                .filter(|s| !s.is_empty())
+                .filter(|s| !s.is_empty() && !s.starts_with('#'))
                 .collect();
             known.join(", ")
         })
@@ -874,7 +885,7 @@ pub(crate) fn compare(now: &Look, next: &Look, origins: Option<&Origins>) -> Pre
     let users: BTreeSet<String> = [now, next]
         .iter()
         .flat_map(|l| &l.user_packages)
-        .map(|p| package(p).0)
+        .map(|p| versioned(p).0)
         .collect();
     let yours = |name: &str| {
         if users.contains(name) {
@@ -916,7 +927,11 @@ pub(crate) fn compare(now: &Look, next: &Look, origins: Option<&Origins>) -> Pre
     for name in names {
         let (a, b) = (old.get(name), new.get(name));
         let yours = yours(name);
-        if a == b {
+        // Only a hash changed, of something with no version: worth saying
+        // for what you asked for (a wrapper of yours), not for NixOS's own
+        // scripts, which change with nearly every update.
+        let hash_only = a.is_some() && b.is_some() && text(a) == text(b);
+        if a == b || hash_only && yours != Some(true) {
             p.same += 1;
             p.yours_same += usize::from(yours == Some(true));
             continue;
@@ -1236,6 +1251,47 @@ mod tests {
             packages: packages.iter().map(|p| p.to_string()).collect(),
             ..Look::default()
         }
+    }
+
+    #[test]
+    fn a_wrapper_without_a_version_still_changes() {
+        // preview.nix names a wrapper by what it wraps, or else by its hash.
+        let now = look(
+            "6.18.66",
+            &[
+                "chromium-libsecret-145.0",
+                "ns#aaaaaaaa",
+                "tool#cccccccc",
+                "nixos-help#dddddddd",
+            ],
+        );
+        let next = look(
+            "6.18.66",
+            &[
+                "chromium-libsecret-146.0",
+                "ns#bbbbbbbb",
+                "tool#cccccccc",
+                "nixos-help#eeeeeeee",
+            ],
+        );
+        let o = Origins {
+            by: [("ns", "packages.nix")]
+                .map(|(n, f)| (n.to_string(), Origin::Listed { file: f.into() }))
+                .into(),
+            ..Default::default()
+        };
+        let p = compare(&now, &next, Some(&o));
+        let c = |n: &str| p.changes.iter().find(|c| c.name == n);
+        let chromium = c("chromium-libsecret").unwrap();
+        assert_eq!(chromium.old.as_deref(), Some("145.0"));
+        assert_eq!(chromium.new.as_deref(), Some("146.0"));
+        // A hash is never shown: the change has no version to give.
+        let ns = c("ns").unwrap();
+        assert_eq!((ns.old.as_deref(), ns.new.as_deref()), (Some(""), Some("")));
+        assert!(c("tool").is_none());
+        // NixOS's own script, not asked for: its hash changing isn't news.
+        assert!(c("nixos-help").is_none());
+        assert_eq!(p.changes.len(), 2);
     }
 
     #[test]

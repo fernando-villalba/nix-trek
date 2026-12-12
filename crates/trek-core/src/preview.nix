@@ -26,12 +26,43 @@ let
   plain = s: builtins.unsafeDiscardStringContext "${s}";
   # NixOS also takes a store path, given as a string: its name is what
   # follows the hash.
+  # A package whose name has no version, such as a wrapper made with
+  # symlinkJoin ("chromium-libsecret"), is named with the version of what
+  # it wraps; failing that, with its store path's hash after a `#`, so
+  # that a change inside it is still a change.
+  versionOf = p: attempt "" (builtins.parseDrvName p.name).version;
+  named =
+    p:
+    let
+      wrapped = attempt [ ] (p.paths or [ ]) ++ (if p ? unwrapped then [ p.unwrapped ] else [ ]);
+      # symlinkJoin keeps them as store paths, as strings.
+      inner = builtins.filter (v: v != "") (
+        map (
+          q:
+          if builtins.isAttrs q && q ? name then
+            versionOf q
+          else if builtins.isString q then
+            attempt "" (builtins.parseDrvName (storeName (plain q))).version
+          else
+            ""
+        ) wrapped
+      );
+      hash = attempt null (builtins.substring 11 8 (plain p.outPath));
+    in
+    if versionOf p != "" then
+      p.name
+    else if inner != [ ] then
+      "${p.name}-${builtins.head inner}"
+    else if hash != null then
+      "${p.name}#${hash}"
+    else
+      p.name;
   names = builtins.concatMap (
     p:
     if whole && p ? outPath then
       [ (plain p.outPath) ]
     else if p ? name then
-      [ p.name ]
+      [ (named p) ]
     else if builtins.isString p then
       [ (if whole then plain p else storeName (plain p)) ]
     else

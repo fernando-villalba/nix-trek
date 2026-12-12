@@ -1605,6 +1605,13 @@ An update is **your next generation**, so that's where it is: the row
   `--no-write-lock-file` with a flake (`preview.nix`). Read-only: nothing
   is built (import from derivation reads only what is built already), no
   file of yours is written.
+- **Packages are compared by name and version.** One whose name has no
+  version, such as a wrapper made with `symlinkJoin` around chromium, is
+  named with the version of what it wraps (`chromium-libsecret 145 →
+  146`). With nothing to go by, it carries its store path's hash, never
+  shown: a package you asked for whose hash changes is "changed inside";
+  NixOS's own scripts (`nixos-help`), which change with nearly every
+  update, aren't listed for it.
 - **Pure, as a rebuild is.** A flake's systems are read as
   `nixos-rebuild --flake` reads them, without `--impure`, so a config that
   reads files outside its flake fails here as it would there. Then it is

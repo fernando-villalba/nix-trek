@@ -316,12 +316,17 @@ fn linked(path: &str, links: &[String]) -> bool {
 /// Store paths, or names, as names; only those of packages.
 fn package_names(paths: &[String]) -> Vec<String> {
     let names = paths.iter().map(|p| match p.starts_with("/nix/store/") {
-        true => name_of(base(p)),
-        false => p.as_str(),
+        true => (name_of(base(p)), base(p).get(..8)),
+        false => (p.as_str(), None),
     });
+    // One without a version, such as a wrapper made with symlinkJoin, is
+    // told apart by its hash, as `preview.nix` does.
     names
-        .filter(|n| is_package_name(n))
-        .map(String::from)
+        .filter(|(n, _)| is_package_name(n))
+        .map(|(n, hash)| match hash {
+            Some(h) if crate::history::package(n).1.is_empty() => format!("{n}#{h}"),
+            _ => n.to_string(),
+        })
         .collect()
 }
 
@@ -843,5 +848,17 @@ mod tests {
             ["basic.target".to_string(), tmpfiles.clone()].into()
         );
         assert_eq!(w.unstoppable, [tmpfiles].into());
+    }
+
+    #[test]
+    fn a_path_without_a_version_is_told_apart_by_its_hash() {
+        let paths = [
+            "/nix/store/aaaaaaaabbbbbbbbccccccccdddddddd-chromium-libsecret".to_string(),
+            "/nix/store/eeeeeeeeffffffffgggggggghhhhhhhh-git-2.51.2".to_string(),
+        ];
+        assert_eq!(
+            package_names(&paths),
+            ["chromium-libsecret#aaaaaaaa", "git-2.51.2"]
+        );
     }
 }
