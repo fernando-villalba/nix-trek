@@ -206,7 +206,8 @@ pub fn list_roots(sudo: Sudo) -> Result<Vec<Root>, String> {
 /// taking that for "no roots" would call the whole store garbage. Nothing at
 /// all can be true (a fresh machine).
 fn read_roots(text: &str, ctx: &Context) -> Result<Vec<Root>, String> {
-    let roots = parse_roots(text, ctx);
+    let mut roots = parse_roots(text, ctx);
+    roots.iter_mut().for_each(check_link);
     match text.lines().find(|l| !l.trim().is_empty()) {
         Some(first) if roots.is_empty() => Err(format!(
             "nix-store --gc --print-roots said something nix-trek can't read: {}",
@@ -264,6 +265,38 @@ fn unquote(s: &str) -> String {
             .replace("\\\\", "\\")
     } else {
         s.to_string()
+    }
+}
+
+/// A generation, or what runs or was booted, is only taken for one when its
+/// link really points where Nix said. Before Nix 2.35 a link's name with a
+/// line break in it printed as two lines, and the second could pass for any
+/// generation (another user's doing, to have a booted one deleted). Such a
+/// root is still a root, of a kind nobody can tell.
+fn check_link(root: &mut Root) {
+    use RootKind::*;
+    let generation = matches!(
+        root.kind,
+        SystemGeneration { .. }
+            | CurrentSystem
+            | BootedSystem
+            | ProfileGeneration { .. }
+            | ChannelsGeneration { .. }
+            | HomeManagerGeneration { .. }
+    );
+    if !generation {
+        return;
+    }
+    let link = Path::new(&root.link);
+    let points_there = match std::fs::read_link(link) {
+        Ok(to) => link.parent().unwrap_or(Path::new("/")).join(to) == Path::new(&root.target),
+        // Somebody else's: no telling, and no reason to doubt it.
+        Err(e) => e.kind() == std::io::ErrorKind::PermissionDenied,
+    };
+    if !points_there {
+        root.kind = RootKind::Other;
+        root.attribution = Attribution::Unknown;
+        root.current = false;
     }
 }
 
@@ -506,6 +539,32 @@ mod tests {
             home: Some("/home/alice".into()),
             read_proc: false,
         }
+    }
+
+    #[test]
+    fn a_generation_is_one_only_where_its_link_points() {
+        let dir = std::env::temp_dir().join(format!("trek-forged-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let real = format!("/nix/store/{}-real", "a".repeat(32));
+        let link = dir.join("profile-2-link");
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let link = link.to_string_lossy().into_owned();
+        let forged = format!("/nix/store/{}-forged", "b".repeat(32));
+        let mut r = classify(&link, forged, &ctx());
+        check_link(&mut r);
+        let mut ok = classify(&link, real, &ctx());
+        check_link(&mut ok);
+        // One that isn't there at all.
+        let mut gone = classify("/nowhere/profile-3-link", "/nix/store/x".into(), &ctx());
+        check_link(&mut gone);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(r.kind, RootKind::Other);
+        assert!(matches!(
+            ok.kind,
+            RootKind::ProfileGeneration { generation: 2, .. }
+        ));
+        assert_eq!(gone.kind, RootKind::Other);
     }
 
     #[test]
