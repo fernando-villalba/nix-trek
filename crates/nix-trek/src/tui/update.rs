@@ -37,6 +37,9 @@ pub struct Update {
     /// Goes up when the system changes: an answer about the one before is
     /// thrown away.
     round: u64,
+    /// `r` was pressed on another page while something was being worked
+    /// out: it starts over once nothing is.
+    stale: bool,
 }
 
 impl Update {
@@ -123,6 +126,24 @@ impl Update {
             ..Update::default()
         };
     }
+
+    /// Starts over, or, while something is being worked out, once it's
+    /// done: forgotten, Nix would go on working at it, and another could
+    /// start beside it.
+    pub fn reset_when_done(&mut self) {
+        if self.busy() {
+            self.stale = true;
+        } else {
+            self.reset();
+        }
+    }
+
+    /// Starts over if a reset waited for the work under way, now done.
+    fn catch_up(&mut self) {
+        if self.stale && !self.busy() {
+            self.reset();
+        }
+    }
 }
 
 pub enum Answer {
@@ -152,6 +173,7 @@ impl App {
     /// something newer the first time.
     pub fn open_next(&mut self) {
         self.push(View::Next);
+        self.update.catch_up();
         if self.update.check.is_none() {
             self.look_for_update();
         }
@@ -286,6 +308,11 @@ impl App {
                 self.update.reading = None;
                 self.update.read.push((name, p));
             }
+        }
+        // A reset that waited is done now, unless the page is on screen:
+        // what it shows stays until it's opened again.
+        if self.level().view != View::Next {
+            self.update.catch_up();
         }
         self.rebuild_rows();
         if self.level().view == View::Next {

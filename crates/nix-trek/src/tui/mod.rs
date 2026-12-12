@@ -1424,6 +1424,60 @@ mod tests {
         );
     }
 
+    /// Next with what there is to preview, and the first being read.
+    fn next_reading() -> (App, String) {
+        let mut a = next_app();
+        let check = trek_core::update::Check::sample();
+        answer(&mut a, update::Answer::Check(Ok(check)));
+        let at = a
+            .level()
+            .rows
+            .iter()
+            .position(|r| matches!(r, app::Row::Link(app::Link::Preview(_))));
+        a.move_to(at.unwrap());
+        press(&mut a, KeyCode::Enter);
+        assert!(a.update.busy());
+        let name = a.update.target().unwrap().name;
+        (a, name)
+    }
+
+    #[test]
+    fn a_refresh_elsewhere_reaches_next_once_the_work_is_done() {
+        let (mut a, name) = next_reading();
+        press(&mut a, KeyCode::Char('2'));
+        press(&mut a, KeyCode::Char('r'));
+        assert!(a.update.check.is_some());
+        answer(
+            &mut a,
+            update::Answer::Preview(name, Ok(trek_core::update::Preview::default())),
+        );
+        assert!(!a.update.busy() && a.update.check.is_none());
+        // Back on the page, it offers to look, as if for the first time.
+        press(&mut a, KeyCode::Char('3'));
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("→ check for updates "), "{s}");
+    }
+
+    #[test]
+    fn a_refresh_elsewhere_waits_while_next_is_on_screen() {
+        let (mut a, name) = next_reading();
+        press(&mut a, KeyCode::Char('2'));
+        press(&mut a, KeyCode::Char('r'));
+        press(&mut a, KeyCode::Char('3'));
+        // What arrives while you look stays on screen.
+        answer(
+            &mut a,
+            update::Answer::Preview(name, Ok(trek_core::update::Preview::default())),
+        );
+        assert!(a.update.check.is_some() && a.update.target().is_some());
+        // Opened again, the page looks for updates again.
+        press(&mut a, KeyCode::Esc);
+        press(&mut a, KeyCode::Up);
+        assert_eq!(a.selected_row(), Some(&app::Row::Link(app::Link::Next)));
+        press(&mut a, KeyCode::Enter);
+        assert!(a.update.busy() && a.update.target().is_none());
+    }
+
     fn answer(a: &mut App, x: update::Answer) {
         // The rounds so far: one, from opening the page.
         a.on_msg(app::Msg::Update(1, Box::new(x)));
