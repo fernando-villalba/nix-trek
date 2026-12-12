@@ -932,6 +932,14 @@ config; it never edits one (`c` has the command).
   by `rnix`) is dim and says "edited since". If the reading now fails, the
   kept one stays, as of then, under the error. It is only ever shown as of
   when it was read; the command line always reads now.
+- **What the files say, at once** (2026-12-12). With nothing kept (the
+  first time, or after a cache is cleared), the page opens on what the
+  files write, read with `rnix` in a moment: from the file the config
+  starts at, each file its `imports` (or a flake's `modules`) name by
+  path, each setting with its value as written, all dim, under "as your
+  files write it · Nix is reading it…". Nix's reading
+  replaces it. Files brought in any other way, and what anything comes
+  to, wait for Nix.
 - Names that start the same, two or more in a row, share a heading
   (`services.locate` over `enable` and `package`). Three were the rule
   first, which left a pair looking like two unrelated lines.

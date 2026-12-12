@@ -78,6 +78,121 @@ pub fn bindings(text: &str) -> HashMap<String, String> {
     out
 }
 
+/// What a module file sets, as written, before Nix has read it: each
+/// setting by its whole name, the line it starts on, and its value's first
+/// line. Only the module's own: not `let` bindings, `imports` or the
+/// options it declares; `config = { … }` counts as the settings in it.
+pub fn written(text: &str) -> Vec<(String, u32, String)> {
+    let starts: Vec<usize> = std::iter::once(0)
+        .chain(text.match_indices('\n').map(|(i, _)| i + 1))
+        .collect();
+    let line_of = |at: usize| starts.partition_point(|&s| s <= at) as u32;
+    let mut out = Vec::new();
+    let root = rnix::Root::parse(text).tree();
+    if let Some(set) = root.expr().and_then(module_body) {
+        settings_in(&set, "", &line_of, &mut out);
+    }
+    out
+}
+
+/// The set a module returns, past its arguments, `let … in` and `with`.
+fn module_body(e: Expr) -> Option<ast::AttrSet> {
+    match e {
+        Expr::AttrSet(s) => Some(s),
+        Expr::Lambda(l) => module_body(l.body()?),
+        Expr::LetIn(l) => module_body(l.body()?),
+        Expr::With(w) => module_body(w.body()?),
+        Expr::Paren(p) => module_body(p.expr()?),
+        _ => None,
+    }
+}
+
+fn settings_in(
+    set: &ast::AttrSet,
+    prefix: &str,
+    line_of: &dyn Fn(usize) -> u32,
+    out: &mut Vec<(String, u32, String)>,
+) {
+    use rnix::ast::HasEntry;
+    for a in set.attrpath_values() {
+        let Some(path) = a.attrpath() else { continue };
+        let own: String = path
+            .syntax()
+            .text()
+            .to_string()
+            .split_whitespace()
+            .collect();
+        let name = if prefix.is_empty() {
+            own.clone()
+        } else {
+            format!("{prefix}.{own}")
+        };
+        let first = own.split('.').next().unwrap_or("");
+        if prefix.is_empty() && matches!(first, "imports" | "options" | "_module" | "meta") {
+            continue;
+        }
+        match a.value() {
+            // `config = { … }`: what's in it is set at the top.
+            Some(Expr::AttrSet(inner)) if prefix.is_empty() && own == "config" => {
+                settings_in(&inner, "", line_of, out)
+            }
+            Some(Expr::AttrSet(inner)) if inner.rec_token().is_none() => {
+                settings_in(&inner, &name, line_of, out)
+            }
+            Some(v) => {
+                let text = v.syntax().text().to_string();
+                let first = text.lines().next().unwrap_or("").trim();
+                let more = text.lines().nth(1).is_some();
+                let value = if more {
+                    format!("{first} …")
+                } else {
+                    first.to_string()
+                };
+                out.push((name, line_of(a.syntax().text_range().start().into()), value));
+            }
+            None => {}
+        }
+    }
+}
+
+/// The files a Nix file brings in by path: the ones in its `imports`, and
+/// a flake's `modules`, relative to its folder.
+pub fn brought_in(text: &str, folder: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let root = rnix::Root::parse(text).tree();
+    let mut out = Vec::new();
+    for a in root
+        .syntax()
+        .descendants()
+        .filter_map(ast::AttrpathValue::cast)
+    {
+        let named = a.attrpath().map(|p| p.syntax().text().to_string());
+        if !matches!(named.as_deref(), Some("imports" | "modules")) {
+            continue;
+        }
+        let Some(list) = a.value().and_then(list_in) else {
+            continue;
+        };
+        for item in list.items() {
+            if let Expr::Path(p) = item {
+                let raw = p.syntax().text().to_string();
+                let path = match raw.strip_prefix("./") {
+                    Some(rest) => folder.join(rest),
+                    None if raw.starts_with('/') => raw.into(),
+                    None => folder.join(raw),
+                };
+                // A folder means its default.nix.
+                let path = if path.is_dir() {
+                    path.join("default.nix")
+                } else {
+                    path
+                };
+                out.push(path);
+            }
+        }
+    }
+    out
+}
+
 /// The list an expression is, through `with pkgs;` and brackets.
 fn list_in(e: Expr) -> Option<ast::List> {
     match e {
@@ -107,6 +222,25 @@ mod tests {
         // After letters wider than a byte.
         assert_eq!(l.lines(13, "e", 2), Some(vec![13, 14]));
         assert_eq!(Lists::of("not nix (").lines(1, "x", 1), None);
+    }
+
+    #[test]
+    fn a_module_says_what_it_sets_as_written() {
+        let text = "{ config, pkgs, ... }:\nlet x = 1; in\n{\n  imports = [ ./hw.nix ];\n  services.openssh = {\n    enable = true;\n    ports = [\n      22\n    ];\n  };\n  networking.hostName = \"pc\";\n  options.foo = 1;\n}\n";
+        let w = written(text);
+        let names: Vec<&str> = w.iter().map(|(n, _, _)| n.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "services.openssh.enable",
+                "services.openssh.ports",
+                "networking.hostName"
+            ]
+        );
+        assert_eq!(w[0], ("services.openssh.enable".into(), 6, "true".into()));
+        assert_eq!(w[1].2, "[ …");
+        let files = brought_in(text, std::path::Path::new("/etc/nixos"));
+        assert_eq!(files, [std::path::PathBuf::from("/etc/nixos/hw.nix")]);
     }
 
     #[test]

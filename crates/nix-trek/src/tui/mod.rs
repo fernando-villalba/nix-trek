@@ -3119,6 +3119,28 @@ mod tests {
     }
 
     #[test]
+    fn what_the_files_say_shows_until_nix_has_read_it() {
+        let mut a = app();
+        a.config = Some(trek_core::installed::Config::File);
+        press(&mut a, KeyCode::Char('5'));
+        let mut c = trek_core::config::sample();
+        c.written_only = true;
+        a.yours.read = Some(std::sync::Arc::new(c));
+        a.yours.reading = true;
+        a.rebuild_rows();
+        let s = render(&mut a, 137, 41);
+        assert!(
+            s.contains("as your files write it · Nix is reading it"),
+            "{s}"
+        );
+        a.on_msg(app::Msg::Settings(Box::new(
+            Ok(trek_core::config::sample()),
+        )));
+        let s = render(&mut a, 137, 41);
+        assert!(!s.contains("as your files write it"), "{s}");
+    }
+
+    #[test]
     fn headings_and_long_lists_open_and_close() {
         let mut a = app();
         a.config = Some(trek_core::installed::Config::File);

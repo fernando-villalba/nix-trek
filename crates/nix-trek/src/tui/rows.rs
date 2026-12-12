@@ -640,12 +640,18 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, at: usize) -> Line<'a> {
             match cx.app.yours.read.as_ref().and_then(|c| c.setting(*f, *i)) {
                 Some((file, s)) => {
                     let page = &cx.app.yours;
-                    let edited = page.read.as_ref().and_then(|c| c.edited.as_ref());
-                    let edited = edited.is_some_and(|e| e.contains(&(*f, *i)));
+                    let c = page.read.as_ref();
+                    let written = c.is_some_and(|c| c.written_only);
+                    let edited = c.and_then(|c| c.edited.as_ref());
+                    let unsure = match (written, edited.is_some_and(|e| e.contains(&(*f, *i)))) {
+                        (true, _) => Some(""),
+                        (false, true) => Some("edited since"),
+                        (false, false) => None,
+                    };
                     let fold = super::config::long_list(s).then(|| {
                         cx.app.filtered() || page.is_open(file, &s.name, s.value.items.len())
                     });
-                    super::config::row(t, s, *said, fold, edited, w)
+                    super::config::row(t, s, *said, fold, unsure, w)
                 }
                 None => Line::default(),
             }

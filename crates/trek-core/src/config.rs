@@ -25,6 +25,10 @@ pub struct YourConfig {
     /// Which of a flake's machines this is: the one named, the host's, or a
     /// flake's only one when none was named. `None` without a flake.
     pub machine: Option<String>,
+    /// Only what the files say, read before Nix has (`written`): names,
+    /// lines and values as written; nothing of what they come to.
+    #[serde(skip)]
+    pub written_only: bool,
     /// Kept from an earlier run (`kept`): the settings an edit since may
     /// have changed, by file and place. `None` for a reading made now.
     #[serde(skip)]
@@ -697,6 +701,87 @@ pub fn kept(config: &Config) -> Option<(YourConfig, u64)> {
     Some((c, k.at))
 }
 
+/// What your files say, read in a moment, before Nix has read the config:
+/// from the file it starts at, each file its `imports` (or a flake's
+/// `modules`) name by path, and each setting as written. Nothing of what
+/// they come to, nor of files brought in any other way: it's only to show
+/// while Nix reads it, and says so.
+pub fn written(config: &Config) -> Option<YourConfig> {
+    let (start, dir) = match config {
+        Config::File => {
+            let start = std::env::var_os("NIXOS_CONFIG")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| "/etc/nixos/configuration.nix".into());
+            let start = if start.is_dir() {
+                start.join("default.nix")
+            } else {
+                start
+            };
+            (start, "/etc/nixos".to_string())
+        }
+        Config::Flake { dir, .. } => {
+            let folder = crate::flake::folder(dir).ok().flatten()?;
+            let d = folder.to_string_lossy().into_owned();
+            (folder.join("flake.nix"), d)
+        }
+    };
+    let mut todo = vec![start];
+    let mut seen: Vec<PathBuf> = Vec::new();
+    let mut files = Vec::new();
+    while let Some(path) = todo.pop() {
+        if seen.contains(&path) || seen.len() >= 100 {
+            continue;
+        }
+        seen.push(path.clone());
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let folder = path.parent().unwrap_or(Path::new("/"));
+        let mut more = crate::syntax::brought_in(&text, folder);
+        more.reverse();
+        todo.extend(more);
+        // flake.nix isn't a module: only what it brings in is.
+        let module = path.file_name().is_none_or(|n| n != "flake.nix");
+        let found = if module {
+            crate::syntax::written(&text)
+        } else {
+            Vec::new()
+        };
+        let settings: Vec<Setting> = found
+            .into_iter()
+            .map(|(name, line, value)| Setting {
+                name,
+                line: Some(line),
+                value: Value {
+                    kind: "written".into(),
+                    text: value,
+                    ..Value::default()
+                },
+                on: true,
+                sure: true,
+                ..Setting::default()
+            })
+            .collect();
+        let (name, _) = place(&path.to_string_lossy(), "", &dir);
+        files.push(File {
+            name,
+            changed: changed(&path),
+            path,
+            text,
+            settings,
+        });
+    }
+    let files: Vec<File> = files
+        .into_iter()
+        .filter(|f| !f.settings.is_empty())
+        .collect();
+    (!files.is_empty()).then(|| YourConfig {
+        files,
+        written_only: true,
+        ..YourConfig::default()
+    })
+}
+
 /// The settings an edit since it was read may have changed: in a file
 /// whose text isn't as it was, each whose binding reads otherwise now, or
 /// that can't be found to tell (set with `let`, `inherit` or a function).
@@ -841,6 +926,7 @@ fn assemble(r: Read, dir: &str) -> YourConfig {
         problem: None,
         machine: r.machine,
         edited: None,
+        written_only: false,
         began: None,
         ended: None,
     };
@@ -1038,6 +1124,7 @@ pub fn sample() -> YourConfig {
         problem: None,
         machine: None,
         edited: None,
+        written_only: false,
         began: None,
         ended: None,
     };
@@ -1242,6 +1329,7 @@ mod tests {
             problem: None,
             machine: None,
             edited: None,
+            written_only: false,
             began: None,
             ended: None,
         };

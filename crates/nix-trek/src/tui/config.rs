@@ -187,11 +187,17 @@ impl App {
                 self.yours.read = Some(Arc::new(k));
                 self.yours.kept_at = Some(at);
                 self.rebuild_rows();
+            } else if let Some(w) = self.config.as_ref().and_then(trek_core::config::written) {
+                // Nothing kept: what the files say, until Nix has read them.
+                self.yours.read = Some(Arc::new(w));
+                self.rebuild_rows();
             }
         }
         // And read now, which replaces it.
         let c = &self.yours;
-        let unread = c.read.is_none() || c.kept_at.is_some() && c.tried.is_none();
+        // Nothing, or only what was kept or what the files say.
+        let provisional = c.kept_at.is_some() || c.read.as_ref().is_some_and(|r| r.written_only);
+        let unread = c.read.is_none() || provisional && c.tried.is_none();
         if free && unread && c.error.is_none() {
             self.read_settings();
         }
@@ -381,6 +387,15 @@ impl App {
 /// closed; a filter looks in all of them.
 pub fn rows(page: &Page, has_config: bool, ask: bool, fold: bool) -> Vec<Row> {
     let mut rows = Vec::new();
+    if page.read.as_ref().is_some_and(|c| c.written_only) {
+        rows.push(Row::Note(match page.reading {
+            true => "as your files write it · Nix is reading it…".into(),
+            false => "as your files write it: Nix hasn't read it".into(),
+        }));
+        if !page.reading && page.error.is_none() {
+            rows.push(Row::Link(Link::ReadConfig));
+        }
+    }
     if let Some(at) = page.kept_at {
         let ago = ago(now().saturating_sub(at));
         rows.push(Row::Note(match page.reading {
@@ -526,14 +541,15 @@ pub fn name_width(w: usize) -> usize {
 
 /// "networking.useDHCP        off". The first `said` of its name are in the
 /// heading above it. `fold`: a list that opens, and whether it is open.
-/// `edited`: shown as kept from an earlier run, and an edit since may have
-/// changed it: dim, and said, until it's read again.
+/// `unsure`: not what it comes to now, so dim, with what to say of it: an
+/// edit since a kept reading may have changed it ("edited since"), or it's
+/// only as written, before Nix has read it ("").
 pub fn row(
     t: &Theme,
     s: &Setting,
     said: usize,
     fold: Option<bool>,
-    edited: bool,
+    unsure: Option<&'static str>,
     w: usize,
 ) -> Line<'static> {
     let col = name_width(w);
@@ -580,14 +596,16 @@ pub fn row(
     let gap = col.saturating_sub(path.width() + last.width()).max(2);
     let room = w.saturating_sub(indent.width() + path.width() + last.width() + gap);
     let style = match s.idle {
-        None if !edited => Style::default(),
+        None if unsure.is_none() => Style::default(),
         _ => t.muted(),
     };
     let value = cut(&short, room);
-    let tag = match (edited, s.as_normal) {
-        (true, _) => "  edited since",
-        (false, true) => "  as normal",
-        (false, false) => "",
+    let tag = match (unsure, s.as_normal) {
+        (Some(""), _) => "",
+        (Some("edited since"), _) => "  edited since",
+        (Some(_), _) => "",
+        (None, true) => "  as normal",
+        (None, false) => "",
     };
     let tag = match value.width() + tag.width() <= room {
         true => tag,
@@ -1173,13 +1191,13 @@ mod tests {
         let s = &mut c.files[0].settings[0];
         s.name = "systemd.services.systemd-oomd.serviceConfig.WatchdogSec".into();
         let said = "systemd.services.".len();
-        let line = row(&t, s, said, None, false, 48).to_string();
+        let line = row(&t, s, said, None, None, 48).to_string();
         assert!(
             line.contains("systemd-oomd.serviceConfig.WatchdogSec"),
             "{line}"
         );
         // Where even that doesn't fit, the start stays.
-        let line = row(&t, s, said, None, false, 34).to_string();
+        let line = row(&t, s, said, None, None, 34).to_string();
         assert!(
             line.contains("systemd-oomd.") && line.contains("…WatchdogSec"),
             "{line}"
