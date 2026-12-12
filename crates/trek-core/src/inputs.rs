@@ -91,7 +91,16 @@ impl Flake {
         let Config::Flake { dir, .. } = config else {
             return None;
         };
-        let dir = PathBuf::from(dir);
+        let problem = |e: String| Flake {
+            dir: PathBuf::from(dir),
+            problem: Some(e),
+            ..Flake::default()
+        };
+        let dir = match crate::flake::folder(dir) {
+            Ok(Some(found)) => found,
+            Ok(None) => return Some(problem(format!("{dir} isn't a folder on this machine"))),
+            Err(e) => return Some(problem(e)),
+        };
         let text = std::fs::read_to_string(dir.join("flake.nix")).unwrap_or_default();
         let lock = std::fs::read_to_string(dir.join("flake.lock"));
         let parsed = match lock {
@@ -399,6 +408,33 @@ mod tests {
             Some("inputs.tool.inputs.nixpkgs.follows = \"nixpkgs\";")
         );
         assert_eq!(f.worries(), 2);
+    }
+
+    #[test]
+    fn a_flake_given_by_a_folder_in_it_is_read_from_its_own_folder() {
+        let tmp = std::env::temp_dir().join(format!("trek-inputs-up-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join("hosts")).unwrap();
+        std::fs::write(tmp.join("flake.nix"), "{ inputs.nixpkgs.url = \"x\"; }").unwrap();
+        let lock = r#"{"root": "root", "nodes": {
+            "root": {"inputs": {"nixpkgs": "nixpkgs"}},
+            "nixpkgs": {"original": {"type": "github", "owner": "NixOS", "repo": "nixpkgs"},
+                "locked": {"type": "github", "owner": "NixOS", "repo": "nixpkgs", "rev": "abc1234"}}}}"#;
+        std::fs::write(tmp.join("flake.lock"), lock).unwrap();
+        let at = |dir: &Path| Config::Flake {
+            dir: dir.to_string_lossy().into_owned(),
+            name: "h".into(),
+            exact: true,
+        };
+        let f = Flake::read(&at(&tmp.join("hosts"))).unwrap();
+        assert_eq!(f.dir, std::fs::canonicalize(&tmp).unwrap());
+        assert_eq!((f.problem, f.inputs.len()), (None, 1));
+        assert!(f.text.contains("nixpkgs"));
+        // With no flake.nix at all, it says so.
+        std::fs::remove_file(tmp.join("flake.nix")).unwrap();
+        let f = Flake::read(&at(&tmp.join("hosts"))).unwrap();
+        assert!(f.problem.unwrap().starts_with("there is no flake.nix in"));
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[test]
