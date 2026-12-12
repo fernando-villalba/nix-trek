@@ -1228,6 +1228,11 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_help_names_the_schema_there_is() {
+        assert!(HELP.contains(&format!("(schema {})", report::SCHEMA)));
+    }
+
+    #[test]
     fn a_side_output_says_how_to_ask_about_its_package() {
         let l = trek_core::fixture::with_a_side_output();
         let Resolved::Found {

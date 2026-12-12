@@ -740,9 +740,34 @@ fn channel(sys: &System) -> &'static str {
 pub struct Way {
     /// What kind of way: "try it", "keep it", "in your config".
     pub group: &'static str,
-    pub label: &'static str,
+    pub kind: WayKind,
     pub shown: Shown,
 }
+
+/// What a way to get a package does: its menu label, and its `kind` in
+/// the JSON (docs/json.md), which mustn't change with the label.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WayKind {
+    Run,
+    Shell,
+    Profile,
+    Config,
+}
+
+impl WayKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            WayKind::Run => "run",
+            WayKind::Shell => "shell",
+            WayKind::Profile => "profile",
+            WayKind::Config => "config",
+        }
+    }
+}
+
+/// What a line for a config changes: nothing until a rebuild.
+const CONFIG: &str = "nothing yet: it's a line for your config, and the next rebuild installs it";
 
 /// Every way to get a package, the least lasting first. `command`: the one
 /// you were looking for. `rebuild`: what rebuilds this machine's NixOS
@@ -756,8 +781,6 @@ pub fn ways(
     const STORE: &str = "downloads it into the store; once nothing needs it, a cleanup takes it \
                          away again";
     const KEEP: &str = "adds it to your profile, as a new generation";
-    const CONFIG: &str =
-        "nothing yet: it's a line for your config, and the next rebuild installs it";
     let (attr, flakes) = (p.attr, sys.nix_command_enabled && sys.flakes_enabled);
     // "Yes, non-free software too", for one command.
     let (allow, impure) = match p.unfree() {
@@ -770,7 +793,7 @@ pub fn ways(
     };
     let old_attr = quote(attr);
     let mut out = Vec::new();
-    let mut add = |group, label, changes, shown: Shown| {
+    let mut add = |group, kind, changes, shown: Shown| {
         let mut shown = Shown {
             changes: Some(changes),
             ..shown
@@ -786,11 +809,7 @@ pub fn ways(
                     .push(part("--impure", "lets Nix see that setting"));
             }
         }
-        out.push(Way {
-            group,
-            label,
-            shown,
-        });
+        out.push(Way { group, kind, shown });
     };
     let old = Some("your Nix config hasn't turned on flakes, so these are the older commands");
     // The one looked for, else the main one, else one called like the
@@ -828,12 +847,12 @@ pub fn ways(
             )];
             shown(c, None, just, parts)
         };
-        add("run it, without installing", "run", STORE, shown);
+        add("run it, without installing", WayKind::Run, STORE, shown);
     }
     let shell = "Opens a shell that has it. Leave the shell and it's gone.";
     add(
         "open a shell that has it, without installing",
-        "shell",
+        WayKind::Shell,
         STORE,
         {
             match flakes {
@@ -854,7 +873,7 @@ pub fn ways(
     );
 
     let keep = "Installs it for you, until you remove it.";
-    add("install it, just for you", "profile", KEEP, {
+    add("install it, just for you", WayKind::Profile, KEEP, {
         match profile_add(sys) {
             Some(add) => {
                 let c = format!("{allow}nix profile {add}{impure} {from}");
@@ -892,7 +911,12 @@ pub fn ways(
             ));
         }
         let line = format!("{option} = [ {pkgs} ];");
-        add(group, "config", CONFIG, shown(line, None, what, parts));
+        add(
+            group,
+            WayKind::Config,
+            CONFIG,
+            shown(line, None, what, parts),
+        );
     };
     const LIST: &str = "the packages you have asked for. If your config has this list already, \
                         put only the name in it: Nix refuses a second one in the same file";
@@ -921,9 +945,9 @@ pub fn ways(
     out
 }
 
-/// Whether a "command" is really a line for a config.
+/// Whether a "command" is really a line for a config, as `ways` makes.
 pub fn is_config(s: &Shown) -> bool {
-    s.command.as_ref().is_some_and(|c| c.ends_with("];"))
+    s.changes == Some(CONFIG)
 }
 
 /// Seeing what an update would change, and making it: each with a heading
@@ -1498,6 +1522,21 @@ pub fn cleanup(step: &crate::cleanup::Step) -> Shown {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn way_kinds_are_the_four_documented() {
+        let all = [
+            WayKind::Run,
+            WayKind::Shell,
+            WayKind::Profile,
+            WayKind::Config,
+        ];
+        let json: Vec<String> = all
+            .iter()
+            .map(|k| serde_json::to_string(k).unwrap())
+            .collect();
+        assert_eq!(json, ["\"run\"", "\"shell\"", "\"profile\"", "\"config\""]);
+    }
 
     fn sys(enabled: bool) -> System {
         System {

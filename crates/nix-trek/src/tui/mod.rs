@@ -663,6 +663,13 @@ fn escape(s: ratatui::style::Style) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_menu_names_the_schema_there_is() {
+        let s = menu::script("status --json".into(), "x");
+        let schema = format!("(schema {})", trek_core::report::SCHEMA);
+        assert!(s.parts[0].meaning.contains(&schema));
+    }
     use app::Tab;
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;

@@ -1354,8 +1354,7 @@ pub struct FindPackage {
 
 #[derive(Debug, Serialize)]
 pub struct FindInstall {
-    /// `run`, `shell`, `profile` or `config`.
-    pub kind: &'static str,
+    pub kind: crate::commands::WayKind,
     pub how: String,
     pub command: String,
 }
@@ -1445,7 +1444,7 @@ pub fn find_doc(l: &Loaded, list: Option<&crate::nixpkgs::Packages>, query: &str
                 .into_iter()
                 .filter_map(|w| {
                     Some(FindInstall {
-                        kind: w.label,
+                        kind: w.kind,
                         how: w.group.into(),
                         command: w.shown.command?,
                     })

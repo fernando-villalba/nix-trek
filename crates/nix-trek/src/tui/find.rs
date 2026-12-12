@@ -150,7 +150,7 @@ impl App {
             .into_iter()
             .map(|w| MenuItem {
                 group: w.group.into(),
-                label: w.label,
+                label: w.kind.label(),
                 shown: w.shown,
             })
             .collect();
