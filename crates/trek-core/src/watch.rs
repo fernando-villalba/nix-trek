@@ -9,8 +9,11 @@
 //! Running programs come and go without leaving a trace here; their roots
 //! are re-read on refresh, and views show when they were read.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
+
+use crate::roots::Root;
 
 /// When something last changed, and its size; `None` if it isn't there.
 type Stat = Option<(SystemTime, u64)>;
@@ -24,11 +27,26 @@ type Stat = Option<(SystemTime, u64)>;
 pub struct Fingerprint {
     store: Vec<Stat>,
     roots: Vec<Stat>,
+    /// Profiles found by the last reading, anywhere: their links and folders.
+    profiles: BTreeMap<PathBuf, Stat>,
+}
+
+impl Fingerprint {
+    /// Profiles the watcher has only now begun to follow are taken as they
+    /// are now: they weren't watched while it read. The rest stay as they
+    /// were before, so a change during the reading still counts.
+    pub fn follow_new(&mut self, now: &Fingerprint) {
+        for (p, s) in &now.profiles {
+            self.profiles.entry(p.clone()).or_insert(*s);
+        }
+        self.profiles.retain(|p, _| now.profiles.contains_key(p));
+    }
 }
 
 pub struct Watcher {
     paths: Vec<PathBuf>,
     roots: Vec<PathBuf>,
+    profiles: BTreeSet<PathBuf>,
 }
 
 impl Watcher {
@@ -44,21 +62,44 @@ impl Watcher {
                 "/nix/var/nix/profiles/per-user/{user}"
             )));
         }
-        if let Some(home) = std::env::var_os("HOME") {
-            paths.push(PathBuf::from(home).join(".local/state/nix/profiles"));
+        // Where Nix keeps a new profile of yours: XDG_STATE_HOME, else
+        // ~/.local/state.
+        let state = std::env::var_os("XDG_STATE_HOME")
+            .map(PathBuf::from)
+            .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/state")));
+        if let Some(state) = state.filter(|s| s.is_absolute()) {
+            paths.push(state.join("nix/profiles"));
         }
         Watcher {
             paths,
             roots: vec![PathBuf::from("/nix/var/nix/gcroots")],
+            profiles: BTreeSet::new(),
         }
+    }
+
+    /// Watches every profile a reading found, wherever it is (`nix-env -p`,
+    /// root's, `nixos-rebuild -p`): a switch or rollback there changes its
+    /// link and nothing else.
+    pub fn follow(&mut self, roots: &[Root]) {
+        self.profiles = roots
+            .iter()
+            .filter(|r| crate::report::generation_of(&r.kind).is_some())
+            .filter_map(|r| crate::roots::profile_of(&r.link))
+            .flat_map(|p| {
+                let p = Path::new(p);
+                [p.to_path_buf(), p.parent().unwrap_or(p).to_path_buf()]
+            })
+            .collect();
     }
 
     pub fn fingerprint(&self) -> Fingerprint {
         let mut roots = stat_all(&self.roots);
         roots.extend(auto_root_targets());
+        let profiles: Vec<PathBuf> = self.profiles.iter().cloned().collect();
         Fingerprint {
             store: stat_all(&self.paths),
             roots,
+            profiles: profiles.iter().cloned().zip(stat_all(&profiles)).collect(),
         }
     }
 }
@@ -104,6 +145,44 @@ fn targets_in(targets: &[PathBuf]) -> Vec<Stat> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_profile_found_by_a_reading_is_watched_from_then_on() {
+        let at = |n: u64| Some((SystemTime::UNIX_EPOCH, n));
+        let fp = |profiles: &[(&str, u64)]| Fingerprint {
+            store: vec![at(1)],
+            roots: vec![at(1)],
+            profiles: profiles
+                .iter()
+                .map(|(p, n)| (PathBuf::from(p), at(*n)))
+                .collect(),
+        };
+        // Taken before the reading, which found /p.
+        let mut seen = fp(&[]);
+        seen.follow_new(&fp(&[("/p", 1)]));
+        assert_eq!(seen, fp(&[("/p", 1)]));
+        // Then it's switched: that's a change.
+        assert_ne!(seen, fp(&[("/p", 2)]));
+        // One already watched that changed while it read still counts.
+        let mut seen = fp(&[("/p", 1)]);
+        seen.follow_new(&fp(&[("/p", 2)]));
+        assert_ne!(seen, fp(&[("/p", 2)]));
+    }
+
+    #[test]
+    fn a_profile_anywhere_is_followed() {
+        let root =
+            |link: &str| crate::roots::classify(link, "/nix/store/x".into(), &Default::default());
+        let mut w = Watcher::new(Path::new("/nowhere/db.sqlite"));
+        w.follow(&[
+            root("/home/me/proj/my-shell-2-link"),
+            root("/home/me/result"),
+        ]);
+        let want: BTreeSet<PathBuf> = ["/home/me/proj/my-shell", "/home/me/proj"]
+            .map(PathBuf::from)
+            .into();
+        assert_eq!(w.profiles, want);
+    }
 
     #[test]
     fn links_nix_tidies_away_are_no_change() {

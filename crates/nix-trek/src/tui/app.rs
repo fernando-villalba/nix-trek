@@ -800,6 +800,10 @@ impl App {
                                 return;
                             }
                         }
+                        self.watcher.follow(&l.roots);
+                        if let Some(fp) = &mut self.last_fp {
+                            fp.follow_new(&self.watcher.fingerprint());
+                        }
                         let l = Arc::new(l);
                         self.name_selections();
                         let before = self

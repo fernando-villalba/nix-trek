@@ -943,7 +943,7 @@ fn run_cleanup(plan: &trek_core::cleanup::Plan) -> ExitCode {
 
 /// `status --watch`: one document now, then another after each change.
 fn watch_status(run: &Run) -> ExitCode {
-    let watcher = Watcher::new(&run.opts.db_path);
+    let mut watcher = Watcher::new(&run.opts.db_path);
     let mut last = None;
     loop {
         let mut fp = watcher.fingerprint();
@@ -961,6 +961,8 @@ fn watch_status(run: &Run) -> ExitCode {
                         print!("{}", cli::status(&l, &run.painter, run.plain));
                         println!("{}", "─".repeat(40));
                     }
+                    watcher.follow(&l.roots);
+                    fp.follow_new(&watcher.fingerprint());
                 }
                 Err(e) => {
                     let _ = run.fail("load", &e);
