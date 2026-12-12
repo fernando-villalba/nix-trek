@@ -19,6 +19,8 @@ printf -v cmd '%q ' "$@"
 if [ $shell = 1 ]; then
   cmd="nix develop --quiet --command $cmd"
 fi
+printf -v dir '%q' "/mnt/mac$ROOT"
 tflag=()
 [ -t 0 ] && [ -t 1 ] && tflag=(-t)
-exec orb -m "$VM" "${tflag[@]}" bash -lc "cd /mnt/mac$ROOT && $cmd"
+# macOS's bash 3.2 calls an empty array unset under `set -u`.
+exec orb -m "$VM" ${tflag[@]+"${tflag[@]}"} bash -lc "cd $dir && $cmd"
