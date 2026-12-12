@@ -1327,7 +1327,9 @@ through the CLI, and still well under a second through SQLite.
   filled it.
 - **Store location:** `/nix/var/nix/db/db.sqlite` is the default, not an
   assumption: `--db` / `NIX_TREK_DB` points elsewhere. A non-default
-  `/nix/store` directory is not supported yet.
+  `/nix/store` directory is not supported yet: a store whose paths are
+  somewhere else is refused by both readers ("this store is at …"), not
+  read as if its paths were in /nix/store.
 - **Prove it in tests.** One test runs both backends on the VM and checks
   that they agree, so a schema change shows up as a red test, not a wrong
   number on screen.

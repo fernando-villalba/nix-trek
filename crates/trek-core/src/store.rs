@@ -353,7 +353,7 @@ impl Snapshot {
         // Nix waits on its own lock, never on readers, so a short read is safe.
         conn.execute_batch("PRAGMA query_only = 1; PRAGMA busy_timeout = 2000;")
             .map_err(|e| format!("cannot configure database: {e}"))?;
-        read_database(&conn).map_err(|e| format!("cannot read database: {e}"))
+        read_database(&conn).map_err(|e| e.to_string())
     }
 
     // --- nix command ------------------------------------------------------
@@ -462,7 +462,56 @@ fn base_of(path: &str) -> &str {
         .unwrap_or(path)
 }
 
-fn read_database(conn: &rusqlite::Connection) -> rusqlite::Result<Snapshot> {
+/// Why a database couldn't be read.
+#[derive(Debug)]
+enum ReadError {
+    Sql(rusqlite::Error),
+    /// Its store isn't at /nix/store, which nix-trek doesn't read.
+    Elsewhere(String),
+}
+
+impl From<rusqlite::Error> for ReadError {
+    fn from(e: rusqlite::Error) -> Self {
+        ReadError::Sql(e)
+    }
+}
+
+impl From<rusqlite::types::FromSqlError> for ReadError {
+    fn from(e: rusqlite::types::FromSqlError) -> Self {
+        ReadError::Sql(e.into())
+    }
+}
+
+impl std::fmt::Display for ReadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            ReadError::Sql(e) => write!(f, "cannot read database: {e}"),
+            ReadError::Elsewhere(path) => f.write_str(&elsewhere(folder_of(path))),
+        }
+    }
+}
+
+/// A store path's place, if it is somewhere else than /nix/store, and so
+/// would be taken for a path there with a made-up hash.
+fn outside_the_store(path: &str) -> bool {
+    path.starts_with('/')
+        && !path
+            .strip_prefix(STORE_DIR)
+            .is_some_and(|r| r.starts_with('/'))
+}
+
+/// What to say of a store whose paths are in `dir`, not /nix/store.
+fn elsewhere(dir: &str) -> String {
+    let dir = crate::roots::printable(dir);
+    format!("this store is at {dir}; nix-trek reads only a store at {STORE_DIR}")
+}
+
+/// The folder a store path is in.
+fn folder_of(path: &str) -> &str {
+    path.rsplit_once('/').map_or(path, |(dir, _)| dir)
+}
+
+fn read_database(conn: &rusqlite::Connection) -> Result<Snapshot, ReadError> {
     // One short transaction: a consistent view, released straight away so the
     // write-ahead log can be checkpointed.
     let tx = conn.unchecked_transaction()?;
@@ -491,6 +540,9 @@ fn read_database(conn: &rusqlite::Connection) -> rusqlite::Result<Snapshot> {
         while let Some(row) = rows.next()? {
             let id = row.get::<_, i64>(0)? as usize;
             let path = row.get_ref(1)?.as_str()?;
+            if outside_the_store(path) {
+                return Err(ReadError::Elsewhere(path.to_string()));
+            }
             let nar: Option<i64> = row.get(2)?;
             let reg: Option<i64> = row.get(3)?;
             let deriver = row.get_ref(4)?.as_str_or_null()?;
@@ -562,6 +614,11 @@ pub fn parse_path_info_json(bytes: &[u8]) -> Result<Vec<RawPath>, String> {
     use serde_json::Value;
     let v: Value =
         serde_json::from_slice(bytes).map_err(|e| format!("bad JSON from nix path-info: {e}"))?;
+    // Format 2 says where the store is; the others give whole paths.
+    let dir = v.get("storeDir").and_then(Value::as_str);
+    if let Some(dir) = dir.filter(|d| *d != STORE_DIR) {
+        return Err(elsewhere(dir));
+    }
     let record = |name: &str, obj: &Value| -> Option<RawPath> {
         let obj = obj.as_object()?;
         // Text, or since format 3 an object.
@@ -606,6 +663,9 @@ pub fn parse_path_info_json(bytes: &[u8]) -> Result<Vec<RawPath>, String> {
                     if item.get("valid").and_then(Value::as_bool) == Some(false) {
                         continue;
                     }
+                    if outside_the_store(path) {
+                        return Err(elsewhere(folder_of(path)));
+                    }
                     out.extend(record(path, item));
                 }
             }
@@ -616,6 +676,9 @@ pub fn parse_path_info_json(bytes: &[u8]) -> Result<Vec<RawPath>, String> {
                 _ => map,
             };
             for (path, info) in entries {
+                if outside_the_store(path) {
+                    return Err(elsewhere(folder_of(path)));
+                }
                 // Invalid paths come back as null.
                 out.extend(record(path, info));
             }
@@ -698,6 +761,39 @@ mod tests {
             format!("{}: unknown Nix database schema 7", name(&hosts))
         );
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_store_somewhere_else_is_refused_not_misread() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch(&format!(
+            "CREATE TABLE ValidPaths (id integer primary key, path text, hash text,
+               registrationTime integer, deriver text, narSize integer, ultimate integer,
+               sigs text, ca text);
+             INSERT INTO ValidPaths VALUES
+               (1, '/home/u/alt/store/{}-f1', '', 0, NULL, 1, 0, '', '');",
+            "a".repeat(32)
+        ))
+        .unwrap();
+        let said = "this store is at /home/u/alt/store; nix-trek reads only a store at /nix/store";
+        assert_eq!(read_database(&conn).err().unwrap().to_string(), said);
+        let f1 = format!("/home/u/alt/store/{}-f1", "a".repeat(32));
+        let format1 = format!(r#"{{"{f1}": {{"narSize": 1}}}}"#);
+        assert_eq!(
+            parse_path_info_json(format1.as_bytes()).err().unwrap(),
+            said
+        );
+        let old = format!(r#"[{{"path": "{f1}", "narSize": 1}}]"#);
+        assert_eq!(parse_path_info_json(old.as_bytes()).err().unwrap(), said);
+        let format2 = r#"{"version": 2, "storeDir": "/home/u/alt/store", "info": {}}"#;
+        assert_eq!(
+            parse_path_info_json(format2.as_bytes()).err().unwrap(),
+            said
+        );
+        let here = r#"{"version": 2, "storeDir": "/nix/store", "info": {}}"#;
+        assert!(parse_path_info_json(here.as_bytes()).unwrap().is_empty());
+        // Nor is /nix/storefront the store.
+        assert!(outside_the_store("/nix/storefront/x") && !outside_the_store("/nix/store/x"));
     }
 
     /// A database with Nix's own schema, as far as we read it.
