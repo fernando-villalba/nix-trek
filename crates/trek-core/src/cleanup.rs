@@ -451,8 +451,21 @@ impl Step {
             .collect()
     }
 
-    /// The command as you would type it.
+    /// The command as you would type it, to be shown: a control character
+    /// in a name is shown as `?` (`printable`).
     pub fn command(&self) -> String {
+        printable(&self.typed())
+    }
+
+    /// The command to paste into a shell, if it can be: not when a name in
+    /// it has a control character, which a terminal may act on or drop as
+    /// it's pasted, so the command would name another file.
+    pub fn to_paste(&self) -> Option<String> {
+        let odd = self.argv.iter().any(|a| a.chars().any(char::is_control));
+        (!odd).then(|| self.typed())
+    }
+
+    fn typed(&self) -> String {
         let mut words: Vec<String> = self
             .argv
             .iter()
@@ -464,7 +477,7 @@ impl Step {
             words[0] = crate::commands::quote(&at.to_string_lossy());
         }
         let sudo = if self.sudo { "sudo " } else { "" };
-        printable(&format!("{sudo}{}", words.join(" ")))
+        format!("{sudo}{}", words.join(" "))
     }
 }
 
@@ -1519,6 +1532,26 @@ mod tests {
             sudo: false,
             by_path: false,
         }
+    }
+
+    #[test]
+    fn a_name_with_a_control_character_is_shown_but_not_pasted() {
+        let rm = |link: &str| Step {
+            kind: StepKind::RemoveLinks,
+            what: String::new(),
+            argv: vec!["rm".into(), link.into()],
+            sudo: false,
+            by_path: false,
+        };
+        let tab = rm("/home/me/tab\tx/result");
+        assert_eq!(tab.command(), "rm '/home/me/tab?x/result'");
+        // Pasted, it would name `tab?x`, or the terminal would act on it.
+        assert_eq!(tab.to_paste(), None);
+        let odd = rm("/home/me/it's ünï/result");
+        assert_eq!(
+            odd.to_paste().as_deref(),
+            Some(r#"rm '/home/me/it'"'"'s ünï/result'"#)
+        );
     }
 
     #[test]

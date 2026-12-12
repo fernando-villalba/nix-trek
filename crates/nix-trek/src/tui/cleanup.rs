@@ -348,9 +348,18 @@ impl App {
                 }
                 KeyCode::Char('c') => {
                     // Pasted, each line runs only if the one before worked.
-                    let all: Vec<String> = plan.steps.iter().map(|s| s.command()).collect();
-                    let copied = super::clipboard::copy(&all.join(" &&\n"));
-                    self.toast(copied.said("the commands"));
+                    let all: Option<Vec<String>> =
+                        plan.steps.iter().map(|s| s.to_paste()).collect();
+                    match all {
+                        Some(all) => {
+                            let copied = super::clipboard::copy(&all.join(" &&\n"));
+                            self.toast(copied.said("the commands"));
+                        }
+                        None => self.toast(
+                            "not copied: a name in them has a control character, which a paste can't carry"
+                                .into(),
+                        ),
+                    }
                 }
                 KeyCode::Esc | KeyCode::Char('n' | 'q') => self.cleaning = None,
                 _ => {}
