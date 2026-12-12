@@ -2862,6 +2862,30 @@ mod tests {
     }
 
     #[test]
+    fn off_nixos_a_system_generations_page_command_is_its_own_profiles() {
+        // nix-darwin: system generations, and others' profiles.
+        let mut l = trek_core::fixture::loaded();
+        l.system.nixos = false;
+        l.system.os = "macos".into();
+        let mut a = App::new_with(l, Theme::new(true, true));
+        a.rebuild_rows();
+        press(&mut a, KeyCode::Char('3'));
+        let at = a.level().rows.iter().position(|r| {
+            let app::Row::Gen(g) = r else { return false };
+            a.history[g.profile].name == "system"
+        });
+        a.move_to(at.unwrap());
+        press(&mut a, KeyCode::Char('c'));
+        let items = a.command.take().unwrap().items;
+        let page = items.iter().find(|i| i.label == "page").unwrap();
+        let page = page.shown.command.as_deref().unwrap();
+        assert_eq!(
+            page,
+            "nix profile history --profile /nix/var/nix/profiles/system"
+        );
+    }
+
+    #[test]
     fn off_nixos_there_is_no_config_page_nor_help_about_one() {
         let mut l = trek_core::fixture::loaded();
         l.system.nixos = false;

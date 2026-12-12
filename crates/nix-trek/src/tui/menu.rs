@@ -62,11 +62,13 @@ pub(super) fn shown_for(app: &App) -> Option<Shown> {
 }
 
 /// The profile behind a kind of root (`/nix/var/nix/profiles/system` for
-/// `system-3-link`), preferring the current generation's.
+/// `system-3-link`), preferring a current generation's, and yours.
 pub(super) fn profile_of(d: &Loaded, c: Category) -> Option<String> {
+    use trek_core::roots::RootKind;
     let mut roots: Vec<&trek_core::roots::Root> =
         d.roots.iter().filter(|r| r.kind.category() == c).collect();
-    roots.sort_by_key(|r| !r.current);
+    let yours = |r: &&trek_core::roots::Root| matches!(&r.kind, RootKind::ProfileGeneration { profile, .. } if profile == "your profile");
+    roots.sort_by_key(|r| (!r.current, !yours(r)));
     roots.iter().find_map(|r| {
         let stem = r.link.strip_suffix("-link")?;
         let (profile, n) = stem.rsplit_once('-')?;
@@ -290,9 +292,11 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
     }
 
     // The page.
-    // Not the system's, beside a generation of something else.
+    // Beside a generation of a profile, that profile's list. On NixOS the
+    // system's is nixos-rebuild's, which is the page's own.
     let other = |g: &GenRow| {
-        let p = app.history.get(g.profile).filter(|p| p.name != "system")?;
+        let p = app.history.get(g.profile);
+        let p = p.filter(|p| p.name != "system" || !sys.nixos)?;
         let it = p.generations.get(g.index)?;
         Some((p, &d.roots[it.root].kind))
     };
