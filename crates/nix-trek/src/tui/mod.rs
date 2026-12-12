@@ -2917,6 +2917,18 @@ mod tests {
     }
 
     #[test]
+    fn a_filtered_heading_says_how_many_under_it_match() {
+        let mut a = app();
+        press(&mut a, KeyCode::Char('2'));
+        press(&mut a, KeyCode::Char('/'));
+        typed(&mut a, "firefox");
+        press(&mut a, KeyCode::Enter);
+        assert!(a.level().view == app::View::Installed);
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("1 match ·"), "{s}");
+    }
+
+    #[test]
     fn a_filter_of_spaces_is_no_filter() {
         let mut a = app();
         press(&mut a, KeyCode::Char('2'));
@@ -2940,7 +2952,7 @@ mod tests {
         press(&mut a, KeyCode::Backspace);
         press(&mut a, KeyCode::Backspace);
         let s = render(&mut a, 137, 41);
-        for want in ["/ Firefox█", "1 match", "system ─", "◉ 2", "type to filter"] {
+        for want in ["/ Firefox█", "system  1 match", "◉ 2", "type to filter"] {
             assert!(s.contains(want), "{want}:\n{s}");
         }
         assert!(!s.contains("alice's profile"), "{s}");
