@@ -2437,6 +2437,9 @@ mod tests {
         assert!(a.cleaning.is_none());
         let s = render(&mut a, 137, 41);
         assert!(s.contains("can't clean up"), "{s}");
+        // Nor a map of all that would go: the whole store.
+        assert!(!s.contains("everything that would go"), "{s}");
+        assert!(a.page_map().is_none());
     }
 
     #[test]

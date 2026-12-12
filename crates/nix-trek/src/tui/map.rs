@@ -91,6 +91,10 @@ impl App {
                     ),
                     self.store_map().to_vec(),
                 ),
+                // Not knowing what Nix keeps, nothing is known to go: no
+                // cleanup, and no map of "everything".
+                View::Cleanup if trek_core::cleanup::refusal(&d).is_some() => return None,
+                View::Garbage if d.roots_error.is_some() => return None,
                 View::Cleanup => one("everything that would go".into(), plan),
                 View::Garbage => one("all the garbage".into(), mask(&|m| m == 0)),
                 View::Shared => one("everything shared".into(), mask(&|m| m.count_ones() > 1)),
