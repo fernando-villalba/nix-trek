@@ -292,7 +292,25 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
         let indent = hanging(&l);
         wrap_line(l, w, indent)
     });
-    let lines: Vec<Line> = lines.collect();
+    let mut lines: Vec<Line> = lines.collect();
+    let room = inner.height as usize;
+    if lines.len() > room {
+        lines.truncate(room);
+        // A heading or a gap with nothing under it says nothing.
+        let heading = |l: &Line| l.spans.iter().all(|s| s.style == t.heading());
+        while lines.last().is_some_and(|l| l.width() == 0 || heading(l)) {
+            lines.pop();
+        }
+        // On the frame, as the lists say so.
+        let more = Line::from(Span::styled(" ↓ more ", t.muted())).right_aligned();
+        let bottom = Rect {
+            x: area.x + 1,
+            y: area.bottom().saturating_sub(1),
+            width: area.width.saturating_sub(2),
+            height: 1,
+        };
+        f.render_widget(Paragraph::new(more), bottom);
+    }
     f.render_widget(Paragraph::new(lines), inner);
 }
 

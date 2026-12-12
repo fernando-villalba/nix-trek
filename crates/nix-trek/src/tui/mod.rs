@@ -2214,6 +2214,17 @@ mod tests {
     }
 
     #[test]
+    fn an_inspector_cut_short_says_there_is_more() {
+        let mut a = app();
+        press(&mut a, KeyCode::Char('3'));
+        press(&mut a, KeyCode::Down);
+        let s = render(&mut a, 100, 20);
+        assert!(s.contains("↓ more"), "{s}");
+        let tall = render(&mut a, 100, 60);
+        assert!(!tall.contains("↓ more"), "{tall}");
+    }
+
+    #[test]
     fn the_headers_warnings_are_read_whole_at_every_width() {
         let mut l = trek_core::fixture::loaded();
         l.roots_error = Some("cannot connect to the daemon".into());
