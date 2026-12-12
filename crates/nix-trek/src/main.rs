@@ -623,23 +623,37 @@ fn your_config(run: &Run, fetch: bool) -> ExitCode {
     let Some(config) = trek_core::installed::find_config(run.settings.get("flake"), nixos) else {
         return run.fail("no_config", &no_config(nixos, READING));
     };
+    // From flake.lock alone: there even when Nix can't read the config.
+    let flake = trek_core::inputs::Flake::read(&config);
     run.progress("reading your config: this can take a few seconds…");
     let read = trek_core::config::read_config_with(&config, fetch);
     let read = read.map_err(|e| with_fetch(e, "config"));
-    let read = read.map(|yours| report::ConfigDoc {
-        schema: report::SCHEMA,
-        nix_trek_version: report::VERSION,
-        generated_at: trek_core::load::now(),
-        flake: trek_core::inputs::Flake::read(&config),
-        config: yours,
-    });
     run.progress("");
     match read {
-        Ok(doc) => {
+        Ok(yours) => {
+            let doc = report::ConfigDoc {
+                schema: report::SCHEMA,
+                nix_trek_version: report::VERSION,
+                generated_at: trek_core::load::now(),
+                flake,
+                config: yours,
+            };
             run.print(&doc, || cli::config(&doc, &run.painter, run.plain));
             ExitCode::SUCCESS
         }
-        Err(e) => run.fail("config", &format!("couldn't read your config: {e}")),
+        Err(e) => {
+            let mut extra = serde_json::Map::new();
+            if let Some(f) = &flake {
+                if run.json {
+                    let f = serde_json::to_value(f).unwrap_or_default();
+                    extra.insert("flake".into(), f);
+                } else if !run.plain {
+                    say(&cli::flake(f, &run.painter));
+                }
+            }
+            let e = format!("couldn't read your config: {e}");
+            fail_with(run.json, "config", &e, extra, 1)
+        }
     }
 }
 

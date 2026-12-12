@@ -532,7 +532,7 @@ What each file of your NixOS config sets.
 | `problem` | why part of it can't be read, when the rest could; `missing` says which part |
 | `machine` | which of a flake's `nixosConfigurations` was read: the one named, the host's, or the flake's only one when none was named; `null` without a flake |
 | `settings[].home` | whose Home Manager sets it; `null` for NixOS. Its options are under `home-manager.users.<name>.` in `options` |
-| `flake` | `null` without one; `problem` says why there are no inputs |
+| `flake` | `null` without one; `problem` says why there are no inputs. It comes from flake.lock alone, so when the config can't be read, the `config` error has it too (`error.flake`) |
 | `options.*.off` | the switch above it that is off (`services.nginx.enable` for `services.nginx.virtualHosts`), so what it sets does nothing; otherwise `null` |
 | `inputs[].worry` | `ended` (a NixOS release that gets no more updates), `old` (a nixpkgs from over 60 days ago) or `null` |
 | `copies` | what there are several versions of, when an input brought one in (several of your own alone aren't listed); `instead` is the line for flake.nix that makes do with yours |

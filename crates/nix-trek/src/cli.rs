@@ -941,42 +941,49 @@ pub fn compare(doc: &report::CompareDoc, p: &Painter, plain: bool) -> String {
     o
 }
 
+/// What a flake is made from, as `config` prints it before the settings.
+pub fn flake(f: &trek_core::inputs::Flake, p: &Painter) -> String {
+    let mut o = String::new();
+    use trek_core::inputs::Worry;
+    let _ = writeln!(
+        o,
+        "{}",
+        p.paint(Token::Heading, "what your flake is made from")
+    );
+    if let Some(problem) = &f.problem {
+        let _ = writeln!(o, "  {problem}");
+    }
+    for i in &f.inputs {
+        let mut about: Vec<String> = i.branch.iter().cloned().collect();
+        let age = |d| trek_core::format::ago(trek_core::load::now().saturating_sub(d));
+        about.extend(i.date.map(age));
+        let mut about = about.join(" · ");
+        if let Some(w) = i.worry {
+            let w = match w {
+                Worry::Ended => "  ▲ gets no more updates",
+                Worry::Old => "  ▲ hasn't been updated for a while",
+            };
+            about.push_str(&p.paint(Token::Warn, w));
+        }
+        let _ = writeln!(o, "  {}  {about}", pad(&ellipsize(&i.name, 24), 24));
+    }
+    for c in &f.copies {
+        let s = format!("  ▲ {} versions of {}", c.all.len(), c.what);
+        let _ = writeln!(o, "{}", p.paint(Token::Warn, s));
+        for line in c.all.iter().filter_map(|c| c.instead.as_ref()) {
+            let _ = writeln!(o, "    to make do with yours: {line}");
+        }
+    }
+    o.push('\n');
+    o
+}
+
 /// What each file of your config sets.
 pub fn config(doc: &report::ConfigDoc, p: &Painter, plain: bool) -> String {
     let c = &doc.config;
     let mut o = String::new();
     if let Some(f) = doc.flake.as_ref().filter(|_| !plain) {
-        use trek_core::inputs::Worry;
-        let _ = writeln!(
-            o,
-            "{}",
-            p.paint(Token::Heading, "what your flake is made from")
-        );
-        if let Some(problem) = &f.problem {
-            let _ = writeln!(o, "  {problem}");
-        }
-        for i in &f.inputs {
-            let mut about: Vec<String> = i.branch.iter().cloned().collect();
-            let age = |d| trek_core::format::ago(trek_core::load::now().saturating_sub(d));
-            about.extend(i.date.map(age));
-            let mut about = about.join(" · ");
-            if let Some(w) = i.worry {
-                let w = match w {
-                    Worry::Ended => "  ▲ gets no more updates",
-                    Worry::Old => "  ▲ hasn't been updated for a while",
-                };
-                about.push_str(&p.paint(Token::Warn, w));
-            }
-            let _ = writeln!(o, "  {}  {about}", pad(&ellipsize(&i.name, 24), 24));
-        }
-        for c in &f.copies {
-            let s = format!("  ▲ {} versions of {}", c.all.len(), c.what);
-            let _ = writeln!(o, "{}", p.paint(Token::Warn, s));
-            for line in c.all.iter().filter_map(|c| c.instead.as_ref()) {
-                let _ = writeln!(o, "    to make do with yours: {line}");
-            }
-        }
-        o.push('\n');
+        o.push_str(&flake(f, p));
     }
     let names = c.files.iter().flat_map(|f| &f.settings);
     let w = names.map(|s| s.name.width()).max().unwrap_or(0).min(48);
