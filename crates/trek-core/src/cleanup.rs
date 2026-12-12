@@ -876,8 +876,17 @@ impl Job {
                 let cut = self.stopping() && step.kind == StepKind::Collect;
                 return Err(fail(cut, e));
             }
-            if let Some(d) = menu.filter(|_| step.kind == StepKind::BootMenu) {
-                menu_caught_up(d);
+            if step.kind == StepKind::BootMenu {
+                // GRUB's installer renames its new menu into place without
+                // flushing it. On a FAT /boot a power cut before the kernel
+                // writes it out leaves a broken or old menu, the old one
+                // listing what the next step deletes: so it goes to disk
+                // before that step, and before the note says it's done.
+                // SAFETY: sync takes nothing and can't fail.
+                unsafe { libc::sync() };
+                if let Some(d) = menu {
+                    menu_caught_up(d);
+                }
             }
             if let Some(d) = collect {
                 let _ = std::fs::remove_file(d.join(COLLECTING));
