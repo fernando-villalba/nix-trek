@@ -1887,7 +1887,16 @@ mod tests {
 
     #[test]
     fn the_roots_list_can_name_hidden_programs() {
+        // Not where Nix can't name them, even for root (macOS).
         let mut a = app();
+        to_roots(&mut a);
+        let s = render(&mut a, 137, 41);
+        assert!(!s.contains("name hidden programs"), "{s}");
+        // Where it can read /proc (Linux).
+        let mut l = trek_core::fixture::loaded();
+        l.ctx.read_proc = true;
+        let mut a = App::new_with(l, Theme::new(true, true));
+        a.rebuild_rows();
         to_roots(&mut a);
         let s = render(&mut a, 137, 41);
         assert!(s.contains("name hidden programs"), "{s}");

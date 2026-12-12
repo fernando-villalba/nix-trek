@@ -284,7 +284,7 @@ fn space(d: &Loaded) -> Listing {
 fn all_roots(d: &Loaded, sh: Option<&Sharing>, limit: usize) -> Listing {
     let a = &d.analysis;
     let mut rows = Vec::new();
-    if d.hidden_roots() > 0 {
+    if d.hidden_roots() > 0 && d.can_name_programs() {
         rows.push(Row::Link(Link::ShowPrograms));
     }
     // Hundreds of them, freeing nothing: a page of their own.
@@ -375,7 +375,7 @@ fn category(d: &Loaded, c: Category, limit: usize) -> Listing {
         empty("no roots of this kind")
     } else {
         let (mut rows, truncated) = cap(rows, limit);
-        if c == Category::RunningPrograms && d.hidden_roots() > 0 {
+        if c == Category::RunningPrograms && d.hidden_roots() > 0 && d.can_name_programs() {
             rows.insert(0, Row::Link(Link::ShowPrograms));
         }
         (rows, truncated)

@@ -256,10 +256,13 @@ pub fn status(l: &Loaded, p: &Painter, plain: bool) -> String {
     }
     let mut roots_line = plural(st.roots.total as u64, "root", "roots");
     if st.roots.hidden > 0 {
+        let sudo = match l.can_name_programs() {
+            true => format!(" {}", p.paint(Token::Muted, "(--sudo names them)")),
+            false => String::new(),
+        };
         roots_line.push_str(&format!(
-            " · {} in use right now, by programs Nix doesn't name {}",
+            " · {} in use right now, by programs Nix doesn't name{sudo}",
             count(st.roots.hidden as u64),
-            p.paint(Token::Muted, "(--sudo names them)")
         ));
     }
     let _ = writeln!(o, "{}   {}", h("ROOTS"), roots_line);

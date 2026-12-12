@@ -243,7 +243,13 @@ pub fn limits(l: &Loaded) -> Vec<Limit> {
     if hidden > 0 {
         out.push(Limit::HiddenRoots {
             count: hidden,
-            fix: "run with sudo to name the programs (nix-trek asks for sudo for this one query only)",
+            fix: match l.can_name_programs() {
+                true => {
+                    "run with sudo to name the programs (nix-trek asks for sudo for this one query \
+                     only)"
+                }
+                false => "Nix can't name running programs on this system, even with sudo",
+            },
         });
     }
     if let Some(r) = &l.snapshot.fallback_reason {

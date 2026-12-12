@@ -269,10 +269,15 @@ fn root(d: &Loaded) -> Topic {
         yours.push_str(" One is your current system, so a cleanup never deletes it.");
     }
     p.push(yours);
-    if d.hidden_roots() > 0 {
+    if d.hidden_roots() > 0 && d.can_name_programs() {
         p.push(format!(
             "{} of them are hidden: running programs Nix won't name without sudo. The \
              list of roots, under space, can name them.",
+            count(d.hidden_roots() as u64)
+        ));
+    } else if d.hidden_roots() > 0 {
+        p.push(format!(
+            "{} of them are running programs, which Nix can't name here.",
             count(d.hidden_roots() as u64)
         ));
     }

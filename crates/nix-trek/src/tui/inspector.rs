@@ -550,7 +550,7 @@ pub(super) fn verdict(d: &Loaded, i: usize) -> String {
             "A dev shell, kept so that it opens at once. It's made again when you need it. x adds it to a cleanup.".into()
         }
         RootKind::RunningProgram => {
-            if roots.iter().any(|r| r.hidden) {
+            if roots.iter().any(|r| r.hidden) && d.can_name_programs() {
                 "In use by a running program; freed once it exits. The list of roots, under space, can say which: it takes sudo."
                     .into()
             } else {
@@ -630,7 +630,8 @@ pub(super) fn holder_card<'a>(t: &Theme, d: &Loaded, i: usize, w: usize) -> Vec<
     ]);
     for &r in h.roots.iter().take(6) {
         let root = &d.roots[r];
-        let link = match root.hidden {
+        // `{censored}`, or what Nix says on macOS even to root: `{lsof}`.
+        let link = match root.link.starts_with('{') {
             true => "a running program, which Nix doesn't name".into(),
             false => tilde(&root.link, &d.ctx),
         };

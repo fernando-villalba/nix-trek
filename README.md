@@ -76,7 +76,8 @@ selected row.
 
 Nix hides from normal users which running program holds a path. Pass
 `--sudo` (or "name hidden programs" in the app's list of roots) to name them: only `nix-store --gc
---print-roots` runs elevated, never nix-trek itself.
+--print-roots` runs elevated, never nix-trek itself. On Linux only: on macOS
+Nix doesn't name them even to root.
 
 Searching nixpkgs takes a list of what is in it, which nix-trek downloads
 (12 MB, with `curl`) when you ask it to, and offers again after a week.

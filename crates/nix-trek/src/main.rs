@@ -59,7 +59,7 @@ OPTIONS
   --yes             cleanup only: don't ask
   --update          find only: get the latest list of nixpkgs first (12 MB)
   --watch           status only: print again whenever the store, roots or profiles change
-  --sudo            read GC roots with sudo, to name the running programs Nix hides
+  --sudo            read GC roots with sudo, to name the running programs Nix hides (Linux)
   --color <when>    auto, always or never                 [NIX_TREK_COLOR]
   --source <from>   auto, database or nix                  [NIX_TREK_SOURCE]
   --db <path>       Nix's database                          [NIX_TREK_DB]

@@ -41,6 +41,13 @@ impl Loaded {
     pub fn hidden_roots(&self) -> usize {
         self.roots.iter().filter(|r| r.hidden).count()
     }
+
+    /// Whether sudo can name the programs Nix hides: Nix only names them
+    /// where it can read `/proc` (Linux). On macOS, even as root, it says
+    /// `{lsof}`.
+    pub fn can_name_programs(&self) -> bool {
+        self.ctx.read_proc
+    }
 }
 
 impl Loaded {
