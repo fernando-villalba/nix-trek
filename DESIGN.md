@@ -73,7 +73,9 @@ These are the product:
    some ignore), it says that, and the dialog stays open so the command
    can still be read. Over SSH, the far machine's pbcopy or wl-copy isn't
    used. In GNU screen, which passes no such request on and prints a long
-   one over the app, the terminal isn't asked.
+   one over the app, the terminal isn't asked. Only STY says it's screen:
+   tmux often sets TERM to screen as well, and over ssh or under sudo
+   neither STY nor TMUX comes along, so there the terminal is still asked.
 
 ### Closures and roots: what must be covered
 

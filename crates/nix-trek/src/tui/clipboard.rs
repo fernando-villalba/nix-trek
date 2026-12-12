@@ -56,7 +56,10 @@ struct Place {
     ssh: bool,
     tmux: bool,
     /// GNU screen, which neither passes OSC 52 on nor keeps a long one
-    /// whole (it prints the rest over the app).
+    /// whole (it prints the rest over the app). Only STY says so: tmux
+    /// often sets TERM to screen too, and TMUX is lost over ssh and under
+    /// sudo, so TERM can't tell them apart. Where STY is lost the same
+    /// way, the terminal is still asked.
     screen: bool,
 }
 
@@ -67,14 +70,13 @@ impl Place {
 
     fn from_env(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> Place {
         let set = |v: &str| var(v).is_some_and(|s| !s.is_empty());
-        let term = var("TERM").unwrap_or_default();
         let tmux = set("TMUX");
         Place {
             wayland: set("WAYLAND_DISPLAY"),
             x11: set("DISPLAY"),
             ssh: set("SSH_CONNECTION") || set("SSH_TTY"),
             tmux,
-            screen: !tmux && (set("STY") || term.to_string_lossy().starts_with("screen")),
+            screen: !tmux && set("STY"),
         }
     }
 
@@ -242,10 +244,21 @@ mod tests {
                 found.map(|(_, x)| x.into())
             })
         };
-        assert!(place(&[("STY", "1.pts-0.host")]).screen);
-        assert!(place(&[("TERM", "screen.xterm-256color")]).screen);
+        let screen = [("STY", "1.pts-0.host"), ("TERM", "screen.xterm-256color")];
+        assert!(place(&screen).screen);
         // tmux calls itself screen too.
         assert!(!place(&[("TERM", "screen-256color"), ("TMUX", "/tmp/t,1,0")]).screen);
+        // ssh from a tmux pane: TERM comes along, TMUX doesn't.
+        let ssh = [
+            ("TERM", "screen-256color"),
+            ("SSH_CONNECTION", "10.0.0.2 50000 10.0.0.1 22"),
+            ("SSH_TTY", "/dev/pts/3"),
+        ];
+        assert!(!place(&ssh).screen);
+        // sudo nix-trek in tmux: sudo keeps TERM and drops TMUX.
+        let sudo = [("TERM", "tmux-256color"), ("SUDO_USER", "me")];
+        assert!(!place(&sudo).screen);
+        assert!(!place(&[("TERM", "screen-256color"), ("SUDO_USER", "me")]).screen);
         assert!(!place(&[("TERM", "xterm-256color")]).screen);
     }
 
