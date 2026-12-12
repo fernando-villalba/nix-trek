@@ -2760,6 +2760,32 @@ mod tests {
     }
 
     #[test]
+    fn what_a_path_needs_sorts_by_its_columns() {
+        let mut a = app();
+        press(&mut a, KeyCode::Char('3'));
+        press(&mut a, KeyCode::Enter);
+        assert!(matches!(a.level().view, app::View::Needs(_)));
+        let toast = |a: &App| a.toast.as_ref().unwrap().0.clone();
+        let with_deps = |a: &App| -> Vec<u64> {
+            let deps = a.level().rows.iter().filter_map(|r| match r {
+                app::Row::Dep(d) => Some(d.closure_bytes),
+                _ => None,
+            });
+            deps.collect()
+        };
+        press(&mut a, KeyCode::Char('o'));
+        assert_eq!(toast(&a), "sorted by size with deps");
+        let sizes = with_deps(&a);
+        assert!(
+            sizes.len() > 1 && sizes.is_sorted_by(|x, y| x >= y),
+            "{sizes:?}"
+        );
+        press(&mut a, KeyCode::Char('o'));
+        press(&mut a, KeyCode::Char('o'));
+        assert_eq!(toast(&a), "sorted by what only it brings in");
+    }
+
+    #[test]
     fn the_roots_list_can_name_hidden_programs() {
         // Not where Nix can't name them, even for root (macOS).
         let mut a = app();

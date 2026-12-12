@@ -691,7 +691,8 @@ Nothing found: Enter searches everything for the same words. Esc clears it.
 - Not on Clean up: what is ticked out of sight would still be deleted. Not
   on home or Space, which are short.
 - `o` sorts: Installed by name, size or where it comes from; roots by what
-  they free, size with deps or name; lists of paths by size or name. Not
+  they free, size with deps or name; what a path needs by what only it
+  brings in, size with deps or name; other lists of paths by size or name. Not
   Generations (by date) or Config (as written): their order means something.
 - A list cut short at 500 rows is filtered and sorted whole.
 - No categories ("browsers"): Nix has none to go by.

@@ -60,6 +60,7 @@ pub enum Order {
     From,
     FreesAlone,
     WithDeps,
+    OnlyVia,
 }
 
 impl Order {
@@ -70,6 +71,7 @@ impl Order {
             Order::From => "where it comes from",
             Order::FreesAlone => "what it frees alone",
             Order::WithDeps => "size with deps",
+            Order::OnlyVia => "what only it brings in",
         }
     }
 }
@@ -79,7 +81,9 @@ pub fn orders(view: &View) -> &'static [Order] {
     match view {
         View::Installed => &[Order::Name, Order::Size, Order::From],
         View::AllRoots | View::Category(_) => &[Order::FreesAlone, Order::WithDeps, Order::Name],
-        View::Garbage | View::Shared | View::Frees(_) | View::Needs(_) | View::NeedsAll(_) => {
+        // As its columns: "only via", then "with deps".
+        View::Needs(_) => &[Order::OnlyVia, Order::WithDeps, Order::Name],
+        View::Garbage | View::Shared | View::Frees(_) | View::NeedsAll(_) => {
             &[Order::Size, Order::Name]
         }
         _ => &[],
@@ -246,7 +250,8 @@ fn key(r: &Row, d: &Loaded, facts: &Facts, o: Order) -> (std::cmp::Reverse<u64>,
     let size = match (o, r) {
         (Order::Size, Row::Package(p)) => item(p).map_or(0, |i| i.takes),
         (Order::Size, Row::Path(p)) => s.nar_size[*p as usize],
-        (Order::Size, Row::Dep(dep)) => dep.closure_bytes,
+        (Order::OnlyVia, Row::Dep(dep)) => dep.only_via_bytes,
+        (Order::WithDeps, Row::Dep(dep)) => dep.closure_bytes,
         (Order::FreesAlone, Row::Holder(h)) => d.analysis.holders[*h].frees_alone_bytes,
         (Order::WithDeps, Row::Holder(h)) => d.analysis.holders[*h].closure_bytes,
         _ => 0,
