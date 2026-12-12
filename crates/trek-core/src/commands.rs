@@ -469,17 +469,37 @@ pub fn category(sys: &System, c: Category, profile: Option<&str>) -> Shown {
             profile.unwrap_or("/nix/var/nix/profiles/per-user/root/channels"),
             "Lists the channel generations: which nixpkgs each `nix-channel --update` fetched.",
         ),
-        Category::RunningPrograms => shown(
-            "sudo nix-store --gc --print-roots | grep '^/proc'".into(),
+        // Nix 2.35 quotes each link; it names programs by /proc, so only on
+        // Linux, and only to root.
+        Category::RunningPrograms if sys.os == "linux" => shown(
+            "sudo nix-store --gc --print-roots | grep -E '^\"?(/proc/|\\{)'".into(),
             Some(NOTE_PIPELINE),
             "Lists the roots held by running programs, named by process.",
             vec![
                 part("sudo", "without root, Nix hides these as `{censored}`"),
                 part("--gc --print-roots", "every GC root"),
-                part("grep '^/proc'", "keep the ones held by a running process"),
+                part(
+                    "grep -E '^\"?(/proc/|\\{)'",
+                    "keep the ones held by a running process, or that Nix won't name",
+                ),
             ],
         )
         .needs_root()
+        .prunes_stale_links()
+        .differs(COMPUTED),
+        Category::RunningPrograms => shown(
+            "nix-store --gc --print-roots | grep -E '^\"?\\{'".into(),
+            Some(NOTE_PIPELINE),
+            "Lists the roots held by running programs. Nix doesn't say which program here, \
+             even to root.",
+            vec![
+                part("--gc --print-roots", "every GC root"),
+                part(
+                    "grep -E '^\"?\\{'",
+                    "keep the ones held by a running program: `{censored}`",
+                ),
+            ],
+        )
         .prunes_stale_links()
         .differs(COMPUTED),
         Category::BuildResults | Category::DevShells | Category::Other => shown(
@@ -1386,6 +1406,9 @@ mod tests {
             "nixos-rebuild list-generations"
         );
         assert!(category(&s, Category::RunningPrograms, None).needs_root);
+        let mut mac = sys(true);
+        mac.os = "macos".into();
+        assert!(!category(&mac, Category::RunningPrograms, None).needs_root);
         assert_eq!(
             category(
                 &s,
@@ -1458,6 +1481,34 @@ mod tests {
             "{}",
             what("2")
         );
+    }
+
+    #[test]
+    fn the_running_programs_command_finds_them_quoted_or_not() {
+        use std::io::Write;
+        // Nix 2.35 quotes links; older ones don't.
+        let said = "\"/proc/1/exe\" -> /nix/store/a\n/proc/2/maps -> /nix/store/b\n\
+                    \"{censored}\" -> /nix/store/c\n{lsof} -> /nix/store/e\n\
+                    /home/x/result -> /nix/store/d\n";
+        let kept = |os: &str| {
+            let mut s = sys(true);
+            s.os = os.into();
+            let command = category(&s, Category::RunningPrograms, None)
+                .command
+                .unwrap();
+            let (_, grep) = command.split_once(" | ").unwrap();
+            let mut sh = std::process::Command::new("sh")
+                .args(["-c", grep])
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            sh.stdin.take().unwrap().write_all(said.as_bytes()).unwrap();
+            let out = sh.wait_with_output().unwrap();
+            String::from_utf8(out.stdout).unwrap().lines().count()
+        };
+        assert_eq!(kept("linux"), 4);
+        assert_eq!(kept("macos"), 2);
     }
 
     #[test]
