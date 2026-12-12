@@ -341,6 +341,7 @@ What matches in the store and in nixpkgs, at most 50 of each.
 | Field | Meaning |
 |---|---|
 | `list` | the list of nixpkgs that was searched; `null` when none is downloaded (`--update` does) |
+| `query` | `""` for `find --update --json` with nothing to look for: then only `list` is filled, to say which list it got |
 | `packages[].command` | the command that matched, if that's why it's here |
 | `packages[].here` | this very version is in the store, and kept; `null` when the roots can't be read |
 | `packages[].unsupported` | made for other kinds of machine |

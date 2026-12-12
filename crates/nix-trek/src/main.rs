@@ -841,6 +841,10 @@ fn find(run: &Run, q: &str, update: bool) -> Result<ExitCode, ExitCode> {
         false => trek_core::nixpkgs::Packages::load(),
     };
     if q.is_empty() {
+        // Only `--update`: nothing to search, so the store isn't read.
+        if let (true, Some(list)) = (run.json, &list) {
+            print_json(&report::list_doc(list), true);
+        }
         return Ok(ExitCode::SUCCESS);
     }
     let (l, code) = run.load_anyway()?;

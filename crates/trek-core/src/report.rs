@@ -1309,12 +1309,30 @@ pub fn find_doc(l: &Loaded, list: Option<&crate::nixpkgs::Packages>, query: &str
         store_total,
         packages: packages.collect(),
         packages_total,
-        list: list.map(|n| FindList {
-            channel: n.channel.clone(),
-            checked_at: n.checked,
-            packages: n.len(),
-            knows_commands: n.commands,
-        }),
+        list: list.map(find_list),
+    }
+}
+
+/// `find --update` with nothing to look for: only the list it got.
+pub fn list_doc(list: &crate::nixpkgs::Packages) -> FindDoc {
+    FindDoc {
+        schema: SCHEMA,
+        nix_trek_version: VERSION,
+        query: String::new(),
+        store: Vec::new(),
+        store_total: 0,
+        list: Some(find_list(list)),
+        packages: Vec::new(),
+        packages_total: 0,
+    }
+}
+
+fn find_list(n: &crate::nixpkgs::Packages) -> FindList {
+    FindList {
+        channel: n.channel.clone(),
+        checked_at: n.checked,
+        packages: n.len(),
+        knows_commands: n.commands,
     }
 }
 
@@ -1735,6 +1753,12 @@ mod contract {
         );
         assert_eq!(v["packages"][0]["install"][0]["kind"], "run");
         assert!(json(&find_doc(&l, None, "x"))["list"].is_null());
+        // `find --update --json`, nothing to look for: the same document.
+        let v = json(&list_doc(&list));
+        assert_eq!(keys(&v), keys(&json(&find_doc(&l, Some(&list), "x"))));
+        assert_eq!(v["query"], "");
+        assert_eq!(v["list"]["packages"], list.len());
+        assert_eq!(v["packages_total"], 0);
 
         let v = json(&installed_doc(&l, None));
         has(&v, &["config", "groups"]);
