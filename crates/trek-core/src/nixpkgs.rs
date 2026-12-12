@@ -694,6 +694,7 @@ struct Meta {
     description: serde_json::Value,
     main_program: serde_json::Value,
     platforms: serde_json::Value,
+    bad_platforms: serde_json::Value,
     broken: serde_json::Value,
     insecure: serde_json::Value,
     unfree: serde_json::Value,
@@ -792,10 +793,12 @@ fn line(attr: &str, e: &Entry, commands: Option<&Vec<String>>, platform: &str) -
         }
     }
     let made_for = e.meta.platforms.as_array();
+    let not_for = e.meta.bad_platforms.as_array();
     if made_for.is_some_and(|all| {
         // Some are named in a way only Nix can tell.
         all.iter().all(|p| p.is_string()) && !all.iter().any(|p| p.as_str() == Some(platform))
-    }) {
+    }) || not_for.is_some_and(|all| all.iter().any(|p| p.as_str() == Some(platform)))
+    {
         flags.push('p');
     }
     [
@@ -1021,7 +1024,9 @@ mod tests {
             "vscode": {"pname": "vscode", "version": "1.1", "name": "x", "system": "y",
               "meta": {"description": "Code\teditor\nby M", "mainProgram": "code",
                        "unfree": true, "platforms": ["z80-cpm"], "maintainers": [{"a": 1}]}},
-            "odd": {"meta": {"description": null, "platforms": [{"k": 1}]}}
+            "odd": {"meta": {"description": null, "platforms": [{"k": 1}]}},
+            "imv": {"meta": {"platforms": ["aarch64-darwin", "aarch64-linux"],
+                             "badPlatforms": ["aarch64-darwin"]}}
         }}"#;
         // brotli has no compressor here: read the JSON through the same door.
         let mut d = serde_json::Deserializer::from_str(json);
@@ -1036,6 +1041,10 @@ mod tests {
         assert!(p.unfree() && p.elsewhere() && !p.broken());
         let l = line("odd", &entry("odd"), None, "aarch64-linux");
         assert!(!Package::parse(&l).elsewhere());
+        // Named, and then ruled out.
+        let imv =
+            |platform| Package::parse(&line("imv", &entry("imv"), None, platform)).elsewhere();
+        assert!(imv("aarch64-darwin") && !imv("aarch64-linux"));
     }
 
     #[test]
