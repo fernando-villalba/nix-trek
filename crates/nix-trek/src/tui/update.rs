@@ -177,8 +177,17 @@ impl App {
             self.update.shown = Some(name);
             return self.rebuild_rows();
         }
-        if self.update.reading.is_some() || self.update.checking && !again {
-            return;
+        // One at a time: Nix reading two configs at once only makes both
+        // slower.
+        if let Some(other) = &self.update.reading {
+            let said = match other == &name {
+                true => "it's being read already",
+                false => "wait for the one being read: Nix reads one at a time",
+            };
+            return self.toast(said.into());
+        }
+        if self.update.checking && !again {
+            return self.toast("wait: still checking for updates".into());
         }
         self.update.read.retain(|r| r.0 != name);
         // The cost being worked out is of the config before.

@@ -1156,9 +1156,14 @@ mod tests {
         press(&mut a, KeyCode::Enter);
         let s = render(&mut a, 137, 41);
         assert!(s.contains("reading your config against it"), "{s}");
-        // While it is, another has to wait.
+        // While it is, another has to wait, and is told so.
         press(&mut a, KeyCode::Down);
         press(&mut a, KeyCode::Enter);
+        let said = a.toast.as_ref().map(|(s, _)| s.as_str());
+        assert_eq!(
+            said,
+            Some("wait for the one being read: Nix reads one at a time")
+        );
         let change = |name: &str, old: Option<&str>, new: Option<&str>, yours| Change {
             name: name.into(),
             old: old.map(String::from),
