@@ -625,7 +625,9 @@ definition of `environment.systemPackages`, the file it is in.
 - **Profiles are told apart by path**, never by name: "your profile" can be
   both `~/.local/state/nix/profiles/profile` and an older one under
   `/nix/var/nix/profiles/per-user`.
-- Not offered: systems under names of their own (`nixos-rebuild -p`).
+- Not offered: systems under names of their own (`nixos-rebuild -p`). While
+  one of those runs, the system's own aren't either, and the boot menu
+  isn't written: writing it from `system` would make that the one to start.
 - **sudo** only for the steps that need it. The app steps aside and sudo
   itself asks on the plain terminal, so nix-trek never sees the password.
   Wrong three times, or ctrl-c: back to the question, nothing deleted.

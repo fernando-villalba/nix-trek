@@ -1127,7 +1127,13 @@ pub fn cleanup(
             trek_core::format::count(n)
         )),
     };
-    for s in more.into_iter().chain(newer) {
+    let elsewhere = doc.system_runs_from.as_ref().map(|name| {
+        format!(
+            "The system runs from {name} (nixos-rebuild -p), so the system's generations \
+             aren't offered: writing the boot menu would choose what starts."
+        )
+    });
+    for s in more.into_iter().chain(newer).chain(elsewhere) {
         let _ = writeln!(o, "\n{}", p.paint(Token::Muted, s));
     }
     if !letting {
@@ -1801,6 +1807,7 @@ mod tests {
             steps: vec![],
             boot_menu_behind: false,
             finishes_stopped: false,
+            system_runs_from: None,
             generations,
             projects: vec![],
         };

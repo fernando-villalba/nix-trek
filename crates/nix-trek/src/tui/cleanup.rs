@@ -419,6 +419,11 @@ pub fn rows(d: &Loaded, facts: &Facts) -> Vec<Row> {
             b.path
         )));
     }
+    if let Some(name) = cleanup::runs_elsewhere(d) {
+        rows.push(Row::Note(format!(
+            "system generations aren't offered while one of {name} runs (nixos-rebuild -p)"
+        )));
+    }
     match (
         choices.iter().any(|c| c.may_go()),
         facts.projects.is_empty(),

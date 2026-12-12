@@ -152,15 +152,43 @@ pub fn access(root: &Root, ctx: &Context, is_root: bool) -> Access {
     }
 }
 
+/// The system running now is kept under a name of its own
+/// (`nixos-rebuild -p gaming`), and isn't one of `system`'s: the name. Then
+/// writing the boot menu from `system`, as a cleanup does, would make
+/// `system` the one that starts. Not ours to choose, so `system`'s
+/// generations aren't offered either, and the menu isn't written.
+pub fn runs_elsewhere(l: &Loaded) -> Option<String> {
+    let running = l.system.current_system.as_deref()?;
+    let runs = l.roots.iter().filter(|r| r.target == running);
+    let profiles: Vec<&str> = runs
+        .filter_map(|r| crate::roots::profile_of(&r.link))
+        .collect();
+    if profiles.contains(&SYSTEM) {
+        return None;
+    }
+    let named = |p: &str| {
+        Some(
+            p.strip_prefix(SYSTEM)?
+                .strip_prefix("-profiles/")?
+                .to_string(),
+        )
+    };
+    profiles.into_iter().find_map(named)
+}
+
 /// Every generation that is yours or the system's, in the history's order.
 /// A profile is left out when there is no knowing which of its generations
 /// is in use.
 pub fn choices(l: &Loaded, history: &[Profile]) -> Vec<Choice> {
     let mut out = Vec::new();
+    let elsewhere = runs_elsewhere(l).is_some();
     for (profile, p) in history.iter().enumerate() {
         let Some(current) = p.current().map(|g| g.number) else {
             continue;
         };
+        if elsewhere && p.path == SYSTEM {
+            continue;
+        }
         for (index, g) in p.generations.iter().enumerate() {
             let root = &l.roots[g.root];
             let how = access(root, &l.ctx, l.system.is_root);
@@ -494,7 +522,7 @@ fn has_boot_menu(l: &Loaded) -> bool {
 /// The cleanup that also deletes the generations with these links. Links
 /// that may not go are ignored, whoever asks.
 pub fn plan(l: &Loaded, history: &[Profile], ticked: &[&Choice], projects: &[&Project]) -> Plan {
-    let menu = match (has_boot_menu(l), menu_owed()) {
+    let menu = match (has_boot_menu(l) && runs_elsewhere(l).is_none(), menu_owed()) {
         (false, _) => Menu::None,
         (true, false) => Menu::Fresh,
         (true, true) => Menu::Behind,
@@ -1198,6 +1226,26 @@ mod tests {
             .collect();
         assert!(!names.contains(&"nixos-system-1"), "{names:?}");
         assert_eq!(p.bytes, l.analysis.garbage_bytes);
+    }
+
+    #[test]
+    fn a_system_run_from_a_profile_of_its_own_is_left_to_choose_what_boots() {
+        // `nixos-rebuild switch -p gaming`: gaming's 1 runs, not one of system's.
+        let gaming = "/nix/var/nix/profiles/system-profiles/gaming-1-link";
+        let mut l = fixture::with_root_at(gaming);
+        l.system.current_system = Some(l.roots.last().unwrap().target.clone());
+        assert_eq!(runs_elsewhere(&l).as_deref(), Some("gaming"));
+        let h = history(&l);
+        let c = choices(&l, &h);
+        assert!(c.iter().all(|c| !c.link.starts_with(SYSTEM)), "{c:?}");
+        // The same as one of system's: that's what boots anyway.
+        l.roots.push(crate::roots::classify(
+            "/nix/var/nix/profiles/system-5-link",
+            l.roots.last().unwrap().target.clone(),
+            &Context::default(),
+        ));
+        assert_eq!(runs_elsewhere(&l), None);
+        assert_eq!(runs_elsewhere(&fixture::loaded()), None);
     }
 
     #[test]

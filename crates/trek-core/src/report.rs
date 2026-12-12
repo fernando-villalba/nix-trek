@@ -1442,6 +1442,11 @@ pub struct CleanupDoc {
     /// An earlier cleanup deleted generations of the system but couldn't
     /// take them out of the boot menu: this one brings it up to date first.
     pub boot_menu_behind: bool,
+    /// The system running now is one of a profile of its own
+    /// (`nixos-rebuild -p`): its name. Then the system's generations aren't
+    /// offered, and the boot menu isn't written: that would choose what
+    /// starts.
+    pub system_runs_from: Option<String>,
     /// The last cleanup was stopped while Nix was deleting from the store:
     /// this one finishes it. What that frees isn't known.
     pub finishes_stopped: bool,
@@ -1511,6 +1516,7 @@ pub fn cleanup_doc(
         frees_paths: plan.paths.len(),
         boot_menu_behind: plan.menu_behind,
         finishes_stopped: plan.unfinished,
+        system_runs_from: crate::cleanup::runs_elsewhere(l),
         steps: plan
             .steps
             .iter()
