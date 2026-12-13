@@ -1526,6 +1526,8 @@ impl App {
     pub fn selected_path(&self) -> Option<u32> {
         let d = self.data.as_ref()?;
         match self.selected_row()? {
+            // Not one of the installed packages: its own path, when known.
+            Row::Change(i, None) => d.snapshot.lookup(self.change(*i)?.path.as_deref()?),
             Row::Holder(h) | Row::Gen(GenRow { holder: h, .. }) => {
                 Some(d.analysis.holders[*h].target)
             }

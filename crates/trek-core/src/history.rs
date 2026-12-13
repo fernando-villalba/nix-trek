@@ -60,15 +60,29 @@ pub struct Change {
     pub new_paths: usize,
     pub gone_paths: usize,
     /// Everything else whose version changed, at any depth, as `nix store
-    /// diff-closures` sees it: name, old and new ("" when it isn't there).
-    /// What a package is made of, or wraps (chromium inside
-    /// chromium-libsecret), changes without its name changing.
-    pub under: Vec<(String, String, String)>,
+    /// diff-closures` sees it. What a package is made of, or wraps (chromium
+    /// inside chromium-libsecret), changes without its name changing.
+    pub under: Vec<Under>,
     /// A system's services and files in /etc, when its packages are the same.
     pub pieces: Vec<Piece>,
     /// Services and files in /etc were compared (a system's, with the same
     /// packages), so none in `pieces` means none differ.
     pub pieces_read: bool,
+}
+
+/// Something that isn't one of the packages, but that they need.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Under {
+    pub name: String,
+    /// Its versions; "" when it isn't there, or has none. The same on
+    /// both sides when it was rebuilt at that version.
+    pub old: String,
+    pub new: String,
+    /// The one package that needs it, when only one does (chromium inside
+    /// a config's own chromium-libsecret): it's part of that one.
+    pub inside: Option<String>,
+    /// A store path of it: the new one, or the old when it went.
+    pub path: Option<u32>,
 }
 
 impl Change {
@@ -365,8 +379,10 @@ pub fn closure_changes(
     old: u32,
     new: u32,
     skip: &BTreeSet<String>,
-) -> Vec<(String, String, String)> {
+) -> Vec<Under> {
     let mut sides: [BTreeMap<String, (BTreeSet<String>, i64)>; 2] = Default::default();
+    // A path of each name, on each side, and which package alone needs it.
+    let mut paths_by: [BTreeMap<String, u32>; 2] = Default::default();
     for (side, t) in [old, new].into_iter().enumerate() {
         let mut paths = Vec::new();
         marks.reach(&snap.refs, &[t], |v| paths.push(v));
@@ -374,6 +390,11 @@ pub fn closure_changes(
         for p in paths {
             let (name, version) = package_with(snap.display_name(p), &names);
             if !skip.contains(&name) {
+                // Its biggest: the program, not its manual or sandbox.
+                let at = paths_by[side].entry(name.clone()).or_insert(p);
+                if snap.nar_size[p as usize] > snap.nar_size[*at as usize] {
+                    *at = p;
+                }
                 let e = sides[side].entry(name).or_default();
                 e.0.insert(version);
                 e.1 += snap.nar_size[p as usize] as i64;
@@ -390,6 +411,7 @@ pub fn closure_changes(
         (Some(x), Some(y)) => (x.1 - y.1).abs() > 8 * 1024,
         _ => false,
     };
+    let owners = [old, new].map(|t| owners(snap, t));
     names
         .into_iter()
         .map(|n| (n.clone(), list(a.get(n)), list(b.get(n))))
@@ -397,7 +419,47 @@ pub fn closure_changes(
             let there = |side: &BTreeMap<_, _>| side.contains_key(n);
             was != now || there(a) != there(b) && !(was.is_empty() && now.is_empty()) || rebuilt(n)
         })
+        .map(|(name, old, new)| {
+            // Where it is now, else where it was.
+            let side = if paths_by[1].contains_key(&name) {
+                1
+            } else {
+                0
+            };
+            let at = paths_by[side].get(&name).and_then(|p| owners[side].get(p));
+            let inside = at.map(|&p| package(snap.display_name(p)).0);
+            let path = paths_by[side].get(&name).copied();
+            Under {
+                name,
+                old,
+                new,
+                inside,
+                path,
+            }
+        })
         .collect()
+}
+
+/// Of everything `target` needs, by path: the one of its packages that
+/// alone needs it, when only one does. Nix's references say so exactly:
+/// that package dominates it.
+fn owners(snap: &Snapshot, target: u32) -> std::collections::HashMap<u32, u32> {
+    use crate::graph::{NONE, dominators_from};
+    let tops: BTreeSet<u32> = package_paths(snap, target).into_iter().collect();
+    let preds = snap.refs.reversed();
+    let d = dominators_from(&snap.refs, &preds, &[target]);
+    let mut out = std::collections::HashMap::new();
+    for &v in d.rpo.iter().skip(1) {
+        let mut at = d.idom[v as usize];
+        while at != NONE && (at as usize) < snap.len() && at != target {
+            if tops.contains(&at) {
+                out.insert(v, at);
+                break;
+            }
+            at = d.idom[at as usize];
+        }
+    }
+    out
 }
 
 /// What else changed from one system to the next: its kernel and people's
@@ -427,10 +489,10 @@ fn add_settings(c: &mut Change, p: crate::update::Preview, with_pieces: bool) {
     if let Some((old, new)) = p.kernel {
         c.updated.push(("kernel".into(), old, new));
         // Said already, by its usual name.
-        c.under.retain(|(n, _, _)| n != "linux");
+        c.under.retain(|u| u.name != "linux");
     }
     let said: BTreeSet<String> = c.updated.iter().map(|(n, _, _)| n.clone()).collect();
-    c.under.retain(|(n, _, _)| !said.contains(n));
+    c.under.retain(|u| !said.contains(&u.name));
     if with_pieces {
         c.pieces = p.rebuild.map(|r| r.pieces).unwrap_or_default();
         c.pieces_read = true;
@@ -912,7 +974,9 @@ mod tests {
             new: new.map(String::from),
             yours: None,
             origin: None,
-            underneath: false,
+            dependency: false,
+            inside: None,
+            path: None,
         };
         // Someone's own firefox; their git is the system's too.
         p.changes = vec![
@@ -968,13 +1032,26 @@ mod tests {
         let id = |c: char| snap.lookup(&name(c, "system-path")).unwrap();
         let c = change(&snap, &mut Marks::new(snap.len()), id('a'), id('b'), false);
         assert!(!c.packages_changed());
-        let t = |n: &str, a: &str, b: &str| (n.to_string(), a.to_string(), b.to_string());
+        let said: Vec<(&str, &str, &str, Option<&str>)> = c
+            .under
+            .iter()
+            .map(|u| {
+                (
+                    u.name.as_str(),
+                    u.old.as_str(),
+                    u.new.as_str(),
+                    u.inside.as_deref(),
+                )
+            })
+            .collect();
+        // Chromium is inside the wrapper alone; so is mesa, here.
+        let w = Some("chromium-libsecret");
         assert_eq!(
-            c.under,
+            said,
             [
-                t("chromium", "158.0", "159.0"),
-                t("gone", "", "1.0"),
-                t("mesa", "26.3.1", "26.3.2")
+                ("chromium", "158.0", "159.0", w),
+                ("gone", "", "1.0", w),
+                ("mesa", "26.3.1", "26.3.2", w)
             ]
         );
     }

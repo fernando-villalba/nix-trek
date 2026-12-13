@@ -61,26 +61,26 @@ fn underneath(l: &Loaded, old: u32, new: u32, p: &mut Preview) {
     let mut marks = crate::graph::Marks::new(s.len());
     let all = crate::history::closure_changes(s, &mut marks, old, new, &skip);
     let there = |v: &String| (!v.is_empty()).then(|| v.clone());
-    p.changes.extend(
-        all.into_iter()
-            .map(|(name, was, now)| crate::update::Change {
-                // Rebuilt, the same version: "changed inside".
-                old: if was == now {
-                    Some(String::new())
-                } else {
-                    there(&was)
-                },
-                new: if was == now {
-                    Some(String::new())
-                } else {
-                    there(&now)
-                },
-                name,
-                yours: None,
-                origin: None,
-                underneath: true,
-            }),
-    );
+    p.changes
+        .extend(all.into_iter().map(|u| crate::update::Change {
+            // Rebuilt, the same version: "changed inside".
+            old: if u.old == u.new {
+                Some(String::new())
+            } else {
+                there(&u.old)
+            },
+            new: if u.old == u.new {
+                Some(String::new())
+            } else {
+                there(&u.new)
+            },
+            name: u.name,
+            yours: None,
+            origin: None,
+            dependency: true,
+            inside: u.inside,
+            path: u.path.map(|p| s.full_path(p)),
+        }));
 }
 
 /// The history to look in, by what it is called: "system", "profile" (yours),

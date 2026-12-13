@@ -415,7 +415,16 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
                     })
                     .map_or(card.len(), |i| i + 1);
                 // All of it: the inspector scrolls.
-                card.splice(at..at, super::home::change_card(&t, g, w, 43));
+                card.splice(
+                    at..at,
+                    super::home::change_card(
+                        &t,
+                        g,
+                        w,
+                        43,
+                        super::update::your_names(&app.places).as_ref(),
+                    ),
+                );
             }
             card
         }

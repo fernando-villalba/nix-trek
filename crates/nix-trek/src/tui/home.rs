@@ -6,6 +6,7 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
+use std::collections::BTreeSet;
 use trek_core::format::{ago, bytes, count, ellipsize, plural};
 use trek_core::history::{Change, Generation, package};
 use trek_core::insights::Level;
@@ -257,7 +258,7 @@ pub fn quiet_words(g: &Generation) -> Option<String> {
     let Some(c) = &g.change else {
         return Some("the oldest one".into());
     };
-    if c.packages_changed() || !c.pieces.is_empty() {
+    if c.packages_changed() || !c.pieces.is_empty() || !c.under.is_empty() {
         return None;
     }
     Some(match (c.new_paths, c.gone_paths) {
@@ -269,7 +270,12 @@ pub fn quiet_words(g: &Generation) -> Option<String> {
 }
 
 /// What a generation changed, in a few coloured words that fit `w`.
-pub fn change_words(t: &Theme, g: &Generation, w: usize) -> Vec<Span<'static>> {
+pub fn change_words(
+    t: &Theme,
+    g: &Generation,
+    w: usize,
+    mine: Option<&BTreeSet<String>>,
+) -> Vec<Span<'static>> {
     // Words: shortened at their end, never through a word's middle.
     if let Some(s) = quiet_words(g) {
         return vec![Span::styled(super::find::cut(&s, w), t.muted())];
@@ -277,11 +283,11 @@ pub fn change_words(t: &Theme, g: &Generation, w: usize) -> Vec<Span<'static>> {
     let Some(c) = &g.change else {
         return vec![];
     };
-    let items = change_items(t, c);
+    let items = change_items(t, c, mine);
     let total = items.len();
     let mut out = Vec::new();
     let mut used = 0;
-    for (i, (s, style)) in items.into_iter().enumerate() {
+    for (i, (_, s, style)) in items.into_iter().enumerate() {
         let left = total - i;
         let more = format!("+{left} more");
         // The last one has nothing after it, so no gap to pay for.
@@ -309,6 +315,7 @@ pub fn change_words(t: &Theme, g: &Generation, w: usize) -> Vec<Span<'static>> {
 }
 
 fn history(t: &Theme, app: &App, w: usize, rows: usize) -> Words {
+    let mine = super::update::your_names(&app.places);
     let selected = app.selected_row();
     let mut lines = Vec::new();
     let mut sel = None;
@@ -359,7 +366,7 @@ fn history(t: &Theme, app: &App, w: usize, rows: usize) -> Words {
                 _ => "",
             };
             // The state always shows: the changes get what's left.
-            let mut change = change_words(t, g, room.saturating_sub(state.width()));
+            let mut change = change_words(t, g, room.saturating_sub(state.width()), mine.as_ref());
             if !state.is_empty() {
                 change.push(Span::styled(state, t.muted()));
             }
@@ -552,43 +559,70 @@ pub fn biggest_panel(f: &mut Frame, t: &Theme, d: &Loaded, title: &str, ids: &[u
     }
 }
 
-/// Everything that changed: packages, or with those the same, services and
-/// files in /etc.
-fn change_items(t: &Theme, c: &Change) -> Vec<(String, Style)> {
-    let mut items: Vec<(String, Style)> = Vec::new();
+/// Everything that changed: your packages first, then everything else, each
+/// in order of name; then services and files in /etc. Whether it's yours,
+/// with each.
+fn change_items(
+    t: &Theme,
+    c: &Change,
+    mine: Option<&BTreeSet<String>>,
+) -> Vec<(bool, String, Style)> {
+    let yours = |n: &str, inside: Option<&String>| {
+        mine.is_some_and(|m| m.contains(n) || inside.is_some_and(|i| m.contains(i)))
+    };
+    let mut items: Vec<(bool, &str, String, Style)> = Vec::new();
     for (n, old, new) in &c.updated {
-        items.push((format!("~ {n} {old} → {new}"), t.current()));
+        items.push((
+            yours(n, None),
+            n,
+            format!("~ {n} {old} → {new}"),
+            t.current(),
+        ));
     }
-    items.extend(c.added.iter().map(|n| (format!("+ {n}"), t.live())));
-    items.extend(c.removed.iter().map(|n| (format!("− {n}"), t.garbage())));
-    // Underneath comes after what you'd look for.
-    let under = c
-        .under
-        .iter()
-        .map(|(n, old, new)| match (old.is_empty(), new.is_empty()) {
-            (true, _) => (format!("+ {n} {new}"), t.muted()),
-            (_, true) => (format!("− {n} {old}"), t.muted()),
-            _ => (format!("~ {n} {old} → {new}"), t.muted()),
-        });
-    let pieces: Vec<(String, Style)> = c
-        .pieces
-        .iter()
-        .map(|p| {
-            let (mark, style) = super::update::piece_mark(t, p);
-            let name = match p.kind {
-                PieceKind::Service => p.name.trim_end_matches(".service").to_string(),
-                PieceKind::File => format!("/etc/{}", p.name),
-            };
-            (format!("{mark} {name}"), style)
-        })
+    items.extend(
+        c.added
+            .iter()
+            .map(|n| (yours(n, None), n.as_str(), format!("+ {n}"), t.live())),
+    );
+    items.extend(
+        c.removed
+            .iter()
+            .map(|n| (yours(n, None), n.as_str(), format!("− {n}"), t.garbage())),
+    );
+    for u in &c.under {
+        let n = &u.name;
+        let (s, style) = match (u.old.is_empty(), u.new.is_empty()) {
+            _ if u.old == u.new => (format!("~ {n} rebuilt"), t.current()),
+            (true, _) => (format!("+ {n} {}", u.new), t.live()),
+            (_, true) => (format!("− {n} {}", u.old), t.garbage()),
+            _ => (format!("~ {n} {} → {}", u.old, u.new), t.current()),
+        };
+        items.push((yours(n, u.inside.as_ref()), n, s, style));
+    }
+    items.sort_by(|a, b| (!a.0, a.1).cmp(&(!b.0, b.1)));
+    let mut out: Vec<(bool, String, Style)> = items
+        .into_iter()
+        .map(|(y, _, s, style)| (y, s, style))
         .collect();
-    items.extend(pieces);
-    items.extend(under);
-    items
+    out.extend(c.pieces.iter().map(|p| {
+        let (mark, style) = super::update::piece_mark(t, p);
+        let name = match p.kind {
+            PieceKind::Service => p.name.trim_end_matches(".service").to_string(),
+            PieceKind::File => format!("/etc/{}", p.name),
+        };
+        (false, format!("{mark} {name}"), style)
+    }));
+    out
 }
 
 /// What a generation changed, for the inspector: at most `room` lines.
-pub fn change_card(t: &Theme, g: &Generation, w: usize, room: usize) -> Vec<CardLine<'static>> {
+pub fn change_card(
+    t: &Theme,
+    g: &Generation,
+    w: usize,
+    room: usize,
+    mine: Option<&BTreeSet<String>>,
+) -> Vec<CardLine<'static>> {
     let mut out = vec![
         CardLine::from(""),
         CardLine::heading(Span::styled("what changed", t.heading())),
@@ -601,7 +635,7 @@ pub fn change_card(t: &Theme, g: &Generation, w: usize, room: usize) -> Vec<Card
             c
         }
         _ => {
-            out.push(CardLine::from(change_words(t, g, w)));
+            out.push(CardLine::from(change_words(t, g, w, mine)));
             if g.same_as.is_none() && g.change.is_some() && !g.current {
                 let s = "d compares it with the current one";
                 out.push(CardLine::from(Span::styled(s, t.muted())));
@@ -609,14 +643,26 @@ pub fn change_card(t: &Theme, g: &Generation, w: usize, room: usize) -> Vec<Card
             return out;
         }
     };
-    let items = change_items(t, c);
+    let items = change_items(t, c, mine);
     let room = room.saturating_sub(3).max(2);
     let shown = if items.len() <= room {
         items.len()
     } else {
         room - 1
     };
-    for (s, style) in items.iter().take(shown) {
+    // Headed only when there are both.
+    let both = mine.is_some() && items.iter().any(|i| i.0) && items.iter().any(|i| !i.0);
+    let mut was = None;
+    for (yours, s, style) in items.iter().take(shown) {
+        if both && was != Some(*yours) {
+            let head = if *yours {
+                "your packages"
+            } else {
+                "everything else"
+            };
+            out.push(CardLine::from(Span::styled(head, t.muted())));
+            was = Some(*yours);
+        }
         out.push(CardLine::from(Span::styled(ellipsize(s, w), *style)));
     }
     if shown < items.len() {
@@ -629,7 +675,14 @@ pub fn change_card(t: &Theme, g: &Generation, w: usize, room: usize) -> Vec<Card
 }
 
 /// The panel under the generations list: everything one of them changed.
-pub fn change_panel(f: &mut Frame, t: &Theme, name: &str, g: &Generation, area: Rect) {
+pub fn change_panel(
+    f: &mut Frame,
+    t: &Theme,
+    name: &str,
+    g: &Generation,
+    area: Rect,
+    mine: Option<&BTreeSet<String>>,
+) {
     let title = format!("what changed in {name} generation {}", g.number);
     let b = block(t, title_line(t, &title, ""));
     let inner = b.inner(area);
@@ -654,31 +707,32 @@ pub fn change_panel(f: &mut Frame, t: &Theme, name: &str, g: &Generation, area: 
         of.map(|p| format!("{} {}", super::update::piece_mark(t, p).0, p.name))
             .collect()
     };
+    let items = change_items(t, c, mine);
+    let packages = |yours: bool| -> Vec<String> {
+        let of = items.iter().take(items.len() - c.pieces.len());
+        of.filter(|i| i.0 == yours).map(|i| i.1.clone()).collect()
+    };
     let groups: Vec<(&str, Style, Vec<String>)> = [
-        ("added", t.live(), c.added.clone()),
         (
-            "updated",
-            t.current(),
-            c.updated
-                .iter()
-                .map(|(n, a, b)| format!("{n} {a} → {b}"))
-                .collect(),
+            if mine.is_some() {
+                "your packages"
+            } else {
+                "packages"
+            },
+            t.heading(),
+            packages(true),
         ),
-        ("removed", t.garbage(), c.removed.clone()),
+        (
+            if mine.is_some() {
+                "everything else"
+            } else {
+                "packages"
+            },
+            t.heading(),
+            packages(false),
+        ),
         ("services", t.heading(), pieces(PieceKind::Service)),
         ("files in /etc", t.heading(), pieces(PieceKind::File)),
-        (
-            "underneath",
-            t.muted(),
-            c.under
-                .iter()
-                .map(|(n, a, b)| match (a.is_empty(), b.is_empty()) {
-                    (true, _) => format!("+ {n} {b}"),
-                    (_, true) => format!("− {n} {a}"),
-                    _ => format!("{n} {a} → {b}"),
-                })
-                .collect(),
-        ),
     ]
     .into_iter()
     .filter(|g| !g.2.is_empty())
@@ -750,7 +804,7 @@ mod tests {
             }),
             home_manager: false,
         };
-        let words = |g: &Generation, w| Line::from(change_words(&t, g, w)).to_string();
+        let words = |g: &Generation, w| Line::from(change_words(&t, g, w, None)).to_string();
         // A profile's: nothing but its packages was compared.
         assert_eq!(words(&g, 40), "same versions");
         g.change.as_mut().unwrap().pieces_read = true;
@@ -770,7 +824,7 @@ mod tests {
             piece(PieceKind::File, "ssh/sshd_config", What::Added),
         ];
         assert_eq!(words(&g, 40).trim(), "~ sshd  + /etc/ssh/sshd_config");
-        let card: Vec<String> = change_card(&t, &g, 40, 9)
+        let card: Vec<String> = change_card(&t, &g, 40, 9, None)
             .iter()
             .map(|l| l.line.to_string())
             .collect();

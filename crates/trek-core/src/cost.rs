@@ -35,7 +35,7 @@ pub struct Cost {
     /// What else would change, at any depth, of what would arrive: another
     /// version of something running (`old`), or something new (`old` is
     /// `None`). What would go isn't known before it's built.
-    pub underneath: Vec<crate::update::Change>,
+    pub dependencies: Vec<crate::update::Change>,
     /// How many would arrive at the version running, rebuilt: one may be
     /// the same or not, which only building it tells.
     pub rebuilt: usize,
@@ -127,7 +127,7 @@ pub fn cost(
             Work::Small => c.written += 1,
         }
     }
-    (c.underneath, c.rebuilt) = arriving(here, &plan);
+    (c.dependencies, c.rebuilt) = arriving(here, &plan);
     for v in [&mut c.compile, &mut c.sources] {
         v.sort();
         v.dedup();
@@ -154,14 +154,16 @@ fn arriving(here: &Loaded, plan: &Plan) -> (Vec<crate::update::Change>, usize) {
         }
     }
     let mut new: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    let built = plan
-        .built
-        .iter()
-        .map(|d| name_of(base(d)).trim_end_matches(".drv"));
-    let fetched = plan.fetched.iter().map(|p| name_of(base(p)));
-    for name in built.chain(fetched) {
+    // What is fetched has a path to show; what is built, only once it is.
+    let mut paths: BTreeMap<String, String> = BTreeMap::new();
+    let built = (plan.built.iter()).map(|d| (name_of(base(d)).trim_end_matches(".drv"), None));
+    let fetched = plan.fetched.iter().map(|p| (name_of(base(p)), Some(p)));
+    for (name, path) in built.chain(fetched) {
         let (n, v) = crate::history::package(name);
         if !v.is_empty() {
+            if let Some(p) = path {
+                paths.entry(n.clone()).or_insert_with(|| p.clone());
+            }
             new.entry(n).or_default().insert(v);
         }
     }
@@ -177,13 +179,16 @@ fn arriving(here: &Loaded, plan: &Plan) -> (Vec<crate::update::Change>, usize) {
             rebuilt += 1;
             continue;
         }
+        let path = paths.get(&name).cloned();
         out.push(crate::update::Change {
             name,
             old,
             new: Some(list(&versions)),
             yours: None,
             origin: None,
-            underneath: true,
+            dependency: true,
+            inside: None,
+            path,
         });
     }
     (out, rebuilt)

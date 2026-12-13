@@ -118,10 +118,16 @@ pub struct Change {
     pub yours: Option<bool>,
     /// What asks for it, when that's known.
     pub origin: Option<Origin>,
-    /// Not one of the system's packages but something underneath, between
-    /// two generations.
+    /// Not one of the system's packages but something they need.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub underneath: bool,
+    pub dependency: bool,
+    /// The one package that needs it, when only one does: it's part of it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub inside: Option<String>,
+    /// Its store path: the new one, or the old when it goes. Only where it's
+    /// known which (between generations, and what would be downloaded).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
 }
 
 impl Change {
@@ -1218,7 +1224,9 @@ pub(crate) fn compare(now: &Look, next: &Look, origins: Option<&Origins>) -> Pre
             new,
             yours,
             origin: origins.and_then(|o| o.by.get(name)).cloned(),
-            underneath: false,
+            dependency: false,
+            inside: None,
+            path: None,
         });
     }
     p

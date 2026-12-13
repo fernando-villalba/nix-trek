@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use trek_core::cost::{self, Cost};
 use trek_core::format::{ago, bytes, ellipsize, plural};
 use trek_core::history::package;
-use trek_core::installed::{Item, Origin, Place};
+use trek_core::installed::{Item, Place};
 use trek_core::load::now;
 use trek_core::progress::{Phase, Progress};
 use trek_core::rebuild::{OnChange, Piece, PieceKind, What};
@@ -129,7 +129,7 @@ impl Update {
         match i.checked_sub(changes.len()) {
             None => changes.get(i),
             // Beyond the preview's own: what working out its cost found.
-            Some(j) => self.cost()?.as_ref().ok()?.underneath.get(j),
+            Some(j) => self.cost()?.as_ref().ok()?.dependencies.get(j),
         }
     }
 
@@ -418,7 +418,9 @@ pub fn rows(u: &Update, places: &[Place], others: &[String]) -> Vec<Row> {
                 )));
             }
             rows.extend(costs(u, p));
-            rows.extend(changes(p, places, false));
+            let cost = u.cost().and_then(|c| c.as_ref().ok());
+            let (more, rebuilt) = cost.map_or((&[][..], 0), |c| (&c.dependencies[..], c.rebuilt));
+            rows.extend(changes_and(p, places, false, more, rebuilt));
         }
     }
     rows
@@ -484,25 +486,6 @@ fn costs(u: &Update, p: &Preview) -> Vec<Row> {
                 rows.push(Row::Said(
                     "There isn't room for it. x cleans up.".to_string(),
                 ));
-            }
-            // Everything else that would change, at any depth, after what
-            // the preview says of the packages: your own first.
-            let n = p.changes.len();
-            let said: BTreeSet<&str> = p.changes.iter().map(|c| c.name.as_str()).collect();
-            let more: Vec<usize> = (0..c.underneath.len())
-                .filter(|&j| !said.contains(c.underneath[j].name.as_str()))
-                .collect();
-            if !more.is_empty() || c.rebuilt > 0 {
-                rows.push(Row::Note(String::new()));
-                let note = plural(more.len() as u64, "more would change", "more would change");
-                rows.push(Row::divider("underneath", &note));
-                rows.extend(more.into_iter().map(|j| Row::Change(n + j, None)));
-                if c.rebuilt > 0 {
-                    rows.push(Row::Note(format!(
-                        "and {} at the version you have, rebuilt",
-                        plural(c.rebuilt as u64, "package", "packages")
-                    )));
-                }
             }
             rows.extend(c.compile.iter().map(|n| {
                 Row::Said(format!(
@@ -575,9 +558,42 @@ pub fn cost_card(t: &Theme, w: usize) -> Vec<CardLine<'static>> {
 
 /// `past`: they are there already, between two generations.
 pub fn changes(p: &Preview, places: &[Place], past: bool) -> Vec<Row> {
+    changes_and(p, places, past, &[], 0)
+}
+
+/// The names of what you asked for: what's listed, switched on or imported
+/// in your config, and your own profiles'. `None` until your config is
+/// read, when nobody can tell.
+pub fn your_names(places: &[Place]) -> Option<BTreeSet<String>> {
+    use trek_core::installed::Kind;
+    let yours = |k: Kind| {
+        matches!(
+            k,
+            Kind::Config | Kind::Yours | Kind::User | Kind::NotApplied | Kind::Modules
+        )
+    };
+    let read = places.iter().any(|p| yours(p.kind));
+    let names = places.iter().filter(|p| yours(p.kind));
+    read.then(|| {
+        names
+            .flat_map(|p| p.items.iter().map(|i| i.name.clone()))
+            .collect()
+    })
+}
+
+/// The same, with `more` that would change too (what working out the cost
+/// found, numbered after `p`'s own), and how many would only be rebuilt.
+pub fn changes_and(
+    p: &Preview,
+    places: &[Place],
+    past: bool,
+    more: &[Change],
+    rebuilt: usize,
+) -> Vec<Row> {
     let mut rows = Vec::new();
     // What a rebuild or an update would change is the system's: a profile's
     // package of the same name is another thing.
+    let mine = your_names(places);
     let places = places.iter().filter(|p| past || p.kind.running_system());
     // The path a row opens: what is installed now, which a preview
     // changes from. Between two generations, only if what's installed now
@@ -653,58 +669,60 @@ pub fn changes(p: &Preview, places: &[Place], past: bool) -> Vec<Row> {
     if rebuild.is_some_and(|r| r.applied == Some(true)) {
         return rows;
     }
-    for (yours, title) in [
-        (Some(true), "your system config"),
-        (Some(false), "came with NixOS"),
-        (None, "new, or not known to be yours"),
-    ] {
-        let mut changed: Vec<usize> = (0..p.changes.len())
-            .filter(|&i| p.changes[i].yours == yours && !p.changes[i].underneath)
-            .collect();
-        // The ones you would look for first: those you named, and those
-        // with the most to change.
-        changed.sort_by_key(|&i| {
-            let c = &p.changes[i];
-            let named = matches!(c.origin, Some(Origin::Listed { .. }));
-            (!c.major(), !named)
-        });
-        let same = match yours {
-            Some(true) => p.yours_same,
-            // All of them, when nobody knows which are yours.
-            _ => p.same - p.yours_same,
-        };
-        let known = p.changes.iter().any(|c| c.yours.is_some());
-        let title = match yours {
-            None if !known => "packages",
-            None if rebuild.is_some() => "not in your config any more",
-            _ => title,
-        };
-        let counted = yours.is_some() == known;
-        let same = if counted { same } else { 0 };
-        if changed.is_empty() && same == 0 {
+    // Your packages first, then everything else; each in order of name.
+    let n = p.changes.len();
+    let said: BTreeSet<&str> = p.changes.iter().map(|c| c.name.as_str()).collect();
+    let all = p.changes.iter().enumerate().chain(
+        more.iter()
+            .enumerate()
+            .map(|(j, c)| (n + j, c))
+            .filter(|(_, c)| !said.contains(c.name.as_str())),
+    );
+    // A package of yours that wraps another names it with its own: the
+    // wrapped one is yours too (chromium in chromium-libsecret).
+    let wraps = |name: &str| {
+        let mut yours = p.changes.iter().filter(|c| c.yours == Some(true));
+        yours.any(|c| {
+            c.name
+                .strip_prefix(name)
+                .is_some_and(|r| r.starts_with('-'))
+        })
+    };
+    let is_yours = |c: &Change| match &mine {
+        _ if c.yours.is_some() && !c.dependency => c.yours == Some(true),
+        Some(m) => {
+            m.contains(&c.name)
+                || c.inside.as_ref().is_some_and(|i| m.contains(i))
+                || c.dependency && wraps(&c.name)
+        }
+        None => false,
+    };
+    let known = mine.is_some() || p.changes.iter().any(|c| c.yours.is_some());
+    let (mut yours, mut rest): (Vec<_>, Vec<_>) = all.partition(|(_, c)| is_yours(c));
+    for v in [&mut yours, &mut rest] {
+        v.sort_by(|a, b| a.1.name.cmp(&b.1.name));
+    }
+    let sections = match known {
+        true => vec![("your packages", yours), ("everything else", rest)],
+        false => vec![("packages", rest)],
+    };
+    for (title, list) in sections {
+        if list.is_empty() {
             continue;
         }
-        let all = changed.len() + same;
-        let note = match changed.len() {
-            0 => format!("none of {all} {changed_word}"),
-            n => format!("{n} of {all} {changed_word}"),
-        };
+        let note = format!("{} {changed_word}", list.len());
         rows.push(Row::Note(String::new()));
         rows.push(Row::divider(title, &note));
-        rows.extend(
-            changed
-                .into_iter()
-                .map(|i| Row::Change(i, here(&p.changes[i]))),
-        );
+        rows.extend(list.into_iter().map(|(i, c)| {
+            let path = if c.dependency { None } else { here(c) };
+            Row::Change(i, path)
+        }));
     }
-    let under: Vec<usize> = (0..p.changes.len())
-        .filter(|&i| p.changes[i].underneath)
-        .collect();
-    if !under.is_empty() {
-        let n = plural(under.len() as u64, "more changed", "more changed");
-        rows.push(Row::Note(String::new()));
-        rows.push(Row::divider("underneath", &n));
-        rows.extend(under.into_iter().map(|i| Row::Change(i, None)));
+    if rebuilt > 0 {
+        rows.push(Row::Note(format!(
+            "and {} at the version you have, rebuilt",
+            plural(rebuilt as u64, "package", "packages")
+        )));
     }
     for (kind, title) in [
         (PieceKind::Service, "services"),

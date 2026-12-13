@@ -211,7 +211,11 @@ fn words(r: &Row, d: &Loaded, sh: Option<&Sharing>, facts: &Facts) -> Option<Str
             }
             if let Some(c) = &g.change {
                 w.extend(c.added.iter().chain(&c.removed).cloned());
-                w.extend(c.under.iter().map(|(n, a, b)| format!("{n} {a} {b}")));
+                w.extend(
+                    c.under
+                        .iter()
+                        .map(|u| format!("{} {} {}", u.name, u.old, u.new)),
+                );
                 let updated = c.updated.iter();
                 w.extend(updated.map(|(name, old, new)| format!("{name} {old} {new}")));
                 w.extend(c.pieces.iter().map(|p| p.name.clone()));

@@ -567,7 +567,12 @@ fn clean_row<'a>(cx: &RowCtx<'a>, g: &GenRow) -> Line<'a> {
     let used: usize = right.iter().map(|(_, cw)| cw + 2).sum::<usize>() + 12 + indent.len();
     match c.kept {
         Some(k) => left.push(Span::styled(k.why(), t.muted())),
-        None => left.extend(super::home::change_words(t, it, w.saturating_sub(used))),
+        None => left.extend(super::home::change_words(
+            t,
+            it,
+            w.saturating_sub(used),
+            super::update::your_names(&cx.app.places).as_ref(),
+        )),
     }
     columns(left, right, w)
 }
@@ -984,7 +989,13 @@ fn generation_row<'a>(cx: &RowCtx<'a>, g: &GenRow) -> Line<'a> {
     }
     let tag_w: usize = tags.iter().map(|s| s.content.width()).sum();
     left.extend(tags);
-    left.extend(super::home::change_words(t, it, room.saturating_sub(tag_w)));
+    let mine = super::update::your_names(&cx.app.places);
+    left.extend(super::home::change_words(
+        t,
+        it,
+        room.saturating_sub(tag_w),
+        mine.as_ref(),
+    ));
     columns(left, right, w)
 }
 

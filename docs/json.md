@@ -442,7 +442,7 @@ it would take.
 | `cost.sources` | what Nix would get from elsewhere than a cache, by name (a program's own download, source code to compile); its size isn't known until it's fetched, so `download_bytes` and `disk_bytes` leave it out |
 | `cost.compile` | what this machine would have to compile, since no cache has it ready-made |
 | `cost.written` | small files NixOS makes for this machine alone |
-| `cost.underneath` | everything else that would change, at any depth, of what would arrive: as `changes`, with `underneath: true`; `old` is `null` for what's new. What would go isn't known before it's built |
+| `cost.dependencies` | everything else that would change, at any depth, of what would arrive: as `changes`, with `dependency: true`; `old` is `null` for what's new, `path` the path that would be downloaded. What would go isn't known before it's built |
 | `cost.rebuilt` | how many would arrive at the version running, rebuilt |
 | `preview.rebuild` | with `--rebuild`, the rest of what would change; otherwise `null` |
 | `rebuild.applied` | your config gives exactly what is running; `null` when there is no telling |
@@ -477,9 +477,11 @@ use.
 ```
 
 `old` is always the lower number. `changes` and `pieces` are as in `preview`.
-`changes[].underneath` is there, `true`, for what isn't one of the packages
-but something they need or wrap, at any depth, as `nix store diff-closures`
-sees it: it comes after the packages. Piped as text its kind is `underneath`.
+`changes[].dependency` is there, `true`, for what isn't one of the system's
+packages but something they need, at any depth, as `nix store diff-closures`
+sees it. `inside` names the one package that alone needs it (`chromium` is
+inside a config's own `chromium-libsecret`); `path` is its store path, the
+new one, or the old when it went. Piped as text its kind is `dependency`.
 
 ## `nix-trek config --json`
 

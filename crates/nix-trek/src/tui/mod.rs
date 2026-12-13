@@ -1921,7 +1921,9 @@ mod tests {
             new: new.map(String::from),
             yours,
             origin: None,
-            underneath: false,
+            dependency: false,
+            inside: None,
+            path: None,
         };
         let p = Preview {
             changes: vec![
@@ -1952,10 +1954,10 @@ mod tests {
         let s = render(&mut a, 137, 41);
         for want in [
             "needs a restart: kernel 6.12 → 6.18",
-            "your system config  1 of 2 would change",
+            "your packages  1 would change",
             "~ firefox",
             "146.0 → 147.0  major",
-            "came with NixOS  2 of 6 would change",
+            "everything else  2 would change",
             "+ dbus-broker",
             "new, 37",
             "8.7, gone",
@@ -2054,13 +2056,15 @@ mod tests {
             compile: vec!["cuda-12".into()],
             written: 9,
             free_bytes: Some(1 << 30),
-            underneath: vec![trek_core::update::Change {
+            dependencies: vec![trek_core::update::Change {
                 name: "mesa".into(),
                 old: Some("26.3.1".into()),
                 new: Some("26.3.2".into()),
                 yours: None,
                 origin: None,
-                underneath: true,
+                dependency: true,
+                inside: None,
+                path: None,
             }],
             rebuilt: 3,
         };
@@ -2078,7 +2082,7 @@ mod tests {
             "to compile     1 package",
             "▲ There isn't room for it",
             "▲ cuda-12: this machine would compile it",
-            "underneath  1 more would change",
+            "packages  1 would change",
             "mesa",
             "and 3 packages at the version you have, rebuilt",
         ] {
@@ -2130,7 +2134,9 @@ mod tests {
             new: Some("2".into()),
             yours: Some(true),
             origin: None,
-            underneath: false,
+            dependency: false,
+            inside: None,
+            path: None,
         };
         let p = Preview {
             changes: vec![change("ripgrep", None), change("git", Some("1"))],
@@ -2171,7 +2177,9 @@ mod tests {
                 new: Some("1.8".into()),
                 yours: Some(true),
                 origin: None,
-                underneath: false,
+                dependency: false,
+                inside: None,
+                path: None,
             }],
             rebuild: Some(Rebuild {
                 applied: Some(false),

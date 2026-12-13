@@ -613,9 +613,9 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
                 for n in &c.sources {
                     let _ = writeln!(o, "{n}\t\t\tsource");
                 }
-                for c in &c.underneath {
+                for c in &c.dependencies {
                     let (old, new) = plain_versions(c);
-                    let _ = writeln!(o, "{}\t{old}\t{new}\tunderneath", c.name);
+                    let _ = writeln!(o, "{}\t{old}\t{new}\tdependency", c.name);
                 }
             }
         }
@@ -702,7 +702,7 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
         let said: std::collections::BTreeSet<&str> =
             preview.changes.iter().map(|c| c.name.as_str()).collect();
         let more: Vec<_> = c
-            .underneath
+            .dependencies
             .iter()
             .filter(|u| !said.contains(u.name.as_str()))
             .collect();
@@ -713,7 +713,7 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
                 .max()
                 .unwrap_or(0)
                 .min(32);
-            let _ = writeln!(o, "{}", p.paint(Token::Muted, "underneath"));
+            let _ = writeln!(o, "{}", p.paint(Token::Muted, "everything else"));
             for u in more {
                 let _ = writeln!(o, "{}", change_line(u, p, w));
             }
@@ -934,8 +934,8 @@ pub fn compare(doc: &report::CompareDoc, p: &Painter, plain: bool) -> String {
     if plain {
         for c in &doc.changes {
             let (old, new) = plain_versions(c);
-            let kind = if c.underneath {
-                "underneath"
+            let kind = if c.dependency {
+                "dependency"
             } else {
                 "package"
             };
@@ -972,7 +972,7 @@ pub fn compare(doc: &report::CompareDoc, p: &Painter, plain: bool) -> String {
     }
     let w = doc.changes.iter().map(|c| c.name.width()).max();
     let w = w.unwrap_or(0).min(32);
-    let (under, here): (Vec<_>, Vec<_>) = doc.changes.iter().partition(|c| c.underneath);
+    let (under, here): (Vec<_>, Vec<_>) = doc.changes.iter().partition(|c| c.dependency);
     if !here.is_empty() {
         let _ = writeln!(o, "{}", p.paint(Token::Muted, "packages"));
     }
@@ -980,7 +980,7 @@ pub fn compare(doc: &report::CompareDoc, p: &Painter, plain: bool) -> String {
         let _ = writeln!(o, "{}", change_line(c, p, w));
     }
     if !under.is_empty() {
-        let _ = writeln!(o, "{}", p.paint(Token::Muted, "underneath"));
+        let _ = writeln!(o, "{}", p.paint(Token::Muted, "everything else"));
     }
     for c in &under {
         let _ = writeln!(o, "{}", change_line(c, p, w));
@@ -2164,7 +2164,9 @@ mod tests {
             new: new.map(String::from),
             yours: None,
             origin: None,
-            underneath: false,
+            dependency: false,
+            inside: None,
+            path: None,
         };
         doc.changes = vec![change(None, Some("")), change(Some(""), None)];
         doc.kernel = Some(("6.12.1".into(), "6.12.2".into()));
