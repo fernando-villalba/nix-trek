@@ -949,9 +949,7 @@ fn versions(c: &Change) -> String {
         (Some(old), None) if old.is_empty() => "gone".into(),
         (_, None) => format!("{}, gone", v(&c.old)),
         // A wrapper with no version whose insides changed.
-        (Some(old), Some(new)) if old.is_empty() && new.is_empty() => {
-            "rebuilt, same version".into()
-        }
+        (Some(old), Some(new)) if old.is_empty() && new.is_empty() => "changed inside".into(),
         _ => format!("{} → {}", v(&c.old), v(&c.new)),
     }
 }

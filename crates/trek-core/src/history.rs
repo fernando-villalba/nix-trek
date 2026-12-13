@@ -369,11 +369,10 @@ pub fn change(snap: &Snapshot, marks: &mut Marks, old: u32, new: u32, channels: 
     c
 }
 
-/// What differs between everything two store paths need, by package,
-/// leaving out `skip`: another version, or the same one rebuilt, so that it
-/// has new paths (then old and new are the same). That's every package with
-/// something new on disk, as the map shows them. What has no version on
-/// either side (a unit file, `etc`) is a setting, not a package: left out.
+/// What differs between everything two store paths need, by package, as
+/// `nix store diff-closures` puts it, leaving out `skip`: another version,
+/// or the same one rebuilt to another size (more than 8 KiB, as Nix has it;
+/// then old and new are the same).
 pub fn closure_changes(
     snap: &Snapshot,
     marks: &mut Marks,
@@ -381,9 +380,7 @@ pub fn closure_changes(
     new: u32,
     skip: &BTreeSet<String>,
 ) -> Vec<Under> {
-    // By name: its versions, and its paths.
-    type Side = BTreeMap<String, (BTreeSet<String>, BTreeSet<u32>)>;
-    let mut sides: [Side; 2] = Default::default();
+    let mut sides: [BTreeMap<String, (BTreeSet<String>, i64)>; 2] = Default::default();
     // A path of each name, on each side, and which package alone needs it.
     let mut paths_by: [BTreeMap<String, u32>; 2] = Default::default();
     for (side, t) in [old, new].into_iter().enumerate() {
@@ -393,21 +390,25 @@ pub fn closure_changes(
         for p in paths {
             let (name, version) = package_with(snap.display_name(p), &names);
             if !skip.contains(&name) {
-                paths_by[side].entry(name.clone()).or_insert(p);
+                // Its biggest: the program, not its manual or sandbox.
+                let at = paths_by[side].entry(name.clone()).or_insert(p);
+                if snap.nar_size[p as usize] > snap.nar_size[*at as usize] {
+                    *at = p;
+                }
                 let e = sides[side].entry(name).or_default();
                 e.0.insert(version);
-                e.1.insert(p);
+                e.1 += snap.nar_size[p as usize] as i64;
             }
         }
     }
-    let list = |v: Option<&(BTreeSet<String>, BTreeSet<u32>)>| {
+    let list = |v: Option<&(BTreeSet<String>, i64)>| {
         let v = v.into_iter().flat_map(|v| &v.0).filter(|s| !s.is_empty());
         v.cloned().collect::<Vec<_>>().join(", ")
     };
     let [a, b] = &sides;
     let names: BTreeSet<&String> = a.keys().chain(b.keys()).collect();
     let rebuilt = |n: &String| match (a.get(n), b.get(n)) {
-        (Some(x), Some(y)) => x.1 != y.1 && !list(Some(x)).is_empty(),
+        (Some(x), Some(y)) => (x.1 - y.1).abs() > 8 * 1024,
         _ => false,
     };
     let owners = [old, new].map(|t| owners(snap, t));
