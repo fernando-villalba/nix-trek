@@ -950,14 +950,24 @@ fn versions(c: &Change) -> String {
         None | Some("") => "—".to_string(),
         Some(v) => v.to_string(),
     };
-    match (&c.old, &c.new) {
-        (None, Some(new)) if new.is_empty() => "new".into(),
-        (None, _) => format!("new, {}", v(&c.new)),
+    let new = match c.was_there {
+        true => "now yours",
+        false => "new",
+    };
+    let s = match (&c.old, &c.new) {
+        (None, Some(v)) if v.is_empty() => new.into(),
+        (None, _) => format!("{new}, {}", v(&c.new)),
         (Some(old), None) if old.is_empty() => "gone".into(),
         (_, None) => format!("{}, gone", v(&c.old)),
         // A wrapper with no version whose insides changed.
         (Some(old), Some(new)) if old.is_empty() && new.is_empty() => "changed inside".into(),
         _ => format!("{} → {}", v(&c.old), v(&c.new)),
+    };
+    // What came, or went, with it, needed by it alone.
+    match (c.brought, &c.new) {
+        (0, _) => s,
+        (n, None) => format!("{s}, and {n} it needed"),
+        (n, Some(_)) => format!("{s}, with {n} more it needs"),
     }
 }
 
@@ -1023,6 +1033,18 @@ pub fn change_card(
              program, or a script's shell, say.",
         ),
         _ => {}
+    }
+    if c.was_there {
+        say("It was on disk already, there for something else; now your config asks for it too.");
+    }
+    if c.brought > 0 {
+        let n = plural(c.brought as u64, "package", "packages");
+        say(&match c.new {
+            Some(_) => {
+                format!("{n} came with it, needed by it alone. The map lights them with it.")
+            }
+            None => format!("{n} went with it, needed by it alone."),
+        });
     }
     match c.yours {
         Some(true) if c.origin.is_none() => say("Your config asks for it."),

@@ -1923,6 +1923,8 @@ mod tests {
             origin: None,
             dependency: false,
             inside: None,
+            brought: 0,
+            was_there: false,
             path: None,
         };
         let p = Preview {
@@ -2064,6 +2066,8 @@ mod tests {
                 origin: None,
                 dependency: true,
                 inside: None,
+                brought: 0,
+                was_there: false,
                 path: None,
             }],
             rebuilt: 3,
@@ -2136,6 +2140,8 @@ mod tests {
             origin: None,
             dependency: false,
             inside: None,
+            brought: 0,
+            was_there: false,
             path: None,
         };
         let p = Preview {
@@ -2179,6 +2185,8 @@ mod tests {
                 origin: None,
                 dependency: false,
                 inside: None,
+                brought: 0,
+                was_there: false,
                 path: None,
             }],
             rebuild: Some(Rebuild {

@@ -2166,6 +2166,8 @@ mod tests {
             origin: None,
             dependency: false,
             inside: None,
+            brought: 0,
+            was_there: false,
             path: None,
         };
         doc.changes = vec![change(None, Some("")), change(Some(""), None)];

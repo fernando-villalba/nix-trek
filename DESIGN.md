@@ -2036,8 +2036,15 @@ the screens.
   the map shows) are one line at the end: "and 50 rebuilt at the same
   version: 2.1 GiB new". Selecting a row lights up all of its package on the
   map. Until your config has been read nobody can tell which are yours: one
-  list. Every row
-  lights up its box on the map. A profile's or Home
+  list. A package that is itself new, or gone, keeps what only it needs on
+  its row as a count: git "new, 2.51.2, with 38 more it needs" (gettext,
+  perl's modules, w3m), and lights them with it. Until then they vanished:
+  git's own row said it all, so they were dropped (fixed 2026-12-13, checked
+  against diff-closures in the VM, generations 1 → 7). One that is new as
+  yours but was on disk already, for something else, says "now yours", not
+  "new". What has no version on either side isn't listed, even when it came
+  or went: those are mostly settings, and wrappers can't be told from them
+  by name. A profile's or Home
   Manager's, whose services and files aren't compared, says "same
   versions" instead. The filter finds a row by these words as it shows them.
   A package whose version changed is marked `~`, as a service is: a

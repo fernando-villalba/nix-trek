@@ -188,6 +188,8 @@ fn arriving(here: &Loaded, plan: &Plan) -> (Vec<crate::update::Change>, usize) {
             origin: None,
             dependency: true,
             inside: None,
+            brought: 0,
+            was_there: false,
             path,
         });
     }

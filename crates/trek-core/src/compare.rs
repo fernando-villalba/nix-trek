@@ -60,8 +60,17 @@ fn dependencies(l: &Loaded, old: u32, new: u32, p: &mut Preview) {
     }
     let mut marks = crate::graph::Marks::new(s.len());
     let (all, rebuilt, bytes) = crate::history::closure_changes(s, &mut marks, old, new, &skip);
-    let (shared, packages) = crate::history::fold(all, &skip);
+    let (shared, packages, brought) = crate::history::fold(all, &skip);
     (p.rebuilt, p.rebuilt_bytes) = (rebuilt, bytes);
+    // New as yours, but on disk before: something else had it.
+    let mut before = std::collections::BTreeSet::new();
+    marks.reach(&s.refs, &[old], |v| {
+        before.insert(crate::history::package(s.display_name(v)).0);
+    });
+    for c in &mut p.changes {
+        c.brought = brought.get(&c.name).copied().unwrap_or(0);
+        c.was_there = c.old.is_none() && c.new.is_some() && before.contains(&c.name);
+    }
     let there = |v: &String| (!v.is_empty()).then(|| v.clone());
     // Your own wrapper's versions are what it holds: a package as any other.
     p.same = p.same.saturating_sub(packages.len());
@@ -74,6 +83,8 @@ fn dependencies(l: &Loaded, old: u32, new: u32, p: &mut Preview) {
             origin: None,
             dependency: false,
             inside: None,
+            brought: 0,
+            was_there: false,
             path: None,
         });
     }
@@ -86,6 +97,8 @@ fn dependencies(l: &Loaded, old: u32, new: u32, p: &mut Preview) {
             origin: None,
             dependency: true,
             inside: u.inside,
+            brought: 0,
+            was_there: false,
             path: u.path.map(|p| s.full_path(p)),
         }));
 }

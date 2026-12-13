@@ -362,7 +362,7 @@ pub fn change(snap: &Snapshot, marks: &mut Marks, old: u32, new: u32, channels: 
             skip.insert(package(snap.display_name(t)).0);
         }
         let (under, rebuilt, bytes) = closure_changes(snap, marks, old, new, &skip);
-        let (shared, packages) = fold(under, &skip);
+        let (shared, packages, _) = fold(under, &skip);
         c.updated.extend(packages);
         c.under = shared;
         (c.rebuilt, c.rebuilt_bytes) = (rebuilt, bytes);
@@ -442,20 +442,27 @@ pub fn closure_changes(
     (out, rebuilt, bytes)
 }
 
+/// What several need; each package's own row (name, was, now); and how
+/// many only one already said needs.
+pub type Folded = (
+    Vec<Under>,
+    Vec<(String, String, String)>,
+    BTreeMap<String, usize>,
+);
+
 /// What only one package needs goes with it, on its row, by its own name:
 /// `chromium-libsecret` "chromium 158.0 → 159.0", `nautilus`
 /// "libcloudproviders 0.4.1 → 0.4.2". Never as that package's version: it
-/// isn't. Nothing more for one whose own version changed (`said`): that's
-/// its row already. What several need is left as it is.
-pub fn fold(
-    under: Vec<Under>,
-    said: &BTreeSet<String>,
-) -> (Vec<Under>, Vec<(String, String, String)>) {
+/// isn't. One whose own version changed (`said`) has its row already: what
+/// only it needs is counted for it (`brought`), never dropped. What several
+/// need is left as it is.
+pub fn fold(under: Vec<Under>, said: &BTreeSet<String>) -> Folded {
     let mut shared = Vec::new();
+    let mut brought: BTreeMap<String, usize> = BTreeMap::new();
     let mut inner: BTreeMap<String, Vec<Under>> = BTreeMap::new();
     for u in under {
         match u.inside.clone() {
-            Some(t) if said.contains(&t) => {}
+            Some(t) if said.contains(&t) => *brought.entry(t).or_default() += 1,
             Some(t) => inner.entry(t).or_default().push(u),
             None => shared.push(u),
         }
@@ -483,7 +490,7 @@ pub fn fold(
         };
         (t, was, format!("{now}{more}"))
     });
-    (shared, packages.collect())
+    (shared, packages.collect(), brought)
 }
 
 /// Every path of the package `name` in what `target` needs: its own, and
@@ -1041,6 +1048,8 @@ mod tests {
             dependency: false,
             inside: None,
             path: None,
+            brought: 0,
+            was_there: false,
         };
         // Someone's own firefox; their git is the system's too.
         p.changes = vec![
@@ -1051,6 +1060,21 @@ mod tests {
         assert_eq!(c.added, ["firefox"]);
         let updated: Vec<&str> = c.updated.iter().map(|(n, _, _)| n.as_str()).collect();
         assert_eq!(updated, ["git", "kernel"]);
+    }
+
+    #[test]
+    fn what_a_new_package_brings_is_counted_not_dropped() {
+        let u = |name: &str| Under {
+            name: name.into(),
+            old: String::new(),
+            new: "1.0".into(),
+            inside: Some("git".into()),
+            path: None,
+        };
+        let said: BTreeSet<String> = ["git".to_string()].into();
+        let (shared, rows, brought) = fold(vec![u("gettext"), u("perl-URI")], &said);
+        assert!(shared.is_empty() && rows.is_empty());
+        assert_eq!(brought.get("git"), Some(&2));
     }
 
     #[test]
