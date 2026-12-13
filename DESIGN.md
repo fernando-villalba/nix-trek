@@ -2075,3 +2075,12 @@ single screen.
 inspector already used; a config list counts **items**; what programs hold
 is "N in use by running programs"; the config's "worth a look" says "N to
 check". Prose keeps "things" where it's plain English.
+
+### Naming hidden programs (2026-12-13)
+
+The "name hidden programs" link is where the programs are: on their own
+page, and on "all roots" only when they aren't folded there. It says
+"runs sudo", not "asks for your password": sudo may not ask. A link Nix
+won't name reads "a running program (only sudo can name it)". A root's
+links on its card are grouped by process (`/proc/1  exe, fd/9, maps`), all
+of them up to 40 lines, since the card scrolls.

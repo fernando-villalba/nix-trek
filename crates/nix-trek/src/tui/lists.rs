@@ -294,14 +294,15 @@ fn space(d: &Loaded) -> Listing {
 fn all_roots(d: &Loaded, sh: Option<&Sharing>, limit: usize, fold: bool) -> Listing {
     let a = &d.analysis;
     let mut rows = Vec::new();
-    if d.hidden_roots() > 0 && d.can_name_programs() {
-        rows.push(Row::Link(Link::ShowPrograms));
-    }
     // Hundreds of them, freeing nothing: a page of their own.
     const FEW: usize = 8;
     let all = 0..a.holders.len();
     let running = |&h: &usize| a.holders[h].category == Category::RunningPrograms;
     let fold = fold && all.clone().filter(running).count() > FEW;
+    // Folded, naming them is on their own page, not here.
+    if !fold && d.hidden_roots() > 0 && d.can_name_programs() {
+        rows.push(Row::Link(Link::ShowPrograms));
+    }
     // Before the list is cut short, or they'd push others off its end.
     let holders = all.filter(|h| !(fold && running(h))).map(Row::Holder);
     let (holders, truncated) = cap(holders.collect(), limit);

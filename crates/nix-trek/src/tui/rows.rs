@@ -1056,7 +1056,7 @@ fn link_row<'a>(cx: &RowCtx<'a>, link: &Link) -> Line<'a> {
         Link::ShowPrograms => {
             // The name whole, or no note: the inspector says it too.
             let label = "  → name hidden programs";
-            let note = "asks for your password";
+            let note = "runs sudo";
             let right = (label.width() + note.width() + 3 <= w)
                 .then(|| (Span::styled(note, t.muted()), note.width()));
             return columns(vec![Span::raw(label)], right.into_iter().collect(), w);

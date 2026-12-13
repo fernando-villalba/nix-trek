@@ -241,7 +241,7 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
         }
         Some(Row::Link(Link::ShowPrograms)) => vec![para(
             &t,
-            "Nix keeps whatever a running program uses, but only tells the administrator which program it is. This asks for your password, then has Nix list them. Nothing else runs with it.",
+            "Nix keeps whatever a running program uses, but only tells the administrator which program it is. This runs sudo nix-store --gc --print-roots (sudo may ask for your password) to have Nix list them. Nothing else runs with it.",
         )],
         Some(Row::Link(Link::Sharing)) => vec![para(
             &t,
@@ -958,21 +958,53 @@ pub(super) fn holder_card<'a>(
             t.heading(),
         )),
     ]);
-    for &r in h.roots.iter().take(6) {
+    // One line a link, but /proc's grouped by process: /proc/1 exe, maps…
+    // Hundreds of programs can hold one path, so only so many lines.
+    const LINES: usize = 40;
+    let mut lines: Vec<(String, Vec<String>, bool)> = Vec::new();
+    for &r in &h.roots {
         let root = &d.roots[r];
         // `{censored}`, or what Nix says on macOS even to root: `{lsof}`.
-        let link = match root.link.starts_with('{') {
-            true => "a running program, which Nix doesn't name".into(),
-            false => tilde(&root.link, &d.ctx),
+        if root.link.starts_with('{') {
+            let hidden = "a running program (only sudo can name it)";
+            lines.push((hidden.into(), vec![], false));
+            continue;
+        }
+        let guessed = root.attribution == trek_core::roots::Attribution::Inferred;
+        let proc = root.link.strip_prefix("/proc/").and_then(|rest| {
+            let (pid, what) = rest.split_once('/')?;
+            pid.bytes()
+                .all(|b| b.is_ascii_digit())
+                .then(|| (format!("/proc/{pid}"), what.to_string()))
+        });
+        match proc {
+            Some((pid, what)) => match lines.iter_mut().find(|l| l.0 == pid) {
+                Some(l) => l.1.push(what),
+                None => lines.push((pid, vec![what], guessed)),
+            },
+            None => lines.push((tilde(&root.link, &d.ctx), vec![], guessed)),
+        }
+    }
+    let pid_w = lines
+        .iter()
+        .filter(|l| !l.1.is_empty())
+        .map(|l| l.0.width())
+        .max()
+        .unwrap_or(0);
+    let shown = lines.len().min(LINES);
+    for (head, parts, guessed) in lines.iter().take(shown) {
+        let text = match parts.is_empty() {
+            true => head.clone(),
+            false => format!("{head:pid_w$}  {}", parts.join(", ")),
         };
-        let mut spans = vec![Span::raw(ellipsize(&link, w.saturating_sub(2)))];
-        if root.attribution == trek_core::roots::Attribution::Inferred {
+        let mut spans = vec![Span::raw(ellipsize(&text, w.saturating_sub(2)))];
+        if *guessed {
             spans.push(Span::styled(" (kind guessed from its name)", t.muted()));
         }
         out.push(CardLine::from(spans));
     }
-    if h.roots.len() > 6 {
-        out.push(para(t, &format!("… and {} more", h.roots.len() - 6)));
+    if lines.len() > shown {
+        out.push(para(t, &format!("… and {} more", lines.len() - shown)));
     }
     if h.frees_alone_paths > 0 {
         out.push(CardLine::from(""));
