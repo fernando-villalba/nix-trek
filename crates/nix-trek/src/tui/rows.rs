@@ -803,7 +803,7 @@ fn group_row<'a>(cx: &RowCtx<'a>, g: &u32) -> Line<'a> {
         vec![
             Span::styled(mark.to_string(), t.accent()),
             Span::styled("■ ", t.shared()),
-            Span::styled(who, t.shared()),
+            Span::raw(who),
         ],
         &[(cx.frac(Bar::Group, gr.bytes), t.shared())],
         right,
