@@ -777,6 +777,7 @@ fn all_keys(t: &Theme, nixos: bool) -> Topic {
         ("c", "the Nix commands for here"),
         ("y", "copy the selected store path"),
         ("i", "show or hide the inspector"),
+        ("m", "show or hide the map"),
         ("shift ↑↓  J K", "scroll the inspector, when it has more"),
         ("r", "refresh (it also happens by itself)"),
         ("?", "this help"),

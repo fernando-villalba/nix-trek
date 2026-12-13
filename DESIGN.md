@@ -355,6 +355,10 @@ their rows, and Enter on home jumped to another tab; it felt jarring. So:
   left. Only `1`–`5` and Tab change tabs; Esc never does.
 - Under 96 columns the map is above the list, on every page, and `i` swaps
   it for the inspector.
+- `m` hides the map on every page that has one (not Home, a search's ways
+  in, or the config's file), until pressed again. Its room goes to the
+  inspector, or to the list when the inspector is hidden too: `m` then `i`
+  leaves the list alone on the screen.
 - On a wide screen what's inside the selection sits beside the inspector:
   the biggest paths it needs, or what a generation changed.
 - Where lists used to fill the screen, a short one now leaves room under

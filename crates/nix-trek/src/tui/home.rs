@@ -26,7 +26,7 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
     let Some(d) = app.data.clone() else { return };
     let t = app.theme;
     // Home has no inspector: `i` on another page doesn't change it.
-    let p = panes(area, None);
+    let p = panes(area, None, true);
     if let Some(map) = p.map {
         map_panel(f, &t, app, &d, map);
     }

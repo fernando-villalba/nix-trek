@@ -65,27 +65,50 @@ pub fn draw(f: &mut Frame, app: &mut App) {
 /// the panes say and never where they are: the list you move in on the
 /// left, what it means on the right (the map, and the details under it).
 /// Narrow: the map above the list, and `i` swaps it for the details.
+/// `m` hides the map: its room goes to the list, or to the details.
 pub struct Panes {
     pub list: Rect,
     pub map: Option<Rect>,
     pub about: Option<Rect>,
 }
 
-pub fn panes(area: Rect, inspector: Option<bool>) -> Panes {
+pub fn panes(area: Rect, inspector: Option<bool>, map: bool) -> Panes {
     if area.width < INSPECTOR_MIN_WIDTH {
+        let details = inspector == Some(true);
+        if !map && !details {
+            return Panes {
+                list: area,
+                map: None,
+                about: None,
+            };
+        }
         let top = (area.height * 2 / 5).max(5);
         let [top, list] =
             Layout::vertical([Constraint::Length(top), Constraint::Fill(1)]).areas(area);
-        let details = inspector == Some(true);
         return Panes {
             list,
             map: (!details).then_some(top),
             about: details.then_some(top),
         };
     }
+    // No map and no inspector: the list has the screen.
+    if !map && inspector == Some(false) {
+        return Panes {
+            list: area,
+            map: None,
+            about: None,
+        };
+    }
     let w = (area.width * 12 / 25).clamp(50, 112);
     let [list, right] =
         Layout::horizontal([Constraint::Length(w), Constraint::Fill(1)]).areas(area);
+    if !map {
+        return Panes {
+            list,
+            map: None,
+            about: Some(right),
+        };
+    }
     if inspector == Some(false) {
         return Panes {
             list,
@@ -104,7 +127,7 @@ pub fn panes(area: Rect, inspector: Option<bool>) -> Panes {
 
 /// A list page.
 fn draw_page(f: &mut Frame, app: &mut App, area: Rect) {
-    let p = panes(area, app.inspector);
+    let p = panes(area, app.inspector, app.map_shown());
     draw_main(f, app, p.list);
     // The config page with no file to show (an error, a link): the details
     // take the file's place too, so they're read whole.
@@ -772,6 +795,16 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
         };
         keys.push(("i", if details { map } else { "details" }));
     }
+    if app.has_map_pane() {
+        keys.push((
+            "m",
+            if app.map_shown() {
+                "hide map"
+            } else {
+                "show map"
+            },
+        ));
+    }
     keys.extend([("?", "help"), ("q", "quit")]);
     // Only so many, or none of them gets read: `?` has the rest. The least
     // important go first; help and quit stay.
@@ -786,7 +819,7 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
     let fits = |ks: &[(&str, &str)]| ks.len() <= MOST && width(ks) <= area.width as usize;
     let mut dropped = Vec::new();
     for drop in [
-        "y", "b", "u", "s", "i", "w", "space", "o", "c", "/", "f", "a", "d",
+        "y", "b", "u", "m", "s", "i", "w", "space", "o", "c", "/", "f", "a", "d",
     ] {
         if fits(&keys) {
             break;

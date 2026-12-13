@@ -522,6 +522,7 @@ fn on_key(app: &mut App, k: KeyEvent) {
                 .unwrap_or(true);
             app.inspector = Some(!app.inspector.unwrap_or(auto));
         }
+        KeyCode::Char('m') if app.has_map_pane() => app.map_hidden = !app.map_hidden,
         KeyCode::Char('r') => {
             app.refresh();
             app.toast("refreshing…".into());
@@ -2724,6 +2725,38 @@ mod tests {
         let s = render(&mut a, 60, 16);
         assert!(s.contains("▲ can't clean up"), "{s}");
         assert!(s.contains("│ keeping "), "{s}");
+    }
+
+    #[test]
+    fn m_hides_the_map_and_gives_its_room_away() {
+        let mut a = app();
+        press(&mut a, KeyCode::Char('2'));
+        for (w, h) in [(60, 16), (137, 41)] {
+            let with = render(&mut a, w, h);
+            assert!(with.contains("what's installed"), "{with}");
+            press(&mut a, KeyCode::Char('m'));
+            let without = render(&mut a, w, h);
+            // Narrow, the key bar leaves `m` to the help page.
+            if w > 100 {
+                assert!(with.contains("m hide map"), "{with}");
+                assert!(without.contains("m show map"), "{without}");
+            }
+            assert!(!without.contains("what's installed"), "{without}");
+            press(&mut a, KeyCode::Char('m'));
+        }
+        // With the inspector hidden too, the list has the whole width.
+        a.map_hidden = true;
+        a.inspector = Some(false);
+        let s = render(&mut a, 137, 41);
+        assert!(
+            !s.contains("inspector") && !s.contains("what's installed"),
+            "{s}"
+        );
+        let top = s.lines().find(|l| l.contains("╭ installed")).unwrap();
+        assert!(
+            top.trim_end().ends_with('╮') && top.chars().count() >= 136,
+            "{top}"
+        );
     }
 
     #[test]

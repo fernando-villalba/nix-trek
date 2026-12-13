@@ -800,7 +800,7 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
             height: area.height.saturating_sub(2),
             ..area
         };
-        let p = super::ui::panes(body, app.inspector);
+        let p = super::ui::panes(body, app.inspector, app.map_shown());
         p.about.filter(|_| p.map.is_some()).unwrap_or(p.list)
     };
     let asking = matches!(app.cleaning, Some(Cleaning::Confirm(..)));

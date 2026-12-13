@@ -631,6 +631,8 @@ pub struct App {
     parked: HashMap<Tab, Vec<Level>>,
     /// None: automatic (shown when wide enough).
     pub inspector: Option<bool>,
+    /// `m`: the map hidden, on every page that has one.
+    pub map_hidden: bool,
     /// How far down the inspector is scrolled (shift ↑↓), and what it was
     /// showing then: anything else starts at its top.
     pub inspector_scroll: usize,
@@ -685,6 +687,17 @@ pub struct App {
 pub const ROW_LIMIT: usize = 500;
 
 impl App {
+    /// The page's right pane is a map: not Home, not a search's ways in,
+    /// not the config's file.
+    pub fn has_map_pane(&self) -> bool {
+        !matches!(self.level().view, View::Home | View::Config) && self.found().is_none()
+    }
+
+    /// Whether this page draws its map.
+    pub fn map_shown(&self) -> bool {
+        !self.map_hidden || !self.has_map_pane()
+    }
+
     /// `flake`: the `flake` setting, and where it came from.
     pub fn new(opts: LoadOptions, theme: Theme, sudo: bool, flake: (&str, Origin)) -> App {
         let mut app = App::blank(opts, theme, sudo, flake);
@@ -746,6 +759,7 @@ impl App {
             stack: vec![Level::new(View::Home)],
             parked: HashMap::new(),
             inspector: None,
+            map_hidden: false,
             inspector_scroll: 0,
             scrolled_for: None,
             inspector_drawn: false,
