@@ -775,7 +775,7 @@ definition of `environment.systemPackages`, the file it is in.
   36.9 MiB (3 paths)" left you asking which, and the same path opened from
   Home said nothing of the others. Now any path that is one output of an
   installed package lists them all, biggest first, in plain words ("doc
-  its documentation 34.9 MiB"), marking "← this one", the one the card's
+  its documentation 34.9 MiB"), marking "← details below", the one the card's
   numbers are about. The output's name is what its store name adds to
   the rest's ("-bin"); the one adding nothing is "out". On Installed the
   card is titled as its row, "sqlite 3.50.4"; elsewhere it's the path's
@@ -1841,7 +1841,8 @@ An update is **your next generation**, so that's where it is: the row
   config that doesn't build.
 - **What it doesn't:** what packages need in turn, an update's
   settings, your own profile. Each needs much more of Nix.
-- **What it would take** (2026-12-11), on request: how much to download, the
+- **What it would download and build** (2026-12-11; unasked since
+  2026-12-13): how much to download, the
   disk space against what's free, and what this machine would compile.
   Nix's own `--dry-run` answers, with your caches. Of what it would build,
   most is small files NixOS writes for every machine; a recipe with source
@@ -1852,7 +1853,13 @@ An update is **your next generation**, so that's where it is: the row
   fetched: it's named and counted beside the download, never left out.
   Offline, or with a cache out of reach, Nix plans to compile everything:
   that is said as an error, never shown as the cost. 15 s, and it leaves recipes in the store (4,500 of
-  them for a new release), which is why it asks first. The disk space is
+  them for a new release). It used to ask first for that reason; now
+  reads may write to the store and a button to press was one more wait,
+  so it's worked out by itself once the changes are listed, after them,
+  never before. A new preview lets the one being worked out go, and a
+  refresh waiting to start over skips it. The choices are named plainly
+  ("NixOS 26.11", "unstable"); what each means is in the inspector. The
+  "next" row on Generations is drawn as a link, not a note. The disk space is
   what's needed at first, since old versions stay beside new ones; "after
   cleanup" takes off what only system generations keep and the download has
   another version of. It's an estimate, and errs on the high side. If it

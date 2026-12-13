@@ -228,7 +228,8 @@ impl App {
         let again = target.kind == Kind::Rebuild;
         if matches!(self.update.result(&name), Some(Ok(_))) && !again {
             self.update.shown = Some(name);
-            return self.rebuild_rows();
+            self.rebuild_rows();
+            return self.cost_if_unknown();
         }
         // One at a time: Nix reading two configs at once only makes both
         // slower.
@@ -243,10 +244,9 @@ impl App {
             return self.toast("wait: still checking for updates".into());
         }
         self.update.read.retain(|r| r.0 != name);
-        // The cost being worked out is of the config before.
-        if self.update.costing.as_ref() == Some(&name) {
-            self.update.costing = None;
-        }
+        // The cost being worked out is of the config before, or of what
+        // isn't on screen any more: its answer is let go.
+        self.update.costing = None;
         self.update.shown = Some(name.clone());
         self.update.reading = Some(name.clone());
         self.rebuild_rows();
@@ -260,6 +260,21 @@ impl App {
             let r = update::preview_with(&config, &check, &target, &progress);
             let _ = tx.send(Msg::Update(round, Box::new(Answer::Preview(name, r))));
         });
+    }
+
+    /// Once the changes are listed, what they would take, unasked: it
+    /// takes a while, so it comes after them, not before.
+    fn cost_if_unknown(&mut self) {
+        let u = &self.update;
+        let wanted = u.preview().is_some_and(|p| p.takes_nothing().is_none())
+            && u.cost().is_none()
+            && u.costing.is_none()
+            && u.reading.is_none()
+            // A refresh waits to start over: it would be thrown away.
+            && !u.stale;
+        if wanted {
+            self.work_out_cost();
+        }
     }
 
     /// Works out what the previewed change would take.
@@ -321,6 +336,9 @@ impl App {
                 self.update.reading = None;
                 self.update.read.push((name, p));
             }
+        }
+        if self.update.shown.is_some() {
+            self.cost_if_unknown();
         }
         // A reset that waited is done now, unless the page is on screen:
         // what it shows stays until it's opened again.
@@ -408,7 +426,7 @@ fn costs(u: &Update, p: &Preview) -> Vec<Row> {
     }
     let mut rows = vec![
         Row::Note(String::new()),
-        Row::divider("what it would take", ""),
+        Row::divider("what it would download and build", ""),
     ];
     match u.cost() {
         None => rows.push(Row::Link(Link::Cost)),
@@ -515,7 +533,7 @@ pub fn cost_label(app: &App) -> String {
             let s = super::ui::SPINNER[app.spinner % super::ui::SPINNER.len()];
             format!("  {s} asking Nix…")
         }
-        None => "  → see what it would download and compile".into(),
+        None => "  → work out what it would download and compile".into(),
     }
 }
 
@@ -523,7 +541,7 @@ pub fn cost_card(t: &Theme, w: usize) -> Vec<CardLine<'static>> {
     paras(
         t,
         &[
-            "Asks Nix what it would take: how much to download, and what no cache has ready-made, so that this machine would have to compile it.",
+            "Asks Nix what it would take: how much to download, and what no cache has ready-made, so that this machine would have to compile it. It's worked out by itself once the changes are listed.",
             "Nothing is downloaded or built. It takes from ten seconds to a few minutes, and leaves recipes in the store as garbage, a few MiB.",
         ],
         w,
@@ -760,8 +778,8 @@ pub fn target_row(app: &App, i: usize, w: usize) -> Line<'static> {
     };
     let what = match target.kind {
         Kind::Rebuild => "your config edits".into(),
-        Kind::Release => format!("{}, a newer release", release_name(target)),
-        Kind::Unstable => "unstable, newest but less tested".into(),
+        Kind::Release => release_name(target),
+        Kind::Unstable => "unstable".into(),
         Kind::Latest => format!("the latest {}", target.name),
         Kind::Flake => "your flake, every input updated".into(),
     };
@@ -1074,11 +1092,21 @@ pub fn target_card(app: &App, i: usize, w: usize) -> Vec<CardLine<'static>> {
         )));
     }
     out.push(CardLine::from(""));
+    if target.kind == Kind::Release {
+        out.extend(paras(
+            t,
+            &[
+                "A newer NixOS release. Its packages were updated and tested together, and then only get fixes until the release after it, about six months on.",
+            ],
+            w,
+        ));
+        out.push(CardLine::from(""));
+    }
     if target.kind == Kind::Unstable {
         out.extend(paras(
             t,
             &[
-                "Where the next NixOS release is made. Packages get here within days, and it never ends, but things break more often.",
+                "The newest packages, but less tested. It's where the next NixOS release is made: packages get here within days, and it never ends, but things break more often.",
                 "Going back can be awkward: some apps change their data in ways an older version can't read.",
             ],
             w,
@@ -1174,7 +1202,7 @@ pub fn next_row(t: &Theme, w: usize) -> Line<'static> {
     Line::from(vec![
         Span::styled("  ◌ ", t.accent()),
         Span::styled(format!("{:<11}", "next"), t.heading()),
-        Span::styled(ellipsize(what, room), t.muted()),
+        Span::styled(ellipsize(what, room), t.accent()),
     ])
 }
 

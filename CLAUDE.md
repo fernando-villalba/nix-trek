@@ -39,7 +39,8 @@ A query engine for Nix systems with two faces: a TUI and a CLI (`--json`,
 - `scripts/vm.sh <cmd>` runs a command in the VM inside the dev shell;
   `scripts/seed.sh` (VM only) adds generations, results and garbage paths.
 - See the app without a terminal: `NIX_TREK_SNAPSHOT=120x40
-  NIX_TREK_KEYS="down,enter,print" nix-trek` prints frames as text.
+  NIX_TREK_KEYS="down,enter,print" nix-trek` prints frames as text
+  (`wait`: until the update page's work is done).
   `NIX_TREK_TIMINGS=1` prints phase timings. Add `NIX_TREK_SNAPSHOT_COLOR=1`
   (`y` on the cleanup question only draws it there: nothing is deleted)
   and pipe to `scripts/shot.py out.png` to see it in colour; look at any

@@ -1059,8 +1059,8 @@ fn parts<'a>(
                 Span::raw(format!("{:>9}", bytes(size))),
             ];
             if here {
-                let mark = match 2 + ow + 2 + ww + 2 + 9 + 12 <= w {
-                    true => "  ← this one",
+                let mark = match 2 + ow + 2 + ww + 2 + 9 + 17 <= w {
+                    true => "  ← details below",
                     false => " ←",
                 };
                 spans.push(Span::styled(mark, t.muted()));

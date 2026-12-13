@@ -600,6 +600,16 @@ pub fn snapshot(
         .collect();
     for k in &keys {
         let code = match *k {
+            // Until the update page's work is done, or ten minutes.
+            "wait" => {
+                let until = std::time::Instant::now() + Duration::from_secs(600);
+                while app.update.busy() && std::time::Instant::now() < until {
+                    if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(200)) {
+                        app.on_msg(m);
+                    }
+                }
+                continue;
+            }
             "print" => {
                 frame(&mut app, &mut out)?;
                 continue;
@@ -1855,8 +1865,8 @@ mod tests {
             "preview changes  nothing gets installed",
             "→ your config edits",
             "→ the latest nixos-25.11",
-            "→ NixOS 26.11, a newer release",
-            "→ unstable, newest but less tested",
+            "→ NixOS 26.11",
+            "→ unstable",
             "Nothing is built, installed or downloaded",
         ] {
             assert!(s.contains(want), "{want}:\n{s}");
@@ -2144,13 +2154,8 @@ mod tests {
             &mut a,
             update::Answer::Preview("rebuild".into(), Ok(p.clone())),
         );
-        let at = a
-            .level()
-            .rows
-            .iter()
-            .position(|r| *r == app::Row::Link(app::Link::Cost));
-        a.move_to(at.unwrap());
-        press(&mut a, KeyCode::Enter);
+        // Worked out unasked, once the changes are listed.
+        assert!(a.update.busy());
         let asked = a.update.cost_asked();
         // Edited, and read again while the cost is worked out.
         press(&mut a, KeyCode::Home);
@@ -2166,7 +2171,9 @@ mod tests {
         );
         let s = render(&mut a, 137, 41);
         assert!(!s.contains("cuda-12"), "{s}");
-        assert!(s.contains("see what it would download and compile"), "{s}");
+        // The new one's is being worked out instead.
+        assert!(a.update.cost_asked() > asked);
+        assert!(s.contains("asking Nix"), "{s}");
     }
 
     #[test]
@@ -2785,7 +2792,7 @@ mod tests {
         // Titled as the row says, with each part and which one it's about.
         assert!(s.contains(&format!("● {title}")), "{s}");
         assert!(s.contains("all its parts"), "{s}");
-        assert!(s.contains("← this one"), "{s}");
+        assert!(s.contains("← details below"), "{s}");
         // Elsewhere, the path is part of it.
         a.stack.last_mut().unwrap().rows = vec![app::Row::Path(other)];
         a.stack.last_mut().unwrap().selected = 0;
