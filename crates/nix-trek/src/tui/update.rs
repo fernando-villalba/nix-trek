@@ -1236,21 +1236,41 @@ pub fn said_card(s: &str, w: usize) -> Vec<CardLine<'static>> {
     wrap(s, w).into_iter().map(CardLine::from).collect()
 }
 
-/// For the map: the packages that would change, as they are now.
+/// For the map: every package that would change, as it is now. The same
+/// paths its row lights up, so a row never points at nothing.
 pub fn changing(app: &App) -> Vec<u32> {
     let Some(p) = app.update.preview() else {
         return vec![];
     };
-    // As they are now: in the running system, and only what is there.
-    let changed = |n: &str| p.changes.iter().any(|c| c.name == n && c.old.is_some());
-    let places = app.places.iter().filter(|p| p.kind.running_system());
-    let items = places.flat_map(|p| &p.items);
-    let mut v: Vec<u32> = items
-        .filter(|i| changed(&package(&i.name).0) || changed(&i.name))
-        .flat_map(|i| i.paths.iter().copied())
+    let deps = app.update.cost().and_then(|c| c.as_ref().ok());
+    let deps = deps.map(|c| c.dependencies.as_slice()).unwrap_or_default();
+    let names: BTreeSet<&str> = p
+        .changes
+        .iter()
+        .chain(deps)
+        .filter(|c| c.old.is_some())
+        .map(|c| c.name.as_str())
         .collect();
+    let mut v: Vec<u32> = now_paths(app, |n| names.contains(n));
     v.sort_unstable();
-    v.dedup();
+    v
+}
+
+/// The paths of the running system whose package name passes `keep`.
+pub fn now_paths(app: &App, keep: impl Fn(&str) -> bool) -> Vec<u32> {
+    let Some(d) = app.data.as_ref() else {
+        return vec![];
+    };
+    let s = &d.snapshot;
+    let Some(sys) = d.system.current_system.as_deref().and_then(|p| s.lookup(p)) else {
+        return vec![];
+    };
+    let mut v = Vec::new();
+    trek_core::graph::Marks::new(s.len()).reach(&s.refs, &[sys], |p| {
+        if keep(&package(s.display_name(p)).0) {
+            v.push(p)
+        }
+    });
     v
 }
 

@@ -1891,6 +1891,11 @@ An update is **your next generation**, so that's where it is: the row
   is yours: `chromium` in `chromium-libsecret`), and how many are rebuilt at
   the version you have. What would go can't be told before
   it's built.
+- **The map is the list, as it is now** (2026-12-13): every row's package,
+  found by name in the running system, and selecting a row lights exactly
+  those paths. Both come from one function. Before, the map was built from
+  installed items and the highlight from the whole store, so jq and ghostty
+  had rows but no boxes, and selecting them lit nothing.
 - **It doesn't update.** `c` has the commands, for channels or a flake.
 - **Never by itself.** Not even the check: home only says how old your
   nixpkgs is, from its date, once that is a month, or, as a warning in its

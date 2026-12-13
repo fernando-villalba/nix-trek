@@ -206,6 +206,9 @@ impl App {
                     Some(_) => p.target(&d, p.new),
                     None => p.target(&d, p.old),
                 });
+                if view == View::Next {
+                    return super::update::now_paths(self, |n| n == c.name);
+                }
                 match at.filter(|_| !c.dependency) {
                     Some(t) => trek_core::history::parts(s, t, &c.name),
                     None => {
