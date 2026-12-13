@@ -82,7 +82,7 @@ impl App {
                     let mut paths: Vec<u32> = items.flat_map(|i| i.paths.iter().copied()).collect();
                     paths.sort_unstable();
                     paths.dedup();
-                    one("what's installed, by itself".into(), paths)
+                    one("installed packages, without what they need".into(), paths)
                 }
                 View::Space | View::AllRoots => (
                     format!(

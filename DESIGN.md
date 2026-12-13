@@ -361,8 +361,8 @@ their rows, and Enter on home jumped to another tab; it felt jarring. So:
   in, or the config's file), until pressed again. Its room goes to the
   inspector, or to the list when the inspector is hidden too: `m` then `i`
   leaves the list alone on the screen.
-- The key bar names both: `i hide details` and `m hide map` on a wide
-  screen (narrow, `i map` / `i details`). Of the keys a full bar drops,
+- The key bar names both: `i hide inspector` and `m hide map` on a wide
+  screen (narrow, `i map` / `i inspector`). Of the keys a full bar drops,
   `o sort` now goes before them; the help's key list has every key,
   `home`/`end`, `⌫` and shift-tab included.
 - On a wide screen what's inside the selection sits beside the inspector:

@@ -799,9 +799,9 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
         };
         let word = match (area.width < INSPECTOR_MIN_WIDTH, shown) {
             (true, true) => map,
-            (true, false) => "details",
-            (false, true) => "hide details",
-            (false, false) => "show details",
+            (true, false) => "inspector",
+            (false, true) => "hide inspector",
+            (false, false) => "show inspector",
         };
         keys.push(("i", word));
     }

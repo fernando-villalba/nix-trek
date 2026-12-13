@@ -1273,7 +1273,7 @@ mod tests {
         let mut a = app();
         let narrow = render(&mut a, 60, 16);
         let said = narrow.lines().rev().find(|l| l.contains("move")).unwrap();
-        assert!(said.contains("i details"), "{said}");
+        assert!(said.contains("i inspector"), "{said}");
         let mut a = cleanup_app();
         a.move_to(kept.unwrap());
         // No older generations: no a.
@@ -2733,7 +2733,7 @@ mod tests {
         press(&mut a, KeyCode::Char('2'));
         for (w, h) in [(60, 16), (137, 41)] {
             let with = render(&mut a, w, h);
-            assert!(with.contains("what's installed"), "{with}");
+            assert!(with.contains("installed packages, without"), "{with}");
             press(&mut a, KeyCode::Char('m'));
             let without = render(&mut a, w, h);
             // Narrow, the key bar leaves `m` to the help page.
@@ -2741,7 +2741,7 @@ mod tests {
                 assert!(with.contains("m hide map"), "{with}");
                 assert!(without.contains("m show map"), "{without}");
             }
-            assert!(!without.contains("what's installed"), "{without}");
+            assert!(!without.contains("installed packages, without"), "{without}");
             press(&mut a, KeyCode::Char('m'));
         }
         // With the inspector hidden too, the list has the whole width.
@@ -2749,7 +2749,7 @@ mod tests {
         a.inspector = Some(false);
         let s = render(&mut a, 137, 41);
         assert!(
-            !s.contains("inspector") && !s.contains("what's installed"),
+            !s.contains("inspector") && !s.contains("installed packages, without"),
             "{s}"
         );
         let top = s.lines().find(|l| l.contains("╭ installed")).unwrap();
