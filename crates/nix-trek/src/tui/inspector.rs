@@ -719,7 +719,7 @@ pub(super) fn group_card<'a>(
     ];
     if !run.is_empty() {
         // Not a number of programs: Nix doesn't say which hold what.
-        let n = plural(run.len() as u64, "thing in use", "things in use");
+        let n = format!("{} in use by running programs", run.len());
         out.push(kv(t, "and", n));
     }
     out.push(CardLine::from(""));

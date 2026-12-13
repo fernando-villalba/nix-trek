@@ -447,7 +447,7 @@ pub fn rows(page: &Page, no_config: &str, ask: bool, fold: bool) -> Vec<Row> {
         let note = match (of_flake, n) {
             (0, _) => nothing,
             (_, 0) => String::new(),
-            _ => plural(odd.len() as u64, "thing", "things"),
+            _ => format!("{} to check", odd.len()),
         };
         rows.push(Row::divider("worth a look", &note));
         rows.extend(odd);
@@ -589,9 +589,9 @@ pub fn row(
     let mark = if s.idle.is_some() { "▲ " } else { "" };
     let all: u64 = s.value.text.parse().unwrap_or(s.value.items.len() as u64);
     let short = match fold {
-        // Its things are the rows below.
-        Some(true) => plural(all, "thing", "things"),
-        Some(false) => format!("{}: {}", plural(all, "thing", "things"), s.value.short()),
+        // Its items are the rows below.
+        Some(true) => plural(all, "item", "items"),
+        Some(false) => format!("{}: {}", plural(all, "item", "items"), s.value.short()),
         None => s.value.short(),
     };
     let short = format!("{mark}{short}");
@@ -1042,9 +1042,9 @@ fn value_words(v: &Value) -> String {
     match v.kind.as_str() {
         "bool" => format!("{} ({})", v.short(), v.text),
         "list" if v.items.len() == 1 && v.items[0].starts_with("a ") => {
-            format!("1 thing: {}", v.short())
+            format!("1 item: {}", v.short())
         }
-        "list" if v.items.len() > 1 => format!("{} things: {}", v.text, v.short()),
+        "list" if v.items.len() > 1 => format!("{} items: {}", v.text, v.short()),
         _ => v.short(),
     }
 }

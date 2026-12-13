@@ -610,7 +610,7 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
                 let carries = names(&trek_core::report::called(d, want)).iter().any(fits);
                 if within {
                     let k = count((g.paths - n) as u64);
-                    callout = Some((at, name.into(), format!("{line}, one of {k} things")));
+                    callout = Some((at, name.into(), format!("{line}, one of {k} paths")));
                 } else if !carries {
                     callout = Some((at, name.into(), line));
                 }
@@ -655,7 +655,7 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
                     Some(p) => names(&trek_core::report::called(d, *p)),
                     None => {
                         let n = count(g.paths as u64);
-                        vec![plural(g.paths as u64, "thing", "things"), n]
+                        vec![plural(g.paths as u64, "path", "paths"), n]
                     }
                 },
                 size: bytes(*b),
@@ -1065,7 +1065,7 @@ mod tests {
         let rows = drawn(&d, &groups, 60, 16);
         assert_to_scale(&rows, &groups, [1_000_000, 1_000_000]);
         let map: String = rows.iter().map(|r| r.concat()).collect();
-        assert!(map.contains("21 things"), "{map}");
+        assert!(map.contains("21 paths"), "{map}");
     }
 
     #[test]
@@ -1083,6 +1083,6 @@ mod tests {
     fn one_path_drawn_as_one_box_is_one_thing() {
         let (d, groups) = two_sides((170_000_000, 0, 0), (30_000_000, 0, 0));
         let map: String = drawn(&d, &groups, 60, 8).concat().concat();
-        assert!(map.contains("▓1 thing▓"), "{map}");
+        assert!(map.contains("▓1 path▓"), "{map}");
     }
 }

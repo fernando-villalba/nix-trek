@@ -259,12 +259,12 @@ impl App {
                 Row::Bucket(b) => {
                     let all = 0..s.len() as u32;
                     (
-                        "the biggest things here".to_string(),
+                        "the biggest paths here".to_string(),
                         all.filter(|&p| b.holds(a.mask[p as usize])).collect(),
                     )
                 }
                 Row::Group(g) => (
-                    "the biggest things here".to_string(),
+                    "the biggest paths here".to_string(),
                     self.sharing.as_ref()?.paths(s, *g as usize),
                 ),
                 _ => {
@@ -276,7 +276,7 @@ impl App {
                         }
                     });
                     let name = short(Some(&d), s.base_name(p));
-                    (format!("the biggest things {name} needs"), v)
+                    (format!("the biggest paths {name} needs"), v)
                 }
             };
             paths.sort_unstable_by_key(|&p| (std::cmp::Reverse(s.nar_size[p as usize]), p));

@@ -87,7 +87,7 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
     };
     let mut big = |f: &mut Frame, area| {
         let all = biggest_paths(app.store_map(), &d);
-        biggest_panel(f, &t, &d, "biggest things", &all, area);
+        biggest_panel(f, &t, &d, "biggest paths", &all, area);
     };
     if installed {
         big(f, about);

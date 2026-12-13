@@ -356,7 +356,7 @@ their rows, and Enter on home jumped to another tab; it felt jarring. So:
 - Under 96 columns the map is above the list, on every page, and `i` swaps
   it for the inspector.
 - On a wide screen what's inside the selection sits beside the inspector:
-  the biggest things it needs, or what a generation changed.
+  the biggest paths it needs, or what a generation changed.
 - Where lists used to fill the screen, a short one now leaves room under
   it. That is the price.
 
@@ -367,7 +367,7 @@ was a text card per page: nine lines on a 320×75 screen. The rules since:
 - **A bigger screen shows more, not wider.** Words take the room they
   need; the map takes the rest, with as many boxes as are still visible
   at that size. Home always has the map and one list; from 96 columns also what's
-  installed, and on the biggest screens the biggest things. (A chart of
+  installed, and on the biggest screens the biggest paths. (A chart of
   when things arrived was tried and dropped: one big install flattened
   the rest, and it answered no question.)
 - **Bars fill the gap between a name and its number,** so the eye has
@@ -837,7 +837,7 @@ for those words, where every setting is. Esc clears it.
 
 Without sudo Nix says `{censored}` for whatever a program uses: libraries
 too, and while Nix builds or evaluates, thousands of recipes. So they're
-"things in use", never a number of programs, and in the list of roots they
+"in use by running programs", never a number of programs, and in the list of roots they
 fold into one line, before the list is cut short at 500, or they could push
 yours off its end unsaid. Sorting keeps them folded; only a filter looks
 through them. The menu of commands pins what the selected one does:
@@ -2060,3 +2060,10 @@ the screens.
 
 The test of it all: each confusion in section 2 should be answerable from a
 single screen.
+
+### Counts name what they count (2026-12-13)
+
+"Things" said nothing. The map and Home count **paths**, the word the
+inspector already used; a config list counts **items**; what programs hold
+is "N in use by running programs"; the config's "worth a look" says "N to
+check". Prose keeps "things" where it's plain English.

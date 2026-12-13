@@ -1477,7 +1477,7 @@ mod tests {
             assert_eq!(render(&mut a, 100, 30), before);
             assert_eq!(render(&mut a, 60, 16), narrow);
         }
-        assert!(before.contains("biggest things"), "{before}");
+        assert!(before.contains("biggest paths"), "{before}");
     }
 
     #[test]
@@ -3393,7 +3393,7 @@ mod tests {
         let s = render(&mut a, 137, 41);
         // Big ones start closed, saying what's in them; small ones open.
         assert!(s.contains("▸ environment.systemPackages"), "{s}");
-        assert!(s.contains("14 things: pkg1-1.1"), "{s}");
+        assert!(s.contains("14 items: pkg1-1.1"), "{s}");
         assert!(s.contains("▸ programs.zsh"), "{s}");
         assert!(s.contains("6 settings: enable"), "{s}");
         assert!(!s.contains("enableCompletion  "), "{s}");

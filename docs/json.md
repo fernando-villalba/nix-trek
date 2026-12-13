@@ -599,7 +599,7 @@ The sharing map: shared space grouped by exactly which roots keep it.
   "groups": [
     {"biggest": {"path": "/nix/store/…-systemd-258.7", "name": "systemd-258.7", "size_bytes": 60000000},
      "bytes": 368050176, "paths": 134,
-     "kept_by_summary": "system gens 1–4, 6, 80 things in use",
+     "kept_by_summary": "system gens 1–4, 6, 80 in use by running programs",
      "kept_by": [{"target": "/nix/store/…-nixos-system-…", "category": "system_generations",
                   "description": "system, generation 6 (current system)"}],
      "running_programs": [{"target": "/nix/store/…-systemd-258.7", "category": "running_programs",
