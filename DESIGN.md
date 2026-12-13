@@ -761,10 +761,14 @@ definition of `environment.systemPackages`, the file it is in.
   description, up to a colon; else the name in its Cargo.toml,
   pyproject.toml or package.json; else its first few entries. nixpkgs
   keeps its own name (`nixpkgs-25.11`). A directory listing and a small
-  file each: the store still loads in milliseconds. Its inspector lists
-  the biggest things inside, worked out in the background the first time
-  it's selected (a build folder copied by mistake shows as `target/ 9.9
-  GiB`).
+  file each: the store still loads in milliseconds. The inspector of any
+  path put in the store as plain files, not built (a "source", a download,
+  a config file's folder), lists the biggest things inside, worked out in
+  the background the first time it's selected (a build folder copied by
+  mistake shows as `target/ 9.9 GiB`). A built package doesn't: its
+  `lib/` and `bin/` say little, and its name says what it is. Its "what
+  it is" says "the recipes for every package" only for nixpkgs; other
+  renamed folders are "a folder's files, copied in".
 - **A wrapper is the package it wraps** (2026-12-12). Configs often list
   a wrapper they make around an app (`symlinkJoin` + `wrapProgram`, as in
   a `useLibsecret` helper): `vscodium-libsecret` around `vscodium`. On

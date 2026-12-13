@@ -413,7 +413,7 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
         Some(r) => match r.path() {
             Some(p) => {
                 let mut card = path_card(&t, d, p, impact.as_ref(), w);
-                // A folder Nix calls "source": what fills it.
+                // Files put in the store as they were: what fills them.
                 if let Some(inside) = inside.as_ref().filter(|v| !v.is_empty()) {
                     card.push(CardLine::from(""));
                     card.push(CardLine::from(Span::styled("biggest inside", t.muted())));
@@ -969,7 +969,12 @@ pub(super) fn path_card<'a>(
     if s.renamed(p) {
         let real = trek_core::store::name_of(s.base_name(p));
         out.push(kv(t, "Nix calls it", real.to_string()));
-        out.push(kv(t, "what it is", "the recipes for every package".into()));
+        let what = if s.display_name(p).starts_with("nixpkgs") {
+            "the recipes for every package"
+        } else {
+            "a folder's files, copied in"
+        };
+        out.push(kv(t, "what it is", what.into()));
     } else if s.is_derivation(p) {
         let what = "a recipe, not the program";
         out.push(kv(t, "what it is", what.into()));
