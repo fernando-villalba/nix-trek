@@ -163,9 +163,23 @@ pub struct Preview {
     pub broken_already: bool,
     /// The rest of what a rebuild would change.
     pub rebuild: Option<Rebuild>,
+    /// How many packages were only rebuilt, at the same version, and what
+    /// their new copies take: between generations.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub rebuilt: usize,
+    #[serde(skip_serializing_if = "is_zero_bytes")]
+    pub rebuilt_bytes: u64,
     /// For a flake updated: the inputs that would move, by name.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub inputs: Vec<Moved>,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
+}
+
+fn is_zero_bytes(n: &u64) -> bool {
+    *n == 0
 }
 
 impl Moved {

@@ -197,6 +197,24 @@ impl App {
                 .and_then(|p| p.items.get(r.index))
                 .map(|i| i.paths.clone())
                 .filter(|paths| paths.len() > 1),
+            // A package that changed: all its paths. One of the system's,
+            // with what only it needs (chromium-unwrapped with chromium);
+            // else every path by its name.
+            Some(Row::Change(i, _)) => self.change(*i).map(|c| {
+                let pair = self.pair(&view);
+                let at = pair.map(|p| match c.new {
+                    Some(_) => p.target(&d, p.new),
+                    None => p.target(&d, p.old),
+                });
+                match at.filter(|_| !c.dependency) {
+                    Some(t) => trek_core::history::parts(s, t, &c.name),
+                    None => {
+                        let of =
+                            |p: &u32| trek_core::history::package(s.display_name(*p)).0 == c.name;
+                        (0..s.len() as u32).filter(of).collect()
+                    }
+                }
+            }),
             _ => None,
         };
         let m = self.page_map.as_mut()?;
@@ -220,7 +238,7 @@ impl App {
                 v
             };
             m.set = match (&view, &row) {
-                (View::Installed, Some(Row::Package(_))) => parts.map(|paths| {
+                (_, Some(Row::Package(_) | Row::Change(..))) => parts.map(|paths| {
                     let mut v = vec![false; s.len()];
                     for p in paths {
                         v[p as usize] = true;

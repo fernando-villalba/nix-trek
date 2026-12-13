@@ -724,6 +724,13 @@ pub fn changes_and(
             plural(rebuilt as u64, "package", "packages")
         )));
     }
+    if p.rebuilt > 0 {
+        rows.push(Row::Note(format!(
+            "and {} rebuilt at the same version: {} new",
+            plural(p.rebuilt as u64, "package", "packages"),
+            bytes(p.rebuilt_bytes)
+        )));
+    }
     for (kind, title) in [
         (PieceKind::Service, "services"),
         (PieceKind::File, "files in /etc"),

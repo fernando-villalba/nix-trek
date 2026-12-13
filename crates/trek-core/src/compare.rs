@@ -59,21 +59,28 @@ fn dependencies(l: &Loaded, old: u32, new: u32, p: &mut Preview) {
         skip.insert("linux".into());
     }
     let mut marks = crate::graph::Marks::new(s.len());
-    let all = crate::history::closure_changes(s, &mut marks, old, new, &skip);
+    let (all, rebuilt, bytes) = crate::history::closure_changes(s, &mut marks, old, new, &skip);
+    let (shared, packages) = crate::history::fold(all, &skip);
+    (p.rebuilt, p.rebuilt_bytes) = (rebuilt, bytes);
     let there = |v: &String| (!v.is_empty()).then(|| v.clone());
+    // Your own wrapper's versions are what it holds: a package as any other.
+    p.same = p.same.saturating_sub(packages.len());
+    for (name, old, new) in packages {
+        p.changes.push(crate::update::Change {
+            old: there(&old),
+            new: there(&new),
+            name,
+            yours: None,
+            origin: None,
+            dependency: false,
+            inside: None,
+            path: None,
+        });
+    }
     p.changes
-        .extend(all.into_iter().map(|u| crate::update::Change {
-            // Rebuilt, the same version: "changed inside".
-            old: if u.old == u.new {
-                Some(String::new())
-            } else {
-                there(&u.old)
-            },
-            new: if u.old == u.new {
-                Some(String::new())
-            } else {
-                there(&u.new)
-            },
+        .extend(shared.into_iter().map(|u| crate::update::Change {
+            old: there(&u.old),
+            new: there(&u.new),
             name: u.name,
             yours: None,
             origin: None,

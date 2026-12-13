@@ -671,6 +671,14 @@ pub fn change_card(
             t.muted(),
         )));
     }
+    if c.rebuilt > 0 {
+        let s = format!(
+            "and {} rebuilt at the same version: {} new",
+            plural(c.rebuilt as u64, "package", "packages"),
+            bytes(c.rebuilt_bytes)
+        );
+        out.push(CardLine::from(Span::styled(s, t.muted())));
+    }
     out
 }
 

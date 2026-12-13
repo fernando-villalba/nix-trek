@@ -2024,9 +2024,14 @@ the screens.
   sees it (2026-12-13): a wrapper of your own, `chromium-libsecret`, keeps its
   name while chromium inside goes from 158 to 159, and the list mustn't miss
   what the map shows. Two sections, each by name: **your packages** (what
-  your config lists or switches on, and whatever only one of those needs:
-  Nix's references say so exactly), then **everything else**. Until your
-  config has been read nobody can tell which are yours: one list. Every row
+  your config lists or switches on), then **everything else**. What only one
+  package needs is part of it, on its row and by its own name: `nautilus`
+  "libcloudproviders 0.4.1 → 0.4.2", never as nautilus's version, which didn't
+  change. Packages only rebuilt at the same version (a new copy on disk, as
+  the map shows) are one line at the end: "and 50 rebuilt at the same
+  version: 2.1 GiB new". Selecting a row lights up all of its package on the
+  map. Until your config has been read nobody can tell which are yours: one
+  list. Every row
   lights up its box on the map. A profile's or Home
   Manager's, whose services and files aren't compared, says "same
   versions" instead. The filter finds a row by these words as it shows them.

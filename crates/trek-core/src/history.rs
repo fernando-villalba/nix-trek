@@ -63,6 +63,10 @@ pub struct Change {
     /// diff-closures` sees it. What a package is made of, or wraps (chromium
     /// inside chromium-libsecret), changes without its name changing.
     pub under: Vec<Under>,
+    /// How many packages were only rebuilt, at the same version, and what
+    /// their new copies take on disk.
+    pub rebuilt: usize,
+    pub rebuilt_bytes: u64,
     /// A system's services and files in /etc, when its packages are the same.
     pub pieces: Vec<Piece>,
     /// Services and files in /etc were compared (a system's, with the same
@@ -351,15 +355,17 @@ pub fn change(snap: &Snapshot, marks: &mut Marks, old: u32, new: u32, channels: 
     }
     c.removed = a.keys().filter(|n| !b.contains_key(*n)).cloned().collect();
     if !channels {
-        // Only what's said already: a package of yours rebuilt at the same
-        // version is news too.
         let said = c.added.iter().chain(&c.removed);
         let mut skip: BTreeSet<String> = said.cloned().collect();
         skip.extend(c.updated.iter().map(|(n, _, _)| n.clone()));
         for t in [old, new] {
             skip.insert(package(snap.display_name(t)).0);
         }
-        c.under = closure_changes(snap, marks, old, new, &skip);
+        let (under, rebuilt, bytes) = closure_changes(snap, marks, old, new, &skip);
+        let (shared, packages) = fold(under, &skip);
+        c.updated.extend(packages);
+        c.under = shared;
+        (c.rebuilt, c.rebuilt_bytes) = (rebuilt, bytes);
     }
     let mut seen = vec![0u8; snap.len()];
     marks.reach(&snap.refs, &[old], |v| seen[v as usize] |= 1);
@@ -369,20 +375,20 @@ pub fn change(snap: &Snapshot, marks: &mut Marks, old: u32, new: u32, channels: 
     c
 }
 
-/// What differs between everything two store paths need, by package, as
-/// `nix store diff-closures` puts it, leaving out `skip`: another version,
-/// or the same one rebuilt to another size (more than 8 KiB, as Nix has it;
-/// then old and new are the same).
+/// What differs between everything two store paths need, by package,
+/// leaving out `skip`: the versions that changed, each with the one package
+/// that alone needs it (`inside`), if one does. And how many packages were
+/// only rebuilt, at the same version, and what their new copies take.
 pub fn closure_changes(
     snap: &Snapshot,
     marks: &mut Marks,
     old: u32,
     new: u32,
     skip: &BTreeSet<String>,
-) -> Vec<Under> {
-    let mut sides: [BTreeMap<String, (BTreeSet<String>, i64)>; 2] = Default::default();
-    // A path of each name, on each side, and which package alone needs it.
-    let mut paths_by: [BTreeMap<String, u32>; 2] = Default::default();
+) -> (Vec<Under>, usize, u64) {
+    // By name: its versions and its paths, on each side.
+    type Side = BTreeMap<String, (BTreeSet<String>, BTreeSet<u32>)>;
+    let mut sides: [Side; 2] = Default::default();
     for (side, t) in [old, new].into_iter().enumerate() {
         let mut paths = Vec::new();
         marks.reach(&snap.refs, &[t], |v| paths.push(v));
@@ -390,54 +396,112 @@ pub fn closure_changes(
         for p in paths {
             let (name, version) = package_with(snap.display_name(p), &names);
             if !skip.contains(&name) {
-                // Its biggest: the program, not its manual or sandbox.
-                let at = paths_by[side].entry(name.clone()).or_insert(p);
-                if snap.nar_size[p as usize] > snap.nar_size[*at as usize] {
-                    *at = p;
-                }
                 let e = sides[side].entry(name).or_default();
                 e.0.insert(version);
-                e.1 += snap.nar_size[p as usize] as i64;
+                e.1.insert(p);
             }
         }
     }
-    let list = |v: Option<&(BTreeSet<String>, i64)>| {
+    let list = |v: Option<&(BTreeSet<String>, BTreeSet<u32>)>| {
         let v = v.into_iter().flat_map(|v| &v.0).filter(|s| !s.is_empty());
         v.cloned().collect::<Vec<_>>().join(", ")
     };
     let [a, b] = &sides;
-    let names: BTreeSet<&String> = a.keys().chain(b.keys()).collect();
-    let rebuilt = |n: &String| match (a.get(n), b.get(n)) {
-        (Some(x), Some(y)) => (x.1 - y.1).abs() > 8 * 1024,
-        _ => false,
-    };
     let owners = [old, new].map(|t| owners(snap, t));
-    names
-        .into_iter()
-        .map(|n| (n.clone(), list(a.get(n)), list(b.get(n))))
-        .filter(|(n, was, now)| {
-            let there = |side: &BTreeMap<_, _>| side.contains_key(n);
-            was != now || there(a) != there(b) && !(was.is_empty() && now.is_empty()) || rebuilt(n)
-        })
-        .map(|(name, old, new)| {
-            // Where it is now, else where it was.
-            let side = if paths_by[1].contains_key(&name) {
-                1
-            } else {
-                0
-            };
-            let at = paths_by[side].get(&name).and_then(|p| owners[side].get(p));
-            let inside = at.map(|&p| package(snap.display_name(p)).0);
-            let path = paths_by[side].get(&name).copied();
-            Under {
-                name,
-                old,
-                new,
-                inside,
-                path,
+    let (mut out, mut rebuilt, mut bytes) = (Vec::new(), 0, 0);
+    let names: BTreeSet<&String> = a.keys().chain(b.keys()).collect();
+    for name in names {
+        let (was, now) = (list(a.get(name)), list(b.get(name)));
+        // No version on either side: a setting (a unit file, `etc`).
+        if was.is_empty() && now.is_empty() {
+            continue;
+        }
+        if was == now {
+            let (x, y) = (&a[name].1, &b[name].1);
+            if x != y {
+                rebuilt += 1;
+                bytes += y
+                    .difference(x)
+                    .map(|&p| snap.nar_size[p as usize])
+                    .sum::<u64>();
             }
-        })
-        .collect()
+            continue;
+        }
+        // Where it is now, else where it was.
+        let side = if b.contains_key(name) { 1 } else { 0 };
+        let path = sides[side][name].1.iter().next().copied();
+        let inside = path.and_then(|p| owners[side].get(&p));
+        out.push(Under {
+            name: name.clone(),
+            old: was,
+            new: now,
+            inside: inside.map(|&p| package(snap.display_name(p)).0),
+            path,
+        });
+    }
+    (out, rebuilt, bytes)
+}
+
+/// What only one package needs goes with it, on its row, by its own name:
+/// `chromium-libsecret` "chromium 158.0 → 159.0", `nautilus`
+/// "libcloudproviders 0.4.1 → 0.4.2". Never as that package's version: it
+/// isn't. Nothing more for one whose own version changed (`said`): that's
+/// its row already. What several need is left as it is.
+pub fn fold(
+    under: Vec<Under>,
+    said: &BTreeSet<String>,
+) -> (Vec<Under>, Vec<(String, String, String)>) {
+    let mut shared = Vec::new();
+    let mut inner: BTreeMap<String, Vec<Under>> = BTreeMap::new();
+    for u in under {
+        match u.inside.clone() {
+            Some(t) if said.contains(&t) => {}
+            Some(t) => inner.entry(t).or_default().push(u),
+            None => shared.push(u),
+        }
+    }
+    let packages = inner.into_iter().map(|(t, mut all)| {
+        // The one whose name is most like the package's first: chromium,
+        // then chromium-unwrapped, for chromium-libsecret.
+        all.sort_by_key(|u| (!t.starts_with(&u.name), u.name.len()));
+        let u = &all[0];
+        let more = match all
+            .iter()
+            .filter(|o| (&o.old, &o.new) != (&u.old, &u.new))
+            .count()
+        {
+            0 => String::new(),
+            n => format!(", and {n} more"),
+        };
+        let was = match u.old.is_empty() {
+            true => format!("{}, new", u.name),
+            false => format!("{} {}", u.name, u.old),
+        };
+        let now = match u.new.is_empty() {
+            true => "gone".to_string(),
+            false => u.new.clone(),
+        };
+        (t, was, format!("{now}{more}"))
+    });
+    (shared, packages.collect())
+}
+
+/// Every path of the package `name` in what `target` needs: its own, and
+/// what only it needs.
+pub fn parts(snap: &Snapshot, target: u32, name: &str) -> Vec<u32> {
+    let tops: BTreeSet<u32> = package_paths(snap, target)
+        .into_iter()
+        .filter(|&p| package(snap.display_name(p)).0 == name)
+        .collect();
+    let owners = owners(snap, target);
+    let mut out: Vec<u32> = tops.iter().copied().collect();
+    out.extend(
+        owners
+            .iter()
+            .filter(|(_, o)| tops.contains(o))
+            .map(|(&p, _)| p),
+    );
+    out
 }
 
 /// Of everything `target` needs, by path: the one of its packages that
@@ -1031,29 +1095,18 @@ mod tests {
         );
         let id = |c: char| snap.lookup(&name(c, "system-path")).unwrap();
         let c = change(&snap, &mut Marks::new(snap.len()), id('a'), id('b'), false);
-        assert!(!c.packages_changed());
-        let said: Vec<(&str, &str, &str, Option<&str>)> = c
-            .under
-            .iter()
-            .map(|u| {
-                (
-                    u.name.as_str(),
-                    u.old.as_str(),
-                    u.new.as_str(),
-                    u.inside.as_deref(),
-                )
-            })
-            .collect();
-        // Chromium is inside the wrapper alone; so is mesa, here.
-        let w = Some("chromium-libsecret");
+        // Chromium is inside the wrapper alone, and so, here, is mesa: they
+        // are what the wrapper is, and change it.
+        let t = |n: &str, a: &str, b: &str| (n.to_string(), a.to_string(), b.to_string());
         assert_eq!(
-            said,
-            [
-                ("chromium", "158.0", "159.0", w),
-                ("gone", "", "1.0", w),
-                ("mesa", "26.3.1", "26.3.2", w)
-            ]
+            c.updated,
+            [t(
+                "chromium-libsecret",
+                "chromium 158.0",
+                "159.0, and 2 more"
+            )]
         );
+        assert!(c.under.is_empty(), "{:?}", c.under);
     }
 
     #[test]
