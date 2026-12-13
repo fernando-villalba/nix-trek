@@ -1772,7 +1772,7 @@ An update is **your next generation**, so that's where it is: the row
   named with the version of what it wraps (`chromium-libsecret 145 →
   146`): the one its own name starts with, or the only version there is.
   With nothing to go by, it carries its store path's hash, never shown: a
-  package your config lists whose hash changes is "changed inside"; what
+  package your config lists whose hash changes is "rebuilt, same version"; what
   NixOS or Home Manager add themselves (`nixos-help`, `hm-session-vars.sh`),
   which change with nearly every update, isn't listed for it. Anything
   that fails reading it leaves its plain name.
@@ -2020,10 +2020,12 @@ the screens.
   (which NixOS keeps apart) are always named. With the same packages it
   names the services and files in /etc that differ instead (`~ sshd`), and
   only when there are none of those "settings only". Everything else whose
-  version changed, at any depth, is listed too, as `nix store diff-closures`
-  sees it (2026-12-13): a wrapper of your own, `chromium-libsecret`, keeps its
+  version changed, at any depth, is listed too, and every package rebuilt at
+  the same version ("rebuilt, same version": a new copy on disk), so that each
+  box on the map, whose title counts its paths, has its row (2026-12-13): a wrapper of your own, `chromium-libsecret`, keeps its
   name while chromium inside goes from 158 to 159, and the list mustn't miss
-  what the map shows. Two sections, each by name: **your packages** (what
+  what the map shows. Selecting a row lights up every path of that package
+  on the map. Two sections, each by name: **your packages** (what
   your config lists or switches on, and whatever only one of those needs:
   Nix's references say so exactly), then **everything else**. Until your
   config has been read nobody can tell which are yours: one list. Every row

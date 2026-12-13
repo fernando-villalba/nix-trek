@@ -3082,6 +3082,37 @@ mod tests {
     }
 
     #[test]
+    fn a_changed_package_lights_up_all_its_paths() {
+        let mut a = App::new_with(
+            trek_core::fixture::with_old_generation(),
+            Theme::new(true, true),
+        );
+        a.rebuild_rows();
+        press(&mut a, KeyCode::Char('3'));
+        press(&mut a, KeyCode::Char('d'));
+        press(&mut a, KeyCode::Enter);
+        let firefox = |r: &app::Row| matches!(r, app::Row::Change(i, _) if a.change(*i).is_some_and(|c| c.name == "firefox"));
+        let at = a
+            .level()
+            .rows
+            .iter()
+            .position(firefox)
+            .expect("firefox changed");
+        a.move_to(at);
+        let d = a.data.clone().unwrap();
+        let s = &d.snapshot;
+        let lit: Vec<String> = {
+            let m = a.page_map().expect("a map");
+            let set = m.set.as_ref().expect("lit up");
+            (0..s.len() as u32)
+                .filter(|&p| set[p as usize])
+                .map(|p| s.display_name(p).to_string())
+                .collect()
+        };
+        assert_eq!(lit, ["firefox-145.0", "firefox-146.0"], "{lit:?}");
+    }
+
+    #[test]
     fn a_changed_package_offers_its_own_commands() {
         let mut a = App::new_with(
             trek_core::fixture::with_old_generation(),

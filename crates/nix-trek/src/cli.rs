@@ -881,7 +881,7 @@ fn plain_versions(c: &trek_core::update::Change) -> (&str, &str) {
     match (&c.old, &c.new) {
         (None, Some(new)) => ("", or(new, "added")),
         (Some(old), None) => (or(old, "removed"), ""),
-        (Some(old), Some(new)) if old.is_empty() && new.is_empty() => ("", "changed inside"),
+        (Some(old), Some(new)) if old.is_empty() && new.is_empty() => ("", "rebuilt"),
         (old, new) => (version(old), version(new)),
     }
 }
@@ -896,9 +896,10 @@ fn change_line(c: &trek_core::update::Change, p: &Painter, w: usize) -> String {
     let (mark, what) = match (&c.old, &c.new) {
         (None, _) => (p.paint(Token::Live, "+"), new.to_string()),
         (_, None) => (p.paint(Token::Garbage, "−"), old.to_string()),
-        _ if old.is_empty() && new.is_empty() => {
-            (p.paint(Token::Current, "~"), "changed inside".to_string())
-        }
+        _ if old.is_empty() && new.is_empty() => (
+            p.paint(Token::Current, "~"),
+            "rebuilt, same version".to_string(),
+        ),
         _ => (p.paint(Token::Current, "~"), format!("{old} → {new}")),
     };
     let line = format!("  {mark} {}  {what}", pad(&ellipsize(&c.name, w), w));

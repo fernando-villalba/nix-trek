@@ -168,7 +168,10 @@ impl App {
                     paths.retain(|p| !old.contains(p));
                     match paths.is_empty() {
                         true => ("your Nix store".into(), self.store_map().to_vec()),
-                        false => one(format!("new in generation {}", pair.new.number), paths),
+                        false => {
+                            let n = plural(paths.len() as u64, "path", "paths");
+                            one(format!("new in generation {}: {n}", pair.new.number), paths)
+                        }
                     }
                 }
                 View::Next => ("your Nix store".into(), self.store_map().to_vec()),
@@ -197,6 +200,12 @@ impl App {
                 .and_then(|p| p.items.get(r.index))
                 .map(|i| i.paths.clone())
                 .filter(|paths| paths.len() > 1),
+            // What changed is a package: all its paths, whichever version.
+            Some(Row::Change(i, _)) => self.change(*i).map(|c| {
+                let all = 0..s.len() as u32;
+                let of = |p: &u32| trek_core::history::package(s.display_name(*p)).0 == c.name;
+                all.filter(of).collect()
+            }),
             _ => None,
         };
         let m = self.page_map.as_mut()?;
@@ -220,7 +229,7 @@ impl App {
                 v
             };
             m.set = match (&view, &row) {
-                (View::Installed, Some(Row::Package(_))) => parts.map(|paths| {
+                (_, Some(Row::Package(_) | Row::Change(..))) => parts.map(|paths| {
                     let mut v = vec![false; s.len()];
                     for p in paths {
                         v[p as usize] = true;

@@ -63,7 +63,7 @@ fn dependencies(l: &Loaded, old: u32, new: u32, p: &mut Preview) {
     let there = |v: &String| (!v.is_empty()).then(|| v.clone());
     p.changes
         .extend(all.into_iter().map(|u| crate::update::Change {
-            // Rebuilt, the same version: "changed inside".
+            // Rebuilt, the same version.
             old: if u.old == u.new {
                 Some(String::new())
             } else {
