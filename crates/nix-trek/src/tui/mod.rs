@@ -4087,6 +4087,29 @@ mod tests {
     }
 
     #[test]
+    fn what_running_programs_use_lights_only_that_on_the_map() {
+        let l = trek_core::fixture::with_a_busy_nix();
+        let mut a = App::new_with(l, Theme::new(true, true));
+        a.rebuild_rows();
+        to_roots(&mut a);
+        let at = a
+            .level()
+            .rows
+            .iter()
+            .position(|r| *r == app::Row::Link(app::Link::InUse));
+        a.move_to(at.unwrap());
+        let set = a
+            .page_map()
+            .and_then(|m| m.set.clone())
+            .expect("a set to light");
+        let d = a.data.as_ref().unwrap();
+        let bit = trek_core::roots::Category::RunningPrograms.bit();
+        let want: Vec<bool> = d.analysis.mask.iter().map(|&m| m & bit != 0).collect();
+        assert_eq!(set, want);
+        assert!(set.iter().any(|&b| b) && !set.iter().all(|&b| b));
+    }
+
+    #[test]
     fn cleanup_says_what_generations_free_together() {
         let l = trek_core::fixture::with_shared_generations();
         let mut a = App::new_with(l, Theme::new(true, true));

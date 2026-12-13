@@ -397,7 +397,8 @@ since "with deps" sizes overlap (3.5 GiB of boxes for a 1.1 GiB system)
 and "only via" leaves half of them out. One thing selected, one thing
 highlighted (lighting up what it needs too was tried, and read as a bug);
 only where a row is a group, on Space and the roots list, does the whole
-group light up. A box with no room for its size and a readable name (all
+group light up. On the roots list, "what running programs use" lights
+up everything they keep, shared or not. A box with no room for its size and a readable name (all
 of it, or eight letters) is not drawn: one line at the bottom, always in the same place, counts
 what's left out and its size ("+ 524 smaller · 244 MiB"), and shows the
 selected thing when it is one of those, counted apart from the rest

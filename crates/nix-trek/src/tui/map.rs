@@ -233,6 +233,11 @@ impl App {
                 (View::AllRoots | View::Category(_), Some(Row::Holder(h))) => {
                     Some(keeps(a.holders[*h].target))
                 }
+                // Everything running programs keep, shared or not.
+                (View::AllRoots, Some(Row::Link(super::app::Link::InUse))) => {
+                    let bit = trek_core::roots::Category::RunningPrograms.bit();
+                    Some(a.mask.iter().map(|&m| m & bit != 0).collect())
+                }
                 (View::AllRoots, Some(Row::Group(g))) => self
                     .sharing
                     .as_ref()
