@@ -273,6 +273,13 @@ impl App {
                 v
             };
             m.set = match (&view, &row) {
+                // A package of one path fades the rest too, as one of
+                // several does, its box drawn or among the small ones.
+                (View::Installed, Some(Row::Package(_))) if parts.is_none() => sel.map(|p| {
+                    let mut v = vec![false; s.len()];
+                    v[p as usize] = true;
+                    v
+                }),
                 (_, Some(Row::Rebuilt(_))) => rebuilt.map(|paths| {
                     let mut v = vec![false; s.len()];
                     for p in paths {
