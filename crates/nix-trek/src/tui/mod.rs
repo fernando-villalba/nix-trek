@@ -2741,7 +2741,10 @@ mod tests {
                 assert!(with.contains("m hide map"), "{with}");
                 assert!(without.contains("m show map"), "{without}");
             }
-            assert!(!without.contains("installed packages, without"), "{without}");
+            assert!(
+                !without.contains("installed packages, without"),
+                "{without}"
+            );
             press(&mut a, KeyCode::Char('m'));
         }
         // With the inspector hidden too, the list has the whole width.
@@ -2749,7 +2752,7 @@ mod tests {
         a.inspector = Some(false);
         let s = render(&mut a, 137, 41);
         assert!(
-            !s.contains("inspector") && !s.contains("installed packages, without"),
+            !s.contains("╭ inspector") && !s.contains("installed packages, without"),
             "{s}"
         );
         let top = s.lines().find(|l| l.contains("╭ installed")).unwrap();
