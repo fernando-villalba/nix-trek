@@ -787,13 +787,23 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
     if super::find::can_update(app) {
         keys.push(("u", "update list"));
     }
-    if area.width < INSPECTOR_MIN_WIDTH && app.level().view != View::Home {
-        let details = app.inspector == Some(true);
+    if app.level().view != View::Home {
+        // Narrow, `i` swaps the map for the details; wide, it hides them.
+        let shown = match area.width < INSPECTOR_MIN_WIDTH {
+            true => app.inspector == Some(true),
+            false => app.inspector != Some(false),
+        };
         let map = match app.level().view {
             View::Config => "file",
             _ => "map",
         };
-        keys.push(("i", if details { map } else { "details" }));
+        let word = match (area.width < INSPECTOR_MIN_WIDTH, shown) {
+            (true, true) => map,
+            (true, false) => "details",
+            (false, true) => "hide details",
+            (false, false) => "show details",
+        };
+        keys.push(("i", word));
     }
     if app.has_map_pane() {
         keys.push((
@@ -819,7 +829,7 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
     let fits = |ks: &[(&str, &str)]| ks.len() <= MOST && width(ks) <= area.width as usize;
     let mut dropped = Vec::new();
     for drop in [
-        "y", "b", "u", "m", "s", "i", "w", "space", "o", "c", "/", "f", "a", "d",
+        "y", "b", "u", "o", "m", "s", "i", "w", "space", "c", "/", "f", "a", "d",
     ] {
         if fits(&keys) {
             break;

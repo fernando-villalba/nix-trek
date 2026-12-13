@@ -753,14 +753,17 @@ fn symbols(t: &Theme) -> Topic {
 
 fn all_keys(t: &Theme, nixos: bool) -> Topic {
     let pages = match nixos {
-        true => ("1-5  tab", "home, installed, generations, space, config"),
-        false => ("1-4  tab", "home, installed, generations, space"),
+        true => (
+            "1-5  tab  shift-tab",
+            "home, installed, generations, space, config",
+        ),
+        false => ("1-4  tab  shift-tab", "home, installed, generations, space"),
     };
     let keys: &[(&str, &str)] = &[
         ("↑ ↓  j k", "move"),
-        ("PgUp PgDn", "move a page (g / G: top / bottom)"),
+        ("PgUp PgDn", "move a page (g G  home end: top / bottom)"),
         ("⏎  →  l", "open, or go down to what this needs"),
-        ("esc ←  h", "back one step"),
+        ("esc ←  h  ⌫", "back one step"),
         pages,
         ("w", "why this is here"),
         ("f", "what removing this root would free"),
