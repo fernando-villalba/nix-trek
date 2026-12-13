@@ -722,6 +722,10 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, at: usize) -> Line<'a> {
         Row::Gen(g) => generation_row(cx, g),
         Row::Link(link) => link_row(cx, link),
         Row::Note(n) => Line::from(Span::styled(format!("  {n}"), t.muted())),
+        Row::Rebuilt(n) => Line::from(vec![
+            Span::styled("  ~ ", t.current()),
+            Span::raw(ellipsize(n, cx.w.saturating_sub(4))),
+        ]),
         Row::Kept => Line::from(Span::styled(
             format!("  {}", super::config::kept_note(&cx.app.yours)),
             t.muted(),

@@ -195,6 +195,24 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
             Some(p) => super::update::piece_card(&t, p, app.comparing().is_some(), w),
             None => vec![],
         },
+        Some(Row::Rebuilt(said)) => {
+            let mut out = vec![
+                CardLine::heading(Span::styled("rebuilt, same version", t.heading())),
+                CardLine::from(""),
+            ];
+            out.extend(super::update::text(&t, said, w));
+            out.push(CardLine::from(""));
+            let why = match app.comparing() {
+                Some(_) => {
+                    "Each was built again because something it uses changed. Their new copies take room on disk; how they work is the same. The map lights them."
+                }
+                None => {
+                    "Each would be built again because something it uses changes: a new copy on disk, working as it does now. The map lights them as they are now."
+                }
+            };
+            out.extend(super::update::text(&t, why, w));
+            out
+        }
         Some(Row::Gens(i)) => super::cleanup::group_card(&t, app, *i, w),
         Some(Row::Project(i)) => match app.projects.get(*i) {
             Some(p) => {

@@ -484,7 +484,8 @@ inside a config's own `chromium-libsecret`); `path` is its store path, the
 new one, or the old when it went. Piped as text its kind is `dependency`.
 `brought`, when there, counts what came or went with a package and only it
 needs (git brings gettext); `was_there` is `true` for one new as yours that
-was on disk already, there for something else.
+was on disk already, there for something else. `rebuilt_names` lists the packages
+`rebuilt` counts.
 
 ## `nix-trek config --json`
 

@@ -61,7 +61,8 @@ fn dependencies(l: &Loaded, old: u32, new: u32, p: &mut Preview) {
     let mut marks = crate::graph::Marks::new(s.len());
     let (all, rebuilt, bytes) = crate::history::closure_changes(s, &mut marks, old, new, &skip);
     let (shared, packages, brought) = crate::history::fold(all, &skip);
-    (p.rebuilt, p.rebuilt_bytes) = (rebuilt, bytes);
+    (p.rebuilt, p.rebuilt_bytes) = (rebuilt.len(), bytes);
+    p.rebuilt_names = rebuilt;
     // New as yours, but on disk before: something else had it.
     let mut before = std::collections::BTreeSet::new();
     marks.reach(&s.refs, &[old], |v| {

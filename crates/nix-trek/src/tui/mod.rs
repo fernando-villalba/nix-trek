@@ -2071,6 +2071,7 @@ mod tests {
                 path: None,
             }],
             rebuilt: 3,
+            rebuilt_names: vec!["a".into(), "b".into(), "c".into()],
         };
         let asked = a.update.cost_asked();
         answer(

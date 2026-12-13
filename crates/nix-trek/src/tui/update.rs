@@ -114,7 +114,7 @@ impl Update {
         self.result(self.shown.as_ref()?)?.as_ref().ok()
     }
 
-    fn cost(&self) -> Option<&Result<Cost, String>> {
+    pub fn cost(&self) -> Option<&Result<Cost, String>> {
         let name = self.shown.as_ref()?;
         self.costs.iter().find(|c| c.0 == *name).map(|c| &c.1)
     }
@@ -719,13 +719,13 @@ pub fn changes_and(
         }));
     }
     if rebuilt > 0 {
-        rows.push(Row::Note(format!(
+        rows.push(Row::Rebuilt(format!(
             "and {} at the version you have, rebuilt",
             plural(rebuilt as u64, "package", "packages")
         )));
     }
     if p.rebuilt > 0 {
-        rows.push(Row::Note(format!(
+        rows.push(Row::Rebuilt(format!(
             "and {} rebuilt at the same version: {} new",
             plural(p.rebuilt as u64, "package", "packages"),
             bytes(p.rebuilt_bytes)
@@ -1105,7 +1105,7 @@ pub fn piece_card(t: &Theme, p: &Piece, past: bool, w: usize) -> Vec<CardLine<'s
     out
 }
 
-fn text(t: &Theme, s: &str, w: usize) -> Vec<CardLine<'static>> {
+pub fn text(t: &Theme, s: &str, w: usize) -> Vec<CardLine<'static>> {
     let style = t.muted();
     let lines = wrap(s, w).into_iter();
     lines

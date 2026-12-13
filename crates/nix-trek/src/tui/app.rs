@@ -284,6 +284,9 @@ pub enum Row {
     Change(usize, Option<u32>),
     /// A service or file a rebuild changes: its place in the preview.
     Piece(usize),
+    /// "and 34 packages rebuilt at the same version": what it says. It
+    /// lights those packages on the map.
+    Rebuilt(String),
     /// A setting of your config: its file, its place in it, and how much
     /// of its name the heading above it says.
     Setting(usize, usize, usize),
@@ -1400,6 +1403,7 @@ impl App {
             Row::Said(_)
             | Row::Fact(..)
             | Row::Piece(_)
+            | Row::Rebuilt(_)
             | Row::Setting(..)
             | Row::Bunch(..)
             | Row::Item(..)

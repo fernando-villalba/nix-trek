@@ -220,6 +220,38 @@ impl App {
             }),
             _ => None,
         };
+        // "and 34 packages rebuilt at the same version": their new copies
+        // between generations; in an update, the ones running now.
+        let rebuilt: Option<Vec<u32>> = match (&view, &row) {
+            (View::Next, Some(Row::Rebuilt(_))) => {
+                let names = self.update.cost().and_then(|c| c.as_ref().ok());
+                let names: std::collections::BTreeSet<String> = names
+                    .map(|c| c.rebuilt_names.iter().cloned().collect())
+                    .unwrap_or_default();
+                Some(super::update::now_paths(self, |n| names.contains(n)))
+            }
+            (View::Compare(..), Some(Row::Rebuilt(_))) => {
+                let names: std::collections::BTreeSet<String> = self
+                    .compared_for(&view)
+                    .map(|c| c.preview.rebuilt_names.iter().cloned().collect())
+                    .unwrap_or_default();
+                self.pair(&view).map(|pair| {
+                    let mut old = vec![false; s.len()];
+                    let (o, n) = (pair.target(&d, pair.old), pair.target(&d, pair.new));
+                    let mut marks = trek_core::graph::Marks::new(s.len());
+                    marks.reach(&s.refs, &[o], |v| old[v as usize] = true);
+                    let mut v = Vec::new();
+                    marks.reach(&s.refs, &[n], |p| {
+                        let name = trek_core::history::package(s.display_name(p)).0;
+                        if !old[p as usize] && names.contains(&name) {
+                            v.push(p)
+                        }
+                    });
+                    v
+                })
+            }
+            _ => None,
+        };
         let m = self.page_map.as_mut()?;
         m.path = match (&view, sel) {
             _ if follows || parts.is_some() => None,
@@ -241,6 +273,13 @@ impl App {
                 v
             };
             m.set = match (&view, &row) {
+                (_, Some(Row::Rebuilt(_))) => rebuilt.map(|paths| {
+                    let mut v = vec![false; s.len()];
+                    for p in paths {
+                        v[p as usize] = true;
+                    }
+                    v
+                }),
                 (_, Some(Row::Package(_) | Row::Change(..))) => parts.map(|paths| {
                     let mut v = vec![false; s.len()];
                     for p in paths {

@@ -176,6 +176,9 @@ pub struct Preview {
     pub rebuilt: usize,
     #[serde(skip_serializing_if = "is_zero_bytes")]
     pub rebuilt_bytes: u64,
+    /// Those packages, by name.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rebuilt_names: Vec<String>,
     /// For a flake updated: the inputs that would move, by name.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub inputs: Vec<Moved>,

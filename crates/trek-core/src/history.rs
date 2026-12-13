@@ -365,7 +365,7 @@ pub fn change(snap: &Snapshot, marks: &mut Marks, old: u32, new: u32, channels: 
         let (shared, packages, _) = fold(under, &skip);
         c.updated.extend(packages);
         c.under = shared;
-        (c.rebuilt, c.rebuilt_bytes) = (rebuilt, bytes);
+        (c.rebuilt, c.rebuilt_bytes) = (rebuilt.len(), bytes);
     }
     let mut seen = vec![0u8; snap.len()];
     marks.reach(&snap.refs, &[old], |v| seen[v as usize] |= 1);
@@ -385,7 +385,7 @@ pub fn closure_changes(
     old: u32,
     new: u32,
     skip: &BTreeSet<String>,
-) -> (Vec<Under>, usize, u64) {
+) -> (Vec<Under>, Vec<String>, u64) {
     // By name: its versions and its paths, on each side.
     type Side = BTreeMap<String, (BTreeSet<String>, BTreeSet<u32>)>;
     let mut sides: [Side; 2] = Default::default();
@@ -408,7 +408,7 @@ pub fn closure_changes(
     };
     let [a, b] = &sides;
     let owners = [old, new].map(|t| owners(snap, t));
-    let (mut out, mut rebuilt, mut bytes) = (Vec::new(), 0, 0);
+    let (mut out, mut rebuilt, mut bytes) = (Vec::new(), Vec::new(), 0);
     let names: BTreeSet<&String> = a.keys().chain(b.keys()).collect();
     for name in names {
         let (was, now) = (list(a.get(name)), list(b.get(name)));
@@ -419,7 +419,7 @@ pub fn closure_changes(
         if was == now {
             let (x, y) = (&a[name].1, &b[name].1);
             if x != y {
-                rebuilt += 1;
+                rebuilt.push(name.clone());
                 bytes += y
                     .difference(x)
                     .map(|&p| snap.nar_size[p as usize])

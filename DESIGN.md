@@ -2042,7 +2042,10 @@ the screens.
   git's own row said it all, so they were dropped (fixed 2026-12-13, checked
   against diff-closures in the VM, generations 1 → 7). One that is new as
   yours but was on disk already, for something else, says "now yours", not
-  "new". What has no version on either side isn't listed, even when it came
+  "new". The "rebuilt at the same version" line is a row (2026-12-13):
+  selecting it lights those packages' new copies (between generations) or
+  the ones running now (an update), and its card says what rebuilt means.
+  What has no version on either side isn't listed, even when it came
   or went: those are mostly settings, and wrappers can't be told from them
   by name. A profile's or Home
   Manager's, whose services and files aren't compared, says "same

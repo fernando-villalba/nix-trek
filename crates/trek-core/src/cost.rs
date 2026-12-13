@@ -39,6 +39,8 @@ pub struct Cost {
     /// How many would arrive at the version running, rebuilt: one may be
     /// the same or not, which only building it tells.
     pub rebuilt: usize,
+    /// Those, by name.
+    pub rebuilt_names: Vec<String>,
 }
 
 impl Cost {
@@ -127,7 +129,8 @@ pub fn cost(
             Work::Small => c.written += 1,
         }
     }
-    (c.dependencies, c.rebuilt) = arriving(here, &plan);
+    (c.dependencies, c.rebuilt_names) = arriving(here, &plan);
+    c.rebuilt = c.rebuilt_names.len();
     for v in [&mut c.compile, &mut c.sources] {
         v.sort();
         v.dedup();
@@ -136,7 +139,7 @@ pub fn cost(
 }
 
 /// What would arrive, by package, against what the running system has.
-fn arriving(here: &Loaded, plan: &Plan) -> (Vec<crate::update::Change>, usize) {
+fn arriving(here: &Loaded, plan: &Plan) -> (Vec<crate::update::Change>, Vec<String>) {
     use std::collections::BTreeMap;
     let s = &here.snapshot;
     let mut now: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
@@ -168,7 +171,7 @@ fn arriving(here: &Loaded, plan: &Plan) -> (Vec<crate::update::Change>, usize) {
         }
     }
     let mut out = Vec::new();
-    let mut rebuilt = 0;
+    let mut rebuilt = Vec::new();
     for (name, versions) in new {
         let list = |v: &BTreeSet<String>| {
             let v = v.iter().filter(|s| !s.is_empty()).cloned();
@@ -176,7 +179,7 @@ fn arriving(here: &Loaded, plan: &Plan) -> (Vec<crate::update::Change>, usize) {
         };
         let old = now.get(&name).map(list).filter(|s| !s.is_empty());
         if old.as_deref() == Some(&list(&versions)) {
-            rebuilt += 1;
+            rebuilt.push(name);
             continue;
         }
         let path = paths.get(&name).cloned();
@@ -371,7 +374,7 @@ mod tests {
                 ("mesa", None, Some("26.3.2"))
             ]
         );
-        assert_eq!(rebuilt, 1);
+        assert_eq!(rebuilt.len(), 1);
     }
 
     #[test]
