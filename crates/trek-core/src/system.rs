@@ -519,7 +519,7 @@ mod tests {
 
     #[test]
     fn an_optimised_store_has_links() {
-        let dir = std::env::temp_dir().join(format!("trek-links-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("trek-system-links-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         assert!(!optimised(&dir));
         std::fs::create_dir_all(&dir).unwrap();

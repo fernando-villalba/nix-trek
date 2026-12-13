@@ -759,7 +759,7 @@ mod tests {
 
     #[test]
     fn a_package_sw_links_nothing_of_isnt_new() {
-        let dir = std::env::temp_dir().join(format!("trek-linked-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("trek-sw-links-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("fonts/share/fonts")).unwrap();
         std::fs::create_dir_all(dir.join("tool/bin")).unwrap();
