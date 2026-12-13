@@ -689,11 +689,18 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
     }
     // Only the keys that work on the selected row: a key that would just
     // say "select a root" is left out.
-    let compare = app
-        .compare_with()
-        .map_or(String::new(), |g| format!("compare with {}", g.number));
-    let selected = app.selected_generation();
-    let unmark = selected.is_some_and(|(_, g)| app.is_marked(g));
+    if let Some((_, g)) = app.picked() {
+        let mut spans = vec![Span::styled(
+            format!(" compare {} with:  ", g.number),
+            t.heading(),
+        )];
+        for (k, v) in [("↑↓", "pick one"), ("⏎", "compare"), ("esc", "cancel")] {
+            spans.push(Span::styled(k, t.accent()));
+            spans.push(Span::styled(format!(" {v}  "), t.muted()));
+        }
+        f.render_widget(Paragraph::new(Line::from(spans)), area);
+        return;
+    }
     let mut keys: Vec<(&str, &str)> = vec![("↑↓", "move")];
     let cleanup = app.level().view == View::Cleanup;
     let found = app.found().is_some();
@@ -744,8 +751,7 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
         }
         View::Generations => {
             if app.compare_with().is_some() {
-                keys.push(("d", &compare));
-                keys.push(("space", if unmark { "unmark" } else { "mark" }));
+                keys.push(("d", "compare"));
             }
             keys.push(("x", "clean up"));
         }
@@ -829,7 +835,7 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
     let fits = |ks: &[(&str, &str)]| ks.len() <= MOST && width(ks) <= area.width as usize;
     let mut dropped = Vec::new();
     for drop in [
-        "y", "b", "u", "o", "m", "s", "i", "w", "space", "c", "/", "f", "a", "d",
+        "y", "b", "u", "o", "m", "s", "i", "w", "c", "/", "f", "a", "d",
     ] {
         if fits(&keys) {
             break;

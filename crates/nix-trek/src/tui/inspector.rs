@@ -414,8 +414,8 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
                             .is_some_and(|s| s.content.starts_with("shares"))
                     })
                     .map_or(card.len(), |i| i + 1);
-                let room = (inner.height as usize).saturating_sub(card.len() + 1);
-                card.splice(at..at, super::home::change_card(&t, g, w, room));
+                // All of it: the inspector scrolls.
+                card.splice(at..at, super::home::change_card(&t, g, w, 43));
             }
             card
         }

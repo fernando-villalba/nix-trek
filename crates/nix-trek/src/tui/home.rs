@@ -601,7 +601,7 @@ pub fn change_card(t: &Theme, g: &Generation, w: usize, room: usize) -> Vec<Card
     }
     if shown < items.len() {
         out.push(CardLine::from(Span::styled(
-            format!("… {} more", items.len() - shown),
+            format!("… {} more · d lists them all", items.len() - shown),
             t.muted(),
         )));
     }

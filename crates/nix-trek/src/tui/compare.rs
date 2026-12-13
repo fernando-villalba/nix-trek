@@ -33,30 +33,19 @@ impl Compared {
 }
 
 impl App {
-    /// `space` on a generation: the one to compare others with.
-    pub fn mark(&mut self) {
-        let Some(link) = self.selected_link() else {
-            return;
-        };
-        self.marked = match self.marked.take() {
-            Some(m) if m == link => None,
-            _ => Some(link),
-        };
-    }
-
     fn selected_link(&self) -> Option<String> {
         let (_, g) = self.selected_generation()?;
         Some(self.data.as_ref()?.roots.get(g.root)?.link.clone())
     }
 
-    pub fn is_marked(&self, g: &Generation) -> bool {
+    /// The generation `d` was pressed on, while the other is picked.
+    pub fn is_picked(&self, g: &Generation) -> bool {
         let root = self.data.as_ref().and_then(|d| d.roots.get(g.root));
-        root.is_some_and(|r| Some(&r.link) == self.marked.as_ref())
+        root.is_some_and(|r| Some(&r.link) == self.picking.as_ref())
     }
 
-    /// Which generation the selected one would be compared with: the marked
-    /// one, else the one in use, else the one before, else (the oldest) the
-    /// one after.
+    /// What it would be compared with unless you pick another: the one in
+    /// use, else the one before, else (the oldest) the one after.
     pub fn compare_with(&self) -> Option<&Generation> {
         let Some(Row::Gen(row)) = self.selected_row() else {
             return None;
@@ -64,31 +53,68 @@ impl App {
         let p = self.history.get(row.profile)?;
         let this = p.generations.get(row.index)?;
         let other = |g: &&Generation| g.number != this.number;
-        let marked = p.generations.iter().find(|g| self.is_marked(g));
         let newer = || p.generations.get(row.index.checked_sub(1)?);
-        marked
+        p.current()
             .filter(other)
-            .or(p.current().filter(other))
             .or(p.generations.get(row.index + 1))
             .or_else(newer)
     }
 
-    /// `d`: how the selected generation differs from another.
+    /// `d`: which generation to compare the selected one with. The cursor
+    /// goes to the likeliest, and ⏎ takes the one it's on.
     pub fn compare(&mut self) {
-        let (Some((_, this)), Some(Row::Gen(row))) =
-            (self.selected_generation(), self.selected_row())
-        else {
+        let Some(Row::Gen(row)) = self.selected_row().cloned() else {
             self.toast("select a generation to compare it with another (3: generations)".into());
             return;
         };
-        let Some(with) = self.compare_with() else {
+        let Some(with) = self.compare_with().map(|g| g.number) else {
             self.toast("there is no other generation to compare it with".into());
             return;
         };
-        let (a, b) = (this.number, with.number);
-        let profile = self.history[row.profile].path.clone();
-        self.marked = None;
-        let view = View::Compare(profile, a.min(b), a.max(b));
+        self.picking = self.selected_link();
+        let is = |r: &Row| match r {
+            Row::Gen(g) if g.profile == row.profile => {
+                self.history[g.profile].generations[g.index].number == with
+            }
+            _ => false,
+        };
+        if let Some(at) = self.level().rows.iter().position(is) {
+            self.move_to(at);
+        }
+    }
+
+    /// The generation `d` was pressed on.
+    pub fn picked(&self) -> Option<(usize, &Generation)> {
+        let link = self.picking.as_ref()?;
+        let d = self.data.as_ref()?;
+        self.history.iter().enumerate().find_map(|(i, p)| {
+            let g = p
+                .generations
+                .iter()
+                .find(|g| d.roots.get(g.root).map(|r| &r.link) == Some(link))?;
+            Some((i, g))
+        })
+    }
+
+    /// ⏎ while picking: compare the two.
+    pub fn compare_picked(&mut self) {
+        let (Some((profile, first)), Some(Row::Gen(row))) = (self.picked(), self.selected_row())
+        else {
+            return;
+        };
+        let p = &self.history[row.profile];
+        let other = &p.generations[row.index];
+        if row.profile != profile {
+            let s = format!("pick one of {}'s", self.history[profile].name);
+            return self.toast(s);
+        }
+        if other.number == first.number {
+            return self.toast("pick another one to compare it with".into());
+        }
+        let (a, b) = (first.number, other.number);
+        let path = p.path.clone();
+        self.picking = None;
+        let view = View::Compare(path, a.min(b), a.max(b));
         self.work_out(&view);
         self.push(view);
     }
@@ -174,7 +200,7 @@ pub fn card(app: &App) -> Option<Vec<CardLine<'static>>> {
     Some(out)
 }
 
-/// "⇄ " before a marked generation's changes.
+/// Beside the generation `d` was pressed on.
 pub fn mark_span(t: &Theme) -> Span<'static> {
-    Span::styled("⇄ marked  ", t.accent())
+    Span::styled("⇄ comparing  ", t.accent())
 }

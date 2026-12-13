@@ -959,7 +959,7 @@ fn generation_row<'a>(cx: &RowCtx<'a>, g: &GenRow) -> Line<'a> {
     ];
     let room = w.saturating_sub(used);
     let mut tags = Vec::new();
-    if cx.app.is_marked(it) {
+    if cx.app.is_picked(it) {
         tags.push(super::compare::mark_span(t));
     }
     if it.starts_next {

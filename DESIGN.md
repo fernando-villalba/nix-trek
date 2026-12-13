@@ -1099,8 +1099,12 @@ the row says "without Home Manager" and the command says so. Their old
 generations keep the same packages, so each profile's "all old ones
 together" is small: under each, a line says what both's free together.
 
-**Comparing** (2026-12-11): `d` compares the selected generation with the one
-in use; `space` marks another to compare with instead. It shows packages, and
+**Comparing** (2026-12-11): `d` on a generation, then pick the other and ⏎.
+The cursor starts on the likeliest (the one in use, else the one before), so
+`d` ⏎ is the usual comparison; esc cancels. (Until 2026-12-13, `space` marked
+one and `d` compared the selected with it: nobody could tell which was which.)
+A generation's inspector lists all it changed, scrolling (shift ↓ or `J`),
+up to 40 lines and "d lists them all". It shows packages, and
 for a system its services, files in /etc and kernel, worked out as for a
 rebuild preview (section 15). `nix-trek compare 3 5` is the same.
 

@@ -151,8 +151,10 @@ fn page(view: &View, nixos: bool) -> (&'static str, &'static str, Keys) {
             &[
                 DOWN,
                 ("c", "how to go back to it"),
-                ("d", "compare it with the current one"),
-                ("space", "mark it, to compare another with it"),
+                (
+                    "d",
+                    "compare it with another: ⏎ takes the one picked for you",
+                ),
                 ("f", "what removing it would free"),
                 ("x", "tick it for a cleanup"),
                 ("/", "filter: by number, or by a package that changed"),
@@ -768,7 +770,7 @@ fn all_keys(t: &Theme, nixos: bool) -> Topic {
         ("w", "why this is here"),
         ("f", "what removing this root would free"),
         ("a", "switch between direct and all needs"),
-        ("d", "compare a generation with another (space: mark one)"),
+        ("d", "compare a generation with another: pick it, then ⏎"),
         ("x", "clean up"),
         ("space", "tick or untick, on Clean up"),
         ("e", "open or close every group, on Config"),

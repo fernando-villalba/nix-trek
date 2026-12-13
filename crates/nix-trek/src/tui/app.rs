@@ -598,7 +598,9 @@ pub struct App {
     /// The next generation, as far as it is known.
     pub update: Update,
     /// The generation to compare others with, by link.
-    pub(super) marked: Option<String>,
+    /// While picking what to compare it with: the generation `d` was
+    /// pressed on, by link.
+    pub(super) picking: Option<String>,
     /// What each comparison in the trail found.
     pub(super) compared: Vec<super::compare::Compared>,
     /// What your config sets.
@@ -721,7 +723,7 @@ impl App {
             plan: None,
             cleaning: None,
             update: Update::default(),
-            marked: None,
+            picking: None,
             compared: Vec::new(),
             yours: super::config::Page::default(),
             list: List::default(),

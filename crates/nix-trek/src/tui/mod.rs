@@ -434,6 +434,21 @@ fn on_key(app: &mut App, k: KeyEvent) {
         }
         return;
     }
+    if app.picking.is_some() {
+        match k.code {
+            KeyCode::Char('c') if ctrl => app.quit = true,
+            KeyCode::Down | KeyCode::Char('j') => app.move_by(1),
+            KeyCode::Up | KeyCode::Char('k') => app.move_by(-1),
+            KeyCode::PageDown => app.move_by(app.page as isize),
+            KeyCode::PageUp => app.move_by(-(app.page as isize)),
+            KeyCode::Home | KeyCode::Char('g') => app.move_to(0),
+            KeyCode::End | KeyCode::Char('G') => app.move_to(usize::MAX),
+            KeyCode::Enter | KeyCode::Char('d') => app.compare_picked(),
+            KeyCode::Esc | KeyCode::Char('q') => app.picking = None,
+            _ => {}
+        }
+        return;
+    }
     if let Some(menu) = &mut app.command {
         match k.code {
             KeyCode::Char('c') if ctrl => app.quit = true,
@@ -508,7 +523,6 @@ fn on_key(app: &mut App, k: KeyEvent) {
         KeyCode::Char('x') => app.clean_up(),
         KeyCode::Char('u') if find::can_update(app) => app.get_list(),
         KeyCode::Char(' ') if app.level().view == app::View::Cleanup => app.open(),
-        KeyCode::Char(' ') if app.level().view == app::View::Generations => app.mark(),
         KeyCode::Char('d') => app.compare(),
         KeyCode::Char('/') => app.start_filter(),
         KeyCode::Char('s') => app.start_search(),
@@ -3021,6 +3035,7 @@ mod tests {
         a.rebuild_rows();
         press(&mut a, KeyCode::Char('3'));
         press(&mut a, KeyCode::Char('d'));
+        press(&mut a, KeyCode::Enter);
         let first = (a.level().view.clone(), a.level().rows.clone());
         // Another, from the cleanup page: generation 0 with the current.
         press(&mut a, KeyCode::Char('x'));
@@ -3029,6 +3044,7 @@ mod tests {
         });
         a.move_to(gen0.unwrap());
         press(&mut a, KeyCode::Char('d'));
+        press(&mut a, KeyCode::Enter);
         assert_ne!(a.level().view, first.0);
         let second = a.level().rows.clone();
         assert_ne!(second, first.1);
@@ -3051,6 +3067,7 @@ mod tests {
         a.rebuild_rows();
         press(&mut a, KeyCode::Char('3'));
         press(&mut a, KeyCode::Char('d'));
+        press(&mut a, KeyCode::Enter);
         let at = a
             .level()
             .rows
@@ -3081,6 +3098,7 @@ mod tests {
         press(&mut a, KeyCode::Char('3'));
         // From the one in use: with the one before.
         press(&mut a, KeyCode::Char('d'));
+        press(&mut a, KeyCode::Enter);
         let s = render(&mut a, 137, 41);
         assert!(s.contains("generations › 1 → 2"), "{s}");
         assert!(s.contains("FROM GENERATION 1 TO 2"), "{s}");
@@ -3097,19 +3115,31 @@ mod tests {
             render(&mut a, w, h);
         }
         press(&mut a, KeyCode::Esc);
-        // Any two: marks the oldest, then the one before the current.
+        // Any two: d on the oldest, then pick the one before the current.
+        // (After d ⏎ the cursor is where it picked: on 1.)
+        assert_eq!(a.selected_generation().map(|(_, g)| g.number), Some(1));
         press(&mut a, KeyCode::Down);
-        press(&mut a, KeyCode::Down);
-        press(&mut a, KeyCode::Char(' '));
-        let s = render(&mut a, 137, 41);
-        assert!(s.contains("⇄ marked") && s.contains("space unmark"), "{s}");
-        press(&mut a, KeyCode::Up);
-        let s = render(&mut a, 137, 41);
-        assert!(s.contains("d compare with 0  space mark"), "{s}");
         press(&mut a, KeyCode::Char('d'));
+        let s = render(&mut a, 137, 41);
+        assert!(
+            s.contains("⇄ comparing") && s.contains("compare 0 with:"),
+            "{s}"
+        );
+        // It starts on the one in use. Not itself; q doesn't quit, it stops
+        // picking.
+        assert_eq!(a.selected_generation().map(|(_, g)| g.number), Some(2));
+        press(&mut a, KeyCode::Down);
+        press(&mut a, KeyCode::Down);
+        press(&mut a, KeyCode::Enter);
+        assert!(a.toast.as_ref().unwrap().0.contains("pick another"));
+        press(&mut a, KeyCode::Char('q'));
+        assert!(!a.quit && a.picking.is_none());
+        press(&mut a, KeyCode::Char('d'));
+        press(&mut a, KeyCode::Down);
+        press(&mut a, KeyCode::Enter);
         assert_eq!(a.comparing(), Some((0, 1)));
         press(&mut a, KeyCode::Esc);
-        assert!(!render(&mut a, 137, 41).contains("⇄ marked"));
+        assert!(!render(&mut a, 137, 41).contains("⇄ comparing"));
         // How to go back to one, before anything else about it.
         press(&mut a, KeyCode::Char('c'));
         let m = a.command.as_ref().unwrap();
