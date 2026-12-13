@@ -2082,8 +2082,9 @@ The "name hidden programs" link is where the programs are: on their own
 page, and on "all roots" only when they aren't folded there. It says
 "runs sudo", not "asks for your password": sudo may not ask. A link Nix
 won't name reads "a running program (only sudo can name it)". A root's
-links on its card are grouped by process (`/proc/1  exe, fd/9, maps`), all
-of them up to 40 lines, since the card scrolls.
+links on its card are grouped by process: "process 1", then a table of
+each link and what it means (`/proc/1/exe  runs it`, `maps  has it
+loaded`), up to 40 lines, since the card scrolls.
 
 ### Running programs: together, not one at a time (2026-12-13)
 

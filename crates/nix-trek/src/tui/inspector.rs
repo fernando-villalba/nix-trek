@@ -781,6 +781,20 @@ pub(super) fn push_biggest<'a>(
     }
 }
 
+/// What a process's /proc link says it does with the path.
+fn proc_link_means(what: &str) -> &'static str {
+    match what {
+        "exe" => "runs it",
+        "maps" => "has it loaded",
+        "environ" => "names it in its environment",
+        "cwd" => "works in it",
+        "root" => "has it as its root folder",
+        w if w.starts_with("fd/") => "has a file of it open",
+        w if w.starts_with("map_files/") => "has it loaded",
+        _ => "",
+    }
+}
+
 /// "the system generations and build results".
 pub(super) fn kinds_words(cs: &[trek_core::roots::Category]) -> String {
     let names: Vec<String> = cs.iter().map(|c| format!("the {}", c.label())).collect();
@@ -981,7 +995,7 @@ pub(super) fn holder_card<'a>(
             t.heading(),
         )),
     ]);
-    // One line a link, but /proc's grouped by process: /proc/1 exe, maps…
+    // One line a link, but /proc's grouped by process, a table under each.
     // Hundreds of programs can hold one path, so only so many lines.
     const LINES: usize = 40;
     let mut lines: Vec<(String, Vec<String>, bool)> = Vec::new();
@@ -1008,26 +1022,44 @@ pub(super) fn holder_card<'a>(
             None => lines.push((tilde(&root.link, &d.ctx), vec![], guessed)),
         }
     }
-    let pid_w = lines
+    // A process's links as a table: the link, then what it means.
+    let link_w = lines
         .iter()
-        .filter(|l| !l.1.is_empty())
-        .map(|l| l.0.width())
+        .flat_map(|(pid, parts, _)| parts.iter().map(move |p| pid.width() + 1 + p.width()))
         .max()
-        .unwrap_or(0);
-    let shown = lines.len().min(LINES);
-    for (head, parts, guessed) in lines.iter().take(shown) {
-        let text = match parts.is_empty() {
-            true => head.clone(),
-            false => format!("{head:pid_w$}  {}", parts.join(", ")),
+        .unwrap_or(0)
+        .min(w / 2);
+    let mut drawn = 0;
+    let mut left = 0;
+    for (head, parts, guessed) in &lines {
+        let need = 1 + parts.len();
+        if drawn + need > LINES {
+            left += 1;
+            continue;
+        }
+        drawn += need;
+        let mut spans = match parts.is_empty() {
+            true => vec![Span::raw(ellipsize(head, w.saturating_sub(2)))],
+            false => {
+                let pid = head.trim_start_matches("/proc/");
+                vec![Span::raw(format!("process {pid}"))]
+            }
         };
-        let mut spans = vec![Span::raw(ellipsize(&text, w.saturating_sub(2)))];
         if *guessed {
             spans.push(Span::styled(" (kind guessed from its name)", t.muted()));
         }
         out.push(CardLine::from(spans));
+        for what in parts {
+            let link = ellipsize(&format!("{head}/{what}"), link_w);
+            let room = w.saturating_sub(link_w + 4);
+            out.push(CardLine::from(vec![
+                Span::raw(format!("  {link:link_w$}  ")),
+                Span::styled(ellipsize(proc_link_means(what), room), t.muted()),
+            ]));
+        }
     }
-    if lines.len() > shown {
-        out.push(para(t, &format!("… and {} more", lines.len() - shown)));
+    if left > 0 {
+        out.push(para(t, &format!("… and {left} more")));
     }
     if h.frees_alone_paths > 0 {
         out.push(CardLine::from(""));
