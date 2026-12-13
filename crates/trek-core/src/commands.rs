@@ -1217,7 +1217,10 @@ pub fn setting(
         // nixos-option also prints its default and what it's for, but only
         // of an option itself: not of what's inside one (nix.settings'
         // experimental-features, a service's serviceConfig.Type).
-        Config::File if s.home.is_none() && s.option.as_ref() == Some(&s.name) => {
+        // (Not for packages, which it prints as recipes: by name below.)
+        Config::File
+            if s.home.is_none() && s.option.as_ref() == Some(&s.name) && names.is_empty() =>
+        {
             format!("nixos-option {}", quote(&name))
         }
         // Not nix-instantiate --strict: it never ends on a package.
