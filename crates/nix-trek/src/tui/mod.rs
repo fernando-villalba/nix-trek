@@ -2054,6 +2054,15 @@ mod tests {
             compile: vec!["cuda-12".into()],
             written: 9,
             free_bytes: Some(1 << 30),
+            underneath: vec![trek_core::update::Change {
+                name: "mesa".into(),
+                old: Some("26.3.1".into()),
+                new: Some("26.3.2".into()),
+                yours: None,
+                origin: None,
+                underneath: true,
+            }],
+            rebuilt: 3,
         };
         let asked = a.update.cost_asked();
         answer(
@@ -2069,6 +2078,9 @@ mod tests {
             "to compile     1 package",
             "▲ There isn't room for it",
             "▲ cuda-12: this machine would compile it",
+            "underneath  1 more would change",
+            "mesa",
+            "and 3 packages at the version you have, rebuilt",
         ] {
             assert!(s.contains(want), "{want}:\n{s}");
         }

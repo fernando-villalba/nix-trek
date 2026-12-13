@@ -3,6 +3,7 @@
 //! Working it out is `trek_core::update`'s job.
 
 use ratatui::text::{Line, Span};
+use std::collections::BTreeSet;
 use trek_core::cost::{self, Cost};
 use trek_core::format::{ago, bytes, ellipsize, plural};
 use trek_core::history::package;
@@ -124,7 +125,12 @@ impl Update {
     }
 
     pub fn change(&self, i: usize) -> Option<&Change> {
-        self.preview()?.changes.get(i)
+        let changes = &self.preview()?.changes;
+        match i.checked_sub(changes.len()) {
+            None => changes.get(i),
+            // Beyond the preview's own: what working out its cost found.
+            Some(j) => self.cost()?.as_ref().ok()?.underneath.get(j),
+        }
     }
 
     pub fn piece(&self, i: usize) -> Option<&Piece> {
@@ -478,6 +484,25 @@ fn costs(u: &Update, p: &Preview) -> Vec<Row> {
                 rows.push(Row::Said(
                     "There isn't room for it. x cleans up.".to_string(),
                 ));
+            }
+            // Everything else that would change, at any depth, after what
+            // the preview says of the packages: your own first.
+            let n = p.changes.len();
+            let said: BTreeSet<&str> = p.changes.iter().map(|c| c.name.as_str()).collect();
+            let more: Vec<usize> = (0..c.underneath.len())
+                .filter(|&j| !said.contains(c.underneath[j].name.as_str()))
+                .collect();
+            if !more.is_empty() || c.rebuilt > 0 {
+                rows.push(Row::Note(String::new()));
+                let note = plural(more.len() as u64, "more would change", "more would change");
+                rows.push(Row::divider("underneath", &note));
+                rows.extend(more.into_iter().map(|j| Row::Change(n + j, None)));
+                if c.rebuilt > 0 {
+                    rows.push(Row::Note(format!(
+                        "and {} at the version you have, rebuilt",
+                        plural(c.rebuilt as u64, "package", "packages")
+                    )));
+                }
             }
             rows.extend(c.compile.iter().map(|n| {
                 Row::Said(format!(

@@ -32,6 +32,13 @@ pub struct Cost {
     pub written: usize,
     /// Room left where the store is.
     pub free_bytes: Option<u64>,
+    /// What else would change, at any depth, of what would arrive: another
+    /// version of something running (`old`), or something new (`old` is
+    /// `None`). What would go isn't known before it's built.
+    pub underneath: Vec<crate::update::Change>,
+    /// How many would arrive at the version running, rebuilt: one may be
+    /// the same or not, which only building it tells.
+    pub rebuilt: usize,
 }
 
 impl Cost {
@@ -120,11 +127,66 @@ pub fn cost(
             Work::Small => c.written += 1,
         }
     }
+    (c.underneath, c.rebuilt) = arriving(here, &plan);
     for v in [&mut c.compile, &mut c.sources] {
         v.sort();
         v.dedup();
     }
     Ok(c)
+}
+
+/// What would arrive, by package, against what the running system has.
+fn arriving(here: &Loaded, plan: &Plan) -> (Vec<crate::update::Change>, usize) {
+    use std::collections::BTreeMap;
+    let s = &here.snapshot;
+    let mut now: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let running = here
+        .system
+        .current_system
+        .as_deref()
+        .and_then(|p| s.lookup(p));
+    if let Some(t) = running {
+        let mut paths = Vec::new();
+        crate::graph::Marks::new(s.len()).reach(&s.refs, &[t], |v| paths.push(v));
+        for p in paths {
+            let (n, v) = crate::history::package(s.display_name(p));
+            now.entry(n).or_default().insert(v);
+        }
+    }
+    let mut new: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let built = plan
+        .built
+        .iter()
+        .map(|d| name_of(base(d)).trim_end_matches(".drv"));
+    let fetched = plan.fetched.iter().map(|p| name_of(base(p)));
+    for name in built.chain(fetched) {
+        let (n, v) = crate::history::package(name);
+        if !v.is_empty() {
+            new.entry(n).or_default().insert(v);
+        }
+    }
+    let mut out = Vec::new();
+    let mut rebuilt = 0;
+    for (name, versions) in new {
+        let list = |v: &BTreeSet<String>| {
+            let v = v.iter().filter(|s| !s.is_empty()).cloned();
+            v.collect::<Vec<_>>().join(", ")
+        };
+        let old = now.get(&name).map(list).filter(|s| !s.is_empty());
+        if old.as_deref() == Some(&list(&versions)) {
+            rebuilt += 1;
+            continue;
+        }
+        out.push(crate::update::Change {
+            name,
+            old,
+            new: Some(list(&versions)),
+            yours: None,
+            origin: None,
+            underneath: true,
+        });
+    }
+    (out, rebuilt)
 }
 
 /// Why Nix's plan can't be believed: it couldn't ask a cache what it has
@@ -279,6 +341,31 @@ fn free(dir: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_would_arrive_is_said_by_package() {
+        let l = crate::fixture::loaded();
+        let p = |c: &str, n: &str| format!("/nix/store/{}-{n}", c.repeat(32));
+        let plan = Plan {
+            built: vec![p("x", "firefox-147.0.drv"), p("y", "etc.drv")],
+            fetched: vec![p("z", "glibc-2.40"), p("w", "mesa-26.3.2")],
+            ..Plan::default()
+        };
+        let (changes, rebuilt) = arriving(&l, &plan);
+        let said: Vec<(&str, Option<&str>, Option<&str>)> = changes
+            .iter()
+            .map(|c| (c.name.as_str(), c.old.as_deref(), c.new.as_deref()))
+            .collect();
+        // firefox 146.0 runs; glibc the same version, rebuilt; etc no version.
+        assert_eq!(
+            said,
+            [
+                ("firefox", Some("146.0"), Some("147.0")),
+                ("mesa", None, Some("26.3.2"))
+            ]
+        );
+        assert_eq!(rebuilt, 1);
+    }
 
     #[test]
     fn nix_says_what_it_would_do() {

@@ -1883,6 +1883,12 @@ An update is **your next generation**, so that's where it is: the row
   can't be worked out, the preview stays and says why (`cost_error`); nor
   is it worked out for a config that wouldn't build, or that gives what is
   running (`Preview::takes_nothing`, for the app and the CLI alike).
+- **Underneath** (2026-12-13): the packages are what the config lists, so
+  what they're made of, or what a wrapper holds, would go unseen. What it
+  would take lists what would arrive; by package, against what's running,
+  that's every other version that would change ("underneath"), and how many
+  are rebuilt at the version you have. What would go can't be told before
+  it's built.
 - **It doesn't update.** `c` has the commands, for channels or a flake.
 - **Never by itself.** Not even the check: home only says how old your
   nixpkgs is, from its date, once that is a month, or, as a warning in its

@@ -613,6 +613,10 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
                 for n in &c.sources {
                     let _ = writeln!(o, "{n}\t\t\tsource");
                 }
+                for c in &c.underneath {
+                    let (old, new) = plain_versions(c);
+                    let _ = writeln!(o, "{}\t{old}\t{new}\tunderneath", c.name);
+                }
             }
         }
         return o;
@@ -694,6 +698,36 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
         for n in &c.compile {
             let s = format!("▲ {n} would be compiled here: no cache has it ready-made");
             let _ = writeln!(o, "{}", p.paint(Token::Warn, s));
+        }
+        let said: std::collections::BTreeSet<&str> =
+            preview.changes.iter().map(|c| c.name.as_str()).collect();
+        let more: Vec<_> = c
+            .underneath
+            .iter()
+            .filter(|u| !said.contains(u.name.as_str()))
+            .collect();
+        if !more.is_empty() {
+            let w = more
+                .iter()
+                .map(|c| c.name.width())
+                .max()
+                .unwrap_or(0)
+                .min(32);
+            let _ = writeln!(o, "{}", p.paint(Token::Muted, "underneath"));
+            for u in more {
+                let _ = writeln!(o, "{}", change_line(u, p, w));
+            }
+        }
+        if c.rebuilt > 0 {
+            let n = plural(c.rebuilt as u64, "package", "packages");
+            let _ = writeln!(
+                o,
+                "{}",
+                p.paint(
+                    Token::Muted,
+                    format!("and {n} at the version you have, rebuilt")
+                )
+            );
         }
     }
     let w = preview.changes.iter().map(|c| c.name.width()).max();

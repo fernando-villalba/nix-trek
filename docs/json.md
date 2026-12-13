@@ -442,6 +442,8 @@ it would take.
 | `cost.sources` | what Nix would get from elsewhere than a cache, by name (a program's own download, source code to compile); its size isn't known until it's fetched, so `download_bytes` and `disk_bytes` leave it out |
 | `cost.compile` | what this machine would have to compile, since no cache has it ready-made |
 | `cost.written` | small files NixOS makes for this machine alone |
+| `cost.underneath` | everything else that would change, at any depth, of what would arrive: as `changes`, with `underneath: true`; `old` is `null` for what's new. What would go isn't known before it's built |
+| `cost.rebuilt` | how many would arrive at the version running, rebuilt |
 | `preview.rebuild` | with `--rebuild`, the rest of what would change; otherwise `null` |
 | `rebuild.applied` | your config gives exactly what is running; `null` when there is no telling |
 | `rebuild.pieces[]` | services and files in /etc: `kind` (`service`, `file`), `name`, `what` (`added`, `removed`, `changed`), and for a service of your config (`systemd.services`) that changes `on_change`: what a rebuild does to it if it's running, as your config says (`restart`, `reload` or `nothing`); `null` for anything else (a target, a timer, a unit only systemd or a package has) or when two built systems are compared |
