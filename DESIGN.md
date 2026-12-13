@@ -1883,11 +1883,13 @@ An update is **your next generation**, so that's where it is: the row
   can't be worked out, the preview stays and says why (`cost_error`); nor
   is it worked out for a config that wouldn't build, or that gives what is
   running (`Preview::takes_nothing`, for the app and the CLI alike).
-- **Underneath** (2026-12-13): the packages are what the config lists, so
-  what they're made of, or what a wrapper holds, would go unseen. What it
-  would take lists what would arrive; by package, against what's running,
-  that's every other version that would change ("underneath"), and how many
-  are rebuilt at the version you have. What would go can't be told before
+- **Everything that would change** (2026-12-13): the packages are what the
+  config lists, so what they're made of, or what a wrapper holds, would go
+  unseen. What it would take lists what would arrive; by package, against
+  what's running, that's every other version that would change, sorted into
+  your packages and everything else (what only a wrapper of yours would get
+  is yours: `chromium` in `chromium-libsecret`), and how many are rebuilt at
+  the version you have. What would go can't be told before
   it's built.
 - **It doesn't update.** `c` has the commands, for channels or a flake.
 - **Never by itself.** Not even the check: home only says how old your
@@ -2017,11 +2019,15 @@ the screens.
   "ghostty terminfo" everywhere, never "ghostty". A system's kernel and people's own packages
   (which NixOS keeps apart) are always named. With the same packages it
   names the services and files in /etc that differ instead (`~ sshd`), and
-  only when there are none of those "settings only". Then, under
-  "underneath", everything else whose version changed at any depth, as `nix
-  store diff-closures` sees it (2026-12-13): a wrapper of your own,
-  `chromium-libsecret`, keeps its name while chromium inside goes from 158 to
-  159, and the list mustn't miss what the map shows. A profile's or Home
+  only when there are none of those "settings only". Everything else whose
+  version changed, at any depth, is listed too, as `nix store diff-closures`
+  sees it (2026-12-13): a wrapper of your own, `chromium-libsecret`, keeps its
+  name while chromium inside goes from 158 to 159, and the list mustn't miss
+  what the map shows. Two sections, each by name: **your packages** (what
+  your config lists or switches on, and whatever only one of those needs:
+  Nix's references say so exactly), then **everything else**. Until your
+  config has been read nobody can tell which are yours: one list. Every row
+  lights up its box on the map. A profile's or Home
   Manager's, whose services and files aren't compared, says "same
   versions" instead. The filter finds a row by these words as it shows them.
   A package whose version changed is marked `~`, as a service is: a
