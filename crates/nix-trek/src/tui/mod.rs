@@ -1135,7 +1135,7 @@ mod tests {
         let mut app = app();
         to_roots(&mut app);
         let out = render(&mut app, 140, 40);
-        assert!(out.contains("shared, by who shares it"), "{out}");
+        assert!(out.contains("shared, by who keeps it"), "{out}");
         assert!(render(&mut app, 220, 40).contains("system gens 1, 2"));
         // The cursor on a root marks the groups it shares in.
         assert!(out.contains("▸ shared with the selected root"), "{out}");
@@ -2847,7 +2847,7 @@ mod tests {
     }
 
     #[test]
-    fn a_shared_group_always_says_it_is_more_than_one_path() {
+    fn a_shared_group_always_says_how_many_paths_it_has() {
         let mut a = app();
         to_roots(&mut a);
         // The biggest of 43 paths.
@@ -2865,11 +2865,8 @@ mod tests {
             let s = render(&mut a, w, h);
             let rows: Vec<&str> = s.lines().filter(|l| l.contains("■ ")).collect();
             for n in groups.iter().filter(|&&n| n > 1) {
-                let more = n - 1;
-                let said = rows.iter().any(|l| {
-                    l.contains(&format!("+{more} ")) || l.contains(&format!("+ {more} path"))
-                });
-                assert!(said, "{w}: {more}\n{s}");
+                let said = rows.iter().any(|l| l.contains(&format!(" {n} ")));
+                assert!(said, "{w}: {n}\n{s}");
             }
         }
     }

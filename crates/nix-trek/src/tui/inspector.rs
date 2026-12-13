@@ -710,11 +710,18 @@ pub(super) fn group_card<'a>(
     let mut out = vec![
         CardLine::heading(vec![
             Span::styled("■ ", t.shared()),
-            Span::styled(report::group_name(d, gr), t.heading()),
+            Span::styled(report::describe_group(d, sh, g), t.heading()),
         ]),
         CardLine::from(""),
         kv(t, "size", bytes(gr.bytes)),
         kv(t, "paths", count(gr.paths as u64)),
+        kv(
+            t,
+            "biggest",
+            report::group_name(d, gr)
+                .split_once(" + ")
+                .map_or(report::group_name(d, gr), |(n, _)| n.to_string()),
+        ),
         kv(t, "kept by", plural(hs.len() as u64, "root", "roots")),
     ];
     if !run.is_empty() {

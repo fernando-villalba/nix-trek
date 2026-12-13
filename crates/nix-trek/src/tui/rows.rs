@@ -572,11 +572,6 @@ fn clean_row<'a>(cx: &RowCtx<'a>, g: &GenRow) -> Line<'a> {
     columns(left, right, w)
 }
 
-/// The width of the "kept by" column of sharing groups.
-pub(super) fn kept_width(w: usize) -> usize {
-    (w * 3 / 8).clamp(16, 52)
-}
-
 /// While a filter is on, how many of the rows under the heading at `at`
 /// match: its own words count all of them.
 fn matched_under(cx: &RowCtx, at: usize) -> Option<String> {
@@ -764,11 +759,10 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, at: usize) -> Line<'a> {
 
 fn sharing_heading<'a>(cx: &RowCtx<'a>) -> Line<'a> {
     let RowCtx { t, d: _, w, .. } = *cx;
-    // A heading with its own columns: the groups below line up
-    // under "size" and "kept by", not under the roots' columns.
-    let kw = kept_width(w);
-    let mut spans = vec![Span::styled("  shared, by who shares it", t.heading())];
-    let cols = format!("{:>9}  {:<kw$}", "size", "kept by");
+    // A heading with its own columns: the groups below line up under
+    // "paths" and "size", not under the roots' columns.
+    let mut spans = vec![Span::styled("  shared, by who keeps it", t.heading())];
+    let cols = format!("{:>9}  {:>9}", "paths", "size");
     // The hint, whole or not at all; then the columns, if they fit too.
     let hint = "   ▸ shared with the selected root";
     let head = spans[0].content.width();
@@ -783,6 +777,8 @@ fn sharing_heading<'a>(cx: &RowCtx<'a>) -> Line<'a> {
     Line::from(spans)
 }
 
+/// A group of shared paths, named by who keeps it: that is what it is.
+/// Its biggest path is on its card.
 fn group_row<'a>(cx: &RowCtx<'a>, g: &u32) -> Line<'a> {
     let RowCtx { t, d, w, .. } = *cx;
     let Some(sh) = cx.app.sharing.as_ref() else {
@@ -794,39 +790,20 @@ fn group_row<'a>(cx: &RowCtx<'a>, g: &u32) -> Line<'a> {
         Some(h) if sh.holders(g).contains(h) || sh.running(g).contains(h) => "▸ ",
         _ => "  ",
     };
-    let kw = kept_width(w);
-    // Cut at the end: the roots that matter most come first.
-    let who = super::find::cut(&report::describe_group(d, sh, g), kw);
     let right = vec![
+        (Span::styled(count(gr.paths as u64), t.muted()), 9),
         (Span::raw(bytes(gr.bytes)), 9),
-        (Span::styled(format!("{who:<kw$}"), t.shared()), kw),
     ];
     // What `columns_bar` leaves the name, after the mark and the square.
     let room = bar_name_room(&right, w).saturating_sub(4);
-    let name = report::group_name(d, gr);
-    let name = match name.split_once(" + ") {
-        _ if name.width() <= room => name,
-        Some((n, more)) => {
-            // Its version goes first, then the words: a group always says
-            // it is more than one path.
-            let n = trek_core::history::package(n).0;
-            let count = format!("+{}", count(gr.paths.saturating_sub(1) as u64));
-            match n.width() + more.width() + 3 <= room {
-                true => format!("{n} + {more}"),
-                false => {
-                    let n = ellipsize(&n, room.saturating_sub(count.width() + 1));
-                    format!("{n} {count}")
-                }
-            }
-        }
-        None => ellipsize(&name, room),
-    };
+    // Cut at the end: the roots that matter most come first.
+    let who = super::find::cut(&report::describe_group(d, sh, g), room);
     columns_bar(
         t,
         vec![
             Span::styled(mark.to_string(), t.accent()),
             Span::styled("■ ", t.shared()),
-            Span::raw(name),
+            Span::styled(who, t.shared()),
         ],
         &[(cx.frac(Bar::Group, gr.bytes), t.shared())],
         right,

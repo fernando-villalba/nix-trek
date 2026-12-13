@@ -110,16 +110,18 @@ root), then the shared space grouped by **exactly** which roots keep it.
  ◆ system, generation 6 (current)   ▓░░░░░░░              8.5 MiB    1.1 GiB
  ◆ your profile, generation 6       ▓                     1.7 MiB   74.7 MiB
 
- shared, by who shares it   ▸ shared with the selected root      size  kept by
- ▸ ■ systemd-258.7 + 133 paths      351 MiB  system gens 1–4, 6, 80 running programs
-   ■ python3-3.13.12 + 247 paths    243 MiB  system gens 1–4, 6
- ▸ ■ glibc-2.40-224 + 3 paths      42.3 MiB  system gens 1–4, 6, your profile gens 1–6, dev shell
+ shared, by who keeps it   ▸ shared with the selected root    paths       size
+ ▸ ■ system gens 1–4, 6, 80 in use by running programs        134    351 MiB
+   ■ system gens 1–4, 6                                        248    243 MiB
+ ▸ ■ system gens 1–4, 6, your profile gens 1–6, dev shell        4   42.3 MiB
 ```
 
 - **Built (2026-12-10).** Every live path is keyed by the set of roots
   that reach it in the gc graph. Paths one root reaches are what it frees
-  alone; each distinct set of two or more is a group, named after its
-  biggest path. Removing every root of a group, and nothing else, frees it;
+  alone; each distinct set of two or more is a group, named by who keeps it
+  (2026-12-13: it was named after its biggest path, "nixpkgs + 2,179
+  paths", which read as one path plus extras); the biggest path is on
+  its card. Removing every root of a group, and nothing else, frees it;
   removing only some frees none of it.
 - **Running programs count as one root.** Keyed one by one they split every
   group by which programs happen to map which library (the VM had 92).
