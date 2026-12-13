@@ -384,19 +384,46 @@ fn group(
 
 fn category(d: &Loaded, c: Category, limit: usize) -> Listing {
     let a = &d.analysis;
-    let rows: Vec<Row> = (0..a.holders.len())
+    let all: Vec<usize> = (0..a.holders.len())
         .filter(|&i| a.holders[i].is(c))
-        .map(Row::Holder)
         .collect();
-    if rows.is_empty() {
-        empty("no roots of this kind")
-    } else {
-        let (mut rows, truncated) = cap(rows, limit);
-        if c == Category::RunningPrograms && d.hidden_roots() > 0 && d.can_name_programs() {
-            rows.insert(0, Row::Link(Link::ShowPrograms));
-        }
-        (rows, truncated)
+    if all.is_empty() {
+        return empty("no roots of this kind");
     }
+    if c != Category::RunningPrograms {
+        return cap(all.into_iter().map(Row::Holder).collect(), limit);
+    }
+    // One at a time most free nothing: what they share, they free together.
+    let mut rows = Vec::new();
+    if d.hidden_roots() > 0 && d.can_name_programs() {
+        rows.push(Row::Link(Link::ShowPrograms));
+    }
+    if let Some(st) = a.categories.iter().find(|st| st.category == c) {
+        rows.push(Row::Section(format!(
+            "all together: {}, freed once they stop (a reboot does it)",
+            trek_core::format::bytes(st.only_bytes)
+        )));
+    }
+    let (alone, kept): (Vec<usize>, Vec<usize>) =
+        all.into_iter().partition(|&i| !a.holders[i].held_elsewhere);
+    let mut truncated = None;
+    for (title, list) in [
+        ("keep something no other root does", alone),
+        ("also kept by other roots: stopping one frees nothing", kept),
+    ] {
+        if list.is_empty() {
+            continue;
+        }
+        rows.push(Row::Note(String::new()));
+        rows.push(Row::Section(format!(
+            "{title} · {}",
+            count(list.len() as u64)
+        )));
+        let (r, t) = cap(list.into_iter().map(Row::Holder).collect(), limit);
+        truncated = truncated.or(t);
+        rows.extend(r);
+    }
+    (rows, truncated)
 }
 
 fn shared(d: &Loaded, limit: usize) -> Listing {
@@ -443,7 +470,37 @@ fn frees(d: &Loaded, base: &str, limit: usize) -> Listing {
         .collect();
     owned.sort_by_key(|&v| std::cmp::Reverse(s.nar_size[v as usize]));
     if owned.is_empty() {
-        empty("frees nothing: other roots keep it all")
+        // Say who else keeps it, and what it needs: kept by them too.
+        let why = match a.holders.iter().find(|h| h.target == t) {
+            Some(h) => {
+                let others = a.also_kept_by(h);
+                match others.is_empty() {
+                    true if h.is(Category::RunningPrograms) => {
+                        "frees nothing: other running programs keep it too".to_string()
+                    }
+                    true => "frees nothing: other roots of its kind keep it too".to_string(),
+                    false => format!(
+                        "frees nothing: {} keep it too",
+                        super::inspector::kinds_words(&others)
+                    ),
+                }
+            }
+            None => "frees nothing: other roots keep it all".into(),
+        };
+        let mut needs = Vec::new();
+        trek_core::graph::Marks::new(s.len()).reach(&s.refs, &[t], |q| needs.push(q));
+        needs.sort_by_key(|&v| std::cmp::Reverse(s.nar_size[v as usize]));
+        let mut rows = vec![
+            Row::Note(why),
+            Row::Note(String::new()),
+            Row::Section(format!(
+                "what it needs, {}, all kept by them too",
+                plural(needs.len() as u64, "path", "paths")
+            )),
+        ];
+        let total = needs.len();
+        rows.extend(needs.into_iter().take(limit).map(Row::Path));
+        (rows, (total > limit).then_some(total))
     } else {
         cap(owned.into_iter().map(Row::Path).collect(), limit)
     }

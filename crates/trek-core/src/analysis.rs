@@ -314,6 +314,14 @@ pub fn analyse(snap: &Snapshot, roots: &[Root], sys: &System) -> Analysis {
     a
 }
 
+impl Analysis {
+    /// The other kinds of root that keep a holder's target too. Empty for
+    /// one held elsewhere: then only roots of its own kind keep it.
+    pub fn also_kept_by(&self, h: &Holder) -> Vec<Category> {
+        Category::from_bits(self.mask[h.target as usize] & !h.kinds).collect()
+    }
+}
+
 impl Holder {
     /// Whether one of its links is of this kind.
     pub fn is(&self, c: Category) -> bool {

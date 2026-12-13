@@ -2084,3 +2084,14 @@ page, and on "all roots" only when they aren't folded there. It says
 won't name reads "a running program (only sudo can name it)". A root's
 links on its card are grouped by process (`/proc/1  exe, fd/9, maps`), all
 of them up to 40 lines, since the card scrolls.
+
+### Running programs: together, not one at a time (2026-12-13)
+
+One at a time, almost every running program frees 0 B: the system keeps
+the same path, or other programs use it too (an old glibc that dozens of
+them loaded). The page now starts with what they keep together and that a
+reboot frees it, then splits them: "keep something no other root does"
+(worth restarting) and "also kept by other roots". A root's card says why
+stopping it frees nothing: which kinds of root keep the same path, or
+that only other running programs do. A "frees" page that frees nothing
+names who else keeps it and lists, and maps, what it needs.

@@ -104,8 +104,12 @@ impl App {
                 ),
                 View::Frees(b) => {
                     let t = s.lookup(b)?;
-                    let paths = all().filter(|&p| a.owner[p as usize] == t).collect();
-                    one("everything it would free".into(), paths)
+                    let paths: Vec<u32> = all().filter(|&p| a.owner[p as usize] == t).collect();
+                    // Frees nothing: what it needs, kept by others too.
+                    match paths.is_empty() {
+                        true => needs(t),
+                        false => one("everything it would free".into(), paths),
+                    }
                 }
                 View::Group(names, running) => {
                     let sh = self.sharing.as_ref()?;
