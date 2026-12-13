@@ -530,22 +530,48 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
             let within = hi.path.filter(|p| g.top[n..].contains(p));
             let gone = |&p: &u32| hi.gone.is_some_and(|g| g[p as usize]);
             let rest = || g.top[n..].iter().filter(|p| !gone(p));
-            let (left, left_bytes) = match hi.gone {
+            let (mut left, mut left_bytes): (usize, u64) = match hi.gone {
                 Some(_) => (rest().count(), rest().map(|&p| size(p)).sum()),
                 None => (g.paths - n, g.bytes - named),
+            };
+            // The one highlighted is named on its own: not among the rest.
+            if let Some(p) = within {
+                left = left.saturating_sub(1);
+                left_bytes = left_bytes.saturating_sub(size(p));
+            }
+            // A single one left is named, not counted.
+            let only = match left {
+                1 => rest().find(|&&p| Some(p) != within).copied(),
+                _ => None,
             };
             strips.push(Strip {
                 x0,
                 x1,
                 y: y1 - 1,
-                texts: {
-                    let n = count(left as u64);
-                    let left = bytes(left_bytes);
-                    [
-                        format!("+ {n} smaller · {left}"),
-                        format!("+ {n} · {left}"),
-                        format!("+ {n}"),
-                    ]
+                texts: match (left, only) {
+                    (0, _) => [String::new(), String::new(), String::new()],
+                    (1, Some(p)) => {
+                        let name = trek_core::report::called(d, p);
+                        let one = format!("{name}  {}", bytes(size(p)));
+                        let more = match within {
+                            Some(_) => "+ 1 more",
+                            None => "+ 1 smaller",
+                        };
+                        [one, format!("{more} · {}", bytes(size(p))), "+ 1".into()]
+                    }
+                    _ => {
+                        let n = count(left as u64);
+                        let left = bytes(left_bytes);
+                        let more = match within {
+                            Some(_) => "more",
+                            None => "smaller",
+                        };
+                        [
+                            format!("+ {n} {more} · {left}"),
+                            format!("+ {n} · {left}"),
+                            format!("+ {n}"),
+                        ]
+                    }
                 },
                 within: within
                     .map(|p| format!("⌕ {}  {}", trek_core::report::called(d, p), bytes(size(p)))),

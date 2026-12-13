@@ -392,7 +392,9 @@ only where a row is a group, on Space and the roots list, does the whole
 group light up. A box with no room for its size and a readable name (all
 of it, or eight letters) is not drawn: one line at the bottom, always in the same place, counts
 what's left out and its size ("+ 524 smaller · 244 MiB"), and shows the
-selected thing when it is one of those. (A grey box drawn to scale was
+selected thing when it is one of those, counted apart from the rest
+("⌕ zlib 144 KiB  + 3 more · 1.2 MiB"; with nothing else, nothing more).
+A single one left out is named, not counted ("zlib-1.3.2 144 KiB"). (A grey box drawn to scale was
 tried: a huge empty slab on big sets, an unlabelled sliver on small
 ones.) So boxes are to scale with each other, and the line says what they
 leave out. Several box shapes are tried and the one that names the most
