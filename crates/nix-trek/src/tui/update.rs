@@ -634,7 +634,7 @@ pub fn changes(p: &Preview, places: &[Place], past: bool) -> Vec<Row> {
         (None, "new, or not known to be yours"),
     ] {
         let mut changed: Vec<usize> = (0..p.changes.len())
-            .filter(|&i| p.changes[i].yours == yours)
+            .filter(|&i| p.changes[i].yours == yours && !p.changes[i].underneath)
             .collect();
         // The ones you would look for first: those you named, and those
         // with the most to change.
@@ -671,6 +671,15 @@ pub fn changes(p: &Preview, places: &[Place], past: bool) -> Vec<Row> {
                 .into_iter()
                 .map(|i| Row::Change(i, here(&p.changes[i]))),
         );
+    }
+    let under: Vec<usize> = (0..p.changes.len())
+        .filter(|&i| p.changes[i].underneath)
+        .collect();
+    if !under.is_empty() {
+        let n = plural(under.len() as u64, "more changed", "more changed");
+        rows.push(Row::Note(String::new()));
+        rows.push(Row::divider("underneath", &n));
+        rows.extend(under.into_iter().map(|i| Row::Change(i, None)));
     }
     for (kind, title) in [
         (PieceKind::Service, "services"),

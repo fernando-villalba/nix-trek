@@ -561,14 +561,29 @@ fn change_items(t: &Theme, c: &Change) -> Vec<(String, Style)> {
     }
     items.extend(c.added.iter().map(|n| (format!("+ {n}"), t.live())));
     items.extend(c.removed.iter().map(|n| (format!("− {n}"), t.garbage())));
-    items.extend(c.pieces.iter().map(|p| {
-        let (mark, style) = super::update::piece_mark(t, p);
-        let name = match p.kind {
-            PieceKind::Service => p.name.trim_end_matches(".service").to_string(),
-            PieceKind::File => format!("/etc/{}", p.name),
-        };
-        (format!("{mark} {name}"), style)
-    }));
+    // Underneath comes after what you'd look for.
+    let under = c
+        .under
+        .iter()
+        .map(|(n, old, new)| match (old.is_empty(), new.is_empty()) {
+            (true, _) => (format!("+ {n} {new}"), t.muted()),
+            (_, true) => (format!("− {n} {old}"), t.muted()),
+            _ => (format!("~ {n} {old} → {new}"), t.muted()),
+        });
+    let pieces: Vec<(String, Style)> = c
+        .pieces
+        .iter()
+        .map(|p| {
+            let (mark, style) = super::update::piece_mark(t, p);
+            let name = match p.kind {
+                PieceKind::Service => p.name.trim_end_matches(".service").to_string(),
+                PieceKind::File => format!("/etc/{}", p.name),
+            };
+            (format!("{mark} {name}"), style)
+        })
+        .collect();
+    items.extend(pieces);
+    items.extend(under);
     items
 }
 
@@ -579,7 +594,12 @@ pub fn change_card(t: &Theme, g: &Generation, w: usize, room: usize) -> Vec<Card
         CardLine::heading(Span::styled("what changed", t.heading())),
     ];
     let c = match &g.change {
-        Some(c) if g.same_as.is_none() && (c.packages_changed() || !c.pieces.is_empty()) => c,
+        Some(c)
+            if g.same_as.is_none()
+                && (c.packages_changed() || !c.pieces.is_empty() || !c.under.is_empty()) =>
+        {
+            c
+        }
         _ => {
             out.push(CardLine::from(change_words(t, g, w)));
             if g.same_as.is_none() && g.change.is_some() && !g.current {
@@ -647,6 +667,18 @@ pub fn change_panel(f: &mut Frame, t: &Theme, name: &str, g: &Generation, area: 
         ("removed", t.garbage(), c.removed.clone()),
         ("services", t.heading(), pieces(PieceKind::Service)),
         ("files in /etc", t.heading(), pieces(PieceKind::File)),
+        (
+            "underneath",
+            t.muted(),
+            c.under
+                .iter()
+                .map(|(n, a, b)| match (a.is_empty(), b.is_empty()) {
+                    (true, _) => format!("+ {n} {b}"),
+                    (_, true) => format!("− {n} {a}"),
+                    _ => format!("{n} {a} → {b}"),
+                })
+                .collect(),
+        ),
     ]
     .into_iter()
     .filter(|g| !g.2.is_empty())

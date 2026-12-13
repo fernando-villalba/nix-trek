@@ -1921,6 +1921,7 @@ mod tests {
             new: new.map(String::from),
             yours,
             origin: None,
+            underneath: false,
         };
         let p = Preview {
             changes: vec![
@@ -2117,6 +2118,7 @@ mod tests {
             new: Some("2".into()),
             yours: Some(true),
             origin: None,
+            underneath: false,
         };
         let p = Preview {
             changes: vec![change("ripgrep", None), change("git", Some("1"))],
@@ -2157,6 +2159,7 @@ mod tests {
                 new: Some("1.8".into()),
                 yours: Some(true),
                 origin: None,
+                underneath: false,
             }],
             rebuild: Some(Rebuild {
                 applied: Some(false),

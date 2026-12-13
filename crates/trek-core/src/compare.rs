@@ -39,8 +39,48 @@ impl<'a> Pair<'a> {
         // Nobody asked for one rather than another.
         p.changes.iter_mut().for_each(|c| c.yours = None);
         p.yours_same = 0;
+        if !crate::history::is_channels(&l.roots[self.new.root].kind) {
+            underneath(l, old, new, &mut p);
+        }
         p
     }
+}
+
+/// Everything else that changed, at any depth: what the packages are made
+/// of, or what a wrapper of yours holds.
+fn underneath(l: &Loaded, old: u32, new: u32, p: &mut Preview) {
+    let s = &l.snapshot;
+    let mut skip: std::collections::BTreeSet<String> =
+        p.changes.iter().map(|c| c.name.clone()).collect();
+    for t in [old, new] {
+        skip.insert(crate::history::package(s.display_name(t)).0);
+    }
+    if p.kernel.is_some() {
+        skip.insert("linux".into());
+    }
+    let mut marks = crate::graph::Marks::new(s.len());
+    let all = crate::history::closure_changes(s, &mut marks, old, new, &skip);
+    let there = |v: &String| (!v.is_empty()).then(|| v.clone());
+    p.changes.extend(
+        all.into_iter()
+            .map(|(name, was, now)| crate::update::Change {
+                // Rebuilt, the same version: "changed inside".
+                old: if was == now {
+                    Some(String::new())
+                } else {
+                    there(&was)
+                },
+                new: if was == now {
+                    Some(String::new())
+                } else {
+                    there(&now)
+                },
+                name,
+                yours: None,
+                origin: None,
+                underneath: true,
+            }),
+    );
 }
 
 /// The history to look in, by what it is called: "system", "profile" (yours),

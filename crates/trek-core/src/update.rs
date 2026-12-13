@@ -118,6 +118,10 @@ pub struct Change {
     pub yours: Option<bool>,
     /// What asks for it, when that's known.
     pub origin: Option<Origin>,
+    /// Not one of the system's packages but something underneath, between
+    /// two generations.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub underneath: bool,
 }
 
 impl Change {
@@ -1214,6 +1218,7 @@ pub(crate) fn compare(now: &Look, next: &Look, origins: Option<&Origins>) -> Pre
             new,
             yours,
             origin: origins.and_then(|o| o.by.get(name)).cloned(),
+            underneath: false,
         });
     }
     p

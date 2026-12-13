@@ -2011,7 +2011,11 @@ the screens.
   "ghostty terminfo" everywhere, never "ghostty". A system's kernel and people's own packages
   (which NixOS keeps apart) are always named. With the same packages it
   names the services and files in /etc that differ instead (`~ sshd`), and
-  only when there are none of those "settings only". A profile's or Home
+  only when there are none of those "settings only". Then, under
+  "underneath", everything else whose version changed at any depth, as `nix
+  store diff-closures` sees it (2026-12-13): a wrapper of your own,
+  `chromium-libsecret`, keeps its name while chromium inside goes from 158 to
+  159, and the list mustn't miss what the map shows. A profile's or Home
   Manager's, whose services and files aren't compared, says "same
   versions" instead. The filter finds a row by these words as it shows them.
   A package whose version changed is marked `~`, as a service is: a

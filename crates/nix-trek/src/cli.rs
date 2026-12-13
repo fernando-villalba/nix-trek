@@ -900,7 +900,12 @@ pub fn compare(doc: &report::CompareDoc, p: &Painter, plain: bool) -> String {
     if plain {
         for c in &doc.changes {
             let (old, new) = plain_versions(c);
-            let _ = writeln!(o, "{}\t{old}\t{new}\tpackage", c.name);
+            let kind = if c.underneath {
+                "underneath"
+            } else {
+                "package"
+            };
+            let _ = writeln!(o, "{}\t{old}\t{new}\t{kind}", c.name);
         }
         for s in &doc.pieces {
             let _ = writeln!(o, "{}", plain_piece(s));
@@ -933,10 +938,17 @@ pub fn compare(doc: &report::CompareDoc, p: &Painter, plain: bool) -> String {
     }
     let w = doc.changes.iter().map(|c| c.name.width()).max();
     let w = w.unwrap_or(0).min(32);
-    if !doc.changes.is_empty() {
+    let (under, here): (Vec<_>, Vec<_>) = doc.changes.iter().partition(|c| c.underneath);
+    if !here.is_empty() {
         let _ = writeln!(o, "{}", p.paint(Token::Muted, "packages"));
     }
-    for c in &doc.changes {
+    for c in &here {
+        let _ = writeln!(o, "{}", change_line(c, p, w));
+    }
+    if !under.is_empty() {
+        let _ = writeln!(o, "{}", p.paint(Token::Muted, "underneath"));
+    }
+    for c in &under {
         let _ = writeln!(o, "{}", change_line(c, p, w));
     }
     for (kind, title) in [
@@ -2118,6 +2130,7 @@ mod tests {
             new: new.map(String::from),
             yours: None,
             origin: None,
+            underneath: false,
         };
         doc.changes = vec![change(None, Some("")), change(Some(""), None)];
         doc.kernel = Some(("6.12.1".into(), "6.12.2".into()));

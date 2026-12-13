@@ -475,6 +475,9 @@ use.
 ```
 
 `old` is always the lower number. `changes` and `pieces` are as in `preview`.
+`changes[].underneath` is there, `true`, for what isn't one of the packages
+but something they need or wrap, at any depth, as `nix store diff-closures`
+sees it: it comes after the packages. Piped as text its kind is `underneath`.
 
 ## `nix-trek config --json`
 

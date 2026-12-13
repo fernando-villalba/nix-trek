@@ -59,6 +59,11 @@ pub struct Change {
     /// Store paths that came and went, at any depth.
     pub new_paths: usize,
     pub gone_paths: usize,
+    /// Everything else whose version changed, at any depth, as `nix store
+    /// diff-closures` sees it: name, old and new ("" when it isn't there).
+    /// What a package is made of, or wraps (chromium inside
+    /// chromium-libsecret), changes without its name changing.
+    pub under: Vec<(String, String, String)>,
     /// A system's services and files in /etc, when its packages are the same.
     pub pieces: Vec<Piece>,
     /// Services and files in /etc were compared (a system's, with the same
@@ -331,12 +336,68 @@ pub fn change(snap: &Snapshot, marks: &mut Marks, old: u32, new: u32, channels: 
         }
     }
     c.removed = a.keys().filter(|n| !b.contains_key(*n)).cloned().collect();
+    if !channels {
+        // Only what's said already: a package of yours rebuilt at the same
+        // version is news too.
+        let said = c.added.iter().chain(&c.removed);
+        let mut skip: BTreeSet<String> = said.cloned().collect();
+        skip.extend(c.updated.iter().map(|(n, _, _)| n.clone()));
+        for t in [old, new] {
+            skip.insert(package(snap.display_name(t)).0);
+        }
+        c.under = closure_changes(snap, marks, old, new, &skip);
+    }
     let mut seen = vec![0u8; snap.len()];
     marks.reach(&snap.refs, &[old], |v| seen[v as usize] |= 1);
     marks.reach(&snap.refs, &[new], |v| seen[v as usize] |= 2);
     c.gone_paths = seen.iter().filter(|&&s| s == 1).count();
     c.new_paths = seen.iter().filter(|&&s| s == 2).count();
     c
+}
+
+/// What differs between everything two store paths need, by package, as
+/// `nix store diff-closures` puts it, leaving out `skip`: another version,
+/// or the same one rebuilt to another size (more than 8 KiB, as Nix has it;
+/// then old and new are the same).
+pub fn closure_changes(
+    snap: &Snapshot,
+    marks: &mut Marks,
+    old: u32,
+    new: u32,
+    skip: &BTreeSet<String>,
+) -> Vec<(String, String, String)> {
+    let mut sides: [BTreeMap<String, (BTreeSet<String>, i64)>; 2] = Default::default();
+    for (side, t) in [old, new].into_iter().enumerate() {
+        let mut paths = Vec::new();
+        marks.reach(&snap.refs, &[t], |v| paths.push(v));
+        let names = not_manuals(paths.iter().map(|&p| snap.display_name(p)));
+        for p in paths {
+            let (name, version) = package_with(snap.display_name(p), &names);
+            if !skip.contains(&name) {
+                let e = sides[side].entry(name).or_default();
+                e.0.insert(version);
+                e.1 += snap.nar_size[p as usize] as i64;
+            }
+        }
+    }
+    let list = |v: Option<&(BTreeSet<String>, i64)>| {
+        let v = v.into_iter().flat_map(|v| &v.0).filter(|s| !s.is_empty());
+        v.cloned().collect::<Vec<_>>().join(", ")
+    };
+    let [a, b] = &sides;
+    let names: BTreeSet<&String> = a.keys().chain(b.keys()).collect();
+    let rebuilt = |n: &String| match (a.get(n), b.get(n)) {
+        (Some(x), Some(y)) => (x.1 - y.1).abs() > 8 * 1024,
+        _ => false,
+    };
+    names
+        .into_iter()
+        .map(|n| (n.clone(), list(a.get(n)), list(b.get(n))))
+        .filter(|(n, was, now)| {
+            let there = |side: &BTreeMap<_, _>| side.contains_key(n);
+            was != now || there(a) != there(b) && !(was.is_empty() && now.is_empty()) || rebuilt(n)
+        })
+        .collect()
 }
 
 /// What else changed from one system to the next: its kernel and people's
@@ -365,7 +426,11 @@ fn add_settings(c: &mut Change, p: crate::update::Preview, with_pieces: bool) {
     }
     if let Some((old, new)) = p.kernel {
         c.updated.push(("kernel".into(), old, new));
+        // Said already, by its usual name.
+        c.under.retain(|(n, _, _)| n != "linux");
     }
+    let said: BTreeSet<String> = c.updated.iter().map(|(n, _, _)| n.clone()).collect();
+    c.under.retain(|(n, _, _)| !said.contains(n));
     if with_pieces {
         c.pieces = p.rebuild.map(|r| r.pieces).unwrap_or_default();
         c.pieces_read = true;
@@ -847,6 +912,7 @@ mod tests {
             new: new.map(String::from),
             yours: None,
             origin: None,
+            underneath: false,
         };
         // Someone's own firefox; their git is the system's too.
         p.changes = vec![
@@ -857,6 +923,60 @@ mod tests {
         assert_eq!(c.added, ["firefox"]);
         let updated: Vec<&str> = c.updated.iter().map(|(n, _, _)| n.as_str()).collect();
         assert_eq!(updated, ["git", "kernel"]);
+    }
+
+    #[test]
+    fn what_changed_underneath_is_said_too() {
+        let name = |c: char, n: &str| format!("{}-{n}", c.to_string().repeat(32));
+        let raw = |c: char, n: &str, refs: &[(char, &str)]| RawPath {
+            came_from: Default::default(),
+            name: name(c, n),
+            nar_size: 100,
+            registration_time: 0,
+            deriver: None,
+            references: refs.iter().map(|(c, n)| name(*c, n)).collect(),
+        };
+        // A wrapper of yours, whose name never changes, around chromium.
+        let snap = Snapshot::from_raw(
+            vec![
+                raw('a', "system-path", &[('w', "chromium-libsecret")]),
+                raw('b', "system-path", &[('x', "chromium-libsecret")]),
+                raw(
+                    'w',
+                    "chromium-libsecret",
+                    &[('c', "chromium-158.0"), ('e', "etc")],
+                ),
+                raw(
+                    'x',
+                    "chromium-libsecret",
+                    &[('d', "chromium-159.0"), ('f', "etc")],
+                ),
+                raw('c', "chromium-158.0", &[('m', "mesa-26.3.1")]),
+                raw(
+                    'd',
+                    "chromium-159.0",
+                    &[('n', "mesa-26.3.2"), ('g', "gone-1.0")],
+                ),
+                raw('m', "mesa-26.3.1", &[]),
+                raw('n', "mesa-26.3.2", &[]),
+                raw('g', "gone-1.0", &[]),
+                raw('e', "etc", &[]),
+                raw('f', "etc", &[]),
+            ],
+            &[],
+        );
+        let id = |c: char| snap.lookup(&name(c, "system-path")).unwrap();
+        let c = change(&snap, &mut Marks::new(snap.len()), id('a'), id('b'), false);
+        assert!(!c.packages_changed());
+        let t = |n: &str, a: &str, b: &str| (n.to_string(), a.to_string(), b.to_string());
+        assert_eq!(
+            c.under,
+            [
+                t("chromium", "158.0", "159.0"),
+                t("gone", "", "1.0"),
+                t("mesa", "26.3.1", "26.3.2")
+            ]
+        );
     }
 
     #[test]
