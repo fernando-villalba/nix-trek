@@ -769,6 +769,17 @@ definition of `environment.systemPackages`, the file it is in.
   `lib/` and `bin/` say little, and its name says what it is. Its "what
   it is" says "the recipes for every package" only for nixpkgs; other
   renamed folders are "a folder's files, copied in".
+- **A package's parts, listed** (2026-12-13). nixpkgs splits many
+  packages into outputs, one store path each from one build: sqlite is
+  `-bin` (its commands), `-doc`, `-man`, and its library. "All its parts:
+  36.9 MiB (3 paths)" left you asking which, and the same path opened from
+  Home said nothing of the others. Now any path that is one output of an
+  installed package lists them all, biggest first, in plain words ("doc
+  its documentation 34.9 MiB"), marking "← this one", the one the card's
+  numbers are about. The output's name is what its store name adds to
+  the rest's ("-bin"); the one adding nothing is "out". On Installed the
+  card is titled as its row, "sqlite 3.50.4"; elsewhere it's the path's
+  own name, with "part of sqlite 3.50.4".
 - **A wrapper is the package it wraps** (2026-12-12). Configs often list
   a wrapper they make around an app (`symlinkJoin` + `wrapProgram`, as in
   a `useLibsecret` helper): `vscodium-libsecret` around `vscodium`. On

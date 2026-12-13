@@ -298,11 +298,24 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
                 let line = kv(&t, "wraps", d.snapshot.display_name(w).to_string());
                 card.insert(card.len().min(2), line);
             }
-            // The list counts all its parts; this card is one of them.
+            // The list counts all its parts; this card is about one of them.
             if i.paths.len() > 1 {
+                if r.path.is_some() && !card.is_empty() {
+                    let name = match i.version.as_str() {
+                        "" => i.name.clone(),
+                        v => format!("{} {v}", i.name),
+                    };
+                    let glyph = card[0].line.spans.first().cloned();
+                    let mut head: Vec<Span> = glyph.into_iter().collect();
+                    head.push(Span::styled(name, t.heading()));
+                    card[0] = CardLine::heading(head);
+                }
                 let n = plural(i.paths.len() as u64, "path", "paths");
-                let line = kv(&t, "all its parts", format!("{} ({n})", bytes(i.bytes)));
-                card.insert(card.len().min(2), line);
+                let mut lines = vec![kv(&t, "all its parts", format!("{} ({n})", bytes(i.bytes)))];
+                lines.extend(parts(&t, d, &i.paths, r.path, w));
+                lines.push(CardLine::from(""));
+                let at = card.len().min(2);
+                card.splice(at..at, lines);
             }
             if r.path.is_some() && i.takes > i.bytes {
                 let line = kv(
@@ -454,6 +467,7 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
                     Some(o) => Some((None, o)),
                     None => wrapper().map(|(w, o)| (Some(w), o)),
                 };
+                let listed = why.is_some();
                 if let Some((inside, o)) = why {
                     let inside = inside.map(|w| kv(&t, "inside", w));
                     let mut why: Vec<CardLine> = inside
@@ -462,6 +476,28 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
                         .collect();
                     why.push(CardLine::from(""));
                     card.splice(2..2, why);
+                }
+                // One output of an installed package: the others beside it.
+                if let Some(i) = items().find(|i| i.paths.len() > 1 && i.paths.contains(&p)) {
+                    let name = match i.version.as_str() {
+                        "" => i.name.clone(),
+                        v => format!("{} {v}", i.name),
+                    };
+                    // Under what says who listed it, or first.
+                    let at = match listed {
+                        true => card
+                            .iter()
+                            .skip(2)
+                            .position(|l| l.line.width() == 0)
+                            .map_or(2, |n| n + 2),
+                        false => 2,
+                    };
+                    let mut lines = vec![kv(&t, "part of", format!("{name}, {}", bytes(i.bytes)))];
+                    lines.extend(parts(&t, d, &i.paths, Some(p), w));
+                    if !listed {
+                        lines.push(CardLine::from(""));
+                    }
+                    card.splice(at..at, lines);
                 }
                 card
             }
@@ -946,6 +982,92 @@ pub(super) fn holder_card<'a>(
         ));
     }
     out
+}
+
+/// A package's outputs, biggest first, one line each: what the output is
+/// for in plain words, and its size. `this` is the one the card is about.
+fn parts<'a>(
+    t: &Theme,
+    d: &Loaded,
+    paths: &[u32],
+    this: Option<u32>,
+    w: usize,
+) -> Vec<CardLine<'a>> {
+    let s = &d.snapshot;
+    let names: Vec<String> = paths
+        .iter()
+        .map(|&p| s.display_name(p).to_string())
+        .collect();
+    // What the names share, to a dash or a whole name: "sqlite-3.50.4"
+    // of "sqlite-3.50.4-bin" and "-man". Nix calls the one without more "out".
+    let Some(first) = names.first() else {
+        return vec![];
+    };
+    let mut base = first.len();
+    for n in &names {
+        base = base.min(
+            first
+                .bytes()
+                .zip(n.bytes())
+                .take_while(|(a, b)| a == b)
+                .count(),
+        );
+    }
+    if !names.iter().any(|n| n.len() == base) {
+        base = first[..base].rfind('-').unwrap_or(0);
+    }
+    let base = &first[..base];
+    let mut rows: Vec<(u64, String, &str, bool)> = paths
+        .iter()
+        .zip(&names)
+        .map(|(&p, n)| {
+            let out = match n.strip_prefix(base).map(|x| x.trim_start_matches('-')) {
+                Some("") | None => "out".to_string(),
+                Some(x) => x.to_string(),
+            };
+            let what = match out.as_str() {
+                "out" => "the package itself",
+                "bin" => "its commands",
+                "lib" => "its libraries",
+                "dev" => "for building against it",
+                "man" => "its manual pages",
+                "doc" | "devdoc" => "its documentation",
+                "info" => "its info manual",
+                "static" => "its static libraries",
+                "debug" => "for debuggers",
+                _ => "",
+            };
+            (s.nar_size[p as usize], out, what, Some(p) == this)
+        })
+        .collect();
+    rows.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    let ow = rows
+        .iter()
+        .map(|r| r.1.width())
+        .max()
+        .unwrap_or(0)
+        .min(w / 4);
+    let ww = rows.iter().map(|r| r.2.width()).max().unwrap_or(0);
+    rows.into_iter()
+        .map(|(size, out, what, here)| {
+            let mut spans = vec![
+                Span::raw(format!(
+                    "  {:<ow$}  ",
+                    trek_core::format::ellipsize(&out, ow)
+                )),
+                Span::styled(format!("{what:<ww$}  "), t.muted()),
+                Span::raw(format!("{:>9}", bytes(size))),
+            ];
+            if here {
+                let mark = match 2 + ow + 2 + ww + 2 + 9 + 12 <= w {
+                    true => "  ← this one",
+                    false => " ←",
+                };
+                spans.push(Span::styled(mark, t.muted()));
+            }
+            CardLine::from(Line::from(spans))
+        })
+        .collect()
 }
 
 pub(super) fn path_card<'a>(

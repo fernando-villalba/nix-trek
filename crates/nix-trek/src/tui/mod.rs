@@ -2766,6 +2766,34 @@ mod tests {
     }
 
     #[test]
+    fn a_package_in_several_paths_lists_them_on_its_card() {
+        let mut a = app();
+        press(&mut a, KeyCode::Char('2'));
+        let Some(app::Row::Package(r)) = a.selected_row().cloned() else {
+            panic!("{:?}", a.selected_row());
+        };
+        let other = (0..a.data.as_ref().unwrap().snapshot.len() as u32)
+            .find(|p| !a.places[r.place].items[r.index].paths.contains(p))
+            .unwrap();
+        let item = &mut std::sync::Arc::make_mut(&mut a.places)[r.place].items[r.index];
+        item.paths.push(other);
+        let title = match item.version.as_str() {
+            "" => item.name.clone(),
+            v => format!("{} {v}", item.name),
+        };
+        let s = render(&mut a, 137, 41);
+        // Titled as the row says, with each part and which one it's about.
+        assert!(s.contains(&format!("● {title}")), "{s}");
+        assert!(s.contains("all its parts"), "{s}");
+        assert!(s.contains("← this one"), "{s}");
+        // Elsewhere, the path is part of it.
+        a.stack.last_mut().unwrap().rows = vec![app::Row::Path(other)];
+        a.stack.last_mut().unwrap().selected = 0;
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains(&format!("part of         {title}")), "{s}");
+    }
+
+    #[test]
     fn a_roots_name_takes_the_room_the_row_has() {
         let mut a = app();
         to_roots(&mut a);
