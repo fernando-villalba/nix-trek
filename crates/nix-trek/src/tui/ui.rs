@@ -472,16 +472,7 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
     let heading = if app.filtering() {
         super::narrow::heading(&t, filter, true, &level.rows, w)
     } else {
-        view_heading(
-            &t,
-            d,
-            &app.history,
-            &level.view,
-            app.typing,
-            all,
-            app.order(),
-            w,
-        )
+        view_heading(&t, d, app, &level.view, all, app.order(), w)
     };
     f.render_widget(Paragraph::new(heading), head_area);
 

@@ -64,9 +64,8 @@ pub(super) fn overview_paths(w: usize) -> bool {
 pub(super) fn view_heading<'a>(
     t: &Theme,
     d: &Loaded,
-    history: &[trek_core::history::Profile],
+    app: &App,
     view: &View,
-    typing: bool,
     all: u32,
     order: Option<Order>,
     w: usize,
@@ -92,7 +91,7 @@ pub(super) fn view_heading<'a>(
         View::Compare(path, old, new) => {
             let what = format!("FROM GENERATION {old} TO {new}");
             // Where to go from here, when one of them isn't in use: `c` has it.
-            let p = history.iter().find(|p| p.path == *path);
+            let p = app.history.iter().find(|p| p.path == *path);
             let now = p.and_then(|p| p.current()).map(|g| g.number);
             let hint = match now {
                 Some(n) if n == *new => format!("c: go back to {old}"),
@@ -176,7 +175,7 @@ pub(super) fn view_heading<'a>(
             needs_heading(t, d, view, b, all, w)
         }
         View::Search(q) => {
-            let cursor = if typing { "█" } else { "" };
+            let cursor = if app.typing { "█" } else { "" };
             Line::from(vec![
                 Span::styled("  / ", t.accent()),
                 Span::styled(
