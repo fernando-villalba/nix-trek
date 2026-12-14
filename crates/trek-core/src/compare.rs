@@ -40,7 +40,7 @@ impl<'a> Pair<'a> {
         p.changes.iter_mut().for_each(|c| c.yours = None);
         p.yours_same = 0;
         if !crate::history::is_channels(&l.roots[self.new.root].kind) {
-            dependencies(l, old, new, &mut p);
+            dependencies(&l.snapshot, old, new, &mut p);
         }
         p
     }
@@ -48,8 +48,7 @@ impl<'a> Pair<'a> {
 
 /// Everything else that changed, at any depth: what the packages are made
 /// of, or what a wrapper of yours holds.
-fn dependencies(l: &Loaded, old: u32, new: u32, p: &mut Preview) {
-    let s = &l.snapshot;
+pub(crate) fn dependencies(s: &crate::store::Snapshot, old: u32, new: u32, p: &mut Preview) {
     let mut skip: std::collections::BTreeSet<String> =
         p.changes.iter().map(|c| c.name.clone()).collect();
     for t in [old, new] {

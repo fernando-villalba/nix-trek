@@ -2052,7 +2052,16 @@ the screens.
   by the names they have on the system. The rule: everything diff-closures
   lists is on the page, folded where it makes sense, never left out; a
   live test (`comparing_generations_names_all_diff_closures_lists`) checks
-  it for every pair of the system's generations (2026-12-14). Until then they vanished:
+  it for every pair of the system's generations (2026-12-14). An update's
+  preview is held to the same rule once its cost is worked out: the new
+  system's every path is known without building it (what is on disk from
+  the store, what would be downloaded from what the binary caches say of
+  it, what would be built from its recipe, but for the tools and sources
+  that build it), and the same steps as between two generations make the
+  page, folds and all. Before that, it lists what Nix's own read of the
+  config names. Checked in the VM against diff-closures of the update,
+  built: none of its 322 lines missing; 18 more listed, as what would be
+  built can only be guessed at (2026-12-14). Until then they vanished:
   git's own row said it all, so they were dropped (fixed 2026-12-13, checked
   against diff-closures in the VM, generations 1 → 7). One that is new as
   yours but was on disk already, for something else, says "now yours", not

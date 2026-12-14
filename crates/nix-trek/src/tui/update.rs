@@ -110,7 +110,19 @@ impl Update {
         self.targets().into_iter().find(|t| t.name == *name)
     }
 
-    fn preview(&self) -> Option<&Preview> {
+    /// The preview on screen: made whole, at every depth, once working out
+    /// its cost has seen everything that would change.
+    pub fn preview(&self) -> Option<&Preview> {
+        if let Some(Ok(c)) = self.cost()
+            && let Some(w) = &c.whole
+        {
+            return Some(w);
+        }
+        self.result(self.shown.as_ref()?)?.as_ref().ok()
+    }
+
+    /// The preview as Nix first read it, before the cost was worked out.
+    pub fn first_preview(&self) -> Option<&Preview> {
         self.result(self.shown.as_ref()?)?.as_ref().ok()
     }
 
@@ -128,8 +140,12 @@ impl Update {
         let changes = &self.preview()?.changes;
         match i.checked_sub(changes.len()) {
             None => changes.get(i),
-            // Beyond the preview's own: what working out its cost found.
-            Some(j) => self.cost()?.as_ref().ok()?.dependencies.get(j),
+            // Beyond the preview's own: what working out its cost found,
+            // when it couldn't be made whole.
+            Some(j) => {
+                let c = self.cost()?.as_ref().ok()?;
+                c.whole.is_none().then(|| c.dependencies.get(j))?
+            }
         }
     }
 
@@ -308,9 +324,17 @@ impl App {
             return;
         };
         let machine = self.update.machine().map(String::from);
+        let preview = self.update.first_preview().cloned();
         let (tx, round) = (self.tx.clone(), self.update.round);
         std::thread::spawn(move || {
-            let r = cost::cost(&config, &check, &target, machine.as_deref(), &here);
+            let r = cost::cost(
+                &config,
+                &check,
+                &target,
+                machine.as_deref(),
+                &here,
+                preview.as_ref(),
+            );
             let _ = tx.send(Msg::Update(round, Box::new(Answer::Cost(name, asked, r))));
         });
     }
@@ -419,10 +443,17 @@ pub fn rows(u: &Update, places: &[Place], others: &[String], open: &BTreeSet<Fol
             }
             rows.extend(costs(u, p));
             let cost = u.cost().and_then(|c| c.as_ref().ok());
-            let (more, rebuilt, names) = cost.map_or((&[][..], 0, &[][..]), |c| {
-                (&c.dependencies[..], c.rebuilt, &c.rebuilt_names[..])
-            });
-            rows.extend(changes_and(p, places, false, (more, rebuilt, names), open));
+            // Made whole, it holds everything itself, rebuilds included.
+            let (p, more) = match cost.and_then(|c| c.whole.as_ref()) {
+                Some(w) => (w, (&[][..], 0, &[][..])),
+                None => (
+                    p,
+                    cost.map_or((&[][..], 0, &[][..]), |c| {
+                        (&c.dependencies[..], c.rebuilt, &c.rebuilt_names[..])
+                    }),
+                ),
+            };
+            rows.extend(changes_and(p, places, false, more, open));
         }
     }
     rows
@@ -572,8 +603,15 @@ impl App {
     /// One of everything else that changed in the store, between the
     /// generations on screen.
     pub fn elsewhere(&self, j: usize) -> Option<&Change> {
-        let view = self.level().view.clone();
-        self.compared_for(&view)?.preview.more.get(j)
+        self.shown_preview()?.more.get(j)
+    }
+
+    /// The changes on screen: two generations', or an update's.
+    pub fn shown_preview(&self) -> Option<&Preview> {
+        match self.comparing().and(self.compared_for(&self.level().view)) {
+            Some(c) => Some(&c.preview),
+            None => self.update.preview(),
+        }
     }
 
     /// Enter on "▸ 38 more it needs" or the rebuilt row: opens or closes it.

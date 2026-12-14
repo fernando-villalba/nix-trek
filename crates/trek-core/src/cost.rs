@@ -28,6 +28,12 @@ pub struct Cost {
     pub sources: Vec<String>,
     /// What would be compiled here, by name.
     pub compile: Vec<String>,
+    /// The preview, made whole: what the new system would hold against the
+    /// running one, at every depth, as between two generations (what would
+    /// be downloaded per the binary cache, what would be built per its
+    /// recipe). `None` when it couldn't be worked out.
+    #[serde(skip)]
+    pub whole: Option<crate::update::Preview>,
     /// Small files NixOS writes for this machine alone; always quick.
     pub written: usize,
     /// Room left where the store is.
@@ -96,6 +102,7 @@ pub fn cost(
     target: &Target,
     machine: Option<&str>,
     here: &Loaded,
+    preview: Option<&crate::update::Preview>,
 ) -> Result<Cost, String> {
     let all = command(config, check, target, machine);
     let mut cmd = Command::new(&all[0]);
@@ -130,12 +137,290 @@ pub fn cost(
         }
     }
     (c.dependencies, c.rebuilt_names) = arriving(here, &plan);
+    c.whole = preview.and_then(|p| whole(here, &plan, p));
     c.rebuilt = c.rebuilt_names.len();
     for v in [&mut c.compile, &mut c.sources] {
         v.sort();
         v.dedup();
     }
     Ok(c)
+}
+
+/// The preview, made whole: the new system's every path, against the
+/// running one's, through the same steps as two generations. What is on
+/// disk is read from the store; what would be downloaded, from what the
+/// binary caches say of it (its size and what it refers to); what would be
+/// built, from its recipe: what it would refer to is what its recipe names,
+/// but for the tools that build it.
+fn whole(
+    here: &Loaded,
+    plan: &Plan,
+    preview: &crate::update::Preview,
+) -> Option<crate::update::Preview> {
+    use crate::store::{RawPath, Snapshot};
+    use std::collections::{BTreeMap, VecDeque};
+    let s = &here.snapshot;
+    let running = s.lookup(here.system.current_system.as_deref()?)?;
+    let base = |p: &str| p.trim_start_matches("/nix/store/").to_string();
+    // What would be built: each output, and what its recipe names.
+    let mut built: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut top = None;
+    for drv in &plan.built {
+        let Some(r) = recipe(&std::fs::read_to_string(drv).unwrap_or_default()) else {
+            continue;
+        };
+        for (_, out) in &r.outputs {
+            let refs = r
+                .names
+                .iter()
+                .filter(|n| n != &out)
+                .map(|n| base(n))
+                .collect();
+            built.insert(base(out), refs);
+        }
+        if name_of(base(drv).as_str()).starts_with("nixos-system-") {
+            top = r
+                .outputs
+                .iter()
+                .find(|(o, _)| o == "out")
+                .map(|(_, p)| base(p));
+        }
+    }
+    let top = top?;
+    let fetched = cached(&plan.fetched);
+    let mut raw: Vec<RawPath> = Vec::new();
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    let mut marks = crate::graph::Marks::new(s.len());
+    let mut local = |p: u32, raw: &mut Vec<RawPath>, seen: &mut BTreeSet<String>| {
+        marks.reach(&s.refs, &[p], |v| {
+            let name = s.base_name(v).to_string();
+            if seen.insert(name.clone()) {
+                raw.push(RawPath {
+                    name,
+                    nar_size: s.nar_size[v as usize],
+                    registration_time: 0,
+                    deriver: None,
+                    references: s
+                        .refs
+                        .succ(v)
+                        .iter()
+                        .map(|&r| s.base_name(r).to_string())
+                        .collect(),
+                    came_from: Default::default(),
+                });
+            }
+        });
+    };
+    local(running, &mut raw, &mut seen);
+    let mut queue = VecDeque::from([top.clone()]);
+    while let Some(b) = queue.pop_front() {
+        if seen.contains(&b) {
+            continue;
+        }
+        if let Some(p) = s.lookup(&b) {
+            local(p, &mut raw, &mut seen);
+            continue;
+        }
+        let (size, refs) = match (fetched.get(&b), built.get(&b)) {
+            (Some(f), _) => f.clone(),
+            (None, Some(r)) => (0, r.clone()),
+            (None, None) => (0, vec![]),
+        };
+        seen.insert(b.clone());
+        queue.extend(refs.iter().filter(|r| !seen.contains(*r)).cloned());
+        raw.push(RawPath {
+            name: b,
+            nar_size: size,
+            registration_time: 0,
+            deriver: None,
+            references: refs,
+            came_from: Default::default(),
+        });
+    }
+    let mini = Snapshot::from_raw(raw, &[]);
+    let (old, new) = (mini.lookup(s.base_name(running))?, mini.lookup(&top)?);
+    let mut p = preview.clone();
+    crate::compare::dependencies(&mini, old, new, &mut p);
+    Some(p)
+}
+
+/// A recipe's outputs (name, path), and the store paths it names, but for
+/// the tools that build it.
+struct Recipe {
+    outputs: Vec<(String, String)>,
+    names: BTreeSet<String>,
+}
+
+/// Reads a `.drv`: `Derive([("out","/nix/store/…","",""),…],[…],[…],
+/// "system","builder",[args],[("key","value"),…])`.
+fn recipe(text: &str) -> Option<Recipe> {
+    // Every string, in order; and where each list starts and ends.
+    let mut strings: Vec<String> = Vec::new();
+    let mut lists: Vec<(usize, usize)> = Vec::new();
+    let mut open: Vec<usize> = Vec::new();
+    let mut chars = text.strip_prefix("Derive(")?.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '[' => open.push(strings.len()),
+            ']' => lists.push((open.pop()?, strings.len())),
+            '"' => {
+                let mut s = String::new();
+                while let Some(c) = chars.next() {
+                    match c {
+                        '"' => break,
+                        '\\' => match chars.next()? {
+                            'n' => s.push('\n'),
+                            't' => s.push('\t'),
+                            'r' => s.push('\r'),
+                            c => s.push(c),
+                        },
+                        c => s.push(c),
+                    }
+                }
+                strings.push(s);
+            }
+            _ => {}
+        }
+    }
+    // Top-level lists close in order: outputs, inputs, sources, args, env.
+    let tops: Vec<(usize, usize)> = {
+        let mut t: Vec<(usize, usize)> = Vec::new();
+        for &(a, b) in &lists {
+            t.retain(|&(x, y)| !(a <= x && y <= b));
+            t.push((a, b));
+        }
+        t
+    };
+    let (outs, env) = (tops.first()?, tops.last()?);
+    // Sources it's made from (a manual's pages, a build script) are read
+    // while building, rarely kept.
+    let sources: BTreeSet<&String> = tops
+        .get(2)
+        .map_or(BTreeSet::new(), |s| strings[s.0..s.1].iter().collect());
+    let outputs = strings[outs.0..outs.1]
+        .chunks(4)
+        .filter_map(|c| Some((c.first()?.clone(), c.get(1)?.clone())))
+        .collect();
+    // What builds it, not what it holds.
+    const TOOLS: &[&str] = &[
+        "builder",
+        "stdenv",
+        "nativeBuildInputs",
+        "depsBuildBuild",
+        "depsBuildBuildPropagated",
+        "propagatedNativeBuildInputs",
+        "depsBuildTarget",
+        "depsBuildTargetPropagated",
+        "allowedReferences",
+        "allowedRequisites",
+        "disallowedReferences",
+        "disallowedRequisites",
+    ];
+    let mut names = BTreeSet::new();
+    let pairs = strings[env.0..env.1].chunks(2);
+    for pair in pairs {
+        let (Some(k), Some(v)) = (pair.first(), pair.get(1)) else {
+            continue;
+        };
+        if TOOLS.contains(&k.as_str()) {
+            continue;
+        }
+        if k == "__json" {
+            if let Ok(serde_json::Value::Object(m)) = serde_json::from_str(v) {
+                for (k, v) in m {
+                    if !TOOLS.contains(&k.as_str()) {
+                        store_paths(&v.to_string(), &mut names);
+                    }
+                }
+            }
+            continue;
+        }
+        store_paths(v, &mut names);
+    }
+    names.retain(|n| !sources.contains(n));
+    Some(Recipe { outputs, names })
+}
+
+/// The store paths `text` names, as `/nix/store/<hash>-<name>`.
+fn store_paths(text: &str, out: &mut BTreeSet<String>) {
+    let mut rest = text;
+    while let Some(i) = rest.find("/nix/store/") {
+        let after = &rest[i + 11..];
+        let end = after
+            .find(|c: char| !(c.is_ascii_alphanumeric() || "+-._?=".contains(c)))
+            .unwrap_or(after.len());
+        let name = &after[..end];
+        if name.len() > 33 && !name.ends_with(".drv") {
+            out.insert(format!("/nix/store/{name}"));
+        }
+        rest = &after[end..];
+    }
+}
+
+/// What the binary caches say of `paths`: by base name, its size and what
+/// it refers to. Those no cache has are left out.
+fn cached(paths: &[String]) -> std::collections::BTreeMap<String, (u64, Vec<String>)> {
+    let mut out = std::collections::BTreeMap::new();
+    if paths.is_empty() {
+        return out;
+    }
+    let caches = Command::new("nix")
+        .args([
+            "--extra-experimental-features",
+            "nix-command",
+            "config",
+            "show",
+            "substituters",
+        ])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default();
+    let base = |p: &str| p.trim_start_matches("/nix/store/").to_string();
+    for cache in caches.split_whitespace() {
+        let left: Vec<&String> = paths
+            .iter()
+            .filter(|p| !out.contains_key(&base(p)))
+            .collect();
+        if left.is_empty() {
+            break;
+        }
+        let mut cmd = Command::new("nix");
+        cmd.args(["--extra-experimental-features", "nix-command"])
+            .args(["path-info", "--json", "--store", cache])
+            .args(["--option", "connect-timeout", "20"])
+            .args(left);
+        let Ok(o) = crate::children::output(&mut cmd) else {
+            continue;
+        };
+        let Ok(v) = serde_json::from_slice::<serde_json::Value>(&o.stdout) else {
+            continue;
+        };
+        let mut take = |path: &str, i: &serde_json::Value| {
+            let size = i.get("narSize").and_then(|n| n.as_u64()).unwrap_or(0);
+            let refs = i.get("references").and_then(|r| r.as_array());
+            let refs = refs
+                .map(|r| r.iter().filter_map(|x| x.as_str()).map(base).collect())
+                .unwrap_or_default();
+            out.insert(base(path), (size, refs));
+        };
+        match v {
+            serde_json::Value::Object(m) => m
+                .iter()
+                .filter(|(_, i)| !i.is_null())
+                .for_each(|(p, i)| take(p, i)),
+            serde_json::Value::Array(a) => a.iter().for_each(|i| {
+                if let Some(p) = i
+                    .get("path")
+                    .and_then(|p| p.as_str())
+                    .filter(|_| i.get("valid") != Some(&serde_json::Value::Bool(false)))
+                {
+                    take(p, i)
+                }
+            }),
+            _ => {}
+        }
+    }
+    out
 }
 
 /// What would arrive, by package, against what the running system has.

@@ -731,10 +731,10 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, at: usize) -> Line<'a> {
             ])
         }
         Row::RebuiltOne(n) => super::update::rebuilt_one_row(t, n, cx.w),
-        Row::Elsewhere => match cx.app.compared_for(view) {
-            Some(c) => {
+        Row::Elsewhere => match cx.app.shown_preview() {
+            Some(p) => {
                 let open = cx.app.folds.contains(&super::app::Fold::Elsewhere);
-                super::update::elsewhere_row(t, &c.preview, open, cx.w)
+                super::update::elsewhere_row(t, p, open, cx.w)
             }
             None => Line::default(),
         },

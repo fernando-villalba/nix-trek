@@ -424,7 +424,10 @@ pub fn closure_changes(
         // by more than 8 KiB: what diff-closures lists.
         if was.is_empty() && now.is_empty() {
             let (x, y) = (a.get(name), b.get(name));
-            let moved = size(y).abs_diff(size(x)) > 8 * 1024;
+            // A size of 0 is one not known yet (what an update would build):
+            // listed, as it may well have moved.
+            let known = size(x) > 0 && size(y) > 0;
+            let moved = !known || size(y).abs_diff(size(x)) > 8 * 1024;
             let differs = x.map(|v| &v.1) != y.map(|v| &v.1);
             if differs && (x.is_none() || y.is_none() || moved) {
                 let at = y.or(x).and_then(|v| v.1.iter().next().copied());

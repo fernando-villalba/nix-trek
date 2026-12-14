@@ -2110,6 +2110,7 @@ mod tests {
             }],
             rebuilt: 3,
             rebuilt_names: vec!["a".into(), "b".into(), "c".into()],
+            whole: None,
         };
         let asked = a.update.cost_asked();
         answer(

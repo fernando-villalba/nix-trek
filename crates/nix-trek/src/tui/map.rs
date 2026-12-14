@@ -231,7 +231,11 @@ impl App {
                 let names: Names = match view {
                     View::Next => {
                         let c = self.update.cost().and_then(|c| c.as_ref().ok());
-                        c.map(|c| c.rebuilt_names.iter().cloned().collect())
+                        let whole = c.and_then(|c| c.whole.as_ref());
+                        match whole {
+                            Some(w) => Some(w.rebuilt_names.iter().cloned().collect()),
+                            None => c.map(|c| c.rebuilt_names.iter().cloned().collect()),
+                        }
                     }
                     _ => self
                         .compared_for(&view)
@@ -249,8 +253,8 @@ impl App {
                     .filter_map(|b| s.lookup(b.path.as_deref()?));
                 (names, paths.collect())
             }),
-            Some(Row::Elsewhere) => self.compared_for(&view).map(|c| {
-                let all = &c.preview.more;
+            Some(Row::Elsewhere) => self.shown_preview().map(|p| {
+                let all = &p.more;
                 let names = all.iter().map(|b| b.name.clone()).collect();
                 let paths = all.iter().filter_map(|b| s.lookup(b.path.as_deref()?));
                 (names, paths.collect())

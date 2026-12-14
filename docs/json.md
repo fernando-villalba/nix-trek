@@ -486,7 +486,7 @@ new one, or the old when it went. Piped as text its kind is `dependency`.
 needs (git brings gettext), biggest first, each a change like this one with
 `bytes`, what its paths that came or went take; `was_there` is `true` for one new as yours that
 was on disk already, there for something else. `rebuilt_names` lists the packages
-`rebuilt` counts. `more`, between generations, lists everything else
+`rebuilt` counts. `more`, between generations (and in an update's preview, with `--cost`), lists everything else
 `nix store diff-closures` does, as changes: what has no version (unit
 files, wrappers, scripts) and the systems themselves.
 

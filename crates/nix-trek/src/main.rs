@@ -1002,13 +1002,17 @@ fn preview(run: &Run, kind: Kind, cost: bool) -> ExitCode {
         (Some(t), Some(p)) if cost => {
             run.progress("working out what it would take…");
             let r = run.try_load().and_then(|here| {
-                trek_core::cost::cost(&config, &check, t, p.machine.as_deref(), &here)
+                trek_core::cost::cost(&config, &check, t, p.machine.as_deref(), &here, Some(p))
             });
             run.progress("");
             Some(r)
         }
         _ => None,
     };
+    // What working out the cost saw makes the preview whole: every path
+    // that would change, at any depth.
+    let whole = cost.as_ref().and_then(|c| c.as_ref().ok()?.whole.clone());
+    let preview = whole.or(preview);
     let doc = report::PreviewDoc::new(check, previewed, preview, cost);
     if !run.json {
         for n in cli::preview_notes(&doc, kind, run.plain) {
