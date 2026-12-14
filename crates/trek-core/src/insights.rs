@@ -51,6 +51,26 @@ pub fn old_generations(l: &Loaded, history: &[Profile]) -> (u64, usize) {
     (crate::cleanup::frees(l, &links), links.len())
 }
 
+/// "4 in system, 4 in your profile. ", when they're in more than one.
+fn old_by_profile(l: &Loaded, history: &[Profile]) -> String {
+    let choices = crate::cleanup::choices(l, history);
+    let mut by: Vec<(usize, usize)> = Vec::new();
+    for c in choices.iter().filter(|c| c.may_go() && c.older) {
+        match by.iter_mut().find(|(p, _)| *p == c.profile) {
+            Some((_, n)) => *n += 1,
+            None => by.push((c.profile, 1)),
+        }
+    }
+    if by.len() < 2 {
+        return String::new();
+    }
+    let parts: Vec<String> = by
+        .iter()
+        .map(|&(p, n)| format!("{n} in {}", history[p].name))
+        .collect();
+    format!("{}. ", crate::format::and_list(&parts))
+}
+
 /// How old a system's nixpkgs may be before it's worth a word.
 const STALE_DAYS: u64 = 30;
 
@@ -197,7 +217,8 @@ pub fn insights(l: &Loaded, history: &[Profile]) -> Vec<Insight> {
                 plural(old as u64, "older generation", "older generations")
             ),
             format!(
-                "Deleting {} frees {}.",
+                "{}Deleting {} frees {}.",
+                old_by_profile(l, history),
                 if old == 1 { "it" } else { "them all" },
                 bytes(old_bytes)
             ),
@@ -259,7 +280,7 @@ pub fn insights(l: &Loaded, history: &[Profile]) -> Vec<Insight> {
                 Level::Info,
                 format!("This machine booted into generation {}", b.number),
                 format!(
-                    "You've switched to {} since. No restart needed.",
+                    "You've since switched to generation {}. No restart needed.",
                     now.number
                 ),
                 Goto::Generations,

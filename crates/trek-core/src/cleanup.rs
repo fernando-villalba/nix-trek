@@ -274,9 +274,37 @@ pub struct Groups {
     /// and what both's free together. Standalone Home Manager's and your
     /// profile's do: each alone frees little.
     pub with: Vec<Option<(String, u64)>>,
+    /// By profile: older generations that stay all the same, and why.
+    pub kept_older: Vec<Vec<(u32, Kept)>>,
 }
 
 impl Groups {
+    /// "all 4 old ones: 12.5 GiB together", for a profile with several;
+    /// "· 2 is booted, kept" after, when an older one can't go.
+    pub fn together(&self, profile: usize) -> String {
+        let Some(&(n, frees)) = self.older.get(profile).filter(|o| o.0 > 1 && o.1 > 0) else {
+            return String::new();
+        };
+        let kept = self
+            .kept_older
+            .get(profile)
+            .map_or(&[][..], |k| k.as_slice());
+        let all = match (n, kept.is_empty()) {
+            (2, true) => "both old ones".to_string(),
+            (n, true) => format!("all {n} old ones"),
+            (n, false) => format!("the {n} that can go"),
+        };
+        let mut out = format!("{all}: {} together", crate::format::bytes(frees));
+        if !kept.is_empty() {
+            let each: Vec<String> = kept
+                .iter()
+                .map(|(number, why)| format!("{number} is {}", why.why()))
+                .collect();
+            out.push_str(&format!(" · {}, kept", crate::format::and_list(&each)));
+        }
+        out
+    }
+
     /// The group a choice is in.
     pub fn of(&self, choice: usize) -> Option<&Group> {
         self.groups.iter().find(|g| g.members.contains(&choice))
@@ -346,6 +374,12 @@ pub fn groups(l: &Loaded, history: &[Profile], choices: &[Choice]) -> Groups {
             _ => frees(&older),
         };
         out.older.push((older.len(), all));
+        out.kept_older.push(
+            mine()
+                .filter(|&i| choices[i].older)
+                .filter_map(|i| Some((choices[i].number, choices[i].kept?)))
+                .collect(),
+        );
     }
     // Standalone Home Manager puts its packages in your profile too.
     out.with = vec![None; history.len()];
@@ -2131,6 +2165,9 @@ pub fn lost_words(lost: &[Lost]) -> String {
 pub struct Loss {
     pub packages: Vec<Lost>,
     pub settings: Vec<String>,
+    /// Whether the profile has settings to compare: a system's services
+    /// and /etc. A user profile has none.
+    pub settings_compared: bool,
 }
 
 impl Loss {
@@ -2195,7 +2232,11 @@ impl Losses {
             kept_setups.iter().map(|k| k.as_ref()).collect();
         let kept: Vec<_> = left.iter().map(|&i| packages(i)).collect();
         let kept: Vec<&crate::history::Packages> = kept.iter().map(|k| k.as_ref()).collect();
-        let mut out = Loss::default();
+        let mut out = Loss {
+            settings_compared: kept_setups.iter().any(|k| !k.is_empty())
+                || these.iter().any(|&i| !setup(i).is_empty()),
+            ..Loss::default()
+        };
         for &i in &these {
             out.settings.extend(settings_lost(&setup(i), &kept_setups));
             // Together: each name once, with every version of it that goes.

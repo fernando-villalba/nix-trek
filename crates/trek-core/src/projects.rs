@@ -23,6 +23,15 @@ pub struct Project {
 }
 
 impl Project {
+    /// What to call it: its one link, when it has only one (a build
+    /// left in your home folder isn't "~"), or else its folder.
+    pub fn name(&self) -> &str {
+        match self.links.as_slice() {
+            [one] if self.shells == 0 => one,
+            _ => &self.dir,
+        }
+    }
+
     /// "2 builds and a dev shell"
     pub fn what(&self) -> String {
         let builds = match self.builds {
@@ -224,6 +233,13 @@ mod tests {
             ..Project::default()
         };
         assert_eq!(p(1, 0).what(), "a build");
+        let one = Project {
+            dir: "/home/a".into(),
+            builds: 1,
+            links: vec!["/home/a/update-unstable".into()],
+            ..Project::default()
+        };
+        assert_eq!(one.name(), "/home/a/update-unstable");
         assert_eq!(p(3, 4).what(), "3 builds and a dev shell");
     }
 

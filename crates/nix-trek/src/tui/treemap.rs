@@ -557,7 +557,9 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
                             Some(_) => "+ 1 more",
                             None => "+ 1 smaller",
                         };
-                        [one, format!("{more} · {}", bytes(size(p))), "+ 1".into()]
+                        // Narrow, its size says more than a count.
+                        let size = bytes(size(p));
+                        [one, format!("{more} · {size}"), format!("+ {size}")]
                     }
                     _ => {
                         let n = count(left as u64);
@@ -569,7 +571,7 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
                         [
                             format!("+ {n} {more} · {left}"),
                             format!("+ {n} · {left}"),
-                            format!("+ {n}"),
+                            format!("+ {left}"),
                         ]
                     }
                 },

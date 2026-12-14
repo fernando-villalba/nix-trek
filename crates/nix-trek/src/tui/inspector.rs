@@ -83,10 +83,11 @@ impl From<String> for CardLine<'_> {
 pub(super) fn kv<'a>(t: &Theme, k: &str, v: String) -> CardLine<'a> {
     CardLine {
         line: Line::from(vec![
-            Span::styled(format!("{k:<LABEL$}"), t.muted()),
+            // A label as wide as the column still keeps a space before its value.
+            Span::styled(format!("{k:<w$}", w = LABEL.max(k.width() + 1)), t.muted()),
             Span::raw(v),
         ]),
-        hang: LABEL,
+        hang: LABEL.max(k.width() + 1),
         heading: false,
     }
 }
@@ -500,7 +501,7 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
                         at,
                         kv(
                             &t,
-                            "kept together in",
+                            "in groups",
                             format!(
                                 "{} (marked ▸ in the list)",
                                 plural(n as u64, "group", "groups")

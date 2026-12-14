@@ -119,6 +119,15 @@ pub fn ellipsize(s: &str, max: usize) -> String {
     out
 }
 
+/// "a, b and c"
+pub fn and_list(parts: &[String]) -> String {
+    match parts {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

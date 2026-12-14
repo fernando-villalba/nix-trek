@@ -606,7 +606,7 @@ older generation.
 | `generations[].kept` | why it is never deleted: `in_use` (its profile points to it and, for the system, it runs), `starts_next` (the system profile points to it while another runs, so NixOS starts it at the next restart), `running` or `booted`; `null` when it may be |
 | `generations[].older` | older than the generation in use; a newer one is there because you went back, and `--older-than` never selects it |
 | `generations[].selected` | whether this cleanup would delete it |
-| `generations[].loses` | what deleting it loses, that no generation left has (those this cleanup deletes count as gone): `packages[]` (`name`, `versions` only it has, `kept`: the versions left, empty when none) and `settings[]` (services and /etc files, as `sshd.service`, `/etc/hostname`, it alone has as they are); `null` when it's kept. Piped as text, a `loses` line each |
+| `generations[].loses` | what deleting it loses, that no generation left has (those this cleanup deletes count as gone): `packages[]` (`name`, `versions` only it has, `kept`: the versions left, empty when none) and `settings[]` (services and /etc files, as `sshd.service`, `/etc/hostname`, it alone has as they are), and `settings_compared`: whether there were settings to compare (a system's; false for a user profile, whose `settings` is then always empty); `null` when it's kept. Piped as text, a `loses` line each |
 | `projects[]` | your folders with a `result` link or a dev shell; `selected` with `--projects` (with `--older-than`, those at least that old) |
 
 Other people's profiles, and any whose generation in use isn't known, are

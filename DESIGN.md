@@ -683,6 +683,15 @@ definition of `environment.systemPackages`, the file it is in.
   (`cleanup::Losses`) serves both. A group's row sums up its members,
   whole or not at all. Read from links, once per generation: quick. The
   generations page keeps "+ jq": there it's history, not a consequence.
+  A user profile has no services or /etc, so its "nothing lost" speaks
+  only of packages (`settings_compared` in the JSON says which).
+- **Words a review tripped on** (2026-12-14). A profile's heading says
+  "the 4 that can go: … together · 2 is booted, kept" when an older one
+  stays, not "all 4 old ones" beside five. Home's "8 older generations"
+  says how many in each profile. The group built from the nixpkgs in use
+  is "same versions as now". Projects "can be built again", not "easily":
+  a whole system build isn't quick. A project with one link is named by
+  the link (`~/update-unstable`), not its folder (`~`).
 - **Nothing is deleted before you have seen it**: the map shows what would
   go, and the question shows every command. `y` is yes; Enter isn't, since
   Enter opened it.

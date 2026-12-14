@@ -534,7 +534,10 @@ pub fn loss_card(this: &Loss, t: &Theme, w: usize, them: bool) -> Vec<CardLine<'
         if this.none() {
             out.extend(super::update::text(
                 t,
-                &format!("Nothing lost: every package in {it}, at its version, and every service and file in /etc, as it is, is in a generation you keep. Deleting {it} only means you can't go back to {it}."),
+                &match this.settings_compared {
+                    true => format!("Nothing lost: every package in {it}, at its version, and every service and file in /etc, as it is, is in a generation you keep. Deleting {it} only means you can't go back to {it}."),
+                    false => format!("Nothing lost: every package in {it}, at its version, is in a generation you keep. Deleting {it} only means you can't go back to {it}."),
+                },
                 w,
             ));
         }
@@ -622,7 +625,7 @@ pub fn rows(d: &Loaded, facts: &Facts) -> Vec<Row> {
         if !first {
             rows.push(Row::Note(String::new()));
         }
-        rows.push(Row::divider("your projects", "easily built again"));
+        rows.push(Row::divider("your projects", "can be built again"));
         rows.extend((0..facts.projects.len()).map(Row::Project));
     }
     rows.push(Row::Link(Link::CleanNow));
@@ -631,20 +634,7 @@ pub fn rows(d: &Loaded, facts: &Facts) -> Vec<Row> {
 
 /// "all 7 old ones: 12.5 GiB together", for a profile with several.
 pub fn together(facts: &Facts, profile: usize) -> String {
-    frees_together(facts.groups, profile)
-}
-
-pub fn frees_together(groups: &cleanup::Groups, profile: usize) -> String {
-    match groups.older.get(profile) {
-        Some(&(n, frees)) if n > 1 && frees > 0 => {
-            let all = match n {
-                2 => "both".into(),
-                n => format!("all {n}"),
-            };
-            format!("{all} old ones: {} together", bytes(frees))
-        }
-        _ => String::new(),
-    }
+    facts.groups.together(profile)
 }
 
 /// "packages from 19 November"
@@ -667,7 +657,7 @@ fn group_title(g: &Group) -> String {
         return "newer than the one in use".into();
     }
     if g.as_now {
-        return "same nixpkgs as now".into();
+        return "same versions as now".into();
     }
     let Some(release) = &g.release else {
         return "older generations".into();
@@ -1317,7 +1307,10 @@ pub fn project_card(
 ) -> Vec<CardLine<'static>> {
     use super::inspector::kv;
     let tilde = |s: &str| trek_core::roots::tilde(s, &d.ctx);
-    let mut out = vec![CardLine::heading(Span::styled(tilde(&p.dir), t.heading()))];
+    let mut out = vec![CardLine::heading(Span::styled(
+        tilde(p.name()),
+        t.heading(),
+    ))];
     out.push(CardLine::from(match ticked {
         true => Span::styled("ticked: its links will be removed", t.garbage()),
         false => Span::styled("⏎ ticks it", t.muted()),
@@ -1353,7 +1346,7 @@ pub fn project_row(t: &Theme, d: &Loaded, p: &Project, ticked: bool, w: usize) -
     };
     let left = vec![
         Span::styled(format!("  {mark} "), style),
-        Span::styled(trek_core::roots::tilde(&p.dir, &d.ctx), t.heading()),
+        Span::styled(trek_core::roots::tilde(p.name(), &d.ctx), t.heading()),
         Span::styled(format!("  {}", p.what()), t.muted()),
     ];
     let mut right = vec![(Span::raw(bytes(p.frees)), 12)];

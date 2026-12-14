@@ -327,7 +327,7 @@ fn history(t: &Theme, app: &App, w: usize, rows: usize) -> Words {
             0 => String::new(),
             n => format!("{} to go back to", plural(n as u64, "version", "versions")),
         };
-        let free = super::cleanup::frees_together(&app.groups, p);
+        let free = app.groups.together(p);
         let older = match free.is_empty() {
             true => older,
             false => format!("{older} · {free}"),
