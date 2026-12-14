@@ -48,7 +48,7 @@ nix run github:fernando-villalba/nix-trek -- status  # one screen of text
 | `nix-trek status` | how big is the store, what is garbage, is a reboot pending |
 | `nix-trek installed` | what is installed, and who asked for it: you, or NixOS by itself |
 | `nix-trek find <words>` | which package is it, and how do I get it? (`--update` gets the latest list of nixpkgs) |
-| `nix-trek compare 3 5` | what differs between two generations |
+| `nix-trek compare 3 5` | what differs between two generations (`compare profile 3 5`: your own profile's) |
 | `nix-trek preview` | what an update would change, without making it (`--release`: the newest NixOS; `--unstable`: unstable; `--rebuild`: just your own edits; `--no-cost`: skip what to download and compile, quicker) |
 | `nix-trek cleanup` | what a cleanup would delete; it asks before doing it (`--projects`: also what your projects built; `--older-than 30d`: old generations too) |
 | `nix-trek roots` | every GC root and what it frees alone |

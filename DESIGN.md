@@ -1333,7 +1333,8 @@ nix-trek installed               what is installed, and who asked for it
 nix-trek find <words>            search the store and all of nixpkgs, and how to get what it finds
 nix-trek preview [--rebuild|--release|--unstable] [--no-cost]
                                  what an update would change
-nix-trek compare <a> [<b>]       what differs between two generations
+nix-trek compare [<profile>] <a> [<b>]
+                                 what differs between two generations (the system's, or a profile's)
 nix-trek cleanup                 what a cleanup would delete; asks before doing it
 nix-trek roots                   every GC root, with its cause and what it frees alone
 nix-trek shared                  space several roots keep together, grouped by which

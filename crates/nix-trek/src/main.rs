@@ -35,7 +35,9 @@ USAGE
   nix-trek installed            what is installed, and who asked for it (reads your NixOS config)
   nix-trek find <words>         search your store and all of nixpkgs: by name, command or purpose
   nix-trek preview              what an update would change, without making it (NixOS)
-  nix-trek compare <a> [<b>]    what differs between two generations (or one and the current)
+  nix-trek compare [<profile>] <a> [<b>]
+                                what differs between two generations (or one and the current);
+                                the system's, or a profile's: nix-trek compare profile 3 5
   nix-trek cleanup              what a cleanup would delete; asks before doing it
   nix-trek roots                every GC root, with what it frees alone
   nix-trek shared               space several roots keep together, grouped by which
@@ -851,7 +853,7 @@ fn resolve(run: &Run, l: &Loaded, q: &str, command: &str) -> Result<u32, ExitCod
             }
             Ok(path)
         }
-        Resolved::NotFound => Err(run.fail("not_found", &format!("nothing in your store is called `{q}`. To search by part of a name, and all of nixpkgs: nix-trek find {}", trek_core::commands::quote(q)))),
+        Resolved::NotFound => Err(run.fail("not_found", &not_found(q))),
         Resolved::Ambiguous(ids) => {
             let paths: Vec<String> = ids.iter().map(|&i| l.snapshot.full_path(i)).collect();
             let message = ambiguous(q, &paths);
@@ -859,6 +861,33 @@ fn resolve(run: &Run, l: &Loaded, q: &str, command: &str) -> Result<u32, ExitCod
             let extra = serde_json::Map::from_iter([("candidates".into(), paths.into())]);
             Err(fail_with(run.json, "ambiguous", &message, extra, 1))
         }
+    }
+}
+
+/// What to say when nothing in the store is `q`: a path that isn't there
+/// is searched for by its name, without the hash.
+fn not_found(q: &str) -> String {
+    let quote = trek_core::commands::quote;
+    if !q.contains('/') {
+        return format!(
+            "nothing in your store is called `{q}`. To search by part of a name, and all of nixpkgs: nix-trek find {}",
+            quote(q)
+        );
+    }
+    let base = q.trim_end_matches('/').rsplit('/').next().unwrap_or("");
+    let (name, what) = match q.starts_with(trek_core::store::STORE_DIR) {
+        true => (
+            trek_core::store::name_of(base),
+            "isn't in your store (gone, or never here)",
+        ),
+        false => (base, "isn't in your store, nor a link into it"),
+    };
+    match name.is_empty() {
+        true => format!("`{q}` {what}"),
+        false => format!(
+            "`{q}` {what}. To look for it by name: nix-trek find {}",
+            quote(name)
+        ),
     }
 }
 
@@ -1051,7 +1080,18 @@ fn compare(run: &Run, profile: Option<&str>, a: u32, b: Option<u32>) -> Result<E
     };
     let Some(pair) = Pair::new(p, a, b) else {
         let all: Vec<String> = p.generations.iter().map(|g| g.number.to_string()).collect();
-        let e = format!("{} has generations {}", p.name, all.join(", "));
+        let here = |n: u32| p.generations.iter().any(|g| g.number == n);
+        let missing: Vec<String> = [a, b]
+            .into_iter()
+            .filter(|&n| !here(n))
+            .map(|n| n.to_string())
+            .collect();
+        let e = format!(
+            "no generation {} in {}: it has {}",
+            missing.join(" or "),
+            p.name,
+            all.join(", ")
+        );
         return Err(run.fail("not_found", &e));
     };
     let doc = report::compare_doc(&l, &pair);
@@ -1097,7 +1137,12 @@ fn update_list(quiet: bool) -> Result<trek_core::nixpkgs::Packages, String> {
 fn agreed() -> bool {
     say("\nClean up now? [y/N] ");
     let mut s = String::new();
-    let _ = std::io::stdin().read_line(&mut s);
+    // Nothing more to read (ctrl-d, a closed input) is a no; the answer
+    // then goes on a line of its own.
+    if !matches!(std::io::stdin().read_line(&mut s), Ok(n) if n > 0) {
+        say("\n");
+        return false;
+    }
     matches!(s.trim().to_lowercase().as_str(), "y" | "yes")
 }
 
