@@ -1306,8 +1306,14 @@ pub fn group_doc(l: &Loaded, sh: &crate::sharing::Sharing, i: usize) -> GroupDoc
         kept_by_summary: describe_group(l, sh, i),
         kept_by: sh.holders(i).iter().map(|h| holder_ref(l, h)).collect(),
         running_programs: sh.running(i).iter().map(|h| holder_ref(l, h)).collect(),
-        shared_by_kinds: l.analysis.mask[g.biggest as usize].count_ones() > 1,
+        shared_by_kinds: shared_by_kinds(l, g),
     }
+}
+
+/// Whether a sharing group's roots are of two or more kinds, so it counts
+/// in `status`'s shared bucket. Every path in a group has the same roots.
+pub fn shared_by_kinds(l: &Loaded, g: &crate::sharing::Group) -> bool {
+    l.analysis.mask[g.biggest as usize].count_ones() > 1
 }
 
 pub fn shared_doc(l: &Loaded, s: &crate::sharing::Sharing) -> SharedDoc {
@@ -1510,6 +1516,9 @@ pub struct FindList {
     pub packages: usize,
     /// Whether it knows packages' commands.
     pub knows_commands: bool,
+    /// Not known to be the latest for a week or more: `find --update`
+    /// gets a newer one.
+    pub stale: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -1670,6 +1679,7 @@ fn find_list(n: &crate::nixpkgs::Packages) -> FindList {
         checked_at: n.checked,
         packages: n.len(),
         knows_commands: n.commands,
+        stale: n.stale(),
     }
 }
 

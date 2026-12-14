@@ -685,9 +685,7 @@ pub fn find(doc: &report::FindDoc, p: &Painter, plain: bool) -> String {
             let _ = writeln!(o, "    {}", i.command);
         }
     }
-    if trek_core::load::now().saturating_sub(list.checked_at)
-        >= trek_core::nixpkgs::STALE_DAYS * 86_400
-    {
+    if list.stale {
         let s = "\nThis list is getting old: nix-trek find --update";
         let _ = writeln!(o, "{}", p.paint(Token::Warn, s));
     }
@@ -1826,10 +1824,7 @@ pub fn shared(l: &Loaded, sh: &Sharing, p: &Painter, plain: bool) -> String {
     let mut o = String::new();
     // Shared, as everywhere: kept by two or more kinds of root. A group of
     // one kind's roots (several system generations) is kept, not shared.
-    let state = |g: &trek_core::sharing::Group| match l.analysis.mask[g.biggest as usize]
-        .count_ones()
-        > 1
-    {
+    let state = |g: &trek_core::sharing::Group| match report::shared_by_kinds(l, g) {
         true => "shared",
         false => "kept",
     };

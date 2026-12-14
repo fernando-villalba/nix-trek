@@ -388,7 +388,7 @@ What matches in the store and in nixpkgs, at most 50 of each.
   "schema": 1,
   "query": "pg_isready",
   "store": [], "store_total": 0,
-  "list": {"channel": "nixos-25.11", "checked_at": 1796939220, "packages": 132579, "knows_commands": true},
+  "list": {"channel": "nixos-25.11", "checked_at": 1796939220, "packages": 132579, "knows_commands": true, "stale": false},
   "packages": [
     {
       "attr": "postgresql", "name": "postgresql", "version": "17.10",
@@ -407,12 +407,15 @@ What matches in the store and in nixpkgs, at most 50 of each.
 | Field | Meaning |
 |---|---|
 | `list` | the list of nixpkgs that was searched; `null` when none is downloaded (`--update` does) |
+| `list.checked_at` | when it was last known to be the latest |
+| `list.stale` | that was a week ago or more: `--update` gets a newer one |
+| `store`, `store_total` | at most 50 paths (`{path, name, size_bytes}`), and how many match in all; `packages_total` likewise |
 | `store` | paths whose name has every word; a pasted store path is that one path, if it's here (else its name is looked for); a word of 7 or more that could be a hash also finds paths whose hash starts with it |
 | `query` | `""` for `find --update --json` with nothing to look for: then only `list` is filled, to say which list it got |
 | `packages[].command` | the command that matched, if that's why it's here |
 | `packages[].here` | this very version is in the store, and kept: the package, not only a part of it such as its manual, libraries or headers (`-man`, `-lib`, `-dev`). By name and version only: another build of them (`curlFull` beside `curl`) can't be told apart. `null` when the roots can't be read |
 | `packages[].unsupported` | made for other kinds of machine |
-| `install[].kind` | `run`, `shell`, `profile` or `config` |
+| `install[].kind` | `run`, `shell`, `profile` or `config` (a NixOS or a Home Manager config: `how` says which) |
 
 ## `nix-trek preview --json`
 
