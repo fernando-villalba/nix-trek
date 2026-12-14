@@ -2036,15 +2036,21 @@ the screens.
   the map shows) are one line at the end: "and 50 rebuilt at the same
   version: 2.1 GiB new". Selecting a row lights up all of its package on the
   map. Until your config has been read nobody can tell which are yours: one
-  list. A package that is itself new, or gone, keeps what only it needs on
-  its row as a count: git "new, 2.51.2, with 38 more it needs" (gettext,
-  perl's modules, w3m), and lights them with it. Until then they vanished:
+  list. A package that is itself new, or gone, keeps what only it needs
+  under it, in a row that opens: git "new, 2.51.2", then "▸ 38 more it
+  needs  23.8 MiB" (gettext, perl's modules). Enter or → opens it to list
+  them, biggest first, each with its version and size; ← closes it, or from
+  one of them goes up to it, as folds do on the config page. Each lights its
+  box on the map and opens as any package; the fold row lights them all,
+  and git's row lights them with git. So nothing diff-closures lists is out
+  of reach, and the list stays short until asked (2026-12-14). Until then they vanished:
   git's own row said it all, so they were dropped (fixed 2026-12-13, checked
   against diff-closures in the VM, generations 1 → 7). One that is new as
   yours but was on disk already, for something else, says "now yours", not
-  "new". The "rebuilt at the same version" line is a row (2026-12-13):
-  selecting it lights those packages' new copies (between generations) or
-  the ones running now (an update), and its card says what rebuilt means.
+  "new". The "rebuilt at the same version" line is a row (2026-12-13), and
+  opens the same way to list them by name (2026-12-14): selecting it, or one
+  of them, lights their new copies (between generations) or the ones
+  running now (an update), and its card says what rebuilt means.
   On Installed, a package of one path fades the rest of the map as one
   of several paths does (2026-12-13): mkpasswd, too small for its own box,
   left the map bright while ncurses, with its manual, faded it.

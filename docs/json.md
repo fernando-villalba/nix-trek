@@ -482,8 +482,9 @@ packages but something they need, at any depth, as `nix store diff-closures`
 sees it. `inside` names the one package that alone needs it (`chromium` is
 inside a config's own `chromium-libsecret`); `path` is its store path, the
 new one, or the old when it went. Piped as text its kind is `dependency`.
-`brought`, when there, counts what came or went with a package and only it
-needs (git brings gettext); `was_there` is `true` for one new as yours that
+`brought`, when there, lists what came or went with a package and only it
+needs (git brings gettext), biggest first, each a change like this one with
+`bytes`, what its paths that came or went take; `was_there` is `true` for one new as yours that
 was on disk already, there for something else. `rebuilt_names` lists the packages
 `rebuilt` counts.
 

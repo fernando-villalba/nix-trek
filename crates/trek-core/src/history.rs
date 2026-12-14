@@ -447,22 +447,22 @@ pub fn closure_changes(
 pub type Folded = (
     Vec<Under>,
     Vec<(String, String, String)>,
-    BTreeMap<String, usize>,
+    BTreeMap<String, Vec<Under>>,
 );
 
 /// What only one package needs goes with it, on its row, by its own name:
 /// `chromium-libsecret` "chromium 158.0 → 159.0", `nautilus`
 /// "libcloudproviders 0.4.1 → 0.4.2". Never as that package's version: it
 /// isn't. One whose own version changed (`said`) has its row already: what
-/// only it needs is counted for it (`brought`), never dropped. What several
+/// only it needs is kept for it (`brought`), never dropped. What several
 /// need is left as it is.
 pub fn fold(under: Vec<Under>, said: &BTreeSet<String>) -> Folded {
     let mut shared = Vec::new();
-    let mut brought: BTreeMap<String, usize> = BTreeMap::new();
+    let mut brought: BTreeMap<String, Vec<Under>> = BTreeMap::new();
     let mut inner: BTreeMap<String, Vec<Under>> = BTreeMap::new();
     for u in under {
         match u.inside.clone() {
-            Some(t) if said.contains(&t) => *brought.entry(t).or_default() += 1,
+            Some(t) if said.contains(&t) => brought.entry(t).or_default().push(u),
             Some(t) => inner.entry(t).or_default().push(u),
             None => shared.push(u),
         }
@@ -1048,7 +1048,8 @@ mod tests {
             dependency: false,
             inside: None,
             path: None,
-            brought: 0,
+            brought: vec![],
+            bytes: None,
             was_there: false,
         };
         // Someone's own firefox; their git is the system's too.
@@ -1074,7 +1075,7 @@ mod tests {
         let said: BTreeSet<String> = ["git".to_string()].into();
         let (shared, rows, brought) = fold(vec![u("gettext"), u("perl-URI")], &said);
         assert!(shared.is_empty() && rows.is_empty());
-        assert_eq!(brought.get("git"), Some(&2));
+        assert_eq!(brought.get("git").map(Vec::len), Some(2));
     }
 
     #[test]

@@ -195,6 +195,61 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
             Some(p) => super::update::piece_card(&t, p, app.comparing().is_some(), w),
             None => vec![],
         },
+        Some(Row::Brings(i)) => match app.change(*i) {
+            Some(c) => {
+                let n = c.brought.len();
+                let mut out = vec![
+                    CardLine::heading(Span::styled(
+                        match c.new {
+                            Some(_) => format!("{n} more {} needs", c.name),
+                            None => format!("{n} {} needed", c.name),
+                        },
+                        t.heading(),
+                    )),
+                    CardLine::from(""),
+                ];
+                let why = match c.new {
+                    Some(_) => format!(
+                        "They came with {}, and nothing else here needs them. Enter lists them; ← closes the list. The map lights them.",
+                        c.name
+                    ),
+                    None => format!(
+                        "They went with {}: nothing else needed them. Enter lists them; ← closes the list.",
+                        c.name
+                    ),
+                };
+                out.extend(super::update::text(&t, &why, w));
+                out
+            }
+            None => vec![],
+        },
+        Some(Row::Brought(i, j)) => match app.change(*i) {
+            Some(c) => match c.brought.get(*j) {
+                Some(b) => {
+                    let mut out = super::update::change_card(&t, b, app.comparing(), w);
+                    let why = match c.new {
+                        Some(_) => format!("Needed by {} alone: it came with it.", c.name),
+                        None => format!("Needed by {} alone: it went with it.", c.name),
+                    };
+                    out.extend(super::update::text(&t, &why, w));
+                    out
+                }
+                None => vec![],
+            },
+            None => vec![],
+        },
+        Some(Row::RebuiltOne(name)) => {
+            let mut out = vec![
+                CardLine::heading(Span::styled(name.clone(), t.heading())),
+                CardLine::from(""),
+            ];
+            out.extend(super::update::text(
+                &t,
+                "Rebuilt at the same version, because something it uses changed: a new copy on disk that works as the old one did.",
+                w,
+            ));
+            out
+        }
         Some(Row::Rebuilt(said)) => {
             let mut out = vec![
                 CardLine::heading(Span::styled("rebuilt, same version", t.heading())),
@@ -204,10 +259,10 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
             out.push(CardLine::from(""));
             let why = match app.comparing() {
                 Some(_) => {
-                    "Each was built again because something it uses changed. Their new copies take room on disk; how they work is the same. The map lights them."
+                    "Each was built again because something it uses changed. Their new copies take room on disk; how they work is the same. Enter lists them; the map lights them."
                 }
                 None => {
-                    "Each would be built again because something it uses changes: a new copy on disk, working as it does now. The map lights them as they are now."
+                    "Each would be built again because something it uses changes: a new copy on disk, working as it does now. Enter lists them; the map lights them as they are now."
                 }
             };
             out.extend(super::update::text(&t, why, w));

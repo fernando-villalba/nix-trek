@@ -128,10 +128,14 @@ pub struct Change {
     /// known which (between generations, and what would be downloaded).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
-    /// How many other packages came, or went, with it, needed by it alone
-    /// (git brings gettext and perl's modules).
-    #[serde(skip_serializing_if = "is_zero")]
-    pub brought: usize,
+    /// The other packages that came, or went, with it, needed by it alone
+    /// (git brings gettext and perl's modules), biggest first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub brought: Vec<Change>,
+    /// What its paths that came, or went, take: only where it's worked out
+    /// (what a package brought).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bytes: Option<u64>,
     /// New as yours, but on disk already, there for something else.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub was_there: bool,
@@ -1250,7 +1254,8 @@ pub(crate) fn compare(now: &Look, next: &Look, origins: Option<&Origins>) -> Pre
             origin: origins.and_then(|o| o.by.get(name)).cloned(),
             dependency: false,
             inside: None,
-            brought: 0,
+            brought: vec![],
+            bytes: None,
             was_there: false,
             path: None,
         });

@@ -65,14 +65,47 @@ fn dependencies(l: &Loaded, old: u32, new: u32, p: &mut Preview) {
     p.rebuilt_names = rebuilt;
     // New as yours, but on disk before: something else had it.
     let mut before = std::collections::BTreeSet::new();
+    let mut in_old = vec![false; s.len()];
     marks.reach(&s.refs, &[old], |v| {
+        in_old[v as usize] = true;
         before.insert(crate::history::package(s.display_name(v)).0);
     });
-    for c in &mut p.changes {
-        c.brought = brought.get(&c.name).copied().unwrap_or(0);
-        c.was_there = c.old.is_none() && c.new.is_some() && before.contains(&c.name);
+    // What each name's paths that came, and went, take.
+    let mut in_new = vec![false; s.len()];
+    marks.reach(&s.refs, &[new], |v| in_new[v as usize] = true);
+    let mut took: [std::collections::BTreeMap<String, u64>; 2] = Default::default();
+    for (v, (&o, &n)) in in_old.iter().zip(&in_new).enumerate() {
+        if o != n {
+            let name = crate::history::package(s.display_name(v as u32)).0;
+            *took[n as usize].entry(name).or_default() += s.nar_size[v];
+        }
     }
     let there = |v: &String| (!v.is_empty()).then(|| v.clone());
+    let mut brought = brought;
+    for c in &mut p.changes {
+        let side = c.new.is_some() as usize;
+        let mut list: Vec<_> = brought
+            .remove(&c.name)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|u| crate::update::Change {
+                old: there(&u.old),
+                new: there(&u.new),
+                bytes: Some(took[side].get(&u.name).copied().unwrap_or(0)),
+                name: u.name,
+                yours: None,
+                origin: None,
+                dependency: true,
+                inside: None,
+                brought: vec![],
+                was_there: false,
+                path: u.path.map(|p| s.full_path(p)),
+            })
+            .collect();
+        list.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.name.cmp(&b.name)));
+        c.brought = list;
+        c.was_there = c.old.is_none() && c.new.is_some() && before.contains(&c.name);
+    }
     // Your own wrapper's versions are what it holds: a package as any other.
     p.same = p.same.saturating_sub(packages.len());
     for (name, old, new) in packages {
@@ -84,7 +117,8 @@ fn dependencies(l: &Loaded, old: u32, new: u32, p: &mut Preview) {
             origin: None,
             dependency: false,
             inside: None,
-            brought: 0,
+            brought: vec![],
+            bytes: None,
             was_there: false,
             path: None,
         });
@@ -98,7 +132,8 @@ fn dependencies(l: &Loaded, old: u32, new: u32, p: &mut Preview) {
             origin: None,
             dependency: true,
             inside: u.inside,
-            brought: 0,
+            brought: vec![],
+            bytes: None,
             was_there: false,
             path: u.path.map(|p| s.full_path(p)),
         }));

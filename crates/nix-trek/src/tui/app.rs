@@ -199,6 +199,15 @@ pub enum Asked {
     Failed(String),
 }
 
+/// A row that opens to list what it counts.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Fold {
+    /// What came, or went, with this package alone.
+    Brought(String),
+    /// The packages rebuilt at the same version: the row's words.
+    Rebuilt(String),
+}
+
 /// What lists are made of, beyond the store.
 pub struct Facts<'a> {
     pub history: &'a [Profile],
@@ -221,6 +230,8 @@ pub struct Facts<'a> {
     /// The comparisons of the pages in the trail.
     pub compared: &'a [super::compare::Compared],
     pub yours: &'a super::config::Page,
+    /// The rows of changes that are open.
+    pub folds: &'a std::collections::BTreeSet<Fold>,
 }
 
 /// `Facts` from an app's fields, leaving the others free to change.
@@ -241,6 +252,7 @@ macro_rules! facts {
             update: &$app.update,
             compared: &$app.compared,
             yours: &$app.yours,
+            folds: &$app.folds,
             find: find::Facts {
                 list: &$app.list,
                 fetching: $app.fetching.is_some(),
@@ -285,8 +297,15 @@ pub enum Row {
     /// A service or file a rebuild changes: its place in the preview.
     Piece(usize),
     /// "and 34 packages rebuilt at the same version": what it says. It
-    /// lights those packages on the map.
+    /// lights those packages on the map, and opens to list them.
     Rebuilt(String),
+    /// One of those, by name, under it when it's open.
+    RebuiltOne(String),
+    /// "▸ 38 more it needs", under a package's row (its place in the
+    /// preview): what came, or went, with it alone. It opens to list them.
+    Brings(usize),
+    /// One of those: the package's place, and its own in the list.
+    Brought(usize, usize),
     /// A setting of your config: its file, its place in it, and how much
     /// of its name the heading above it says.
     Setting(usize, usize, usize),
@@ -608,6 +627,8 @@ pub struct App {
     pub(super) compared: Vec<super::compare::Compared>,
     /// What your config sets.
     pub yours: super::config::Page,
+    /// The rows of changes that are open.
+    pub folds: std::collections::BTreeSet<Fold>,
     /// The list of nixpkgs, and a download of it under way.
     pub list: List,
     pub fetching: Option<Arc<trek_core::nixpkgs::Fetch>>,
@@ -729,6 +750,7 @@ impl App {
             picking: None,
             compared: Vec::new(),
             yours: super::config::Page::default(),
+            folds: Default::default(),
             list: List::default(),
             fetching: None,
             list_error: None,
@@ -1400,10 +1422,15 @@ impl App {
                 None => return,
             },
             Row::Bunch(..) | Row::Setting(..) if self.can_fold() => return self.flip_fold(),
+            Row::Brings(_) | Row::Rebuilt(_) => return self.flip_change_fold(),
+            Row::Brought(..) => match self.selected_path() {
+                Some(p) => down(d, p),
+                None => return,
+            },
             Row::Said(_)
             | Row::Fact(..)
             | Row::Piece(_)
-            | Row::Rebuilt(_)
+            | Row::RebuiltOne(_)
             | Row::Setting(..)
             | Row::Bunch(..)
             | Row::Item(..)
@@ -1532,6 +1559,9 @@ impl App {
         match self.selected_row()? {
             // Not one of the installed packages: its own path, when known.
             Row::Change(i, None) => d.snapshot.lookup(self.change(*i)?.path.as_deref()?),
+            Row::Brought(i, j) => d
+                .snapshot
+                .lookup(self.change(*i)?.brought.get(*j)?.path.as_deref()?),
             Row::Holder(h) | Row::Gen(GenRow { holder: h, .. }) => {
                 Some(d.analysis.holders[*h].target)
             }

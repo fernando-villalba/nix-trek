@@ -220,38 +220,62 @@ impl App {
             }),
             _ => None,
         };
-        // "and 34 packages rebuilt at the same version": their new copies
-        // between generations; in an update, the ones running now.
-        let rebuilt: Option<Vec<u32>> = match (&view, &row) {
-            (View::Next, Some(Row::Rebuilt(_))) => {
-                let names = self.update.cost().and_then(|c| c.as_ref().ok());
-                let names: std::collections::BTreeSet<String> = names
-                    .map(|c| c.rebuilt_names.iter().cloned().collect())
-                    .unwrap_or_default();
-                Some(super::update::now_paths(self, |n| names.contains(n)))
+        // Rows that stand for packages by name: "and 34 packages rebuilt
+        // at the same version", "▸ 38 more it needs", and what they list.
+        // Between generations, their paths that came (or went); in an
+        // update, the ones running now.
+        type Names = std::collections::BTreeSet<String>;
+        let one = |n: &str| -> Names { [n.to_string()].into() };
+        let named: Option<(Names, Vec<u32>)> = match &row {
+            Some(Row::Rebuilt(_)) => {
+                let names: Names = match view {
+                    View::Next => {
+                        let c = self.update.cost().and_then(|c| c.as_ref().ok());
+                        c.map(|c| c.rebuilt_names.iter().cloned().collect())
+                    }
+                    _ => self
+                        .compared_for(&view)
+                        .map(|c| c.preview.rebuilt_names.iter().cloned().collect()),
+                }
+                .unwrap_or_default();
+                Some((names, vec![]))
             }
-            (View::Compare(..), Some(Row::Rebuilt(_))) => {
-                let names: std::collections::BTreeSet<String> = self
-                    .compared_for(&view)
-                    .map(|c| c.preview.rebuilt_names.iter().cloned().collect())
-                    .unwrap_or_default();
-                self.pair(&view).map(|pair| {
-                    let mut old = vec![false; s.len()];
-                    let (o, n) = (pair.target(&d, pair.old), pair.target(&d, pair.new));
-                    let mut marks = trek_core::graph::Marks::new(s.len());
-                    marks.reach(&s.refs, &[o], |v| old[v as usize] = true);
-                    let mut v = Vec::new();
-                    marks.reach(&s.refs, &[n], |p| {
-                        let name = trek_core::history::package(s.display_name(p)).0;
-                        if !old[p as usize] && names.contains(&name) {
-                            v.push(p)
-                        }
-                    });
-                    v
-                })
-            }
+            Some(Row::RebuiltOne(n)) => Some((one(n), vec![])),
+            Some(Row::Brings(i)) => self.change(*i).map(|c| {
+                let names = c.brought.iter().map(|b| b.name.clone()).collect();
+                let paths = c
+                    .brought
+                    .iter()
+                    .filter_map(|b| s.lookup(b.path.as_deref()?));
+                (names, paths.collect())
+            }),
+            Some(Row::Brought(i, j)) => self.change(*i).and_then(|c| c.brought.get(*j)).map(|b| {
+                let path = b.path.as_deref().and_then(|p| s.lookup(p));
+                (one(&b.name), path.into_iter().collect())
+            }),
             _ => None,
         };
+        let rebuilt: Option<Vec<u32>> = named.and_then(|(names, mut paths)| match view {
+            View::Next => Some(super::update::now_paths(self, |n| names.contains(n))),
+            View::Compare(..) => self.pair(&view).map(|pair| {
+                let (o, n) = (pair.target(&d, pair.old), pair.target(&d, pair.new));
+                let mut marks = trek_core::graph::Marks::new(s.len());
+                let mut seen = vec![0u8; s.len()];
+                marks.reach(&s.refs, &[o], |v| seen[v as usize] |= 1);
+                marks.reach(&s.refs, &[n], |v| seen[v as usize] |= 2);
+                for (p, &b) in seen.iter().enumerate() {
+                    let named =
+                        || names.contains(&trek_core::history::package(s.display_name(p as u32)).0);
+                    if (b == 1 || b == 2) && named() {
+                        paths.push(p as u32);
+                    }
+                }
+                paths.sort_unstable();
+                paths.dedup();
+                paths
+            }),
+            _ => None,
+        });
         let m = self.page_map.as_mut()?;
         m.path = match (&view, sel) {
             _ if follows || parts.is_some() => None,
@@ -280,7 +304,10 @@ impl App {
                     v[p as usize] = true;
                     v
                 }),
-                (_, Some(Row::Rebuilt(_))) => rebuilt.map(|paths| {
+                (
+                    _,
+                    Some(Row::Rebuilt(_) | Row::RebuiltOne(_) | Row::Brings(_) | Row::Brought(..)),
+                ) => rebuilt.map(|paths| {
                     let mut v = vec![false; s.len()];
                     for p in paths {
                         v[p as usize] = true;

@@ -165,7 +165,9 @@ impl App {
 /// worked out again first (`work_out`).
 pub fn rows(facts: &Facts, view: &View) -> Vec<Row> {
     match facts.compared.iter().find(|c| c.is_about(view)) {
-        Some(c) => super::update::changes(&c.preview, facts.places, true),
+        Some(c) => {
+            super::update::changes_and(&c.preview, facts.places, true, (&[], 0, &[]), facts.folds)
+        }
         None => vec![Row::Note("one of these generations is gone".into())],
     }
 }

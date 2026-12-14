@@ -14,7 +14,7 @@ use trek_core::rebuild::{OnChange, Piece, PieceKind, What};
 use trek_core::update::{self, Change, Check, Kind, Outcome, Preview, Target};
 use unicode_width::UnicodeWidthStr;
 
-use super::app::{App, Link, Msg, Row, View};
+use super::app::{App, Fold, Link, Msg, Row, View};
 use super::help::wrap;
 use super::inspector::CardLine;
 use super::theme::Theme;
@@ -365,7 +365,7 @@ impl App {
     }
 }
 
-pub fn rows(u: &Update, places: &[Place], others: &[String]) -> Vec<Row> {
+pub fn rows(u: &Update, places: &[Place], others: &[String], open: &BTreeSet<Fold>) -> Vec<Row> {
     let mut rows = Vec::new();
     let check = u.check.as_ref().and_then(|c| c.as_ref().ok());
     if let Some(check) = check {
@@ -419,8 +419,10 @@ pub fn rows(u: &Update, places: &[Place], others: &[String]) -> Vec<Row> {
             }
             rows.extend(costs(u, p));
             let cost = u.cost().and_then(|c| c.as_ref().ok());
-            let (more, rebuilt) = cost.map_or((&[][..], 0), |c| (&c.dependencies[..], c.rebuilt));
-            rows.extend(changes_and(p, places, false, more, rebuilt));
+            let (more, rebuilt, names) = cost.map_or((&[][..], 0, &[][..]), |c| {
+                (&c.dependencies[..], c.rebuilt, &c.rebuilt_names[..])
+            });
+            rows.extend(changes_and(p, places, false, (more, rebuilt, names), open));
         }
     }
     rows
@@ -556,9 +558,58 @@ pub fn cost_card(t: &Theme, w: usize) -> Vec<CardLine<'static>> {
     )
 }
 
+impl App {
+    /// The fold of the selected row of changes, if it is one.
+    fn change_fold(&self) -> Option<Fold> {
+        match self.selected_row()? {
+            Row::Brings(i) => Some(Fold::Brought(self.change(*i)?.name.clone())),
+            Row::Rebuilt(s) => Some(Fold::Rebuilt(s.clone())),
+            _ => None,
+        }
+    }
+
+    /// Enter on "▸ 38 more it needs" or the rebuilt row: opens or closes it.
+    pub(super) fn flip_change_fold(&mut self) {
+        let Some(f) = self.change_fold() else { return };
+        if !self.folds.remove(&f) {
+            self.folds.insert(f);
+        }
+        self.rebuild_rows();
+    }
+
+    /// ←: closes the selected open row of changes; on what is listed under
+    /// one, goes up to it. False when there is nothing of the kind.
+    pub(super) fn close_change_fold(&mut self) -> bool {
+        if self.change_fold().is_some_and(|f| self.folds.contains(&f)) {
+            self.flip_change_fold();
+            return true;
+        }
+        let at = self.level().selected;
+        let rows = &self.level().rows;
+        let up = match rows.get(at) {
+            Some(Row::Brought(i, _)) => {
+                let i = *i;
+                rows[..at].iter().rposition(|r| *r == Row::Brings(i))
+            }
+            Some(Row::RebuiltOne(_)) => rows[..at]
+                .iter()
+                .rposition(|r| matches!(r, Row::Rebuilt(_))),
+            _ => None,
+        };
+        match up {
+            Some(i) => {
+                self.move_to(i);
+                true
+            }
+            None => false,
+        }
+    }
+}
+
 /// `past`: they are there already, between two generations.
+#[cfg(test)]
 pub fn changes(p: &Preview, places: &[Place], past: bool) -> Vec<Row> {
-    changes_and(p, places, past, &[], 0)
+    changes_and(p, places, past, (&[], 0, &[]), &BTreeSet::new())
 }
 
 /// The names of what you asked for: what's listed, switched on or imported
@@ -582,13 +633,14 @@ pub fn your_names(places: &[Place]) -> Option<BTreeSet<String>> {
 }
 
 /// The same, with `more` that would change too (what working out the cost
-/// found, numbered after `p`'s own), and how many would only be rebuilt.
+/// found, numbered after `p`'s own), how many would only be rebuilt and
+/// their names; and the rows that are `open`, listing what they count.
 pub fn changes_and(
     p: &Preview,
     places: &[Place],
     past: bool,
-    more: &[Change],
-    rebuilt: usize,
+    (more, rebuilt, rebuilt_names): (&[Change], usize, &[String]),
+    open: &BTreeSet<Fold>,
 ) -> Vec<Row> {
     let mut rows = Vec::new();
     // What a rebuild or an update would change is the system's: a profile's
@@ -713,23 +765,39 @@ pub fn changes_and(
         let note = format!("{} {changed_word}", list.len());
         rows.push(Row::Note(String::new()));
         rows.push(Row::divider(title, &note));
-        rows.extend(list.into_iter().map(|(i, c)| {
+        for (i, c) in list {
             let path = if c.dependency { None } else { here(c) };
-            Row::Change(i, path)
-        }));
+            rows.push(Row::Change(i, path));
+            // What came with it alone: a row that opens to list them.
+            if !c.brought.is_empty() {
+                rows.push(Row::Brings(i));
+                if open.contains(&Fold::Brought(c.name.clone())) {
+                    rows.extend((0..c.brought.len()).map(|j| Row::Brought(i, j)));
+                }
+            }
+        }
     }
+    let mut rebuilt_row = |said: String, names: &[String]| {
+        let opened = open.contains(&Fold::Rebuilt(said.clone()));
+        rows.push(Row::Rebuilt(said));
+        if opened {
+            rows.extend(names.iter().cloned().map(Row::RebuiltOne));
+        }
+    };
     if rebuilt > 0 {
-        rows.push(Row::Rebuilt(format!(
+        let said = format!(
             "and {} at the version you have, rebuilt",
             plural(rebuilt as u64, "package", "packages")
-        )));
+        );
+        rebuilt_row(said, rebuilt_names);
     }
     if p.rebuilt > 0 {
-        rows.push(Row::Rebuilt(format!(
+        let said = format!(
             "and {} rebuilt at the same version: {} new",
             plural(p.rebuilt as u64, "package", "packages"),
             bytes(p.rebuilt_bytes)
-        )));
+        );
+        rebuilt_row(said, &p.rebuilt_names);
     }
     for (kind, title) in [
         (PieceKind::Service, "services"),
@@ -963,12 +1031,45 @@ fn versions(c: &Change) -> String {
         (Some(old), Some(new)) if old.is_empty() && new.is_empty() => "changed inside".into(),
         _ => format!("{} → {}", v(&c.old), v(&c.new)),
     };
-    // What came, or went, with it, needed by it alone.
-    match (c.brought, &c.new) {
-        (0, _) => s,
-        (n, None) => format!("{s}, and {n} it needed"),
-        (n, Some(_)) => format!("{s}, with {n} more it needs"),
+    match c.bytes {
+        Some(b) if b > 0 => format!("{s}, {}", bytes(b)),
+        _ => s,
     }
+}
+
+/// "▸ 38 more it needs   72.4 MiB": what came, or went, with a package
+/// alone; ▾ when its list is open below.
+pub fn brings_row(t: &Theme, c: &Change, open: bool, w: usize) -> Line<'static> {
+    let n = c.brought.len();
+    let said = match c.new {
+        Some(_) => format!("{n} more it needs"),
+        None => format!("{n} it needed, gone with it"),
+    };
+    let total: u64 = c.brought.iter().filter_map(|b| b.bytes).sum();
+    let col = (w * 3 / 8).clamp(14, 30);
+    let said = ellipsize(&said, col.saturating_sub(2));
+    let gap = col.saturating_sub(said.width());
+    Line::from(vec![
+        Span::styled(if open { "    ▾ " } else { "    ▸ " }, t.accent()),
+        Span::raw(said),
+        Span::raw(" ".repeat(gap)),
+        Span::styled(bytes(total), t.muted()),
+    ])
+}
+
+/// One of what a package brought, listed under it.
+pub fn brought_row(t: &Theme, c: &Change, w: usize) -> Line<'static> {
+    let mut line = change_row(t, c, w.saturating_sub(4));
+    line.spans.insert(0, Span::raw("    "));
+    line
+}
+
+/// One package rebuilt at the same version, listed under that row.
+pub fn rebuilt_one_row(t: &Theme, name: &str, w: usize) -> Line<'static> {
+    Line::from(vec![
+        Span::styled("      ~ ", t.current()),
+        Span::raw(ellipsize(name, w.saturating_sub(8))),
+    ])
 }
 
 pub(super) fn piece_mark(t: &Theme, p: &Piece) -> (&'static str, ratatui::style::Style) {
@@ -1037,13 +1138,14 @@ pub fn change_card(
     if c.was_there {
         say("It was on disk already, there for something else; now your config asks for it too.");
     }
-    if c.brought > 0 {
-        let n = plural(c.brought as u64, "package", "packages");
+    if !c.brought.is_empty() {
+        let n = plural(c.brought.len() as u64, "package", "packages");
         say(&match c.new {
-            Some(_) => {
-                format!("{n} came with it, needed by it alone. The map lights them with it.")
-            }
-            None => format!("{n} went with it, needed by it alone."),
+            Some(_) => format!(
+                "{n} came with it, needed by it alone: the row under it lists them. \
+                 The map lights them with it."
+            ),
+            None => format!("{n} went with it, needed by it alone: the row under it lists them."),
         });
     }
     match c.yours {

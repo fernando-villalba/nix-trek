@@ -503,6 +503,7 @@ fn on_key(app: &mut App, k: KeyEvent) {
         KeyCode::Enter | KeyCode::Right | KeyCode::Char('l') => app.open(),
         // On your config, ← closes what is open, or goes up to it.
         KeyCode::Left | KeyCode::Char('h') if app.tab == app::Tab::Config && app.close_fold() => {}
+        KeyCode::Left | KeyCode::Char('h') if app.close_change_fold() => {}
         KeyCode::Esc | KeyCode::Left | KeyCode::Backspace | KeyCode::Char('h') => app.back(),
         KeyCode::Char(c @ '1'..='9') => {
             if let Some(&tab) = app.tabs().get(c as usize - '1' as usize) {
@@ -712,6 +713,41 @@ mod tests {
     use app::Tab;
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
+
+    #[test]
+    fn what_a_package_brought_is_a_row_that_opens_to_list_them() {
+        use app::Row;
+        use std::collections::BTreeSet;
+        use trek_core::update::{Change, Preview};
+        let c = |name: &str, brought: Vec<Change>| Change {
+            name: name.into(),
+            old: None,
+            new: Some("1".into()),
+            yours: None,
+            origin: None,
+            dependency: false,
+            inside: None,
+            path: None,
+            brought,
+            bytes: Some(10),
+            was_there: false,
+        };
+        let p = Preview {
+            changes: vec![c("git", vec![c("gettext", vec![]), c("perl", vec![])])],
+            ..Default::default()
+        };
+        let none = (&[][..], 0, &[][..]);
+        let shut = update::changes_and(&p, &[], true, none, &BTreeSet::new());
+        assert!(shut.contains(&Row::Brings(0)));
+        assert!(!shut.iter().any(|r| matches!(r, Row::Brought(..))));
+        let open = [app::Fold::Brought("git".into())].into();
+        let rows = update::changes_and(&p, &[], true, none, &open);
+        let at = rows.iter().position(|r| *r == Row::Brings(0)).unwrap();
+        assert_eq!(
+            rows[at + 1..at + 3],
+            [Row::Brought(0, 0), Row::Brought(0, 1)]
+        );
+    }
 
     fn app() -> App {
         let mut app = App::new_with(trek_core::fixture::loaded(), Theme::new(true, true));
@@ -1923,7 +1959,8 @@ mod tests {
             origin: None,
             dependency: false,
             inside: None,
-            brought: 0,
+            brought: vec![],
+            bytes: None,
             was_there: false,
             path: None,
         };
@@ -2066,7 +2103,8 @@ mod tests {
                 origin: None,
                 dependency: true,
                 inside: None,
-                brought: 0,
+                brought: vec![],
+                bytes: None,
                 was_there: false,
                 path: None,
             }],
@@ -2141,7 +2179,8 @@ mod tests {
             origin: None,
             dependency: false,
             inside: None,
-            brought: 0,
+            brought: vec![],
+            bytes: None,
             was_there: false,
             path: None,
         };
@@ -2186,7 +2225,8 @@ mod tests {
                 origin: None,
                 dependency: false,
                 inside: None,
-                brought: 0,
+                brought: vec![],
+                bytes: None,
                 was_there: false,
                 path: None,
             }],

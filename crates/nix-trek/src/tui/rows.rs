@@ -722,10 +722,29 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, at: usize) -> Line<'a> {
         Row::Gen(g) => generation_row(cx, g),
         Row::Link(link) => link_row(cx, link),
         Row::Note(n) => Line::from(Span::styled(format!("  {n}"), t.muted())),
-        Row::Rebuilt(n) => Line::from(vec![
-            Span::styled("  ~ ", t.current()),
-            Span::raw(ellipsize(n, cx.w.saturating_sub(4))),
-        ]),
+        Row::Rebuilt(n) => {
+            let fold = super::app::Fold::Rebuilt(n.clone());
+            let open = cx.app.folds.contains(&fold);
+            Line::from(vec![
+                Span::styled(if open { "  ▾ " } else { "  ▸ " }, t.accent()),
+                Span::raw(ellipsize(n, cx.w.saturating_sub(4))),
+            ])
+        }
+        Row::RebuiltOne(n) => super::update::rebuilt_one_row(t, n, cx.w),
+        Row::Brings(i) => match cx.app.change(*i) {
+            Some(c) => {
+                let open = cx
+                    .app
+                    .folds
+                    .contains(&super::app::Fold::Brought(c.name.clone()));
+                super::update::brings_row(t, c, open, cx.w)
+            }
+            None => Line::default(),
+        },
+        Row::Brought(i, j) => match cx.app.change(*i).and_then(|c| c.brought.get(*j)) {
+            Some(b) => super::update::brought_row(t, b, cx.w),
+            None => Line::default(),
+        },
         Row::Kept => Line::from(Span::styled(
             format!("  {}", super::config::kept_note(&cx.app.yours)),
             t.muted(),

@@ -2166,7 +2166,8 @@ mod tests {
             origin: None,
             dependency: false,
             inside: None,
-            brought: 0,
+            brought: vec![],
+            bytes: None,
             was_there: false,
             path: None,
         };

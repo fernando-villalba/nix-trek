@@ -156,7 +156,12 @@ fn all_rows(
         View::Installed => installed_rows(facts),
         View::Generations => generations(facts),
         View::Next => (
-            super::update::rows(facts.update, facts.places, &other_inputs(facts)),
+            super::update::rows(
+                facts.update,
+                facts.places,
+                &other_inputs(facts),
+                facts.folds,
+            ),
             None,
         ),
         View::Compare(..) => (super::compare::rows(facts, view), None),
