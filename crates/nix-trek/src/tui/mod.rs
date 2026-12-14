@@ -455,7 +455,8 @@ fn on_key(app: &mut App, k: KeyEvent) {
             KeyCode::Char('c') if ctrl => app.quit = true,
             KeyCode::Down | KeyCode::Char('j') => menu.move_by(1),
             KeyCode::Up | KeyCode::Char('k') => menu.move_by(-1),
-            KeyCode::Char('c') | KeyCode::Enter => {
+            // `c` opened it, so `c` closes it, as esc does; ⏎ or y copies.
+            KeyCode::Char('y') | KeyCode::Enter => {
                 let cmd = menu.current().and_then(|i| i.shown.command.clone());
                 let Some(c) = cmd else {
                     app.command = None;
@@ -468,7 +469,7 @@ fn on_key(app: &mut App, k: KeyEvent) {
                 }
                 app.toast(copied.said("the command"));
             }
-            KeyCode::Esc | KeyCode::Char('q') => app.command = None,
+            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('c') => app.command = None,
             _ => {}
         }
         return;
@@ -879,11 +880,16 @@ mod tests {
         let s = render(&mut a, 130, 40);
         assert!(s.contains("the Nix commands"), "{s}");
         assert!(s.contains("compared with nix-trek"), "{s}");
-        assert!(s.contains("c copy and close"), "{s}");
+        assert!(s.contains("⏎ copy and close"), "{s}");
         // Keys go to the dialog while it is open: moving does nothing.
         press(&mut a, KeyCode::Down);
         assert!(a.command.is_some());
         press(&mut a, KeyCode::Esc);
+        assert!(a.command.is_none());
+        assert_eq!(a.toast, None);
+        // `c` again closes it too: the key that opened it never copies.
+        press(&mut a, KeyCode::Char('c'));
+        press(&mut a, KeyCode::Char('c'));
         assert!(a.command.is_none());
         assert_eq!(a.toast, None);
         // A root: its closure size, and a note that it isn't "frees alone".

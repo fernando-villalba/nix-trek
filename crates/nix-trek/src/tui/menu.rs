@@ -630,7 +630,7 @@ pub(super) fn draw_command(f: &mut Frame, t: &Theme, m: &CommandMenu, area: Rect
         Span::styled(" choose   ", t.muted()),
     ];
     if can_copy {
-        foot.push(Span::styled("c", t.accent()));
+        foot.push(Span::styled("⏎", t.accent()));
         foot.push(Span::styled(" copy and close   ", t.muted()));
     }
     foot.push(Span::styled("esc", t.accent()));

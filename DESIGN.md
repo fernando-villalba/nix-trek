@@ -66,7 +66,8 @@ These are the product:
    be done. Incomplete attribution is shown as incomplete.
 7. **The command behind every view.** `c` opens it in a dialog: what it
    does, what each part means, whether it changes anything, and where its
-   answer differs from nix-trek's. `c` again copies it; Esc closes. The
+   answer differs from nix-trek's. ⏎ (or `y`) copies it; `c` again or Esc
+   closes, so the key that opened it never copies by surprise. The
    tool teaches Nix instead of hiding it. Copying says where the text went:
    "copied" only when a clipboard program (pbcopy, wl-copy, xclip, xsel)
    or tmux took it; when the terminal could only be asked (OSC 52, which
@@ -451,15 +452,14 @@ in three groups, with the highlighted one explained underneath:
 │   path-info  show information about store paths   (…its parts)        │
 │ ✓ only reads; changes nothing                                         │
 │ compared with nix-trek: …                                             │
-│                                 ↑↓ choose   c copy and close   esc    │
+│                                 ↑↓ choose   ⏎ copy and close   esc    │
 ╰───────────────────────────────────────────────────────────────────────╯
 ```
 
 - **For the selection:** why (`nix why-depends` from the root the why
   view's route starts at; see below for routes through a recipe), needs
   (`--references`), size (`path-info -Sh`), roots (`--query --roots`).
-  The first is what `c` used to copy, so `c c` still copies it in two
-  keys.
+  The first is what `c` used to copy, so `c ⏎` copies it in two keys.
 - **For this page:** the command behind the list itself, whatever is
   selected (the needs page's `--references`, the why page's
   `why-depends`, the overview's pipeline).
