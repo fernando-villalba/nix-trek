@@ -889,18 +889,9 @@ pub fn ways(
         }
     });
 
-    // Names that aren't plain words take quotes in Nix code.
-    let plain = |s: &str| {
-        s.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
-            && s.chars()
-                .all(|c| c.is_ascii_alphanumeric() || "_-'".contains(c))
-    };
     let words = crate::nixpkgs::attr_parts(attr)
         .into_iter()
-        .map(|w| match plain(w) {
-            true => w.to_string(),
-            false => format!("\"{}\"", w.trim_matches('"')),
-        });
+        .map(|w| attr_name(w.trim_matches('"')));
     let pkgs = format!("pkgs.{}", words.collect::<Vec<_>>().join("."));
     let mut config = |group, option: &str, what: &str, file: &'static str| {
         let mut parts = vec![part(option, file)];
@@ -931,18 +922,46 @@ pub fn ways(
             ),
             false => (
                 "in your nix-darwin config, if you use that",
-                "Put this in configuration.nix, then: sudo darwin-rebuild switch".into(),
+                "Put this in your nix-darwin config, then: sudo darwin-rebuild switch".into(),
             ),
         };
         config(group, "environment.systemPackages", &what, LIST);
     }
+    // Home Manager can be a part of the system's config, and then it's
+    // the system's rebuild that applies it.
+    let home = match (sys.nixos, rebuild) {
+        (true, Some(r)) => format!(
+            "Put this in your Home Manager config, then: home-manager switch. If Home Manager \
+             is part of your NixOS config: {r}"
+        ),
+        (true, None) => "Put this in your Home Manager config, then: home-manager switch. If \
+                         Home Manager is part of your NixOS config, rebuild instead."
+            .into(),
+        (false, _) if sys.os == "macos" => "Put this in your Home Manager config, then: \
+                                            home-manager switch. If Home Manager is part of \
+                                            your nix-darwin config: sudo darwin-rebuild switch"
+            .into(),
+        (false, _) => "Put this in your Home Manager config, then: home-manager switch".into(),
+    };
     config(
         "in your Home Manager config, if you use that",
         "home.packages",
-        "Put this in home.nix, then: home-manager switch",
+        &home,
         LIST,
     );
     out
+}
+
+/// A name in an attribute path, as Nix code takes it: in quotes unless
+/// it's a plain word (`alice`, but `"first.last"`).
+fn attr_name(s: &str) -> String {
+    let plain = s.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_-'".contains(c));
+    match plain {
+        true => s.to_string(),
+        false => crate::flake::string(s),
+    }
 }
 
 /// Whether a "command" is really a line for a config, as `ways` makes.
@@ -1202,7 +1221,7 @@ pub fn setting(
     edit.needs_root = !mine;
     out.push(("edit", edit));
     let name = match &s.home {
-        Some(who) => format!("home-manager.users.{who}.{}", s.name),
+        Some(who) => format!("home-manager.users.{}.{}", attr_name(who), s.name),
         None => s.name.clone(),
     };
     let mut parts = vec![];
@@ -1718,6 +1737,19 @@ mod tests {
             )
         );
         assert_eq!(value.changes, Some(COPIES_FLAKE));
+        // A user name with a dot is one name.
+        let s = crate::config::Setting {
+            name: "programs.git.enable".into(),
+            home: Some("first.last".into()),
+            ..Default::default()
+        };
+        let all = setting(&sys(true), &flake, &file, &s, None);
+        let (_, value) = all.iter().find(|(l, _)| *l == "value").unwrap();
+        let value = value.command.as_deref().unwrap();
+        assert!(
+            value.ends_with(".config.home-manager.users.\"first.last\".programs.git.enable'"),
+            "{value}"
+        );
         let mut f = crate::inputs::Flake::default();
         f.dir = "/home/me/nixos".into();
         let all = input(&sys(true), &f, "nixpkgs");
@@ -1938,6 +1970,14 @@ mod tests {
                 "environment.systemPackages = [ pkgs.ripgrep ];",
                 "home.packages = [ pkgs.ripgrep ];",
             ]
+        );
+        // Home Manager in the NixOS config is applied by its rebuild.
+        let home = ways(&s, &get("ripgrep"), None, Some("sudo nixos-rebuild switch"));
+        let home = &home.last().unwrap().shown.what;
+        assert!(home.contains("home-manager switch"), "{home}");
+        assert!(
+            home.ends_with("NixOS config: sudo nixos-rebuild switch"),
+            "{home}"
         );
         // Not the main command: name it.
         assert_eq!(
