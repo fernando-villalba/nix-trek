@@ -501,6 +501,9 @@ packages but something they need, at any depth, as `nix store diff-closures`
 sees it. `inside` names the one package that alone needs it (`chromium` is
 inside a config's own `chromium-libsecret`); `path` is its store path, the
 new one, or the old when it went. Piped as text its kind is `dependency`.
+`via`, when there, says a package's own version stayed, and `old` and `new`
+are those of what changed inside it alone (`man-db` via `groff`, 1.23.0 →
+1.24.2).
 `brought`, when there, lists what came or went with a package and only it
 needs (git brings gettext), biggest first, each a change like this one with
 `bytes`, what its paths that came or went take; `was_there` is `true` for one new as yours that
@@ -715,7 +718,8 @@ the JSON's `outcome` in the first column (`listed`, `nothing`,
 `would_not_build`, `unnamed`), empty when nothing was previewed (stderr
 says why: you have the latest, there is no newer release). Then a line
 each: package, version now, version after, `yours`,
-`nixos` or `dependency` (empty when that isn't known); a package without a
+`nixos` or `dependency` (empty when that isn't known), followed by `via
+<package>` when its versions are what changed inside it; a package without a
 version says `added` or `removed` instead. As `compare` has them, then:
 `brought by <package>`, `rebuilt` and `store` lines, so that (with the cost
 worked out, as it is unless `--no-cost`) every line `nix store
@@ -736,6 +740,7 @@ whether your release gets no more updates and which newer one is out.
 to do nothing (empty when it doesn't).
 
 `nix-trek compare` piped: name, before, after, then its kind: `package`,
+`package via <package>` (the versions are of what changed inside it),
 `dependency`, `brought by <package>` (needed by that package alone, came
 or went with it), `rebuilt` (same version, a new copy; no versions),
 `store` (what has no version: unit files, wrappers, the systems),

@@ -168,7 +168,7 @@ impl App {
                     one(what.into(), here)
                 }
                 View::Next if !super::update::changing(self).is_empty() => one(
-                    "what would change, as it is now".into(),
+                    "what it would replace, as it is now".into(),
                     super::update::changing(self),
                 ),
                 View::Compare(..) => {

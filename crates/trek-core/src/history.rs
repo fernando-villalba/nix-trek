@@ -363,8 +363,11 @@ pub fn change(snap: &Snapshot, marks: &mut Marks, old: u32, new: u32, channels: 
         }
         let (under, rebuilt, bytes, _) = closure_changes(snap, marks, old, new, &skip);
         let (shared, packages, _) = fold(under, &skip);
-        c.updated
-            .extend(packages.into_iter().map(|(n, was, now, _)| (n, was, now)));
+        c.updated.extend(
+            packages
+                .into_iter()
+                .map(|v| (v.name.clone(), v.was(), v.now())),
+        );
         c.under = shared;
         (c.rebuilt, c.rebuilt_bytes) = (rebuilt.len(), bytes);
     }
@@ -442,6 +445,7 @@ pub fn closure_changes(
                     path: at.map(|p| snap.full_path(p)),
                     brought: vec![],
                     bytes: Some(size(y.or(x))),
+                    via: None,
                     was_there: false,
                 });
             }
@@ -475,11 +479,43 @@ pub fn closure_changes(
 
 /// What several need; each package's own row (name, was, now, and all it
 /// stands for); and what only one already said needs.
-pub type Folded = (
-    Vec<Under>,
-    Vec<(String, String, String, Vec<Under>)>,
-    BTreeMap<String, Vec<Under>>,
-);
+pub type Folded = (Vec<Under>, Vec<Via>, BTreeMap<String, Vec<Under>>);
+
+/// A package whose own version stayed, but that something inside it alone
+/// changed: man-db, via groff 1.23.0 → 1.24.2.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Via {
+    pub name: String,
+    /// What inside it changed, and its versions: "" where it isn't there.
+    pub via: String,
+    pub old: String,
+    pub new: String,
+    /// How many more inside it changed otherwise.
+    pub more: usize,
+    pub all: Vec<Under>,
+}
+
+impl Via {
+    /// "via groff 1.23.0", "via groff, new"
+    pub fn was(&self) -> String {
+        match self.old.is_empty() {
+            true => format!("via {}, new", self.via),
+            false => format!("via {} {}", self.via, self.old),
+        }
+    }
+
+    /// "1.24.2", "gone", "1.24.2, and 2 more"
+    pub fn now(&self) -> String {
+        let now = match self.new.is_empty() {
+            true => "gone".to_string(),
+            false => self.new.clone(),
+        };
+        match self.more {
+            0 => now,
+            n => format!("{now}, and {n} more"),
+        }
+    }
+}
 
 /// What only one package needs goes with it, on its row, by its own name:
 /// `chromium-libsecret` "chromium 158.0 → 159.0", `nautilus`
@@ -503,24 +539,18 @@ pub fn fold(under: Vec<Under>, said: &BTreeSet<String>) -> Folded {
         // then chromium-unwrapped, for chromium-libsecret.
         all.sort_by_key(|u| (!t.starts_with(&u.name), u.name.len()));
         let u = &all[0];
-        let more = match all
+        let more = all
             .iter()
             .filter(|o| (&o.old, &o.new) != (&u.old, &u.new))
-            .count()
-        {
-            0 => String::new(),
-            n => format!(", and {n} more"),
-        };
-        let was = match u.old.is_empty() {
-            true => format!("{}, new", u.name),
-            false => format!("{} {}", u.name, u.old),
-        };
-        let now = match u.new.is_empty() {
-            true => "gone".to_string(),
-            false => u.new.clone(),
-        };
-        let said = format!("{now}{more}");
-        (t, was, said, all)
+            .count();
+        Via {
+            via: u.name.clone(),
+            old: u.old.clone(),
+            new: u.new.clone(),
+            more,
+            name: t,
+            all,
+        }
     });
     (shared, packages.collect(), brought)
 }
@@ -1082,6 +1112,7 @@ mod tests {
             path: None,
             brought: vec![],
             bytes: None,
+            via: None,
             was_there: false,
         };
         // Someone's own firefox; their git is the system's too.
@@ -1159,7 +1190,7 @@ mod tests {
             c.updated,
             [t(
                 "chromium-libsecret",
-                "chromium 158.0",
+                "via chromium 158.0",
                 "159.0, and 2 more"
             )]
         );

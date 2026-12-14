@@ -124,6 +124,10 @@ pub struct Change {
     /// The one package that needs it, when only one does: it's part of it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub inside: Option<String>,
+    /// Its own version stayed: `old` and `new` are those of this, inside it
+    /// alone (man-db, via groff 1.23.0 → 1.24.2).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub via: Option<String>,
     /// Its store path: the new one, or the old when it goes. Only where it's
     /// known which (between generations, and what would be downloaded).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -142,6 +146,18 @@ pub struct Change {
 }
 
 impl Change {
+    /// "via groff 1.23.0 → 1.24.2", "via libaio, new 0.3.113": what changed
+    /// inside one whose own version stayed. `None` for any other.
+    pub fn via_words(&self) -> Option<String> {
+        let via = self.via.as_ref()?;
+        let v = |v: &Option<String>| v.clone().unwrap_or_default();
+        Some(match (&self.old, &self.new) {
+            (None, new) => format!("via {via}, new {}", v(new)),
+            (old, None) => format!("via {via} {}, gone", v(old)),
+            (old, new) => format!("via {via} {} → {}", v(old), v(new)),
+        })
+    }
+
     /// The first number of its version changes: more than a fix.
     pub fn major(&self) -> bool {
         let first = |v: &Option<String>| -> Option<u64> {
@@ -1262,6 +1278,7 @@ pub(crate) fn compare(now: &Look, next: &Look, origins: Option<&Origins>) -> Pre
             inside: None,
             brought: vec![],
             bytes: None,
+            via: None,
             was_there: false,
             path: None,
         });
@@ -1348,6 +1365,31 @@ pub(crate) fn days_from(s: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_package_whose_insides_changed_says_through_what() {
+        let c = |old: Option<&str>, new: Option<&str>| Change {
+            name: "man-db".into(),
+            old: old.map(String::from),
+            new: new.map(String::from),
+            yours: None,
+            origin: None,
+            dependency: false,
+            inside: None,
+            brought: vec![],
+            bytes: None,
+            via: Some("groff".into()),
+            was_there: false,
+            path: None,
+        };
+        let words = |o, n| c(o, n).via_words().unwrap();
+        assert_eq!(
+            words(Some("1.23.0"), Some("1.24.2")),
+            "via groff 1.23.0 → 1.24.2"
+        );
+        assert_eq!(words(None, Some("1.24.2")), "via groff, new 1.24.2");
+        assert_eq!(words(Some("1.23.0"), None), "via groff 1.23.0, gone");
+    }
 
     #[test]
     fn a_system_is_made_from_a_channel_with_its_revision() {

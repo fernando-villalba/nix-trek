@@ -101,6 +101,7 @@ pub(crate) fn dependencies(s: &crate::store::Snapshot, old: u32, new: u32, p: &m
                 dependency: true,
                 inside: None,
                 brought: vec![],
+                via: None,
                 was_there: false,
                 path: u.path.map(|p| s.full_path(p)),
             })
@@ -129,6 +130,7 @@ pub(crate) fn dependencies(s: &crate::store::Snapshot, old: u32, new: u32, p: &m
         path: Some(s.full_path(t)),
         brought: vec![],
         bytes: Some(s.nar_size[t as usize]),
+        via: None,
         was_there: false,
     };
     if on != nn {
@@ -140,16 +142,17 @@ pub(crate) fn dependencies(s: &crate::store::Snapshot, old: u32, new: u32, p: &m
     p.more.sort_by(|a, b| a.name.cmp(&b.name));
     // Your own wrapper's versions are what it holds: a package as any other.
     p.same = p.same.saturating_sub(packages.len());
-    for (name, old, new, all) in packages {
+    for v in packages {
         p.changes.push(crate::update::Change {
-            old: there(&old),
-            new: there(&new),
-            name,
+            old: there(&v.old),
+            new: there(&v.new),
+            via: Some(v.via),
+            name: v.name,
             yours: None,
             origin: None,
             dependency: false,
             inside: None,
-            brought: listed(all),
+            brought: listed(v.all),
             bytes: None,
             was_there: false,
             path: None,
@@ -166,6 +169,7 @@ pub(crate) fn dependencies(s: &crate::store::Snapshot, old: u32, new: u32, p: &m
             inside: u.inside,
             brought: vec![],
             bytes: None,
+            via: None,
             was_there: false,
             path: u.path.map(|p| s.full_path(p)),
         }));

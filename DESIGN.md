@@ -2001,6 +2001,13 @@ An update is **your next generation**, so that's where it is: the row
   those paths. Both come from one function. Before, the map was built from
   installed items and the highlight from the whole store, so jq and ghostty
   had rows but no boxes, and selecting them lit nothing.
+- **Every number names what it measures** (2026-12-14). The map is "what
+  it would replace, as it is now" (856 MiB); "disk space" is what arrives
+  (1.4 GiB at first); "after cleanup" is "about 656 MiB more than now".
+  Its row says "looking downloads ~43 MiB": nixpkgs, not the update,
+  and MiB like every other size. Once the cost is worked out, the row, the
+  card and the list count the same whole preview (`UpdateState::best`);
+  it said "48 changes" beside a list of 115.
 - **It doesn't update.** `c` has the commands, for channels or a flake.
 - **Never by itself.** Not even the check: home only says how old your
   nixpkgs is, from its date, once that is a month, or, as a warning in its
@@ -2170,7 +2177,10 @@ the screens.
   git's own row said it all, so they were dropped (fixed 2026-12-13, checked
   against diff-closures in the VM, generations 1 → 7). One that is new as
   yours but was on disk already, for something else, says "now yours", not
-  "new". The "rebuilt at the same version" line is a row (2026-12-13), and
+  "new", and is marked • rather than + (2026-12-14): + read as a download.
+  A package whose own version stayed but whose insides changed says so:
+  "man-db  via groff 1.23.0 → 1.24.2" (`via` in the JSON), where it read
+  as if man-db became groff (2026-12-14). The "rebuilt at the same version" line is a row (2026-12-13), and
   opens the same way to list them by name (2026-12-14): selecting it, or one
   of them, lights their new copies (between generations) or the ones
   running now (an update), and its card says what rebuilt means.

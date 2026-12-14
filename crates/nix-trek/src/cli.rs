@@ -702,6 +702,11 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
                     true => "dependency",
                     false => yours,
                 };
+                // Its own version stayed: the versions are what's inside it.
+                let yours = match &c.via {
+                    Some(via) => format!("{yours} via {via}").trim_start().to_string(),
+                    None => yours.to_string(),
+                };
                 let _ = writeln!(o, "{}\t{old}\t{new}\t{yours}", c.name);
             }
             for s in preview.rebuild.iter().flat_map(|r| &r.pieces) {
@@ -805,7 +810,7 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
         let after = c.after_cleanup_bytes.filter(|a| *a < c.disk_bytes);
         let after = after.map(|a| match a {
             0 => ", no more than now once old generations go".to_string(),
-            _ => format!(", about {} once old generations go", bytes(a)),
+            _ => format!(", about {} more than now once old generations go", bytes(a)),
         });
         let _ = writeln!(
             o,
@@ -1045,6 +1050,13 @@ fn change_line(c: &trek_core::update::Change, p: &Painter, w: usize) -> String {
         (false, _) => new.to_string(),
     };
     let (mark, what) = match (&c.old, &c.new) {
+        // Itself it stays: what's inside it changed.
+        _ if c.via.is_some() => (
+            p.paint(Token::Current, "~"),
+            c.via_words().unwrap_or_default(),
+        ),
+        // On disk already: not new, only now yours.
+        (None, _) if c.was_there => (p.paint(Token::Live, "•"), added),
         (None, _) => (p.paint(Token::Live, "+"), added),
         (_, None) => (p.paint(Token::Garbage, "−"), old.to_string()),
         _ if old.is_empty() && new.is_empty() => {
@@ -1159,10 +1171,10 @@ pub fn compare(doc: &report::CompareDoc, p: &Painter, plain: bool) -> String {
     if plain {
         for c in &doc.changes {
             let (old, new) = plain_versions(c);
-            let kind = if c.dependency {
-                "dependency"
-            } else {
-                "package"
+            let kind = match (&c.via, c.dependency) {
+                (Some(via), _) => format!("package via {via}"),
+                (None, true) => "dependency".into(),
+                (None, false) => "package".into(),
             };
             let _ = writeln!(o, "{}\t{old}\t{new}\t{kind}", c.name);
         }
@@ -2557,6 +2569,7 @@ mod tests {
             inside: None,
             brought: vec![],
             bytes: None,
+            via: None,
             was_there: false,
             path: None,
         };

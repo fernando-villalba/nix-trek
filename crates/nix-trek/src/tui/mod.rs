@@ -736,6 +736,7 @@ mod tests {
             path: None,
             brought,
             bytes: Some(10),
+            via: None,
             was_there: false,
         };
         let p = Preview {
@@ -1991,6 +1992,7 @@ mod tests {
             inside: None,
             brought: vec![],
             bytes: None,
+            via: None,
             was_there: false,
             path: None,
         };
@@ -2135,6 +2137,7 @@ mod tests {
                 inside: None,
                 brought: vec![],
                 bytes: None,
+                via: None,
                 was_there: false,
                 path: None,
             }],
@@ -2151,7 +2154,7 @@ mod tests {
         for want in [
             "download       5.0 MiB and 1 file from elsewhere",
             "disk space     3.0 GiB at first",
-            "after cleanup  about 512 MiB",
+            "after cleanup  about 512 MiB more than now",
             "free now       1.0 GiB",
             "to compile     1 package",
             "▲ There isn't room for it",
@@ -2212,6 +2215,7 @@ mod tests {
             inside: None,
             brought: vec![],
             bytes: None,
+            via: None,
             was_there: false,
             path: None,
         };
@@ -2258,6 +2262,7 @@ mod tests {
                 inside: None,
                 brought: vec![],
                 bytes: None,
+                via: None,
                 was_there: false,
                 path: None,
             }],
@@ -2411,7 +2416,7 @@ mod tests {
                 .lines()
                 .find(|l| l.contains("the latest nixos"))
                 .expect(&s);
-            assert!(row.contains("downloads up to 45 MB"), "{w}: {s}");
+            assert!(row.contains("looking downloads ~43 MiB"), "{w}: {s}");
             let edits = s.lines().find(|l| l.contains("your config edits")).unwrap();
             assert!(!edits.contains("download"), "{edits}");
         }

@@ -121,6 +121,18 @@ impl Update {
         self.result(self.shown.as_ref()?)?.as_ref().ok()
     }
 
+    /// A target's preview, whole once its cost is worked out: what every
+    /// count of it says, so the row, the card and the list agree.
+    pub fn best(&self, name: &str) -> Option<&Preview> {
+        let whole = self.costs.iter().find(|c| c.0 == name);
+        if let Some((_, Ok(c))) = whole
+            && let Some(w) = &c.whole
+        {
+            return Some(w);
+        }
+        self.result(name)?.as_ref().ok()
+    }
+
     /// The preview as Nix first read it, before the cost was worked out.
     pub fn first_preview(&self) -> Option<&Preview> {
         self.result(self.shown.as_ref()?)?.as_ref().ok()
@@ -500,7 +512,7 @@ fn costs(u: &Update, p: &Preview) -> Vec<Row> {
                     "after cleanup",
                     match a {
                         0 => "no more than now".into(),
-                        _ => format!("about {}", bytes(a)),
+                        _ => format!("about {} more than now", bytes(a)),
                     },
                 );
             }
@@ -885,9 +897,10 @@ fn release_name(t: &Target) -> String {
 }
 
 /// What reading another nixpkgs may download: its source, compressed
-/// (32 MB from channels.nixos.org, 44 MB from GitHub, in 2026).
-const NIXPKGS_DOWNLOAD: &str = "45 MB";
-const NIXPKGS_BYTES: u64 = 45 << 20;
+/// (32 MB from channels.nixos.org, 44 MB from GitHub, in 2026). In MiB,
+/// as every other size: one unit family.
+const NIXPKGS_DOWNLOAD: &str = "43 MiB";
+const NIXPKGS_BYTES: u64 = 43 << 20;
 
 /// How reading a target is going, longest first: a bar while it
 /// downloads, measured against what the server says it will send (or, when
@@ -977,7 +990,7 @@ pub fn target_row(app: &App, i: usize, w: usize) -> Line<'static> {
             let again = (target.kind == Kind::Rebuild).then_some(" · ⏎ looks again");
             match u.result(&target.name) {
                 Some(Ok(p)) if shown => {
-                    let (answer, said) = answer(t, p);
+                    let (answer, said) = answer(t, u.best(&target.name).unwrap_or(p));
                     let both = again.map(|a| (answer.clone(), a));
                     ("▾", said, both.into_iter().chain([(answer, "")]).collect())
                 }
@@ -993,7 +1006,7 @@ pub fn target_row(app: &App, i: usize, w: usize) -> Line<'static> {
                 None if target.kind != Kind::Rebuild => (
                     "→",
                     t.muted(),
-                    vec![(format!("downloads up to {NIXPKGS_DOWNLOAD}"), "")],
+                    vec![(format!("looking downloads ~{NIXPKGS_DOWNLOAD}"), "")],
                 ),
                 None => ("→", t.muted(), vec![]),
             }
@@ -1044,6 +1057,10 @@ pub fn look_label(app: &App) -> String {
 /// "~ git   2.51.2 → 2.53.0": `~`, as for a service, since a version can go down as well as up.
 pub fn change_row(t: &Theme, c: &Change, w: usize) -> Line<'static> {
     let (mark, style) = match (&c.old, &c.new) {
+        // Itself it stays: what's inside it changed.
+        _ if c.via.is_some() => ("~", t.current()),
+        // On disk already: not new, only now yours.
+        (None, _) if c.was_there => ("•", t.live()),
         (None, _) => ("+", t.live()),
         (_, None) => ("−", t.garbage()),
         _ => ("~", t.current()),
@@ -1085,6 +1102,8 @@ fn versions(c: &Change) -> String {
         (Some(old), Some(new)) if old.is_empty() && new.is_empty() => "changed inside".into(),
         _ => format!("{} → {}", v(&c.old), v(&c.new)),
     };
+    // Its own version stayed: these are what's inside it.
+    let s = c.via_words().unwrap_or(s);
     match c.bytes {
         Some(b) if b > 0 => format!("{s}, {}", bytes(b)),
         _ => s,
@@ -1360,6 +1379,7 @@ pub fn target_card(app: &App, i: usize, w: usize) -> Vec<CardLine<'static>> {
         out.push(CardLine::from(""));
     }
     if let Some(Ok(p)) = app.update.result(&target.name) {
+        let p = app.update.best(&target.name).unwrap_or(p);
         if p.rebuild.as_ref().is_some_and(|r| r.applied == Some(true)) {
             out.extend(text(t, "It gives exactly the system that is running.", w));
             return out;
@@ -1507,7 +1527,7 @@ mod progress_tests {
         });
         let notes = progress_notes(Some(&p), Kind::Latest);
         assert!(
-            notes[0].0.contains("██░░░░░░░░  10.0 MiB of about 45"),
+            notes[0].0.contains("██░░░░░░░░  10.0 MiB of about 43"),
             "{notes:?}"
         );
         p.set_for_test(Phase::Reading);

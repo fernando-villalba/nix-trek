@@ -478,6 +478,7 @@ fn arriving(here: &Loaded, plan: &Plan) -> (Vec<crate::update::Change>, Vec<Stri
             inside: None,
             brought: vec![],
             bytes: None,
+            via: None,
             was_there: false,
             path,
         });
