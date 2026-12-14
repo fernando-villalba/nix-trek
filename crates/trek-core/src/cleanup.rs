@@ -2071,7 +2071,8 @@ pub fn lost(this: &crate::history::Packages, kept: &[&crate::history::Packages])
     out
 }
 
-/// "nothing lost", "1 package goes · 2 old versions go".
+/// "no packages lost", "1 package goes · 2 old versions go". Packages
+/// only: settings and services aren't compared.
 pub fn lost_words(lost: &[Lost]) -> String {
     let whole = lost.iter().filter(|l| l.kept.is_empty()).count();
     let old = lost.len() - whole;
@@ -2091,7 +2092,7 @@ pub fn lost_words(lost: &[Lost]) -> String {
         ));
     }
     match parts.is_empty() {
-        true => "nothing lost".into(),
+        true => "no packages lost".into(),
         false => parts.join(" · "),
     }
 }
@@ -2114,6 +2115,6 @@ mod lost_tests {
         assert_eq!(names, ["hello", "firefox"]);
         assert_eq!(lost[1].kept, ["121"]);
         assert_eq!(lost_words(&lost), "1 package goes · 1 old version goes");
-        assert_eq!(lost_words(&[]), "nothing lost");
+        assert_eq!(lost_words(&[]), "no packages lost");
     }
 }

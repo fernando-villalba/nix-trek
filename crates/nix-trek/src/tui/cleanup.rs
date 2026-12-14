@@ -45,8 +45,25 @@ impl App {
     /// What deleting a generation loses: what it has that none of the
     /// generations left after the cleanup has, those ticked going too.
     pub fn lost(&self, g: &GenRow) -> Option<Vec<trek_core::cleanup::Lost>> {
+        self.lost_of(g.profile, &[g.index])
+    }
+
+    /// What deleting a group of generations loses, all of them together.
+    pub fn group_lost(&self, i: usize) -> Option<Vec<trek_core::cleanup::Lost>> {
+        let g = self.groups.groups.get(i)?;
+        let members: Vec<usize> = g
+            .members
+            .iter()
+            .filter_map(|&m| self.choices.get(m).map(|c| c.index))
+            .collect();
+        self.lost_of(g.profile, &members)
+    }
+
+    /// What the generations `these` of a profile have that none left after
+    /// the cleanup has: they go, and so do the others ticked.
+    fn lost_of(&self, profile: usize, these: &[usize]) -> Option<Vec<trek_core::cleanup::Lost>> {
         let d = self.data.as_ref()?;
-        let p = self.history.get(g.profile)?;
+        let p = self.history.get(profile)?;
         let channels = p
             .generations
             .first()
@@ -61,10 +78,9 @@ impl App {
                 })
                 .clone()
         };
-        let this = packages(p.generations.get(g.index)?.holder);
         let going = |i: usize| {
             let row = GenRow {
-                profile: g.profile,
+                profile,
                 index: i,
                 holder: p.generations[i].holder,
             };
@@ -72,11 +88,27 @@ impl App {
                 .is_some_and(|c| c.kept.is_none() && self.ticked.contains(&c.link))
         };
         let kept: Vec<_> = (0..p.generations.len())
-            .filter(|&i| i != g.index && !going(i))
+            .filter(|&i| !these.contains(&i) && !going(i))
             .map(|i| packages(p.generations[i].holder))
             .collect();
         let kept: Vec<&trek_core::history::Packages> = kept.iter().map(|k| k.as_ref()).collect();
-        Some(trek_core::cleanup::lost(&this, &kept))
+        // Together: each name once, with every version of it that goes.
+        let mut all: Vec<trek_core::cleanup::Lost> = Vec::new();
+        for &i in these {
+            let this = packages(p.generations.get(i)?.holder);
+            for l in trek_core::cleanup::lost(&this, &kept) {
+                match all.iter_mut().find(|a| a.name == l.name) {
+                    Some(a) => {
+                        a.versions.extend(l.versions);
+                        a.versions.sort();
+                        a.versions.dedup();
+                    }
+                    None => all.push(l),
+                }
+            }
+        }
+        all.sort_by(|a, b| (!a.kept.is_empty(), &a.name).cmp(&(!b.kept.is_empty(), &b.name)));
+        Some(all)
     }
 
     /// The group a generation's row is in.
@@ -652,13 +684,23 @@ pub fn group_row(t: &Theme, app: &App, i: usize, w: usize) -> Line<'static> {
         n if n == links.len() => ("[x]", t.garbage()),
         _ => ("[-]", t.garbage()),
     };
-    let left = vec![
+    // What deleting all of it loses, after its name.
+    let lost = app.group_lost(i).unwrap_or_default();
+    let words = trek_core::cleanup::lost_words(&lost);
+    let said = if lost.is_empty() { t.muted() } else { t.warn() };
+    let mut left = vec![
         Span::styled(format!("  {mark} "), style),
         Span::styled(group_title(g), t.heading()),
     ];
     let mut right = vec![(Span::raw(bytes(g.frees)), 12)];
     if super::rows::clean_cols(w).len() > 1 {
         right.insert(0, (Span::styled(all_go(links.len()), t.muted()), 9));
+    }
+    // Whole or not at all: its rows say it too, and the card in full.
+    let used: usize =
+        6 + group_title(g).width() + right.iter().map(|(_, cw)| cw + 2).sum::<usize>();
+    if used + words.width() + 2 <= w {
+        left.push(Span::styled(format!("  {words}"), said));
     }
     super::rows::columns(left, right, w)
 }
@@ -687,6 +729,28 @@ pub fn group_card(t: &Theme, app: &App, i: usize, w: usize) -> Vec<CardLine<'sta
         format!("{} if {}", bytes(g.frees), all_go(n)),
     ));
     out.push(kv(t, "generations", numbers.join(", ")));
+    out.push(CardLine::from(""));
+    // What deleting all of them loses, kept nowhere else.
+    let lost = app.group_lost(i).unwrap_or_default();
+    if lost.is_empty() {
+        out.extend(super::update::text(
+            t,
+            "No packages lost: every package in them, at its version, is in a generation you keep. Their settings and services (users, boot, network, files in /etc) aren't compared: if they differ from the ones you keep, deleting them means you can't go back to them.",
+            w,
+        ));
+    } else {
+        out.push(CardLine::heading(Span::styled(
+            "deleting them loses, kept nowhere else",
+            t.heading(),
+        )));
+        for l in &lost {
+            let have = match l.kept.is_empty() {
+                true => "(you have none)".to_string(),
+                false => format!("(you have {})", l.kept.join(", ")),
+            };
+            out.push(kv(t, &l.name, format!("{}  {have}", l.versions.join(", "))));
+        }
+    }
     out.push(CardLine::from(""));
     let said = text(
         "What generations share stays until the last one that needs it goes. So deleting a few \

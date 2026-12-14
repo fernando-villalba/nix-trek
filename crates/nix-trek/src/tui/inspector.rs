@@ -457,7 +457,7 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
                     if lost.is_empty() {
                         more.extend(super::update::text(
                             &t,
-                            "Nothing you don't still have: every package in it, at its version, is in a generation you keep. Deleting it only means you can't go back to it.",
+                            "No packages lost: every package in it, at its version, is in a generation you keep. Its settings and services (users, boot, network, files in /etc) aren't compared: if they differ from the ones you keep, deleting it means you can't go back to them.",
                             w,
                         ));
                     } else {
