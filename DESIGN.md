@@ -1059,6 +1059,14 @@ config; it never edits one (`c` has the command).
 
 ### ¹ Overview: the store at a glance
 
+The space page asks two questions (2026-12-14). WHERE THE SPACE IS: the
+buckets, adding up to the store. Under them, clean up is a button, the
+cleanup page's own (a filled bar, its key `x` beside it), saying what it
+frees; quiet, "nothing to clean up", when there is no garbage. Then WHO
+KEEPS IT, a heading as plain as the first, not greyed: every root, and
+what several roots keep together. Before, clean up was the first of three
+links under a grey "look closer": an action, buried among places to read.
+
 ```
 ╭─ nix-trek ───────────────────────────────────────────── macOS · Nix 2.35.4 ─╮
 │ store 43.8 GiB  ▕██▓▓░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░▏  garbage 41.7 GiB │

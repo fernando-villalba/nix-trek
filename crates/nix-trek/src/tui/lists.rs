@@ -278,6 +278,9 @@ fn generations(facts: &Facts) -> Listing {
     }
 }
 
+/// The space page's second question, after where the space is.
+pub(super) const WHO_KEEPS: &str = "WHO KEEPS IT";
+
 fn space(d: &Loaded) -> Listing {
     let a = &d.analysis;
     let mut cats = a.categories.clone();
@@ -286,9 +289,12 @@ fn space(d: &Loaded) -> Listing {
     rows.extend(cats.iter().map(|c| Row::Bucket(Bucket::Only(c.category))));
     rows.push(Row::Bucket(Bucket::Shared));
     rows.push(Row::Bucket(Bucket::Garbage));
+    // The thing to do about it: a button, under the numbers that call for
+    // it. Then the places that say who keeps the rest.
     rows.push(Row::Note(String::new()));
-    rows.push(Row::Section("look closer".into()));
     rows.push(Row::Link(Link::Cleanup));
+    rows.push(Row::Note(String::new()));
+    rows.push(Row::Section(WHO_KEEPS.into()));
     rows.push(Row::Link(Link::Roots));
     rows.push(Row::Link(Link::Sharing));
     (rows, None)

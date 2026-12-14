@@ -720,6 +720,7 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, at: usize) -> Line<'a> {
         Row::Link(Link::CleanNow) => clean_button(cx),
         Row::Bucket(Bucket::Garbage) if *view == View::Cleanup => garbage_row(cx),
         Row::Gen(g) => generation_row(cx, g),
+        Row::Link(Link::Cleanup) if *view == View::Space => space_clean_button(cx),
         Row::Link(link) => link_row(cx, link),
         Row::Note(n) => Line::from(Span::styled(format!("  {n}"), t.muted())),
         Row::Rebuilt(n) => {
@@ -781,7 +782,7 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, at: usize) -> Line<'a> {
                 "  {}",
                 super::find::cut(&heading_matches(cx, at, sec), w.saturating_sub(2))
             ),
-            if matches!(view, View::Space) {
+            if matches!(view, View::Space) && sec != super::lists::WHO_KEEPS {
                 t.muted()
             } else {
                 t.heading()
@@ -935,6 +936,22 @@ fn clean_button<'a>(cx: &RowCtx<'a>) -> Line<'a> {
     if ticked > 0 {
         spans.push(Span::styled(format!("  · {ticked} ticked"), t.muted()));
     }
+    columns(spans, vec![], w)
+}
+
+/// Clean up, on the space page: a button, as on the cleanup page, with its
+/// key. Quiet when there's nothing to free.
+fn space_clean_button<'a>(cx: &RowCtx<'a>) -> Line<'a> {
+    let RowCtx { t, d, w, .. } = *cx;
+    let garbage = d.analysis.garbage_bytes;
+    let spans = match garbage {
+        0 => vec![Span::styled("  nothing to clean up", t.muted())],
+        b => vec![
+            Span::raw("  "),
+            Span::styled(format!(" clean up · {} to free ", bytes(b)), t.pill()),
+            Span::styled("  x", t.accent()),
+        ],
+    };
     columns(spans, vec![], w)
 }
 
