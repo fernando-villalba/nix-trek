@@ -52,7 +52,8 @@ OPTIONS
   --no-config       installed only: don't read the config, so it can't say who asked
   --rebuild         preview only: what your own edits would change, without updating
   --release         preview only: the newest NixOS release, rather than yours
-  --cost            preview only: also what it would download and compile
+  --no-cost         preview only: skip what it would download and compile, and
+                    so everything past your packages it would change (quicker)
   --unstable        preview only: NixOS unstable, rather than yours
   --older-than <n>d cleanup only: also delete older generations made over n days ago,
                     but the one in use then
@@ -156,7 +157,7 @@ struct Args {
 
 fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
     use lexopt::prelude::*;
-    const OF_ONE_COMMAND: [&str; 10] = [
+    const OF_ONE_COMMAND: [&str; 11] = [
         "watch",
         "build",
         "no-config",
@@ -166,6 +167,7 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
         "unstable",
         "rebuild",
         "cost",
+        "no-cost",
         "projects",
     ];
     let mut words: Vec<String> = Vec::new();
@@ -242,7 +244,10 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
             Cmd::Find { query, update }
         }
         "preview" => Cmd::Preview {
-            cost: given("cost"),
+            // Worked out unless asked not to, as the app does: without it
+            // the preview lists only what your config names. `--cost` is
+            // still taken, and changes nothing.
+            cost: !given("no-cost") | given("cost"),
             kind: match (given("rebuild"), given("release"), given("unstable")) {
                 (false, false, false) => Kind::Latest,
                 (true, false, false) => Kind::Rebuild,
@@ -1400,7 +1405,7 @@ mod tests {
             cmd("preview"),
             Cmd::Preview {
                 kind: Kind::Latest,
-                cost: false
+                cost: true
             }
         );
         assert_eq!(
@@ -1411,7 +1416,7 @@ mod tests {
             }
         );
         assert_eq!(
-            cmd("preview --rebuild"),
+            cmd("preview --rebuild --no-cost"),
             Cmd::Preview {
                 kind: Kind::Rebuild,
                 cost: false
@@ -1421,14 +1426,14 @@ mod tests {
             cmd("preview --release"),
             Cmd::Preview {
                 kind: Kind::Release,
-                cost: false
+                cost: true
             }
         );
         assert_eq!(
             cmd("preview --unstable"),
             Cmd::Preview {
                 kind: Kind::Unstable,
-                cost: false
+                cost: true
             }
         );
         assert_eq!(cmd("cleanup --yes --help"), Cmd::Help);

@@ -870,11 +870,7 @@ fn place_row<'a>(cx: &RowCtx<'a>, at: usize, i: &usize) -> Line<'a> {
     }
     let name = format!("  {}", p.title);
     // What the group is, after the count, and only whole.
-    let why = match p.kind {
-        Kind::Config => Some("what you listed or switched on"),
-        Kind::Nixos => Some("what it adds by itself"),
-        _ => None,
-    };
+    let why = p.kind.about();
     let room = super::home::section_room(&name, w);
     if let Some(why) = why.map(|why| format!("{note} · {why}"))
         && why.width() <= room

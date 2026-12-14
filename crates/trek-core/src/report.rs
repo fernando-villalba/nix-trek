@@ -289,6 +289,9 @@ pub struct HolderDoc {
     pub frees_alone_paths: u32,
     pub closure_bytes: u64,
     pub closure_paths: u32,
+    /// Of `closure_bytes`, what other roots keep too, so removing this one
+    /// doesn't free it ("with others" in the app).
+    pub with_others_bytes: u64,
     /// Another root also keeps the target, so these links free nothing.
     pub held_elsewhere: bool,
     pub links: Vec<Root>,
@@ -319,6 +322,7 @@ pub fn holder_doc(l: &Loaded, i: usize) -> HolderDoc {
         frees_alone_paths: h.frees_alone_paths,
         closure_bytes: h.closure_bytes,
         closure_paths: h.closure_paths,
+        with_others_bytes: h.shares_bytes,
         held_elsewhere: h.held_elsewhere,
         links,
     }
@@ -492,6 +496,16 @@ pub struct ImpactDoc {
     pub closure_paths: u32,
     /// `None` for a recipe: Nix writes those itself, so it says nothing.
     pub came_from: Option<CameFromDoc>,
+    /// The name Nix gives it, when nix-trek names it better (`name`).
+    pub nix_name: Option<String>,
+    /// What it is, when its name doesn't say: "a recipe, not the program",
+    /// "a folder's files, copied in".
+    pub what_it_is: Option<&'static str>,
+    /// When it came into the store (Unix seconds).
+    pub added: Option<u64>,
+    /// For files copied in as they were: what fills them, biggest first
+    /// (name, bytes), five at most. Empty otherwise.
+    pub biggest_inside: Vec<(String, u64)>,
     /// Nothing keeps it; gc would delete it.
     pub garbage: bool,
     /// The roots keeping it alive.
@@ -530,6 +544,20 @@ pub fn impact_doc(l: &Loaded, path: u32) -> ImpactDoc {
         size_bytes: l.snapshot.nar_size[path as usize],
         closure_bytes: i.closure_bytes,
         closure_paths: i.closure_paths,
+        nix_name: l
+            .snapshot
+            .renamed(path)
+            .then(|| crate::store::name_of(l.snapshot.base_name(path)).to_string()),
+        what_it_is: l.snapshot.what_it_is(path),
+        added: Some(l.snapshot.registration_time[path as usize])
+            .filter(|&t| t > 0)
+            .map(|t| t as u64),
+        biggest_inside: match l.snapshot.is_files(path) {
+            true => {
+                crate::store::biggest_inside(std::path::Path::new(&l.snapshot.full_path(path)), 5)
+            }
+            false => vec![],
+        },
         came_from: (!l.snapshot.is_derivation(path)).then(|| {
             let c = l.snapshot.came_from(path);
             CameFromDoc {
@@ -1107,6 +1135,10 @@ pub struct GroupDoc {
     /// Running programs using it; every path in the group is used by at
     /// least one of them. Empty when no running program uses it.
     pub running_programs: Vec<HolderRef>,
+    /// Its roots are of two or more kinds (a generation and a dev shell):
+    /// it is in `status`'s shared bucket. False when one kind keeps it all
+    /// (several system generations).
+    pub shared_by_kinds: bool,
 }
 
 /// `nix-trek shared`: shared space, grouped by the exact set of roots that
@@ -1117,8 +1149,10 @@ pub struct SharedDoc {
     pub nix_trek_version: &'static str,
     pub generated_at: u64,
     pub provenance: Provenance,
-    pub shared_bytes: u64,
-    pub shared_paths: u32,
+    /// What two or more roots keep, of any kind: more than `status`'s
+    /// `shared_bytes`, which counts what two or more kinds of root keep.
+    pub kept_together_bytes: u64,
+    pub kept_together_paths: u32,
     /// Biggest first.
     pub groups: Vec<GroupDoc>,
     pub limits: Vec<Limit>,
@@ -1133,6 +1167,7 @@ pub fn group_doc(l: &Loaded, sh: &crate::sharing::Sharing, i: usize) -> GroupDoc
         kept_by_summary: describe_group(l, sh, i),
         kept_by: sh.holders(i).iter().map(|h| holder_ref(l, h)).collect(),
         running_programs: sh.running(i).iter().map(|h| holder_ref(l, h)).collect(),
+        shared_by_kinds: l.analysis.mask[g.biggest as usize].count_ones() > 1,
     }
 }
 
@@ -1142,8 +1177,8 @@ pub fn shared_doc(l: &Loaded, s: &crate::sharing::Sharing) -> SharedDoc {
         nix_trek_version: VERSION,
         generated_at: now(),
         provenance: provenance(l),
-        shared_bytes: s.shared_bytes,
-        shared_paths: s.shared_paths,
+        kept_together_bytes: s.shared_bytes,
+        kept_together_paths: s.shared_paths,
         groups: (0..s.groups.len()).map(|g| group_doc(l, s, g)).collect(),
         limits: limits(l),
     }

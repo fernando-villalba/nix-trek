@@ -1919,11 +1919,7 @@ impl App {
     pub fn inside_of(&mut self, path: u32) -> Option<&Vec<(String, u64)>> {
         let d = self.data.as_ref()?;
         let s = &d.snapshot;
-        // Files put in the store as they were, not a build: a project's
-        // code, a download, a config. Their name rarely says what's in them.
-        let files = matches!(s.came_from(path), trek_core::store::CameFrom::Files)
-            || s.base_name(path).ends_with("-source");
-        if !files || s.is_derivation(path) {
+        if !s.is_files(path) {
             return None;
         }
         if let std::collections::hash_map::Entry::Vacant(e) = self.inside.entry(path) {

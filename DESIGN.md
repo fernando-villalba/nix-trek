@@ -1080,6 +1080,21 @@ says the same in its "only via" column, a Nix closure is mostly shared so
 the tree was one level and a grey "+28 smaller", and its slivers said less
 than the treemap's named boxes. The needs page keeps the treemap.
 
+### The CLI says what the app says (2026-12-14)
+
+An audit found the commands behind the app; brought in step, all at once:
+`shared` is "KEPT TOGETHER, BY WHICH ROOTS", every group, each coloured by
+its state (green: one kind of root; yellow: several, as `status` counts
+shared), with `shared_by_kinds` and `kept_together_bytes` in its JSON;
+`roots` gives running programs' total and splits them as the app does,
+lists every root, and says "with others"; `why`, `impact` and `needs` list
+everything rather than "… and N more"; `impact` says what a path is, when
+it was added and what fills a folder; `installed` says what each group is;
+`config` prints names whole; `preview` works out the cost unless
+`--no-cost`, so it lists all an update changes, as compare does, the two
+sharing their printing. Only `find` stays short: ranked results, as in the
+app. CLAUDE.md now says the engine decides and the faces lay out.
+
 ### How it grew (2026-12-14)
 
 On the generations page, with a generation selected, the map's pane is
@@ -1312,7 +1327,7 @@ nix-trek                         the full-screen app
 nix-trek status [--watch]        the store at a glance: size, kept, shared, garbage, warnings
 nix-trek installed               what is installed, and who asked for it
 nix-trek find <words>            search the store and all of nixpkgs, and how to get what it finds
-nix-trek preview [--rebuild|--release|--unstable] [--cost]
+nix-trek preview [--rebuild|--release|--unstable] [--no-cost]
                                  what an update would change
 nix-trek compare <a> [<b>]       what differs between two generations
 nix-trek cleanup                 what a cleanup would delete; asks before doing it

@@ -135,7 +135,7 @@ Every GC root, grouped by the store path it keeps alive.
       "category": "system_generations",
       "description": "system, generation 3 (current system)",
       "frees_alone_bytes": 137363456, "frees_alone_paths": 67,
-      "closure_bytes": 1181116006, "closure_paths": 555,
+      "closure_bytes": 1181116006, "closure_paths": 555, "with_others_bytes": 1043752550,
       "held_elsewhere": false,
       "links": [
         {"link": "/nix/var/nix/profiles/system-3-link", "target": "/nix/store/w27g…",
@@ -156,6 +156,7 @@ Every GC root, grouped by the store path it keeps alive.
 | `frees_alone_*` | what gc could delete if **every** link in `links` were removed. Removing only some of them frees nothing |
 | `closure_*` | the target plus everything it refers to |
 | `unresolved` | roots whose target isn't in the store: a running program's (`running_program`) is something Nix is building or fetching right now; any other is a stale link |
+| `with_others_bytes` | of `closure_bytes`, what other roots keep too, so removing this one doesn't free it |
 | `held_elsewhere` | another root also keeps the target, so these links free nothing |
 | `links[].kind` | `system_generation`, `current_system`, `booted_system`, `profile_generation`, `channels_generation`, `home_manager_generation`, `current_home` (Home Manager's own root for the generation in use), `build_result`, `dev_shell`, `running_program`, `nix_cache`, `other` |
 | `links[].generation`, `links[].profile` | for a generation's link: its number, and for a profile's or channels' generation, which profile, in words: `your profile`, `root's channels`, `default (system-wide)`, or its folder (`~/dev/profile`) |
@@ -180,6 +181,7 @@ argument can be a store path, a path inside one, a symlink into the store
   "size_bytes": 115343360,
   "closure_bytes": 199229440, "closure_paths": 22,
   "came_from": {"kind": "cache", "cache": "cache.nixos.org"},
+  "nix_name": null, "what_it_is": null, "added": 1796000000, "biggest_inside": [],
   "garbage": false,
   "held_by": [ { "description": "system, generation 3 (current system)", "…": "a holder, as in roots" } ],
   "direct_users": [ {"path": "/nix/store/…-git-2.51.2", "name": "git-2.51.2", "size_bytes": 56540160} ],
@@ -204,6 +206,14 @@ machine), `files` (put in the store as they are) or `copied` (unsigned, and
 not from here: what came with an installer or a machine image, say).
 `came_from` is `null` for a recipe (`.drv`): Nix writes those itself, so
 how it got here says nothing.
+
+`nix_name` is the name Nix gives it when nix-trek shows a better one in
+`name` (`null` otherwise). `what_it_is` says what it is when its name
+doesn't: `a recipe, not the program`, `the recipes for every package`,
+`a folder's files, copied in`. `added` is when it came into the store.
+`biggest_inside`, for files put in the store as they were (a project's
+code, a download), is what fills them: `[name, bytes]`, biggest first,
+five at most.
 
 Each entry in `commands` is what the TUI's `c` dialog shows: `command`
 (null when Nix has nothing close), `note`, `what` (one sentence), `parts`
@@ -394,7 +404,7 @@ your config against it. `--release` previews the newest NixOS release
 instead, and `--unstable` NixOS unstable. `--rebuild` previews a rebuild
 with the nixpkgs you have, so what your own edits would change: it compares
 with what is running, and downloads only what your edited config needs
-that isn't on this machine yet. `--cost` fills in `cost`: what
+that isn't on this machine yet. Unless `--no-cost`, it fills in `cost`: what
 it would take.
 
 ```json
@@ -435,8 +445,8 @@ it would take.
 | `changes[].origin` | what asks for it, as in `installed`; `null` when that isn't known |
 | `changes[].yours` | your config asks for it; `null` when that isn't known |
 | `same`, `yours_same` | packages that stay as they are |
-| `cost` | with `--cost`; otherwise `null` |
-| `cost_error` | why `cost` is `null` although `--cost` asked for it: it couldn't be worked out, or there is nothing to work out (your config wouldn't build, or gives what is running). The preview is still there. Otherwise `null` |
+| `cost` | unless `--no-cost`; then `null` |
+| `cost_error` | why `cost` is `null` although it was asked for: it couldn't be worked out, or there is nothing to work out (your config wouldn't build, or gives what is running). The preview is still there. Otherwise `null` |
 | `cost.disk_bytes` | the download, unpacked |
 | `cost.after_cleanup_bytes` | about how much of that is left once old generations are deleted and cleaned up; `null` for `--rebuild` |
 | `cost.sources` | what Nix would get from elsewhere than a cache, by name (a program's own download, source code to compile); its size isn't known until it's fetched, so `download_bytes` and `disk_bytes` leave it out |
@@ -486,7 +496,7 @@ new one, or the old when it went. Piped as text its kind is `dependency`.
 needs (git brings gettext), biggest first, each a change like this one with
 `bytes`, what its paths that came or went take; `was_there` is `true` for one new as yours that
 was on disk already, there for something else. `rebuilt_names` lists the packages
-`rebuilt` counts. `more`, between generations (and in an update's preview, with `--cost`), lists everything else
+`rebuilt` counts. `more`, between generations (and in an update's preview, unless `--no-cost`), lists everything else
 `nix store diff-closures` does, as changes: what has no version (unit
 files, wrappers, scripts) and the systems themselves.
 
@@ -610,7 +620,7 @@ The sharing map: space several roots keep together, grouped by exactly which roo
 {
   "schema": 1, "nix_trek_version": "0.1.0", "generated_at": 1796899696,
   "provenance": {"…": "as in status"},
-  "shared_bytes": 1610612736, "shared_paths": 2417,
+  "kept_together_bytes": 1610612736, "kept_together_paths": 2417,
   "groups": [
     {"biggest": {"path": "/nix/store/…-systemd-258.7", "name": "systemd-258.7", "size_bytes": 60000000},
      "bytes": 368050176, "paths": 134,
@@ -618,7 +628,8 @@ The sharing map: space several roots keep together, grouped by exactly which roo
      "kept_by": [{"target": "/nix/store/…-nixos-system-…", "category": "system_generations",
                   "description": "system, generation 6 (current system)"}],
      "running_programs": [{"target": "/nix/store/…-systemd-258.7", "category": "running_programs",
-                           "description": "systemd-258.7 (in use)"}]}
+                           "description": "systemd-258.7 (in use)"}],
+     "shared_by_kinds": true}
   ],
   "limits": []
 }
@@ -634,9 +645,12 @@ are paths only running programs keep: when two or more programs share
 them, they are in no program's `frees_alone` either, and are freed only
 once all of those programs have stopped.
 
-`shared_bytes` here is what two or more *roots* keep. In `status` it's what
-two or more *kinds* of root keep, so it's less: four system generations are
-one kind.
+`kept_together_bytes` is what two or more *roots* keep. `status`'s
+`shared_bytes` is what two or more *kinds* of root keep, so it's less:
+four system generations are one kind. `shared_by_kinds` says which a group
+is: `true` when its roots are of two or more kinds (it's in status's
+shared bucket), `false` when one kind keeps it all. Piped as text, the
+last column says the same: `shared` or `kept`.
 
 ## `nix-trek settings --json`
 
@@ -670,7 +684,8 @@ $ nix-trek roots | sort -n | tail -3
 137363456	1181116006	system_generations	/nix/store/w27g…	system, generation 3 (current system)
 ```
 
-Fields: frees-alone bytes, closure bytes, category, target, description.
+Fields: frees-alone bytes, closure bytes, category, target, description,
+and what other roots keep too of its closure (bytes, "with others").
 
 `nix-trek installed` piped: group kind, name, version, bytes (its own
 paths), where it comes from, path, and what it takes up with what only it
@@ -679,15 +694,18 @@ needs (as the app shows, and the text under "takes up").
 `nix-trek find` piped: `store`, name, path; or `nixpkgs`, name to install
 it by, version, the command that matched, description.
 
-`nix-trek preview` piped: package, version now, version after, `yours` or
-`nixos` (empty when that isn't known); a package without a version says
-`added` or `removed` instead. Then services and files as `compare` has
+`nix-trek preview` piped: package, version now, version after, `yours`,
+`nixos` or `dependency` (empty when that isn't known); a package without a
+version says `added` or `removed` instead. As `compare` has them, then:
+`brought by <package>`, `rebuilt` and `store` lines, so that (with the cost
+worked out, as it is unless `--no-cost`) every line `nix store
+diff-closures` would print for the update is a line here. Then services and files as `compare` has
 them, `kernel` (before, after), for a flake updated each input it would
 move (name, when its commit was made before and after, kind `input`),
 what NixOS would newly warn about
 (`warning`) and why it wouldn't build (`problem`), each with its text
 first, a line of kind `other` when something would change that nix-trek
-can't name, and with `--cost` the lines of kind `cost` (`download_bytes`
+can't name, and (unless `--no-cost`) the lines of kind `cost` (`download_bytes`
 and `disk_bytes`, the number in the third column) and the packages it
 would `compile` and the `source` it would fetch, by name. Nothing at all means nothing
 would change. stderr says what it
@@ -698,9 +716,13 @@ whether your release gets no more updates and which newer one is out.
 `nix-trek config` piped: file, line, setting, its value, and why it seems
 to do nothing (empty when it doesn't).
 
-`nix-trek compare` piped: name, before, after, `package`, `service`,
-`file` or `kernel`. Something added or removed without a version says
-`added` or `removed` in its column.
+`nix-trek compare` piped: name, before, after, then its kind: `package`,
+`dependency`, `brought by <package>` (needed by that package alone, came
+or went with it), `rebuilt` (same version, a new copy; no versions),
+`store` (what has no version: unit files, wrappers, the systems),
+`service`, `file` or `kernel`. Something added or removed without a
+version says `added` or `removed` in its column. With these, every line
+`nix store diff-closures` prints is a line here.
 
 `nix-trek status` piped: a name and a number; then `bucket`, its name, bytes
 and paths.
@@ -708,7 +730,9 @@ and paths.
 `nix-trek why` piped: `path`, `garbage`, then `kept_by` (target,
 description), `route` (path) and `used_by` (path) lines. `impact` piped:
 `path`, `size_bytes`, `closure_bytes`, `garbage`,
-`frees_if_holders_removed_bytes`, `came_from` when known, then `held_by`
+`frees_if_holders_removed_bytes`, `came_from` when known, `nix_name`,
+`what_it_is`, `added` (Unix seconds) and `inside` (bytes, name) lines when
+there is something to say, then `held_by`
 (target, description) and `used_by` (path) lines; its `used_by` are the
 kept users only.
 
@@ -723,8 +747,11 @@ With `--build`: `path`, `recipe`, then one line per input (`recipe` or
 `nix-trek cleanup` piped: lines that start with `frees` (bytes, paths),
 `step` (what, command), `project` (folder, an empty column, `goes` or
 `could_go`, made, frees-alone bytes) or `generation` (profile, number,
-`goes`, `could_go` or `stays`, created, frees-alone bytes). The empty column
-keeps a project's columns in line with a generation's.
+`goes`, `could_go` or `stays`, created, frees-alone bytes), each
+generation's followed by its `loses` lines (profile, number, `package` or
+`setting`, name, the versions that go). The empty column keeps a
+project's columns in line with a generation's.
 
 `nix-trek shared` piped: group bytes, path count, biggest path, kept-by
-summary.
+summary, and `shared` (kept by two or more kinds of root) or `kept` (one
+kind).

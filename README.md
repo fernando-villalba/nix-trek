@@ -49,7 +49,7 @@ nix run github:fernando-villalba/nix-trek -- status  # one screen of text
 | `nix-trek installed` | what is installed, and who asked for it: you, or NixOS by itself |
 | `nix-trek find <words>` | which package is it, and how do I get it? (`--update` gets the latest list of nixpkgs) |
 | `nix-trek compare 3 5` | what differs between two generations |
-| `nix-trek preview` | what an update would change, without making it (`--release`: the newest NixOS; `--unstable`: unstable; `--rebuild`: just your own edits; `--cost`: also what to download and compile) |
+| `nix-trek preview` | what an update would change, without making it (`--release`: the newest NixOS; `--unstable`: unstable; `--rebuild`: just your own edits; `--no-cost`: skip what to download and compile, quicker) |
 | `nix-trek cleanup` | what a cleanup would delete; it asks before doing it (`--projects`: also what your projects built; `--older-than 30d`: old generations too) |
 | `nix-trek roots` | every GC root and what it frees alone |
 | `nix-trek shared` | space several roots keep together, grouped by exactly which roots |
@@ -84,8 +84,9 @@ Searching nixpkgs takes a list of what is in it, which nix-trek downloads
 again after a week. With it comes, from github.com (nix-community's
 nix-index-database), which commands each package gives you.
 Opening "next" asks channels.nixos.org what the latest nixpkgs is, and a
-preview has Nix download it; `--cost` has Nix ask its binary cache
-(cache.nixos.org, usually) what is ready-made there. Reading your config
+preview has Nix download it, then asks its binary cache (cache.nixos.org,
+usually) what is ready-made there and what each of those refers to
+(`--no-cost` skips that). Reading your config
 lets Nix download what it needs that isn't on this machine yet, as a
 rebuild would. Nothing else goes over the network.
 

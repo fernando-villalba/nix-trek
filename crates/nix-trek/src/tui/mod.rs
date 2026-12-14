@@ -4952,8 +4952,8 @@ mod tests {
         assert!(s.contains("WHAT CHANGED"), "{s}");
         assert!(s.contains("firefox 145.0 → 146.0"), "{s}");
         assert!(s.contains("what changed"), "{s}");
-        // And the map under the list is of what it needs.
-        assert!(s.contains("needs"), "{s}");
+        // And beside the list, how its profile grew.
+        assert!(s.contains("how it grew"), "{s}");
     }
 
     #[test]

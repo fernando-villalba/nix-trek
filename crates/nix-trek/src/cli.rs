@@ -340,12 +340,13 @@ pub fn roots(l: &Loaded, p: &Painter, plain: bool) -> String {
             let cat = serde_json::to_value(h.category).unwrap();
             let _ = writeln!(
                 o,
-                "{}\t{}\t{}\t{}\t{}",
+                "{}\t{}\t{}\t{}\t{}\t{}",
                 h.frees_alone_bytes,
                 h.closure_bytes,
                 cat.as_str().unwrap(),
                 l.snapshot.full_path(h.target),
-                report::describe_holder(l, i)
+                report::describe_holder(l, i),
+                h.shares_bytes
             );
         }
         return o;
@@ -369,9 +370,10 @@ pub fn roots(l: &Loaded, p: &Painter, plain: bool) -> String {
         p.paint(
             Token::Muted,
             format!(
-                "{}  {}  {}",
+                "{}  {}  {}  {}",
                 rpad("frees alone", 11),
                 rpad("with deps", 9),
+                rpad("with others", 11),
                 "root"
             )
         )
@@ -385,16 +387,16 @@ pub fn roots(l: &Loaded, p: &Painter, plain: bool) -> String {
         }
         let _ = writeln!(o);
         let _ = writeln!(o, "{}", p.paint(Token::Heading, cat.label()));
-        let show = if cat == Category::RunningPrograms {
-            8
-        } else {
-            usize::MAX
-        };
-        for &i in hs.iter().take(show) {
+        let line = |o: &mut String, i: usize| {
             let h = &a.holders[i];
             let desc = report::describe_holder(l, i);
             let current = h.roots.iter().any(|&r| l.roots[r].current);
-            let tok = if current { Token::Current } else { Token::Live };
+            // As the app: one another root keeps too is dim, it frees nothing.
+            let tok = match (current, h.held_elsewhere) {
+                (true, _) => Token::Current,
+                (false, true) => Token::Muted,
+                (false, false) => Token::Live,
+            };
             let note = if h.held_elsewhere {
                 p.paint(Token::Muted, "  also kept by another root")
             } else if h.roots.len() > 1 {
@@ -410,27 +412,44 @@ pub fn roots(l: &Loaded, p: &Painter, plain: bool) -> String {
             };
             let _ = writeln!(
                 o,
-                "{}  {}  {} {}{}",
+                "{}  {}  {}  {} {}{}",
                 rpad(&bytes(h.frees_alone_bytes), 11),
                 rpad(&bytes(h.closure_bytes), 9),
+                rpad(&bytes(h.shares_bytes), 11),
                 p.paint(tok, "◆"),
                 desc,
                 note
             );
+        };
+        if cat != Category::RunningPrograms {
+            for &i in &hs {
+                line(&mut o, i);
+            }
+            continue;
         }
-        if hs.len() > show {
-            let _ = writeln!(
-                o,
-                "{}",
-                p.paint(
-                    Token::Muted,
-                    format!(
-                        "{}  … and {} more (--json lists all)",
-                        " ".repeat(22),
-                        hs.len() - show
-                    )
-                )
+        // As the app: one at a time most free nothing; what they share,
+        // they free together, once they stop.
+        if let Some(st) = a.categories.iter().find(|st| st.category == cat) {
+            let said = format!(
+                "all together: {}, freed once they stop (a reboot does it)",
+                bytes(st.only_bytes)
             );
+            let _ = writeln!(o, "{}", p.paint(Token::Muted, said));
+        }
+        let (alone, kept): (Vec<usize>, Vec<usize>) =
+            hs.iter().partition(|&&i| !a.holders[i].held_elsewhere);
+        for (title, list) in [
+            ("keep something no other root does", alone),
+            ("also kept by other roots: stopping one frees nothing", kept),
+        ] {
+            if list.is_empty() {
+                continue;
+            }
+            let title = format!("{title} · {}", count(list.len() as u64));
+            let _ = writeln!(o, "{}", p.paint(Token::Muted, title));
+            for i in list {
+                line(&mut o, i);
+            }
         }
     }
     // A running program's: Nix keeps what it is building or fetching before
@@ -580,6 +599,10 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
                     Some(false) => "nixos",
                     None => "",
                 };
+                let yours = match c.dependency {
+                    true => "dependency",
+                    false => yours,
+                };
                 let _ = writeln!(o, "{}\t{old}\t{new}\t{yours}", c.name);
             }
             for s in preview.rebuild.iter().flat_map(|r| &r.pieces) {
@@ -613,11 +636,20 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
                 for n in &c.sources {
                     let _ = writeln!(o, "{n}\t\t\tsource");
                 }
-                for c in &c.dependencies {
-                    let (old, new) = plain_versions(c);
-                    let _ = writeln!(o, "{}\t{old}\t{new}\tdependency", c.name);
+                // Made whole, the preview's own lines say these.
+                if c.whole.is_none() {
+                    for c in &c.dependencies {
+                        let (old, new) = plain_versions(c);
+                        let _ = writeln!(o, "{}\t{old}\t{new}\tdependency", c.name);
+                    }
                 }
             }
+            plain_brought_rebuilt_more(
+                &mut o,
+                &preview.changes,
+                &preview.rebuilt_names,
+                &preview.more,
+            );
         }
         return o;
     }
@@ -701,10 +733,11 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
         }
         let said: std::collections::BTreeSet<&str> =
             preview.changes.iter().map(|c| c.name.as_str()).collect();
+        // Made whole, the preview lists these itself, under its packages.
         let more: Vec<_> = c
             .dependencies
             .iter()
-            .filter(|u| !said.contains(u.name.as_str()))
+            .filter(|u| c.whole.is_none() && !said.contains(u.name.as_str()))
             .collect();
         if !more.is_empty() {
             let w = more
@@ -718,7 +751,7 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
                 let _ = writeln!(o, "{}", change_line(u, p, w));
             }
         }
-        if c.rebuilt > 0 {
+        if c.rebuilt > 0 && c.whole.is_none() {
             let n = plural(c.rebuilt as u64, "package", "packages");
             let _ = writeln!(
                 o,
@@ -746,16 +779,30 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
         let mut all = preview
             .changes
             .iter()
-            .filter(|c| c.yours == yours)
+            .filter(|c| c.yours == yours && !c.dependency)
             .peekable();
         let known = preview.changes.iter().any(|c| c.yours.is_some());
         if all.peek().is_some() && known {
             let _ = writeln!(o, "{}", p.paint(Token::Muted, title));
         }
         for c in all {
-            let _ = writeln!(o, "{}", change_line(c, p, w));
+            change_and_brought(&mut o, c, p, w);
         }
     }
+    // What the packages need, at any depth, once the cost made it whole.
+    let under: Vec<_> = preview.changes.iter().filter(|c| c.dependency).collect();
+    if !under.is_empty() {
+        let _ = writeln!(o, "{}", p.paint(Token::Muted, "everything else"));
+        for c in under {
+            change_and_brought(&mut o, c, p, w);
+        }
+    }
+    let rebuilt = (
+        preview.rebuilt,
+        preview.rebuilt_bytes,
+        &preview.rebuilt_names[..],
+    );
+    rebuilt_and_more(&mut o, p, w, rebuilt, &preview.more);
     for (kind, title) in [
         (PieceKind::Service, "services"),
         (PieceKind::File, "files in /etc"),
@@ -939,6 +986,75 @@ fn plain_piece(s: &Piece) -> String {
 }
 
 /// What differs between two generations.
+/// A change, then what came or went with it alone, each under it: a
+/// terminal has no folds, so all of it. Compare and preview alike.
+fn change_and_brought(o: &mut String, c: &trek_core::update::Change, p: &Painter, w: usize) {
+    let _ = writeln!(o, "{}", change_line(c, p, w));
+    if c.brought.is_empty() {
+        return;
+    }
+    let n = c.brought.len();
+    let total: u64 = c.brought.iter().filter_map(|b| b.bytes).sum();
+    let said = match c.new {
+        Some(_) => format!("{n} more it needs, {}", bytes(total)),
+        None => format!("{n} it needed, gone with it, {}", bytes(total)),
+    };
+    let _ = writeln!(o, "      {}", p.paint(Token::Muted, said));
+    for b in &c.brought {
+        let _ = writeln!(o, "    {}", change_line(b, p, w));
+    }
+}
+
+/// What was rebuilt at the same version, by name, and what has no version
+/// (`more`): the rest of what `nix store diff-closures` lists.
+fn rebuilt_and_more(
+    o: &mut String,
+    p: &Painter,
+    w: usize,
+    (rebuilt, rebuilt_bytes, names): (usize, u64, &[String]),
+    more: &[trek_core::update::Change],
+) {
+    if rebuilt > 0 {
+        let said = format!(
+            "rebuilt at the same version: {}, {} new",
+            plural(rebuilt as u64, "package", "packages"),
+            bytes(rebuilt_bytes)
+        );
+        let _ = writeln!(o, "{}", p.paint(Token::Muted, said));
+        let _ = writeln!(o, "  {}", names.join(", "));
+    }
+    if !more.is_empty() {
+        let said = format!("{} more store changes, without versions", more.len());
+        let _ = writeln!(o, "{}", p.paint(Token::Muted, said));
+        for c in more {
+            let _ = writeln!(o, "{}", change_line(c, p, w));
+        }
+    }
+}
+
+/// The same, piped: a line each, of kind `brought by X`, `rebuilt`,
+/// `store`.
+fn plain_brought_rebuilt_more(
+    o: &mut String,
+    changes: &[trek_core::update::Change],
+    names: &[String],
+    more: &[trek_core::update::Change],
+) {
+    for c in changes {
+        for b in &c.brought {
+            let (old, new) = plain_versions(b);
+            let _ = writeln!(o, "{}\t{old}\t{new}\tbrought by {}", b.name, c.name);
+        }
+    }
+    for n in names {
+        let _ = writeln!(o, "{n}\t\t\trebuilt");
+    }
+    for c in more {
+        let (old, new) = plain_versions(c);
+        let _ = writeln!(o, "{}\t{old}\t{new}\tstore", c.name);
+    }
+}
+
 pub fn compare(doc: &report::CompareDoc, p: &Painter, plain: bool) -> String {
     let mut o = String::new();
     if plain {
@@ -950,19 +1066,8 @@ pub fn compare(doc: &report::CompareDoc, p: &Painter, plain: bool) -> String {
                 "package"
             };
             let _ = writeln!(o, "{}\t{old}\t{new}\t{kind}", c.name);
-            // What came, or went, with it alone: each a line of its own.
-            for b in &c.brought {
-                let (old, new) = plain_versions(b);
-                let _ = writeln!(o, "{}\t{old}\t{new}\tbrought by {}", b.name, c.name);
-            }
         }
-        for n in &doc.rebuilt_names {
-            let _ = writeln!(o, "{n}\t\t\trebuilt");
-        }
-        for c in &doc.more {
-            let (old, new) = plain_versions(c);
-            let _ = writeln!(o, "{}\t{old}\t{new}\tstore", c.name);
-        }
+        plain_brought_rebuilt_more(&mut o, &doc.changes, &doc.rebuilt_names, &doc.more);
         for s in &doc.pieces {
             let _ = writeln!(o, "{}", plain_piece(s));
         }
@@ -998,48 +1103,17 @@ pub fn compare(doc: &report::CompareDoc, p: &Painter, plain: bool) -> String {
     if !here.is_empty() {
         let _ = writeln!(o, "{}", p.paint(Token::Muted, "packages"));
     }
-    // Each with what came, or went, with it alone, under it: a terminal
-    // has no folds, so all of it.
-    let with_brought = |o: &mut String, c: &trek_core::update::Change| {
-        let _ = writeln!(o, "{}", change_line(c, p, w));
-        if !c.brought.is_empty() {
-            let n = c.brought.len();
-            let total: u64 = c.brought.iter().filter_map(|b| b.bytes).sum();
-            let said = match c.new {
-                Some(_) => format!("{n} more it needs, {}", bytes(total)),
-                None => format!("{n} it needed, gone with it, {}", bytes(total)),
-            };
-            let _ = writeln!(o, "      {}", p.paint(Token::Muted, said));
-            for b in &c.brought {
-                let _ = writeln!(o, "    {}", change_line(b, p, w));
-            }
-        }
-    };
     for c in &here {
-        with_brought(&mut o, c);
+        change_and_brought(&mut o, c, p, w);
     }
     if !under.is_empty() {
         let _ = writeln!(o, "{}", p.paint(Token::Muted, "everything else"));
     }
     for c in &under {
-        with_brought(&mut o, c);
+        change_and_brought(&mut o, c, p, w);
     }
-    if doc.rebuilt > 0 {
-        let said = format!(
-            "rebuilt at the same version: {}, {} new",
-            plural(doc.rebuilt as u64, "package", "packages"),
-            bytes(doc.rebuilt_bytes)
-        );
-        let _ = writeln!(o, "{}", p.paint(Token::Muted, said));
-        let _ = writeln!(o, "  {}", doc.rebuilt_names.join(", "));
-    }
-    if !doc.more.is_empty() {
-        let said = format!("{} more store changes, without versions", doc.more.len());
-        let _ = writeln!(o, "{}", p.paint(Token::Muted, said));
-        for c in &doc.more {
-            let _ = writeln!(o, "{}", change_line(c, p, w));
-        }
-    }
+    let rebuilt = (doc.rebuilt, doc.rebuilt_bytes, &doc.rebuilt_names[..]);
+    rebuilt_and_more(&mut o, p, w, rebuilt, &doc.more);
     for (kind, title) in [
         (PieceKind::Service, "services"),
         (PieceKind::File, "files in /etc"),
@@ -1128,7 +1202,8 @@ pub fn config(doc: &report::ConfigDoc, p: &Painter, plain: bool) -> String {
                 }
                 _ => {}
             }
-            let _ = writeln!(o, "  {}  {value}", pad(&ellipsize(&s.name, w), w));
+            // Whole: two settings cut in the middle can't be told apart.
+            let _ = writeln!(o, "  {}  {value}", pad(&s.name, w));
         }
     }
     if let Some(e) = c.problem.as_ref().filter(|_| !plain) {
@@ -1422,7 +1497,10 @@ pub fn installed(doc: &report::InstalledDoc, p: &Painter, plain: bool) -> String
         if n > 0 {
             o.push('\n');
         }
-        let what = plural(g.packages.len() as u64, "package", "packages");
+        let mut what = plural(g.packages.len() as u64, "package", "packages");
+        if let Some(about) = g.kind.about() {
+            what.push_str(&format!(" · {about}"));
+        }
         let _ = writeln!(
             o,
             "{}  {}",
@@ -1458,15 +1536,25 @@ pub fn installed(doc: &report::InstalledDoc, p: &Painter, plain: bool) -> String
 
 pub fn shared(l: &Loaded, sh: &Sharing, p: &Painter, plain: bool) -> String {
     let mut o = String::new();
+    // Shared, as everywhere: kept by two or more kinds of root. A group of
+    // one kind's roots (several system generations) is kept, not shared.
+    let state = |g: &trek_core::sharing::Group| match l.analysis.mask[g.biggest as usize]
+        .count_ones()
+        > 1
+    {
+        true => "shared",
+        false => "kept",
+    };
     if plain {
         for (i, g) in sh.groups.iter().enumerate() {
             let _ = writeln!(
                 o,
-                "{}\t{}\t{}\t{}",
+                "{}\t{}\t{}\t{}\t{}",
                 g.bytes,
                 g.paths,
                 l.snapshot.full_path(g.biggest),
-                report::describe_group(l, sh, i)
+                report::describe_group(l, sh, i),
+                state(g)
             );
         }
         return o;
@@ -1474,7 +1562,7 @@ pub fn shared(l: &Loaded, sh: &Sharing, p: &Painter, plain: bool) -> String {
     let _ = writeln!(
         o,
         "{}  {}",
-        p.paint(Token::Heading, "SHARED BY TWO OR MORE ROOTS"),
+        p.paint(Token::Heading, "KEPT TOGETHER, BY WHICH ROOTS"),
         p.paint(
             Token::Muted,
             format!(
@@ -1484,14 +1572,6 @@ pub fn shared(l: &Loaded, sh: &Sharing, p: &Painter, plain: bool) -> String {
             )
         )
     );
-    const SHOW: usize = 20;
-    let names: Vec<String> = sh
-        .groups
-        .iter()
-        .take(SHOW)
-        .map(|g| report::group_name(l, g))
-        .collect();
-    let name_w = names.iter().map(|n| n.width()).max().unwrap_or(0).min(36);
     if sh.groups.is_empty() {
         let _ = writeln!(o, "no store path is kept by more than one root");
     } else {
@@ -1501,35 +1581,28 @@ pub fn shared(l: &Loaded, sh: &Sharing, p: &Painter, plain: bool) -> String {
             p.paint(
                 Token::Muted,
                 format!(
-                    "{}  {}  kept by",
+                    "{}  {}    kept by · its biggest path",
                     rpad("size", 9),
-                    pad("  group", name_w + 2)
+                    rpad("paths", 7)
                 )
             )
         );
     }
-    for (i, name) in names.iter().enumerate() {
+    // Every group, named by who keeps it, as the app does; its biggest
+    // path after. Its square in its state's colour.
+    for (i, g) in sh.groups.iter().enumerate() {
+        let colour = match state(g) {
+            "shared" => Token::Shared,
+            _ => Token::Live,
+        };
         let _ = writeln!(
             o,
-            "{}  {} {}  {}",
-            rpad(&bytes(sh.groups[i].bytes), 9),
-            p.paint(Token::Shared, "■"),
-            pad(&ellipsize(name, name_w), name_w),
-            report::describe_group(l, sh, i)
-        );
-    }
-    if sh.groups.len() > SHOW {
-        let _ = writeln!(
-            o,
-            "{}",
-            p.paint(
-                Token::Muted,
-                format!(
-                    "{}  … and {} more (--json lists all)",
-                    " ".repeat(9),
-                    sh.groups.len() - SHOW
-                )
-            )
+            "{}  {}  {} {}  {}",
+            rpad(&bytes(g.bytes), 9),
+            rpad(&count(g.paths as u64), 7),
+            p.paint(colour, "■"),
+            report::describe_group(l, sh, i),
+            p.paint(Token::Muted, format!("· {}", report::group_name(l, g)))
         );
     }
     let _ = writeln!(o);
@@ -1539,7 +1612,8 @@ pub fn shared(l: &Loaded, sh: &Sharing, p: &Painter, plain: bool) -> String {
         p.paint(
             Token::Muted,
             "Each group is kept by exactly those roots: removing all of them, and nothing else, frees it\n\
-             (once any running programs among them exit)."
+             (once any running programs among them exit). ■ green: one kind of root keeps it; yellow: several kinds,\n\
+             as status counts shared."
         )
     );
     let _ = writeln!(o, "{}", shown(p, &commands::shared_groups()));
@@ -1563,6 +1637,18 @@ pub fn impact(l: &Loaded, id: u32, p: &Painter, plain: bool) -> String {
         if d.came_from.is_some() {
             let _ = writeln!(o, "came_from\t{}", l.snapshot.came_from(id).describe());
         }
+        if let Some(n) = &d.nix_name {
+            let _ = writeln!(o, "nix_name\t{n}");
+        }
+        if let Some(w) = d.what_it_is {
+            let _ = writeln!(o, "what_it_is\t{w}");
+        }
+        if let Some(a) = d.added {
+            let _ = writeln!(o, "added\t{a}");
+        }
+        for (name, size) in &d.biggest_inside {
+            let _ = writeln!(o, "inside\t{size}\t{name}");
+        }
         for h in &d.held_by {
             let _ = writeln!(o, "held_by\t{}\t{}", h.target, h.description);
         }
@@ -1584,9 +1670,35 @@ pub fn impact(l: &Loaded, id: u32, p: &Painter, plain: bool) -> String {
         bytes(d.closure_bytes),
         plural(d.closure_paths as u64, "path", "paths")
     );
+    if let Some(n) = &d.nix_name {
+        let _ = writeln!(o, "Nix calls it: {n}");
+    }
+    if let Some(w) = d.what_it_is {
+        let _ = writeln!(o, "what it is: {w}");
+    }
+    if let Some(a) = d.added {
+        let _ = writeln!(
+            o,
+            "added: {}",
+            ago(trek_core::load::now().saturating_sub(a))
+        );
+    }
     if d.came_from.is_some() {
         let from = l.snapshot.came_from(id).describe();
         let _ = writeln!(o, "came from: {from}");
+    }
+    if !d.biggest_inside.is_empty() {
+        let _ = writeln!(o, "{}", p.paint(Token::Muted, "biggest inside"));
+        let w = d
+            .biggest_inside
+            .iter()
+            .map(|(n, _)| n.width())
+            .max()
+            .unwrap_or(0)
+            .min(40);
+        for (name, size) in &d.biggest_inside {
+            let _ = writeln!(o, "  {}  {}", pad(&ellipsize(name, w), w), bytes(*size));
+        }
     }
     let _ = writeln!(o);
     if d.garbage {
@@ -1607,15 +1719,8 @@ pub fn impact(l: &Loaded, id: u32, p: &Painter, plain: bool) -> String {
                 )
             )
         );
-        for h in d.held_by.iter().take(12) {
+        for h in &d.held_by {
             let _ = writeln!(o, "  {} {}", p.paint(Token::Live, "◆"), h.description);
-        }
-        if d.held_by.len() > 12 {
-            let _ = writeln!(
-                o,
-                "  {}",
-                p.paint(Token::Muted, format!("… and {} more", d.held_by.len() - 12))
-            );
         }
         let held: Vec<usize> = l
             .analysis
@@ -1652,7 +1757,7 @@ pub fn impact(l: &Loaded, id: u32, p: &Painter, plain: bool) -> String {
     if !d.direct_users.is_empty() || garbage > 0 {
         let note = (garbage > 0).then(|| format!("{garbage} of them garbage, not listed"));
         users_heading(&mut o, p, d.direct_users.len() + garbage, note);
-        capped(&mut o, p, &d.direct_users, 12, |u| {
+        listed(&mut o, &d.direct_users, |u| {
             user_line(p, &d.direct_users, u, false)
         });
     }
@@ -1697,23 +1802,11 @@ fn user_line(p: &Painter, all: &[report::PathRef], u: &report::PathRef, garbage:
     format!("  {dot} {}{which}", ellipsize(&u.name, 70))
 }
 
-/// Lists the first `n` lines, then "… and N more".
-fn capped<T>(
-    o: &mut String,
-    p: &Painter,
-    items: &[T],
-    n: usize,
-    mut line: impl FnMut(&T) -> String,
-) {
-    for it in items.iter().take(n) {
+/// Every line: a script, or an agent, reads all of it, as the app shows
+/// all of it.
+fn listed<T>(o: &mut String, items: &[T], mut line: impl FnMut(&T) -> String) {
+    for it in items {
         let _ = writeln!(o, "{}", line(it));
-    }
-    if items.len() > n {
-        let _ = writeln!(
-            o,
-            "  {}",
-            p.paint(Token::Muted, format!("… and {} more", items.len() - n))
-        );
     }
 }
 
@@ -1804,7 +1897,7 @@ pub fn why(
                 ),
                 p.paint(Token::Muted, "directly or through other paths")
             );
-            capped(&mut o, p, &others, 8, |h| {
+            listed(&mut o, &others, |h| {
                 format!("  {} {}", p.paint(Token::Live, "◆"), h.description)
             });
             if let (Some(h), None) = (running, direct) {
@@ -1849,7 +1942,7 @@ pub fn why(
         };
         users_heading(&mut o, p, d.direct_users.len(), note);
         let mut i = 0;
-        capped(&mut o, p, &d.direct_users, 12, |u| {
+        listed(&mut o, &d.direct_users, |u| {
             i += 1;
             user_line(p, &d.direct_users, u, i > live)
         });
@@ -2000,7 +2093,7 @@ pub fn closure(
                 )
             )
         );
-        capped(&mut o, p, &d.dependencies, 40, |x| {
+        listed(&mut o, &d.dependencies, |x| {
             format!(
                 "  {}  {:>10}  {}",
                 pad(&ellipsize(&x.name, w), w),

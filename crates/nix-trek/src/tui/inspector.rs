@@ -1304,14 +1304,8 @@ pub(super) fn path_card<'a>(
     if s.renamed(p) {
         let real = trek_core::store::name_of(s.base_name(p));
         out.push(kv(t, "Nix calls it", real.to_string()));
-        let what = if s.display_name(p).starts_with("nixpkgs") {
-            "the recipes for every package"
-        } else {
-            "a folder's files, copied in"
-        };
-        out.push(kv(t, "what it is", what.into()));
-    } else if s.is_derivation(p) {
-        let what = "a recipe, not the program";
+    }
+    if let Some(what) = s.what_it_is(p) {
         out.push(kv(t, "what it is", what.into()));
     }
     let Some(i) = imp else { return out };

@@ -1153,6 +1153,15 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// What a group of this kind is, when its title doesn't say.
+    pub fn about(self) -> Option<&'static str> {
+        match self {
+            Kind::Config => Some("what you listed or switched on"),
+            Kind::Nixos => Some("what it adds by itself"),
+            _ => None,
+        }
+    }
+
     /// Its packages are the running system's: what a rebuild or an update
     /// changes, unlike profiles' or what isn't applied.
     pub fn running_system(self) -> bool {

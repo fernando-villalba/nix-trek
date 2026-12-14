@@ -733,6 +733,32 @@ pub fn parse_path_info_json(bytes: &[u8]) -> Result<Vec<RawPath>, String> {
     Ok(out)
 }
 
+impl Snapshot {
+    /// What a path is, when its name doesn't say: a recipe, the recipes
+    /// for every package (nixpkgs), a folder's files copied in.
+    pub fn what_it_is(&self, p: u32) -> Option<&'static str> {
+        if self.renamed(p) {
+            Some(match self.display_name(p).starts_with("nixpkgs") {
+                true => "the recipes for every package",
+                false => "a folder's files, copied in",
+            })
+        } else if self.is_derivation(p) {
+            Some("a recipe, not the program")
+        } else {
+            None
+        }
+    }
+
+    /// Files put in the store as they were, not a build: a project's code,
+    /// a download, a config. Their name rarely says what's in them, so
+    /// what's inside is worth saying (`biggest_inside`).
+    pub fn is_files(&self, p: u32) -> bool {
+        let files =
+            matches!(self.came_from(p), CameFrom::Files) || self.base_name(p).ends_with("-source");
+        files && !self.is_derivation(p)
+    }
+}
+
 /// What takes the room in a folder: each thing at its top with its size
 /// (what its files hold, links not followed), biggest first, `n` of them.
 /// Walks all of it: seconds for a big build folder, so not on the screen's
