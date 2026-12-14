@@ -38,7 +38,7 @@ USAGE
   nix-trek compare <a> [<b>]    what differs between two generations (or one and the current)
   nix-trek cleanup              what a cleanup would delete; asks before doing it
   nix-trek roots                every GC root, with what it frees alone
-  nix-trek shared               shared space, grouped by the exact roots that share it
+  nix-trek shared               space several roots keep together, grouped by which
   nix-trek why <path|name>      why it is here: the roots that keep it, the shortest route, its users
   nix-trek needs <path|name>    what it needs directly, and what only each dependency brings in
   nix-trek closure <path|name>  everything it needs, at every level (Nix calls this its closure)

@@ -1185,10 +1185,10 @@ mod tests {
         let mut app = app();
         to_roots(&mut app);
         let out = render(&mut app, 140, 40);
-        assert!(out.contains("shared, by who keeps it"), "{out}");
+        assert!(out.contains("kept together, by which roots"), "{out}");
         assert!(render(&mut app, 220, 40).contains("system gens 1, 2"));
         // The cursor on a root marks the groups it shares in.
-        assert!(out.contains("▸ shared with the selected root"), "{out}");
+        assert!(out.contains("▸ kept with the selected root"), "{out}");
         assert!(out.contains("▸ ■"), "{out}");
     }
 
@@ -1200,7 +1200,7 @@ mod tests {
         for w in [60, 80, 100, 137] {
             let s = render(&mut app, w, 40);
             assert!(
-                !s.contains("▸ shared with the ") || s.contains("selected root"),
+                !s.contains("▸ kept with the ") || s.contains("selected root"),
                 "{s}"
             );
         }

@@ -800,10 +800,10 @@ fn sharing_heading<'a>(cx: &RowCtx<'a>) -> Line<'a> {
     let RowCtx { t, d: _, w, .. } = *cx;
     // A heading with its own columns: the groups below line up under
     // "paths" and "size", not under the roots' columns.
-    let mut spans = vec![Span::styled("  shared, by who keeps it", t.heading())];
+    let mut spans = vec![Span::styled("  kept together, by which roots", t.heading())];
     let cols = format!("{:>9}  {:>9}", "paths", "size");
     // The hint, whole or not at all; then the columns, if they fit too.
-    let hint = "   ▸ shared with the selected root";
+    let hint = "   ▸ kept with the selected root";
     let head = spans[0].content.width();
     if cx.focus.is_some() && head + hint.width() <= w {
         spans.push(Span::styled(hint, t.muted()));
@@ -816,7 +816,9 @@ fn sharing_heading<'a>(cx: &RowCtx<'a>) -> Line<'a> {
     Line::from(spans)
 }
 
-/// A group of shared paths, named by who keeps it: that is what it is.
+/// Paths several roots keep together, named by who keeps them: that is
+/// what the group is. Coloured by its state, as its paths are: kept by one
+/// kind of root, or shared by several kinds.
 /// Its biggest path is on its card.
 fn group_row<'a>(cx: &RowCtx<'a>, g: &u32) -> Line<'a> {
     let RowCtx { t, d, w, .. } = *cx;
@@ -837,14 +839,15 @@ fn group_row<'a>(cx: &RowCtx<'a>, g: &u32) -> Line<'a> {
     let room = bar_name_room(&right, w).saturating_sub(4);
     // Cut at the end: the roots that matter most come first.
     let who = super::find::cut(&report::describe_group(d, sh, g), room);
+    let style = state_style(t, d.analysis.mask[gr.biggest as usize]);
     columns_bar(
         t,
         vec![
             Span::styled(mark.to_string(), t.accent()),
-            Span::styled("■ ", t.shared()),
+            Span::styled("■ ", style),
             Span::raw(who),
         ],
-        &[(cx.frac(Bar::Group, gr.bytes), t.shared())],
+        &[(cx.frac(Bar::Group, gr.bytes), style)],
         right,
         w,
     )
@@ -1109,7 +1112,7 @@ fn link_row<'a>(cx: &RowCtx<'a>, link: &Link) -> Line<'a> {
             plural(d.roots.len() as u64, "root", "roots"),
         ),
         Link::Sharing => (
-            "shared space, by who shares it",
+            "kept together, by which roots",
             cx.app.sharing.as_ref().map_or("…".into(), |sh| {
                 plural(sh.groups.len() as u64, "group", "groups")
             }),
@@ -1237,10 +1240,11 @@ fn holder_row<'a>(cx: &RowCtx<'a>, i: &usize) -> Line<'a> {
     if matches!(view, View::Why(_)) {
         return columns(left, right, w);
     }
-    // What it frees alone, then what it shares.
+    // What it frees alone, then what it keeps with other roots: dim, as
+    // yellow is for what several kinds of root keep.
     let parts = [
         (cx.frac(Bar::Root, h.frees_alone_bytes), style),
-        (cx.frac(Bar::Root, h.shares_bytes), t.shared()),
+        (cx.frac(Bar::Root, h.shares_bytes), t.muted()),
     ];
     columns_bar(t, left, &parts, right, w)
 }

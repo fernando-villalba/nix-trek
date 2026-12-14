@@ -52,7 +52,7 @@ nix run github:fernando-villalba/nix-trek -- status  # one screen of text
 | `nix-trek preview` | what an update would change, without making it (`--release`: the newest NixOS; `--unstable`: unstable; `--rebuild`: just your own edits; `--cost`: also what to download and compile) |
 | `nix-trek cleanup` | what a cleanup would delete; it asks before doing it (`--projects`: also what your projects built; `--older-than 30d`: old generations too) |
 | `nix-trek roots` | every GC root and what it frees alone |
-| `nix-trek shared` | shared space, grouped by exactly which roots keep it |
+| `nix-trek shared` | space several roots keep together, grouped by exactly which roots |
 | `nix-trek why <path or name>` | why it's here: every root that keeps it, the shortest route from one, what uses it |
 | `nix-trek needs <path or name>` | what it needs directly, and what only each dependency brings in |
 | `nix-trek closure <path or name>` | everything it needs, at every level |
@@ -69,8 +69,8 @@ widgets. Piped output is plain tab-separated text.
 In the app: Enter shows what the selection needs (keep going down), `w`
 asks why it's here, `x` cleans up, `f` lists what removing a root would free, `/` filters the list on screen, `o` sorts it, `s` searches your store and nixpkgs, and `c`
 lists the Nix commands for what you're looking at, each explained, ready to copy.
-Space leads to every root, and to the sharing map: shared space grouped by
-exactly which roots keep it. `?` explains the page you are on, and Nix
+Space leads to every root, and to the sharing map: space several roots keep
+together, grouped by exactly which roots. `?` explains the page you are on, and Nix
 itself, using your own system's numbers. The key bar shows only the keys that work on the
 selected row.
 

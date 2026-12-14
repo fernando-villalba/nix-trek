@@ -168,7 +168,7 @@ fn page(view: &View, nixos: bool) -> (&'static str, &'static str, Keys) {
             &[DOWN, ("f", "what removing it would free"), WHY],
         ),
         View::Group(..) => (
-            "shared group",
+            "kept together",
             "Space several roots keep together. It can only go once all of them do.",
             &[DOWN, WHY, BACK],
         ),

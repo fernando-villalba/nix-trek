@@ -113,7 +113,7 @@ pub(super) fn script(args: String, what: &str) -> Shown {
 pub(super) fn shared_script() -> Shown {
     script(
         "shared".into(),
-        "The sharing map as text: shared space grouped by the exact roots that keep it.",
+        "The sharing map as text: space several roots keep together, grouped by exactly which roots.",
     )
 }
 

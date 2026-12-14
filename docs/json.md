@@ -603,7 +603,7 @@ left out.
 
 ## `nix-trek shared --json`
 
-The sharing map: shared space grouped by exactly which roots keep it.
+The sharing map: space several roots keep together, grouped by exactly which roots.
 
 ```json
 {

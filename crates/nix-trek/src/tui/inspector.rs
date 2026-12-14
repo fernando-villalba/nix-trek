@@ -475,14 +475,14 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
                             l.line
                                 .spans
                                 .first()
-                                .is_some_and(|s| s.content.starts_with("shares"))
+                                .is_some_and(|s| s.content.starts_with("kept with others"))
                         })
                         .map_or(card.len(), |i| i + 1);
                     card.insert(
                         at,
                         kv(
                             &t,
-                            "shared in",
+                            "kept together in",
                             format!(
                                 "{} (marked ▸ in the list)",
                                 plural(n as u64, "group", "groups")
@@ -500,7 +500,7 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
                         l.line
                             .spans
                             .first()
-                            .is_some_and(|s| s.content.starts_with("shares"))
+                            .is_some_and(|s| s.content.starts_with("kept with others"))
                     })
                     .map_or(card.len(), |i| i + 1);
                 // All of it: the inspector scrolls.
@@ -807,7 +807,10 @@ pub(super) fn group_card<'a>(
     let run = sh.running(g).to_vec();
     let mut out = vec![
         CardLine::heading(vec![
-            Span::styled("■ ", t.shared()),
+            Span::styled(
+                "■ ",
+                super::rows::state_style(t, d.analysis.mask[gr.biggest as usize]),
+            ),
             Span::styled(report::describe_group(d, sh, g), t.heading()),
         ]),
         CardLine::from(""),
@@ -1089,7 +1092,7 @@ pub(super) fn holder_card<'a>(
                 plural(h.closure_paths as u64, "path", "paths")
             ),
         ),
-        kv(t, "shares", bytes(h.shares_bytes)),
+        kv(t, "kept with others", bytes(h.shares_bytes)),
         CardLine::from(""),
         CardLine::heading(Span::styled(
             if h.roots.len() == 1 {

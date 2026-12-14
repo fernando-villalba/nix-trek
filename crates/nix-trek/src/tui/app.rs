@@ -1969,7 +1969,7 @@ impl App {
                 View::Build(b, _) => format!("building {}", short(d, b)),
                 View::Search(q) if q.is_empty() => "search".into(),
                 View::Search(q) => format!("search \"{}\"", trek_core::format::ellipsize(q, 24)),
-                View::Group(..) => "shared group".into(),
+                View::Group(..) => "kept together".into(),
             })
             .collect()
     }

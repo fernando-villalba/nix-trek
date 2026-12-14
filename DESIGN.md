@@ -102,15 +102,21 @@ these jobs are the acceptance tests.
 
 The whole-store view people otherwise get from a graph picture, as a list
 you can open. It sits at the bottom of the roots list (Space leads there): first every root with
-a bar (▓ what it frees alone, ░ what it shares, to scale with the biggest
-root), then the shared space grouped by **exactly** which roots keep it.
+a bar (▓ what it frees alone, ░ dim, what it keeps with other roots, to
+scale with the biggest root), then the space several roots keep together,
+grouped by **exactly** which roots. "Shared", and yellow, mean one thing
+everywhere: kept by more than one *kind* of root. A group kept only by
+system generations is green, as its paths are on the map; one that a
+generation and a dev shell keep is yellow (2026-12-14: the groups were
+all yellow and called "shared", so system-path was green on the map and
+yellow here).
 
 ```
  ROOT                               ▓ alone ░ shared  frees alone  with deps
  ◆ system, generation 6 (current)   ▓░░░░░░░              8.5 MiB    1.1 GiB
  ◆ your profile, generation 6       ▓                     1.7 MiB   74.7 MiB
 
- shared, by who keeps it   ▸ shared with the selected root    paths       size
+ kept together, by which roots   ▸ kept with the selected root  paths  size
  ▸ ■ system gens 1–4, 6, 80 in use by running programs        134    351 MiB
    ■ system gens 1–4, 6                                        248    243 MiB
  ▸ ■ system gens 1–4, 6, your profile gens 1–6, dev shell        4   42.3 MiB
@@ -1232,8 +1238,8 @@ view above grew from:
   program (named), or unknown.
 - `/proc` roots grouped into one row: "running programs (92)", expandable
   to process names.
-- The sharing map at the bottom (section 2): shared space grouped by
-  exactly which roots keep it. Built.
+- The sharing map at the bottom (section 2): space several roots keep
+  together, grouped by exactly which roots. Built.
 - `x` cleans up: "Cleaning up", above.
 
 ### The palette (`:`): ask a question from anywhere
@@ -1271,7 +1277,7 @@ nix-trek preview [--rebuild|--release|--unstable] [--cost]
 nix-trek compare <a> [<b>]       what differs between two generations
 nix-trek cleanup                 what a cleanup would delete; asks before doing it
 nix-trek roots                   every GC root, with its cause and what it frees alone
-nix-trek shared                  shared space, grouped by the exact roots that keep it
+nix-trek shared                  space several roots keep together, grouped by which
 nix-trek why <path|name>         every root that keeps it, the shortest route from one, its users
 nix-trek needs <x> [--build]     what it needs directly to run (or build)
 nix-trek closure <x> [--build]   everything it needs, at every level
