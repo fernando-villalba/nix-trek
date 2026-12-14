@@ -325,7 +325,7 @@ pub fn change_words(
 }
 
 fn history(t: &Theme, app: &App, w: usize, rows: usize) -> Words {
-    let mine = super::update::your_names(&app.places);
+    let mine = trek_core::installed::your_names(&app.places);
     let selected = app.selected_row();
     let mut lines = Vec::new();
     let mut sel = None;
@@ -577,9 +577,7 @@ fn change_items(
     c: &Change,
     mine: Option<&BTreeSet<String>>,
 ) -> Vec<(bool, String, Style)> {
-    let yours = |n: &str, inside: Option<&String>| {
-        mine.is_some_and(|m| m.contains(n) || inside.is_some_and(|i| m.contains(i)))
-    };
+    let yours = |n: &str, inside: Option<&String>| trek_core::update::named_yours(mine, n, inside);
     let mut items: Vec<(bool, &str, String, Style)> = Vec::new();
     for (n, old, new) in &c.updated {
         items.push((

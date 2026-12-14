@@ -671,26 +671,6 @@ pub fn changes(p: &Preview, places: &[Place], past: bool) -> Vec<Row> {
     changes_and(p, places, past, (&[], 0, &[]), &BTreeSet::new())
 }
 
-/// The names of what you asked for: what's listed, switched on or imported
-/// in your config, and your own profiles'. `None` until your config is
-/// read, when nobody can tell.
-pub fn your_names(places: &[Place]) -> Option<BTreeSet<String>> {
-    use trek_core::installed::Kind;
-    let yours = |k: Kind| {
-        matches!(
-            k,
-            Kind::Config | Kind::Yours | Kind::User | Kind::NotApplied | Kind::Modules
-        )
-    };
-    let read = places.iter().any(|p| yours(p.kind));
-    let names = places.iter().filter(|p| yours(p.kind));
-    read.then(|| {
-        names
-            .flat_map(|p| p.items.iter().map(|i| i.name.clone()))
-            .collect()
-    })
-}
-
 /// The same, with `more` that would change too (what working out the cost
 /// found, numbered after `p`'s own), how many would only be rebuilt and
 /// their names; and the rows that are `open`, listing what they count.
@@ -704,7 +684,7 @@ pub fn changes_and(
     let mut rows = Vec::new();
     // What a rebuild or an update would change is the system's: a profile's
     // package of the same name is another thing.
-    let mine = your_names(places);
+    let mine = trek_core::installed::your_names(places);
     let places = places.iter().filter(|p| past || p.kind.running_system());
     // The path a row opens: what is installed now, which a preview
     // changes from. Between two generations, only if what's installed now
@@ -798,25 +778,7 @@ pub fn changes_and(
             .map(|(j, c)| (n + j, c))
             .filter(|(_, c)| !said.contains(c.name.as_str())),
     );
-    // A package of yours that wraps another names it with its own: the
-    // wrapped one is yours too (chromium in chromium-libsecret).
-    let wraps = |name: &str| {
-        let mut yours = p.changes.iter().filter(|c| c.yours == Some(true));
-        yours.any(|c| {
-            c.name
-                .strip_prefix(name)
-                .is_some_and(|r| r.starts_with('-'))
-        })
-    };
-    let is_yours = |c: &Change| match &mine {
-        _ if c.yours.is_some() && !c.dependency => c.yours == Some(true),
-        Some(m) => {
-            m.contains(&c.name)
-                || c.inside.as_ref().is_some_and(|i| m.contains(i))
-                || c.dependency && wraps(&c.name)
-        }
-        None => false,
-    };
+    let is_yours = |c: &Change| update::is_yours(&p.changes, c, mine.as_ref());
     let known = mine.is_some() || p.changes.iter().any(|c| c.yours.is_some());
     let (mut yours, mut rest): (Vec<_>, Vec<_>) = all.partition(|(_, c)| is_yours(c));
     for v in [&mut yours, &mut rest] {

@@ -1496,6 +1496,24 @@ fn parse_manifest(json: &str) -> HashMap<String, String> {
     out
 }
 
+/// The names of what you asked for: what your config lists or turns on,
+/// and what your own profile has. `None` while none of those has been
+/// read, so that "not yours" isn't said of what isn't known.
+pub fn your_names(places: &[Place]) -> Option<std::collections::BTreeSet<String>> {
+    let yours = |k: Kind| {
+        matches!(
+            k,
+            Kind::Config | Kind::Yours | Kind::User | Kind::NotApplied | Kind::Modules
+        )
+    };
+    let mut read = places.iter().filter(|p| yours(p.kind)).peekable();
+    read.peek()?;
+    Some(
+        read.flat_map(|p| p.items.iter().map(|i| i.name.clone()))
+            .collect(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

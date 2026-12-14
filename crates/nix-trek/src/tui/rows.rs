@@ -1063,7 +1063,7 @@ fn generation_row<'a>(cx: &RowCtx<'a>, g: &GenRow) -> Line<'a> {
     }
     let tag_w: usize = tags.iter().map(|s| s.content.width()).sum();
     left.extend(tags);
-    let mine = super::update::your_names(&cx.app.places);
+    let mine = trek_core::installed::your_names(&cx.app.places);
     left.extend(super::home::change_words(
         t,
         it,

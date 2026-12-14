@@ -280,6 +280,31 @@ pub fn closure_words(before: Option<u64>, after: Option<u64>) -> Option<String> 
     ))
 }
 
+/// Whether `name` (or the package it is `inside`) is one of `mine`.
+pub fn named_yours(mine: Option<&BTreeSet<String>>, name: &str, inside: Option<&String>) -> bool {
+    mine.is_some_and(|m| m.contains(name) || inside.is_some_and(|i| m.contains(i)))
+}
+
+/// Whether a change of `changes` is yours. What the engine knows of the
+/// package itself comes first; a dependency is yours when it is one of
+/// `mine` (what Installed read), sits inside one of them, or is what one
+/// of your packages wraps (chromium in chromium-libsecret).
+pub fn is_yours(changes: &[Change], c: &Change, mine: Option<&BTreeSet<String>>) -> bool {
+    if c.yours.is_some() && !c.dependency {
+        return c.yours == Some(true);
+    }
+    let wraps = |name: &str| {
+        let mut yours = changes.iter().filter(|c| c.yours == Some(true));
+        yours.any(|c| {
+            c.name
+                .strip_prefix(name)
+                .is_some_and(|r| r.starts_with('-'))
+        })
+    };
+    mine.is_some()
+        && (named_yours(mine, &c.name, c.inside.as_ref()) || c.dependency && wraps(&c.name))
+}
+
 fn is_zero(n: &usize) -> bool {
     *n == 0
 }

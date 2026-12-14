@@ -536,7 +536,7 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
                         g,
                         w,
                         43,
-                        super::update::your_names(&app.places).as_ref(),
+                        trek_core::installed::your_names(&app.places).as_ref(),
                     ),
                 );
             }

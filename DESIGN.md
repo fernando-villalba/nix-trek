@@ -2205,7 +2205,11 @@ the screens.
   sees it (2026-12-13): a wrapper of your own, `chromium-libsecret`, keeps its
   name while chromium inside goes from 158 to 159, and the list mustn't miss
   what the map shows. Two sections, each by name: **your packages** (what
-  your config lists or switches on), then **everything else**. What only one
+  your config lists or switches on), then **everything else**. The engine
+  decides which is which (`update::is_yours`, `installed::your_names`,
+  2026-12-14): what it knows of a package, then what Installed has read.
+  `nix-trek compare` doesn't read your config, to stay quick and the same
+  every run, so it splits packages from what they need instead. What only one
   package needs is part of it, on its row and by its own name: `nautilus`
   "libcloudproviders 0.4.1 → 0.4.2", never as nautilus's version, which didn't
   change. Packages only rebuilt at the same version (a new copy on disk, as

@@ -158,7 +158,7 @@ fn draw_page(f: &mut Frame, app: &mut App, area: Rect) {
     draw_inspector(f, app, card, false);
     let t = app.theme;
     if let Some((name, g)) = app.selected_generation() {
-        let mine = super::update::your_names(&app.places);
+        let mine = trek_core::installed::your_names(&app.places);
         return super::home::change_panel(f, &t, name, g, inside, mine.as_ref());
     }
     let Some(d) = app.data.clone() else { return };
