@@ -74,7 +74,7 @@ OPTIONS
 
 Every setting can also come from $XDG_CONFIG_HOME/nix-trek/config.toml (`key = value`).
 Precedence: flag, then environment variable, then config file, then default.
-Output is coloured on a terminal and plain (tab-separated, raw bytes) when piped.
+Output is coloured on a terminal and plain when piped: tab-separated, raw bytes, the JSON's names.
 
 nix-trek only reads, except for `cleanup` (and `x` in the app), which shows the Nix commands
 it will run and asks first. It never writes to the store or its database itself.";
@@ -660,6 +660,23 @@ fn show_settings(run: &Run) -> ExitCode {
             }),
             true,
         );
+        return ExitCode::SUCCESS;
+    }
+    if run.plain {
+        // As the JSON has them: `file`, then a line per setting.
+        let file = settings.file.as_ref().map(|f| f.to_string_lossy());
+        let mut out = format!("file\t{}\n", file.unwrap_or_default());
+        for s in SETTINGS {
+            let e = settings.entry(s.key);
+            out += &format!(
+                "settings\t{}\t{}\t{}\t{}\n",
+                s.key,
+                env_name(s.key),
+                e.value,
+                e.origin.label()
+            );
+        }
+        say(&out);
         return ExitCode::SUCCESS;
     }
     let file = settings::config_file();

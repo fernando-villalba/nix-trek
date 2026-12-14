@@ -677,7 +677,13 @@ nix-trek's own settings, and where each came from.
 ## Plain text (piped)
 
 Without `--json`, output piped to another program is plain: tab-separated,
-raw bytes, one record per line.
+raw bytes, one record per line, with the JSON's names and in its order. A
+command that lists one kind of thing (roots, shared, installed, find,
+config, compare, preview) prints a line per thing. The others print a line
+per field: its JSON name (dotted when nested: `store.bytes`), then its
+value; a list gives a line per entry, named after the list, with that
+entry's fields in order. `null` is an empty column; `true` and `false` are
+words.
 
 ```
 $ nix-trek roots | sort -n | tail -3
@@ -687,9 +693,10 @@ $ nix-trek roots | sort -n | tail -3
 Fields: frees-alone bytes, closure bytes, category, target, description,
 and what other roots keep too of its closure (bytes, "with others").
 
-`nix-trek installed` piped: group kind, name, version, bytes (its own
-paths), where it comes from, path, and what it takes up with what only it
-needs (as the app shows, and the text under "takes up").
+`nix-trek installed` piped: group kind, then the package's fields in the
+JSON's order: name, version, path, bytes (its own paths), takes_bytes
+(with what only it needs: what the app and the text show under "takes
+up"), and where it comes from.
 
 `nix-trek find` piped: `store`, name, path; or `nixpkgs`, name to install
 it by, version, the command that matched, description.
@@ -724,33 +731,43 @@ or went with it), `rebuilt` (same version, a new copy; no versions),
 version says `added` or `removed` in its column. With these, every line
 `nix store diff-closures` prints is a line here.
 
-`nix-trek status` piped: a name and a number; then `bucket`, its name, bytes
-and paths.
+`nix-trek status` piped: `store.paths` … `store.shared_bytes`, a
+`breakdown` line per bucket (bucket, category, bytes, paths, roots,
+label), `system_generation.*` on NixOS, `roots.total`, `roots.hidden`,
+`roots.unresolved`, and a `warnings` and `limits` line each (its kind,
+then its fields). Without the roots, only `store.paths` and `store.bytes`.
 
-`nix-trek why` piped: `path`, `garbage`, then `kept_by` (target,
-description), `route` (path) and `used_by` (path) lines. `impact` piped:
-`path`, `size_bytes`, `closure_bytes`, `garbage`,
-`frees_if_holders_removed_bytes`, `came_from` when known, `nix_name`,
-`what_it_is`, `added` (Unix seconds) and `inside` (bytes, name) lines when
-there is something to say, then `held_by`
-(target, description) and `used_by` (path) lines; its `used_by` are the
-kept users only.
+`nix-trek why` piped: `path`, `name`, `size_bytes`, `garbage`, then
+`kept_by`, `held_directly_by` and `route_from` lines (a root: target,
+category, description, frees_alone_bytes, closure_bytes),
+`shortest_route` and `direct_users` lines (path, name, size_bytes), and
+`garbage_direct_users`. `impact` piped: `path`, `name`, `size_bytes`,
+`closure_bytes`, `closure_paths`, `came_from` (kind, cache) when it isn't
+a recipe, `nix_name`, `what_it_is`, `added`, `biggest_inside` lines (name,
+bytes), `garbage`, `held_by` and `direct_users` lines as `why` has them,
+`garbage_direct_users`, `frees_if_holders_removed_bytes` and
+`frees_if_holders_removed_paths`.
 
-`nix-trek needs` piped: `path`, `closure_bytes`, `closure_paths`, then a
-`dep` line for each dependency (only-via bytes, closure bytes, own size,
-path). `closure` gives `closure` lines (size, path) instead of `dep`.
-With `--build`: `path`, `recipe`, then one line per input (`recipe` or
-`file`, bytes on disk or `-`, path).
+`nix-trek needs` piped: `path`, `name`, `size_bytes`, `closure_bytes`,
+`closure_paths`, then a `dependencies` line each (path, name, size_bytes,
+closure_bytes, closure_paths, only_via_bytes, only_via_paths); `closure`
+adds a `closure` line for each path of it (path, name, size_bytes). With
+`--build`: `path`, `name`, `recipe`, `all`, then an `inputs` line each
+(`recipe` or `file`, path, name, bytes on disk, empty when none).
+
+`nix-trek settings` piped: `file` (empty when there is none), then a
+`settings` line each: key, environment variable, value, where it came from.
 
 `--color always` gives the text people read, even when piped.
 
-`nix-trek cleanup` piped: lines that start with `frees` (bytes, paths),
-`step` (what, command), `project` (folder, an empty column, `goes` or
-`could_go`, made, frees-alone bytes) or `generation` (profile, number,
-`goes`, `could_go` or `stays`, created, frees-alone bytes), each
-generation's followed by its `loses` lines (profile, number, `package` or
-`setting`, name, the versions that go). The empty column keeps a
-project's columns in line with a generation's.
+`nix-trek cleanup` piped: `frees_bytes`, `frees_paths`, a `steps` line
+each (kind, what, command, needs_sudo), `boot_menu_behind`,
+`system_runs_from`, `finishes_stopped`, `open_shells_kept`, a
+`generations` line each (profile, generation, created, frees_alone_bytes,
+needs_sudo, older, selected, kept), each followed by its
+`generations.loses` lines (profile, generation, `packages` or `settings`,
+name, and for a package the versions that go and those kept), then a
+`projects` line each (folder, links, made, frees_alone_bytes, selected).
 
 `nix-trek shared` piped: group bytes, path count, biggest path, kept-by
 summary, and `shared` (kept by two or more kinds of root) or `kept` (one

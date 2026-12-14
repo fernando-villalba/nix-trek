@@ -1402,7 +1402,7 @@ Nix) and the `nix-trek` command (to script it).
 | Mode | When | Shape |
 |---|---|---|
 | **text** | default when stdout is a terminal | aligned, coloured, the same words as the TUI |
-| **plain text** | default when piped | no colour, stable columns, one record per line, for `grep`/`awk` |
+| **plain text** | default when piped | no colour, stable columns, one record per line, for `grep`/`awk`; the JSON's names and order (a line per field, or per thing listed) |
 | **`--json`** | asked for | one JSON document, versioned schema |
 | **`--json --watch`** | asked for | NDJSON: one JSON line now, and another each time the store changes |
 

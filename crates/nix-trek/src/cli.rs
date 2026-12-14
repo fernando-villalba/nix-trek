@@ -18,6 +18,68 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::style::{Painter, Token};
 
+/// A value as a piped column: as the JSON has it, without quotes; `null`
+/// is empty.
+fn col<T: serde::Serialize>(v: &T) -> String {
+    match serde_json::to_value(v) {
+        Ok(serde_json::Value::String(s)) => one_line(&s),
+        Ok(serde_json::Value::Null) | Err(_) => String::new(),
+        Ok(v) => v.to_string(),
+    }
+}
+
+/// Piped, a line: the JSON field it comes from, then its values.
+fn field<S: AsRef<str>>(o: &mut String, name: &str, values: &[S]) {
+    let _ = write!(o, "{name}");
+    for v in values {
+        let _ = write!(o, "\t{}", v.as_ref());
+    }
+    o.push('\n');
+}
+
+/// An object's values as columns, in the JSON's order (its `kind` first,
+/// as serde puts a tag).
+fn object_cols<T: serde::Serialize>(v: &T) -> Vec<String> {
+    let text = serde_json::to_string(v).unwrap_or_default();
+    // A map keeps the order the text has; serde_json's own sorts it.
+    let mut out = Vec::new();
+    let mut de = serde_json::Deserializer::from_str(&text);
+    let _ = serde::de::Deserializer::deserialize_map(&mut de, Cols(&mut out));
+    out
+}
+
+/// Collects a JSON object's values as columns, in order.
+struct Cols<'a>(&'a mut Vec<String>);
+
+impl<'de> serde::de::Visitor<'de> for Cols<'_> {
+    type Value = ();
+    fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("an object")
+    }
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, mut m: A) -> Result<(), A::Error> {
+        while let Some((_, v)) = m.next_entry::<String, serde_json::Value>()? {
+            self.0.push(col(&v));
+        }
+        Ok(())
+    }
+}
+
+/// A root's line, piped: its fields in the JSON's order.
+fn holder_cols(h: &report::HolderDoc) -> Vec<String> {
+    vec![
+        h.target.clone(),
+        col(&h.category),
+        one_line(&h.description),
+        h.frees_alone_bytes.to_string(),
+        h.closure_bytes.to_string(),
+    ]
+}
+
+/// A path's line, piped: path, name, size.
+fn path_cols(r: &report::PathRef) -> Vec<String> {
+    vec![r.path.clone(), r.name.clone(), r.size_bytes.to_string()]
+}
+
 fn pad(s: &str, width: usize) -> String {
     let w = s.width();
     if w >= width {
@@ -105,32 +167,57 @@ pub fn status(l: &Loaded, p: &Painter, plain: bool) -> String {
     let st = report::status(l);
     let mut o = String::new();
     if plain {
-        // key<TAB>value, raw numbers.
+        // The JSON's fields, by their dotted names, in its order; a line
+        // per entry of a list. Without the roots, only the store's size.
         let s = &st.store;
-        for (k, v) in [
-            ("store_paths", s.paths as u64),
-            ("store_bytes", s.bytes),
-            ("live_bytes", s.live_bytes),
-            ("shared_bytes", s.shared_bytes),
-            ("garbage_bytes", s.garbage_bytes),
-            ("garbage_paths", s.garbage_paths as u64),
-            ("roots", st.roots.total as u64),
-            ("hidden_roots", st.roots.hidden as u64),
-        ] {
-            if l.roots_error.is_none() || k.starts_with("store_") {
-                let _ = writeln!(o, "{k}\t{v}");
-            }
+        field(&mut o, "store.paths", &[s.paths.to_string()]);
+        field(&mut o, "store.bytes", &[s.bytes.to_string()]);
+        if l.roots_error.is_some() {
+            return o;
         }
-        let known = l.roots_error.is_none();
-        for b in st.breakdown.iter().filter(|_| known) {
-            let key = match b.category {
-                Some(c) => format!(
-                    "only_{}",
-                    serde_json::to_value(c).unwrap().as_str().unwrap()
-                ),
-                None => b.bucket.to_string(),
-            };
-            let _ = writeln!(o, "bucket\t{key}\t{}\t{}", b.bytes, b.paths);
+        for (k, v) in [
+            ("live_paths", s.live_paths as u64),
+            ("live_bytes", s.live_bytes),
+            ("garbage_paths", s.garbage_paths as u64),
+            ("garbage_bytes", s.garbage_bytes),
+            ("shared_paths", s.shared_paths as u64),
+            ("shared_bytes", s.shared_bytes),
+        ] {
+            field(&mut o, &format!("store.{k}"), &[v.to_string()]);
+        }
+        for b in &st.breakdown {
+            let cols = [
+                b.bucket.to_string(),
+                col(&b.category),
+                b.bytes.to_string(),
+                b.paths.to_string(),
+                col(&b.roots),
+                b.label.clone(),
+            ];
+            field(&mut o, "breakdown", &cols);
+        }
+        if let Some(g) = &st.system_generation {
+            field(&mut o, "system_generation.current", &[col(&g.current)]);
+            field(&mut o, "system_generation.booted", &[col(&g.booted)]);
+            field(&mut o, "system_generation.profile", &[col(&g.profile)]);
+            let pending = g.reboot_pending.to_string();
+            field(&mut o, "system_generation.reboot_pending", &[pending]);
+            let switched = g.switched_since_boot.to_string();
+            field(&mut o, "system_generation.switched_since_boot", &[switched]);
+        }
+        field(&mut o, "roots.total", &[st.roots.total.to_string()]);
+        field(&mut o, "roots.hidden", &[st.roots.hidden.to_string()]);
+        field(
+            &mut o,
+            "roots.unresolved",
+            &[st.roots.unresolved.to_string()],
+        );
+        // Each with its kind first, then its fields in order.
+        for w in &st.warnings {
+            field(&mut o, "warnings", &object_cols(w));
+        }
+        for x in &st.limits {
+            field(&mut o, "limits", &object_cols(x));
         }
         return o;
     }
@@ -1228,44 +1315,64 @@ pub fn cleanup(
 ) -> String {
     let mut o = String::new();
     if plain {
-        let _ = writeln!(o, "frees\t{}\t{}", doc.frees_bytes, doc.frees_paths);
+        // The JSON's fields in its order; a line per entry of a list.
+        let o = &mut o;
+        field(o, "frees_bytes", &[doc.frees_bytes.to_string()]);
+        field(o, "frees_paths", &[doc.frees_paths.to_string()]);
         for s in &doc.steps {
-            let _ = writeln!(o, "step\t{}\t{}", s.what, s.command);
+            let cols = [
+                col(&s.kind),
+                s.what.clone(),
+                s.command.clone(),
+                s.needs_sudo.to_string(),
+            ];
+            field(o, "steps", &cols);
         }
-        for p in &doc.projects {
-            let state = if p.selected { "goes" } else { "could_go" };
-            let made = p.made.map(|m| m.to_string()).unwrap_or_default();
-            let _ = writeln!(
-                o,
-                "project\t{}\t\t{state}\t{made}\t{}",
-                p.folder, p.frees_alone_bytes
-            );
-        }
+        field(o, "boot_menu_behind", &[doc.boot_menu_behind.to_string()]);
+        field(o, "system_runs_from", &[col(&doc.system_runs_from)]);
+        field(o, "finishes_stopped", &[doc.finishes_stopped.to_string()]);
+        field(o, "open_shells_kept", &[doc.open_shells_kept.to_string()]);
         for g in &doc.generations {
-            let state = match (g.kept, g.selected) {
-                (Some(_), _) => "stays",
-                (None, true) => "goes",
-                (None, false) => "could_go",
-            };
-            let _ = writeln!(
-                o,
-                "generation\t{}\t{}\t{state}\t{}\t{}",
-                g.profile,
-                g.generation,
-                g.created.map(|c| c.to_string()).unwrap_or_default(),
-                g.frees_alone_bytes
-            );
-            // What deleting it loses: a line each.
+            let cols = [
+                g.profile.clone(),
+                g.generation.to_string(),
+                col(&g.created),
+                g.frees_alone_bytes.to_string(),
+                g.needs_sudo.to_string(),
+                g.older.to_string(),
+                g.selected.to_string(),
+                col(&g.kept),
+            ];
+            field(o, "generations", &cols);
+            // What deleting it loses: a line each, after its generation.
+            let (who, n) = (g.profile.clone(), g.generation.to_string());
             for l in g.loses.iter().flat_map(|l| &l.packages) {
-                let (who, n, v) = (&g.profile, g.generation, l.versions.join(", "));
-                let _ = writeln!(o, "loses\t{who}\t{n}\tpackage\t{}\t{v}", l.name);
+                let cols = [
+                    who.clone(),
+                    n.clone(),
+                    "packages".into(),
+                    l.name.clone(),
+                    l.versions.join(", "),
+                    l.kept.join(", "),
+                ];
+                field(o, "generations.loses", &cols);
             }
             for s in g.loses.iter().flat_map(|l| &l.settings) {
-                let (who, n) = (&g.profile, g.generation);
-                let _ = writeln!(o, "loses\t{who}\t{n}\tsetting\t{s}\t");
+                let cols = [who.clone(), n.clone(), "settings".into(), s.clone()];
+                field(o, "generations.loses", &cols);
             }
         }
-        return o;
+        for p in &doc.projects {
+            let cols = [
+                p.folder.clone(),
+                p.links.join(" "),
+                col(&p.made),
+                p.frees_alone_bytes.to_string(),
+                p.selected.to_string(),
+            ];
+            field(o, "projects", &cols);
+        }
+        return std::mem::take(o);
     }
     let going = doc.generations.iter().filter(|g| g.selected).count();
     let letting = doc.projects.iter().any(|p| p.selected);
@@ -1475,16 +1582,18 @@ pub fn installed(doc: &report::InstalledDoc, p: &Painter, plain: bool) -> String
         for g in &doc.groups {
             let kind = serde_json::to_value(g.kind).unwrap_or_default();
             for i in &g.packages {
+                // In the JSON's order: name, version, path, bytes,
+                // takes_bytes, origin.
                 let _ = writeln!(
                     o,
                     "{}\t{}\t{}\t{}\t{}\t{}\t{}",
                     kind.as_str().unwrap_or_default(),
                     i.name,
                     i.version,
-                    i.bytes,
-                    asked(i).unwrap_or_default(),
                     i.path.as_deref().unwrap_or_default(),
+                    i.bytes,
                     i.takes_bytes,
+                    asked(i).unwrap_or_default(),
                 );
             }
         }
@@ -1624,38 +1733,38 @@ pub fn impact(l: &Loaded, id: u32, p: &Painter, plain: bool) -> String {
     let d = report::impact_doc(l, id);
     let mut o = String::new();
     if plain {
-        let _ = writeln!(o, "path\t{}", d.path);
-        let _ = writeln!(o, "size_bytes\t{}", d.size_bytes);
-        let _ = writeln!(o, "closure_bytes\t{}", d.closure_bytes);
-        let _ = writeln!(o, "garbage\t{}", d.garbage);
-        let _ = writeln!(
-            o,
-            "frees_if_holders_removed_bytes\t{}",
-            d.frees_if_holders_removed_bytes
-        );
-        // Nix writes recipes itself: that says nothing.
-        if d.came_from.is_some() {
-            let _ = writeln!(o, "came_from\t{}", l.snapshot.came_from(id).describe());
+        // The JSON's fields in its order; a line per entry of a list.
+        let o = &mut o;
+        field(o, "path", &[&d.path]);
+        field(o, "name", &[&d.name]);
+        field(o, "size_bytes", &[d.size_bytes.to_string()]);
+        field(o, "closure_bytes", &[d.closure_bytes.to_string()]);
+        field(o, "closure_paths", &[d.closure_paths.to_string()]);
+        if let Some(c) = &d.came_from {
+            field(o, "came_from", &[c.kind.into(), col(&c.cache)]);
         }
-        if let Some(n) = &d.nix_name {
-            let _ = writeln!(o, "nix_name\t{n}");
-        }
-        if let Some(w) = d.what_it_is {
-            let _ = writeln!(o, "what_it_is\t{w}");
-        }
-        if let Some(a) = d.added {
-            let _ = writeln!(o, "added\t{a}");
-        }
+        field(o, "nix_name", &[col(&d.nix_name)]);
+        field(o, "what_it_is", &[col(&d.what_it_is)]);
+        field(o, "added", &[col(&d.added)]);
         for (name, size) in &d.biggest_inside {
-            let _ = writeln!(o, "inside\t{size}\t{name}");
+            field(o, "biggest_inside", &[name.clone(), size.to_string()]);
         }
+        field(o, "garbage", &[d.garbage.to_string()]);
         for h in &d.held_by {
-            let _ = writeln!(o, "held_by\t{}\t{}", h.target, h.description);
+            field(o, "held_by", &holder_cols(h));
         }
         for u in &d.direct_users {
-            let _ = writeln!(o, "used_by\t{}", u.path);
+            field(o, "direct_users", &path_cols(u));
         }
-        return o;
+        let n = d.garbage_direct_users.to_string();
+        field(o, "garbage_direct_users", &[n]);
+        let (b, n) = (
+            d.frees_if_holders_removed_bytes,
+            d.frees_if_holders_removed_paths,
+        );
+        field(o, "frees_if_holders_removed_bytes", &[b.to_string()]);
+        field(o, "frees_if_holders_removed_paths", &[n.to_string()]);
+        return std::mem::take(o);
     }
     let _ = writeln!(
         o,
@@ -1820,18 +1929,30 @@ pub fn why(
     let d = report::why_doc(l, e, id);
     let mut o = String::new();
     if plain {
-        let _ = writeln!(o, "path\t{}", d.path);
-        let _ = writeln!(o, "garbage\t{}", d.garbage);
+        // The JSON's fields in its order; a line per entry of a list.
+        let o = &mut o;
+        field(o, "path", &[&d.path]);
+        field(o, "name", &[&d.name]);
+        field(o, "size_bytes", &[d.size_bytes.to_string()]);
+        field(o, "garbage", &[d.garbage.to_string()]);
         for h in &d.kept_by {
-            let _ = writeln!(o, "kept_by\t{}\t{}", h.target, h.description);
+            field(o, "kept_by", &holder_cols(h));
+        }
+        if let Some(h) = &d.held_directly_by {
+            field(o, "held_directly_by", &holder_cols(h));
+        }
+        if let Some(h) = &d.route_from {
+            field(o, "route_from", &holder_cols(h));
         }
         for r in &d.shortest_route {
-            let _ = writeln!(o, "route\t{}", r.path);
+            field(o, "shortest_route", &path_cols(r));
         }
         for u in &d.direct_users {
-            let _ = writeln!(o, "used_by\t{}", u.path);
+            field(o, "direct_users", &path_cols(u));
         }
-        return o;
+        let n = d.garbage_direct_users.to_string();
+        field(o, "garbage_direct_users", &[n]);
+        return std::mem::take(o);
     }
     let _ = writeln!(
         o,
@@ -1959,13 +2080,21 @@ pub fn build(d: &report::BuildDoc, p: &Painter, plain: bool) -> String {
     let mut o = String::new();
     let size = |x: &report::InputDoc| x.on_disk_bytes.map_or("—".into(), bytes);
     if plain {
-        let _ = writeln!(o, "path\t{}", d.path);
-        let _ = writeln!(o, "recipe\t{}", d.recipe);
+        let o = &mut o;
+        field(o, "path", &[&d.path]);
+        field(o, "name", &[&d.name]);
+        field(o, "recipe", &[&d.recipe]);
+        field(o, "all", &[d.all.to_string()]);
         for x in &d.inputs {
-            let n = x.on_disk_bytes.map_or("-".into(), |b| b.to_string());
-            let _ = writeln!(o, "{}\t{n}\t{}", x.kind, x.path);
+            let cols = [
+                x.kind.to_string(),
+                x.path.clone(),
+                x.name.clone(),
+                col(&x.on_disk_bytes),
+            ];
+            field(o, "inputs", &cols);
         }
-        return o;
+        return std::mem::take(o);
     }
     let _ = writeln!(
         o,
@@ -2023,23 +2152,28 @@ pub fn closure(
     let d = report::closure_doc(l, e, id, all);
     let mut o = String::new();
     if plain {
-        let _ = writeln!(o, "path\t{}", d.path);
-        let _ = writeln!(o, "closure_bytes\t{}", d.closure_bytes);
-        let _ = writeln!(o, "closure_paths\t{}", d.closure_paths);
-        if let Some(all) = &d.closure {
-            for x in all {
-                let _ = writeln!(o, "closure\t{}\t{}", x.size_bytes, x.path);
-            }
-            return o;
-        }
+        let o = &mut o;
+        field(o, "path", &[&d.path]);
+        field(o, "name", &[&d.name]);
+        field(o, "size_bytes", &[d.size_bytes.to_string()]);
+        field(o, "closure_bytes", &[d.closure_bytes.to_string()]);
+        field(o, "closure_paths", &[d.closure_paths.to_string()]);
         for x in &d.dependencies {
-            let _ = writeln!(
-                o,
-                "dep\t{}\t{}\t{}\t{}",
-                x.only_via_bytes, x.closure_bytes, x.size_bytes, x.path
-            );
+            let cols = [
+                x.path.clone(),
+                x.name.clone(),
+                x.size_bytes.to_string(),
+                x.closure_bytes.to_string(),
+                x.closure_paths.to_string(),
+                x.only_via_bytes.to_string(),
+                x.only_via_paths.to_string(),
+            ];
+            field(o, "dependencies", &cols);
         }
-        return o;
+        for x in d.closure.iter().flatten() {
+            field(o, "closure", &path_cols(x));
+        }
+        return std::mem::take(o);
     }
     let _ = writeln!(
         o,
@@ -2258,6 +2392,51 @@ mod tests {
         assert_eq!(heading(&i), heading(&w), "{i}\n{w}");
         assert!(i.contains("of them garbage, not listed"), "{i}");
         assert!(w.contains("garbage"), "{w}");
+    }
+
+    #[test]
+    fn piped_lines_are_named_as_the_json_is() {
+        fn json<T: serde::Serialize>(d: T) -> serde_json::Value {
+            serde_json::to_value(d).unwrap()
+        }
+        let l = trek_core::fixture::loaded();
+        let p = Painter {
+            color: false,
+            truecolor: false,
+        };
+        let mut e = trek_core::explore::Explorer::new(&l.snapshot);
+        let id = (0..l.snapshot.len() as u32)
+            .find(|&v| !report::impact_doc(&l, v).held_by.is_empty())
+            .unwrap();
+        let has = |json: &serde_json::Value, name: &str| {
+            let mut v = json;
+            for part in name.split('.') {
+                // Inside a list, each entry's fields.
+                let inside = v.as_array().and_then(|a| a.first()).unwrap_or(v);
+                match inside.get(part) {
+                    Some(x) => v = x,
+                    None => return false,
+                }
+            }
+            true
+        };
+        for (text, doc) in [
+            (status(&l, &p, true), json(report::status(&l))),
+            (impact(&l, id, &p, true), json(report::impact_doc(&l, id))),
+            (
+                why(&l, &mut e, id, &p, true),
+                json(report::why_doc(&l, &mut e, id)),
+            ),
+            (
+                closure(&l, &mut e, id, true, &p, true),
+                json(report::closure_doc(&l, &mut e, id, true)),
+            ),
+        ] {
+            for line in text.lines() {
+                let name = line.split('\t').next().unwrap();
+                assert!(has(&doc, name), "`{name}` isn't in the JSON:\n{text}");
+            }
+        }
     }
 
     #[test]
