@@ -675,7 +675,10 @@ definition of `environment.systemPackages`, the file it is in.
   group, with a tick of its own and what it frees if all of it goes. Enter
   on it ticks them all. A generation's own "frees alone" is in the
   inspector. The profile's heading, here and on Generations, says what all
-  its old ones free.
+  its old ones free. A third way was weighed and left out (2026-12-14):
+  what a row adds to what's ticked ("+6 MiB if it goes too"). True, but it
+  jumps with the order you tick: the first says almost nothing, the last
+  of a group frees what they all shared. The button's total already moves.
 - **A cleanup row says what deleting it loses** (2026-12-14), not what
   changed in it: "+ jq" beside a tick read as "this deletes jq", when the
   generation in use still has jq. Each row says "no packages lost", or "1
