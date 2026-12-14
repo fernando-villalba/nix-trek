@@ -2338,7 +2338,9 @@ check". Prose keeps "things" where it's plain English.
 The "name hidden programs" link is where the programs are: on their own
 page, and on "all roots" only when they aren't folded there. It says
 "runs sudo", not "asks for your password": sudo may not ask. A link Nix
-won't name reads "a running program (only sudo can name it)". A root's
+won't name reads "a running program (only sudo can name it)", or, where
+sudo can't either (macOS), "a running program, which Nix can't name
+here". A root's
 links on its card are grouped by process: "process 1", then a table of
 each link and what it means (`/proc/1/exe  runs it`, `maps  has it
 loaded`), up to 40 lines, since the card scrolls.

@@ -361,10 +361,17 @@ fn previewing() -> Topic {
 }
 
 fn what_stays(d: &Loaded) -> Topic {
+    // Only NixOS keeps a link to the system it booted.
+    let booted = if d.system.nixos {
+        ", nor the one this machine booted"
+    } else {
+        ""
+    };
     let mut p = vec![
-        "Everything you have installed and everything running. The generation in use never \
-         goes, nor the one this machine booted."
-            .into(),
+        format!(
+            "Everything you have installed and everything running. The generation in use never \
+             goes{booted}."
+        ),
         "Older generations stay too, and what your projects' `result` links and dev shells \
          keep, unless you tick them."
             .into(),
@@ -430,7 +437,7 @@ fn generation(history: &[Profile]) -> Topic {
     let mut p = vec![
         "A saved version of your system, or of a profile. Each time you change it, Nix \
          makes a new generation and keeps the old one, so you can go back. Old ones take \
-         up room: a cleanup leaves them alone until they are deleted."
+         up room: a cleanup keeps them unless you tick them."
             .into(),
         "Nix numbers them on and never reuses a number, so one missing from the list \
          (\"5–6 deleted\" beside the profile's name) was deleted."
@@ -1008,6 +1015,20 @@ mod tests {
             panic!()
         };
         assert!(unless.contains("projects") && unless.ends_with("unless you tick them."));
+    }
+
+    #[test]
+    fn only_nixos_is_said_to_keep_the_booted_system() {
+        let mut l = trek_core::fixture::loaded();
+        let first = |l: &Loaded| match &what_stays(l).body[0] {
+            Body::Text(s) => s.clone(),
+            _ => panic!(),
+        };
+        l.system.nixos = true;
+        assert!(first(&l).contains("booted"));
+        l.system.nixos = false;
+        let s = first(&l);
+        assert!(!s.contains("booted") && s.ends_with("never goes."), "{s}");
     }
 
     #[test]

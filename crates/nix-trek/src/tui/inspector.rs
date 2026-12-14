@@ -1154,7 +1154,10 @@ pub(super) fn holder_card<'a>(
         let root = &d.roots[r];
         // `{censored}`, or what Nix says on macOS even to root: `{lsof}`.
         if root.link.starts_with('{') {
-            let hidden = "a running program (only sudo can name it)";
+            let hidden = match d.can_name_programs() {
+                true => "a running program (only sudo can name it)",
+                false => "a running program, which Nix can't name here",
+            };
             lines.push((hidden.into(), vec![], false));
             continue;
         }
@@ -1591,5 +1594,28 @@ mod tests {
         assert_eq!(rows.len(), 3);
         let all: String = rows.iter().map(|l| l.to_string()).collect();
         assert_eq!(all, "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-hello");
+    }
+
+    #[test]
+    fn a_hidden_program_says_who_can_name_it() {
+        let t = Theme::new(false, false);
+        let mut d = trek_core::fixture::loaded();
+        d.roots[0].link = "{lsof}".into();
+        let i = (0..d.analysis.holders.len())
+            .find(|&i| d.analysis.holders[i].roots.contains(&0))
+            .unwrap();
+        let card = |d: &Loaded| -> String {
+            let lines = holder_card(&t, d, i, None, None, 80);
+            lines.iter().map(|l| l.line.to_string() + "\n").collect()
+        };
+        // macOS: Nix says `{lsof}` even to root.
+        d.ctx.read_proc = false;
+        let s = card(&d);
+        assert!(
+            s.contains("which Nix can't name here") && !s.contains("sudo"),
+            "{s}"
+        );
+        d.ctx.read_proc = true;
+        assert!(card(&d).contains("only sudo can name it"));
     }
 }

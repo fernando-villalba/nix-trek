@@ -1949,7 +1949,7 @@ mod tests {
             "→ the latest nixos-25.11",
             "→ NixOS 26.11",
             "→ unstable",
-            "Nothing is built, installed or downloaded",
+            "Nothing is built or installed",
         ] {
             assert!(s.contains(want), "{want}:\n{s}");
         }

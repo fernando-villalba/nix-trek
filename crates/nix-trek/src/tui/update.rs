@@ -1374,7 +1374,7 @@ pub fn target_card(app: &App, i: usize, w: usize) -> Vec<CardLine<'static>> {
         out.extend(paras(
             t,
             &[
-                "A newer NixOS release. Its packages were updated and tested together, and then only get fixes until the release after it, about six months on.",
+                "A newer NixOS release. Its packages were updated and tested together, and then only get fixes: about seven months, until a month after the release that follows it.",
             ],
             w,
         ));
@@ -1434,7 +1434,7 @@ pub fn target_card(app: &App, i: usize, w: usize) -> Vec<CardLine<'static>> {
             t,
             &[
                 "Has Nix read your config, and compares it with what is running: packages, services, and files in /etc.",
-                "Nothing is built, installed or downloaded. It takes some seconds, up to a minute on a slow machine.",
+                "Nothing is built or installed. What reading it needs that isn't here yet, such as a flake's inputs, is downloaded, as a rebuild would. It takes some seconds, up to a minute on a slow machine.",
             ],
             w,
         ));
