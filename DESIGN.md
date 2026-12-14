@@ -1057,19 +1057,13 @@ config; it never edits one (`c` has the command).
   closes, ← closes or goes up to the heading, `e` opens all or closes
   all. A filter looks in everything, closed or not.
 
-### What it needs, by what brings it in (2026-12-14)
+### No icicle (2026-12-14)
 
-A path's needs page draws, in the map's pane, an icicle rather than boxes:
-the path across the top, and under each block the paths only it leads
-to, each as wide as what it brings in (itself and all that only it
-reaches: the dominator tree from the path, the "only via" of the list).
-The treemap says what is big; this says why: git's 364 MiB is python3,
-120 MiB, there for git alone, then perl, glibc, and 28 smaller. What
-several of a block's parts need, and what's too small to draw, is a grey
-"+28 smaller" at the end of its row, as on the treemap. A block too
-narrow for its name is only its colour; the cursor's path is in the
-accent. A system's needs are mostly shared, so its icicle is shallow:
-that is the answer, not a flaw of the drawing.
+A path's needs were drawn for a while as an icicle (each dependency as
+wide as what only it brings in). Taken out: the list beside it already
+says the same in its "only via" column, a Nix closure is mostly shared so
+the tree was one level and a grey "+28 smaller", and its slivers said less
+than the treemap's named boxes. The needs page keeps the treemap.
 
 ### How it grew (2026-12-14)
 

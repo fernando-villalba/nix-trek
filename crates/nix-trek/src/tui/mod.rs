@@ -8,7 +8,6 @@ mod config;
 mod find;
 mod help;
 mod home;
-mod icicle;
 mod inspector;
 mod lists;
 mod map;
@@ -17,6 +16,7 @@ mod narrow;
 mod rows;
 mod source;
 mod theme;
+mod timeline;
 mod treemap;
 mod ui;
 mod update;
@@ -5162,9 +5162,10 @@ mod tests {
         let mut a = app();
         press(&mut a, KeyCode::Char('3'));
         press(&mut a, KeyCode::Enter);
-        // The current system's needs: drawn by what brings them in.
+        // The current system: firefox and glibc directly, itself in all.
         let s = render(&mut a, 137, 41);
-        assert!(s.contains("needs, by what brings it in"), "{s}");
+        assert!(s.contains("2 direct needs"), "{s}");
+        assert!(s.contains("it needs in all"), "{s}");
         press(&mut a, KeyCode::Char('a'));
         let s = render(&mut a, 137, 41);
         assert!(s.contains("everything system"), "{s}");

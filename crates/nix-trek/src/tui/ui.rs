@@ -193,7 +193,7 @@ fn draw_map(f: &mut Frame, app: &mut App, area: Rect) {
     // between its corners and a space each side of the name.
     let width = (area.width as usize).saturating_sub(4);
     let mut size = String::new();
-    if m.groups.len() == 1 && m.timeline.is_none() && m.icicle.is_none() {
+    if m.groups.len() == 1 && m.timeline.is_none() {
         size = format!("{} ", bytes(bytes_in));
         let of =
             m.of.map(|all| format!("of the {} it needs in all ", bytes(all)));
@@ -206,14 +206,16 @@ fn draw_map(f: &mut Frame, app: &mut App, area: Rect) {
         Span::styled(format!(" {} ", ellipsize(name, room)), t.heading()),
         Span::styled(size, t.muted()),
     ];
-    let b = super::home::with_legend(&t, title, area.width);
+    // The timeline's colours are its own: what was there before, and what
+    // was new.
+    let b = match &m.timeline {
+        Some(_) => super::timeline::with_legend(&t, title, area.width),
+        None => super::home::with_legend(&t, title, area.width),
+    };
     let inner = b.inner(area);
     f.render_widget(b, area);
     if let Some(steps) = &m.timeline {
-        return super::icicle::timeline(f, &t, inner, steps);
-    }
-    if let Some(root) = &m.icicle {
-        return super::icicle::draw(f, &t, &d, inner, root, m.path);
+        return super::timeline::draw(f, &t, inner, steps);
     }
     let hi = Highlight {
         path: m.path,
