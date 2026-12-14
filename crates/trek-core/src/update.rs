@@ -220,9 +220,9 @@ impl Change {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Preview {
-    /// NixOS's versions.
     /// Which of the flake's machines it is about.
     pub machine: Option<String>,
+    /// NixOS's versions, before and after.
     pub old_version: String,
     pub new_version: String,
     pub changes: Vec<Change>,
@@ -325,8 +325,8 @@ pub(crate) fn moved(old: &str, new: &str) -> Vec<Moved> {
     ) else {
         return vec![];
     };
-    // Each input's locked commit, by its name in flake.nix; one that
-    // follows another's is that one's, and moves with it.
+    // Each input's locked commit, by its name in flake.nix. One that
+    // follows another is left out: it moves with that one.
     let locked = |lock: &serde_json::Value, name: &str| {
         let root = lock["root"].as_str().unwrap_or("root");
         let id = lock["nodes"][root]["inputs"][name].as_str()?;
@@ -701,7 +701,7 @@ pub fn source(config: &Config) -> Result<Source, String> {
         }
         Config::Flake { dir, name, exact } => {
             let Some(folder) = crate::flake::folder(dir)? else {
-                return Err(format!("there is no flake.nix in {dir}"));
+                return Err(format!("{dir} isn't a folder on this machine"));
             };
             let file = folder.join("flake.lock");
             let text = std::fs::read_to_string(&file).map_err(|e| match e.kind() {
@@ -731,7 +731,7 @@ fn from_version(v: &str) -> (Option<String>, Option<String>) {
         return (None, None);
     };
     let number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
-    let channel = if !number(year) || month.len() < 2 || !number(&month[..2]) {
+    let channel = if !number(year) || !month.get(..2).is_some_and(number) {
         None
     } else if number(month) {
         Some(format!("nixos-{year}.{month}"))
@@ -1500,6 +1500,8 @@ mod tests {
         assert_eq!(f("custom"), Default::default());
         assert_eq!(f(""), Default::default());
         assert_eq!(f("25.é1.x"), Default::default());
+        // Cut inside a letter, it is still no version.
+        assert_eq!(f("25.1é.x"), Default::default());
     }
 
     #[test]
