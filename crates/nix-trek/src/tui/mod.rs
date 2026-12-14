@@ -4544,6 +4544,17 @@ mod tests {
     }
 
     #[test]
+    fn down_after_end_on_a_question_that_fits() {
+        let mut a = cleanup_app();
+        press(&mut a, KeyCode::Char('x'));
+        render(&mut a, 320, 75);
+        press(&mut a, KeyCode::End);
+        render(&mut a, 320, 75);
+        press(&mut a, KeyCode::Down);
+        assert!(a.cleaning.is_some());
+    }
+
+    #[test]
     fn the_question_follows_the_store() {
         let mut a = cleanup_app();
         press(&mut a, KeyCode::Char('a'));

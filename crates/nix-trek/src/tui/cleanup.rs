@@ -390,7 +390,7 @@ impl App {
             _ if quit => self.quit = true,
             Some(Cleaning::Confirm(plan, at)) => match code {
                 KeyCode::Down | KeyCode::Char('j') => {
-                    let at = at + 1;
+                    let at = at.saturating_add(1);
                     self.scroll_question(at);
                 }
                 KeyCode::Up | KeyCode::Char('k') => {
