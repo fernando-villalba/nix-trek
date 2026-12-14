@@ -540,7 +540,7 @@ fn on_key(app: &mut App, k: KeyEvent) {
                 .unwrap_or(true);
             app.inspector = Some(!app.inspector.unwrap_or(auto));
         }
-        KeyCode::Char('m') if app.has_map_pane() => app.map_hidden = !app.map_hidden,
+        KeyCode::Char('m') if app.has_map_pane() => app.map_hidden = Some(app.map_shown()),
         KeyCode::Char('r') => {
             app.refresh();
             app.toast("refreshing…".into());
@@ -2862,7 +2862,7 @@ mod tests {
             press(&mut a, KeyCode::Char('m'));
         }
         // With the inspector hidden too, the list has the whole width.
-        a.map_hidden = true;
+        a.map_hidden = Some(true);
         a.inspector = Some(false);
         let s = render(&mut a, 137, 41);
         assert!(
@@ -3156,6 +3156,33 @@ mod tests {
         assert_eq!((a.level().view.clone(), a.level().rows.clone()), first);
         let s = render(&mut a, 137, 41);
         assert!(s.contains("firefox"), "{s}");
+    }
+
+    #[test]
+    fn a_narrow_comparison_leaves_the_map_to_m() {
+        let mut a = App::new_with(
+            trek_core::fixture::with_old_generation(),
+            Theme::new(true, true),
+        );
+        a.rebuild_rows();
+        press(&mut a, KeyCode::Char('3'));
+        press(&mut a, KeyCode::Char('d'));
+        press(&mut a, KeyCode::Enter);
+        // Narrow: the list has the screen; m brings the map back.
+        let s = render(&mut a, 80, 24);
+        assert!(!a.map_shown(), "{s}");
+        assert!(
+            s.lines().nth(1).unwrap().contains("generations › 1 → 2"),
+            "{s}"
+        );
+        press(&mut a, KeyCode::Char('m'));
+        render(&mut a, 80, 24);
+        assert!(a.map_shown());
+        press(&mut a, KeyCode::Char('m'));
+        // Wide: beside the list, as on every page.
+        a.map_hidden = None;
+        render(&mut a, 137, 41);
+        assert!(a.map_shown());
     }
 
     #[test]

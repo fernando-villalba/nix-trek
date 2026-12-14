@@ -367,7 +367,10 @@ their rows, and Enter on home jumped to another tab; it felt jarring. So:
 - Enter or → goes in, Esc or ← comes back, in the same tab, to the row you
   left. Only `1`–`5` and Tab change tabs; Esc never does.
 - Under 96 columns the map is above the list, on every page, and `i` swaps
-  it for the inspector.
+  it for the inspector. Except comparing two generations (2026-12-14):
+  there the map starts hidden, since on top of a long list of changes it
+  left six rows at 80x24; `m` shows it, and from then on it's yours to
+  hide.
 - `m` hides the map on every page that has one (not Home, a search's ways
   in, or the config's file), until pressed again. Its room goes to the
   inspector, or to the list when the inspector is hidden too: `m` then `i`

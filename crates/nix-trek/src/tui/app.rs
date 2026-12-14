@@ -667,7 +667,10 @@ pub struct App {
     /// None: automatic (shown when wide enough).
     pub inspector: Option<bool>,
     /// `m`: the map hidden, on every page that has one.
-    pub map_hidden: bool,
+    /// `None`: as the page and the screen have it (`map_by_default`).
+    pub map_hidden: Option<bool>,
+    /// The screen's width at the last frame.
+    pub width: u16,
     /// How far down the inspector is scrolled (shift ↑↓), and what it was
     /// showing then: anything else starts at its top.
     pub inspector_scroll: usize,
@@ -730,7 +733,15 @@ impl App {
 
     /// Whether this page draws its map.
     pub fn map_shown(&self) -> bool {
-        !self.map_hidden || !self.has_map_pane()
+        !self.map_hidden.unwrap_or(!self.map_by_default()) || !self.has_map_pane()
+    }
+
+    /// Whether the map shows until `m` says otherwise. Not comparing two
+    /// generations on a narrow screen: there the map would go on top of a
+    /// long list and leave it a few rows.
+    fn map_by_default(&self) -> bool {
+        !(matches!(self.level().view, View::Compare(..))
+            && self.width < super::ui::INSPECTOR_MIN_WIDTH)
     }
 
     /// `flake`: the `flake` setting, and where it came from.
@@ -796,7 +807,8 @@ impl App {
             stack: vec![Level::new(View::Home)],
             parked: HashMap::new(),
             inspector: None,
-            map_hidden: false,
+            map_hidden: None,
+            width: 0,
             inspector_scroll: 0,
             scrolled_for: None,
             inspector_drawn: false,

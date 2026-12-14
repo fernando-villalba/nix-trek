@@ -23,6 +23,7 @@ pub const INSPECTOR_MIN_WIDTH: u16 = 96;
 pub fn draw(f: &mut Frame, app: &mut App) {
     app.inspector_drawn = false;
     let area = f.area();
+    app.width = area.width;
     if area.width < 60 || area.height < 16 {
         let msg = Paragraph::new(vec![
             Line::from("nix-trek needs at least 60×16"),
