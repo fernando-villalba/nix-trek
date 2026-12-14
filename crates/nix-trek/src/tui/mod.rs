@@ -887,7 +887,7 @@ mod tests {
         let s = render(&mut a, 130, 40);
         assert!(s.contains("the Nix commands"), "{s}");
         assert!(s.contains("compared with nix-trek"), "{s}");
-        assert!(s.contains("⏎ copy and close"), "{s}");
+        assert!(s.contains("⏎ copy   c esc close"), "{s}");
         // Keys go to the dialog while it is open: moving does nothing.
         press(&mut a, KeyCode::Down);
         assert!(a.command.is_some());

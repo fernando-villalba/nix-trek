@@ -649,9 +649,10 @@ pub(super) fn draw_command(f: &mut Frame, t: &Theme, m: &CommandMenu, area: Rect
     ];
     if can_copy {
         foot.push(Span::styled("⏎", t.accent()));
-        foot.push(Span::styled(" copy and close   ", t.muted()));
+        foot.push(Span::styled(" copy   ", t.muted()));
     }
-    foot.push(Span::styled("esc", t.accent()));
+    // `c` opened it, so `c` closes it, as esc does.
+    foot.push(Span::styled("c esc", t.accent()));
     foot.push(Span::styled(" close", t.muted()));
 
     // With too little room the list gives way first: what a command does is

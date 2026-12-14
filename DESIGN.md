@@ -460,7 +460,7 @@ in three groups, with the highlighted one explained underneath:
 │   path-info  show information about store paths   (…its parts)        │
 │ ✓ only reads; changes nothing                                         │
 │ compared with nix-trek: …                                             │
-│                                 ↑↓ choose   ⏎ copy and close   esc    │
+│                                 ↑↓ choose   ⏎ copy   c esc close        │
 ╰───────────────────────────────────────────────────────────────────────╯
 ```
 
