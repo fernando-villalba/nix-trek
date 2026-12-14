@@ -1,8 +1,9 @@
-//! Text output for `status`, `roots`, `impact`, `why`, `needs` and `closure`.
+//! Text output for every command.
 //!
 //! Two modes: **pretty** for a terminal (aligned, coloured, human sizes) and
 //! **plain** when piped (tab-separated, raw bytes, one record per line, for
-//! `grep`/`awk`). JSON lives in `trek_core::report`.
+//! `grep`/`awk`; docs/json.md says what each column is). JSON lives in
+//! `trek_core::report`.
 
 use std::fmt::Write as _;
 
@@ -313,13 +314,18 @@ pub fn status(l: &Loaded, p: &Painter, plain: bool) -> String {
         if b.category == Some(Category::RunningPrograms) && b.bytes > 0 {
             extra.push_str(" · a reboot frees it");
         }
+        // Painted only when there is something: colour around nothing
+        // would leave the line's end padded.
+        let extra = match extra.is_empty() {
+            true => extra,
+            false => format!("  {}", p.paint(Token::Muted, extra)),
+        };
         let line = format!(
-            "  {indent}{} {}{}  {}  {}",
+            "  {indent}{} {}{}  {}{extra}",
             p.paint(tok, "■"),
             pad(&b.label, label_w),
             rpad(&bytes(b.bytes), 9),
             rpad(&plural(b.paths as u64, "path", "paths"), 13),
-            p.paint(Token::Muted, extra),
         );
         let _ = writeln!(o, "{}", line.trim_end());
     }
@@ -604,7 +610,7 @@ pub fn find(doc: &report::FindDoc, p: &Painter, plain: bool) -> String {
                 f.attr,
                 f.version,
                 f.command.as_deref().unwrap_or_default(),
-                f.description
+                one_line(&f.description)
             );
         }
         return o;
@@ -1113,7 +1119,6 @@ fn plain_piece(s: &Piece) -> String {
     format!("{}\t{old}\t{new}\t{kind}", s.name)
 }
 
-/// What differs between two generations.
 /// A change, then what came or went with it alone, each under it: a
 /// terminal has no folds, so all of it. Compare and preview alike.
 fn change_and_brought(o: &mut String, c: &trek_core::update::Change, p: &Painter, w: usize) {
@@ -1189,8 +1194,8 @@ fn plain_brought_rebuilt_more(
             let _ = writeln!(o, "{name}\t{old}\t{new}\tbrought by {by}{}", sizes(b));
         }
     }
-    for (i, n) in names.iter().enumerate() {
-        let size = match sized.get(i) {
+    for n in names {
+        let size = match sized.iter().find(|z| &z.name == n) {
             Some(z) => format!("\t{}\t{}", z.bytes_before, z.bytes_after),
             None => String::new(),
         };
@@ -1225,6 +1230,7 @@ fn closure_total(o: &mut String, p: &Painter, before: Option<u64>, after: Option
     }
 }
 
+/// What differs between two generations.
 pub fn compare(doc: &report::CompareDoc, p: &Painter, plain: bool) -> String {
     let mut o = String::new();
     if plain {

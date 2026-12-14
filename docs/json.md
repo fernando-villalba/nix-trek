@@ -32,8 +32,8 @@ are a public contract for scripts, agents and desktop widgets.
 | Exit code | Meaning |
 |---|---|
 | 0 | answered |
-| 1 | could not answer (store unreadable, root list unreadable, path not found or ambiguous) |
-| 2 | usage error (unknown command, bad setting) |
+| 1 | could not answer: an error of any kind but `usage`; also `status` without the GC roots (it still prints), and a cleanup that failed or was stopped |
+| 2 | usage error (unknown command, bad flag or setting) |
 
 ## `nix-trek status --json`
 
@@ -95,6 +95,7 @@ add up to `store.bytes`.
 | `system_generation` | NixOS only: generation numbers of `/run/current-system` and `/run/booted-system`, and `profile`: the one the system profile points to, which NixOS starts at the next restart (not `current` after `nixos-rebuild boot`; `null` when the profile can't be read). `switched_since_boot`: they differ (true after any `nixos-rebuild switch`). `reboot_pending`: their kernel, initrd, kernel modules or kernel parameters differ, so only a reboot applies the change |
 | `system.flakes_enabled` | your Nix settings allow flakes (always so on Determinate Nix, where they aren't experimental); without, `nixpkgs#hello` is refused, so the commands shown use other forms |
 | `system.reboot_pending` | part of the running system only applies after a reboot (as `system_generation.reboot_pending`) |
+| `system.notes` | what nix-trek couldn't read of Nix's settings, in words (left out when empty); each is a `settings_unread` limit too |
 | `system.boot` | the boot partition, when it has one of its own (NixOS): `free_bytes`, and `kernel_bytes`, what a new kernel and initrd take; with GRUB, `unused` (left out when empty): the kernels and initrds in /boot/kernels that no generation, profile of the system's, specialisation or running system starts with, and `unused_bytes`, what they take; otherwise `null` |
 | `provenance.store_source` | `database` (Nix's database, read-only) or `nix_command` (`nix path-info`, slower); `fallback_reason` says why it isn't the database when it was meant to be |
 | `roots.hidden` | roots held by running programs that Nix hides from normal users (`{censored}`). They still count; `--sudo` names them on Linux (on macOS Nix doesn't, even to root, and `limits` says so) |
@@ -122,6 +123,9 @@ warning, and watching goes on: it is read again by itself after 5 s, then
 less often, up to once a minute, until it works. A retry that fails the same
 way prints nothing new.
 
+Without `--json`, `--watch` prints the text (piped: the lines below, in
+*Plain text*), and a line of `─` after each reading.
+
 ## `nix-trek roots --json`
 
 Every GC root, grouped by the store path it keeps alive.
@@ -129,6 +133,7 @@ Every GC root, grouped by the store path it keeps alive.
 ```json
 {
   "schema": 1,
+  "provenance": {"…": "as in status"},
   "holders": [
     {
       "target": "/nix/store/w27g…-nixos-system-nix-trek-…",
@@ -241,8 +246,8 @@ one alive) and say how: `resolved_from` is the name asked, and
 `alternatives` everything else it matches (`path`, `name`, `size_bytes`;
 kept ones and then the biggest first; recipes too). Asked about by a
 path, or a link into the store, `resolved_from` is `null` and
-`alternatives` empty. On a terminal stderr names the alternatives, recipes
-aside.
+`alternatives` empty. Without `--json`, stderr names the alternatives,
+recipes aside.
 
 A name that matches several paths, none of them uniquely alive, is an
 error of kind `ambiguous`. Its `candidates` are every path it matches, kept
@@ -520,7 +525,7 @@ are those of what changed inside it alone (`man-db` via `groff`, 1.23.0 →
 needs (git brings gettext), biggest first, each a change like this one with
 `bytes`, what its paths that came or went take; `was_there` is `true` for one new as yours that
 was on disk already, there for something else. `rebuilt_names` lists the packages
-`rebuilt` counts. `more`, between generations (and in an update's preview, unless `--no-cost`), lists everything else
+`rebuilt` counts, and `rebuilt_bytes` is what their new copies take. `more`, between generations (and in an update's preview, unless `--no-cost`), lists everything else
 `nix store diff-closures` does, as changes: what has no version (unit
 files, wrappers, scripts) and the systems themselves.
 

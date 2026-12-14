@@ -124,7 +124,7 @@ pub struct RootCounts {
 pub enum Warning {
     /// The root list could not be read: every number below is unreliable.
     RootsUnavailable { error: String },
-    /// gc would free this much, and nothing in use would be lost.
+    /// gc would free this much.
     GcAvailable { bytes: u64, paths: u32 },
     RebootPending {
         current: Option<u32>,
