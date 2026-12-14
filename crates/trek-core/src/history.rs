@@ -153,7 +153,7 @@ impl Profile {
                     to: n - 1,
                 });
             }
-            next = next.max(n + 1);
+            next = next.max(n.saturating_add(1));
         }
         out
     }
@@ -161,7 +161,10 @@ impl Profile {
     /// The deleted generations just older than `g`, if there are some:
     /// "5–6 deleted between 4 and 7", "1–122 deleted before it".
     pub fn deleted_before(&self, g: &Generation) -> Option<String> {
-        let gap = self.deleted().into_iter().find(|d| d.to + 1 == g.number)?;
+        let gap = self
+            .deleted()
+            .into_iter()
+            .find(|d| d.to.saturating_add(1) == g.number)?;
         Some(match gap.from {
             1 => format!("{} deleted before it", gap.words()),
             from => format!(

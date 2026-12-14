@@ -364,6 +364,34 @@ fn store_paths(text: &str, out: &mut BTreeSet<String>) {
     }
 }
 
+/// The binary caches Nix fetches from. `nix config show` came in Nix 2.20;
+/// before it, `nix show-config` printed the same as `name = value` lines.
+fn substituters() -> String {
+    let run = |args: &[&str]| {
+        let mut c = Command::new("nix");
+        c.args(["--extra-experimental-features", "nix-command"])
+            .args(args);
+        c.output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+    };
+    if let Some(s) = run(&["config", "show", "substituters"]) {
+        return s;
+    }
+    run(&["show-config"])
+        .and_then(|all| setting(&all, "substituters"))
+        .unwrap_or_default()
+}
+
+/// One setting's value from `nix show-config`'s `name = value` lines.
+fn setting(all: &str, name: &str) -> Option<String> {
+    all.lines().find_map(|l| {
+        let (k, v) = l.split_once(" = ")?;
+        (k.trim() == name).then(|| v.trim().to_string())
+    })
+}
+
 /// What the binary caches say of `paths`: by base name, its size and what
 /// it refers to. Those no cache has are left out.
 fn cached(paths: &[String]) -> std::collections::BTreeMap<String, (u64, Vec<String>)> {
@@ -371,17 +399,7 @@ fn cached(paths: &[String]) -> std::collections::BTreeMap<String, (u64, Vec<Stri
     if paths.is_empty() {
         return out;
     }
-    let caches = Command::new("nix")
-        .args([
-            "--extra-experimental-features",
-            "nix-command",
-            "config",
-            "show",
-            "substituters",
-        ])
-        .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-        .unwrap_or_default();
+    let caches = substituters();
     let base = |p: &str| p.trim_start_matches("/nix/store/").to_string();
     for cache in caches.split_whitespace() {
         let left: Vec<&String> = paths
@@ -646,6 +664,16 @@ fn free(dir: &str) -> Option<u64> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_setting_is_read_from_show_config() {
+        let all = "sandbox = true\nsubstituters = https://cache.nixos.org/ https://x.cachix.org\n";
+        assert_eq!(
+            super::setting(all, "substituters").as_deref(),
+            Some("https://cache.nixos.org/ https://x.cachix.org")
+        );
+        assert_eq!(super::setting(all, "trusted-substituters"), None);
+    }
+
     use super::*;
 
     #[test]
