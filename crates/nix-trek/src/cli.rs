@@ -64,6 +64,15 @@ impl<'de> serde::de::Visitor<'de> for Cols<'_> {
     }
 }
 
+/// Piped, how a name was taken: `resolved_from` and an `alternatives`
+/// line each, as the JSON has them.
+fn resolution_lines(o: &mut String, r: &report::Resolution) {
+    field(o, "resolved_from", &[col(&r.resolved_from)]);
+    for a in &r.alternatives {
+        field(o, "alternatives", &path_cols(a));
+    }
+}
+
 /// A root's line, piped: its fields in the JSON's order.
 fn holder_cols(h: &report::HolderDoc) -> Vec<String> {
     vec![
@@ -1732,7 +1741,7 @@ pub fn shared(l: &Loaded, sh: &Sharing, p: &Painter, plain: bool) -> String {
     o
 }
 
-pub fn impact(l: &Loaded, id: u32, p: &Painter, plain: bool) -> String {
+pub fn impact(l: &Loaded, id: u32, r: &report::Resolution, p: &Painter, plain: bool) -> String {
     let d = report::impact_doc(l, id);
     let mut o = String::new();
     if plain {
@@ -1740,6 +1749,7 @@ pub fn impact(l: &Loaded, id: u32, p: &Painter, plain: bool) -> String {
         let o = &mut o;
         field(o, "path", &[&d.path]);
         field(o, "name", &[&d.name]);
+        resolution_lines(o, r);
         field(o, "size_bytes", &[d.size_bytes.to_string()]);
         field(o, "closure_bytes", &[d.closure_bytes.to_string()]);
         field(o, "closure_paths", &[d.closure_paths.to_string()]);
@@ -1926,6 +1936,7 @@ pub fn why(
     l: &Loaded,
     e: &mut trek_core::explore::Explorer,
     id: u32,
+    r: &report::Resolution,
     p: &Painter,
     plain: bool,
 ) -> String {
@@ -1936,6 +1947,7 @@ pub fn why(
         let o = &mut o;
         field(o, "path", &[&d.path]);
         field(o, "name", &[&d.name]);
+        resolution_lines(o, r);
         field(o, "size_bytes", &[d.size_bytes.to_string()]);
         field(o, "garbage", &[d.garbage.to_string()]);
         for h in &d.kept_by {
@@ -2086,6 +2098,7 @@ pub fn build(d: &report::BuildDoc, p: &Painter, plain: bool) -> String {
         let o = &mut o;
         field(o, "path", &[&d.path]);
         field(o, "name", &[&d.name]);
+        resolution_lines(o, &d.resolution);
         field(o, "recipe", &[&d.recipe]);
         field(o, "all", &[d.all.to_string()]);
         for x in &d.inputs {
@@ -2149,6 +2162,7 @@ pub fn closure(
     e: &mut trek_core::explore::Explorer,
     id: u32,
     all: bool,
+    r: &report::Resolution,
     p: &Painter,
     plain: bool,
 ) -> String {
@@ -2158,6 +2172,7 @@ pub fn closure(
         let o = &mut o;
         field(o, "path", &[&d.path]);
         field(o, "name", &[&d.name]);
+        resolution_lines(o, r);
         field(o, "size_bytes", &[d.size_bytes.to_string()]);
         field(o, "closure_bytes", &[d.closure_bytes.to_string()]);
         field(o, "closure_paths", &[d.closure_paths.to_string()]);
@@ -2262,6 +2277,11 @@ pub fn closure(
 
 #[cfg(test)]
 mod tests {
+    /// What a path, asked about as itself, resolves as.
+    const R: report::Resolution = report::Resolution {
+        resolved_from: None,
+        alternatives: Vec::new(),
+    };
     use super::*;
 
     #[test]
@@ -2365,8 +2385,14 @@ mod tests {
         let at = |n: &str| (0..l.snapshot.len() as u32).find(|&v| l.snapshot.display_name(v) == n);
         let (recipe, result) = (at("hello-2.12.drv").unwrap(), at("hello-2.12").unwrap());
         for plain in [true, false] {
-            assert!(!impact(&l, recipe, &p, plain).contains("came"), "{plain}");
-            assert!(impact(&l, result, &p, plain).contains("came"), "{plain}");
+            assert!(
+                !impact(&l, recipe, &R, &p, plain).contains("came"),
+                "{plain}"
+            );
+            assert!(
+                impact(&l, result, &R, &p, plain).contains("came"),
+                "{plain}"
+            );
         }
         assert!(report::impact_doc(&l, recipe).came_from.is_none());
     }
@@ -2391,7 +2417,10 @@ mod tests {
                 !d.garbage && !d.direct_users.is_empty() && d.garbage_direct_users > 0
             })
             .unwrap();
-        let (i, w) = (impact(&l, id, &p, false), why(&l, &mut e, id, &p, false));
+        let (i, w) = (
+            impact(&l, id, &R, &p, false),
+            why(&l, &mut e, id, &R, &p, false),
+        );
         assert_eq!(heading(&i), heading(&w), "{i}\n{w}");
         assert!(i.contains("of them garbage, not listed"), "{i}");
         assert!(w.contains("garbage"), "{w}");
@@ -2425,13 +2454,16 @@ mod tests {
         };
         for (text, doc) in [
             (status(&l, &p, true), json(report::status(&l))),
-            (impact(&l, id, &p, true), json(report::impact_doc(&l, id))),
             (
-                why(&l, &mut e, id, &p, true),
+                impact(&l, id, &R, &p, true),
+                json(report::impact_doc(&l, id)),
+            ),
+            (
+                why(&l, &mut e, id, &R, &p, true),
                 json(report::why_doc(&l, &mut e, id)),
             ),
             (
-                closure(&l, &mut e, id, true, &p, true),
+                closure(&l, &mut e, id, true, &R, &p, true),
                 json(report::closure_doc(&l, &mut e, id, true)),
             ),
         ] {

@@ -859,16 +859,31 @@ fn go(only_shown: bool, yes: bool, stdin: bool, stdout: bool) -> Go {
     }
 }
 
-/// The store path a query means, for `command`.
-fn resolve(run: &Run, l: &Loaded, q: &str, command: &str) -> Result<u32, ExitCode> {
+/// The store path a query means, for `command`, and how it was found.
+fn resolve(
+    run: &Run,
+    l: &Loaded,
+    q: &str,
+    command: &str,
+) -> Result<(u32, report::Resolution), ExitCode> {
     match report::resolve(l, q) {
-        Resolved::Found { path, whole } => {
+        Resolved::Found {
+            path,
+            whole,
+            others,
+        } => {
             // A name that meant a part of a package: say which, and how to
-            // ask about the rest of it.
-            if let Some(whole) = whole {
-                eprintln!("{}", output_note(l, q, path, whole, command));
+            // ask about the rest of it; and what else the name matches.
+            let r = report::Resolution::of(l, q, others.as_deref());
+            if !run.json {
+                if let Some(whole) = whole {
+                    eprintln!("{}", output_note(l, q, path, whole, command));
+                }
+                if let Some(n) = also_matches(l, q, path, &r, whole) {
+                    eprintln!("{n}");
+                }
             }
-            Ok(path)
+            Ok((path, r))
         }
         Resolved::NotFound => Err(run.fail("not_found", &not_found(q))),
         Resolved::Ambiguous(ids) => {
@@ -920,6 +935,38 @@ fn output_note(l: &Loaded, q: &str, part: u32, whole: u32, command: &str) -> Str
     )
 }
 
+/// A name that matched more than the path it was taken to mean: which it
+/// took, and the others (those `output_note` names, and recipes, aside).
+fn also_matches(
+    l: &Loaded,
+    q: &str,
+    path: u32,
+    r: &report::Resolution,
+    whole: Option<u32>,
+) -> Option<String> {
+    let whole = whole.map(|w| l.snapshot.full_path(w));
+    // Recipes are rarely what's meant: the JSON lists them, this doesn't.
+    let rest: Vec<&str> = r
+        .alternatives
+        .iter()
+        .filter(|a| Some(&a.path) != whole.as_ref() && !a.path.ends_with(".drv"))
+        .map(|a| a.name.as_str())
+        .collect();
+    if rest.is_empty() {
+        return None;
+    }
+    let shown = rest.len().min(5);
+    let more = match rest.len() - shown {
+        0 => String::new(),
+        n => format!(" and {n} more"),
+    };
+    Some(format!(
+        "nix-trek: `{q}` is taken as {}; it also matches {}{more} (--json lists them; give a full path for another)",
+        l.snapshot.display_name(path),
+        rest[..shown].join(", ")
+    ))
+}
+
 /// What to say when `q` names several store paths: the first ten.
 fn ambiguous(q: &str, paths: &[String]) -> String {
     let more = match paths.len().saturating_sub(10) {
@@ -935,18 +982,23 @@ fn ambiguous(q: &str, paths: &[String]) -> String {
 
 fn why(run: &Run, q: &str) -> Result<ExitCode, ExitCode> {
     let l = run.load_with_roots()?;
-    let id = resolve(run, &l, q, "why")?;
+    let (id, r) = resolve(run, &l, q, "why")?;
     let mut e = Explorer::new(&l.snapshot);
-    let doc = report::why_doc(&l, &mut e, id);
-    run.print(&doc, || cli::why(&l, &mut e, id, &run.painter, run.plain));
+    let mut doc = report::why_doc(&l, &mut e, id);
+    doc.resolution = r;
+    run.print(&doc, || {
+        cli::why(&l, &mut e, id, &doc.resolution, &run.painter, run.plain)
+    });
     Ok(ExitCode::SUCCESS)
 }
 
 fn impact(run: &Run, q: &str) -> Result<ExitCode, ExitCode> {
     let l = run.load_with_roots()?;
-    let id = resolve(run, &l, q, "impact")?;
-    run.print(&report::impact_doc(&l, id), || {
-        cli::impact(&l, id, &run.painter, run.plain)
+    let (id, r) = resolve(run, &l, q, "impact")?;
+    let mut doc = report::impact_doc(&l, id);
+    doc.resolution = r;
+    run.print(&doc, || {
+        cli::impact(&l, id, &doc.resolution, &run.painter, run.plain)
     });
     Ok(ExitCode::SUCCESS)
 }
@@ -955,20 +1007,30 @@ fn impact(run: &Run, q: &str) -> Result<ExitCode, ExitCode> {
 fn needs(run: &Run, q: &str, build: bool, all: bool) -> Result<ExitCode, ExitCode> {
     // What it needs is in the store's graph: the roots don't come into it.
     let l = run.load()?;
-    let id = resolve(run, &l, q, "needs")?;
+    let (id, r) = resolve(run, &l, q, "needs")?;
     let mut e = Explorer::new(&l.snapshot);
     if build {
-        let Some(doc) = report::build_doc(&l, &mut e, id, all) else {
+        let Some(mut doc) = report::build_doc(&l, &mut e, id, all) else {
             let path = l.snapshot.full_path(id);
             let message = format!("no recipe (.drv) on this machine makes {path}");
             return Err(run.fail("no_recipe", &message));
         };
+        doc.resolution = r;
         run.print(&doc, || cli::build(&doc, &run.painter, run.plain));
         return Ok(ExitCode::SUCCESS);
     }
-    let doc = report::closure_doc(&l, &mut e, id, all);
+    let mut doc = report::closure_doc(&l, &mut e, id, all);
+    doc.resolution = r;
     run.print(&doc, || {
-        cli::closure(&l, &mut e, id, all, &run.painter, run.plain)
+        cli::closure(
+            &l,
+            &mut e,
+            id,
+            all,
+            &doc.resolution,
+            &run.painter,
+            run.plain,
+        )
     });
     Ok(ExitCode::SUCCESS)
 }
@@ -1299,6 +1361,7 @@ mod tests {
         let Resolved::Found {
             path,
             whole: Some(whole),
+            ..
         } = report::resolve(&l, "curl")
         else {
             panic!("curl's package isn't named");

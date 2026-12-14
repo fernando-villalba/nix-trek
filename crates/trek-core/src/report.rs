@@ -476,7 +476,7 @@ pub fn roots_doc(l: &Loaded) -> RootsDoc {
 
 // --- impact -----------------------------------------------------------------
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct PathRef {
     pub path: String,
     pub name: String,
@@ -490,6 +490,9 @@ pub struct ImpactDoc {
     pub generated_at: u64,
     pub path: String,
     pub name: String,
+    /// The name it was asked about by, and what else that name matches.
+    #[serde(flatten)]
+    pub resolution: Resolution,
     /// The path itself, not counting what it refers to.
     pub size_bytes: u64,
     pub closure_bytes: u64,
@@ -538,6 +541,7 @@ pub fn impact_doc(l: &Loaded, path: u32) -> ImpactDoc {
     let full = l.snapshot.full_path(path);
     ImpactDoc {
         schema: SCHEMA,
+        resolution: Resolution::default(),
         nix_trek_version: VERSION,
         generated_at: now(),
         name: l.snapshot.display_name(path).to_string(),
@@ -645,6 +649,9 @@ pub struct WhyDoc {
     pub generated_at: u64,
     pub path: String,
     pub name: String,
+    /// The name it was asked about by, and what else that name matches.
+    #[serde(flatten)]
+    pub resolution: Resolution,
     pub size_bytes: u64,
     /// Nothing keeps it; gc would delete it.
     pub garbage: bool,
@@ -674,6 +681,9 @@ pub struct ClosureDoc {
     pub generated_at: u64,
     pub path: String,
     pub name: String,
+    /// The name it was asked about by, and what else that name matches.
+    #[serde(flatten)]
+    pub resolution: Resolution,
     pub size_bytes: u64,
     /// The path plus everything it needs.
     pub closure_bytes: u64,
@@ -733,6 +743,7 @@ pub fn why_doc(l: &Loaded, e: &mut Explorer, path: u32) -> WhyDoc {
     commands.push(commands::referrers(&full));
     WhyDoc {
         schema: SCHEMA,
+        resolution: Resolution::default(),
         nix_trek_version: VERSION,
         generated_at: now(),
         name: l.snapshot.display_name(path).to_string(),
@@ -760,6 +771,7 @@ pub fn closure_doc(l: &Loaded, e: &mut Explorer, path: u32, all: bool) -> Closur
     let full = s.full_path(path);
     ClosureDoc {
         schema: SCHEMA,
+        resolution: Resolution::default(),
         nix_trek_version: VERSION,
         generated_at: now(),
         name: s.display_name(path).to_string(),
@@ -805,6 +817,9 @@ pub struct BuildDoc {
     pub generated_at: u64,
     pub path: String,
     pub name: String,
+    /// The name it was asked about by, and what else that name matches.
+    #[serde(flatten)]
+    pub resolution: Resolution,
     /// The `.drv` that makes it.
     pub recipe: String,
     /// True when `inputs` goes all the way down, not just one level.
@@ -840,6 +855,7 @@ pub fn build_doc(l: &Loaded, e: &mut Explorer, path: u32, all: bool) -> Option<B
     }
     Some(BuildDoc {
         schema: SCHEMA,
+        resolution: Resolution::default(),
         nix_trek_version: VERSION,
         generated_at: now(),
         name: s.display_name(path).to_string(),
@@ -871,10 +887,12 @@ pub fn build_doc(l: &Loaded, e: &mut Explorer, path: u32, all: bool) -> Option<B
 pub enum Resolved {
     /// `whole`: when a name meant what's installed by that name, and that is
     /// one of a package's outputs (`glibc` is glibc-2.40-224-bin), the
-    /// package itself, if it's in the store too.
+    /// package itself, if it's in the store too. `others`: what else a name
+    /// (not a path) matches, `whole` among them, live first, biggest first.
     Found {
         path: u32,
         whole: Option<u32>,
+        others: Option<Vec<u32>>,
     },
     /// Several store paths match; live ones first.
     Ambiguous(Vec<u32>),
@@ -886,29 +904,40 @@ pub enum Resolved {
 /// (`hello`, `hello-2.12.3`).
 pub fn resolve(l: &Loaded, query: &str) -> Resolved {
     let s = &l.snapshot;
-    let found = |path| Resolved::Found { path, whole: None };
+    // A path means what it says: there's nothing else it could be.
+    let at = |path| Resolved::Found {
+        path,
+        whole: None,
+        others: None,
+    };
     if let Some(id) = s.lookup(query) {
-        return found(id);
+        return at(id);
     }
     if let Ok(real) = std::fs::canonicalize(query)
         && let Some(id) = s.lookup(&real.to_string_lossy())
     {
-        return found(id);
+        return at(id);
     }
-    // What is installed by that name is what people mean, rather than one of
-    // its manuals, or something of the same name deep in the store.
-    let here: std::collections::BTreeSet<u32> = crate::installed::places(l, None)
-        .iter()
-        .flat_map(|p| &p.items)
-        .filter(|i| i.name == query)
-        .filter_map(|i| i.path)
-        .collect();
-    if here.len() == 1
-        && let Some(&path) = here.first()
-    {
-        let whole = whole_package(l, path);
-        return Resolved::Found { path, whole };
-    }
+    // A name: what else it matches, live first, then biggest.
+    let order = |v: &mut Vec<u32>| {
+        v.sort_by_key(|&h| {
+            (
+                l.analysis.mask[h as usize] == 0,
+                std::cmp::Reverse(s.nar_size[h as usize]),
+            )
+        })
+    };
+    let others_of = |path: u32, all: &[u32]| {
+        let mut others: Vec<u32> = all.iter().copied().filter(|&h| h != path).collect();
+        order(&mut others);
+        others
+    };
+    let found = |path: u32, all: &[u32]| Resolved::Found {
+        path,
+        whole: None,
+        others: Some(others_of(path, all)),
+    };
+    // Every path of that name, or of that name and a version.
     let mut exact = Vec::new();
     let mut versioned = Vec::new();
     let versioned_as = |name: &str| {
@@ -928,6 +957,27 @@ pub fn resolve(l: &Loaded, query: &str) -> Resolved {
             versioned.push(id);
         }
     }
+    let all: Vec<u32> = exact.iter().chain(&versioned).copied().collect();
+    // What is installed by that name is what people mean, rather than one of
+    // its manuals, or something of the same name deep in the store.
+    let here: std::collections::BTreeSet<u32> = crate::installed::places(l, None)
+        .iter()
+        .flat_map(|p| &p.items)
+        .filter(|i| i.name == query)
+        .filter_map(|i| i.path)
+        .collect();
+    if here.len() == 1
+        && let Some(&path) = here.first()
+    {
+        let whole = whole_package(l, path);
+        let mut also = all.clone();
+        also.extend(whole.filter(|w| !all.contains(w)));
+        return Resolved::Found {
+            path,
+            whole,
+            others: Some(others_of(path, &also)),
+        };
+    }
     let mut hits = if exact.is_empty() { versioned } else { exact };
     // Derivations are rarely what people mean.
     if hits.iter().any(|&h| !s.is_derivation(h)) {
@@ -945,7 +995,7 @@ pub fn resolve(l: &Loaded, query: &str) -> Resolved {
     }
     match hits.len() {
         0 => Resolved::NotFound,
-        1 => found(hits[0]),
+        1 => found(hits[0], &all),
         _ => {
             let live: Vec<u32> = hits
                 .iter()
@@ -953,15 +1003,36 @@ pub fn resolve(l: &Loaded, query: &str) -> Resolved {
                 .filter(|&h| l.analysis.mask[h as usize] != 0)
                 .collect();
             if live.len() == 1 {
-                return found(live[0]);
+                return found(live[0], &all);
             }
-            hits.sort_by_key(|&h| {
-                (
-                    l.analysis.mask[h as usize] == 0,
-                    std::cmp::Reverse(s.nar_size[h as usize]),
-                )
-            });
+            order(&mut hits);
             Resolved::Ambiguous(hits)
+        }
+    }
+}
+
+/// How what was asked about was found: for the documents of `why`,
+/// `impact`, `needs` and `closure`.
+#[derive(Debug, Default, Clone, Serialize)]
+pub struct Resolution {
+    /// The name asked about, when it was a name and not a path; `null` for
+    /// a path, or a link into the store.
+    pub resolved_from: Option<String>,
+    /// What else that name matches, live first, then biggest; empty for a
+    /// path.
+    pub alternatives: Vec<PathRef>,
+}
+
+impl Resolution {
+    /// For a query `resolve` found, with what else it could have meant.
+    pub fn of(l: &Loaded, query: &str, others: Option<&[u32]>) -> Self {
+        Resolution {
+            resolved_from: others.map(|_| query.to_string()),
+            alternatives: others
+                .unwrap_or_default()
+                .iter()
+                .map(|&v| path_ref(l, v))
+                .collect(),
         }
     }
 }
@@ -1657,7 +1728,7 @@ mod find_tests {
     fn a_name_that_means_a_side_output_names_the_package() {
         let l = crate::fixture::with_a_side_output();
         let name = |v: Option<u32>| v.map(|v| l.snapshot.display_name(v));
-        let Resolved::Found { path, whole } = resolve(&l, "curl") else {
+        let Resolved::Found { path, whole, .. } = resolve(&l, "curl") else {
             panic!("curl isn't found");
         };
         assert_eq!(name(Some(path)), Some("curl-8.20.0-bin"));
@@ -1667,6 +1738,25 @@ mod find_tests {
             panic!("curl-8.20.0-bin isn't found");
         };
         assert_eq!(whole, None);
+    }
+
+    #[test]
+    fn a_name_says_what_else_it_matches() {
+        let l = crate::fixture::with_a_side_output();
+        let Resolved::Found { path, others, .. } = resolve(&l, "curl") else {
+            panic!("curl isn't found");
+        };
+        let r = Resolution::of(&l, "curl", others.as_deref());
+        assert_eq!(r.resolved_from.as_deref(), Some("curl"));
+        let names: Vec<&str> = r.alternatives.iter().map(|a| a.name.as_str()).collect();
+        assert_eq!(names, ["curl-8.20.0"]);
+        // A path is what it says: nothing else.
+        let full = l.snapshot.full_path(path);
+        let Resolved::Found { others, .. } = resolve(&l, &full) else {
+            panic!("{full} isn't found");
+        };
+        let r = Resolution::of(&l, &full, others.as_deref());
+        assert!(r.resolved_from.is_none() && r.alternatives.is_empty());
     }
 
     #[test]

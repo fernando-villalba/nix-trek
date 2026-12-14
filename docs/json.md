@@ -226,6 +226,15 @@ from the store as it is now. Removing a package from your configuration and
 rebuilding can differ, because something else in the new system may still
 use it. That's why `estimate` is `true`.
 
+Asked about by name, `impact`, `why`, `needs` and `closure` (and their
+`--build`) take the one meant (what's installed by that name, else the
+one alive) and say how: `resolved_from` is the name asked, and
+`alternatives` everything else it matches (`path`, `name`, `size_bytes`;
+kept ones and then the biggest first; recipes too). Asked about by a
+path, or a link into the store, `resolved_from` is `null` and
+`alternatives` empty. On a terminal stderr names the alternatives, recipes
+aside.
+
 A name that matches several paths, none of them uniquely alive, is an
 error of kind `ambiguous`. Its `candidates` are every path it matches, kept
 ones and then the biggest first; the `message` shows the first ten:
@@ -739,6 +748,9 @@ version says `added` or `removed` in its column. With these, every line
 label), `system_generation.*` on NixOS, `roots.total`, `roots.hidden`,
 `roots.unresolved`, and a `warnings` and `limits` line each (its kind,
 then its fields). Without the roots, only `store.paths` and `store.bytes`.
+
+`why`, `impact`, `needs` and `closure` piped, after `path` and `name`:
+`resolved_from` and an `alternatives` line each (path, name, size_bytes).
 
 `nix-trek why` piped: `path`, `name`, `size_bytes`, `garbage`, then
 `kept_by`, `held_directly_by` and `route_from` lines (a root: target,

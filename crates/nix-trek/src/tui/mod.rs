@@ -1027,7 +1027,7 @@ mod tests {
             color: false,
             truecolor: false,
         };
-        let t = crate::cli::why(&d, &mut e, glibc.unwrap(), &p, false);
+        let t = crate::cli::why(&d, &mut e, glibc.unwrap(), &Default::default(), &p, false);
         let at = |w: &str| t.find(w).unwrap_or_else(|| panic!("{w}:\n{t}"));
         assert!(
             at("KEPT ALIVE BY") < at("A RUNNING PROGRAM IS USING IT TOO"),
