@@ -338,8 +338,12 @@ pub fn shape(text: &str) -> Shape {
         .filter_map(ast::AttrpathValue::cast)
     {
         // A set's own text is its settings and the rest; a `let`'s
-        // bindings are the rest.
-        let in_let = a.syntax().parent().and_then(ast::LetIn::cast).is_some();
+        // bindings are the rest, with all that's inside them.
+        let in_let = a
+            .syntax()
+            .ancestors()
+            .filter(|n| ast::AttrpathValue::can_cast(n.kind()))
+            .any(|n| n.parent().is_some_and(|p| ast::LetIn::can_cast(p.kind())));
         if in_let || matches!(a.value(), Some(Expr::AttrSet(_))) {
             continue;
         }
@@ -511,5 +515,13 @@ mod tests {
             "let p = 23; in {\n  services.openssh = {\n    enable = true;\n  };\n  a.b = 1;\n}\n",
         );
         assert_ne!(a.rest, c.rest);
+        // A set in a `let` is the rest too: settings may read it.
+        let d = |port: u32| {
+            shape(&format!(
+                "let cfg = {{ port = {port}; }}; in {{\n  services.openssh.ports = [ cfg.port ];\n}}\n"
+            ))
+        };
+        assert!(!d(22).leaves.contains_key("cfg.port"));
+        assert_ne!(d(22).rest, d(23).rest);
     }
 }
