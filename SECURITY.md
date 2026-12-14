@@ -26,7 +26,8 @@ of it runs as root:
 Every command is shown in full before it runs, and nothing runs until you
 say yes (`--yes` skips the question on the command line). `--sudo` and the
 app's "name hidden programs" also run `sudo nix-store --gc --print-roots`,
-which only reads.
+which reads, apart from what Nix does there itself: it removes root links
+whose target is already gone.
 
 So these count as security problems, and are worth reporting even if
 you're not sure:
