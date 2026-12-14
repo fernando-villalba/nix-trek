@@ -251,15 +251,17 @@ impl Snapshot {
     }
 
     fn push_came_from(&mut self, c: CameFrom) {
+        // A few caches at most. Past 255 origins a path is "copied": index
+        // 255 is never one of `origins`, so `came_from` gives the default.
         let i = match self.origins.iter().position(|o| *o == c) {
             Some(i) => i,
-            None => {
+            None if self.origins.len() < u8::MAX as usize => {
                 self.origins.push(c);
                 self.origins.len() - 1
             }
+            None => u8::MAX as usize,
         };
-        // A few caches at most; past that, it isn't worth knowing.
-        self.came_from.push(u8::try_from(i).unwrap_or(u8::MAX));
+        self.came_from.push(i as u8);
     }
 
     /// Copies of nixpkgs go by "source" or "nixos-25.11…": says what they
@@ -1167,6 +1169,24 @@ mod tests {
             assert_eq!(*s.came_from(s.lookup(A).unwrap()), cache("k"));
             assert_eq!(*s.came_from(s.lookup(B).unwrap()), CameFrom::Built);
         }
+    }
+
+    #[test]
+    fn past_255_caches_a_path_is_not_credited_to_the_last_one() {
+        let raw: Vec<RawPath> = (0..300)
+            .map(|i| RawPath {
+                came_from: CameFrom::Cache(format!("cache-{i}")),
+                name: format!("{i:0>32}-p{i}"),
+                nar_size: 1,
+                registration_time: 0,
+                deriver: None,
+                references: vec![],
+            })
+            .collect();
+        let s = Snapshot::from_raw(raw, &[]);
+        assert_eq!(*s.came_from(254), CameFrom::Cache("cache-254".into()));
+        assert_eq!(*s.came_from(255), CameFrom::Copied);
+        assert_eq!(*s.came_from(299), CameFrom::Copied);
     }
 
     #[test]
