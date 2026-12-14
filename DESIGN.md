@@ -676,7 +676,7 @@ definition of `environment.systemPackages`, the file it is in.
   inspector lists them, "firefox 120 (you have 121)", or says no package is
   lost. Settings count too (2026-12-14): each service and
   file in /etc, by what its link points at, that no generation left has as
-  it is ("5 settings go"; generation 1 in the VM had the old hostname).
+  it is ("5 old settings go"; generation 1 in the VM had the old hostname).
   Only when neither packages nor settings go does a row say "nothing
   lost". The inspector lists both. A group's row sums up its members,
   whole or not at all. Read from links, once per generation: quick. The

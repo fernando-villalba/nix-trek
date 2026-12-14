@@ -2089,7 +2089,7 @@ pub fn lost_words_with(lost: &[Lost], settings: usize) -> String {
     let verb = if settings == 1 { "goes" } else { "go" };
     let set = format!(
         "{} {verb}",
-        crate::format::plural(settings as u64, "setting", "settings")
+        crate::format::plural(settings as u64, "old setting", "old settings")
     );
     match (lost.is_empty(), settings) {
         (true, 0) => "nothing lost".into(),
@@ -2109,7 +2109,7 @@ pub fn lost_words(lost: &[Lost]) -> String {
         let (n, verb) = (whole, if whole == 1 { "goes" } else { "go" });
         parts.push(format!(
             "{} {verb}",
-            crate::format::plural(n as u64, "package", "packages")
+            crate::format::plural(n as u64, "old package", "old packages")
         ));
     }
     if old > 0 {
@@ -2142,7 +2142,7 @@ mod lost_tests {
         let names: Vec<&str> = lost.iter().map(|l| l.name.as_str()).collect();
         assert_eq!(names, ["hello", "firefox"]);
         assert_eq!(lost[1].kept, ["121"]);
-        assert_eq!(lost_words(&lost), "1 package goes · 1 old version goes");
+        assert_eq!(lost_words(&lost), "1 old package goes · 1 old version goes");
         assert_eq!(lost_words(&[]), "no packages lost");
         let set = |all: &[(&str, &str)]| -> BTreeMap<String, String> {
             all.iter()
@@ -2152,7 +2152,7 @@ mod lost_tests {
         let old = set(&[("sshd.service", "a"), ("/etc/hosts", "x")]);
         let now = set(&[("/etc/hosts", "x"), ("dbus.service", "b")]);
         assert_eq!(settings_lost(&old, &[&now]), ["sshd.service"]);
-        assert_eq!(lost_words_with(&[], 1), "1 setting goes");
+        assert_eq!(lost_words_with(&[], 1), "1 old setting goes");
         assert_eq!(lost_words_with(&[], 0), "nothing lost");
     }
 }
