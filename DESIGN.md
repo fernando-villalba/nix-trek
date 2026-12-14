@@ -946,6 +946,11 @@ can look for it.
 - **Limits**: the index leaves out packages Nix's public server doesn't
   have, mostly non-free ones (their names are still found), and describes
   unstable, so on a stable NixOS a few commands may be missing or extra.
+- **Panel titles** (2026-12-14): home's panels name the key that opens
+  their page in brackets, `[3] generations`, so "4 your Nix store" no
+  longer reads as a count. A title too long for its frame is cut at a
+  word ("installed packages, without…"); only where that would lose most
+  of it (a long store name) is it cut in the middle, keeping both ends.
 - Copies of nixpkgs in the store are named `nixpkgs-25.11` rather than
   Nix's `source` or `nixos-25.11…`; the inspector gives the real name.
 

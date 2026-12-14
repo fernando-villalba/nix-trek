@@ -5,7 +5,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Padding, Paragraph, Wrap};
-use trek_core::format::{ago, bytes, count, ellipsize};
+use trek_core::format::{ago, bytes, count, cut_words};
 use trek_core::load::{Loaded, now};
 use unicode_width::UnicodeWidthStr;
 
@@ -203,7 +203,7 @@ fn draw_map(f: &mut Frame, app: &mut App, area: Rect) {
     }
     let room = width.saturating_sub(size.width());
     let title = vec![
-        Span::styled(format!(" {} ", ellipsize(name, room)), t.heading()),
+        Span::styled(format!(" {} ", cut_words(name, room)), t.heading()),
         Span::styled(size, t.muted()),
     ];
     // The timeline's colours are its own: what was there before, and what
@@ -442,7 +442,7 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
     }
     if let Some(last) = trail.last_mut() {
         let rest = room.saturating_sub(wide(&[], dropped));
-        *last = ellipsize(last, rest);
+        *last = cut_words(last, rest);
     }
     let mut crumbs = vec![Span::raw(" ")];
     if dropped {

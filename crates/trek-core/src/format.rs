@@ -119,6 +119,33 @@ pub fn ellipsize(s: &str, max: usize) -> String {
     out
 }
 
+/// Shortens prose to `max` columns at a word: "installed packages,
+/// without…", not "installed packages,…thout dependencies". Where that
+/// would leave less than half, a word is too long to lose (a store name):
+/// cut in the middle, as `ellipsize` does.
+pub fn cut_words(s: &str, max: usize) -> String {
+    use unicode_width::UnicodeWidthStr;
+    if s.width() <= max {
+        return s.to_string();
+    }
+    let mut out = String::new();
+    for word in s.split(' ') {
+        let next = match out.is_empty() {
+            true => word.to_string(),
+            false => format!("{out} {word}"),
+        };
+        if next.width() + 1 > max {
+            break;
+        }
+        out = next;
+    }
+    let out = out.trim_end_matches([',', ':', ';', ' ', '·']).to_string();
+    match out.width() * 2 >= max {
+        true => format!("{out}…"),
+        false => ellipsize(s, max),
+    }
+}
+
 /// "a, b and c"
 pub fn and_list(parts: &[String]) -> String {
     match parts {
@@ -131,6 +158,17 @@ pub fn and_list(parts: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prose_is_cut_at_a_word() {
+        let s = "installed packages, without dependencies";
+        assert_eq!(cut_words(s, 60), s);
+        assert_eq!(cut_words(s, 30), "installed packages, without…");
+        assert_eq!(cut_words(s, 20), "installed packages…");
+        // A long name would be lost: its ends stay instead.
+        let n = "everything python3-3.12.8-with-many-packages needs";
+        assert_eq!(cut_words(n, 30), ellipsize(n, 30));
+    }
 
     #[test]
     fn wide_letters_are_cut_by_columns() {

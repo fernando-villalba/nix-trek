@@ -150,10 +150,12 @@ fn words(
     f.render_widget(Paragraph::new(shown).block(b), area);
 }
 
+/// A panel's title, after the key that opens its page: "[3] generations".
+/// In brackets, so it reads as a key and not as a count.
 fn title_line(t: &Theme, title: &str, key: &str) -> Line<'static> {
     let mut v = vec![Span::raw(" ")];
     if !key.is_empty() {
-        v.push(Span::styled(format!("{key} "), t.accent()));
+        v.push(Span::styled(format!("[{key}] "), t.accent()));
     }
     v.push(Span::styled(format!("{title} "), t.heading()));
     Line::from(v)
@@ -192,7 +194,7 @@ pub fn with_legend(
 
 fn map_panel(f: &mut Frame, t: &Theme, app: &mut App, d: &Loaded, area: Rect) {
     let mut title = vec![
-        Span::styled(" 4 ", t.accent()),
+        Span::styled(" [4] ", t.accent()),
         Span::styled("your Nix store ", t.heading()),
         Span::styled(format!("{} ", bytes(d.analysis.total_bytes)), t.heading()),
     ];
