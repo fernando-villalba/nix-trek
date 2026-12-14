@@ -415,9 +415,8 @@ fn category(d: &Loaded, c: Category, limit: usize) -> Listing {
         rows.push(Row::Link(Link::ShowPrograms));
     }
     if let Some(st) = a.categories.iter().find(|st| st.category == c) {
-        rows.push(Row::Section(format!(
-            "all together: {}, freed once they stop (a reboot does it)",
-            trek_core::format::bytes(st.only_bytes)
+        rows.push(Row::Section(trek_core::report::running_together(
+            st.only_bytes,
         )));
     }
     let (alone, kept): (Vec<usize>, Vec<usize>) =

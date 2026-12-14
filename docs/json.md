@@ -70,7 +70,7 @@ add up to `store.bytes`.
     {"bucket": "only", "category": "system_generations", "label": "system generations",
      "bytes": 910201376, "paths": 2582, "roots": 5},
     {"bucket": "shared", "label": "shared by 2+ kinds of root", "bytes": 698817776, "paths": 981},
-    {"bucket": "garbage", "label": "garbage", "bytes": 980651872, "paths": 870}
+    {"bucket": "garbage", "label": "garbage", "bytes": 980651872, "paths": 870, "freed_by": "a cleanup"}
   ],
   "system_generation": {"current": 3, "booted": 2, "profile": 3, "reboot_pending": false, "switched_since_boot": true},
   "roots": {"total": 133, "hidden": 118, "unresolved": 0},
@@ -91,6 +91,7 @@ add up to `store.bytes`.
 | `store.shared_*` | kept by two or more *kinds* of root (say, a system generation and a profile) |
 | `breakdown[].bucket` | `only` (one kind of root; see `category`), `shared`, or `garbage` |
 | `breakdown[].category` | `system_generations`, `profile_generations`, `channels`, `build_results`, `dev_shells`, `running_programs`, `other` |
+| `breakdown[].freed_by` | what lets that space go, in words: "the programs stopping: a reboot does it" for `running_programs`, "a cleanup" for `garbage`, "every kind of root that keeps it going" for `shared` |
 | `system_generation` | NixOS only: generation numbers of `/run/current-system` and `/run/booted-system`, and `profile`: the one the system profile points to, which NixOS starts at the next restart (not `current` after `nixos-rebuild boot`; `null` when the profile can't be read). `switched_since_boot`: they differ (true after any `nixos-rebuild switch`). `reboot_pending`: their kernel, initrd, kernel modules or kernel parameters differ, so only a reboot applies the change |
 | `system.flakes_enabled` | your Nix settings allow flakes (always so on Determinate Nix, where they aren't experimental); without, `nixpkgs#hello` is refused, so the commands shown use other forms |
 | `system.reboot_pending` | part of the running system only applies after a reboot (as `system_generation.reboot_pending`) |
@@ -768,7 +769,7 @@ version says `added` or `removed` in its column. With these, every line
 
 `nix-trek status` piped: `store.paths` … `store.shared_bytes`, a
 `breakdown` line per bucket (bucket, category, bytes, paths, roots,
-label), `system_generation.*` on NixOS, `roots.total`, `roots.hidden`,
+label, freed_by), `system_generation.*` on NixOS, `roots.total`, `roots.hidden`,
 `roots.unresolved`, and a `warnings` and `limits` line each (its kind,
 then its fields). Without the roots, only `store.paths` and `store.bytes`.
 

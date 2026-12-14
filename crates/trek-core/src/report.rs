@@ -54,6 +54,44 @@ pub struct Bucket {
     pub paths: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub roots: Option<usize>,
+    /// What lets this space go (`freed_by`).
+    pub freed_by: &'static str,
+}
+
+/// What lets a bucket's space go: of one kind of root's (`Some`), or the
+/// shared or the garbage (`None`, by `bucket`).
+pub fn freed_by(bucket: &str, category: Option<Category>) -> &'static str {
+    match (bucket, category) {
+        (_, Some(Category::SystemGenerations)) => {
+            "deleting old system generations (the one running stays)"
+        }
+        (_, Some(Category::ProfileGenerations)) => {
+            "deleting old generations of the profiles (those in use stay)"
+        }
+        (_, Some(Category::Channels)) => "removing the channels",
+        (_, Some(Category::BuildResults)) => "removing the result links",
+        (_, Some(Category::DevShells)) => "removing the dev shells' links",
+        (_, Some(Category::RunningPrograms)) => "the programs stopping: a reboot does it",
+        (_, Some(Category::Other)) => "removing those roots",
+        ("shared", None) => "every kind of root that keeps it going",
+        _ => "a cleanup",
+    }
+}
+
+/// What programs running now keep, and why it's there: the part of the
+/// space page that surprises.
+pub const RUNNING_ABOUT: &str = "Files programs running now still use, that no generation \
+     or other link keeps: usually programs started before a switch, still running from an \
+     older generation, or an open shell. One at a time most free little, since they share \
+     it; it all goes once they stop: a reboot does it.";
+
+/// "all together: 2.1 GiB, freed once they stop (a reboot does it)": over
+/// the running programs, each of which frees little alone.
+pub fn running_together(bytes: u64) -> String {
+    format!(
+        "all together: {}, freed once they stop (a reboot does it)",
+        crate::format::bytes(bytes)
+    )
 }
 
 #[derive(Debug, Serialize)]
@@ -134,6 +172,7 @@ pub fn status(l: &Loaded) -> Status {
             bytes: c.only_bytes,
             paths: c.only_paths,
             roots: Some(c.roots),
+            freed_by: freed_by("only", Some(c.category)),
         })
         .collect();
     breakdown.push(Bucket {
@@ -143,6 +182,7 @@ pub fn status(l: &Loaded) -> Status {
         bytes: a.shared_bytes,
         paths: a.shared_paths,
         roots: None,
+        freed_by: freed_by("shared", None),
     });
     breakdown.push(Bucket {
         bucket: "garbage",
@@ -151,6 +191,7 @@ pub fn status(l: &Loaded) -> Status {
         bytes: a.garbage_bytes,
         paths: a.garbage_paths,
         roots: None,
+        freed_by: freed_by("garbage", None),
     });
 
     let system_generation = l.system.nixos.then(|| {
@@ -1332,6 +1373,18 @@ mod shared_tests {
             data.contains(&format!("{}-hello-2.12 ", "h".repeat(32))),
             "{data}"
         );
+    }
+
+    #[test]
+    fn every_bucket_says_what_frees_it() {
+        let st = status(&crate::fixture::loaded());
+        for b in &st.breakdown {
+            assert!(!b.freed_by.is_empty(), "{}", b.label);
+        }
+        assert!(freed_by("only", Some(Category::RunningPrograms)).contains("a reboot"));
+        assert_eq!(freed_by("garbage", None), "a cleanup");
+        let v = serde_json::to_value(&st).unwrap();
+        assert!(v["breakdown"][0]["freed_by"].is_string());
     }
 
     #[test]

@@ -202,6 +202,7 @@ pub fn status(l: &Loaded, p: &Painter, plain: bool) -> String {
                 b.paths.to_string(),
                 col(&b.roots),
                 b.label.clone(),
+                b.freed_by.to_string(),
             ];
             field(&mut o, "breakdown", &cols);
         }
@@ -303,10 +304,14 @@ pub fn status(l: &Loaded, p: &Painter, plain: bool) -> String {
             "shared" => Token::Shared,
             _ => Token::Garbage,
         };
-        let extra = match b.roots {
+        let mut extra = match b.roots {
             Some(r) => plural(r as u64, "root", "roots"),
             None => String::new(),
         };
+        // The one bucket nothing on the page can let go: say what does.
+        if b.category == Some(Category::RunningPrograms) && b.bytes > 0 {
+            extra.push_str(" · a reboot frees it");
+        }
         let line = format!(
             "  {indent}{} {}{}  {}  {}",
             p.paint(tok, "■"),
@@ -526,10 +531,7 @@ pub fn roots(l: &Loaded, p: &Painter, plain: bool) -> String {
         // As the app: one at a time most free nothing; what they share,
         // they free together, once they stop.
         if let Some(st) = a.categories.iter().find(|st| st.category == cat) {
-            let said = format!(
-                "all together: {}, freed once they stop (a reboot does it)",
-                bytes(st.only_bytes)
-            );
+            let said = report::running_together(st.only_bytes);
             let _ = writeln!(o, "{}", p.paint(Token::Muted, said));
         }
         let (alone, kept): (Vec<usize>, Vec<usize>) =

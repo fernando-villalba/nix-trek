@@ -1146,6 +1146,17 @@ between 4 and 7" ("1–122 deleted before it" at the bottom). Help's "What's
 a generation?" says why. The CLI's cleanup says "Deleted already: system
 5–6" and its JSON has `profiles[].deleted` ranges.
 
+### What frees each part of the space (2026-12-14)
+
+Every row of WHERE THE SPACE IS says, on its card, what lets it go
+(`freed_by` in the JSON): deleting old generations, removing links, a
+cleanup. Running programs were often the biggest row, yet the programs
+listed under them free next to nothing each, so a reviewer found nothing
+to act on. Their card now says what the space is (files programs started
+before a switch still use, or an open shell), that one at a time most
+free little since they share it, and that it all goes once they stop: a
+reboot does it. `nix-trek status` says "a reboot frees it" on that row.
+
 ### How it grew (2026-12-14)
 
 On the generations page, with a generation selected, the map's pane is

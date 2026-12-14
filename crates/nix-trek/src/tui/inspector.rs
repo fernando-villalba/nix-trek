@@ -737,22 +737,29 @@ pub(super) fn bucket_card<'a>(t: &Theme, d: &Loaded, b: Bucket, w: usize) -> Vec
             out.push(kv(t, "size", bytes(st.only_bytes)));
             out.push(kv(t, "paths", count(st.only_paths as u64)));
             out.push(kv(t, "root links", count(st.roots as u64)));
+            out.push(kv(t, "freed by", report::freed_by("only", Some(c)).into()));
             out.push(CardLine::from(""));
+            let running = c == trek_core::roots::Category::RunningPrograms;
             out.push(para(
                 t,
-                &format!(
-                    "Space that {} keep and nothing else does. {}",
-                    c.label(),
-                    match c {
-                        trek_core::roots::Category::SystemGenerations => {
-                            "Most of it belongs to the one you're running, which has to stay. x shows what could go."
-                        }
-                        trek_core::roots::Category::ProfileGenerations => {
-                            "That includes the ones in use. x shows what could go."
-                        }
-                        _ => "Removing all of them would free it.",
-                    }
-                ),
+                &match c {
+                    _ if running => report::RUNNING_ABOUT.to_string(),
+                    trek_core::roots::Category::SystemGenerations => format!(
+                        "Space that {} keep and nothing else does. Most of it belongs to the \
+                         one you're running, which has to stay. x shows what could go.",
+                        c.label()
+                    ),
+                    trek_core::roots::Category::ProfileGenerations => format!(
+                        "Space that {} keep and nothing else does. That includes the ones in \
+                         use. x shows what could go.",
+                        c.label()
+                    ),
+                    _ => format!(
+                        "Space that {} keep and nothing else does. Removing all of them would \
+                         free it.",
+                        c.label()
+                    ),
+                },
             ));
             let top: Vec<usize> = (0..a.holders.len())
                 .filter(|&i| a.holders[i].is(c))
@@ -761,7 +768,11 @@ pub(super) fn bucket_card<'a>(t: &Theme, d: &Loaded, b: Bucket, w: usize) -> Vec
             if !top.is_empty() {
                 out.push(CardLine::from(""));
                 out.push(CardLine::heading(Span::styled(
-                    "biggest here (frees alone)",
+                    if running {
+                        "biggest here (frees alone: they share the rest)"
+                    } else {
+                        "biggest here (frees alone)"
+                    },
                     t.heading(),
                 )));
                 for i in top {
@@ -782,6 +793,7 @@ pub(super) fn bucket_card<'a>(t: &Theme, d: &Loaded, b: Bucket, w: usize) -> Vec
             out.push(CardLine::from(""));
             out.push(kv(t, "size", bytes(a.shared_bytes)));
             out.push(kv(t, "paths", count(a.shared_paths as u64)));
+            out.push(kv(t, "freed by", report::freed_by("shared", None).into()));
             out.push(CardLine::from(""));
             out.push(para(t, "Kept by more than one kind of root, so removing any one kind frees none of it. Typically glibc, bash and the other basics everything needs."));
             push_biggest(t, d, &mut out, &a.biggest_shared, w);
@@ -794,6 +806,7 @@ pub(super) fn bucket_card<'a>(t: &Theme, d: &Loaded, b: Bucket, w: usize) -> Vec
             out.push(CardLine::from(""));
             out.push(kv(t, "size", bytes(a.garbage_bytes)));
             out.push(kv(t, "paths", count(a.garbage_paths as u64)));
+            out.push(kv(t, "freed by", report::freed_by("garbage", None).into()));
             out.push(CardLine::from(""));
             out.push(para(t, match d.keeps_open_shells() {
                 true => "No root leads to these, so a cleanup deletes them and nothing in use is lost. Usually leftovers: build-time dependencies, removed generations, things you built or tried once.",
