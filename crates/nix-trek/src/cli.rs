@@ -1393,11 +1393,12 @@ pub fn config(doc: &report::ConfigDoc, p: &Painter, plain: bool) -> String {
     o
 }
 
-/// What a cleanup would do.
-/// What a cleanup would do; `older_than` is what `--older-than` was given.
+/// What a cleanup would do; `older_than` and `projects` are what
+/// `--older-than` and `--projects` asked for.
 pub fn cleanup(
     doc: &report::CleanupDoc,
     older_than: Option<u64>,
+    projects: bool,
     p: &Painter,
     plain: bool,
 ) -> String {
@@ -1604,7 +1605,14 @@ pub fn cleanup(
         let frees: u64 = doc.projects.iter().map(|p| p.frees_alone_bytes).sum();
         if frees > 0 {
             let n = plural(doc.projects.len() as u64, "project", "projects");
-            let s = format!("\n{n} could let go of {}: --projects", bytes(frees));
+            let frees = bytes(frees);
+            // Asked for, but none is as old as --older-than wants.
+            let s = match (projects, older_than) {
+                (true, Some(d)) => {
+                    format!("\n{n} could let go of {frees}, but none was made {d} or more days ago")
+                }
+                _ => format!("\n{n} could let go of {frees}: --projects"),
+            };
             let _ = writeln!(o, "{}", p.paint(Token::Muted, s));
         }
     }
@@ -2473,10 +2481,10 @@ mod tests {
             generation(2, true, false),
             generation(5, false, false),
         ]);
-        let s = cleanup(&d, None, &p, false);
+        let s = cleanup(&d, None, false, &p, false);
         // 3 and 4 are gone: said once, as a range.
         assert!(s.contains("Deleted already: system 3–4."), "{s}");
-        let plain = cleanup(&d, None, &p, true);
+        let plain = cleanup(&d, None, false, &p, true);
         assert!(plain.contains("profiles.deleted\tsystem\t3\t4"), "{plain}");
         assert!(
             s.contains("2 older generations could go too: add --older-than 30d"),
@@ -2486,7 +2494,7 @@ mod tests {
             s.contains("1 generation is newer than the one in use"),
             "{s}"
         );
-        let s = cleanup(&d, Some(30), &p, false);
+        let s = cleanup(&d, Some(30), false, &p, false);
         assert!(
             s.contains("2 older generations could go too: --older-than 0d"),
             "{s}"
@@ -2497,9 +2505,26 @@ mod tests {
             generation(2, true, true),
             generation(5, false, false),
         ]);
-        let s = cleanup(&d, Some(0), &p, false);
+        let s = cleanup(&d, Some(0), false, &p, false);
         assert!(!s.contains("--older-than"), "{s}");
         assert!(s.contains("only if ticked in the app"), "{s}");
+        // A project too young for --older-than: --projects was given already.
+        let mut d = doc(vec![]);
+        d.projects = vec![report::CleanupProject {
+            folder: "/home/me/app".into(),
+            links: vec!["/home/me/app/result".into()],
+            made: None,
+            frees_alone_bytes: 1 << 20,
+            selected: false,
+        }];
+        let s = cleanup(&d, None, false, &p, false);
+        assert!(
+            s.contains("1 project could let go of 1.0 MiB: --projects"),
+            "{s}"
+        );
+        let s = cleanup(&d, Some(30), true, &p, false);
+        assert!(!s.contains(": --projects"), "{s}");
+        assert!(s.contains("but none was made 30 or more days ago"), "{s}");
     }
 
     #[test]

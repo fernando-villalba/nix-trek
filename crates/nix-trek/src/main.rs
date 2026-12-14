@@ -835,7 +835,7 @@ fn cleanup(
     }
     let (plan, doc) = report::cleanup_doc(&l, older_than, projects);
     run.print(&doc, || {
-        cli::cleanup(&doc, older_than, &run.painter, run.plain)
+        cli::cleanup(&doc, older_than, projects, &run.painter, run.plain)
     });
     let go = go(
         run.json || plan.is_empty(),
@@ -1029,11 +1029,21 @@ fn impact(run: &Run, q: &str) -> Result<ExitCode, ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// The command `needs` answers, as a note to ask again would give it.
+fn needs_command(build: bool, all: bool) -> &'static str {
+    match (all, build) {
+        (false, false) => "needs",
+        (false, true) => "needs --build",
+        (true, false) => "closure",
+        (true, true) => "closure --build",
+    }
+}
+
 /// What something needs, directly or (`all`) at every level.
 fn needs(run: &Run, q: &str, build: bool, all: bool) -> Result<ExitCode, ExitCode> {
     // What it needs is in the store's graph: the roots don't come into it.
     let l = run.load()?;
-    let (id, r) = resolve(run, &l, q, "needs")?;
+    let (id, r) = resolve(run, &l, q, needs_command(build, all))?;
     let mut e = Explorer::new(&l.snapshot);
     if build {
         let Some(mut doc) = report::build_doc(&l, &mut e, id, all) else {
@@ -1396,6 +1406,12 @@ mod tests {
             output_note(&l, "curl", path, whole, "why"),
             "nix-trek: `curl` is curl-8.20.0-bin, what's installed by that name; \
              for curl-8.20.0: nix-trek why curl-8.20.0"
+        );
+        // Asked with `closure --build`, it says to ask that again.
+        let note = output_note(&l, "curl", path, whole, needs_command(true, true));
+        assert!(
+            note.ends_with("nix-trek closure --build curl-8.20.0"),
+            "{note}"
         );
     }
 
