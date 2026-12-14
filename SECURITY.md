@@ -10,7 +10,7 @@ a public issue for one.
 Say what you found, how to reproduce it, and what nix-trek version and
 system it was on (`nix-trek --version`, `nix --version`, NixOS or not).
 
-## Why it matters
+## What a cleanup runs
 
 Most of nix-trek only reads: the Nix database (opened read-only) and the
 output of Nix's own commands. A cleanup is different. It deletes, and some
