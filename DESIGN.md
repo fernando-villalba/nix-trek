@@ -1131,11 +1131,13 @@ app. CLAUDE.md now says the engine decides and the faces lay out.
 ### How it grew (2026-12-14)
 
 On the generations page, with a generation selected, the map's pane is
-its profile over time, oldest at the top: a bar each, as long as what it
-needs in all, the part that wasn't in the one before in the accent, and
-"998 MiB +270 MiB new" beside it; the selected one marked ▸. It shows
-which change brought the bulk, and why deleting a middle generation frees
-little: most of it is in its neighbours too.
+its profile over time, newest at the top as in the list beside it (it ran
+oldest first until a reviewer read the two against each other): a bar
+each, as long as what it needs in all, the part that wasn't in the one
+before (the one below) in the accent, and "998 MiB +270 MiB new" beside
+it; the selected one marked ▸ and always in view. It shows which change
+brought the bulk, and why deleting a middle generation frees little: most
+of it is in its neighbours too.
 
 ### ¹ Overview: the store at a glance
 

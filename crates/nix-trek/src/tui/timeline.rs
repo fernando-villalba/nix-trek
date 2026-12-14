@@ -9,17 +9,23 @@ use unicode_width::UnicodeWidthStr;
 
 use super::theme::Theme;
 
-/// A profile's generations, oldest at the top: a bar each, as long as what
-/// it needs in all, the part that wasn't in the one before in the accent.
-/// The selected one is bold and marked.
+/// A profile's generations, newest at the top as in the list beside it: a
+/// bar each, as long as what it needs in all, the part that wasn't in the
+/// one before (the one below) in the accent. The selected one is bold and
+/// marked. `steps` come oldest first.
 pub fn draw(f: &mut Frame, t: &Theme, area: Rect, steps: &[super::map::Step]) {
     let (w, h) = (area.width as usize, area.height as usize);
     if w < 20 || h == 0 || steps.is_empty() {
         return;
     }
     // The newest that fit, a line each; a blank between when there's room.
+    // The selected one is always among them.
     let gap = if steps.len() * 2 <= h { 2 } else { 1 };
-    let shown = &steps[steps.len().saturating_sub(h / gap)..];
+    let newest: Vec<&super::map::Step> = steps.iter().rev().collect();
+    let fit = (h / gap).max(1);
+    let here = newest.iter().position(|s| s.here).unwrap_or(0);
+    let from = (here + 1).saturating_sub(fit);
+    let shown = &newest[from..newest.len().min(from + fit)];
     let max = shown.iter().map(|s| s.total).max().unwrap_or(1).max(1);
     let label_w = shown
         .iter()
