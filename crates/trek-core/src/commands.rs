@@ -1086,12 +1086,38 @@ pub fn update(
             have: have.clone(),
             ..Default::default()
         };
-        let all = crate::cost::command(config, &check, t, machine);
+        let mut all = crate::cost::command(config, &check, t, machine);
+        // nix-trek's own reading takes the lock file its preview made, in
+        // its cache: not one to copy. Every input at its newest is locked
+        // first, into a file of the command's own.
+        if let Some(i) = all.iter().position(|a| a == "--reference-lock-file") {
+            all.drain(i..(i + 2).min(all.len()));
+        }
+        let mut parts = vec![part("--dry-run", "only says what it would do")];
+        let mut note = None;
+        let mut command = all.iter().map(|a| quote(a)).collect::<Vec<_>>().join(" ");
+        if let (Config::Flake { dir, .. }, Kind::Flake) = (config, t.kind) {
+            const LOCK: &str = "/tmp/flake-update.lock";
+            command = format!(
+                "{} flake update --output-lock-file {LOCK} --flake {} && {command} \
+                 --reference-lock-file {LOCK}",
+                nix_flakes(sys),
+                quote(dir)
+            );
+            note = Some(NOTE_PIPELINE);
+            parts.extend([
+                part(
+                    "--output-lock-file",
+                    "locks every input at its newest into this file, not your flake.lock",
+                ),
+                part("--reference-lock-file", "builds with that lock file"),
+            ]);
+        }
         let mut cost = shown(
-            all.iter().map(|a| quote(a)).collect::<Vec<_>>().join(" "),
-            None,
+            command,
+            note,
             "Says what the update would download, and what it would build here, without doing it.",
-            vec![part("--dry-run", "only says what it would do")],
+            parts,
         );
         cost.changes = Some("leaves recipes in the store, as garbage");
         out.push((LOOK, "cost", cost));
@@ -1773,6 +1799,56 @@ mod tests {
             "{preview}"
         );
         assert!(preview.contains("--override-input nixpkgs "), "{preview}");
+    }
+
+    #[test]
+    fn the_cost_of_updating_every_input_locks_them_first() {
+        use crate::installed::Config;
+        let flake = Config::Flake {
+            dir: "/home/me/nixos".into(),
+            name: "pc".into(),
+            exact: true,
+        };
+        let check = crate::update::Check::sample_flake();
+        let all = update(
+            &sys(true),
+            &flake,
+            Some(&check.have),
+            Some(&check.targets[0]),
+            None,
+        );
+        let (_, _, cost) = all.iter().find(|(_, l, _)| *l == "cost").unwrap();
+        let c = cost.command.as_deref().unwrap();
+        assert!(
+            c.starts_with(
+                "nix flake update --output-lock-file /tmp/flake-update.lock \
+                 --flake /home/me/nixos && "
+            ),
+            "{c}"
+        );
+        assert!(
+            c.ends_with(" --reference-lock-file /tmp/flake-update.lock"),
+            "{c}"
+        );
+        assert_eq!(c.matches("--reference-lock-file").count(), 1, "{c}");
+        assert_eq!(cost.note, Some(NOTE_PIPELINE));
+        // Moving to another nixpkgs takes no lock file.
+        let mut check = crate::update::Check::sample();
+        check.have.input = Some(crate::update::Input {
+            name: "nixpkgs".into(),
+            url: "github:NixOS/nixpkgs/nixos-25.11".into(),
+        });
+        let all = update(
+            &sys(true),
+            &flake,
+            Some(&check.have),
+            Some(&check.targets[1]),
+            None,
+        );
+        let (_, _, cost) = all.iter().find(|(_, l, _)| *l == "cost").unwrap();
+        let c = cost.command.as_deref().unwrap();
+        assert!(!c.contains("reference-lock-file"), "{c}");
+        assert!(c.contains("--override-input nixpkgs "), "{c}");
     }
 
     #[test]

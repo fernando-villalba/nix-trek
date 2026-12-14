@@ -1960,7 +1960,9 @@ An update is **your next generation**, so that's where it is: the row
   your flake.nix, and reads your config with it (`--reference-lock-file`).
   The preview lists the inputs it would move and how much newer each is,
   from the two lock files. The row is there whatever: whether anything is
-  newer takes fetching it all, which is the preview.
+  newer takes fetching it all, which is the preview. The cost command to
+  copy does the same in two steps with a lock file in /tmp, never naming
+  nix-trek's own, which may not be there yet (2026-12-14).
 - **Which nixpkgs:** the latest of what you follow, and, on a stable
   release, the newest release that is out and, last, unstable, with what
   moving there means: it's an option, not the next step. A release whose
