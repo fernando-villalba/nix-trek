@@ -159,7 +159,7 @@ pub fn cut_words(s: &str, max: usize) -> String {
         out = next;
     }
     let out = out.trim_end_matches([',', ':', ';', ' ', '·']).to_string();
-    match out.width() * 2 >= max {
+    match !out.is_empty() && out.width() * 2 >= max {
         true => format!("{out}…"),
         false => ellipsize(s, max),
     }
@@ -180,6 +180,7 @@ mod tests {
 
     #[test]
     fn prose_is_cut_at_a_word() {
+        use unicode_width::UnicodeWidthStr;
         let s = "installed packages, without dependencies";
         assert_eq!(cut_words(s, 60), s);
         assert_eq!(cut_words(s, 30), "installed packages, without…");
@@ -187,6 +188,10 @@ mod tests {
         // A long name would be lost: its ends stay instead.
         let n = "everything python3-3.12.8-with-many-packages needs";
         assert_eq!(cut_words(n, 30), ellipsize(n, 30));
+        // Never wider than asked, even with no room at all.
+        for max in 0..4 {
+            assert!(cut_words(s, max).width() <= max, "{max}");
+        }
     }
 
     #[test]
