@@ -1936,6 +1936,7 @@ pub fn impact(l: &Loaded, id: u32, r: &report::Resolution, p: &Painter, plain: b
         );
         field(o, "frees_if_holders_removed_bytes", &[b.to_string()]);
         field(o, "frees_if_holders_removed_paths", &[n.to_string()]);
+        field(o, "running_system", &[col(&d.running_system)]);
         return std::mem::take(o);
     }
     let _ = writeln!(
@@ -2003,19 +2004,7 @@ pub fn impact(l: &Loaded, id: u32, r: &report::Resolution, p: &Painter, plain: b
         for h in &d.held_by {
             let _ = writeln!(o, "  {} {}", p.paint(Token::Live, "◆"), h.description);
         }
-        let held: Vec<usize> = l
-            .analysis
-            .holders
-            .iter()
-            .enumerate()
-            .filter(|(_, h)| {
-                d.held_by
-                    .iter()
-                    .any(|x| x.target == l.snapshot.full_path(h.target))
-            })
-            .map(|(i, _)| i)
-            .collect();
-        if let Some(how) = report::in_use_now(l, id, &held) {
+        if let Some(how) = d.running_system {
             let _ = writeln!(o);
             let _ = writeln!(o, "{}", how.says());
         } else {

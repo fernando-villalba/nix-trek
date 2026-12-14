@@ -566,6 +566,9 @@ pub struct ImpactDoc {
     /// What gc could delete if every root in `held_by` were removed.
     pub frees_if_holders_removed_bytes: u64,
     pub frees_if_holders_removed_paths: u32,
+    /// How the system running now keeps it, if it does: then removing roots
+    /// won't free it while that system runs.
+    pub running_system: Option<InUse>,
     /// GC impact only, from the current store. Removing a package from your
     /// configuration and rebuilding can differ: something else in the new
     /// system may still use it.
@@ -632,6 +635,7 @@ pub fn impact_doc(l: &Loaded, path: u32) -> ImpactDoc {
         garbage_direct_users: i.garbage_users as u64,
         frees_if_holders_removed_bytes: i.frees_bytes,
         frees_if_holders_removed_paths: i.frees_paths,
+        running_system: in_use_now(l, path, &i.held_by),
         estimate: true,
         commands: vec![
             commands::roots_of(&full),
@@ -644,7 +648,8 @@ pub fn impact_doc(l: &Loaded, path: u32) -> ImpactDoc {
 }
 
 /// How the system that's running keeps a path.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum InUse {
     /// It's among what the system uses.
     Uses,
@@ -1756,8 +1761,17 @@ mod find_tests {
                 .find(|&v| s.display_name(v) == n)
                 .unwrap();
             let i = crate::analysis::impact(s, &l.analysis, p);
-            in_use_now(&l, p, &i.held_by)
+            let how = in_use_now(&l, p, &i.held_by);
+            // `impact --json` says the same.
+            assert_eq!(impact_doc(&l, p).running_system, how, "{n}");
+            how
         };
+        let doc = |n: &str| {
+            let p = (0..s.len() as u32).find(|&v| s.display_name(v) == n);
+            serde_json::to_value(impact_doc(&l, p.unwrap())).unwrap()["running_system"].clone()
+        };
+        assert_eq!(doc("hello-2.12.drv"), "made_from");
+        assert_eq!(doc("firefox-145.0"), serde_json::Value::Null);
         assert_eq!(how("hello-2.12"), Some(InUse::Uses));
         assert_eq!(how("glibc-2.40"), Some(InUse::Uses));
         assert_eq!(how("hello-data"), Some(InUse::Uses));

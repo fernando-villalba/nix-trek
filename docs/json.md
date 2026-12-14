@@ -190,6 +190,7 @@ argument can be a store path, a path inside one, a symlink into the store
   "garbage_direct_users": 3,
   "frees_if_holders_removed_bytes": 910201376,
   "frees_if_holders_removed_paths": 2582,
+  "running_system": "uses",
   "estimate": true,
   "commands": [
     {"command": "nix-store --query --roots /nix/store/f5gq…",
@@ -222,6 +223,12 @@ Each entry in `commands` is what the TUI's `c` dialog shows: `command`
 (the pieces worth explaining), `differs` (where its answer differs from
 nix-trek's, or null), `changes` (what running it changes besides printing,
 or null when it only reads) and `needs_root`.
+
+`running_system` is how the system running now keeps it: `uses` (it's
+part of it), `made_from` (something in it was made from this: a recipe, or
+with `keep-outputs` what built it), or `null` when the running system
+doesn't keep it (and off NixOS). Either way, removing roots won't free it
+while that system runs.
 
 `frees_if_holders_removed_*` is **GC impact only**: what gc could delete
 from the store as it is now. Removing a package from your configuration and
@@ -814,8 +821,8 @@ category, description, frees_alone_bytes, recipes_bytes, closure_bytes),
 `closure_bytes`, `closure_paths`, `came_from` (kind, cache) when it isn't
 a recipe, `nix_name`, `what_it_is`, `added`, `biggest_inside` lines (name,
 bytes), `garbage`, `held_by` and `direct_users` lines as `why` has them,
-`garbage_direct_users`, `frees_if_holders_removed_bytes` and
-`frees_if_holders_removed_paths`.
+`garbage_direct_users`, `frees_if_holders_removed_bytes`,
+`frees_if_holders_removed_paths` and `running_system`.
 
 `nix-trek needs` piped: `path`, `name`, `size_bytes`, `closure_bytes`,
 `closure_paths`, then a `dependencies` line each (path, name, size_bytes,
