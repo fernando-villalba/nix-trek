@@ -2032,3 +2032,88 @@ mod tests {
         assert!(start.elapsed().as_secs() < 5);
     }
 }
+
+/// What deleting a generation loses: a package of it that no generation
+/// kept has at that version.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Lost {
+    pub name: String,
+    /// Its versions only this one has.
+    pub versions: Vec<String>,
+    /// The versions the kept generations have; empty when none has it.
+    pub kept: Vec<String>,
+}
+
+/// What `this` has that none of `kept` does, by name: whole packages first,
+/// then old versions.
+pub fn lost(this: &crate::history::Packages, kept: &[&crate::history::Packages]) -> Vec<Lost> {
+    let mut out: Vec<Lost> = this
+        .iter()
+        .filter_map(|(name, (versions, _))| {
+            let have: BTreeSet<&String> = kept
+                .iter()
+                .filter_map(|k| k.get(name))
+                .flat_map(|(v, _)| v)
+                .collect();
+            let gone: Vec<String> = versions
+                .iter()
+                .filter(|v| !have.contains(v))
+                .cloned()
+                .collect();
+            (!gone.is_empty()).then(|| Lost {
+                name: name.clone(),
+                versions: gone,
+                kept: have.into_iter().cloned().collect(),
+            })
+        })
+        .collect();
+    out.sort_by(|a, b| (!a.kept.is_empty(), &a.name).cmp(&(!b.kept.is_empty(), &b.name)));
+    out
+}
+
+/// "nothing lost", "1 package goes · 2 old versions go".
+pub fn lost_words(lost: &[Lost]) -> String {
+    let whole = lost.iter().filter(|l| l.kept.is_empty()).count();
+    let old = lost.len() - whole;
+    let mut parts = Vec::new();
+    if whole > 0 {
+        let (n, verb) = (whole, if whole == 1 { "goes" } else { "go" });
+        parts.push(format!(
+            "{} {verb}",
+            crate::format::plural(n as u64, "package", "packages")
+        ));
+    }
+    if old > 0 {
+        let verb = if old == 1 { "goes" } else { "go" };
+        parts.push(format!(
+            "{} {verb}",
+            crate::format::plural(old as u64, "old version", "old versions")
+        ));
+    }
+    match parts.is_empty() {
+        true => "nothing lost".into(),
+        false => parts.join(" · "),
+    }
+}
+
+#[cfg(test)]
+mod lost_tests {
+    use super::*;
+
+    #[test]
+    fn deleting_a_generation_loses_only_what_no_kept_one_has() {
+        let p = |all: &[(&str, &str)]| -> crate::history::Packages {
+            all.iter()
+                .map(|(n, v)| (n.to_string(), ([v.to_string()].into(), 0)))
+                .collect()
+        };
+        let old = p(&[("jq", "1.7"), ("firefox", "120"), ("hello", "2.12")]);
+        let now = p(&[("jq", "1.7"), ("firefox", "121")]);
+        let lost = lost(&old, &[&now]);
+        let names: Vec<&str> = lost.iter().map(|l| l.name.as_str()).collect();
+        assert_eq!(names, ["hello", "firefox"]);
+        assert_eq!(lost[1].kept, ["121"]);
+        assert_eq!(lost_words(&lost), "1 package goes · 1 old version goes");
+        assert_eq!(lost_words(&[]), "nothing lost");
+    }
+}

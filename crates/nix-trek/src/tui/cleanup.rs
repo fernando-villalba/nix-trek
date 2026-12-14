@@ -42,6 +42,43 @@ impl App {
         choice(&self.choices, g)
     }
 
+    /// What deleting a generation loses: what it has that none of the
+    /// generations left after the cleanup has, those ticked going too.
+    pub fn lost(&self, g: &GenRow) -> Option<Vec<trek_core::cleanup::Lost>> {
+        let d = self.data.as_ref()?;
+        let p = self.history.get(g.profile)?;
+        let channels = p
+            .generations
+            .first()
+            .is_some_and(|g| trek_core::history::is_channels(&d.roots[g.root].kind));
+        let packages = |holder: usize| {
+            let t = d.analysis.holders[holder].target;
+            let mut cache = self.packages_of.borrow_mut();
+            cache
+                .entry(t)
+                .or_insert_with(|| {
+                    std::rc::Rc::new(trek_core::history::packages_as(&d.snapshot, t, channels))
+                })
+                .clone()
+        };
+        let this = packages(p.generations.get(g.index)?.holder);
+        let going = |i: usize| {
+            let row = GenRow {
+                profile: g.profile,
+                index: i,
+                holder: p.generations[i].holder,
+            };
+            self.choice(&row)
+                .is_some_and(|c| c.kept.is_none() && self.ticked.contains(&c.link))
+        };
+        let kept: Vec<_> = (0..p.generations.len())
+            .filter(|&i| i != g.index && !going(i))
+            .map(|i| packages(p.generations[i].holder))
+            .collect();
+        let kept: Vec<&trek_core::history::Packages> = kept.iter().map(|k| k.as_ref()).collect();
+        Some(trek_core::cleanup::lost(&this, &kept))
+    }
+
     /// The group a generation's row is in.
     pub fn group_of(&self, g: &GenRow) -> Option<&Group> {
         let is = |c: &Choice| (c.profile, c.index) == (g.profile, g.index);

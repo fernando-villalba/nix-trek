@@ -565,14 +565,17 @@ fn clean_row<'a>(cx: &RowCtx<'a>, g: &GenRow) -> Line<'a> {
         right.insert(0, (Span::styled(when, t.muted()), 14));
     }
     let used: usize = right.iter().map(|(_, cw)| cw + 2).sum::<usize>() + 12 + indent.len();
+    // Not what changed in it, which beside a tick reads as what goes: what
+    // deleting it would lose, that no generation left keeps.
     match c.kept {
         Some(k) => left.push(Span::styled(k.why(), t.muted())),
-        None => left.extend(super::home::change_words(
-            t,
-            it,
-            w.saturating_sub(used),
-            super::update::your_names(&cx.app.places).as_ref(),
-        )),
+        None => {
+            let lost = cx.app.lost(g).unwrap_or_default();
+            let words = trek_core::cleanup::lost_words(&lost);
+            let style = if lost.is_empty() { t.muted() } else { t.warn() };
+            let room = w.saturating_sub(used + 6);
+            left.push(Span::styled(ellipsize(&words, room), style));
+        }
     }
     columns(left, right, w)
 }

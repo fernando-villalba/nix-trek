@@ -450,6 +450,48 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
                     None => ("⏎ ticks it".into(), t.muted()),
                 };
                 card.insert(1, CardLine::from(Span::styled(s, style)));
+                // What deleting it loses, in full: the row says how much.
+                if c.kept.is_none() {
+                    let lost = app.lost(g).unwrap_or_default();
+                    let mut more = vec![CardLine::from("")];
+                    if lost.is_empty() {
+                        more.extend(super::update::text(
+                            &t,
+                            "Nothing you don't still have: every package in it, at its version, is in a generation you keep. Deleting it only means you can't go back to it.",
+                            w,
+                        ));
+                    } else {
+                        more.push(CardLine::heading(Span::styled(
+                            "deleting it loses, kept nowhere else",
+                            t.heading(),
+                        )));
+                        for l in &lost {
+                            let have = match l.kept.is_empty() {
+                                true => "(you have none)".to_string(),
+                                false => format!("(you have {})", l.kept.join(", ")),
+                            };
+                            more.push(kv(
+                                &t,
+                                &l.name,
+                                format!("{}  {have}", l.versions.join(", ")),
+                            ));
+                        }
+                        more.extend(super::update::text(
+                            &t,
+                            "Everything else in it you still have. These come back only by building them again, from the nixpkgs they came from.",
+                            w,
+                        ));
+                    }
+                    // After what it is and what it takes.
+                    let at = card
+                        .iter()
+                        .rposition(|l| {
+                            let s = l.line.to_string();
+                            s.starts_with("with deps") || s.starts_with("with others")
+                        })
+                        .map_or(card.len(), |i| i + 1);
+                    card.splice(at..at, more);
+                }
                 for l in &mut card {
                     let words = l.line.to_string();
                     if let Some(s) = words.strip_suffix(" (c says how). x adds it to a cleanup.") {

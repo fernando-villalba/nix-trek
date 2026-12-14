@@ -668,6 +668,14 @@ definition of `environment.systemPackages`, the file it is in.
   on it ticks them all. A generation's own "frees alone" is in the
   inspector. The profile's heading, here and on Generations, says what all
   its old ones free.
+- **A cleanup row says what deleting it loses** (2026-12-14), not what
+  changed in it: "+ jq" beside a tick read as "this deletes jq", when the
+  generation in use still has jq. Each row says "nothing lost", or "1
+  package goes · 2 old versions go": what it has, at its version, that no
+  generation left after the cleanup has (those ticked count as gone). The
+  inspector lists them, "firefox 120 (you have 121)", or says that nothing
+  is lost and deleting it only means you can't go back to it. The
+  generations page keeps "+ jq": there it's history, not a consequence.
 - **Nothing is deleted before you have seen it**: the map shows what would
   go, and the question shows every command. `y` is yes; Enter isn't, since
   Enter opened it.

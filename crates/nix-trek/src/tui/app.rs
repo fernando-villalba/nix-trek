@@ -636,6 +636,9 @@ pub struct App {
     pub yours: super::config::Page,
     /// The rows of changes that are open.
     pub folds: std::collections::BTreeSet<Fold>,
+    /// Each generation's packages, by its target, as they're asked for.
+    pub(super) packages_of:
+        std::cell::RefCell<HashMap<u32, std::rc::Rc<trek_core::history::Packages>>>,
     /// The list of nixpkgs, and a download of it under way.
     pub list: List,
     pub fetching: Option<Arc<trek_core::nixpkgs::Fetch>>,
@@ -758,6 +761,7 @@ impl App {
             compared: Vec::new(),
             yours: super::config::Page::default(),
             folds: Default::default(),
+            packages_of: Default::default(),
             list: List::default(),
             fetching: None,
             list_error: None,
