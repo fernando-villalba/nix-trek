@@ -2682,8 +2682,10 @@ mod tests {
         press(&mut a, KeyCode::Char('3'));
         let s = render(&mut a, 137, 41);
         for n in ["◉ 1 ", "◉ 0 "] {
-            let row = s.lines().find(|l| l.contains(n)).unwrap();
-            assert!(row.trim_end_matches(['│', ' ']).ends_with(" 0 B"), "{row}");
+            let line = s.lines().find(|l| l.contains(n)).unwrap();
+            // The list's part of the line, not the map's beside it.
+            let row = line.split('│').nth(1).unwrap_or(line);
+            assert!(row.trim_end().ends_with(" 0 B"), "{line}");
         }
     }
 
@@ -2730,10 +2732,8 @@ mod tests {
         let mut a = app();
         press(&mut a, KeyCode::Char('3'));
         let s = render(&mut a, 100, 30);
-        assert!(
-            s.contains("everything system, generation 2 needs 277 MiB"),
-            "{s}"
-        );
+        // The generations page draws how the profile grew.
+        assert!(s.contains("how it grew, generation by generation"), "{s}");
     }
 
     #[test]

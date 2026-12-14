@@ -1071,6 +1071,15 @@ narrow for its name is only its colour; the cursor's path is in the
 accent. A system's needs are mostly shared, so its icicle is shallow:
 that is the answer, not a flaw of the drawing.
 
+### How it grew (2026-12-14)
+
+On the generations page, with a generation selected, the map's pane is
+its profile over time, oldest at the top: a bar each, as long as what it
+needs in all, the part that wasn't in the one before in the accent, and
+"998 MiB +270 MiB new" beside it; the selected one marked ▸. It shows
+which change brought the bulk, and why deleting a middle generation frees
+little: most of it is in its neighbours too.
+
 ### ¹ Overview: the store at a glance
 
 The space page asks two questions (2026-12-14). WHERE THE SPACE IS: the

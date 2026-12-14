@@ -22,6 +22,17 @@ pub struct PageMap {
     pub path: Option<u32>,
     /// Drawn as what it brings in, rather than as boxes by size.
     pub icicle: Option<trek_core::explore::Brings>,
+    /// Or as a profile's generations, oldest first: how it grew.
+    pub timeline: Option<Vec<Step>>,
+}
+
+/// One generation on the timeline: what it needs in all, and how much of
+/// that wasn't in the one before.
+pub struct Step {
+    pub number: u32,
+    pub total: u64,
+    pub new: u64,
+    pub here: bool,
 }
 
 /// What opening the selection would show, biggest first.
@@ -191,6 +202,32 @@ impl App {
                 }
                 View::Generations | View::Why(_) | View::Search(_) => needs(sel?),
             };
+            // On the generations page, the selected generation's profile
+            // over time: each one's size, and what was new in it.
+            let timeline = match (&view, &row) {
+                (View::Generations, Some(Row::Gen(g))) => self.history.get(g.profile).map(|p| {
+                    let mut prev: std::collections::HashSet<u32> = Default::default();
+                    let mut steps = Vec::new();
+                    for each in p.generations.iter().rev() {
+                        let t = a.holders[each.holder].target;
+                        let now: std::collections::HashSet<u32> = closure(t).into_iter().collect();
+                        let size = |p: &u32| s.nar_size[*p as usize];
+                        steps.push(Step {
+                            number: each.number,
+                            total: now.iter().map(size).sum(),
+                            new: now.difference(&prev).map(size).sum(),
+                            here: each.holder == g.holder,
+                        });
+                        prev = now;
+                    }
+                    steps
+                }),
+                _ => None,
+            };
+            let (title, of) = match &timeline {
+                Some(_) => ("how it grew, generation by generation".to_string(), None),
+                None => (title, of),
+            };
             // Drawn by what brings it in: says so, and how much in all.
             let (title, of) = match &icicle {
                 Some(b) => (
@@ -208,6 +245,7 @@ impl App {
                 set: None,
                 path: None,
                 icicle,
+                timeline,
             });
         }
         // What the cursor is on.
