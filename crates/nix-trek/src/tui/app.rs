@@ -206,6 +206,8 @@ pub enum Fold {
     Brought(String),
     /// The packages rebuilt at the same version: the row's words.
     Rebuilt(String),
+    /// Everything else that changed in the store.
+    Elsewhere,
 }
 
 /// What lists are made of, beyond the store.
@@ -306,6 +308,11 @@ pub enum Row {
     Brings(usize),
     /// One of those: the package's place, and its own in the list.
     Brought(usize, usize),
+    /// "▸ 13 more store changes": everything else diff-closures lists,
+    /// between generations (unit files, wrappers, the systems). It opens.
+    Elsewhere,
+    /// One of those: its place in the list.
+    ElsewhereOne(usize),
     /// A setting of your config: its file, its place in it, and how much
     /// of its name the heading above it says.
     Setting(usize, usize, usize),
@@ -1422,8 +1429,8 @@ impl App {
                 None => return,
             },
             Row::Bunch(..) | Row::Setting(..) if self.can_fold() => return self.flip_fold(),
-            Row::Brings(_) | Row::Rebuilt(_) => return self.flip_change_fold(),
-            Row::Brought(..) => match self.selected_path() {
+            Row::Brings(_) | Row::Rebuilt(_) | Row::Elsewhere => return self.flip_change_fold(),
+            Row::Brought(..) | Row::ElsewhereOne(_) => match self.selected_path() {
                 Some(p) => down(d, p),
                 None => return,
             },
@@ -1562,6 +1569,7 @@ impl App {
             Row::Brought(i, j) => d
                 .snapshot
                 .lookup(self.change(*i)?.brought.get(*j)?.path.as_deref()?),
+            Row::ElsewhereOne(j) => d.snapshot.lookup(self.elsewhere(*j)?.path.as_deref()?),
             Row::Holder(h) | Row::Gen(GenRow { holder: h, .. }) => {
                 Some(d.analysis.holders[*h].target)
             }

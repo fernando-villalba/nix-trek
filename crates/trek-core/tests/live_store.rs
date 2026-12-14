@@ -147,3 +147,66 @@ fn breakdown_adds_up_on_the_real_store() {
     let freed: u64 = a.holders.iter().map(|h| h.frees_alone_bytes).sum();
     assert!(freed <= a.live_bytes);
 }
+
+/// What `nix store diff-closures` lists between two store paths, by name.
+fn diff_closures(a: &str, b: &str) -> BTreeSet<String> {
+    let out = Command::new("nix")
+        .args(["store", "diff-closures", a, b])
+        .output()
+        .expect("run nix store diff-closures");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| l.split_once(": ").map(|(n, _)| n.to_string()))
+        .collect()
+}
+
+#[test]
+#[ignore]
+fn comparing_generations_names_all_diff_closures_lists() {
+    let l = load(&LoadOptions::default(), Sudo::No).expect("load");
+    let history = trek_core::history::history(&l);
+    let Some(system) = history
+        .iter()
+        .find(|p| p.path == "/nix/var/nix/profiles/system")
+    else {
+        return;
+    };
+    let gens = &system.generations;
+    let path = |n: u32| {
+        let g = gens.iter().find(|g| g.number == n).unwrap();
+        l.snapshot.full_path(l.analysis.holders[g.holder].target)
+    };
+    // Each against the next, and the oldest against each.
+    let numbers: Vec<u32> = gens.iter().rev().map(|g| g.number).collect();
+    let mut pairs: Vec<(u32, u32)> = numbers.windows(2).map(|w| (w[0], w[1])).collect();
+    pairs.extend(numbers.iter().skip(2).map(|&n| (numbers[0], n)));
+    for (a, b) in pairs {
+        let pair = trek_core::compare::Pair::new(system, a, b).unwrap();
+        let p = pair.compare(&l);
+        let mut ours: BTreeSet<String> = BTreeSet::new();
+        for c in p.changes.iter().chain(&p.more) {
+            ours.insert(c.name.clone());
+            ours.extend(c.brought.iter().map(|b| b.name.clone()));
+        }
+        ours.extend(p.rebuilt_names.iter().cloned());
+        if p.kernel.is_some() {
+            ours.insert("linux".into());
+        }
+        // Nix cuts a name at its first dash before a non-letter: its
+        // `unit-sshd` is our `unit-sshd.service`.
+        let covered = |n: &String| ours.iter().any(|o| o == n || o.starts_with(n.as_str()));
+        let missing: Vec<_> = diff_closures(&path(a), &path(b))
+            .into_iter()
+            .filter(|n| !covered(n))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "{a} -> {b}: not on the page: {missing:?}"
+        );
+    }
+}

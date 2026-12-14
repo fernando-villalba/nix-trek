@@ -731,6 +731,17 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, at: usize) -> Line<'a> {
             ])
         }
         Row::RebuiltOne(n) => super::update::rebuilt_one_row(t, n, cx.w),
+        Row::Elsewhere => match cx.app.compared_for(view) {
+            Some(c) => {
+                let open = cx.app.folds.contains(&super::app::Fold::Elsewhere);
+                super::update::elsewhere_row(t, &c.preview, open, cx.w)
+            }
+            None => Line::default(),
+        },
+        Row::ElsewhereOne(j) => match cx.app.elsewhere(*j) {
+            Some(c) => super::update::brought_row(t, c, cx.w),
+            None => Line::default(),
+        },
         Row::Brings(i) => match cx.app.change(*i) {
             Some(c) => {
                 let open = cx

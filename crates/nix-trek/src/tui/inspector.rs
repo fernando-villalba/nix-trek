@@ -238,6 +238,22 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
             },
             None => vec![],
         },
+        Some(Row::Elsewhere) => {
+            let mut out = vec![
+                CardLine::heading(Span::styled("more store changes", t.heading())),
+                CardLine::from(""),
+            ];
+            out.extend(super::update::text(
+                &t,
+                "The rest of what nix store diff-closures lists: what has no version, such as unit files, settings, wrappers and scripts, and the systems themselves. Services and files in /etc below are some of these, by the names they have on the system. Enter lists them; ← closes the list.",
+                w,
+            ));
+            out
+        }
+        Some(Row::ElsewhereOne(j)) => match app.elsewhere(*j) {
+            Some(c) => super::update::change_card(&t, c, app.comparing(), w),
+            None => vec![],
+        },
         Some(Row::RebuiltOne(name)) => {
             let mut out = vec![
                 CardLine::heading(Span::styled(name.clone(), t.heading())),

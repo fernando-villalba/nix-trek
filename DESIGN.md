@@ -2042,8 +2042,17 @@ the screens.
   them, biggest first, each with its version and size; ← closes it, or from
   one of them goes up to it, as folds do on the config page. Each lights its
   box on the map and opens as any package; the fold row lights them all,
-  and git's row lights them with git. So nothing diff-closures lists is out
-  of reach, and the list stays short until asked (2026-12-14). Until then they vanished:
+  and git's row lights them with git. A wrapper's row (chromium-libsecret,
+  "chromium 158 → 159, and 2 more") opens the same way to list all it holds.
+  Last, "▸ 28 more store changes, without versions" lists everything else
+  `nix store diff-closures` does: unit files, settings, wrappers (the
+  setuid chsh and passwd), scripts, and the systems themselves; what has no
+  version is listed when it came or went, or changed size by more than 8
+  KiB, as Nix does. Services and files in /etc above are some of these again,
+  by the names they have on the system. The rule: everything diff-closures
+  lists is on the page, folded where it makes sense, never left out; a
+  live test (`comparing_generations_names_all_diff_closures_lists`) checks
+  it for every pair of the system's generations (2026-12-14). Until then they vanished:
   git's own row said it all, so they were dropped (fixed 2026-12-13, checked
   against diff-closures in the VM, generations 1 → 7). One that is new as
   yours but was on disk already, for something else, says "now yours", not

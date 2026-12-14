@@ -183,6 +183,12 @@ pub struct Preview {
     /// Those packages, by name.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub rebuilt_names: Vec<String>,
+    /// Everything else that changed in the store, between generations:
+    /// what has no version (unit files, wrappers, scripts), and the
+    /// systems themselves. With the rest, all `nix store diff-closures`
+    /// lists.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub more: Vec<Change>,
     /// For a flake updated: the inputs that would move, by name.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub inputs: Vec<Moved>,

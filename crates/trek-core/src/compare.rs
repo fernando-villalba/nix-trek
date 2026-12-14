@@ -59,7 +59,8 @@ fn dependencies(l: &Loaded, old: u32, new: u32, p: &mut Preview) {
         skip.insert("linux".into());
     }
     let mut marks = crate::graph::Marks::new(s.len());
-    let (all, rebuilt, bytes) = crate::history::closure_changes(s, &mut marks, old, new, &skip);
+    let (all, rebuilt, bytes, bare) =
+        crate::history::closure_changes(s, &mut marks, old, new, &skip);
     let (shared, packages, brought) = crate::history::fold(all, &skip);
     (p.rebuilt, p.rebuilt_bytes) = (rebuilt.len(), bytes);
     p.rebuilt_names = rebuilt;
@@ -81,17 +82,20 @@ fn dependencies(l: &Loaded, old: u32, new: u32, p: &mut Preview) {
         }
     }
     let there = |v: &String| (!v.is_empty()).then(|| v.clone());
-    let mut brought = brought;
-    for c in &mut p.changes {
-        let side = c.new.is_some() as usize;
-        let mut list: Vec<_> = brought
-            .remove(&c.name)
-            .unwrap_or_default()
+    // What a package stands for, by name, biggest first: what came, or
+    // went, with it alone, or what a wrapper holds.
+    let listed = |all: Vec<crate::history::Under>| {
+        let mut list: Vec<_> = all
             .into_iter()
             .map(|u| crate::update::Change {
                 old: there(&u.old),
                 new: there(&u.new),
-                bytes: Some(took[side].get(&u.name).copied().unwrap_or(0)),
+                bytes: Some(
+                    took[!u.new.is_empty() as usize]
+                        .get(&u.name)
+                        .copied()
+                        .unwrap_or(0),
+                ),
                 name: u.name,
                 yours: None,
                 origin: None,
@@ -103,12 +107,41 @@ fn dependencies(l: &Loaded, old: u32, new: u32, p: &mut Preview) {
             })
             .collect();
         list.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.name.cmp(&b.name)));
-        c.brought = list;
+        list
+    };
+    let mut brought = brought;
+    for c in &mut p.changes {
+        c.brought = listed(brought.remove(&c.name).unwrap_or_default());
         c.was_there = c.old.is_none() && c.new.is_some() && before.contains(&c.name);
     }
+    // Everything else diff-closures lists: what has no version, and the
+    // systems themselves, when they are named differently.
+    p.more = bare;
+    let (o, n) = (s.display_name(old), s.display_name(new));
+    let ((on, ov), (nn, nv)) = (crate::history::package(o), crate::history::package(n));
+    let top = |t: u32, old: Option<String>, new: Option<String>| crate::update::Change {
+        name: crate::history::package(s.display_name(t)).0,
+        old,
+        new,
+        yours: None,
+        origin: None,
+        dependency: true,
+        inside: None,
+        path: Some(s.full_path(t)),
+        brought: vec![],
+        bytes: Some(s.nar_size[t as usize]),
+        was_there: false,
+    };
+    if on != nn {
+        p.more.push(top(old, Some(ov), None));
+        p.more.push(top(new, None, Some(nv)));
+    } else if ov != nv {
+        p.more.push(top(new, Some(ov), Some(nv)));
+    }
+    p.more.sort_by(|a, b| a.name.cmp(&b.name));
     // Your own wrapper's versions are what it holds: a package as any other.
     p.same = p.same.saturating_sub(packages.len());
-    for (name, old, new) in packages {
+    for (name, old, new, all) in packages {
         p.changes.push(crate::update::Change {
             old: there(&old),
             new: there(&new),
@@ -117,7 +150,7 @@ fn dependencies(l: &Loaded, old: u32, new: u32, p: &mut Preview) {
             origin: None,
             dependency: false,
             inside: None,
-            brought: vec![],
+            brought: listed(all),
             bytes: None,
             was_there: false,
             path: None,

@@ -249,6 +249,16 @@ impl App {
                     .filter_map(|b| s.lookup(b.path.as_deref()?));
                 (names, paths.collect())
             }),
+            Some(Row::Elsewhere) => self.compared_for(&view).map(|c| {
+                let all = &c.preview.more;
+                let names = all.iter().map(|b| b.name.clone()).collect();
+                let paths = all.iter().filter_map(|b| s.lookup(b.path.as_deref()?));
+                (names, paths.collect())
+            }),
+            Some(Row::ElsewhereOne(j)) => self.elsewhere(*j).map(|b| {
+                let path = b.path.as_deref().and_then(|p| s.lookup(p));
+                (one(&b.name), path.into_iter().collect())
+            }),
             Some(Row::Brought(i, j)) => self.change(*i).and_then(|c| c.brought.get(*j)).map(|b| {
                 let path = b.path.as_deref().and_then(|p| s.lookup(p));
                 (one(&b.name), path.into_iter().collect())
@@ -306,7 +316,14 @@ impl App {
                 }),
                 (
                     _,
-                    Some(Row::Rebuilt(_) | Row::RebuiltOne(_) | Row::Brings(_) | Row::Brought(..)),
+                    Some(
+                        Row::Rebuilt(_)
+                        | Row::RebuiltOne(_)
+                        | Row::Brings(_)
+                        | Row::Brought(..)
+                        | Row::Elsewhere
+                        | Row::ElsewhereOne(_),
+                    ),
                 ) => rebuilt.map(|paths| {
                     let mut v = vec![false; s.len()];
                     for p in paths {

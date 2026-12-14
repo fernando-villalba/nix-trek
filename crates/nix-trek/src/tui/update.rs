@@ -564,8 +564,16 @@ impl App {
         match self.selected_row()? {
             Row::Brings(i) => Some(Fold::Brought(self.change(*i)?.name.clone())),
             Row::Rebuilt(s) => Some(Fold::Rebuilt(s.clone())),
+            Row::Elsewhere => Some(Fold::Elsewhere),
             _ => None,
         }
+    }
+
+    /// One of everything else that changed in the store, between the
+    /// generations on screen.
+    pub fn elsewhere(&self, j: usize) -> Option<&Change> {
+        let view = self.level().view.clone();
+        self.compared_for(&view)?.preview.more.get(j)
     }
 
     /// Enter on "▸ 38 more it needs" or the rebuilt row: opens or closes it.
@@ -594,6 +602,7 @@ impl App {
             Some(Row::RebuiltOne(_)) => rows[..at]
                 .iter()
                 .rposition(|r| matches!(r, Row::Rebuilt(_))),
+            Some(Row::ElsewhereOne(_)) => rows[..at].iter().rposition(|r| *r == Row::Elsewhere),
             _ => None,
         };
         match up {
@@ -798,6 +807,13 @@ pub fn changes_and(
             bytes(p.rebuilt_bytes)
         );
         rebuilt_row(said, &p.rebuilt_names);
+    }
+    // Everything else diff-closures lists, so nothing it names is missing.
+    if !p.more.is_empty() {
+        rows.push(Row::Elsewhere);
+        if open.contains(&Fold::Elsewhere) {
+            rows.extend((0..p.more.len()).map(Row::ElsewhereOne));
+        }
     }
     for (kind, title) in [
         (PieceKind::Service, "services"),
@@ -1054,6 +1070,15 @@ pub fn brings_row(t: &Theme, c: &Change, open: bool, w: usize) -> Line<'static> 
         Span::raw(said),
         Span::raw(" ".repeat(gap)),
         Span::styled(bytes(total), t.muted()),
+    ])
+}
+
+/// "▸ 13 more store changes": the rest of what diff-closures lists.
+pub fn elsewhere_row(t: &Theme, p: &Preview, open: bool, w: usize) -> Line<'static> {
+    let said = format!("{} more store changes, without versions", p.more.len());
+    Line::from(vec![
+        Span::styled(if open { "  ▾ " } else { "  ▸ " }, t.accent()),
+        Span::raw(ellipsize(&said, w.saturating_sub(4))),
     ])
 }
 

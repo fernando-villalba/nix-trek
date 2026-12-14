@@ -361,9 +361,10 @@ pub fn change(snap: &Snapshot, marks: &mut Marks, old: u32, new: u32, channels: 
         for t in [old, new] {
             skip.insert(package(snap.display_name(t)).0);
         }
-        let (under, rebuilt, bytes) = closure_changes(snap, marks, old, new, &skip);
+        let (under, rebuilt, bytes, _) = closure_changes(snap, marks, old, new, &skip);
         let (shared, packages, _) = fold(under, &skip);
-        c.updated.extend(packages);
+        c.updated
+            .extend(packages.into_iter().map(|(n, was, now, _)| (n, was, now)));
         c.under = shared;
         (c.rebuilt, c.rebuilt_bytes) = (rebuilt.len(), bytes);
     }
@@ -378,14 +379,17 @@ pub fn change(snap: &Snapshot, marks: &mut Marks, old: u32, new: u32, channels: 
 /// What differs between everything two store paths need, by package,
 /// leaving out `skip`: the versions that changed, each with the one package
 /// that alone needs it (`inside`), if one does. And how many packages were
-/// only rebuilt, at the same version, and what their new copies take.
+/// only rebuilt, at the same version, and what their new copies take. And
+/// what has no version on either side (a unit file, a wrapper, a script):
+/// each that came or went, or whose size changed by more than 8 KiB, as
+/// `nix store diff-closures` lists them.
 pub fn closure_changes(
     snap: &Snapshot,
     marks: &mut Marks,
     old: u32,
     new: u32,
     skip: &BTreeSet<String>,
-) -> (Vec<Under>, Vec<String>, u64) {
+) -> (Vec<Under>, Vec<String>, u64, Vec<crate::update::Change>) {
     // By name: its versions and its paths, on each side.
     type Side = BTreeMap<String, (BTreeSet<String>, BTreeSet<u32>)>;
     let mut sides: [Side; 2] = Default::default();
@@ -408,12 +412,36 @@ pub fn closure_changes(
     };
     let [a, b] = &sides;
     let owners = [old, new].map(|t| owners(snap, t));
-    let (mut out, mut rebuilt, mut bytes) = (Vec::new(), Vec::new(), 0);
+    let (mut out, mut rebuilt, mut bytes, mut bare) = (Vec::new(), Vec::new(), 0, Vec::new());
+    let size = |v: Option<&(BTreeSet<String>, BTreeSet<u32>)>| -> u64 {
+        v.map_or(0, |v| v.1.iter().map(|&p| snap.nar_size[p as usize]).sum())
+    };
     let names: BTreeSet<&String> = a.keys().chain(b.keys()).collect();
     for name in names {
         let (was, now) = (list(a.get(name)), list(b.get(name)));
-        // No version on either side: a setting (a unit file, `etc`).
+        // No version on either side: a setting (a unit file, `etc`), a
+        // wrapper, a script. Listed when it came or went, or grew or shrank
+        // by more than 8 KiB: what diff-closures lists.
         if was.is_empty() && now.is_empty() {
+            let (x, y) = (a.get(name), b.get(name));
+            let moved = size(y).abs_diff(size(x)) > 8 * 1024;
+            let differs = x.map(|v| &v.1) != y.map(|v| &v.1);
+            if differs && (x.is_none() || y.is_none() || moved) {
+                let at = y.or(x).and_then(|v| v.1.iter().next().copied());
+                bare.push(crate::update::Change {
+                    name: name.clone(),
+                    old: x.map(|_| String::new()),
+                    new: y.map(|_| String::new()),
+                    yours: None,
+                    origin: None,
+                    dependency: true,
+                    inside: None,
+                    path: at.map(|p| snap.full_path(p)),
+                    brought: vec![],
+                    bytes: Some(size(y.or(x))),
+                    was_there: false,
+                });
+            }
             continue;
         }
         if was == now {
@@ -439,14 +467,14 @@ pub fn closure_changes(
             path,
         });
     }
-    (out, rebuilt, bytes)
+    (out, rebuilt, bytes, bare)
 }
 
-/// What several need; each package's own row (name, was, now); and how
-/// many only one already said needs.
+/// What several need; each package's own row (name, was, now, and all it
+/// stands for); and what only one already said needs.
 pub type Folded = (
     Vec<Under>,
-    Vec<(String, String, String)>,
+    Vec<(String, String, String, Vec<Under>)>,
     BTreeMap<String, Vec<Under>>,
 );
 
@@ -488,7 +516,8 @@ pub fn fold(under: Vec<Under>, said: &BTreeSet<String>) -> Folded {
             true => "gone".to_string(),
             false => u.new.clone(),
         };
-        (t, was, format!("{now}{more}"))
+        let said = format!("{now}{more}");
+        (t, was, said, all)
     });
     (shared, packages.collect(), brought)
 }
