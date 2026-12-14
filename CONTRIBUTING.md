@@ -37,8 +37,10 @@ scripts/check.sh             # everything
 adds the sandboxed `nix build` and the live-store tests, which compare
 nix-trek's answers with Nix's own on your machine's real store: for
 example, nix-trek's garbage must be exactly what `nix-store --gc
---print-dead` lists. They only read, so they're safe anywhere. CI runs the
-same on Linux and macOS.
+--print-dead` lists. The live tests it runs on your machine only read. The
+NixOS-only ones, which read a config and can add to the store, run only
+in a VM (below). CI runs `--quick` and the `nix build` on Linux and macOS,
+and the live-store tests on Linux.
 
 ## A VM for the destructive parts
 
