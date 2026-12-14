@@ -259,7 +259,12 @@ fn generations(facts: &Facts) -> Listing {
         if !rows.is_empty() {
             rows.push(Row::Note(String::new()));
         }
-        rows.push(Row::divider(&p.name, &super::cleanup::together(facts, i)));
+        // Numbers gone from its run first: never dropped for room, and
+        // never a row each, however many.
+        let deleted = trek_core::history::deleted_words(&p.deleted());
+        let together = super::cleanup::together(facts, i);
+        let note: Vec<String> = deleted.into_iter().chain([together]).collect();
+        rows.push(Row::divider(&p.name, &note.join(" · ")));
         if let Some((other, both)) = facts.groups.with.get(i).cloned().flatten() {
             let both = trek_core::format::bytes(both);
             rows.push(Row::Note(format!(

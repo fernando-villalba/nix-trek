@@ -1386,6 +1386,12 @@ pub fn cleanup(
                 field(o, "generations.loses", &cols);
             }
         }
+        for pr in &doc.profiles {
+            for d in &pr.deleted {
+                let cols = [pr.profile.clone(), d.from.to_string(), d.to.to_string()];
+                field(o, "profiles.deleted", &cols);
+            }
+        }
         for p in &doc.projects {
             let cols = [
                 p.folder.clone(),
@@ -1512,7 +1518,22 @@ pub fn cleanup(
              aren't offered: writing the boot menu would choose what starts."
         )
     });
-    for s in more.into_iter().chain(newer).chain(elsewhere) {
+    // Numbers missing from a profile's run: said once, a range each.
+    let deleted: Vec<String> = (doc.profiles.iter())
+        .filter(|pr| !pr.deleted.is_empty())
+        .map(|pr| {
+            let all: Vec<String> = pr.deleted.iter().map(|d| d.words()).collect();
+            format!("{} {}", pr.profile, all.join(", "))
+        })
+        .collect();
+    let deleted =
+        (!deleted.is_empty()).then(|| format!("Deleted already: {}.", deleted.join(" · ")));
+    for s in more
+        .into_iter()
+        .chain(newer)
+        .chain(elsewhere)
+        .chain(deleted)
+    {
         let _ = writeln!(o, "\n{}", p.paint(Token::Muted, s));
     }
     if !letting {
@@ -2321,6 +2342,10 @@ mod tests {
             open_shells_kept: true,
             system_runs_from: None,
             generations,
+            profiles: vec![report::CleanupProfile {
+                profile: "system".into(),
+                deleted: vec![trek_core::history::Deleted { from: 3, to: 4 }],
+            }],
             projects: vec![],
         };
         let p = Painter {
@@ -2334,6 +2359,10 @@ mod tests {
             generation(5, false, false),
         ]);
         let s = cleanup(&d, None, &p, false);
+        // 3 and 4 are gone: said once, as a range.
+        assert!(s.contains("Deleted already: system 3–4."), "{s}");
+        let plain = cleanup(&d, None, &p, true);
+        assert!(plain.contains("profiles.deleted\tsystem\t3\t4"), "{plain}");
         assert!(
             s.contains("2 older generations could go too: add --older-than 30d"),
             "{s}"

@@ -432,6 +432,9 @@ fn generation(history: &[Profile]) -> Topic {
          makes a new generation and keeps the old one, so you can go back. Old ones take \
          up room: a cleanup leaves them alone until they are deleted."
             .into(),
+        "Nix numbers them on and never reuses a number, so one missing from the list \
+         (\"5–6 deleted\" beside the profile's name) was deleted."
+            .into(),
     ];
     for g in history {
         if let Some(c) = g.current().map(|g| g.number) {

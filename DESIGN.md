@@ -1134,6 +1134,18 @@ it was added and what fills a folder; `installed` says what each group is;
 sharing their printing. Only `find` stays short: ranked results, as in the
 app. CLAUDE.md now says the engine decides and the faces lay out.
 
+### Deleted generations (2026-12-14)
+
+Nix numbers generations on and never reuses a number, so a gap in the list
+is generations deleted. Three reviewers out of five read "7, 6, 4" as
+something missing, so the gaps are said, wherever they are, and never as a
+row per generation: the profile's heading says "5–6 deleted" or "1–122,
+125 deleted" (first in its note, so room drops the rest before it), and
+the inspector of the generation just after a gap says "5–6 deleted
+between 4 and 7" ("1–122 deleted before it" at the bottom). Help's "What's
+a generation?" says why. The CLI's cleanup says "Deleted already: system
+5–6" and its JSON has `profiles[].deleted` ranges.
+
 ### How it grew (2026-12-14)
 
 On the generations page, with a generation selected, the map's pane is

@@ -10,6 +10,32 @@ use crate::report::generation_of;
 use crate::roots::RootKind;
 use crate::store::Snapshot;
 
+/// Generations `from` to `to` (one when the same), deleted: Nix numbers
+/// on from the newest, so a number missing below it went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct Deleted {
+    pub from: u32,
+    pub to: u32,
+}
+
+impl Deleted {
+    /// "5", "5–6".
+    pub fn words(&self) -> String {
+        match self.from == self.to {
+            true => self.from.to_string(),
+            false => format!("{}–{}", self.from, self.to),
+        }
+    }
+}
+
+/// "5–6, 9 deleted"; `None` when nothing is.
+pub fn deleted_words(d: &[Deleted]) -> Option<String> {
+    (!d.is_empty()).then(|| {
+        let all: Vec<String> = d.iter().map(Deleted::words).collect();
+        format!("{} deleted", all.join(", "))
+    })
+}
+
 /// One profile ("system", "your profile"…) and the generations it keeps.
 #[derive(Debug, Clone)]
 pub struct Profile {
@@ -110,6 +136,41 @@ impl Profile {
     /// it waits for a restart.
     pub fn running(&self) -> Option<&Generation> {
         self.generations.iter().find(|g| g.running)
+    }
+
+    /// The numbers gone from its run, 1 to the newest: generations deleted
+    /// (Nix numbers them on and never reuses one). Oldest first, a range
+    /// each, never a row per number.
+    pub fn deleted(&self) -> Vec<Deleted> {
+        let mut have: Vec<u32> = self.generations.iter().map(|g| g.number).collect();
+        have.sort_unstable();
+        let mut out = Vec::new();
+        let mut next = 1;
+        for n in have {
+            if n > next {
+                out.push(Deleted {
+                    from: next,
+                    to: n - 1,
+                });
+            }
+            next = next.max(n + 1);
+        }
+        out
+    }
+
+    /// The deleted generations just older than `g`, if there are some:
+    /// "5–6 deleted between 4 and 7", "1–122 deleted before it".
+    pub fn deleted_before(&self, g: &Generation) -> Option<String> {
+        let gap = self.deleted().into_iter().find(|d| d.to + 1 == g.number)?;
+        Some(match gap.from {
+            1 => format!("{} deleted before it", gap.words()),
+            from => format!(
+                "{} deleted between {} and {}",
+                gap.words(),
+                from - 1,
+                g.number
+            ),
+        })
     }
 
     /// How many there are to go back to.
@@ -871,6 +932,40 @@ pub fn history_current(l: &Loaded) -> Vec<Installed> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn deleted_generations_read_as_ranges() {
+        let l = crate::fixture::with_old_generation();
+        let mut p = history(&l).into_iter().next().unwrap();
+        let one = p.generations[0].clone();
+        let at = |n: u32| Generation {
+            number: n,
+            ..one.clone()
+        };
+        p.generations = [127, 125, 124, 123, 4, 1].map(at).to_vec();
+        let d = p.deleted();
+        assert_eq!(
+            d,
+            [
+                Deleted { from: 2, to: 3 },
+                Deleted { from: 5, to: 122 },
+                Deleted { from: 126, to: 126 },
+            ]
+        );
+        assert_eq!(deleted_words(&d).unwrap(), "2–3, 5–122, 126 deleted");
+        assert_eq!(
+            p.deleted_before(&at(127)).unwrap(),
+            "126 deleted between 125 and 127"
+        );
+        assert_eq!(p.deleted_before(&at(124)), None);
+        p.generations = [127, 125].map(at).to_vec();
+        assert_eq!(
+            p.deleted_before(&at(125)).unwrap(),
+            "1–124 deleted before it"
+        );
+        p.generations = [3, 2, 1].map(at).to_vec();
+        assert_eq!(deleted_words(&p.deleted()), None);
+    }
+
     use super::*;
     use crate::roots::{Context, classify};
     use crate::store::RawPath;

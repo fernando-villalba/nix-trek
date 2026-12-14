@@ -600,6 +600,9 @@ older generation.
      "frees_alone_bytes": 204184, "needs_sudo": true, "older": true, "selected": true,
      "kept": null}
   ],
+  "profiles": [
+    {"profile": "system", "deleted": [{"from": 1, "to": 2}]}
+  ],
   "projects": [
     {"folder": "/home/me/src/webapp", "links": ["/home/me/src/webapp/.direnv/flake-profile-a5d5b61a"],
      "made": 1796861797, "frees_alone_bytes": 47372728, "selected": false}
@@ -619,6 +622,7 @@ older generation.
 | `generations[].older` | older than the generation in use; a newer one is there because you went back, and `--older-than` never selects it |
 | `generations[].selected` | whether this cleanup would delete it |
 | `generations[].loses` | what deleting it loses, that no generation left has (those this cleanup deletes count as gone): `packages[]` (`name`, `versions` only it has, `kept`: the versions left, empty when none) and `settings[]` (services and /etc files, as `sshd.service`, `/etc/hostname`, it alone has as they are), and `settings_compared`: whether there were settings to compare (a system's; false for a user profile, whose `settings` is then always empty); `null` when it's kept. Piped as text, a `loses` line each |
+| `profiles[]` | the profiles `generations` lists, in its order: `profile` (its name there) and `deleted`, the numbers missing from its run from 1 to the newest, so generations deleted before (Nix never reuses a number): a `{"from", "to"}` range each, oldest first, `from` = `to` for one; empty when none is |
 | `projects[]` | your folders with a `result` link or a dev shell; `selected` with `--projects` (with `--older-than`, those at least that old) |
 
 Other people's profiles, and any whose generation in use isn't known, are
@@ -786,8 +790,10 @@ each (kind, what, command, needs_sudo), `boot_menu_behind`,
 `generations` line each (profile, generation, created, frees_alone_bytes,
 needs_sudo, older, selected, kept), each followed by its
 `generations.loses` lines (profile, generation, `packages` or `settings`,
-name, and for a package the versions that go and those kept), then a
-`projects` line each (folder, links, made, frees_alone_bytes, selected).
+name, and for a package the versions that go and those kept), a
+`profiles.deleted` line per range of deleted generations (profile, from,
+to), then a `projects` line each (folder, links, made, frees_alone_bytes,
+selected).
 
 `nix-trek shared` piped: group bytes, path count, biggest path, kept-by
 summary, and `shared` (kept by two or more kinds of root) or `kept` (one

@@ -430,11 +430,13 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
         Some(Row::Bucket(b)) => bucket_card(&t, d, *b, w),
         Some(Row::Holder(i) | Row::Gen(GenRow { holder: i, .. })) => {
             // A generation's, whether on its page or among the roots.
-            let made = app.generation_row().and_then(|g| {
-                let g = app.history.get(g.profile)?.generations.get(g.index)?;
-                g.created
+            let this = app.generation_row().and_then(|g| {
+                let p = app.history.get(g.profile)?;
+                let g = p.generations.get(g.index)?;
+                Some((g.created, p.deleted_before(g)))
             });
-            let mut card = holder_card(&t, d, *i, made, w);
+            let (made, gap) = this.unwrap_or_default();
+            let mut card = holder_card(&t, d, *i, made, gap, w);
             if app.level().view == View::Cleanup
                 && let Some(Row::Gen(g)) = &row
                 && let Some(c) = app.choice(g)
@@ -1069,12 +1071,14 @@ fn frees_alone(d: &Loaded, h: &trek_core::analysis::Holder) -> String {
     format!("{} ({what})", bytes(h.frees_alone_bytes))
 }
 
-/// `made`: when, for a generation.
+/// `made`: when, for a generation; `gap`: the generations deleted just
+/// older than it ("5–6 deleted between 4 and 7").
 pub(super) fn holder_card<'a>(
     t: &Theme,
     d: &Loaded,
     i: usize,
     made: Option<u64>,
+    gap: Option<String>,
     w: usize,
 ) -> Vec<CardLine<'a>> {
     let h = &d.analysis.holders[i];
@@ -1099,6 +1103,9 @@ pub(super) fn holder_card<'a>(
     out.push(CardLine::from(""));
     if let Some(made) = made {
         out.push(kv(t, "made", ago(now().saturating_sub(made))));
+    }
+    if let Some(gap) = gap {
+        out.push(CardLine::from(Span::styled(gap, t.muted())));
     }
     out.extend([
         kv(t, "frees alone", frees_alone(d, h)),

@@ -1929,8 +1929,18 @@ pub struct CleanupDoc {
     pub open_shells_kept: bool,
     /// The generations that could go too.
     pub generations: Vec<CleanupGeneration>,
+    /// The profiles those are of, with the generations already deleted.
+    pub profiles: Vec<CleanupProfile>,
     /// The projects that could let go of what they built.
     pub projects: Vec<CleanupProject>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CleanupProfile {
+    pub profile: String,
+    /// Numbers missing from its run, 1 to the newest: generations deleted
+    /// before. A range each, oldest first.
+    pub deleted: Vec<crate::history::Deleted>,
 }
 
 #[derive(Debug, Serialize)]
@@ -2037,6 +2047,20 @@ pub fn cleanup_doc(
                 loses: loses(c),
             })
             .collect(),
+        profiles: {
+            let mut of: Vec<usize> = Vec::new();
+            for c in &all {
+                if !of.contains(&c.profile) {
+                    of.push(c.profile);
+                }
+            }
+            of.into_iter()
+                .map(|i| CleanupProfile {
+                    profile: history[i].name.clone(),
+                    deleted: history[i].deleted(),
+                })
+                .collect()
+        },
         projects: projects
             .iter()
             .map(|p| CleanupProject {
