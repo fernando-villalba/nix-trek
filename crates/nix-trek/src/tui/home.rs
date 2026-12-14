@@ -230,7 +230,7 @@ fn knowing(t: &Theme, app: &App, w: usize, details: usize) -> Words {
         };
         let title = format!(
             "{:<w$}",
-            ellipsize(&n.title, w.saturating_sub(2)),
+            trek_core::format::cut_words(&n.title, w.saturating_sub(2)),
             w = w - 2
         );
         let line = Line::from(vec![

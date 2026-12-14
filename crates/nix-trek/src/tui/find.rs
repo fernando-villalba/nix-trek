@@ -488,7 +488,7 @@ pub fn ways_panel(f: &mut Frame, app: &App, area: Rect) {
     // As much as fits: air, then the headings, then the last ways go.
     let lines: usize = ways.iter().map(|x| command(x, w - 2).len()).sum();
     let headed = room >= lines + groups(&ways);
-    let airy = room >= lines + groups(&ways) * 2 - 1;
+    let airy = room >= (lines + groups(&ways) * 2).saturating_sub(1);
     let what = |x: &Way| wrap(&x.shown.what, w - 2);
     let said: usize = ways.iter().map(|x| what(x).len() + 1).sum();
     let explained = room >= lines + groups(&ways) * 2 + said;

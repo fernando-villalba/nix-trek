@@ -11,7 +11,7 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use trek_core::config::{File, Idle, Setting, Value, YourConfig, plain_text, read_config};
-use trek_core::format::{ago, ellipsize, plural};
+use trek_core::format::{ago, cut_words, ellipsize, plural};
 use trek_core::inputs::{Copies, Flake, Input, Worry};
 use trek_core::load::now;
 use unicode_width::UnicodeWidthStr;
@@ -609,7 +609,7 @@ pub fn row(
         None if unsure.is_none() => Style::default(),
         _ => t.muted(),
     };
-    let value = cut(&short, room);
+    let value = cut_words(&short, room);
     let tag = match (unsure, s.as_normal) {
         (Some(""), _) => "",
         (Some("edited since"), _) => "  edited since",
@@ -665,7 +665,7 @@ pub fn bunch_row(
         Span::styled(mark, t.muted()),
         Span::styled(name, t.muted()),
         Span::raw(" ".repeat(gap)),
-        Span::styled(cut(&said, room), t.muted()),
+        Span::styled(cut_words(&said, room), t.muted()),
     ])
 }
 
@@ -681,7 +681,7 @@ pub fn bunch_card(t: &Theme, f: &File, first: usize, w: usize) -> Vec<CardLine<'
     out.push(CardLine::from(""));
     for s in &f.settings[first..first + n] {
         let rest = s.name.get(name.len() + 1..).unwrap_or(&s.name);
-        out.push(CardLine::from(cut(
+        out.push(CardLine::from(cut_words(
             &format!("{rest}  {}", s.value.short()),
             w,
         )));
@@ -731,7 +731,7 @@ fn odd_row(t: &Theme, name: &str, why: &str, w: usize) -> Line<'static> {
         Span::styled("  ▲ ", t.warn()),
         Span::styled(name, t.heading()),
         Span::raw(" ".repeat(gap)),
-        Span::styled(cut(why, w.saturating_sub(col + 2)), t.muted()),
+        Span::styled(cut_words(why, w.saturating_sub(col + 2)), t.muted()),
     ])
 }
 
@@ -754,7 +754,7 @@ pub fn input_row(t: &Theme, i: &Input, w: usize) -> Line<'static> {
         Span::raw("  "),
         Span::styled(name, t.heading()),
         Span::raw(" ".repeat(gap)),
-        Span::raw(cut(&about.join(" · "), w.saturating_sub(col + 2))),
+        Span::raw(cut_words(&about.join(" · "), w.saturating_sub(col + 2))),
     ])
 }
 
@@ -1082,7 +1082,10 @@ pub fn source_panel(f: &mut Frame, app: &App, area: Rect) {
         f.render_widget(super::ui::block(t, Line::default()), area);
         return;
     };
-    let title = format!(" {} ", ellipsize(name, area.width as usize - 6));
+    let title = format!(
+        " {} ",
+        ellipsize(name, (area.width as usize).saturating_sub(6))
+    );
     let b = super::ui::block(t, Line::from(Span::styled(title, t.heading())));
     let inner = b.inner(area);
     f.render_widget(b, area);
@@ -1217,6 +1220,35 @@ mod tests {
         set(now + Duration::from_secs(7200));
         assert!(p.due(now + Duration::from_secs(2)));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_closed_headings_names_are_cut_whole() {
+        let t = Theme::new(false, false);
+        let mut c = trek_core::config::sample();
+        let one = c.files[0].settings[0].clone();
+        let names = [
+            "uid",
+            "extraGroups",
+            "isNormalUser",
+            "home",
+            "shell",
+            "packages",
+        ];
+        c.files[0].settings = names
+            .iter()
+            .map(|n| Setting {
+                name: format!("users.users.fernandovillalba.{n}"),
+                ..one.clone()
+            })
+            .collect();
+        let line = bunch_row(&t, &Page::default(), &c.files[0], 0, false, 56).to_string();
+        let said = line.split_once("settings: ").map(|(_, s)| s).unwrap_or("");
+        let said = said.trim_end().trim_end_matches('…');
+        assert!(!said.is_empty(), "{line}");
+        for name in said.split(", ") {
+            assert!(names.contains(&name), "{name} in {line}");
+        }
     }
 
     #[test]
