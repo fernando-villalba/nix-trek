@@ -1158,7 +1158,7 @@ page rather than an Inspector tab:
    kept alive by 31 roots
    ◆ system, generation 6 (current)                        frees 8.6 MiB
    ◆ dev shell ~/seed/projects/webapp/.direnv/…           frees 45.2 MiB
-     … and 25 more (nix-trek why prints them all)
+     … every one of the 31, listed
      a root points at it directly: zlib-1.3.2 (in use)
 
    shortest route from a root

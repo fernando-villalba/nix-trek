@@ -581,14 +581,7 @@ fn why(d: &Loaded, ex: &mut Option<Explorer>, facts: &Facts, base: &str) -> List
                 },
                 plural(others.len() as u64, "root", "roots")
             )));
-            const SHOWN: usize = 6;
-            rows.extend(others.iter().take(SHOWN).map(|&h| Row::Holder(h)));
-            if others.len() > SHOWN {
-                rows.push(Row::Note(format!(
-                    "  … and {} more (nix-trek why prints them all)",
-                    others.len() - SHOWN
-                )));
-            }
+            rows.extend(others.iter().map(|&h| Row::Holder(h)));
             if let (Some(h), None) = (running, direct) {
                 rows.push(Row::Note(String::new()));
                 rows.push(Row::Section("a running program is using it too".into()));
