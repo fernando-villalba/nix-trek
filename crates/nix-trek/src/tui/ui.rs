@@ -193,7 +193,7 @@ fn draw_map(f: &mut Frame, app: &mut App, area: Rect) {
     // between its corners and a space each side of the name.
     let width = (area.width as usize).saturating_sub(4);
     let mut size = String::new();
-    if m.groups.len() == 1 && m.timeline.is_none() {
+    if m.groups.len() == 1 && m.timeline.is_none() && m.icicle.is_none() {
         size = format!("{} ", bytes(bytes_in));
         let of =
             m.of.map(|all| format!("of the {} it needs in all ", bytes(all)));

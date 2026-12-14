@@ -475,7 +475,7 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
                             l.line
                                 .spans
                                 .first()
-                                .is_some_and(|s| s.content.starts_with("kept with others"))
+                                .is_some_and(|s| s.content.starts_with("with others"))
                         })
                         .map_or(card.len(), |i| i + 1);
                     card.insert(
@@ -500,7 +500,7 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
                         l.line
                             .spans
                             .first()
-                            .is_some_and(|s| s.content.starts_with("kept with others"))
+                            .is_some_and(|s| s.content.starts_with("with others"))
                     })
                     .map_or(card.len(), |i| i + 1);
                 // All of it: the inspector scrolls.
@@ -1092,7 +1092,7 @@ pub(super) fn holder_card<'a>(
                 plural(h.closure_paths as u64, "path", "paths")
             ),
         ),
-        kv(t, "kept with others", bytes(h.shares_bytes)),
+        kv(t, "with others", bytes(h.shares_bytes)),
         CardLine::from(""),
         CardLine::heading(Span::styled(
             if h.roots.len() == 1 {
