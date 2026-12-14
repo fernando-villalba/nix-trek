@@ -209,6 +209,9 @@ fn draw_map(f: &mut Frame, app: &mut App, area: Rect) {
     let b = super::home::with_legend(&t, title, area.width);
     let inner = b.inner(area);
     f.render_widget(b, area);
+    if let Some(root) = &m.icicle {
+        return super::icicle::draw(f, &t, &d, inner, root, m.path);
+    }
     let hi = Highlight {
         path: m.path,
         set: m.set.as_deref(),

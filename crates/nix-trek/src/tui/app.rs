@@ -690,7 +690,7 @@ pub struct App {
     /// while it's being looked through.
     inside: HashMap<u32, Option<Vec<(String, u64)>>>,
     /// Graph state for why / needs, built on first use for each snapshot.
-    explorer: Option<Explorer>,
+    pub(super) explorer: Option<Explorer>,
     /// True while typing a filter (`/`) or a search (`s`): keys edit it.
     pub typing: bool,
     pub(super) tx: Sender<Msg>,

@@ -20,6 +20,8 @@ pub struct PageMap {
     pub set: Option<Vec<bool>>,
     /// Or one path.
     pub path: Option<u32>,
+    /// Drawn as what it brings in, rather than as boxes by size.
+    pub icicle: Option<trek_core::explore::Brings>,
 }
 
 /// What opening the selection would show, biggest first.
@@ -58,6 +60,18 @@ impl App {
             plan = self.plan().map(|p| p.paths.clone()).unwrap_or_default();
         }
         if self.page_map.as_ref().is_none_or(|m| m.key != key) {
+            // What a path needs, by what brings it in: deep enough for
+            // the pane, leaving out what's too small to see.
+            let icicle = match &view {
+                View::Needs(b) => s.lookup(b).map(|p| {
+                    let ex = self
+                        .explorer
+                        .get_or_insert_with(|| trek_core::explore::Explorer::new(s));
+                    let (all, _) = ex.closure(s, p);
+                    ex.brings(s, p, 12, all / 400)
+                }),
+                _ => None,
+            };
             let closure = |p: u32| {
                 let mut list = Vec::new();
                 trek_core::graph::Marks::new(s.len()).reach(&s.refs, &[p], |v| list.push(v));
@@ -177,6 +191,14 @@ impl App {
                 }
                 View::Generations | View::Why(_) | View::Search(_) => needs(sel?),
             };
+            // Drawn by what brings it in: says so, and how much in all.
+            let (title, of) = match &icicle {
+                Some(b) => (
+                    format!("what {} needs, by what brings it in", name(b.path)),
+                    None,
+                ),
+                None => (title, of),
+            };
             self.page_map = Some(PageMap {
                 key,
                 of,
@@ -185,6 +207,7 @@ impl App {
                 set_key: None,
                 set: None,
                 path: None,
+                icicle,
             });
         }
         // What the cursor is on.

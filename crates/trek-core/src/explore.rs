@@ -53,6 +53,23 @@ pub struct Why {
     pub direct_users: Vec<u32>,
 }
 
+/// What a path brings in: itself and everything reached only through it,
+/// and the same for each path below it that only it leads to. Widths in
+/// an icicle: a block's children tile it, but for its own size and what
+/// is left out as too small.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Brings {
+    pub path: u32,
+    /// It and everything only it leads to: what removing it from what's
+    /// above would leave out.
+    pub bytes: u64,
+    /// Those it alone leads to, biggest first.
+    pub inside: Vec<Brings>,
+    /// What's left: its own size, and those too small to list (how many).
+    pub rest: u64,
+    pub rest_count: usize,
+}
+
 /// Graph state reused across queries on one snapshot.
 pub struct Explorer {
     /// Reverse of the run-time references: who refers to each path.
@@ -84,6 +101,48 @@ impl Explorer {
         self.marks.reach(&snap.refs, &[path], |v| all.push(v));
         all.sort_by_key(|&v| (std::cmp::Reverse(snap.nar_size[v as usize]), v));
         all
+    }
+
+    /// What `path` brings in, as a tree `depth` deep, leaving out what
+    /// takes less than `least` bytes.
+    pub fn brings(&mut self, snap: &Snapshot, path: u32, depth: usize, least: u64) -> Brings {
+        let dom = dominators_from(&snap.refs, &self.refs_preds, &[path]);
+        let n = snap.len();
+        let mut bytes = vec![0u64; n + 1];
+        let mut under: Vec<Vec<u32>> = vec![Vec::new(); n + 1];
+        for &v in dom.rpo.iter().rev() {
+            let v = v as usize;
+            if v == n {
+                continue;
+            }
+            bytes[v] += snap.nar_size[v];
+            let p = dom.idom[v];
+            if p != NONE && p as usize != n {
+                bytes[p as usize] += bytes[v];
+                under[p as usize].push(v as u32);
+            }
+        }
+        fn grow(v: u32, depth: usize, least: u64, bytes: &[u64], under: &[Vec<u32>]) -> Brings {
+            let all = &under[v as usize];
+            let mut inside: Vec<Brings> = match depth {
+                0 => vec![],
+                _ => all
+                    .iter()
+                    .filter(|&&c| bytes[c as usize] >= least)
+                    .map(|&c| grow(c, depth - 1, least, bytes, under))
+                    .collect(),
+            };
+            inside.sort_by_key(|b| (std::cmp::Reverse(b.bytes), b.path));
+            let listed: u64 = inside.iter().map(|b| b.bytes).sum();
+            Brings {
+                path: v,
+                bytes: bytes[v as usize],
+                rest: bytes[v as usize] - listed,
+                rest_count: all.len() - inside.len(),
+                inside,
+            }
+        }
+        grow(path, depth, least, &bytes, &under)
     }
 
     /// The direct dependencies of `path`, biggest "only via" first.
