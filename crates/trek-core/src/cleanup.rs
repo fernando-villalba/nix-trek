@@ -2071,8 +2071,36 @@ pub fn lost(this: &crate::history::Packages, kept: &[&crate::history::Packages])
     out
 }
 
+/// The services and /etc files of `this` that no generation in `kept`
+/// has as they are: what deleting it means not going back to.
+pub fn settings_lost(
+    this: &BTreeMap<String, String>,
+    kept: &[&BTreeMap<String, String>],
+) -> Vec<String> {
+    this.iter()
+        .filter(|(name, to)| !kept.iter().any(|k| k.get(*name) == Some(*to)))
+        .map(|(name, _)| name.clone())
+        .collect()
+}
+
+/// "nothing lost"; "3 settings go"; "1 package goes · 3 settings go":
+/// what goes. A setting goes when no generation left has it as it is.
+pub fn lost_words_with(lost: &[Lost], settings: usize) -> String {
+    let verb = if settings == 1 { "goes" } else { "go" };
+    let set = format!(
+        "{} {verb}",
+        crate::format::plural(settings as u64, "setting", "settings")
+    );
+    match (lost.is_empty(), settings) {
+        (true, 0) => "nothing lost".into(),
+        (true, _) => set,
+        (false, 0) => lost_words(lost),
+        (false, _) => format!("{} · {set}", lost_words(lost)),
+    }
+}
+
 /// "no packages lost", "1 package goes · 2 old versions go". Packages
-/// only: settings and services aren't compared.
+/// only: see `lost_words_with` for settings.
 pub fn lost_words(lost: &[Lost]) -> String {
     let whole = lost.iter().filter(|l| l.kept.is_empty()).count();
     let old = lost.len() - whole;
@@ -2116,5 +2144,15 @@ mod lost_tests {
         assert_eq!(lost[1].kept, ["121"]);
         assert_eq!(lost_words(&lost), "1 package goes · 1 old version goes");
         assert_eq!(lost_words(&[]), "no packages lost");
+        let set = |all: &[(&str, &str)]| -> BTreeMap<String, String> {
+            all.iter()
+                .map(|(a, b)| (a.to_string(), b.to_string()))
+                .collect()
+        };
+        let old = set(&[("sshd.service", "a"), ("/etc/hosts", "x")]);
+        let now = set(&[("/etc/hosts", "x"), ("dbus.service", "b")]);
+        assert_eq!(settings_lost(&old, &[&now]), ["sshd.service"]);
+        assert_eq!(lost_words_with(&[], 1), "1 setting goes");
+        assert_eq!(lost_words_with(&[], 0), "nothing lost");
     }
 }

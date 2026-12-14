@@ -571,8 +571,8 @@ fn clean_row<'a>(cx: &RowCtx<'a>, g: &GenRow) -> Line<'a> {
         Some(k) => left.push(Span::styled(k.why(), t.muted())),
         None => {
             let lost = cx.app.lost(g).unwrap_or_default();
-            let words = trek_core::cleanup::lost_words(&lost);
-            let style = if lost.is_empty() { t.muted() } else { t.warn() };
+            let words = lost.words();
+            let style = if lost.none() { t.muted() } else { t.warn() };
             let room = w.saturating_sub(used + 6);
             left.push(Span::styled(ellipsize(&words, room), style));
         }

@@ -505,6 +505,23 @@ fn unknown_to_git(config: &Config) -> Vec<String> {
     files.take(20).map(printable).collect()
 }
 
+/// A built system's setup: each of NixOS's services ("sshd.service") and
+/// files in /etc ("/etc/ssh/sshd_config"), with what it points at. Read
+/// from its links, so quick. Empty for what isn't a NixOS system.
+pub fn setup(sys: &Path) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    if !sys.join("nixos-version").exists() {
+        return out;
+    }
+    let mut w = Whole::default();
+    read_units(&sys.join("etc/systemd/system"), &mut w);
+    let mut files = Named::new();
+    read_files(&sys.join("etc"), "", &mut files);
+    out.extend(w.units);
+    out.extend(files.into_iter().map(|(n, to)| (format!("/etc/{n}"), to)));
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
