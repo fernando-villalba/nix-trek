@@ -681,8 +681,8 @@ pub fn menu_shown_behind() -> bool {
 /// The note holds the generations a cleanup was about to delete, written
 /// before it starts. The menu is behind once any of them has gone, however
 /// that cleanup ended: stopped, failed or killed. If none has (say sudo
-/// wasn't given), it isn't. A note without any, as older versions wrote,
-/// counts as behind.
+/// wasn't given), it isn't. A note that names none counts as behind: there
+/// is no telling.
 fn owed(note: &Path) -> bool {
     match std::fs::read_to_string(note) {
         Ok(s) => {
@@ -857,6 +857,15 @@ fn plan_with(l: &Loaded, history: &[Profile], ticked: &[&Choice], menu: Menu) ->
     plan_full(l, history, ticked, &[], menu)
 }
 
+/// Whether deleting this choice's generation by number removes its own
+/// link: the one Nix names after the profile and the number. A link named
+/// otherwise (`profile-05-link`, or one of another profile) is left alone,
+/// as the command would delete a generation that wasn't ticked.
+fn deletes_its_own_link(history: &[Profile], c: &Choice) -> bool {
+    let named = |p: &Profile| c.link == format!("{}-{}-link", p.path, c.number);
+    history.get(c.profile).is_some_and(named)
+}
+
 fn plan_full(
     l: &Loaded,
     history: &[Profile],
@@ -864,7 +873,11 @@ fn plan_full(
     projects: &[&Project],
     menu: Menu,
 ) -> Plan {
-    let ticked: Vec<&Choice> = ticked.iter().copied().filter(|c| c.may_go()).collect();
+    let ticked: Vec<&Choice> = ticked
+        .iter()
+        .copied()
+        .filter(|c| c.may_go() && deletes_its_own_link(history, c))
+        .collect();
     let generations: HashSet<&str> = ticked.iter().map(|c| c.link.as_str()).collect();
     let theirs: BTreeSet<&str> = projects
         .iter()
@@ -920,11 +933,6 @@ fn plan_full(
         gens.sort_by_key(|c| c.number);
         gens.dedup_by_key(|c| c.number);
         let path = history[p].path.as_str();
-        // Numbers mean nothing in another profile.
-        gens.retain(|c| crate::roots::profile_of(&c.link) == Some(path));
-        if gens.is_empty() {
-            continue;
-        }
         menu_changes |= path == SYSTEM;
         let mut argv: Vec<String> = ["nix-env", "-p", path, "--delete-generations"]
             .map(String::from)
@@ -1439,6 +1447,34 @@ mod tests {
         assert_eq!(p.generations, 1);
         let cmd = &p.steps[0].argv;
         assert_eq!(cmd[2..], [SYSTEM, "--delete-generations", "0"]);
+    }
+
+    #[test]
+    fn only_the_link_nix_names_by_that_number_is_deleted_by_it() {
+        let l = loaded();
+        let h = history(&l);
+        let c = choices(&l, &h);
+        let zero = c.iter().find(|c| c.number == 0).unwrap();
+        assert_eq!(plan_with(&l, &h, &[zero], Menu::None).generations, 1);
+        // `--delete-generations 0` would delete system-0-link, not these.
+        let padded = Choice {
+            link: format!("{SYSTEM}-00-link"),
+            ..zero.clone()
+        };
+        let elsewhere = Choice {
+            link: "/nix/var/nix/profiles/other-0-link".into(),
+            ..zero.clone()
+        };
+        let lost = Choice {
+            profile: h.len(),
+            ..zero.clone()
+        };
+        for odd in [&padded, &elsewhere, &lost] {
+            let p = plan_with(&l, &h, &[odd], Menu::Fresh);
+            assert_eq!(p.generations, 0, "{}", odd.link);
+            assert!(p.steps.iter().all(|s| s.kind == StepKind::Collect));
+            assert_eq!(p.bytes, l.analysis.garbage_bytes);
+        }
     }
 
     #[test]
@@ -2117,8 +2153,8 @@ pub fn settings_lost(
         .collect()
 }
 
-/// "nothing lost"; "3 settings go"; "1 package goes · 3 settings go":
-/// what goes. A setting goes when no generation left has it as it is.
+/// "nothing lost"; "3 old settings go"; "1 old package goes · 3 old
+/// settings go": what goes. A setting goes when no generation left has it as it is.
 pub fn lost_words_with(lost: &[Lost], settings: usize) -> String {
     let verb = if settings == 1 { "goes" } else { "go" };
     let set = format!(
@@ -2133,7 +2169,7 @@ pub fn lost_words_with(lost: &[Lost], settings: usize) -> String {
     }
 }
 
-/// "no packages lost", "1 package goes · 2 old versions go". Packages
+/// "no packages lost", "1 old package goes · 2 old versions go". Packages
 /// only: see `lost_words_with` for settings.
 pub fn lost_words(lost: &[Lost]) -> String {
     let whole = lost.iter().filter(|l| l.kept.is_empty()).count();
