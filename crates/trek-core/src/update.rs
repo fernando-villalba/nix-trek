@@ -1085,8 +1085,8 @@ fn update_lock(config: &Config, progress: &Progress) -> Result<(), String> {
     let lock = updated_lock(dir).ok_or("nix-trek has no cache folder of its own to put it in")?;
     forget_old_locks();
     let _ = std::fs::remove_file(&lock);
-    // Nix 2.19 and after name the flake with --flake; Lix and older Nix
-    // take it as the argument.
+    // Nix 2.19 and after name the flake with --flake; older ones take it
+    // as the argument. Which one this is isn't checked: one, then the other.
     let command = |named: bool| {
         let mut c = Command::new("nix");
         c.args(["--extra-experimental-features", "nix-command flakes"])
