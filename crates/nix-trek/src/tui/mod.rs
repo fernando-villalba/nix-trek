@@ -482,7 +482,6 @@ fn on_key(app: &mut App, k: KeyEvent) {
         KeyCode::Char('c') if ctrl => app.quit = true,
         KeyCode::Char('q') => app.quit = true,
         KeyCode::Char('?') => app.help = Some(help::Help::default()),
-        // Shift ↑↓: the inspector, when it has more than fits.
         // Shift ↑↓ or J K: the inspector, when it's there. Some terminals
         // keep shift PgUp/PgDn, and the Linux console shift ↑↓, for
         // themselves: J and K always reach it.
@@ -537,10 +536,9 @@ fn on_key(app: &mut App, k: KeyEvent) {
         KeyCode::Char('e') => app.flip_all_folds(),
         // Home has neither a map to swap nor an inspector to hide.
         KeyCode::Char('i') if app.level().view == app::View::Home => {}
+        // The width of the last frame, as the key bar has it.
         KeyCode::Char('i') => {
-            let auto = ratatui::crossterm::terminal::size()
-                .map(|(w, _)| w >= ui::INSPECTOR_MIN_WIDTH)
-                .unwrap_or(true);
+            let auto = app.width >= ui::INSPECTOR_MIN_WIDTH;
             app.inspector = Some(!app.inspector.unwrap_or(auto));
         }
         KeyCode::Char('m') if app.has_map_pane() => app.map_hidden = Some(app.map_shown()),
@@ -2857,6 +2855,17 @@ mod tests {
         let s = render(&mut a, 60, 16);
         assert!(s.contains("▲ can't clean up"), "{s}");
         assert!(s.contains("│ keeping "), "{s}");
+    }
+
+    #[test]
+    fn i_does_what_the_key_bar_says_at_the_width_drawn() {
+        for (w, h, now) in [(80, 24, true), (137, 41, false)] {
+            let mut a = app();
+            press(&mut a, KeyCode::Char('2'));
+            render(&mut a, w, h);
+            press(&mut a, KeyCode::Char('i'));
+            assert_eq!(a.inspector, Some(now), "at {w}x{h}");
+        }
     }
 
     #[test]
