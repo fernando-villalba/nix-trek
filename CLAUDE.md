@@ -1,20 +1,22 @@
 # nix-trek
 
 A query engine for Nix systems with two faces: a TUI and a CLI (`--json`,
-`--watch`). The product design is `DESIGN.md`; read it before building.
+`--watch`). The product design is `DESIGN.md`; read its "Start here" before
+building. `CONTRIBUTING.md` has the same rules for people.
 
 ## Files
 
-- `DESIGN.md`: the product. Change it when a decision changes.
-- Private notes, if they're on this machine: `~/repos/ai-memory/nix-trek/`.
-  Read `project.md` there at the start: live state, rules and machines.
+- `DESIGN.md`: the product, and why it is the way it is. Change it in the
+  same commit when a decision changes.
+- `docs/json.md`: the JSON contract.
 
 ## Where to run things
 
-- **The dev VM** (`nix-trek`, OrbStack, on a Mac): anything goes. Build,
-  test, gc, delete generations. `scripts/vm.sh <cmd>` runs there.
-- **Any other machine is somebody's own: look, don't touch.** No `orb`
-  command means you're on one, or on the Mac without its VM.
+- **A dev VM**, if you have one: anything goes. Build, test, gc, delete
+  generations. `scripts/vm.sh <cmd>` runs a command in one (it expects an
+  OrbStack VM called `nix-trek` on a Mac; `VM=name` picks another).
+  `scripts/seed.sh` (VM only) adds generations, results and garbage paths.
+- **Any other machine is somebody's own: look, don't touch.**
   - Never, without being asked to in so many words: run a cleanup or gc,
     delete or switch generations, rebuild, use sudo, or edit Nix's settings
     or a NixOS config. Not even to test: if something takes that, say what
@@ -23,21 +25,18 @@ A query engine for Nix systems with two faces: a TUI and a CLI (`--json`,
     in one is only drawn).
 - `nix run .#quick` builds much sooner than `nix run .`. While fixing
   something, `nix develop -c cargo build` is sooner still.
-- `scripts/check.sh --quick` before a commit where there's no VM; a Mac with
-  one runs the rest.
-- `scripts/shot.py` needs a Mac: elsewhere read snapshots as text, or ask
-  for a screenshot.
+- `scripts/shot.py` needs a Mac: elsewhere read snapshots as text.
 
 ## Working on the code
 
-- `nix develop` gives the toolchain (Mac and VM). In the VM, builds go to
-  `~/.cache/nix-trek/target` so they don't fight the Mac's `target/`.
-- `scripts/check.sh` runs everything: fmt, clippy `-D warnings`, unit and
-  render tests, and the live-store tests (nix-trek's garbage set must equal
-  `nix-store --gc --print-dead`) on the Mac and in the VM. Run it before
-  committing. (`--quick` leaves out the slow ones.)
-- `scripts/vm.sh <cmd>` runs a command in the VM inside the dev shell;
-  `scripts/seed.sh` (VM only) adds generations, results and garbage paths.
+- `nix develop` gives the toolchain. On Linux, builds go to
+  `~/.cache/nix-trek/target` (unless `CARGO_TARGET_DIR` is set), so a VM
+  sharing the repo doesn't fight the host's `target/`.
+- `scripts/check.sh` runs everything: the flake, fmt, clippy `-D warnings`,
+  unit and render tests, the sandboxed package build, and the live-store
+  tests (nix-trek's garbage set must equal `nix-store --gc --print-dead`),
+  here and in the VM if there is one. `--quick` leaves out the slow ones;
+  `--here` leaves out the VM. Run it before committing.
 - See the app without a terminal: `NIX_TREK_SNAPSHOT=120x40
   NIX_TREK_KEYS="down,enter,print" nix-trek` prints frames as text
   (`wait`: until the update page's work is done).
@@ -49,9 +48,8 @@ A query engine for Nix systems with two faces: a TUI and a CLI (`--json`,
 - Layout: `crates/trek-core` (engine: store, roots, analysis, JSON
   documents in `report.rs`) and `crates/nix-trek` (CLI text, settings,
   TUI in `tui/`). Every number the TUI shows must come from trek-core.
-- JSON is a public contract (`docs/json.md`): add fields freely. Once
-  public, renaming or removing one means bumping `schema`; until then
-  nobody depends on it.
+- JSON is a public contract (`docs/json.md`): add fields freely, but
+  renaming or removing one means bumping `schema`.
 
 ## Architecture
 
@@ -76,3 +74,5 @@ A query engine for Nix systems with two faces: a TUI and a CLI (`--json`,
   `switch-to-configuration boot` for the boot menu). Outside the store, a
   cleanup may also `rm` links into it that you ticked; nothing else.
 - Performance budgets in `DESIGN.md` are requirements, not goals.
+- Commit messages: `Area: imperative summary` (60 characters at most), a
+  blank line, then what was wrong, why, what changed and how it was tested.

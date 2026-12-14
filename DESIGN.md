@@ -4,6 +4,30 @@ A terminal app that makes a Nix system **legible**. You open it and see what is
 on the machine, why each thing is there, and what happens if you remove it.
 You don't have to piece that together from a dozen commands.
 
+## Start here
+
+This is the design of nix-trek: what it does, how it decides what to show,
+and why. It's written for anyone changing the code. The
+[README](README.md) says how to use the app; [CONTRIBUTING](CONTRIBUTING.md)
+says how to work on it; [docs/json.md](docs/json.md) is the JSON contract.
+
+How it's organised:
+
+- **Sections 1 to 4: the product.** The question every screen answers, who
+  it's for, the exact meaning of every size (section 3: read it before
+  touching a number), and the name.
+- **Sections 5 to 9: what you see.** Layout, each page, the commands and
+  their output, glyphs and colours.
+- **Sections 10 to 14: how it's built.** The architecture (section 10:
+  two crates, where each kind of data comes from, why the database is only
+  ever read), performance budgets, drawing, the dev setup, permissions.
+- **Sections 15 to 17: the record.** The update preview, the decisions made
+  and still open, and what was built when.
+
+Sections that carry a date are a decision log: they say what was decided
+that day and why. A later section can refine an earlier one; where they
+differ, the later one and the code win.
+
 ---
 
 ## 1. The one question
@@ -12,8 +36,8 @@ You don't have to piece that together from a dozen commands.
 
 Every screen and every command answers part of that question. A feature
 that answers a different question (managing config, running deployments,
-editing modules) is out of scope. The outside review warned against building
-"a NixOS management suite", and this rule is how we avoid it.
+editing modules) is out of scope. This rule is what keeps nix-trek from
+growing into a NixOS management suite.
 
 **It is a query engine with several faces, not a TUI with a `--json`
 flag.** The full-screen app is the face most people will see, but every
@@ -1475,8 +1499,8 @@ maintain, and `jq` turns JSON into all of them.
   `"type": "unknown"`. Never a guess that looks certain.
 - **Errors are JSON too** when `--json` is set, with meaningful exit codes
   (0 ok, 1 query failed, 2 usage error).
-- Documented and tested: a JSON Schema file in the repo, and snapshot tests
-  on the VM's store.
+- Documented in `docs/json.md`, and public: once a field is there, scripts
+  may rely on it.
 
 ### Example: a desktop widget
 

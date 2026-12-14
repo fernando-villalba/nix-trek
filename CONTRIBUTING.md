@@ -1,0 +1,135 @@
+# Contributing
+
+Thanks for looking. Bug reports, questions nix-trek should answer, and
+patches are all welcome. For a big change, open an issue first so we can
+agree on the shape before you write it.
+
+Read [DESIGN.md](DESIGN.md)'s "Start here" before changing behaviour: it
+says what the app shows, and why.
+
+## Set up
+
+Everything comes from the flake's dev shell:
+
+```sh
+nix develop
+cargo run                    # the app
+cargo run -- status          # the CLI
+cargo test                   # unit and render tests
+```
+
+On Linux the dev shell builds into `~/.cache/nix-trek/target` (unless you
+set `CARGO_TARGET_DIR`), so a VM that shares the repo with its host doesn't
+fight over `target/`.
+
+`nix run .#quick` builds a release binary without link-time optimisation:
+much sooner than `nix run .`, for trying a change on a slow machine.
+
+## Checks
+
+```sh
+scripts/check.sh --quick     # before every commit
+scripts/check.sh             # everything
+```
+
+`--quick` checks that the flake evaluates for every platform, then runs
+`cargo fmt --check`, `cargo clippy -D warnings` and the tests. The full run
+adds the sandboxed `nix build` and the live-store tests, which compare
+nix-trek's answers with Nix's own on your machine's real store: for
+example, nix-trek's garbage must be exactly what `nix-store --gc
+--print-dead` lists. They only read, so they're safe anywhere. CI runs the
+same on Linux and macOS.
+
+## A VM for the destructive parts
+
+Some things can only be tested by doing them: a cleanup, deleting
+generations, the boot menu. Don't do that on a machine you use. A
+throwaway NixOS VM that can see the repo is enough.
+
+`scripts/vm.sh <command>` runs a command in such a VM, in the repo, inside
+the dev shell. It's written for [OrbStack](https://orbstack.dev) on a Mac,
+with a NixOS machine called `nix-trek` (`VM=name` picks another), which
+sees the Mac's files under `/mnt/mac`. `scripts/check.sh` runs the NixOS-only
+live tests there when it finds one. `scripts/seed.sh`, run inside the VM,
+gives a fresh store some history: generations, `result` links, garbage.
+
+Without a Mac, any NixOS VM or container with the repo mounted does the
+same job: run `nix develop -c cargo test --release -- --ignored` in it for
+the live tests. Without a VM, `scripts/check.sh --here` and the tests in
+CI cover everything but those.
+
+## Seeing the app without a terminal
+
+The app can print its frames as text, which is how the render tests work
+and how to review a layout change:
+
+```sh
+NIX_TREK_SNAPSHOT=120x40 NIX_TREK_KEYS="down,enter,print" cargo run
+```
+
+Each key in `NIX_TREK_KEYS` is pressed in turn; `print` prints a frame, and
+`wait` waits for the update page to finish its work. Nothing is ever run in
+a snapshot: a cleanup confirmed there is only drawn.
+`NIX_TREK_TIMINGS=1` prints how long each phase took.
+
+On a Mac, `NIX_TREK_SNAPSHOT_COLOR=1` and `scripts/shot.py out.png` turn
+the last frame into a picture. Check a layout change at 60x16, 80x24,
+100x30, 137x41 and 320x75.
+
+## How the code is laid out
+
+| Path | What |
+|---|---|
+| `crates/trek-core` | the engine: store graph, roots, analysis, JSON documents (`report.rs`) |
+| `crates/nix-trek` | the binary: CLI text (`cli.rs`), settings, the TUI (`tui/`) |
+| `crates/trek-core/tests/live_*.rs` | the live-store tests, ignored by default |
+| `crates/trek-core/examples/bench.rs` | `cargo run --release -p trek-core --example bench -- 100000` |
+| `docs/json.md` | the JSON contract |
+
+The rules that keep it that way:
+
+- **The engine decides, the faces lay out.** What to show, what counts and
+  what a number means belong in `trek-core`. The TUI and the CLI only
+  arrange it. If you're computing something in `tui/` or `cli.rs` that the
+  other face would need too, move it to `trek-core`.
+- **Search before you write.** A helper for names, sizes, versions or
+  generations probably exists already.
+- **One change, every face.** A change to what nix-trek says lands in the
+  engine, the TUI, the CLI's text, its piped columns, `--json` and
+  `docs/json.md`, in the same commit. Layout, keys and colours are the
+  TUI's alone.
+- **JSON is a public contract.** Add fields freely. Renaming or removing
+  one means bumping `schema`. JSON carries the engine's results whole, not
+  fields copied one by one.
+- **nix-trek never writes to the Nix store or its database.** It reads the
+  database read-only; every change goes through `nix` commands (and NixOS's
+  `switch-to-configuration boot` for the boot menu). Outside the store, a
+  cleanup may only `rm` links into it that the user ticked.
+- **The performance budgets in DESIGN.md (section 11) are requirements.**
+- **Update DESIGN.md in the same commit** when a decision changes.
+
+## Commits
+
+One logical change per commit. The subject is `Area: imperative summary`,
+60 characters at most, with no full stop.
+
+After a blank line, the body says what was wrong, why, what changed and
+how it was tested. A real one:
+
+```
+Rows: fold rows cut at a word
+
+Symptom: at 60x16 the compare page read "▸ and 1 package rebuilt at
+t…same version: 9.4 KiB new".
+Cause: the rebuilt and "more store changes" fold rows were cut with
+ellipsize, through a word's middle.
+Change: both use format::cut_words: "… the same version: 9.4 KiB…".
+Tests: check.sh --quick; compare 3 → 7 at 60x16 in the VM.
+```
+
+## AI agents
+
+`CLAUDE.md` holds these rules for coding agents, plus one more: an agent
+works only on a dev VM or with read-only commands, and never runs a
+cleanup, gc, sudo or a rebuild on somebody's own machine unless asked to
+in so many words.
