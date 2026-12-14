@@ -80,6 +80,7 @@ fn holder_cols(h: &report::HolderDoc) -> Vec<String> {
         col(&h.category),
         one_line(&h.description),
         h.frees_alone_bytes.to_string(),
+        h.recipes_bytes.to_string(),
         h.closure_bytes.to_string(),
     ]
 }
@@ -441,13 +442,14 @@ pub fn roots(l: &Loaded, p: &Painter, plain: bool) -> String {
             let cat = serde_json::to_value(h.category).unwrap();
             let _ = writeln!(
                 o,
-                "{}\t{}\t{}\t{}\t{}\t{}",
+                "{}\t{}\t{}\t{}\t{}\t{}\t{}",
                 h.frees_alone_bytes,
                 h.closure_bytes,
                 cat.as_str().unwrap(),
                 l.snapshot.full_path(h.target),
                 report::describe_holder(l, i),
-                h.shares_bytes
+                h.shares_bytes,
+                h.recipes_bytes
             );
         }
         return o;
@@ -498,6 +500,12 @@ pub fn roots(l: &Loaded, p: &Painter, plain: bool) -> String {
                 (false, true) => Token::Muted,
                 (false, false) => Token::Live,
             };
+            // gc keeps its recipes with it: why it can free more than
+            // "with deps".
+            let recipes = match h.recipes_bytes {
+                0 => String::new(),
+                b => p.paint(Token::Muted, format!("  {} of it recipes", bytes(b))),
+            };
             let note = if h.held_elsewhere {
                 p.paint(Token::Muted, "  also kept by another root")
             } else if h.roots.len() > 1 {
@@ -513,12 +521,13 @@ pub fn roots(l: &Loaded, p: &Painter, plain: bool) -> String {
             };
             let _ = writeln!(
                 o,
-                "{}  {}  {}  {} {}{}",
+                "{}  {}  {}  {} {}{}{}",
                 rpad(&bytes(h.frees_alone_bytes), 11),
                 rpad(&bytes(h.closure_bytes), 9),
                 rpad(&bytes(h.shares_bytes), 11),
                 p.paint(tok, "◆"),
                 desc,
+                recipes,
                 note
             );
         };

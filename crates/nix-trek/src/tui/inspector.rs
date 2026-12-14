@@ -1069,16 +1069,12 @@ pub(super) fn verdict(d: &Loaded, i: usize) -> String {
 
 /// "8.5 MiB (36 paths, 1,601 recipes)". The recipes for what a root keeps
 /// go with it, so it can free more paths than it needs.
-fn frees_alone(d: &Loaded, h: &trek_core::analysis::Holder) -> String {
-    let all = 0..d.snapshot.len() as u32;
-    let recipes = all
-        .filter(|&p| d.analysis.owner[p as usize] == h.target && d.snapshot.is_derivation(p))
-        .count() as u32;
-    let mut what = plural((h.frees_alone_paths - recipes) as u64, "path", "paths");
-    if recipes > 0 {
+fn frees_alone(h: &trek_core::analysis::Holder) -> String {
+    let mut what = plural((h.frees_alone_paths - h.recipes) as u64, "path", "paths");
+    if h.recipes > 0 {
         what.push_str(&format!(
             ", {}",
-            plural(recipes as u64, "recipe", "recipes")
+            plural(h.recipes as u64, "recipe", "recipes")
         ));
     }
     format!("{} ({what})", bytes(h.frees_alone_bytes))
@@ -1110,7 +1106,7 @@ pub(super) fn holder_card<'a>(
     if h.frees_alone_bytes > h.closure_bytes {
         out.push(para(
             t,
-            "It frees more than \"with deps\", as the recipe it was made from goes too.",
+            "It frees more than \"with deps\", as the recipes it was made from go too.",
         ));
     }
     out.push(CardLine::from(""));
@@ -1120,8 +1116,12 @@ pub(super) fn holder_card<'a>(
     if let Some(gap) = gap {
         out.push(CardLine::from(Span::styled(gap, t.muted())));
     }
+    out.extend([kv(t, "frees alone", frees_alone(h))]);
+    // What frees alone counts beyond "with deps", by itself.
+    if h.recipes_bytes > 0 {
+        out.push(kv(t, "of it recipes", bytes(h.recipes_bytes)));
+    }
     out.extend([
-        kv(t, "frees alone", frees_alone(d, h)),
         kv(
             t,
             "with deps",

@@ -249,6 +249,7 @@ one from passing for another.
 | **kept by one kind** | live, and reachable from roots of exactly one kind | `system generations`, under a "kept by one kind of root" heading |
 | **shared** | live, and reachable from roots of two or more kinds | `shared by 2+ kinds of root` |
 | **frees alone** (of a holder) | paths that become garbage if **all** of the holder's links go and nothing else changes: exactly the paths the holder's target dominates, from a virtual node pointing at every holder | `frees alone 131 MiB` |
+| **recipes** (of a holder, 2026-12-14) | of what it frees alone, what isn't in its closure: the `.drv` recipes gc keeps with it (and, with `keep-outputs`, what they were built from). Frees alone can be more than with deps, by exactly this; a review read "frees 1.4 GiB, with deps 1.2 GiB" as a bug | `of it recipes 220 MiB`; `recipes_bytes` |
 | **frees if holders removed** (of a path) | paths that become garbage if every holder that reaches the path goes | impact query, always labelled *estimate* |
 
 `only` + `shared` + `garbage` partition the store, so they add up to its total

@@ -35,6 +35,13 @@ pub struct Holder {
     /// What deleting every link in `roots` would let gc delete.
     pub frees_alone_bytes: u64,
     pub frees_alone_paths: u32,
+    /// Of what it frees alone, what isn't in its closure: the recipes it
+    /// was built from (.drv), which gc keeps with it, and, with
+    /// keep-outputs, what they were built from. So frees alone less this is
+    /// never more than `closure_bytes`.
+    pub recipes_bytes: u64,
+    /// The recipes (.drv files) among what it frees alone.
+    pub recipes: u32,
     /// The target plus everything it refers to, transitively.
     pub closure_bytes: u64,
     pub closure_paths: u32,
@@ -145,6 +152,8 @@ pub fn analyse(snap: &Snapshot, roots: &[Root], sys: &System) -> Analysis {
             roots: links,
             frees_alone_bytes: 0,
             frees_alone_paths: 0,
+            recipes_bytes: 0,
+            recipes: 0,
             closure_bytes: 0,
             closure_paths: 0,
             shares_bytes: 0,
@@ -273,11 +282,15 @@ pub fn analyse(snap: &Snapshot, roots: &[Root], sys: &System) -> Analysis {
         };
     }
     let mut frees = vec![(0u64, 0u32); n];
+    let mut recipes = vec![0u32; n];
     for v in 0..n {
         let o = owner[v];
         if o != NONE {
             frees[o as usize].0 += snap.nar_size[v];
             frees[o as usize].1 += 1;
+            if snap.is_derivation(v as u32) {
+                recipes[o as usize] += 1;
+            }
         }
     }
     for h in &mut holders {
@@ -298,6 +311,9 @@ pub fn analyse(snap: &Snapshot, roots: &[Root], sys: &System) -> Analysis {
         h.closure_bytes = bytes;
         h.closure_paths = paths;
         h.shares_bytes = shares;
+        h.recipes = recipes[h.target as usize];
+        // What it frees of its closure is what no one else keeps of it.
+        h.recipes_bytes = h.frees_alone_bytes.saturating_sub(bytes - shares);
     }
     holders.sort_by(|a, b| {
         b.frees_alone_bytes
@@ -538,6 +554,8 @@ mod tests {
         let h = a.holders.iter().find(|h| h.target == app).unwrap();
         assert_eq!((h.frees_alone_bytes, h.closure_bytes), (5010, 1010));
         assert_eq!(h.shares_bytes, 1000);
+        // The recipe is what it frees beyond what it uses.
+        assert_eq!((h.recipes_bytes, h.recipes), (5000, 1));
     }
 
     #[test]

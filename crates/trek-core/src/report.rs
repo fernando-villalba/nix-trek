@@ -328,6 +328,10 @@ pub struct HolderDoc {
     /// some of the links frees nothing.
     pub frees_alone_bytes: u64,
     pub frees_alone_paths: u32,
+    /// Of `frees_alone_bytes`, what isn't in its closure: the recipes it
+    /// was built from, which gc keeps with it (and, with keep-outputs,
+    /// what they were built from). Why it can free more than its closure.
+    pub recipes_bytes: u64,
     pub closure_bytes: u64,
     pub closure_paths: u32,
     /// Of `closure_bytes`, what other roots keep too, so removing this one
@@ -361,6 +365,7 @@ pub fn holder_doc(l: &Loaded, i: usize) -> HolderDoc {
         description: describe_holder(l, i),
         frees_alone_bytes: h.frees_alone_bytes,
         frees_alone_paths: h.frees_alone_paths,
+        recipes_bytes: h.recipes_bytes,
         closure_bytes: h.closure_bytes,
         closure_paths: h.closure_paths,
         with_others_bytes: h.shares_bytes,
