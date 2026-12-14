@@ -186,10 +186,10 @@ pub(crate) fn difference(
         ] {
             r.pieces.extend(pieces(kind, was, will, shipped));
         }
-        // Only a service your config has: a rebuild doesn't restart a
-        // target, reloads a mount, and so on.
-        // The file NixOS adds to is the running one's: one a package ships
-        // seldom changes in that.
+        // Said only of a service your config has: what a rebuild does to a
+        // target or a mount is another matter. Whether a unit can be
+        // stopped by hand is read from the running system's: a file a
+        // package ships seldom changes that.
         if let Some(services) = &will.services {
             let changed = |p: &&mut Piece| p.kind == PieceKind::Service && p.what == What::Changed;
             for p in r.pieces.iter_mut().filter(changed) {
@@ -485,18 +485,20 @@ fn unknown_to_git(config: &Config) -> Vec<String> {
         return vec![];
     };
     // What Nix fails to find is the flake's to say, not this hint's.
-    let Ok(Some(dir)) = crate::flake::folder(dir) else {
+    let Ok(Some(folder)) = crate::flake::folder(dir) else {
         return vec![];
     };
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(dir)
+    let mut git = Command::new("git");
+    git.arg("-C")
+        .arg(&folder)
         .args(["-c", "core.fsmonitor=false"])
         // -z: names as they are, not quoted the way Git quotes them.
         .args(["ls-files", "-z", "--others", "--exclude-standard"])
         .args(["--", "*.nix"])
-        .stdin(Stdio::null())
-        .output();
+        .stdin(Stdio::null());
+    // A root-owned /etc/nixos, read as you: Git refuses it otherwise.
+    crate::flake::trust_repo(&mut git, dir);
+    let out = git.output();
     let Some(out) = out.ok().filter(|o| o.status.success()) else {
         return vec![];
     };
