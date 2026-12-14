@@ -258,7 +258,7 @@ fn page(view: &View, nixos: bool) -> (&'static str, &'static str, Keys) {
              of nixpkgs: the packages Nix can install.",
             &[
                 ("⏎", "what it needs, or how to get it"),
-                ("/", "change the search"),
+                ("s", "change the search"),
                 ("u", "get the latest list of nixpkgs"),
                 BACK,
             ],

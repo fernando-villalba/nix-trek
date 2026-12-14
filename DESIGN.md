@@ -850,6 +850,10 @@ for those words, where every setting is. Esc clears it.
 
 - Not on Clean up: what is ticked out of sight would still be deleted. Not
   on home or Space, which are short.
+- `/` only ever filters, and `s` only ever searches (on the search page,
+  `s` changes the search). Where nothing filters, `/` says so and points at
+  `s` (2026-12-14): it used to search there instead, so the same key did two
+  things depending on the page, and reviewers lost track of which.
 - `o` sorts: Installed by name, size or where it comes from; roots by what
   they free, size with deps or name; what a path needs by what only it
   brings in, size with deps or name; other lists of paths by size or name. Not

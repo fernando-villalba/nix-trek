@@ -1139,11 +1139,28 @@ mod tests {
         press(&mut a, KeyCode::Char('s'));
         typed(&mut a, "fire");
         press(&mut a, KeyCode::Enter);
-        press(&mut a, KeyCode::Char('/'));
+        press(&mut a, KeyCode::Char('s'));
         typed(&mut a, "fox");
         press(&mut a, KeyCode::Esc);
         assert!(!a.typing);
         assert_eq!(a.level().view, app::View::Search("fire".into()));
+    }
+
+    #[test]
+    fn slash_only_filters_and_s_only_searches() {
+        let mut a = app();
+        // Home has nothing to filter: `/` says so, and opens nothing.
+        let before = a.stack.len();
+        press(&mut a, KeyCode::Char('/'));
+        assert!(!a.typing);
+        assert_eq!(a.stack.len(), before);
+        let said = a.toast.as_ref().map(|(s, _)| s.as_str());
+        assert_eq!(said, Some("nothing to filter here: s searches everything"));
+        let s = render(&mut a, 137, 41);
+        assert!(!s.contains("/ filter"), "{s}");
+        press(&mut a, KeyCode::Char('s'));
+        assert!(a.typing);
+        assert!(matches!(a.level().view, app::View::Search(_)));
     }
 
     #[test]
@@ -4023,10 +4040,12 @@ mod tests {
         press(&mut a, KeyCode::Esc);
         press(&mut a, KeyCode::Esc);
         assert!(a.level().narrow.filter.is_empty());
-        // Nothing is hidden where things are ticked.
+        // Nothing is hidden where things are ticked: `/` says why.
         press(&mut a, KeyCode::Char('x'));
         press(&mut a, KeyCode::Char('/'));
-        assert!(matches!(a.level().view, app::View::Search(_)));
+        assert!(!a.typing);
+        assert_eq!(a.level().view, app::View::Cleanup);
+        assert!(a.toast.as_ref().unwrap().0.contains("ticked out of sight"));
     }
 
     #[test]

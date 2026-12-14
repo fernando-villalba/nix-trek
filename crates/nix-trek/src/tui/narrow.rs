@@ -324,14 +324,20 @@ impl App {
         self.typing && can_filter(&self.level().view)
     }
 
-    /// `/`: filters the list on screen. Where there's none worth it,
-    /// searches everything.
+    /// `/`: filters the list on screen. Where nothing filters, it says so
+    /// and points at `s`: one key, one meaning, on every page.
     pub fn start_filter(&mut self) {
         if self.data.is_none() {
             return;
         }
         if !can_filter(&self.level().view) {
-            return self.start_search();
+            let what = match self.level().view {
+                View::Search(_) => "/ filters a list; s changes the search",
+                View::Cleanup => "no filter here: what's ticked out of sight would go too",
+                _ => "nothing to filter here: s searches everything",
+            };
+            self.toast(what.into());
+            return;
         }
         self.typing = true;
     }

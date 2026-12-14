@@ -781,17 +781,19 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
         View::NeedsAll(_) | View::Build(_, true) => keys.push(("a", "direct only")),
         _ => {}
     }
-    match &app.level().view {
-        v if super::narrow::can_filter(v) => keys.push(("/", "filter")),
-        View::Search(_) => keys.push(("/", "change")),
-        _ => {}
+    if super::narrow::can_filter(&app.level().view) {
+        keys.push(("/", "filter"));
     }
     if super::narrow::orders(&app.level().view).len() > 1 {
         keys.push(("o", "sort"));
     }
-    if !matches!(app.level().view, View::Search(_)) {
-        keys.push(("s", "search"));
-    }
+    keys.push((
+        "s",
+        match app.level().view {
+            View::Search(_) => "change search",
+            _ => "search",
+        },
+    ));
     keys.push(("c", "nix commands"));
     if app.can_why() {
         keys.push(("y", "copy path"));
