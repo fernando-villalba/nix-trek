@@ -573,7 +573,7 @@ fn clean_row<'a>(cx: &RowCtx<'a>, g: &GenRow) -> Line<'a> {
             let lost = cx.app.lost(g).unwrap_or_default();
             let words = lost.words();
             let style = if lost.none() { t.muted() } else { t.warn() };
-            let room = w.saturating_sub(used + 6);
+            let room = w.saturating_sub(used);
             left.push(Span::styled(ellipsize(&words, room), style));
         }
     }
