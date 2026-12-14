@@ -1415,6 +1415,8 @@ impl App {
 
     pub fn move_to(&mut self, index: usize) {
         let l = self.level_mut();
+        // Put here on purpose: a reading mustn't take it back.
+        l.on = None;
         let i = index.min(l.rows.len().saturating_sub(1));
         l.selected = snap(&l.rows, i, if index == usize::MAX { -1 } else { 1 });
     }

@@ -2858,6 +2858,19 @@ mod tests {
     }
 
     #[test]
+    fn home_and_end_win_over_a_cursor_a_reading_lost() {
+        for key in [KeyCode::Home, KeyCode::End, KeyCode::Down] {
+            let mut a = app();
+            a.stack
+                .last_mut()
+                .unwrap()
+                .put_on(Some("gone for now".into()));
+            press(&mut a, key);
+            assert_eq!(a.level().on_row(), None, "{key:?}");
+        }
+    }
+
+    #[test]
     fn i_does_what_the_key_bar_says_at_the_width_drawn() {
         for (w, h, now) in [(80, 24, true), (137, 41, false)] {
             let mut a = app();
