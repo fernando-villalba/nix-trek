@@ -362,20 +362,20 @@ mod tests {
 
     #[test]
     fn groups_match_brute_force_on_random_stores() {
-        let (mut nested, mut groups) = (0, 0);
+        let (mut with_running, mut groups) = (0, 0);
         for seed in 0..200 {
             let l = random_loaded(seed, 30);
             check(&l.snapshot, &l.analysis);
             let s = sharing(&l.snapshot, &l.analysis);
             groups += s.groups.len();
-            nested += (0..s.groups.len())
+            with_running += (0..s.groups.len())
                 .filter(|&g| !s.running(g).is_empty())
                 .count();
         }
         // The cases worth testing do come up.
         assert!(
-            groups > 50 && nested > 10,
-            "{groups} groups, {nested} nested"
+            groups > 50 && with_running > 10,
+            "{groups} groups, {with_running} with running programs"
         );
     }
 }

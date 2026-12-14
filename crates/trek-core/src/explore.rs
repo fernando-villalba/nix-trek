@@ -273,6 +273,7 @@ impl Explorer {
 /// Paths whose name contains every word of `query` (case-insensitive):
 /// live first, then biggest first. Returns at most `limit`, and how many
 /// matched in all.
+///
 /// A pasted store path is that path, if it's here, else its name; the
 /// start of a hash (7 letters or more) is also looked for in hashes.
 pub fn search(snap: &Snapshot, a: &Analysis, query: &str, limit: usize) -> (Vec<u32>, usize) {

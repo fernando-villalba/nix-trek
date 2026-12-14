@@ -194,8 +194,8 @@ pub struct Dominators {
 /// that already have it avoid building a second copy of the graph.
 ///
 /// nix-trek uses this for "frees alone": the virtual root points at every
-/// GC root's target, and a store path is freed by removing root `t` exactly
-/// when `t` dominates it.
+/// GC root's target, and removing root `t` can free only the paths `t`
+/// dominates (all of them, when no other root reaches `t`).
 pub fn dominators_from(g: &Csr, preds: &Csr, starts: &[u32]) -> Dominators {
     let n = g.len();
     let root = n as u32;

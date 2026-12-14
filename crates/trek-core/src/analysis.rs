@@ -7,8 +7,9 @@
 //!   held by that kind"; two or more is shared. The buckets partition the
 //!   store, so they add up to its total by construction.
 //! - **What does removing one root free?** A virtual node points at every
-//!   root's target; a path is freed by removing root `t` exactly when `t`
-//!   dominates it. One dominator pass answers this for every root at once.
+//!   root's target; removing root `t` frees the paths `t` dominates, unless
+//!   another root reaches `t` itself, when it frees nothing. One dominator
+//!   pass answers this for every root at once.
 //!
 //! Liveness follows gc's own rules, not just references: with
 //! `keep-derivations` (the default) a live output keeps its `.drv`; with
@@ -331,8 +332,8 @@ pub fn analyse(snap: &Snapshot, roots: &[Root], sys: &System) -> Analysis {
 }
 
 impl Analysis {
-    /// The other kinds of root that keep a holder's target too. Empty for
-    /// one held elsewhere: then only roots of its own kind keep it.
+    /// The other kinds of root that keep a holder's target too. Empty when
+    /// only roots of its own kinds keep it.
     pub fn also_kept_by(&self, h: &Holder) -> Vec<Category> {
         Category::from_bits(self.mask[h.target as usize] & !h.kinds).collect()
     }
