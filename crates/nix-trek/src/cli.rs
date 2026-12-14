@@ -893,13 +893,23 @@ fn one_line(s: &str) -> String {
 
 fn change_line(c: &trek_core::update::Change, p: &Painter, w: usize) -> String {
     let (old, new) = (version(&c.old), version(&c.new));
+    let added = match (c.was_there, new.is_empty()) {
+        (true, true) => "now yours".to_string(),
+        (true, false) => format!("now yours, {new}"),
+        (false, _) => new.to_string(),
+    };
     let (mark, what) = match (&c.old, &c.new) {
-        (None, _) => (p.paint(Token::Live, "+"), new.to_string()),
+        (None, _) => (p.paint(Token::Live, "+"), added),
         (_, None) => (p.paint(Token::Garbage, "−"), old.to_string()),
         _ if old.is_empty() && new.is_empty() => {
             (p.paint(Token::Current, "~"), "changed inside".to_string())
         }
         _ => (p.paint(Token::Current, "~"), format!("{old} → {new}")),
+    };
+    let what = match c.bytes {
+        Some(b) if b > 0 && what.is_empty() => bytes(b),
+        Some(b) if b > 0 => format!("{what}, {}", bytes(b)),
+        _ => what,
     };
     let line = format!("  {mark} {}  {what}", pad(&ellipsize(&c.name, w), w));
     line.trim_end().to_string()
@@ -940,6 +950,18 @@ pub fn compare(doc: &report::CompareDoc, p: &Painter, plain: bool) -> String {
                 "package"
             };
             let _ = writeln!(o, "{}\t{old}\t{new}\t{kind}", c.name);
+            // What came, or went, with it alone: each a line of its own.
+            for b in &c.brought {
+                let (old, new) = plain_versions(b);
+                let _ = writeln!(o, "{}\t{old}\t{new}\tbrought by {}", b.name, c.name);
+            }
+        }
+        for n in &doc.rebuilt_names {
+            let _ = writeln!(o, "{n}\t\t\trebuilt");
+        }
+        for c in &doc.more {
+            let (old, new) = plain_versions(c);
+            let _ = writeln!(o, "{}\t{old}\t{new}\tstore", c.name);
         }
         for s in &doc.pieces {
             let _ = writeln!(o, "{}", plain_piece(s));
@@ -976,14 +998,47 @@ pub fn compare(doc: &report::CompareDoc, p: &Painter, plain: bool) -> String {
     if !here.is_empty() {
         let _ = writeln!(o, "{}", p.paint(Token::Muted, "packages"));
     }
-    for c in &here {
+    // Each with what came, or went, with it alone, under it: a terminal
+    // has no folds, so all of it.
+    let with_brought = |o: &mut String, c: &trek_core::update::Change| {
         let _ = writeln!(o, "{}", change_line(c, p, w));
+        if !c.brought.is_empty() {
+            let n = c.brought.len();
+            let total: u64 = c.brought.iter().filter_map(|b| b.bytes).sum();
+            let said = match c.new {
+                Some(_) => format!("{n} more it needs, {}", bytes(total)),
+                None => format!("{n} it needed, gone with it, {}", bytes(total)),
+            };
+            let _ = writeln!(o, "      {}", p.paint(Token::Muted, said));
+            for b in &c.brought {
+                let _ = writeln!(o, "    {}", change_line(b, p, w));
+            }
+        }
+    };
+    for c in &here {
+        with_brought(&mut o, c);
     }
     if !under.is_empty() {
         let _ = writeln!(o, "{}", p.paint(Token::Muted, "everything else"));
     }
     for c in &under {
-        let _ = writeln!(o, "{}", change_line(c, p, w));
+        with_brought(&mut o, c);
+    }
+    if doc.rebuilt > 0 {
+        let said = format!(
+            "rebuilt at the same version: {}, {} new",
+            plural(doc.rebuilt as u64, "package", "packages"),
+            bytes(doc.rebuilt_bytes)
+        );
+        let _ = writeln!(o, "{}", p.paint(Token::Muted, said));
+        let _ = writeln!(o, "  {}", doc.rebuilt_names.join(", "));
+    }
+    if !doc.more.is_empty() {
+        let said = format!("{} more store changes, without versions", doc.more.len());
+        let _ = writeln!(o, "{}", p.paint(Token::Muted, said));
+        for c in &doc.more {
+            let _ = writeln!(o, "{}", change_line(c, p, w));
+        }
     }
     for (kind, title) in [
         (PieceKind::Service, "services"),
@@ -1125,6 +1180,15 @@ pub fn cleanup(
                 g.created.map(|c| c.to_string()).unwrap_or_default(),
                 g.frees_alone_bytes
             );
+            // What deleting it loses: a line each.
+            for l in g.loses.iter().flat_map(|l| &l.packages) {
+                let (who, n, v) = (&g.profile, g.generation, l.versions.join(", "));
+                let _ = writeln!(o, "loses\t{who}\t{n}\tpackage\t{}\t{v}", l.name);
+            }
+            for s in g.loses.iter().flat_map(|l| &l.settings) {
+                let (who, n) = (&g.profile, g.generation);
+                let _ = writeln!(o, "loses\t{who}\t{n}\tsetting\t{s}\t");
+            }
         }
         return o;
     }
@@ -1190,6 +1254,23 @@ pub fn cleanup(
                     "You can't go back to those generations afterwards."
                 )
             );
+            // What that means, for each: what no generation left has.
+            for g in doc.generations.iter().filter(|g| g.selected) {
+                let Some(l) = &g.loses else { continue };
+                let _ = writeln!(o, "  {} {}: {}", g.profile, g.generation, l.words());
+                for x in &l.packages {
+                    let have = match x.kept.is_empty() {
+                        true => "you have none".to_string(),
+                        false => format!("you have {}", x.kept.join(", ")),
+                    };
+                    let line = format!("{} {} ({have})", x.name, x.versions.join(", "));
+                    let _ = writeln!(o, "    {}", p.paint(Token::Muted, line));
+                }
+                if !l.settings.is_empty() {
+                    let line = format!("settings: {}", l.settings.join(", "));
+                    let _ = writeln!(o, "    {}", p.paint(Token::Muted, line));
+                }
+            }
         }
     }
     let left = |older: bool| {
@@ -1964,6 +2045,7 @@ mod tests {
             older,
             selected,
             kept: None,
+            loses: None,
         };
         let doc = |generations| report::CleanupDoc {
             schema: 1,
@@ -2173,6 +2255,8 @@ mod tests {
         };
         doc.changes = vec![change(None, Some("")), change(Some(""), None)];
         doc.kernel = Some(("6.12.1".into(), "6.12.2".into()));
+        // Only the lines this is about.
+        (doc.more, doc.rebuilt_names, doc.pieces) = (vec![], vec![], vec![]);
         let p = Painter {
             color: false,
             truecolor: false,

@@ -678,7 +678,9 @@ definition of `environment.systemPackages`, the file it is in.
   file in /etc, by what its link points at, that no generation left has as
   it is ("5 old settings go"; generation 1 in the VM had the old hostname).
   Only when neither packages nor settings go does a row say "nothing
-  lost". The inspector lists both. A group's row sums up its members,
+  lost". The inspector lists both, and `nix-trek cleanup` says it for
+  each generation it deletes (`loses` in its JSON). One engine function
+  (`cleanup::Losses`) serves both. A group's row sums up its members,
   whole or not at all. Read from links, once per generation: quick. The
   generations page keeps "+ jq": there it's history, not a consequence.
 - **Nothing is deleted before you have seen it**: the map shows what would

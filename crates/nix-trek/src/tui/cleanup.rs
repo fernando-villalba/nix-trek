@@ -64,20 +64,6 @@ impl App {
     fn lost_of(&self, profile: usize, these: &[usize]) -> Option<Loss> {
         let d = self.data.as_ref()?;
         let p = self.history.get(profile)?;
-        let channels = p
-            .generations
-            .first()
-            .is_some_and(|g| trek_core::history::is_channels(&d.roots[g.root].kind));
-        let packages = |holder: usize| {
-            let t = d.analysis.holders[holder].target;
-            let mut cache = self.packages_of.borrow_mut();
-            cache
-                .entry(t)
-                .or_insert_with(|| {
-                    std::rc::Rc::new(trek_core::history::packages_as(&d.snapshot, t, channels))
-                })
-                .clone()
-        };
         let going = |i: usize| {
             let row = GenRow {
                 profile,
@@ -87,58 +73,7 @@ impl App {
             self.choice(&row)
                 .is_some_and(|c| c.kept.is_none() && self.ticked.contains(&c.link))
         };
-        let setup = |holder: usize| {
-            let t = d.analysis.holders[holder].target;
-            let mut cache = self.setup_of.borrow_mut();
-            cache
-                .entry(t)
-                .or_insert_with(|| {
-                    let path = d.snapshot.full_path(t);
-                    std::rc::Rc::new(trek_core::rebuild::setup(std::path::Path::new(&path)))
-                })
-                .clone()
-        };
-        let left: Vec<usize> = (0..p.generations.len())
-            .filter(|&i| !these.contains(&i) && !going(i))
-            .collect();
-        let kept_setups: Vec<_> = left
-            .iter()
-            .map(|&i| setup(p.generations[i].holder))
-            .collect();
-        let kept_setups: Vec<&std::collections::BTreeMap<String, String>> =
-            kept_setups.iter().map(|k| k.as_ref()).collect();
-        let mut settings: Vec<String> = Vec::new();
-        for &i in these {
-            let this = setup(p.generations.get(i)?.holder);
-            settings.extend(trek_core::cleanup::settings_lost(&this, &kept_setups));
-        }
-        settings.sort();
-        settings.dedup();
-        let kept: Vec<_> = left
-            .iter()
-            .map(|&i| packages(p.generations[i].holder))
-            .collect();
-        let kept: Vec<&trek_core::history::Packages> = kept.iter().map(|k| k.as_ref()).collect();
-        // Together: each name once, with every version of it that goes.
-        let mut all: Vec<trek_core::cleanup::Lost> = Vec::new();
-        for &i in these {
-            let this = packages(p.generations.get(i)?.holder);
-            for l in trek_core::cleanup::lost(&this, &kept) {
-                match all.iter_mut().find(|a| a.name == l.name) {
-                    Some(a) => {
-                        a.versions.extend(l.versions);
-                        a.versions.sort();
-                        a.versions.dedup();
-                    }
-                    None => all.push(l),
-                }
-            }
-        }
-        all.sort_by(|a, b| (!a.kept.is_empty(), &a.name).cmp(&(!b.kept.is_empty(), &b.name)));
-        Some(Loss {
-            packages: all,
-            settings,
-        })
+        Some(self.losses.of(d, p, these, going))
     }
 
     /// The group a generation's row is in.
@@ -552,34 +487,20 @@ impl App {
     }
 }
 
-/// What deleting generations loses: packages at their versions, and
-/// services and /etc files as they are, that no generation left has.
-#[derive(Debug, Clone, Default)]
-pub struct Loss {
-    pub packages: Vec<trek_core::cleanup::Lost>,
-    pub settings: Vec<String>,
-}
+use trek_core::cleanup::Loss;
 
-impl Loss {
-    pub fn words(&self) -> String {
-        trek_core::cleanup::lost_words_with(&self.packages, self.settings.len())
-    }
-
-    pub fn none(&self) -> bool {
-        self.packages.is_empty() && self.settings.is_empty()
-    }
-
-    /// The card's lines: what goes, in full, and what that means.
-    pub fn card(&self, t: &Theme, w: usize, them: bool) -> Vec<CardLine<'static>> {
+/// What deleting loses, in full on a card, and what that means.
+pub fn loss_card(this: &Loss, t: &Theme, w: usize, them: bool) -> Vec<CardLine<'static>> {
+    {
         use super::inspector::kv;
         let (it, its) = if them { ("them", "them") } else { ("it", "it") };
         let mut out = Vec::new();
-        if !self.packages.is_empty() {
+        if !this.packages.is_empty() {
             out.push(CardLine::heading(Span::styled(
                 format!("deleting {it} loses, kept nowhere else"),
                 t.heading(),
             )));
-            for l in &self.packages {
+            for l in &this.packages {
                 let have = match l.kept.is_empty() {
                     true => "(you have none)".to_string(),
                     false => format!("(you have {})", l.kept.join(", ")),
@@ -593,13 +514,13 @@ impl Loss {
             ));
             out.push(CardLine::from(""));
         }
-        if !self.settings.is_empty() {
+        if !this.settings.is_empty() {
             out.push(CardLine::heading(Span::styled(
                 format!("settings only in {its}"),
                 t.heading(),
             )));
             out.extend(
-                self.settings
+                this.settings
                     .iter()
                     .map(|s| CardLine::from(format!("  {s}"))),
             );
@@ -610,7 +531,7 @@ impl Loss {
             ));
             out.push(CardLine::from(""));
         }
-        if self.none() {
+        if this.none() {
             out.extend(super::update::text(
                 t,
                 &format!("Nothing lost: every package in {it}, at its version, and every service and file in /etc, as it is, is in a generation you keep. Deleting {it} only means you can't go back to {it}."),
@@ -830,7 +751,12 @@ pub fn group_card(t: &Theme, app: &App, i: usize, w: usize) -> Vec<CardLine<'sta
     out.push(kv(t, "generations", numbers.join(", ")));
     out.push(CardLine::from(""));
     // What deleting all of them loses, kept nowhere else.
-    out.extend(app.group_lost(i).unwrap_or_default().card(t, w, true));
+    out.extend(loss_card(
+        &app.group_lost(i).unwrap_or_default(),
+        t,
+        w,
+        true,
+    ));
     out.push(CardLine::from(""));
     let said = text(
         "What generations share stays until the last one that needs it goes. So deleting a few \

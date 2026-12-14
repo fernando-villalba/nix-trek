@@ -1494,6 +1494,36 @@ fn find_list(n: &crate::nixpkgs::Packages) -> FindList {
 mod limit_tests {
     use super::*;
 
+    /// Whatever comparing two generations works out reaches `--json`: a
+    /// field the engine gains and the document doesn't carry fails here.
+    #[test]
+    fn compare_json_carries_all_the_engine_says() {
+        let l = crate::fixture::loaded();
+        let h = crate::history::history(&l);
+        let pair = crate::compare::Pair::new(&h[0], 1, 2).unwrap();
+        let engine = serde_json::to_value(pair.compare(&l)).unwrap();
+        let doc = serde_json::to_value(compare_doc(&l, &pair)).unwrap();
+        // Carried under other names: `rebuild` is `pieces` and `identical`.
+        // An update's alone, from Nix reading a config: never between two
+        // built generations.
+        let elsewhere = [
+            "rebuild",
+            "machine",
+            "yours_same",
+            "old_version",
+            "new_version",
+            "broken_already",
+            "problems",
+            "warnings",
+        ];
+        let (engine, doc) = (engine.as_object().unwrap(), doc.as_object().unwrap());
+        let missing: Vec<&String> = engine
+            .keys()
+            .filter(|k| !doc.contains_key(*k) && !elsewhere.contains(&k.as_str()))
+            .collect();
+        assert!(missing.is_empty(), "compare --json lacks {missing:?}");
+    }
+
     #[test]
     fn an_optimised_store_says_sizes_overstate_disk_use() {
         let mut l = crate::fixture::loaded();
@@ -1671,6 +1701,14 @@ pub struct CompareDoc {
     /// Services and files in /etc, of a system.
     pub pieces: Vec<crate::rebuild::Piece>,
     pub kernel: Option<(String, String)>,
+    /// Packages only rebuilt, at the same version: how many, by name, and
+    /// what their new copies take.
+    pub rebuilt: usize,
+    pub rebuilt_names: Vec<String>,
+    pub rebuilt_bytes: u64,
+    /// Everything else `nix store diff-closures` lists: what has no
+    /// version, and the systems themselves.
+    pub more: Vec<crate::update::Change>,
 }
 
 #[derive(Debug, Serialize)]
@@ -1703,6 +1741,10 @@ pub fn compare_doc(l: &Loaded, pair: &crate::compare::Pair) -> CompareDoc {
         same: p.same,
         pieces: rest.pieces,
         kernel: p.kernel,
+        rebuilt: p.rebuilt,
+        rebuilt_names: p.rebuilt_names,
+        rebuilt_bytes: p.rebuilt_bytes,
+        more: p.more,
     }
 }
 
@@ -1786,6 +1828,10 @@ pub struct CleanupGeneration {
     pub selected: bool,
     /// Why it's never deleted; `null` when it may be.
     pub kept: Option<crate::cleanup::Kept>,
+    /// What deleting it loses, that no generation left has (those this
+    /// cleanup deletes count as gone): packages at their versions,
+    /// services and /etc files as they are. `null` when it's kept.
+    pub loses: Option<crate::cleanup::Loss>,
 }
 
 /// A cleanup that also deletes the older generations made at least this
@@ -1805,6 +1851,15 @@ pub fn cleanup_doc(
         |p: &crate::projects::Project| with_projects && p.older_than(older_than.unwrap_or(0));
     let gone: Vec<_> = projects.iter().filter(|p| going(p)).collect();
     let plan = plan(l, &history, &ticked, &gone);
+    let losses = crate::cleanup::Losses::default();
+    let loses = |c: &crate::cleanup::Choice| {
+        let p = &history[c.profile];
+        let going = |i: usize| {
+            all.iter()
+                .any(|o| o.profile == c.profile && o.index == i && picked(o))
+        };
+        c.may_go().then(|| losses.of(l, p, &[c.index], going))
+    };
     let doc = CleanupDoc {
         schema: SCHEMA,
         nix_trek_version: VERSION,
@@ -1840,6 +1895,7 @@ pub fn cleanup_doc(
                 older: c.older,
                 selected: picked(c),
                 kept: c.kept,
+                loses: loses(c),
             })
             .collect(),
         projects: projects

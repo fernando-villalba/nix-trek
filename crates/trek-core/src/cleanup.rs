@@ -2035,7 +2035,7 @@ mod tests {
 
 /// What deleting a generation loses: a package of it that no generation
 /// kept has at that version.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Lost {
     pub name: String,
     /// Its versions only this one has.
@@ -2122,6 +2122,99 @@ pub fn lost_words(lost: &[Lost]) -> String {
     match parts.is_empty() {
         true => "no packages lost".into(),
         false => parts.join(" · "),
+    }
+}
+
+/// What deleting generations loses, that no generation left has:
+/// packages at their versions, and services and /etc files as they are.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Loss {
+    pub packages: Vec<Lost>,
+    pub settings: Vec<String>,
+}
+
+impl Loss {
+    /// "nothing lost", "5 old settings go", …
+    pub fn words(&self) -> String {
+        lost_words_with(&self.packages, self.settings.len())
+    }
+
+    pub fn none(&self) -> bool {
+        self.packages.is_empty() && self.settings.is_empty()
+    }
+}
+
+/// Each generation's packages and setup, read once: the cleanup asks again
+/// at every tick.
+#[derive(Default)]
+pub struct Losses {
+    packages: std::cell::RefCell<HashMap<u32, std::rc::Rc<crate::history::Packages>>>,
+    setups: std::cell::RefCell<HashMap<u32, std::rc::Rc<BTreeMap<String, String>>>>,
+}
+
+impl Losses {
+    /// What deleting the generations `these` of `profile` loses, when the
+    /// others `going` go too.
+    pub fn of(
+        &self,
+        l: &Loaded,
+        profile: &crate::history::Profile,
+        these: &[usize],
+        going: impl Fn(usize) -> bool,
+    ) -> Loss {
+        let gens = &profile.generations;
+        let channels = gens
+            .first()
+            .is_some_and(|g| crate::history::is_channels(&l.roots[g.root].kind));
+        let target = |i: usize| l.analysis.holders[gens[i].holder].target;
+        let packages = |i: usize| {
+            let t = target(i);
+            let mut c = self.packages.borrow_mut();
+            c.entry(t)
+                .or_insert_with(|| {
+                    std::rc::Rc::new(crate::history::packages_as(&l.snapshot, t, channels))
+                })
+                .clone()
+        };
+        let setup = |i: usize| {
+            let t = target(i);
+            let mut c = self.setups.borrow_mut();
+            c.entry(t)
+                .or_insert_with(|| {
+                    let path = l.snapshot.full_path(t);
+                    std::rc::Rc::new(crate::rebuild::setup(std::path::Path::new(&path)))
+                })
+                .clone()
+        };
+        let these: Vec<usize> = these.iter().copied().filter(|&i| i < gens.len()).collect();
+        let left: Vec<usize> = (0..gens.len())
+            .filter(|&i| !these.contains(&i) && !going(i))
+            .collect();
+        let kept_setups: Vec<_> = left.iter().map(|&i| setup(i)).collect();
+        let kept_setups: Vec<&BTreeMap<String, String>> =
+            kept_setups.iter().map(|k| k.as_ref()).collect();
+        let kept: Vec<_> = left.iter().map(|&i| packages(i)).collect();
+        let kept: Vec<&crate::history::Packages> = kept.iter().map(|k| k.as_ref()).collect();
+        let mut out = Loss::default();
+        for &i in &these {
+            out.settings.extend(settings_lost(&setup(i), &kept_setups));
+            // Together: each name once, with every version of it that goes.
+            for l in lost(&packages(i), &kept) {
+                match out.packages.iter_mut().find(|a| a.name == l.name) {
+                    Some(a) => {
+                        a.versions.extend(l.versions);
+                        a.versions.sort();
+                        a.versions.dedup();
+                    }
+                    None => out.packages.push(l),
+                }
+            }
+        }
+        out.settings.sort();
+        out.settings.dedup();
+        out.packages
+            .sort_by(|a, b| (!a.kept.is_empty(), &a.name).cmp(&(!b.kept.is_empty(), &b.name)));
+        out
     }
 }
 

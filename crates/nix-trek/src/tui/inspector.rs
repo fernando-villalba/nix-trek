@@ -453,7 +453,12 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
                 // What deleting it loses, in full: the row says how much.
                 if c.kept.is_none() {
                     let mut more = vec![CardLine::from("")];
-                    more.extend(app.lost(g).unwrap_or_default().card(&t, w, false));
+                    more.extend(super::cleanup::loss_card(
+                        &app.lost(g).unwrap_or_default(),
+                        &t,
+                        w,
+                        false,
+                    ));
                     let at = card
                         .iter()
                         .rposition(|l| {

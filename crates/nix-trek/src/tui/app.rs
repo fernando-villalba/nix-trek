@@ -636,12 +636,8 @@ pub struct App {
     pub yours: super::config::Page,
     /// The rows of changes that are open.
     pub folds: std::collections::BTreeSet<Fold>,
-    /// Each generation's packages, by its target, as they're asked for.
-    pub(super) packages_of:
-        std::cell::RefCell<HashMap<u32, std::rc::Rc<trek_core::history::Packages>>>,
-    /// Each generation's services and /etc files, the same way.
-    pub(super) setup_of:
-        std::cell::RefCell<HashMap<u32, std::rc::Rc<std::collections::BTreeMap<String, String>>>>,
+    /// What deleting generations loses, each read once.
+    pub(super) losses: trek_core::cleanup::Losses,
     /// The list of nixpkgs, and a download of it under way.
     pub list: List,
     pub fetching: Option<Arc<trek_core::nixpkgs::Fetch>>,
@@ -764,8 +760,7 @@ impl App {
             compared: Vec::new(),
             yours: super::config::Page::default(),
             folds: Default::default(),
-            packages_of: Default::default(),
-            setup_of: Default::default(),
+            losses: Default::default(),
             list: List::default(),
             fetching: None,
             list_error: None,

@@ -53,6 +53,22 @@ A query engine for Nix systems with two faces: a TUI and a CLI (`--json`,
   public, renaming or removing one means bumping `schema`; until then
   nobody depends on it.
 
+## Architecture
+
+- **The engine decides, the faces lay out.** What to show, what counts,
+  what a number means: `trek-core`. The TUI and the CLI only arrange it.
+  If you're computing something in `tui/` or `cli.rs` that the other face
+  would need too, it belongs in `trek-core`.
+- **Search before you write.** A helper for names, sizes, versions or
+  generations probably exists: `rg` for it first, and reuse or extend it.
+- **JSON carries the engine's results whole**, not fields copied one by
+  one; where a document must pick, a test checks it misses nothing (see
+  `compare_json_carries_all_the_engine_says`).
+- **One change, every face.** A change to what nix-trek says lands in the
+  engine, the TUI, the CLI's text, its piped columns, `--json` and
+  `docs/json.md`, in the same commit. Layout, keys and colours are the
+  TUI's alone.
+
 ## Rules
 
 - The tool never writes to the Nix store or its database. Reads come from
