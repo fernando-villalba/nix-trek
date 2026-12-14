@@ -1135,6 +1135,15 @@ it was added and what fills a folder; `installed` says what each group is;
 sharing their printing. Only `find` stays short: ranked results, as in the
 app. CLAUDE.md now says the engine decides and the faces lay out.
 
+### Comparing, and going back from it (2026-12-14)
+
+After `d`, the cursor goes to the likeliest other generation and the key
+bar names it: "compare 4 with 7: ↑↓ pick another". On the comparison, the
+heading says where `c` leads ("c: go back to 1", "c: switch to 3"), and
+the `c` dialog has the commands to go to whichever of the two isn't in
+use. Switching a system says it becomes the first in the boot menu, and
+that picking it there, for one start, needs no command.
+
 ### Deleted generations (2026-12-14)
 
 Nix numbers generations on and never reuses a number, so a gap in the list

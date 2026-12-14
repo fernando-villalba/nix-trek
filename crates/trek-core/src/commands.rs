@@ -1407,7 +1407,9 @@ pub fn go_to(
                 "2",
                 format!("sudo {p}/bin/switch-to-configuration switch"),
                 &format!(
-                    "Switches to it now, and makes it the one your machine starts with. {undone}"
+                    "Switches to it now, and makes it the one your machine starts with: the \
+                     first in the boot menu. {undone} For one start only, without a command, \
+                     pick it in the boot menu instead."
                 ),
                 for_system,
             );

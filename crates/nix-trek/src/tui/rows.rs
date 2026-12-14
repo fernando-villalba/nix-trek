@@ -64,6 +64,7 @@ pub(super) fn overview_paths(w: usize) -> bool {
 pub(super) fn view_heading<'a>(
     t: &Theme,
     d: &Loaded,
+    history: &[trek_core::history::Profile],
     view: &View,
     typing: bool,
     all: u32,
@@ -88,9 +89,20 @@ pub(super) fn view_heading<'a>(
             Line::from(Span::styled(s, t.muted()))
         }
         View::Next => heading_cols(t, "WHAT WOULD CHANGE", &[], w),
-        View::Compare(_, old, new) => {
+        View::Compare(path, old, new) => {
             let what = format!("FROM GENERATION {old} TO {new}");
-            heading_cols(t, &what, &[], w)
+            // Where to go from here, when one of them isn't in use: `c` has it.
+            let p = history.iter().find(|p| p.path == *path);
+            let now = p.and_then(|p| p.current()).map(|g| g.number);
+            let hint = match now {
+                Some(n) if n == *new => format!("c: go back to {old}"),
+                Some(n) if n == *old => format!("c: switch to {new}"),
+                Some(_) => "c: go to either".to_string(),
+                None => String::new(),
+            };
+            let fits = !hint.is_empty() && what.width() + hint.width() + 6 <= w;
+            let cols = [(hint.as_str(), hint.width())];
+            heading_cols(t, &what, if fits { &cols } else { &[] }, w)
         }
         View::Installed => {
             let aw = asked_width(w, order);

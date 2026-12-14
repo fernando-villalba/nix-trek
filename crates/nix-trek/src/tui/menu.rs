@@ -311,6 +311,24 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
     } else if let Some(page) = page_shown(d, &view, page_route) {
         add("for this page", "page", page);
     }
+    // Comparing two: how to go to either, unless it's the one in use.
+    if let View::Compare(path, old, new) = &view
+        && let Some(p) = app.history.iter().find(|p| p.path == *path)
+    {
+        let now = p.current().map(|c| c.number);
+        for n in [*old, *new] {
+            let Some(it) = p.generations.iter().find(|g| g.number == n && !g.current) else {
+                continue;
+            };
+            let group = match now.is_some_and(|c| c < n) {
+                true => format!("to switch to generation {n}"),
+                false => format!("to go back to generation {n}"),
+            };
+            for (label, shown) in commands::go_to(sys, &d.ctx, p, n, &d.roots[it.root]) {
+                add(&group, label, shown);
+            }
+        }
+    }
     if let (View::Build(..), Some(p)) = (&view, page_path)
         && let Some(drv) = trek_core::build::recipe(s, p)
     {

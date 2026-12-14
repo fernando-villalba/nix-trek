@@ -3258,9 +3258,19 @@ mod tests {
         assert!(s.contains("FROM GENERATION 1 TO 2"), "{s}");
         assert!(s.contains("firefox") && s.contains("changed"), "{s}");
         assert!(!s.contains("would"), "{s}");
+        assert!(s.contains("c: go back to 1"), "{s}");
         press(&mut a, KeyCode::Char('c'));
         let first = a.command.as_ref().unwrap().items[0].shown.command.clone();
         assert!(first.unwrap().contains("store diff-closures /nix/store/"));
+        // And how to go back to the older one, from here.
+        let items = &a.command.as_ref().unwrap().items;
+        assert!(
+            items
+                .iter()
+                .any(|i| i.group == "to go back to generation 1"),
+            "{:?}",
+            items.iter().map(|i| &i.group).collect::<Vec<_>>()
+        );
         press(&mut a, KeyCode::Esc);
         // It's still there after a reload, and goes with its generations.
         a.reload_with(trek_core::fixture::with_old_generation());
@@ -3276,7 +3286,7 @@ mod tests {
         press(&mut a, KeyCode::Char('d'));
         let s = render(&mut a, 137, 41);
         assert!(
-            s.contains("⇄ comparing") && s.contains("compare 0 with:"),
+            s.contains("⇄ comparing") && s.contains("compare 0 with 2:  ↑↓ pick another"),
             "{s}"
         );
         // It starts on the one in use. Not itself; q doesn't quit, it stops

@@ -472,7 +472,16 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
     let heading = if app.filtering() {
         super::narrow::heading(&t, filter, true, &level.rows, w)
     } else {
-        view_heading(&t, d, &level.view, app.typing, all, app.order(), w)
+        view_heading(
+            &t,
+            d,
+            &app.history,
+            &level.view,
+            app.typing,
+            all,
+            app.order(),
+            w,
+        )
     };
     f.render_widget(Paragraph::new(heading), head_area);
 
@@ -699,12 +708,20 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
     }
     // Only the keys that work on the selected row: a key that would just
     // say "select a root" is left out.
-    if let Some((_, g)) = app.picked() {
-        let mut spans = vec![Span::styled(
-            format!(" compare {} with:  ", g.number),
-            t.heading(),
-        )];
-        for (k, v) in [("↑↓", "pick one"), ("⏎", "compare"), ("esc", "cancel")] {
+    if let Some((profile, g)) = app.picked() {
+        // The one the cursor is on, named: that's what ⏎ takes.
+        let with = app.generation_row().filter(|r| r.profile == profile);
+        let with = with.and_then(|r| app.history[r.profile].generations.get(r.index));
+        let with = with.filter(|w| w.number != g.number);
+        let (said, pick) = match with {
+            Some(w) => (
+                format!(" compare {} with {}:  ", g.number, w.number),
+                "pick another",
+            ),
+            None => (format!(" compare {} with:  ", g.number), "pick one"),
+        };
+        let mut spans = vec![Span::styled(said, t.heading())];
+        for (k, v) in [("↑↓", pick), ("⏎", "compare"), ("esc", "cancel")] {
             spans.push(Span::styled(k, t.accent()));
             spans.push(Span::styled(format!(" {v}  "), t.muted()));
         }
