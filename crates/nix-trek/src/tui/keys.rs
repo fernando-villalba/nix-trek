@@ -170,7 +170,8 @@ pub fn page_keys(app: &App, width: u16, every: bool) -> Vec<Key> {
                 "clean up: see what would go, then say yes",
             );
         }
-        View::Config if app.yours.read.is_some() => {
+        // Under a filter, everything that matches is open already.
+        View::Config if app.yours.read.is_some() && !app.filtered() => {
             let bar = match app.yours.all_open() {
                 true => "close all",
                 false => "open all",

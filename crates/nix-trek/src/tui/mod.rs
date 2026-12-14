@@ -3608,6 +3608,22 @@ mod tests {
     }
 
     #[test]
+    fn e_is_offered_only_where_it_opens_or_closes() {
+        let mut a = app();
+        a.config = Some(trek_core::installed::Config::File);
+        press(&mut a, KeyCode::Char('5'));
+        a.yours.read = Some(std::sync::Arc::new(trek_core::config::sample()));
+        a.rebuild_rows();
+        let has_e = |a: &App| keys::page_keys(a, 137, true).iter().any(|k| k.key == "e");
+        assert!(has_e(&a));
+        press(&mut a, KeyCode::Char('/'));
+        press(&mut a, KeyCode::Char('u'));
+        press(&mut a, KeyCode::Enter);
+        assert!(a.filtered());
+        assert!(!has_e(&a));
+    }
+
+    #[test]
     fn a_read_that_failed_offers_to_read_again() {
         let mut a = app();
         a.config = Some(trek_core::installed::Config::File);
