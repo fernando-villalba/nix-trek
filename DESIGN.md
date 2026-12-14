@@ -118,9 +118,9 @@ yellow here).
  ◆ your profile, generation 6       ▓                     1.7 MiB   74.7 MiB
 
  kept together, by which roots   ▸ kept with the selected root  paths  size
- ▸ ■ system gens 1–4, 6, 80 in use by running programs        134    351 MiB
-   ■ system gens 1–4, 6                                        248    243 MiB
- ▸ ■ system gens 1–4, 6, your profile gens 1–6, dev shell        4   42.3 MiB
+ ▸ ■ system 1–4, 6 + running programs (80 paths)               134    351 MiB
+   ■ system 1–4, 6                                             248    243 MiB
+ ▸ ■ system 1–4, 6 + your profile 1–6 + dev shell                4   42.3 MiB
 ```
 
 - **Built (2026-12-10).** Every live path is keyed by the set of roots
@@ -137,9 +137,13 @@ yellow here).
 - The cursor on a root marks its groups with ▸, and its card says "shared
   in N groups". Enter on a group opens its page: the roots that keep it,
   the running programs that use it, its paths biggest first.
-- Labels stay short: generations as runs ("system gens 1–4, 6"), other
-  roots by kind and count ("dev shell", "2 build results"). The group's
-  card and page name every root.
+- Labels stay short: generations as runs ("system 1–4, 6"), other
+  roots by kind and count ("dev shell", "2 build results"), joined by
+  "+". The group's card and page name every root. (2026-12-14: they were
+  "system gens 1–4, 6, your…", so most cut alike, and "81 in use by
+  running programs" read as generation 81; now "running programs (81
+  paths)". Where even that doesn't fit, a row says only whose,
+  "system + your profile + dev shell", so rows cut apart.)
 - Computed off the first frame, in the background: 110 ms and 3.9 MiB of
   heap at 100k paths and 300 roots (27k groups). Root sets are bits in one
   flat array; one vector per group cost 48 MiB.

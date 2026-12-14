@@ -841,8 +841,13 @@ fn group_row<'a>(cx: &RowCtx<'a>, g: &u32) -> Line<'a> {
     ];
     // What `columns_bar` leaves the name, after the mark and the square.
     let room = bar_name_room(&right, w).saturating_sub(4);
+    // Too narrow for which generations: whose, or most rows cut alike.
     // Cut at the end: the roots that matter most come first.
-    let who = super::find::cut(&report::describe_group(d, sh, g), room);
+    let full = report::describe_group(d, sh, g);
+    let who = match full.width() <= room {
+        true => full,
+        false => super::find::cut(&report::describe_group_brief(d, sh, g), room),
+    };
     let style = state_style(t, d.analysis.mask[gr.biggest as usize]);
     columns_bar(
         t,

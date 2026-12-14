@@ -1211,7 +1211,9 @@ mod tests {
         to_roots(&mut app);
         let out = render(&mut app, 140, 40);
         assert!(out.contains("kept together, by which roots"), "{out}");
-        assert!(render(&mut app, 220, 40).contains("system gens 1, 2"));
+        let wide = render(&mut app, 220, 40);
+        // Too narrow for which generations: whose.
+        assert!(wide.contains("system + alice's profile"), "{wide}");
         // The cursor on a root marks the groups it shares in.
         assert!(out.contains("▸ kept with the selected root"), "{out}");
         assert!(out.contains("▸ ■"), "{out}");

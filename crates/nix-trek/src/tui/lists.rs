@@ -94,7 +94,7 @@ pub(super) fn find_group_label(d: &Loaded, names: &[String], running: bool) -> S
     let mut s = trek_core::report::describe_set(d, &hs);
     if running {
         if !s.is_empty() {
-            s.push_str(", ");
+            s.push_str(" + ");
         }
         s.push_str("running programs");
     }

@@ -1016,9 +1016,15 @@ pub fn singular(c: Category) -> &'static str {
     }
 }
 
-/// A set of holders in a few words: "system gens 1–6, your profile gen 5,
-/// dev shell, 2 build results".
+/// A set of holders in a few words: "system 1–6 + your profile 5 + dev
+/// shell + 2 build results". Short, so lists cut late and differently.
 pub fn describe_set(l: &Loaded, holders: &[usize]) -> String {
+    set_parts(l, holders, true).join(" + ")
+}
+
+/// With `numbers`, which generations ("system 1–6"); without, only whose
+/// ("system"), for a list too narrow for them.
+fn set_parts(l: &Loaded, holders: &[usize], numbers: bool) -> Vec<String> {
     // By profile: two of the same name are still two.
     let mut gens: Vec<(String, String, Vec<u32>)> = Vec::new();
     let mut others: Vec<(Category, Vec<usize>)> = Vec::new();
@@ -1040,9 +1046,9 @@ pub fn describe_set(l: &Loaded, holders: &[usize]) -> String {
     }
     let mut parts: Vec<String> = gens
         .into_iter()
-        .map(|(_, who, v)| {
-            let word = if v.len() == 1 { "gen" } else { "gens" };
-            format!("{who} {word} {}", runs(v))
+        .map(|(_, who, v)| match numbers {
+            true => format!("{who} {}", runs(v)),
+            false => who,
         })
         .collect();
     // Other roots by kind and count: their full names are long, and the
@@ -1053,7 +1059,7 @@ pub fn describe_set(l: &Loaded, holders: &[usize]) -> String {
             n => format!("{n} {}", c.label()),
         });
     }
-    parts.join(", ")
+    parts
 }
 
 /// A path's name; one that says nothing by itself comes with the package
@@ -1090,18 +1096,29 @@ pub fn group_name(l: &Loaded, g: &crate::sharing::Group) -> String {
 
 /// Who keeps a sharing group: its roots, then the running programs.
 pub fn describe_group(l: &Loaded, sh: &crate::sharing::Sharing, g: usize) -> String {
-    let mut s = describe_set(l, &sh.holders(g).to_vec());
-    let running = sh.running(g).to_vec();
-    if !running.is_empty() {
-        if !s.is_empty() {
-            s.push_str(", ");
-        }
-        s.push_str(&match running.len() {
-            1 => "1 in use by running programs".to_string(),
-            n => format!("{n} in use by running programs"),
-        });
+    group_words(l, sh, g, true)
+}
+
+/// Who keeps a sharing group, without which generations or how many
+/// paths: "system + your profile + running programs", for narrow lists,
+/// where the full words would all cut alike.
+pub fn describe_group_brief(l: &Loaded, sh: &crate::sharing::Sharing, g: usize) -> String {
+    group_words(l, sh, g, false)
+}
+
+fn group_words(l: &Loaded, sh: &crate::sharing::Sharing, g: usize, numbers: bool) -> String {
+    let mut parts = set_parts(l, &sh.holders(g).to_vec(), numbers);
+    let running = sh.running(g).len();
+    // Paths they use, not programs: Nix doesn't say which hold what.
+    match (running, numbers) {
+        (0, _) => {}
+        (n, true) => parts.push(format!(
+            "running programs ({})",
+            crate::format::plural(n as u64, "path", "paths")
+        )),
+        (_, false) => parts.push("running programs".into()),
     }
-    s
+    parts.join(" + ")
 }
 
 /// A root, briefly, for lists inside other documents.
@@ -1126,7 +1143,7 @@ pub struct GroupDoc {
     pub biggest: PathRef,
     pub bytes: u64,
     pub paths: u32,
-    /// "system gens 1–6, your profile gen 5, 3 running programs"
+    /// "system 1–6 + your profile 5 + running programs (3 paths)"
     pub kept_by_summary: String,
     /// The roots that keep all of it, running programs aside. Removing all
     /// of them (and, when `running_programs` is not empty, waiting for those
@@ -1312,7 +1329,7 @@ mod shared_tests {
             describe_holder(&l, i),
             "system, generations 2, 4 (current system)"
         );
-        assert_eq!(describe_set(&l, &[i]), "system gens 2, 4");
+        assert_eq!(describe_set(&l, &[i]), "system 2, 4");
     }
 
     #[test]
@@ -1320,7 +1337,7 @@ mod shared_tests {
         let l = crate::fixture::with_two_profiles();
         let all: Vec<usize> = (0..l.analysis.holders.len()).collect();
         let s = describe_set(&l, &all);
-        assert_eq!(s.matches("your profile gen 3").count(), 2, "{s}");
+        assert_eq!(s.matches("your profile 3").count(), 2, "{s}");
     }
 
     #[test]
@@ -1330,10 +1347,7 @@ mod shared_tests {
         let names: Vec<String> = (0..s.groups.len())
             .map(|g| describe_group(&l, &s, g))
             .collect();
-        assert!(
-            names.iter().any(|n| n.contains("system gens 1, 2")),
-            "{names:?}"
-        );
+        assert!(names.iter().any(|n| n.contains("system 1, 2")), "{names:?}");
     }
 }
 
