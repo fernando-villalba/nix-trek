@@ -1238,7 +1238,7 @@ mod tests {
         c.files[0].settings = names
             .iter()
             .map(|n| Setting {
-                name: format!("users.users.fernandovillalba.{n}"),
+                name: format!("users.users.kristofferjensen.{n}"),
                 ..one.clone()
             })
             .collect();
