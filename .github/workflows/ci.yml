@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: check (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+      # The flake for every platform, fmt, clippy -D warnings, unit and
+      # render tests: the same as a contributor runs before a commit.
+      - run: scripts/check.sh --quick
+      # The package as Nix builds it, with its tests, in the sandbox.
+      - run: nix build --print-build-logs .#default
+      - run: ./result/bin/nix-trek --version
+
+  live-store:
+    # nix-trek's answers against Nix's own on the runner's real store: the
+    # garbage set must equal `nix-store --gc --print-dead`.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+      - run: nix develop --command cargo test --release -p trek-core --test live_store -- --ignored
+      - run: nix develop --command cargo test --release -p nix-trek --test live_cli -- --ignored

@@ -1,0 +1,21 @@
+name: Feature request
+description: A question about your Nix system that nix-trek should answer
+labels: [enhancement]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: The question
+      description: What do you want to know about your system, and why? For example "which of my projects keep the most in the store".
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How you find out today
+      description: The Nix commands you use now, if any, and what's hard about them.
+  - type: textarea
+    id: where
+    attributes:
+      label: Where you'd look for it
+      description: A page or key in the app, a CLI command, a field in the JSON.

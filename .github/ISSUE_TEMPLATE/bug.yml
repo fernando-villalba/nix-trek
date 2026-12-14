@@ -1,0 +1,50 @@
+name: Bug report
+description: nix-trek showed something wrong, crashed, or did something you didn't expect
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what nix-trek showed or did, and what you expected instead. A copy of the screen helps.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: nix-trek --version
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options:
+        - NixOS
+        - macOS with nix-darwin
+        - macOS with plain Nix
+        - another Linux with Nix
+    validations:
+      required: true
+  - type: input
+    id: nix
+    attributes:
+      label: nix --version
+      description: And your NixOS release, if you use NixOS (`nixos-version`).
+    validations:
+      required: true
+  - type: textarea
+    id: status
+    attributes:
+      label: nix-trek status --json
+      description: >
+        It says how nix-trek sees your system: Nix's settings, where the store
+        was read from, and what it couldn't see. It includes store paths, and
+        your system's paths include its host name: edit out anything you'd
+        rather not share.
+      render: json
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Flakes or channels, Home Manager, a store somewhere other than /nix/store, running as root, and so on.
