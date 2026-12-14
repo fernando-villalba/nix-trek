@@ -678,6 +678,9 @@ pub fn find(doc: &report::FindDoc, p: &Painter, plain: bool) -> String {
 pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
     let mut o = String::new();
     if plain {
+        // First, always, what it comes to: empty when nothing was
+        // previewed (stderr says why: you have the latest, say).
+        let _ = writeln!(o, "{}\t\t\toutcome", col(&doc.outcome));
         if let Some(preview) = &doc.preview {
             for c in &preview.changes {
                 let (old, new) = plain_versions(c);
@@ -2629,11 +2632,14 @@ mod tests {
         // The same system.
         let same = rebuild_doc(Some(true), &[]);
         assert_eq!(notes(&same), ["nothing would change"]);
-        assert_eq!(preview(&same, &p, true), "");
+        assert_eq!(preview(&same, &p, true), "nothing\t\t\toutcome\n");
         // A config that wouldn't build isn't "nothing would change".
         let broken = rebuild_doc(None, &["my assertion"]);
         assert_eq!(notes(&broken), ["your config wouldn't build"]);
-        assert_eq!(preview(&broken, &p, true), "my assertion\t\t\tproblem\n");
+        assert_eq!(
+            preview(&broken, &p, true),
+            "would_not_build\t\t\toutcome\nmy assertion\t\t\tproblem\n"
+        );
         let s = preview(&broken, &p, false);
         assert!(
             s.contains("▲ your config wouldn't build\n  my assertion\n"),
@@ -2643,7 +2649,10 @@ mod tests {
         // A new group: something changes, though nothing can be named.
         let group = rebuild_doc(Some(false), &[]);
         assert_eq!(notes(&group), [UNNAMED]);
-        assert_eq!(preview(&group, &p, true), format!("{UNNAMED}\t\t\tother\n"));
+        assert_eq!(
+            preview(&group, &p, true),
+            format!("unnamed\t\t\toutcome\n{UNNAMED}\t\t\tother\n")
+        );
         let s = preview(&group, &p, false);
         assert!(s.contains("with a rebuild, something would change"), "{s}");
         assert!(!s.contains("0 packages"), "{s}");

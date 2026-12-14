@@ -701,7 +701,11 @@ up"), and where it comes from.
 `nix-trek find` piped: `store`, name, path; or `nixpkgs`, name to install
 it by, version, the command that matched, description.
 
-`nix-trek preview` piped: package, version now, version after, `yours`,
+`nix-trek preview` piped: first, always, a line of kind `outcome`, with
+the JSON's `outcome` in the first column (`listed`, `nothing`,
+`would_not_build`, `unnamed`), empty when nothing was previewed (stderr
+says why: you have the latest, there is no newer release). Then a line
+each: package, version now, version after, `yours`,
 `nixos` or `dependency` (empty when that isn't known); a package without a
 version says `added` or `removed` instead. As `compare` has them, then:
 `brought by <package>`, `rebuilt` and `store` lines, so that (with the cost
@@ -714,8 +718,7 @@ what NixOS would newly warn about
 first, a line of kind `other` when something would change that nix-trek
 can't name, and (unless `--no-cost`) the lines of kind `cost` (`download_bytes`
 and `disk_bytes`, the number in the third column) and the packages it
-would `compile` and the `source` it would fetch, by name. Nothing at all means nothing
-would change. stderr says what it
+would `compile` and the `source` it would fetch, by name. stderr says what it
 comes to (nothing would change, it wouldn't build, or something it can't
 name), names the files Git doesn't know and, as the screen does, says
 whether your release gets no more updates and which newer one is out.
