@@ -75,7 +75,7 @@ pub enum Config {
     File,
     /// A flake's folder, and which of its machines. Reading one copies its
     /// files into the store, as a rebuild does (in Git, the ones Git
-    /// knows): ask first.
+    /// knows).
     Flake {
         dir: String,
         name: String,
@@ -294,7 +294,6 @@ pub(crate) fn base(path: &str) -> &str {
     p.split('/').next().unwrap_or(p)
 }
 
-/// The package a store path belongs to.
 /// Whether `text` has `name` as a whole word of Nix (`pkgs.hello`, but
 /// not `hello-world`).
 fn names(text: &str, name: &str) -> bool {
@@ -307,6 +306,7 @@ fn names(text: &str, name: &str) -> bool {
         })
 }
 
+/// The package a store path belongs to.
 fn package_of(path: &str) -> String {
     let b = base(path);
     package(crate::store::name_of(b)).0
