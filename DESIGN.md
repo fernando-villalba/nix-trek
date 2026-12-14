@@ -1399,6 +1399,8 @@ nix-trek compare [<profile>] <a> [<b>]
 nix-trek cleanup                 what a cleanup would delete; asks before doing it
 nix-trek roots                   every GC root, with its cause and what it frees alone
 nix-trek shared                  space several roots keep together, grouped by which
+nix-trek paths [--garbage] [--top <n>]
+                                 every store path, or the garbage, biggest first, and what keeps it
 nix-trek why <path|name>         every root that keeps it, the shortest route from one, its users
 nix-trek needs <x> [--build]     what it needs directly to run (or build)
 nix-trek closure <x> [--build]   everything it needs, at every level

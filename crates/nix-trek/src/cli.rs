@@ -1749,6 +1749,68 @@ pub fn installed(doc: &report::InstalledDoc, p: &Painter, plain: bool) -> String
     o
 }
 
+/// `paths`: a line each, biggest first.
+pub fn paths(doc: &report::PathsDoc, p: &Painter, plain: bool) -> String {
+    let mut o = String::new();
+    let kinds = |x: &report::PathDoc| -> Vec<String> { x.kept_by.iter().map(col).collect() };
+    if plain {
+        // A path each, its fields in the JSON's order.
+        for x in &doc.paths {
+            let _ = writeln!(
+                o,
+                "{}\t{}\t{}\t{}\t{}\t{}",
+                x.path,
+                x.name,
+                x.size_bytes,
+                x.garbage,
+                kinds(x).join(","),
+                col(&x.added)
+            );
+        }
+        return o;
+    }
+    let what = match doc.garbage_only {
+        true => "GARBAGE",
+        false => "STORE PATHS",
+    };
+    let n = plural(doc.total_paths as u64, "path", "paths");
+    let _ = writeln!(
+        o,
+        "{}  {}",
+        p.paint(Token::Heading, what),
+        p.paint(
+            Token::Muted,
+            format!("{n}, {}, biggest first", bytes(doc.total_bytes))
+        )
+    );
+    let w = doc.paths.iter().map(|x| x.name.width()).max().unwrap_or(0);
+    let w = w.min(48);
+    for x in &doc.paths {
+        let by = match x.garbage {
+            true => p.paint(Token::Garbage, "garbage"),
+            false => {
+                let labels: Vec<&str> = x.kept_by.iter().map(|c| c.label()).collect();
+                p.paint(Token::Muted, labels.join(", "))
+            }
+        };
+        let _ = writeln!(
+            o,
+            "{}  {}  {by}",
+            rpad(&bytes(x.size_bytes), 9),
+            pad(&ellipsize(&x.name, w), w)
+        );
+    }
+    if doc.paths.len() < doc.total_paths {
+        let s = format!(
+            "the {} biggest of {}; without --top, all of them",
+            doc.paths.len(),
+            count(doc.total_paths as u64)
+        );
+        let _ = writeln!(o, "{}", p.paint(Token::Muted, s));
+    }
+    o
+}
+
 pub fn shared(l: &Loaded, sh: &Sharing, p: &Painter, plain: bool) -> String {
     let mut o = String::new();
     // Shared, as everywhere: kept by two or more kinds of root. A group of

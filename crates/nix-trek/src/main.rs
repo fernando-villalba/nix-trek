@@ -41,6 +41,7 @@ USAGE
   nix-trek cleanup              what a cleanup would delete; asks before doing it
   nix-trek roots                every GC root, with what it frees alone
   nix-trek shared               space several roots keep together, grouped by which
+  nix-trek paths                every store path, biggest first, and what keeps it
   nix-trek why <path|name>      why it is here: the roots that keep it, the shortest route, its users
   nix-trek needs <path|name>    what it needs directly, and what only each dependency brings in
   nix-trek closure <path|name>  everything it needs, at every level (Nix calls this its closure)
@@ -62,6 +63,8 @@ OPTIONS
   --projects        cleanup only: also let go of what your projects built
                     (with --older-than, only if it's that old)
   --yes             cleanup only: don't ask
+  --garbage         paths only: only what nothing keeps (what gc would delete)
+  --top <n>         paths only: the n biggest
   --update          find only: get the latest list of nixpkgs first (12 MB)
   --watch           status only: print again whenever the store, roots or profiles change
   --sudo            read GC roots with sudo, to name the running programs Nix hides (Linux)
@@ -80,7 +83,7 @@ nix-trek only reads, except for `cleanup` (and `x` in the app), which shows the 
 it will run and asks first. It never writes to the store or its database itself.";
 
 /// The commands, as `HELP` lists them.
-const COMMANDS: [&str; 14] = [
+const COMMANDS: [&str; 15] = [
     "status",
     "installed",
     "find",
@@ -89,6 +92,7 @@ const COMMANDS: [&str; 14] = [
     "cleanup",
     "roots",
     "shared",
+    "paths",
     "why",
     "needs",
     "closure",
@@ -131,6 +135,11 @@ enum Cmd {
     },
     Roots,
     Shared,
+    /// Every path, or only the garbage; the `top` biggest.
+    Paths {
+        garbage: bool,
+        top: Option<usize>,
+    },
     Why(String),
     /// What something needs: to run, or to build.
     Needs {
@@ -159,7 +168,7 @@ struct Args {
 
 fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
     use lexopt::prelude::*;
-    const OF_ONE_COMMAND: [&str; 11] = [
+    const OF_ONE_COMMAND: [&str; 12] = [
         "watch",
         "build",
         "no-config",
@@ -171,10 +180,12 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
         "cost",
         "no-cost",
         "projects",
+        "garbage",
     ];
     let mut words: Vec<String> = Vec::new();
     let mut switches: Vec<&'static str> = Vec::new();
     let mut older_than = None;
+    let mut top = None;
     let mut flags = HashMap::new();
     let (mut json, mut sudo, mut about) = (false, false, None);
     let text = |v: Result<std::ffi::OsString, lexopt::Error>| {
@@ -192,6 +203,11 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
                 older_than = Some(
                     days.map_err(|_| format!("--older-than takes days, like 30d, not `{v}`"))?,
                 );
+            }
+            Long("top") => {
+                let v = text(p.value())?;
+                let n = v.parse().ok().filter(|&n: &usize| n > 0);
+                top = Some(n.ok_or_else(|| format!("--top takes how many, like 20, not `{v}`"))?);
             }
             Long(name) => {
                 if let Some(s) = OF_ONE_COMMAND.iter().find(|s| **s == name) {
@@ -303,6 +319,10 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
         }
         "roots" => Cmd::Roots,
         "shared" => Cmd::Shared,
+        "paths" => Cmd::Paths {
+            garbage: given("garbage"),
+            top: top.take(),
+        },
         "why" => Cmd::Why(what()?),
         "impact" => Cmd::Impact(what()?),
         "needs" => Cmd::Needs {
@@ -331,7 +351,8 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
         return Err(format!("unexpected argument `{extra}`"));
     }
     let left = switches.first().copied();
-    if let Some(s) = left.or(older_than.map(|_| "older-than")) {
+    let valued = older_than.map(|_| "older-than").or(top.map(|_| "top"));
+    if let Some(s) = left.or(valued) {
         return Err(match name.as_str() {
             "tui" => format!("--{s} needs a command to go with (try --help)"),
             _ => format!("--{s} doesn't go with `{name}` (try --help)"),
@@ -576,6 +597,11 @@ fn main() -> ExitCode {
             run.print(&report::shared_doc(&l, &sh), || {
                 cli::shared(&l, &sh, &run.painter, run.plain)
             });
+            ExitCode::SUCCESS
+        }),
+        Cmd::Paths { garbage, top } => run.load_with_roots().map(|l| {
+            let doc = report::paths_doc(&l, garbage, top);
+            run.print(&doc, || cli::paths(&doc, &run.painter, run.plain));
             ExitCode::SUCCESS
         }),
         Cmd::Why(q) => why(&run, &q),

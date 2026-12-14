@@ -644,6 +644,34 @@ older generation.
 Other people's profiles, and any whose generation in use isn't known, are
 left out.
 
+## `nix-trek paths [--garbage] [--top <n>] --json`
+
+Every store path, biggest first: what it is and what keeps it. With
+`--garbage`, only what nothing keeps, which is what `nix-store --gc
+--print-dead` lists (but for stray files gc also deletes that were never
+registered, like a `.lock` left behind). With `--top`, the n biggest.
+
+```json
+{
+  "schema": 1,
+  "garbage_only": true,
+  "top": 2,
+  "total_paths": 4936,
+  "total_bytes": 3610843168,
+  "paths": [
+    {"path": "/nix/store/…-rustc-1.99.1", "name": "rustc-1.99.1",
+     "size_bytes": 1117749240, "garbage": true, "kept_by": [], "added": 1797195465}
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `garbage_only`, `top` | what was asked for; `top` is `null` without `--top` |
+| `total_paths`, `total_bytes` | all there are of what was asked for, before `--top` cuts the list |
+| `paths[].kept_by` | the kinds of root that keep it (as `category` in `roots`); empty for garbage |
+| `paths[].added` | when it came into the store (Unix seconds); `null` when unknown |
+
 ## `nix-trek shared --json`
 
 The sharing map: space several roots keep together, grouped by exactly which roots.
@@ -811,6 +839,9 @@ name, and for a package the versions that go and those kept), a
 `profiles.deleted` line per range of deleted generations (profile, from,
 to), then a `projects` line each (folder, links, made, frees_alone_bytes,
 selected).
+
+`nix-trek paths` piped: a path each, biggest first: path, name,
+size_bytes, garbage, kept_by (comma-separated), added.
 
 `nix-trek shared` piped: group bytes, path count, biggest path, kept-by
 summary, and `shared` (kept by two or more kinds of root) or `kept` (one

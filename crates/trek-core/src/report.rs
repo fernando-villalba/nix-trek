@@ -1799,6 +1799,27 @@ mod find_tests {
     }
 
     #[test]
+    fn paths_are_the_biggest_first_and_the_garbage_is_gcs() {
+        let l = crate::fixture::loaded();
+        let all = paths_doc(&l, false, None);
+        assert_eq!(all.total_paths, l.snapshot.len());
+        assert_eq!(all.total_bytes, l.analysis.total_bytes);
+        let sizes: Vec<u64> = all.paths.iter().map(|p| p.size_bytes).collect();
+        assert!(sizes.windows(2).all(|w| w[0] >= w[1]));
+        let g = paths_doc(&l, true, None);
+        assert_eq!(g.total_paths, l.analysis.garbage_paths as usize);
+        assert_eq!(g.total_bytes, l.analysis.garbage_bytes);
+        assert!(g.paths.iter().all(|p| p.garbage && p.kept_by.is_empty()));
+        // --top cuts the list, not the totals.
+        let top = paths_doc(&l, false, Some(2));
+        assert_eq!(top.paths.len(), 2);
+        assert_eq!(
+            (top.total_paths, top.total_bytes),
+            (all.total_paths, all.total_bytes)
+        );
+    }
+
+    #[test]
     fn a_name_says_what_else_it_matches() {
         let l = crate::fixture::with_a_side_output();
         let Resolved::Found { path, others, .. } = resolve(&l, "curl") else {
@@ -1967,6 +1988,76 @@ pub struct ConfigDoc {
     pub config: crate::config::YourConfig,
     /// What a flake is made from.
     pub flake: Option<crate::inputs::Flake>,
+}
+
+// --- paths ----------------------------------------------------------------------
+
+/// `nix-trek paths`: the store's paths, biggest first; or only its garbage.
+#[derive(Debug, Serialize)]
+pub struct PathsDoc {
+    pub schema: u32,
+    pub nix_trek_version: &'static str,
+    pub generated_at: u64,
+    /// Only what nothing keeps (`--garbage`).
+    pub garbage_only: bool,
+    /// The most it lists (`--top`); `null`: all of them.
+    pub top: Option<usize>,
+    /// How many there are, and what they take, before `top` cuts the list.
+    pub total_paths: usize,
+    pub total_bytes: u64,
+    /// Biggest first.
+    pub paths: Vec<PathDoc>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PathDoc {
+    pub path: String,
+    pub name: String,
+    pub size_bytes: u64,
+    /// Nothing keeps it: gc would delete it.
+    pub garbage: bool,
+    /// The kinds of root that keep it; empty for garbage.
+    pub kept_by: Vec<Category>,
+    /// When it came into the store (Unix seconds), when known.
+    pub added: Option<u64>,
+}
+
+/// Every path, or only the garbage, biggest first; `top` keeps that many.
+pub fn paths_doc(l: &Loaded, garbage_only: bool, top: Option<usize>) -> PathsDoc {
+    let s = &l.snapshot;
+    let mask = &l.analysis.mask;
+    let mut all: Vec<u32> = (0..s.len() as u32)
+        .filter(|&v| !garbage_only || mask[v as usize] == 0)
+        .collect();
+    all.sort_by(|&a, &b| {
+        let size = |v: u32| s.nar_size[v as usize];
+        (size(b).cmp(&size(a))).then_with(|| s.base_name(a).cmp(s.base_name(b)))
+    });
+    let total_bytes = all.iter().map(|&v| s.nar_size[v as usize]).sum();
+    let total_paths = all.len();
+    all.truncate(top.unwrap_or(usize::MAX));
+    PathsDoc {
+        schema: SCHEMA,
+        nix_trek_version: VERSION,
+        generated_at: now(),
+        garbage_only,
+        top,
+        total_paths,
+        total_bytes,
+        paths: all
+            .into_iter()
+            .map(|v| PathDoc {
+                path: s.full_path(v),
+                name: s.display_name(v).to_string(),
+                size_bytes: s.nar_size[v as usize],
+                garbage: mask[v as usize] == 0,
+                kept_by: Category::from_bits(mask[v as usize]).collect(),
+                added: Some(s.registration_time[v as usize])
+                    .filter(|&t| t > 0)
+                    .map(|t| t as u64),
+            })
+            .collect(),
+    }
 }
 
 // --- cleanup --------------------------------------------------------------------

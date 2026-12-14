@@ -53,6 +53,7 @@ nix run github:fernando-villalba/nix-trek -- status  # one screen of text
 | `nix-trek cleanup` | what a cleanup would delete; it asks before doing it (`--projects`: also what your projects built; `--older-than 30d`: old generations too) |
 | `nix-trek roots` | every GC root and what it frees alone |
 | `nix-trek shared` | space several roots keep together, grouped by exactly which roots |
+| `nix-trek paths` | every store path, biggest first, and what keeps it (`--garbage`: only what gc would delete; `--top 20`: the 20 biggest) |
 | `nix-trek why <path or name>` | why it's here: every root that keeps it, the shortest route from one, what uses it |
 | `nix-trek needs <path or name>` | what it needs directly, and what only each dependency brings in |
 | `nix-trek closure <path or name>` | everything it needs, at every level |
