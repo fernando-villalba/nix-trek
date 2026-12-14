@@ -78,6 +78,20 @@ On a Mac, `NIX_TREK_SNAPSHOT_COLOR=1` and `scripts/shot.py out.png` turn
 the last frame into a picture. Check a layout change at 60x16, 80x24,
 100x30, 137x41 and 320x75.
 
+## The README's demo
+
+`docs/demo.gif` is recorded with [VHS](https://github.com/charmbracelet/vhs)
+from the script in `docs/demo.tape`. After a change to what it shows,
+record it again in the VM, which has generations, garbage and build
+results to show:
+
+```sh
+scripts/vm.sh scripts/demo.sh
+```
+
+The tape stops at the cleanup question and answers esc. Keep it that way:
+VHS runs a real terminal, where `y` would delete.
+
 ## How the code is laid out
 
 | Path | What |

@@ -8,7 +8,7 @@ app, and every answer in it is also a command, in text or JSON.
 nix run github:fernando-villalba/nix-trek
 ```
 
-![Home: the store as a map, garbage in red, the generations and what's installed](docs/home.png)
+![A tour: home, where the space went, why a build is kept, the Nix command behind it, comparing two generations, search, and a cleanup stopped at its question](docs/demo.gif)
 
 ## What it shows
 
@@ -18,8 +18,6 @@ one kind of root (your system's generations, a profile, a project's
 add up to the store's size. On a 6.4 GiB test machine: 1.4 GiB kept only
 by build results, 757 MiB only by system generations, 856 MiB shared,
 3.2 GiB garbage, and the rest small.
-
-![Space: what each kind of root keeps, adding up to the store](docs/space.png)
 
 **What deleting something would free.** A generation's closure can weigh
 gigabytes and still free almost nothing, because the next generation
