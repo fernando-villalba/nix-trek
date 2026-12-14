@@ -949,6 +949,9 @@ can look for it.
 - **Limits**: the index leaves out packages Nix's public server doesn't
   have, mostly non-free ones (their names are still found), and describes
   unstable, so on a stable NixOS a few commands may be missing or extra.
+- **Messages** (the box near the bottom: "copied", "sorted by size", "f
+  works on a root…") last 2.5 s or until the next key, whichever comes
+  first (2026-12-14), so one never sits over what you've moved on to.
 - **Panel titles** (2026-12-14): home's panels name the key that opens
   their page in brackets, `[3] generations`, so "4 your Nix store" no
   longer reads as a count. A title too long for its frame is cut at a

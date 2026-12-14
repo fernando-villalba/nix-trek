@@ -405,6 +405,9 @@ fn on_key(app: &mut App, k: KeyEvent) {
     if other && !(ctrl && k.code == KeyCode::Char('c')) {
         return;
     }
+    // A message lasts until the next key, if not its 2.5 s: it never sits
+    // over what you've moved on to.
+    app.toast = None;
     if app.cleaning.is_some() {
         return app.cleaning_key(k.code, k.modifiers);
     }
@@ -3156,6 +3159,15 @@ mod tests {
         assert_eq!((a.level().view.clone(), a.level().rows.clone()), first);
         let s = render(&mut a, 137, 41);
         assert!(s.contains("firefox"), "{s}");
+    }
+
+    #[test]
+    fn a_message_goes_with_the_next_key() {
+        let mut a = app();
+        press(&mut a, KeyCode::Char('/'));
+        assert!(a.toast.is_some());
+        press(&mut a, KeyCode::Down);
+        assert!(a.toast.is_none());
     }
 
     #[test]
