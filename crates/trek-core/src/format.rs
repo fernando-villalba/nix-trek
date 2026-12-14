@@ -24,6 +24,15 @@ pub fn bytes(n: u64) -> String {
     }
 }
 
+/// A change in size: `+1.5 KiB`, `−1.5 KiB`, or `same size`.
+pub fn delta(before: u64, after: u64) -> String {
+    match after.cmp(&before) {
+        std::cmp::Ordering::Greater => format!("+{}", bytes(after - before)),
+        std::cmp::Ordering::Less => format!("−{}", bytes(before - after)),
+        std::cmp::Ordering::Equal => "same size".into(),
+    }
+}
+
 /// `3728` -> `3,728`.
 pub fn count(n: u64) -> String {
     let s = n.to_string();

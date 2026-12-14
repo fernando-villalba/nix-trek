@@ -707,7 +707,7 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
                     Some(via) => format!("{yours} via {via}").trim_start().to_string(),
                     None => yours.to_string(),
                 };
-                let _ = writeln!(o, "{}\t{old}\t{new}\t{yours}", c.name);
+                let _ = writeln!(o, "{}\t{old}\t{new}\t{yours}{}", c.name, sizes(c));
             }
             for s in preview.rebuild.iter().flat_map(|r| &r.pieces) {
                 let _ = writeln!(o, "{}", plain_piece(s));
@@ -752,8 +752,11 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
                 &mut o,
                 &preview.changes,
                 &preview.rebuilt_names,
+                &preview.rebuilt_sizes,
                 &preview.more,
             );
+            let (b, a) = (preview.closure_bytes_before, preview.closure_bytes_after);
+            plain_closure(&mut o, b, a);
         }
         return o;
     }
@@ -867,6 +870,8 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
             );
         }
     }
+    let (b, a) = (preview.closure_bytes_before, preview.closure_bytes_after);
+    closure_total(&mut o, p, b, a);
     let w = preview.changes.iter().map(|c| c.name.width()).max();
     let w = w.unwrap_or(0).min(32);
     for (yours, title) in [
@@ -1064,10 +1069,17 @@ fn change_line(c: &trek_core::update::Change, p: &Painter, w: usize) -> String {
         }
         _ => (p.paint(Token::Current, "~"), format!("{old} → {new}")),
     };
-    let what = match c.bytes {
-        Some(b) if b > 0 && what.is_empty() => bytes(b),
-        Some(b) if b > 0 => format!("{what}, {}", bytes(b)),
-        _ => what,
+    // What came or went with it, else how its size changed, as
+    // diff-closures says it.
+    let size = match (c.bytes, c.bytes_before, c.bytes_after) {
+        (Some(b), ..) if b > 0 => Some(bytes(b)),
+        (None, Some(b), Some(a)) if a != b => Some(trek_core::format::delta(b, a)),
+        _ => None,
+    };
+    let what = match size {
+        Some(size) if what.is_empty() => size,
+        Some(size) => format!("{what}, {size}"),
+        None => what,
     };
     let line = format!("  {mark} {}  {what}", pad(&ellipsize(&c.name, w), w));
     line.trim_end().to_string()
@@ -1149,20 +1161,55 @@ fn plain_brought_rebuilt_more(
     o: &mut String,
     changes: &[trek_core::update::Change],
     names: &[String],
+    sized: &[trek_core::update::Sized],
     more: &[trek_core::update::Change],
 ) {
     for c in changes {
         for b in &c.brought {
             let (old, new) = plain_versions(b);
-            let _ = writeln!(o, "{}\t{old}\t{new}\tbrought by {}", b.name, c.name);
+            let (name, by) = (&b.name, &c.name);
+            let _ = writeln!(o, "{name}\t{old}\t{new}\tbrought by {by}{}", sizes(b));
         }
     }
-    for n in names {
-        let _ = writeln!(o, "{n}\t\t\trebuilt");
+    for (i, n) in names.iter().enumerate() {
+        let size = match sized.get(i) {
+            Some(z) => format!("\t{}\t{}", z.bytes_before, z.bytes_after),
+            None => String::new(),
+        };
+        let _ = writeln!(o, "{n}\t\t\trebuilt{size}");
     }
     for c in more {
         let (old, new) = plain_versions(c);
-        let _ = writeln!(o, "{}\t{old}\t{new}\tstore", c.name);
+        let _ = writeln!(o, "{}\t{old}\t{new}\tstore{}", c.name, sizes(c));
+    }
+}
+
+/// Piped, after a change's kind: what its name takes before and after,
+/// where that's known.
+fn sizes(c: &trek_core::update::Change) -> String {
+    match (c.bytes_before, c.bytes_after) {
+        (Some(b), Some(a)) => format!("\t{b}\t{a}"),
+        _ => String::new(),
+    }
+}
+
+/// Piped, what the closures take in all: a line of kind `closure_bytes`.
+fn plain_closure(o: &mut String, before: Option<u64>, after: Option<u64>) {
+    if let (Some(b), Some(a)) = (before, after) {
+        let _ = writeln!(o, "closure\t{b}\t{a}\tclosure_bytes");
+    }
+}
+
+/// On a terminal, what the closures take in all.
+fn closure_total(o: &mut String, p: &Painter, before: Option<u64>, after: Option<u64>) {
+    if let (Some(b), Some(a)) = (before, after) {
+        let s = format!(
+            "in all: {} → {} ({})",
+            bytes(b),
+            bytes(a),
+            trek_core::format::delta(b, a)
+        );
+        let _ = writeln!(o, "{}", p.paint(Token::Muted, s));
     }
 }
 
@@ -1176,15 +1223,17 @@ pub fn compare(doc: &report::CompareDoc, p: &Painter, plain: bool) -> String {
                 (None, true) => "dependency".into(),
                 (None, false) => "package".into(),
             };
-            let _ = writeln!(o, "{}\t{old}\t{new}\t{kind}", c.name);
+            let _ = writeln!(o, "{}\t{old}\t{new}\t{kind}{}", c.name, sizes(c));
         }
-        plain_brought_rebuilt_more(&mut o, &doc.changes, &doc.rebuilt_names, &doc.more);
+        let (names, sized) = (&doc.rebuilt_names, &doc.rebuilt_sizes);
+        plain_brought_rebuilt_more(&mut o, &doc.changes, names, sized, &doc.more);
         for s in &doc.pieces {
             let _ = writeln!(o, "{}", plain_piece(s));
         }
         if let Some((old, new)) = &doc.kernel {
             let _ = writeln!(o, "kernel\t{old}\t{new}\tkernel");
         }
+        plain_closure(&mut o, doc.closure_bytes_before, doc.closure_bytes_after);
         return o;
     }
     let one = |g: &report::GenerationDoc| match g.current {
@@ -1208,6 +1257,7 @@ pub fn compare(doc: &report::CompareDoc, p: &Painter, plain: bool) -> String {
     if let Some((old, new)) = &doc.kernel {
         let _ = writeln!(o, "the kernel: {old} → {new}");
     }
+    closure_total(&mut o, p, doc.closure_bytes_before, doc.closure_bytes_after);
     let w = doc.changes.iter().map(|c| c.name.width()).max();
     let w = w.unwrap_or(0).min(32);
     let (under, here): (Vec<_>, Vec<_>) = doc.changes.iter().partition(|c| c.dependency);
@@ -2600,6 +2650,8 @@ mod tests {
             bytes: None,
             via: None,
             was_there: false,
+            bytes_before: None,
+            bytes_after: None,
             path: None,
         };
         doc.changes = vec![change(None, Some("")), change(Some(""), None)];
@@ -2617,6 +2669,7 @@ mod tests {
                 "nixos-help\t\tadded\tpackage",
                 "nixos-help\tremoved\t\tpackage",
                 "kernel\t6.12.1\t6.12.2\tkernel",
+                "closure\t280010000\t290010000\tclosure_bytes",
             ]
         );
     }

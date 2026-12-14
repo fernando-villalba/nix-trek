@@ -738,6 +738,8 @@ mod tests {
             bytes: Some(10),
             via: None,
             was_there: false,
+            bytes_before: None,
+            bytes_after: None,
         };
         let p = Preview {
             changes: vec![c("git", vec![c("gettext", vec![]), c("perl", vec![])])],
@@ -1994,6 +1996,8 @@ mod tests {
             bytes: None,
             via: None,
             was_there: false,
+            bytes_before: None,
+            bytes_after: None,
             path: None,
         };
         let p = Preview {
@@ -2139,6 +2143,8 @@ mod tests {
                 bytes: None,
                 via: None,
                 was_there: false,
+                bytes_before: None,
+                bytes_after: None,
                 path: None,
             }],
             rebuilt: 3,
@@ -2217,6 +2223,8 @@ mod tests {
             bytes: None,
             via: None,
             was_there: false,
+            bytes_before: None,
+            bytes_after: None,
             path: None,
         };
         let p = Preview {
@@ -2264,6 +2272,8 @@ mod tests {
                 bytes: None,
                 via: None,
                 was_there: false,
+                bytes_before: None,
+                bytes_after: None,
                 path: None,
             }],
             rebuild: Some(Rebuild {

@@ -512,6 +512,20 @@ was on disk already, there for something else. `rebuilt_names` lists the package
 `nix store diff-closures` does, as changes: what has no version (unit
 files, wrappers, scripts) and the systems themselves.
 
+Sizes, as `nix store diff-closures` gives them: every change (in
+`changes`, their `brought` and `more`) has `bytes_before` and
+`bytes_after`, what all the paths of its name take in the old closure and
+the new; `rebuilt_sizes` gives the same for each of `rebuilt_names`
+(`name`, `bytes_before`, `bytes_after`), and `closure_bytes_before`,
+`closure_bytes_after` and `closure_delta_bytes` (signed) what the
+closures take in all. Names are as nix-trek splits them, which now and
+then groups a path otherwise than diff-closures (`cowsay-quiet` is a
+name of its own here). In an update's preview they're there unless
+`--no-cost`, and what would be built here counts 0 until it is.
+Piped, every change line ends with the two sizes, and a last line of kind
+`closure_bytes` has the totals before and after in the second and third
+columns.
+
 ## `nix-trek config --json`
 
 What each file of your NixOS config sets.

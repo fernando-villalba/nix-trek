@@ -74,12 +74,31 @@ pub(crate) fn dependencies(s: &crate::store::Snapshot, old: u32, new: u32, p: &m
     let mut in_new = vec![false; s.len()];
     marks.reach(&s.refs, &[new], |v| in_new[v as usize] = true);
     let mut took: [std::collections::BTreeMap<String, u64>; 2] = Default::default();
+    // And what all its paths take, before and after: as diff-closures sums.
+    let mut sizes: std::collections::BTreeMap<String, (u64, u64)> = Default::default();
+    let (mut before_all, mut after_all) = (0, 0);
     for (v, (&o, &n)) in in_old.iter().zip(&in_new).enumerate() {
+        if !(o || n) {
+            continue;
+        }
+        let name = crate::history::package(s.display_name(v as u32)).0;
+        let size = s.nar_size[v];
+        let both = sizes.entry(name.clone()).or_default();
+        if o {
+            both.0 += size;
+            before_all += size;
+        }
+        if n {
+            both.1 += size;
+            after_all += size;
+        }
         if o != n {
-            let name = crate::history::package(s.display_name(v as u32)).0;
-            *took[n as usize].entry(name).or_default() += s.nar_size[v];
+            *took[n as usize].entry(name).or_default() += size;
         }
     }
+    p.closure_bytes_before = Some(before_all);
+    p.closure_bytes_after = Some(after_all);
+    p.closure_delta_bytes = Some(after_all as i64 - before_all as i64);
     let there = |v: &String| (!v.is_empty()).then(|| v.clone());
     // What a package stands for, by name, biggest first: what came, or
     // went, with it alone, or what a wrapper holds.
@@ -103,6 +122,8 @@ pub(crate) fn dependencies(s: &crate::store::Snapshot, old: u32, new: u32, p: &m
                 brought: vec![],
                 via: None,
                 was_there: false,
+                bytes_before: None,
+                bytes_after: None,
                 path: u.path.map(|p| s.full_path(p)),
             })
             .collect();
@@ -132,6 +153,8 @@ pub(crate) fn dependencies(s: &crate::store::Snapshot, old: u32, new: u32, p: &m
         bytes: Some(s.nar_size[t as usize]),
         via: None,
         was_there: false,
+        bytes_before: None,
+        bytes_after: None,
     };
     if on != nn {
         p.more.push(top(old, Some(ov), None));
@@ -155,6 +178,8 @@ pub(crate) fn dependencies(s: &crate::store::Snapshot, old: u32, new: u32, p: &m
             brought: listed(v.all),
             bytes: None,
             was_there: false,
+            bytes_before: None,
+            bytes_after: None,
             path: None,
         });
     }
@@ -171,8 +196,30 @@ pub(crate) fn dependencies(s: &crate::store::Snapshot, old: u32, new: u32, p: &m
             bytes: None,
             via: None,
             was_there: false,
+            bytes_before: None,
+            bytes_after: None,
             path: u.path.map(|p| s.full_path(p)),
         }));
+    // Every change, at every depth, with what its name takes before and
+    // after.
+    let sized = |c: &mut crate::update::Change| {
+        let (b, a) = sizes.get(&c.name).copied().unwrap_or_default();
+        (c.bytes_before, c.bytes_after) = (Some(b), Some(a));
+    };
+    for c in p.changes.iter_mut().chain(p.more.iter_mut()) {
+        sized(c);
+        c.brought.iter_mut().for_each(sized);
+    }
+    p.rebuilt_sizes = (p.rebuilt_names.iter())
+        .map(|name| {
+            let (bytes_before, bytes_after) = sizes.get(name).copied().unwrap_or_default();
+            crate::update::Sized {
+                name: name.clone(),
+                bytes_before,
+                bytes_after,
+            }
+        })
+        .collect();
 }
 
 /// The history to look in, by what it is called: "system", "profile" (yours),
@@ -264,6 +311,28 @@ mod tests {
         assert!(p.changes.is_empty());
         assert_eq!(p.rebuild.unwrap().applied, Some(true));
         assert!(Pair::new(system, 1, 99).is_none());
+    }
+
+    #[test]
+    fn sizes_are_what_diff_closures_sums() {
+        let l = crate::fixture::loaded();
+        let h = crate::history::history(&l);
+        let pair = Pair::new(find_profile(&h, None).unwrap(), 1, 2).unwrap();
+        let p = pair.compare(&l);
+        let mut e = crate::explore::Explorer::new(&l.snapshot);
+        let mut all = |g| e.closure(&l.snapshot, pair.target(&l, g)).0;
+        let (before, after) = (all(pair.old), all(pair.new));
+        assert_eq!(p.closure_bytes_before, Some(before));
+        assert_eq!(p.closure_bytes_after, Some(after));
+        assert_eq!(p.closure_delta_bytes, Some(after as i64 - before as i64));
+        assert_eq!(p.rebuilt_sizes.len(), p.rebuilt_names.len());
+        // Every change has its name's sizes.
+        for c in p.changes.iter().chain(&p.more) {
+            let (Some(b), Some(a)) = (c.bytes_before, c.bytes_after) else {
+                panic!("{} has no sizes", c.name);
+            };
+            assert!(b <= before && a <= after, "{}", c.name);
+        }
     }
 
     #[test]

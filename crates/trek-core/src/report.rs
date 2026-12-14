@@ -1848,6 +1848,12 @@ pub struct CompareDoc {
     /// Everything else `nix store diff-closures` lists: what has no
     /// version, and the systems themselves.
     pub more: Vec<crate::update::Change>,
+    /// What each of `rebuilt_names` takes before and after.
+    pub rebuilt_sizes: Vec<crate::update::Sized>,
+    /// What each closure takes in all, and the difference.
+    pub closure_bytes_before: Option<u64>,
+    pub closure_bytes_after: Option<u64>,
+    pub closure_delta_bytes: Option<i64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -1884,6 +1890,10 @@ pub fn compare_doc(l: &Loaded, pair: &crate::compare::Pair) -> CompareDoc {
         rebuilt_names: p.rebuilt_names,
         rebuilt_bytes: p.rebuilt_bytes,
         more: p.more,
+        rebuilt_sizes: p.rebuilt_sizes,
+        closure_bytes_before: p.closure_bytes_before,
+        closure_bytes_after: p.closure_bytes_after,
+        closure_delta_bytes: p.closure_delta_bytes,
     }
 }
 

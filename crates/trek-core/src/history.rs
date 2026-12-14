@@ -508,6 +508,8 @@ pub fn closure_changes(
                     bytes: Some(size(y.or(x))),
                     via: None,
                     was_there: false,
+                    bytes_before: None,
+                    bytes_after: None,
                 });
             }
             continue;
@@ -1209,6 +1211,8 @@ mod tests {
             bytes: None,
             via: None,
             was_there: false,
+            bytes_before: None,
+            bytes_after: None,
         };
         // Someone's own firefox; their git is the system's too.
         p.changes = vec![

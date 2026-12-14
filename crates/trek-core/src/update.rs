@@ -107,6 +107,14 @@ pub struct Check {
     pub targets: Vec<Target>,
 }
 
+/// What a name's paths take in two closures.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Sized {
+    pub name: String,
+    pub bytes_before: u64,
+    pub bytes_after: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Change {
     pub name: String,
@@ -143,6 +151,14 @@ pub struct Change {
     /// New as yours, but on disk already, there for something else.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub was_there: bool,
+    /// What every path of its name takes in the old closure and the new,
+    /// as `nix store diff-closures` sums them: only where both closures
+    /// are known (between generations, and an update worked out whole).
+    /// In an update, what would be built here counts 0 until it is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bytes_before: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bytes_after: Option<u64>,
 }
 
 impl Change {
@@ -205,6 +221,18 @@ pub struct Preview {
     /// lists.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub more: Vec<Change>,
+    /// What each of `rebuilt_names` takes before and after, in that order,
+    /// as for `bytes_before`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rebuilt_sizes: Vec<Sized>,
+    /// What the old closure and the new take in all, where both are known
+    /// (as for `bytes_before`), and the difference.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub closure_bytes_before: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub closure_bytes_after: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub closure_delta_bytes: Option<i64>,
     /// For a flake updated: the inputs that would move, by name.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub inputs: Vec<Moved>,
@@ -1280,6 +1308,8 @@ pub(crate) fn compare(now: &Look, next: &Look, origins: Option<&Origins>) -> Pre
             bytes: None,
             via: None,
             was_there: false,
+            bytes_before: None,
+            bytes_after: None,
             path: None,
         });
     }
@@ -1380,6 +1410,8 @@ mod tests {
             bytes: None,
             via: Some("groff".into()),
             was_there: false,
+            bytes_before: None,
+            bytes_after: None,
             path: None,
         };
         let words = |o, n| c(o, n).via_words().unwrap();
