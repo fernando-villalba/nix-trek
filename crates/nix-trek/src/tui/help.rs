@@ -78,190 +78,88 @@ fn text(title: &str, paras: Vec<String>) -> Topic {
     }
 }
 
-type Keys = &'static [(&'static str, &'static str)];
-
-/// What a page is for, and the keys that matter on it. `nixos`: whether
-/// the machine is NixOS, so has the config page and a config to read.
-fn page(view: &View, nixos: bool) -> (&'static str, &'static str, Keys) {
-    const DOWN: (&str, &str) = ("⏎", "what it needs");
-    const WHY: (&str, &str) = ("w", "why it's here");
-    const BACK: (&str, &str) = ("esc", "back");
+/// What a page is called and is for; its keys are `keys::page_keys`.
+/// `nixos`: whether the machine is NixOS, so has a config to read.
+fn page(view: &View, nixos: bool) -> (&'static str, &'static str) {
     const HOME: &str = "How this machine is doing. The map is everything Nix has stored: the \
                         bigger the box, the more space it takes, and its colour says whether \
                         anything needs it.";
     match view {
-        View::Home if nixos => (
-            "home",
-            HOME,
-            &[
-                ("↑↓", "choose something"),
-                ("⏎", "see more about it"),
-                ("1-5", "the pages"),
-                ("s", "search"),
-            ],
-        ),
-        View::Home => (
-            "home",
-            HOME,
-            &[
-                ("↑↓", "choose something"),
-                ("⏎", "see more about it"),
-                ("1-4", "the pages"),
-                ("s", "search"),
-            ],
-        ),
+        View::Home => ("home", HOME),
         View::Installed if nixos => (
             "installed",
             "The packages on this machine, and who asked for each: you, or NixOS by itself.",
-            &[
-                DOWN,
-                WHY,
-                ("/", "filter: by name, or by file or setting"),
-                ("o", "sort by name, size or where it comes from"),
-                ("b", "what building it takes"),
-                ("r", "read your config again"),
-            ],
         ),
         // No NixOS config, so nobody to tell apart: the profiles say it.
         View::Installed => (
             "installed",
             "The packages on this machine, by the profile each is installed in.",
-            &[
-                DOWN,
-                WHY,
-                ("/", "filter by name"),
-                ("o", "sort by name, size or where it comes from"),
-                ("b", "what building it takes"),
-            ],
         ),
         View::Space => (
             "space",
             "What is taking up room, and what could go. Each row is space kept for one \
              reason, and together they add up to the whole store.",
-            &[
-                ("⏎", "open a row"),
-                ("x", "clean up"),
-                ("c", "the Nix command for it"),
-            ],
         ),
         View::Generations => (
             "generations",
             "The saved versions of your system and profiles, newest first. These are what \
              you can go back to. \"Next\" is the one an update would make.",
-            &[
-                DOWN,
-                ("c", "how to go back to it"),
-                (
-                    "d",
-                    "compare it with another: ⏎ takes the one picked for you",
-                ),
-                ("f", "what removing it would free"),
-                ("x", "tick it for a cleanup"),
-                ("/", "filter: by number, or by a package that changed"),
-                WHY,
-            ],
         ),
         View::AllRoots | View::Category(_) => (
             "roots",
             "The things telling Nix what to keep, with what you would get back by removing \
              each one.",
-            &[DOWN, ("f", "what removing it would free"), WHY],
         ),
         View::Group(..) => (
             "kept together",
             "Space several roots keep together. It can only go once all of them do.",
-            &[DOWN, WHY, BACK],
         ),
         View::Shared => (
             "shared",
             "Things more than one kind of root keeps, so removing one kind frees none of it.",
-            &[DOWN, WHY, BACK],
         ),
         View::Next => (
             "next",
             "The generation you would get, before you make it: with the edits you made to your \
              config, or with a newer nixpkgs.",
-            &[
-                ("⏎", "see what one would change"),
-                ("c", "the commands to do it"),
-                BACK,
-            ],
         ),
         View::Compare(..) => (
             "two generations",
             "What differs between them: packages, and for a system its services and files.",
-            &[DOWN, ("c", "the Nix command for it"), BACK],
         ),
         View::Config => (
             "config",
             "What your NixOS config sets, file by file, in the order it's written. It reads \
              your files; it never changes them.",
-            &[
-                ("⏎ →", "open a heading (▸) or a long list; ← closes it"),
-                ("e", "open them all, or close them all"),
-                ("/", "filter: by setting or file"),
-                ("c", "edit the file, or read more about the setting"),
-                ("y", "copy the setting's name"),
-                ("r", "read your files again (it notices edits by itself)"),
-            ],
         ),
         View::Cleanup => (
             "clean up",
             "What a cleanup would delete, and what else you could let go. Nothing happens \
              until you have seen every command and said yes.",
-            &[
-                ("⏎", "tick a generation, a group or a project, or not"),
-                ("space", "tick or untick"),
-                ("a", "tick every older generation"),
-                ("x", "clean up (it asks first)"),
-            ],
         ),
         View::Garbage => (
             "garbage",
             "What nothing needs any more. A cleanup deletes it.",
-            &[DOWN, WHY, BACK],
         ),
         View::Frees(_) => (
             "what removing it frees",
             "Everything a cleanup could delete if this root were gone.",
-            &[DOWN, WHY, BACK],
         ),
         View::Why(_) => (
             "why it's here",
             "The roots that keep this, the shortest way from one of them to it, and what \
              uses it directly.",
-            &[DOWN, WHY, BACK],
         ),
-        View::Needs(_) | View::NeedsAll(_) => (
-            "what it needs",
-            "What this needs in order to run.",
-            &[
-                ("⏎", "go down a level"),
-                ("a", "switch between direct and all needs"),
-                ("b", "what building it takes"),
-                WHY,
-            ],
-        ),
+        View::Needs(_) | View::NeedsAll(_) => ("what it needs", "What this needs in order to run."),
         View::Build(..) => (
             "what building it takes",
             "What Nix would use to build this from scratch, and which parts are already \
              here.",
-            &[
-                ("⏎", "go down a level"),
-                ("a", "direct, or all the way down"),
-                BACK,
-            ],
         ),
         View::Search(_) => (
             "search",
             "By name, by command, or by what something is for. First what you have, then all \
              of nixpkgs: the packages Nix can install.",
-            &[
-                ("⏎", "what it needs, or how to get it"),
-                ("s", "change the search"),
-                ("u", "get the latest list of nixpkgs"),
-                BACK,
-            ],
         ),
     }
 }
@@ -692,6 +590,20 @@ fn kept_or_used() -> Topic {
     )
 }
 
+/// What nix-trek is, what it will and won't do, and where to start: the
+/// top of help. `home`: help was opened on home, where the start is.
+fn intro(home: bool) -> String {
+    let start = match home {
+        true => "Start with the ▲ lines below: what's worth a look.",
+        false => "Start on home (1): its ▲ lines are what's worth a look.",
+    };
+    format!(
+        "nix-trek shows what Nix keeps on this machine, why, and what could go. Looking \
+         deletes nothing: only a cleanup you confirm (x) does, and it never switches your \
+         system. {start}"
+    )
+}
+
 /// The keys' column.
 const KEY_WIDTH: usize = 11;
 
@@ -933,21 +845,37 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
     let rebuild = commands::rebuild("switch", app.config.as_ref(), app.machine());
     let rebuild = format!("sudo {rebuild}");
     let (topics, about_nix) = topics(&t, app.data.as_deref(), &app.history, &view, &rebuild);
+    let nixos = app.data.as_ref().is_none_or(|d| d.system.nixos);
+    let keys = super::keys::page_keys(app, area.width, true);
     let Some(h) = &mut app.help else { return };
     h.open.resize(topics.len(), false);
     h.selected = h.selected.min(topics.len().saturating_sub(1));
 
     let w = 76.min(area.width.saturating_sub(4));
     let inner = w.saturating_sub(4) as usize;
-    let nixos = app.data.as_ref().is_none_or(|d| d.system.nixos);
-    let (title, about, keys) = page(&view, nixos);
-    let mut lines: Vec<Line> = wrap(about, inner).into_iter().map(Line::from).collect();
+    let (title, about) = page(&view, nixos);
+    // What nix-trek is, and that looking changes nothing: first, on every
+    // page, for whoever opened help to find out.
+    let mut lines: Vec<Line> = wrap(&intro(view == View::Home), inner)
+        .into_iter()
+        .map(Line::from)
+        .collect();
     lines.push(Line::from(""));
-    // What a key does goes on under itself, not under the keys.
+    lines.push(Line::from(Span::styled(
+        format!("this page: {title}"),
+        t.heading(),
+    )));
+    lines.extend(wrap(about, inner).into_iter().map(Line::from));
+    lines.push(Line::from(""));
+    // Every key this page has, from the same table as the key bar. What a
+    // key does goes on under itself, not under the keys.
     let wrap_line = super::inspector::wrap_line;
+    // Moving, help and quitting go without saying (and are under "All keys").
+    let said = |k: &&super::keys::Key| !matches!(k.key, "↑↓" | "?" | "q");
     lines.extend(
         keys.iter()
-            .flat_map(|(k, v)| wrap_line(key_line(&t, k, v), inner, KEY_WIDTH)),
+            .filter(said)
+            .flat_map(|k| wrap_line(key_line(&t, k.key, &k.help), inner, KEY_WIDTH)),
     );
     h.spans.clear();
     for (i, topic) in topics.into_iter().enumerate() {

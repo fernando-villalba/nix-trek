@@ -9,6 +9,7 @@ mod find;
 mod help;
 mod home;
 mod inspector;
+mod keys;
 mod lists;
 mod map;
 mod menu;
@@ -2642,7 +2643,7 @@ mod tests {
             assert!(!s.lines().next().unwrap().contains("could"), "{s}");
         }
         press(&mut a, KeyCode::Char('?'));
-        let s = render(&mut a, 100, 30);
+        let s = render(&mut a, 100, 45);
         assert!(
             !s.contains("new to Nix?") && s.contains("about nix-trek"),
             "{s}"
@@ -5097,7 +5098,8 @@ mod tests {
             press(&mut a, KeyCode::Up);
             render(&mut a, 70, 18);
         }
-        assert!(render(&mut a, 70, 18).contains("What is taking up room"));
+        // Back at the top: what nix-trek is, then this page.
+        assert!(render(&mut a, 70, 18).contains("nix-trek shows what Nix keeps"));
         press(&mut a, KeyCode::Esc);
         assert!(a.help.is_none());
         // Another page, another help.
@@ -5106,6 +5108,32 @@ mod tests {
         let s = render(&mut a, 130, 40);
         assert!(s.contains("help: generations"), "{s}");
         assert!(s.contains("How do I go back?"), "{s}");
+    }
+
+    #[test]
+    fn help_lists_every_key_the_page_has() {
+        let mut a = app();
+        // Home: what nix-trek is and where to start, then its keys.
+        press(&mut a, KeyCode::Char('1'));
+        press(&mut a, KeyCode::Char('?'));
+        let s = render(&mut a, 100, 45);
+        assert!(s.contains("Looking deletes nothing"), "{s}");
+        assert!(s.contains("Start with the ▲ lines"), "{s}");
+        assert!(s.contains("1-5 tab"), "{s}");
+        press(&mut a, KeyCode::Esc);
+        // Generations: every key the bar can show there, even those the
+        // selected row doesn't take, and those it has no room for.
+        press(&mut a, KeyCode::Char('3'));
+        let bar = keys::bar(&a, 60);
+        let every = keys::page_keys(&a, 60, true);
+        assert!(bar.len() < every.len());
+        for k in ["d", "f", "x", "/", "c", "w", "m", "r"] {
+            assert!(every.iter().any(|e| e.key == k), "{k}: {every:?}");
+        }
+        press(&mut a, KeyCode::Char('?'));
+        let s = render(&mut a, 130, 60);
+        assert!(s.contains("compare it with another"), "{s}");
+        assert!(s.contains("hide the map"), "{s}");
     }
 
     /// Every topic of the help on page `tab`, opened.

@@ -1565,8 +1565,13 @@ impl App {
 
     /// The store path the selection stands for: a path, or a root's target.
     pub fn selected_path(&self) -> Option<u32> {
+        self.path_of(self.selected_row()?)
+    }
+
+    /// The store path a row stands for.
+    pub fn path_of(&self, row: &Row) -> Option<u32> {
         let d = self.data.as_ref()?;
-        match self.selected_row()? {
+        match row {
             // Not one of the installed packages: its own path, when known.
             Row::Change(i, None) => d.snapshot.lookup(self.change(*i)?.path.as_deref()?),
             Row::Brought(i, j) => d
@@ -1631,8 +1636,13 @@ impl App {
     /// The root target `f` would show what removing frees: a selected root,
     /// or a selected path that a root points at.
     fn frees_target(&self) -> Option<u32> {
+        self.frees_target_of(self.selected_row()?)
+    }
+
+    /// The root target a row stands for, if any.
+    pub fn frees_target_of(&self, row: &Row) -> Option<u32> {
         let d = self.data.as_ref()?;
-        match self.selected_row()? {
+        match row {
             Row::Holder(h) | Row::Gen(GenRow { holder: h, .. }) => {
                 Some(d.analysis.holders[*h].target)
             }
@@ -1684,7 +1694,12 @@ impl App {
     /// Whether `b` has somewhere new to go: the selection's recipe is here,
     /// and Enter wouldn't open the same page.
     pub fn can_build(&self) -> bool {
-        match (&self.data, self.selected_path()) {
+        self.selected_row().is_some_and(|r| self.builds(r))
+    }
+
+    /// Whether `b` on this row has somewhere new to go.
+    pub fn builds(&self, row: &Row) -> bool {
+        match (&self.data, self.path_of(row)) {
             (Some(d), Some(p)) => {
                 !build::is_recipe(&d.snapshot, p) && build::recipe(&d.snapshot, p).is_some()
             }

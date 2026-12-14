@@ -945,10 +945,21 @@ can look for it.
 - Copies of nixpkgs in the store are named `nixpkgs-25.11` rather than
   Nix's `source` or `nixos-25.11…`; the inspector gives the real name.
 
-**Help (`?`)** belongs to the page: what it shows, the keys that matter on
-it, then questions a newcomer would have ("What's a root?"), closed until
-opened. Answers use this machine's own numbers ("You have 118"). Symbols,
-every key, and what nix-trek can't see come last.
+**Help (`?`)** starts with what nix-trek is, that looking deletes nothing
+(only a cleanup you confirm does, and it never switches your system), and
+where to start. Then the page: what it shows and every key it has, then
+questions a newcomer would have ("What's a root?"), closed until opened.
+Answers use this machine's own numbers ("You have 118"). Symbols, every
+key, and what nix-trek can't see come last.
+
+- **One table of keys per page** (`tui/keys.rs`, 2026-12-14) feeds both the
+  key bar and help, so they can't disagree. Each key has a word or two for
+  the bar and a line for help, and says whether it works on the selected
+  row: the bar shows only those, as many as fit (the least used go first);
+  help lists every key the page has, also those for other rows ("on a root
+  or a generation") and those the bar had no room for. Reviewers found
+  keys that worked but neither the bar nor help named (`m` at 100x30, `f`
+  on installed).
 
 The sections below are the original sketches, kept for the parts still to
 come.
