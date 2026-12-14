@@ -1139,7 +1139,7 @@ pub fn elsewhere_row(t: &Theme, p: &Preview, open: bool, w: usize) -> Line<'stat
     let said = format!("{} more store changes, without versions", p.more.len());
     Line::from(vec![
         Span::styled(if open { "  ▾ " } else { "  ▸ " }, t.accent()),
-        Span::raw(ellipsize(&said, w.saturating_sub(4))),
+        Span::raw(trek_core::format::cut_words(&said, w.saturating_sub(4))),
     ])
 }
 

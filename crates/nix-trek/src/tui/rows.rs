@@ -744,7 +744,7 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, at: usize) -> Line<'a> {
             let open = cx.app.folds.contains(&fold);
             Line::from(vec![
                 Span::styled(if open { "  ▾ " } else { "  ▸ " }, t.accent()),
-                Span::raw(ellipsize(n, cx.w.saturating_sub(4))),
+                Span::raw(trek_core::format::cut_words(n, cx.w.saturating_sub(4))),
             ])
         }
         Row::RebuiltOne(n) => {
