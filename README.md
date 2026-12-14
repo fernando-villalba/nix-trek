@@ -1,97 +1,195 @@
 # nix-trek
 
-See what is on your Nix system, why it is there, and what removing it would
-free.
-
-![nix-trek's home page: a map of the Nix store, the generations, and its status](docs/home.png)
-
-Nix knows everything shown here, but spreads it across a dozen commands
-with different vocabularies. nix-trek puts it in one place:
-
-- **Sizes that add up.** Every path in the store is in exactly one row:
-  kept by one kind of root, shared, or garbage. The rows sum to the store.
-- **What a root frees alone.** Removing system generation 2 frees 2 MiB,
-  not the 998 MiB its closure weighs, because generation 3 shares the rest.
-- **What you asked for.** Which packages your config lists, which a setting
-  like `programs.git.enable` brought, and which came with NixOS; and what
-  you changed in your config but haven't applied yet.
-- **Why something is kept.** Select any path to see the roots holding it
-  and what uses it directly, one level at a time.
-- **See an update before you make it.** On NixOS, Generations has one more
-  at the top, "next": which packages an update would change, or a newer
-  release. Nothing is built or installed to find out.
-- **Search everything.** `s` looks in your store and in all of nixpkgs: by
-  name, by command (`pg_isready` is in `postgresql`) or by purpose. Then
-  it gives you the command to try it, install it or add it to your config.
-- **The Nix command behind every view**, one key away (`c`). Where Nix has no command for it, nix-trek says so.
-
-- **Safe cleanup.** Tick the old generations you can do without and see
-  exactly what would go, and how much space that frees, before anything is
-  deleted. The system you are running, and the one you booted, can't be
-  ticked. On NixOS it also refreshes the boot menu, so it never offers a
-  system that is gone.
-
-Apart from a cleanup, nix-trek only reads. A cleanup runs Nix's own
-commands, which it shows you first; nix-trek never writes to the store or
-its database itself.
-
-## Use it
+nix-trek tells you where your disk went, what you can safely delete, and
+what an update will change on your Nix system. It's a full-screen terminal
+app, and every answer in it is also a command, in text or JSON.
 
 ```sh
-nix run github:fernando-villalba/nix-trek            # the full-screen app
-nix run github:fernando-villalba/nix-trek -- status  # one screen of text
+nix run github:fernando-villalba/nix-trek
 ```
+
+![Home: the store as a map, garbage in red, the generations and what's installed](docs/home.png)
+
+## What it shows
+
+**Where the space went.** Every path in the store is counted once: kept by
+one kind of root (your system's generations, a profile, a project's
+`result` link, a running program), shared by several, or garbage. The rows
+add up to the store's size. On a 6.4 GiB test machine: 1.4 GiB kept only
+by build results, 757 MiB only by system generations, 856 MiB shared,
+3.2 GiB garbage, and the rest small.
+
+![Space: what each kind of root keeps, adding up to the store](docs/space.png)
+
+**What deleting something would free.** A generation's closure can weigh
+gigabytes and still free almost nothing, because the next generation
+shares most of it. nix-trek says what each root frees on its own, and
+what a set of them frees together. On the same machine, system generation
+6 weighs 1.1 GiB with everything it needs, and deleting it frees 2.1 MiB.
+
+**Why a path is still here.** Pick any path and see the roots that keep it,
+the shortest route from one, and what uses it directly, one level at a
+time.
+
+**What an update would change, before you make it.** On NixOS the
+generations page has one more at the top, "next": which packages would
+change, what's new, what goes, and what it would download or build.
+Nothing is built or installed to find out.
+
+![Comparing two generations: what changed, with each change's size](docs/compare.png)
+
+**A cleanup you can check first.** Tick the generations and project builds
+you can do without. nix-trek shows what would go, how much that frees, and
+the exact commands it will run, and asks before running them. The system
+you're running and the one you booted can't be ticked. On NixOS it
+refreshes the boot menu too, so it never offers a system that's gone.
+
+![The cleanup page: old generations, grouped, with what they free](docs/cleanup.png)
+
+**Who asked for each package.** On NixOS: which packages your config lists,
+which a setting like `programs.git.enable` brought, and which came with
+NixOS. The config page shows what each of your files sets.
+
+**Search.** `s` looks in your store and all of nixpkgs, by name, by command
+(`pg_isready` is in `postgresql`) or by what it does, and gives the command
+to try it, install it or add it to your config.
+
+**The Nix command behind each view.** `c` shows it, explains each part,
+and copies it. Where Nix has no command for something, nix-trek says so.
+
+## Safe to run
+
+nix-trek only reads. It opens Nix's database read-only and asks Nix's own
+commands for the rest. The one thing that changes anything is a cleanup
+(`x` in the app, `nix-trek cleanup` on the command line): it shows every
+`nix` command it will run, and runs nothing until you say yes. nix-trek
+never writes to the store or its database itself. See
+[SECURITY.md](SECURITY.md) for exactly what a cleanup runs.
+
+## Install
+
+Try it without installing:
+
+```sh
+nix run github:fernando-villalba/nix-trek               # the app
+nix run github:fernando-villalba/nix-trek -- status     # one screen of text
+```
+
+Install it in your profile:
+
+```sh
+nix profile install github:fernando-villalba/nix-trek
+```
+
+Or add the flake to your NixOS or nix-darwin config and put
+`inputs.nix-trek.packages.${pkgs.stdenv.hostPlatform.system}.default` in
+`environment.systemPackages`.
+
+On a slow machine, `nix run github:fernando-villalba/nix-trek#quick` builds
+sooner (no link-time optimisation, tests skipped).
+
+Installing this way needs `nix-command` and flakes turned on.
+
+## Where it runs
+
+| | NixOS | macOS (plain Nix or nix-darwin) | Nix on another Linux |
+|---|---|---|---|
+| store, sizes, roots, garbage, why, cleanup | yes | yes | yes |
+| profiles' generations, compare, going back | yes | yes | yes |
+| search nixpkgs | yes | yes | yes |
+| system generations | yes, and how to go back to one | nix-darwin's are listed, with no command to go back | none |
+| who asked for each package, the config page | yes | no | no |
+| update preview | yes | no | no |
+| boot menu refreshed after a cleanup | yes | none to refresh | none to refresh |
+| naming running programs (`--sudo`) | yes | no: Nix doesn't name them, even to root | yes |
+
+The flake builds for x86_64-linux, aarch64-linux and aarch64-darwin. On
+macOS, Nix finds what's in use from open files only, so what an open `nix
+shell` or `nix develop` only has on its `PATH` counts as garbage there.
+Close those before a cleanup; nix-trek says so on macOS.
+
+## The app
+
+`1` home, `2` installed, `3` generations, `4` space. Then:
+
+| Key | Does |
+|---|---|
+| ⏎ | open: what the selection needs, one level down |
+| `w` | why is it here |
+| `f` | what removing this root would free |
+| `d` | compare two generations |
+| `x` | clean up |
+| `/` `o` | filter and sort the list |
+| `s` | search your store and nixpkgs |
+| `c` | the Nix commands for what you're looking at |
+| `?` | explain this page, with your system's numbers |
+
+The key bar shows only the keys that work on the selected row.
+
+## Commands
+
+Every view is also a command:
 
 | Command | Answers |
 |---|---|
-| `nix-trek` | the full-screen app |
 | `nix-trek status` | how big is the store, what is garbage, is a reboot pending |
-| `nix-trek installed` | what is installed, and who asked for it: you, or NixOS by itself |
-| `nix-trek find <words>` | which package is it, and how do I get it? (`--update` gets the latest list of nixpkgs) |
-| `nix-trek compare 3 5` | what differs between two generations (`compare profile 3 5`: your own profile's) |
-| `nix-trek preview` | what an update would change, without making it (`--release`: the newest NixOS; `--unstable`: unstable; `--rebuild`: just your own edits; `--no-cost`: skip what to download and compile, quicker) |
-| `nix-trek cleanup` | what a cleanup would delete; it asks before doing it (`--projects`: also what your projects built; `--older-than 30d`: old generations too) |
-| `nix-trek roots` | every GC root and what it frees alone |
-| `nix-trek shared` | space several roots keep together, grouped by exactly which roots |
-| `nix-trek paths` | every store path, biggest first, and what keeps it (`--garbage`: only what gc would delete; `--top 20`: the 20 biggest) |
-| `nix-trek why <path or name>` | why it's here: every root that keeps it, the shortest route from one, what uses it |
+| `nix-trek installed` | what is installed, and who asked for it |
+| `nix-trek find <words>` | which package is it, and how do I get it |
+| `nix-trek compare 3 5` | what differs between two generations (`compare profile 3 5`: a profile's) |
+| `nix-trek preview` | what an update would change, without making it (NixOS) |
+| `nix-trek cleanup` | what a cleanup would delete; asks before doing it |
+| `nix-trek roots` | every GC root, and what it frees alone |
+| `nix-trek shared` | space several roots keep together, grouped by which roots |
+| `nix-trek paths` | every store path, biggest first, and what keeps it |
+| `nix-trek why <path or name>` | every root that keeps it, the shortest route, what uses it |
 | `nix-trek needs <path or name>` | what it needs directly, and what only each dependency brings in |
 | `nix-trek closure <path or name>` | everything it needs, at every level |
-| `nix-trek needs --build <path or name>` | what it takes to *build* it, rather than run it (also `closure --build`) |
-| `nix-trek impact <path or name>` | what keeps this alive, and what would removing that free |
+| `nix-trek impact <path or name>` | what keeps it alive, and what removing that would free |
 | `nix-trek config` | what each file of your NixOS config sets |
-| `nix-trek settings` | nix-trek's own settings and where each came from |
+| `nix-trek settings` | nix-trek's own settings, and where each came from |
 
-Every command but `--help` and `--version` takes `--json` (a stable,
-versioned format; see [docs/json.md](docs/json.md)). `status --json
---watch` prints a new line whenever the store changes, for desktop
-widgets. Piped output is plain tab-separated text.
+`nix-trek --help` lists every flag: `preview --release` for the newest NixOS
+release, `cleanup --older-than 30d`, `paths --garbage --top 20`, and more.
 
-In the app: Enter shows what the selection needs (keep going down), `w`
-asks why it's here, `x` cleans up, `f` lists what removing a root would free, `/` filters the list on screen, `o` sorts it, `s` searches your store and nixpkgs, and `c`
-lists the Nix commands for what you're looking at, each explained, ready to copy.
-Space leads to every root, and to the sharing map: space several roots keep
-together, grouped by exactly which roots. `?` explains the page you are on, and Nix
-itself, using your own system's numbers. The key bar shows only the keys that work on the
-selected row.
+```
+$ nix-trek compare 6 7
+system, from 6 to 7 (current)
+in all: 1.1 GiB → 1.1 GiB (+64.2 KiB)
+packages
+  + cowsay-quiet  16.6 KiB
+      1 more it needs, 46.9 KiB
+      + cowsay        3.8.4, 46.9 KiB
+rebuilt at the same version: 1 package, 9.4 KiB new
+  dbus
+services
+  ~ dbus.service
+files in /etc
+  ~ dbus-1
+  ~ systemd/user
+  ~ terminfo
+```
 
-Nix hides from normal users which running program holds a path. Pass
-`--sudo` (or "name hidden programs" in the app's list of roots) to name them: only `nix-store --gc
---print-roots` runs elevated, never nix-trek itself. On Linux only: on macOS
-Nix doesn't name them even to root.
+## For scripts and agents
 
-Searching nixpkgs takes a list of what is in it, which nix-trek downloads
-(12 MB, with `curl`) from channels.nixos.org when you ask it to, and offers
-again after a week. With it comes, from github.com (nix-community's
-nix-index-database), which commands each package gives you.
-Opening "next" asks channels.nixos.org what the latest nixpkgs is, and a
-preview has Nix download it, then asks its binary cache (cache.nixos.org,
-usually) what is ready-made there and what each of those refers to
-(`--no-cost` skips that). Reading your config
-lets Nix download what it needs that isn't on this machine yet, as a
-rebuild would. Nothing else goes over the network.
+Every command takes `--json`. The documents are a public, versioned
+contract, described in [docs/json.md](docs/json.md): sizes in bytes, times
+in Unix seconds, the same words as the screen, and an explicit `limits`
+list when nix-trek couldn't see something (hidden roots, a missing
+database) rather than a confident wrong answer. Errors are JSON too, with
+exit code 1 for "couldn't answer" and 2 for a usage error.
 
-### Settings
+```sh
+nix-trek status --json | jq '.store.garbage_bytes'
+nix-trek roots --json | jq -r '.holders[] | select(.frees_alone_bytes > 1e9) | .description'
+```
+
+`status --json --watch` prints a new line whenever the store, the roots or
+a profile changes, for a status-bar widget.
+
+Piped, without `--json`, the output is plain tab-separated text with raw
+byte counts, ready for `sort`, `awk` and `cut`.
+
+## Settings
 
 | Setting | Flag | Variable | Values |
 |---|---|---|---|
@@ -100,49 +198,75 @@ rebuild would. Nothing else goes over the network.
 | database | `--db` | `NIX_TREK_DB` | a path |
 | your NixOS flake | `--flake` | `NIX_TREK_FLAKE` | `folder` or `folder#name`; empty: /etc/nixos |
 
-Precedence: flag, then variable, then `$XDG_CONFIG_HOME/nix-trek/config.toml`
-(`key = value` lines, optional), then default. `NO_COLOR` is respected.
+A flag wins over a variable, which wins over the optional config file,
+`~/.config/nix-trek/config.toml` (or under `$XDG_CONFIG_HOME`), with
+`key = value` lines such as `flake = "~/nixos"`.
+`NO_COLOR` is respected. `nix-trek settings` shows where each value came
+from.
+
+## What goes over the network
+
+Nothing, unless you ask for something that needs it:
+
+- **Searching nixpkgs** needs a list of what's in it: 12 MB from
+  channels.nixos.org, downloaded with `curl` when you ask, and offered
+  again after a week. Which commands each package gives you comes from
+  nix-community's nix-index-database on github.com.
+- **The update preview** asks channels.nixos.org what the latest nixpkgs
+  is, has Nix download it, then asks your binary cache what's ready-made
+  there (`--no-cost` skips that part).
+- **Reading your NixOS config** lets Nix fetch what the config needs and
+  isn't on the machine yet, as a rebuild would.
 
 ## How it works
 
-- **The store graph** comes from Nix's own SQLite database, opened
-  read-only: the whole store in milliseconds. If the database is missing,
-  unreadable or has an unknown schema, nix-trek falls back to `nix
-  path-info --all --json` and says it is in slow mode.
-- **GC roots** come from `nix-store --gc --print-roots`, exactly the set
-  gc uses.
-- **Liveness follows gc's rules**, including `keep-derivations` and
-  `keep-outputs`. A test checks that nix-trek's garbage set matches `nix-store
-  --gc --print-dead` exactly.
-- **"Frees alone"** is a dominator tree: a path is freed by removing a
-  root exactly when every route to it passes through that root.
+- **The store graph** comes from Nix's SQLite database, opened read-only.
+  If that can't be read, nix-trek falls back to `nix path-info --all
+  --json` and says it's in slow mode.
+- **GC roots** come from `nix-store --gc --print-roots`, the same list gc
+  uses.
+- **What's garbage** follows gc's rules, `keep-derivations` and
+  `keep-outputs` included. A test checks that nix-trek's garbage is
+  exactly what `nix-store --gc --print-dead` lists.
+- **What a root frees alone** comes from a dominator tree: removing a root
+  frees a path exactly when every route to that path passes through it.
 
-Measured on a synthetic 100,000-path store: database read 87 ms, analysis
-68 ms, 37 MiB peak memory. Listing GC roots is Nix's part and takes
-40–300 ms depending on the platform; the app draws before it finishes.
+On a synthetic store of 100,000 paths, reading the database takes 87 ms
+and the analysis 68 ms, in 37 MiB of memory. Listing the GC roots is Nix's
+part, 40 to 300 ms depending on the platform; the app draws before it
+finishes.
 
-## Develop
+## FAQ
 
-```sh
-nix develop                 # Rust toolchain
-cargo run                   # the app
-cargo run -- status         # the CLI
-scripts/check.sh            # format, lints, all tests, on the Mac and the dev VM
-```
+**Is it safe to run on my machine?** Yes. Everything but a cleanup only
+reads, and a cleanup shows its commands and asks first.
 
-| Path | What |
-|---|---|
-| `crates/trek-core` | the query engine: store snapshot, roots, analysis, JSON documents |
-| `crates/nix-trek` | the binary: CLI text output, settings, the TUI |
-| `crates/trek-core/tests/live_store.rs` | checks against the real store: nix-trek must agree with Nix |
-| `crates/trek-core/examples/bench.rs` | `cargo run --release -p trek-core --example bench -- 100000` |
-| `scripts/vm.sh` | run a command in the dev VM |
-| `scripts/seed.sh` | give a fresh dev VM some history: generations, results, garbage paths |
-| `DESIGN.md` | the product design |
+**Why does it say some roots are hidden?** Nix doesn't tell normal users
+which running program keeps a path. On Linux, `--sudo` (or "name hidden
+programs" in the app's list of roots) runs `sudo nix-store --gc
+--print-roots` and nothing else as root. The sizes are right either way;
+only the names are missing.
 
-`NIX_TREK_SNAPSHOT=120x40 NIX_TREK_KEYS="enter,down,print" nix-trek`
-renders the app as text without a terminal, for reviews and tests.
-`NIX_TREK_TIMINGS=1` prints how long each phase took.
+**Does it work with flakes? Channels? Home Manager?** Yes to all three. It
+finds a flake-based NixOS config in /etc/nixos or where `--flake` points,
+and a channels one where `nixos-rebuild` would. Home Manager as a NixOS
+module is read with the rest of the config; standalone Home Manager's
+generations show as a profile.
+
+**Why is its number different from `du -sh /nix/store`?** nix-trek adds up
+the sizes Nix records for each path. With `auto-optimise-store`, identical
+files are hard-linked and take disk space once, so the disk holds less
+than the sum. nix-trek says when that's the case.
+
+**Does it need root?** No. Only the Nix command that names running
+programs needs root, and `--sudo` runs just that one. Running the whole app
+with sudo works too: it says so on screen, and writes no files while it's
+root.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). The design, and why it is the way
+it is, is in [DESIGN.md](DESIGN.md).
 
 ## License
 
