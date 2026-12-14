@@ -901,8 +901,8 @@ fn release_name(t: &Target) -> String {
 }
 
 /// What reading another nixpkgs may download: its source, compressed
-/// (32 MB from channels.nixos.org, 44 MB from GitHub, in 2026). In MiB,
-/// as every other size: one unit family.
+/// (about 32 MB from channels.nixos.org, 44 MB from GitHub). In MiB, as
+/// every other size: one unit family.
 const NIXPKGS_DOWNLOAD: &str = "43 MiB";
 const NIXPKGS_BYTES: u64 = 43 << 20;
 

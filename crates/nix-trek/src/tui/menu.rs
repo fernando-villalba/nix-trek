@@ -161,9 +161,9 @@ pub(super) fn page_shown(d: &Loaded, view: &View, route: Option<(u32, bool)>) ->
     })
 }
 
-/// The `c` menu: the selection's commands (why, needs, size, roots), the
-/// page's command, and the same answers from nix-trek. The first is what
-/// `c` copied before the menu existed, so `c c` still copies it.
+/// The `c` menu: going to the selected generation, the selection's
+/// commands (why, needs, size, roots), the page's own, and the same
+/// answers from nix-trek.
 pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
     if app.found().is_some() {
         return app.ways_menu();
