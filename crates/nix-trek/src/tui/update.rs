@@ -712,7 +712,12 @@ pub fn changes_and(
     let here = |c: &Change| {
         let mut items = places.clone().flat_map(|p| &p.items);
         let is = |i: &&Item| match past {
-            true => c.new.as_deref() == Some(i.version.as_str()),
+            // A store name without a version (cowsay-quiet) can't say
+            // which one it is: the name has to do.
+            true => match c.new.as_deref() {
+                Some("") => true,
+                v => v == Some(i.version.as_str()),
+            },
             false => c.old.is_some(),
         };
         items
