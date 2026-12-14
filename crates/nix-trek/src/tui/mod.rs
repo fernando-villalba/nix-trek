@@ -405,7 +405,7 @@ fn on_key(app: &mut App, k: KeyEvent) {
     if other && !(ctrl && k.code == KeyCode::Char('c')) {
         return;
     }
-    // A message lasts until the next key, if not its 2.5 s: it never sits
+    // A message lasts until the next key, if not its `TOAST`: it never sits
     // over what you've moved on to.
     app.toast = None;
     if app.cleaning.is_some() {

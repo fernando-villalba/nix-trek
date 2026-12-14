@@ -697,8 +697,7 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
         f.render_widget(Paragraph::new(Line::from(spans)), area);
         return;
     }
-    // Only the keys that work on the selected row: a key that would just
-    // say "select a root" is left out.
+    // Picking a generation to compare with: only that.
     if let Some((profile, g)) = app.picked() {
         // The one the cursor is on, named: that's what ⏎ takes.
         let with = app.generation_row().filter(|r| r.profile == profile);
@@ -719,6 +718,8 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
         f.render_widget(Paragraph::new(Line::from(spans)), area);
         return;
     }
+    // Only the keys that work on the selected row: a key that would just
+    // say "select a root" is left out.
     let keys = super::keys::bar(app, area.width);
     let mut spans = vec![Span::raw(" ")];
     for (k, v) in keys {

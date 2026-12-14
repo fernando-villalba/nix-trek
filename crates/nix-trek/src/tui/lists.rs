@@ -101,7 +101,7 @@ pub(super) fn find_group_label(d: &Loaded, names: &[String], running: bool) -> S
     s
 }
 
-/// Sharing groups the roots tab lists before saying "and N more".
+/// Sharing groups the every-root page lists before saying "and N more".
 pub(super) const GROUPS_SHOWN: usize = 200;
 
 /// The limit that asks for every row: a filter looks among all of them.

@@ -114,7 +114,7 @@ pub enum View {
     /// What it takes to build a path: what its recipe uses, directly or
     /// (true) at every level.
     Build(String, bool),
-    /// Store paths whose name contains the text.
+    /// Store paths, and packages of nixpkgs, whose name has the text.
     Search(String),
     /// One sharing group: the roots that keep it and its paths. Named by
     /// its roots' target base names (running programs aside) and whether
@@ -644,7 +644,7 @@ pub struct App {
     pub list_error: Option<String>,
     /// The search page shows every store path it found.
     pub all_found: bool,
-    /// The search on screen as it was before it was changed (`/`), and
+    /// The search on screen as it was before it was changed (`s`), and
     /// whether it showed every path: esc puts it back.
     search_was: Option<(String, bool)>,
     pub(super) have: Option<Arc<trek_core::report::Have>>,
@@ -1734,9 +1734,10 @@ impl App {
         self.push(View::Build(d.snapshot.base_name(p).to_string(), false));
     }
 
-    /// `a`: on a needs page, switch between the first level down and
-    /// everything. Same place in the trail, so esc still goes back from
-    /// either; the cursor stays on the same path when both list it.
+    /// `a`: on a needs or build page, switch between the first level down
+    /// and everything, in the same place in the trail, so esc still goes
+    /// back from either; the cursor stays on the same path when both list
+    /// it. On the cleanup page: tick every older generation, or none.
     pub fn toggle_all(&mut self) {
         let Some(d) = &self.data else { return };
         let view = match &self.level().view {
@@ -1981,7 +1982,7 @@ impl App {
         self.impact_cache.get(&path)
     }
 
-    /// The full trail as labels: overview › system generations › …
+    /// The full trail as labels: space › all roots › why zlib-1.3.1 › …
     pub fn trail(&self) -> Vec<String> {
         let d = self.data.as_deref();
         self.stack
