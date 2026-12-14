@@ -33,6 +33,16 @@ pub fn delta(before: u64, after: u64) -> String {
     }
 }
 
+/// "1.2 MiB → 1.3 MiB (+84 KiB)"
+pub fn resized(before: u64, after: u64) -> String {
+    format!(
+        "{} → {} ({})",
+        bytes(before),
+        bytes(after),
+        delta(before, after)
+    )
+}
+
 /// `3728` -> `3,728`.
 pub fn count(n: u64) -> String {
     let s = n.to_string();

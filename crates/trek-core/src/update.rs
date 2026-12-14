@@ -115,6 +115,13 @@ pub struct Sized {
     pub bytes_after: u64,
 }
 
+impl Sized {
+    /// "1.2 MiB → 1.3 MiB (+84 KiB)"
+    pub fn words(&self) -> String {
+        crate::format::resized(self.bytes_before, self.bytes_after)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Change {
     pub name: String,
@@ -171,6 +178,33 @@ impl Change {
             (None, new) => format!("via {via}, new {}", v(new)),
             (old, None) => format!("via {via} {}, gone", v(old)),
             (old, new) => format!("via {via} {} → {}", v(old), v(new)),
+        })
+    }
+
+    /// What came or went with it ("72.4 MiB"), else how its size changed
+    /// as diff-closures says it ("+1.2 MiB"); `None` when neither is known.
+    pub fn size_words(&self) -> Option<String> {
+        let bytes = crate::format::bytes;
+        match (self.bytes, self.bytes_before, self.bytes_after) {
+            (Some(b), ..) if b > 0 => Some(bytes(b)),
+            // Came or went: what it takes, not a difference from nothing.
+            (None, _, Some(a)) if self.old.is_none() && a > 0 => Some(bytes(a)),
+            (None, Some(b), _) if self.new.is_none() && b > 0 => Some(bytes(b)),
+            (None, Some(b), Some(a)) if a != b && self.old.is_some() && self.new.is_some() => {
+                Some(crate::format::delta(b, a))
+            }
+            _ => None,
+        }
+    }
+
+    /// For a closer look: "1.2 MiB → 1.3 MiB (+84 KiB)" where it stayed,
+    /// what it takes where it came or went.
+    pub fn size_detail(&self) -> Option<String> {
+        let (b, a) = (self.bytes_before?, self.bytes_after?);
+        Some(match (&self.old, &self.new) {
+            (None, _) => crate::format::bytes(a),
+            (_, None) => crate::format::bytes(b),
+            _ => crate::format::resized(b, a),
         })
     }
 
@@ -236,6 +270,14 @@ pub struct Preview {
     /// For a flake updated: the inputs that would move, by name.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub inputs: Vec<Moved>,
+}
+
+/// "in all: 2.1 GiB → 2.2 GiB (+84 MiB)", when both are known.
+pub fn closure_words(before: Option<u64>, after: Option<u64>) -> Option<String> {
+    Some(format!(
+        "in all: {}",
+        crate::format::resized(before?, after?)
+    ))
 }
 
 fn is_zero(n: &usize) -> bool {
@@ -329,6 +371,17 @@ pub enum Outcome {
 }
 
 impl Preview {
+    /// What one of `rebuilt_names` takes before and after, where known.
+    pub fn rebuilt_size(&self, name: &str) -> Option<&Sized> {
+        self.rebuilt_sizes.iter().find(|s| s.name == name)
+    }
+
+    /// "in all: 2.1 GiB → 2.2 GiB (+84 MiB)": what the closures take, where
+    /// both are known.
+    pub fn closure_words(&self) -> Option<String> {
+        closure_words(self.closure_bytes_before, self.closure_bytes_after)
+    }
+
     /// How to say that the config wouldn't build, as a heading over
     /// `problems`: whether it's the update's doing. For an outcome of
     /// `WouldNotBuild`.

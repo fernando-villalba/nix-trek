@@ -745,7 +745,10 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, at: usize) -> Line<'a> {
                 Span::raw(ellipsize(n, cx.w.saturating_sub(4))),
             ])
         }
-        Row::RebuiltOne(n) => super::update::rebuilt_one_row(t, n, cx.w),
+        Row::RebuiltOne(n) => {
+            let size = cx.app.shown_preview().and_then(|p| p.rebuilt_size(n));
+            super::update::rebuilt_one_row(t, n, size, cx.w)
+        }
         Row::Elsewhere => match cx.app.shown_preview() {
             Some(p) => {
                 let open = cx.app.folds.contains(&super::app::Fold::Elsewhere);

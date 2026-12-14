@@ -11,7 +11,7 @@ use trek_core::installed::{Item, Place};
 use trek_core::load::now;
 use trek_core::progress::{Phase, Progress};
 use trek_core::rebuild::{OnChange, Piece, PieceKind, What};
-use trek_core::update::{self, Change, Check, Kind, Outcome, Preview, Target};
+use trek_core::update::{self, Change, Check, Kind, Outcome, Preview, Sized, Target};
 use unicode_width::UnicodeWidthStr;
 
 use super::app::{App, Fold, Link, Msg, Row, View};
@@ -780,6 +780,10 @@ pub fn changes_and(
     if rebuild.is_some_and(|r| r.applied == Some(true)) {
         return rows;
     }
+    // What the closures take in all, as diff-closures would sum it.
+    if let Some(s) = p.closure_words() {
+        rows.push(Row::Note(s));
+    }
     // Your packages first, then everything else; each in order of name.
     let n = p.changes.len();
     let said: BTreeSet<&str> = p.changes.iter().map(|c| c.name.as_str()).collect();
@@ -1104,9 +1108,9 @@ fn versions(c: &Change) -> String {
     };
     // Its own version stayed: these are what's inside it.
     let s = c.via_words().unwrap_or(s);
-    match c.bytes {
-        Some(b) if b > 0 => format!("{s}, {}", bytes(b)),
-        _ => s,
+    match c.size_words() {
+        Some(size) => format!("{s}, {size}"),
+        None => s,
     }
 }
 
@@ -1147,11 +1151,17 @@ pub fn brought_row(t: &Theme, c: &Change, w: usize) -> Line<'static> {
 }
 
 /// One package rebuilt at the same version, listed under that row.
-pub fn rebuilt_one_row(t: &Theme, name: &str, w: usize) -> Line<'static> {
-    Line::from(vec![
-        Span::styled("      ~ ", t.current()),
-        Span::raw(ellipsize(name, w.saturating_sub(8))),
-    ])
+pub fn rebuilt_one_row(t: &Theme, name: &str, size: Option<&Sized>, w: usize) -> Line<'static> {
+    let col = (w * 3 / 8).clamp(14, 30);
+    let name = ellipsize(name, col.saturating_sub(4));
+    let gap = col.saturating_sub(name.width());
+    let mut spans = vec![Span::styled("      ~ ", t.current()), Span::raw(name)];
+    if let Some(s) = size.filter(|s| s.bytes_before != s.bytes_after) {
+        spans.push(Span::raw(" ".repeat(gap)));
+        let d = trek_core::format::delta(s.bytes_before, s.bytes_after);
+        spans.push(Span::styled(d, t.muted()));
+    }
+    Line::from(spans)
 }
 
 pub(super) fn piece_mark(t: &Theme, p: &Piece) -> (&'static str, ratatui::style::Style) {
@@ -1201,6 +1211,9 @@ pub fn change_card(
             row("now", &c.old, "not here");
             row("after", &c.new, "gone");
         }
+    }
+    if let Some(size) = c.size_detail() {
+        out.push(super::inspector::kv(t, "size", size));
     }
     out.push(CardLine::from(""));
     let mut say = |s: &str| out.extend(text(t, s, w));

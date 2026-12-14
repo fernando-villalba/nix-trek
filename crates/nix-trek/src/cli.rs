@@ -922,7 +922,7 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
         preview.rebuilt_bytes,
         &preview.rebuilt_names[..],
     );
-    rebuilt_and_more(&mut o, p, w, rebuilt, &preview.more);
+    rebuilt_and_more(&mut o, p, w, rebuilt, &preview.rebuilt_sizes, &preview.more);
     for (kind, title) in [
         (PieceKind::Service, "services"),
         (PieceKind::File, "files in /etc"),
@@ -1082,11 +1082,7 @@ fn change_line(c: &trek_core::update::Change, p: &Painter, w: usize) -> String {
     };
     // What came or went with it, else how its size changed, as
     // diff-closures says it.
-    let size = match (c.bytes, c.bytes_before, c.bytes_after) {
-        (Some(b), ..) if b > 0 => Some(bytes(b)),
-        (None, Some(b), Some(a)) if a != b => Some(trek_core::format::delta(b, a)),
-        _ => None,
-    };
+    let size = c.size_words();
     let what = match size {
         Some(size) if what.is_empty() => size,
         Some(size) => format!("{what}, {size}"),
@@ -1146,6 +1142,7 @@ fn rebuilt_and_more(
     p: &Painter,
     w: usize,
     (rebuilt, rebuilt_bytes, names): (usize, u64, &[String]),
+    sized: &[trek_core::update::Sized],
     more: &[trek_core::update::Change],
 ) {
     if rebuilt > 0 {
@@ -1155,7 +1152,19 @@ fn rebuilt_and_more(
             bytes(rebuilt_bytes)
         );
         let _ = writeln!(o, "{}", p.paint(Token::Muted, said));
-        let _ = writeln!(o, "  {}", names.join(", "));
+        // With how each one's size changed, where that's known.
+        let named: Vec<String> = (names.iter())
+            .map(|n| match sized.iter().find(|z| &z.name == n) {
+                Some(z) if z.bytes_before != z.bytes_after => {
+                    format!(
+                        "{n} {}",
+                        trek_core::format::delta(z.bytes_before, z.bytes_after)
+                    )
+                }
+                _ => n.clone(),
+            })
+            .collect();
+        let _ = writeln!(o, "  {}", named.join(", "));
     }
     if !more.is_empty() {
         let said = format!("{} more store changes, without versions", more.len());
@@ -1213,13 +1222,7 @@ fn plain_closure(o: &mut String, before: Option<u64>, after: Option<u64>) {
 
 /// On a terminal, what the closures take in all.
 fn closure_total(o: &mut String, p: &Painter, before: Option<u64>, after: Option<u64>) {
-    if let (Some(b), Some(a)) = (before, after) {
-        let s = format!(
-            "in all: {} → {} ({})",
-            bytes(b),
-            bytes(a),
-            trek_core::format::delta(b, a)
-        );
+    if let Some(s) = trek_core::update::closure_words(before, after) {
         let _ = writeln!(o, "{}", p.paint(Token::Muted, s));
     }
 }
@@ -1285,7 +1288,7 @@ pub fn compare(doc: &report::CompareDoc, p: &Painter, plain: bool) -> String {
         change_and_brought(&mut o, c, p, w);
     }
     let rebuilt = (doc.rebuilt, doc.rebuilt_bytes, &doc.rebuilt_names[..]);
-    rebuilt_and_more(&mut o, p, w, rebuilt, &doc.more);
+    rebuilt_and_more(&mut o, p, w, rebuilt, &doc.rebuilt_sizes, &doc.more);
     for (kind, title) in [
         (PieceKind::Service, "services"),
         (PieceKind::File, "files in /etc"),

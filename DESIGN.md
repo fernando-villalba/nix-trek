@@ -2212,7 +2212,11 @@ the screens.
   prints are there too, from the engine (2026-12-14): what each name takes
   before and after, and the closures in all; the CLI says them (a change
   without what it brought shows "+68.4 MiB", the total "in all: 916 MiB →
-  1.1 GiB (+211 MiB)"), its JSON and piped lines carry the numbers. What a package brought once vanished:
+  1.1 GiB (+211 MiB)"), its JSON and piped lines carry the numbers. The
+  app says them too: "in all" heads the list, a row that stayed ends with
+  how it grew ("+84 KiB"), one that came or went with what it takes, each
+  rebuilt one with its growth, and the inspector has "size 1.2 MiB → 1.3
+  MiB (+84 KiB)". What a package brought once vanished:
   git's own row said it all, so they were dropped (fixed 2026-12-13, checked
   against diff-closures in the VM, generations 1 → 7). One that is new as
   yours but was on disk already, for something else, says "now yours", not

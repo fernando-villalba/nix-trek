@@ -260,6 +260,10 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
                 CardLine::heading(Span::styled(name.clone(), t.heading())),
                 CardLine::from(""),
             ];
+            if let Some(s) = app.shown_preview().and_then(|p| p.rebuilt_size(name)) {
+                out.push(kv(&t, "size", s.words()));
+                out.push(CardLine::from(""));
+            }
             out.extend(super::update::text(
                 &t,
                 "Rebuilt at the same version, because something it uses changed: a new copy on disk that works as the old one did.",
