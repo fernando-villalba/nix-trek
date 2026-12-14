@@ -104,6 +104,13 @@ pub fn cost(
     here: &Loaded,
     preview: Option<&crate::update::Preview>,
 ) -> Result<Cost, String> {
+    // Without the preview's lock file the dry run would be of the flake as
+    // it is, and its cost taken for the update's.
+    if let (Kind::Flake, Config::Flake { dir, .. }) = (target.kind, config)
+        && !crate::update::updated_lock(dir).is_some_and(|l| l.exists())
+    {
+        return Err("the preview's updated lock file is gone: preview it again".into());
+    }
     let all = command(config, check, target, machine);
     let mut cmd = Command::new(&all[0]);
     cmd.args(&all[1..])
@@ -762,6 +769,19 @@ mod tests {
         assert_eq!(replaced(&l, &new("firefox-147.0-man")), 0);
         assert_eq!(unversioned("gcc-14.3.0-lib"), unversioned("gcc-16.2.0-lib"));
         assert_ne!(unversioned("gcc-14.3.0-lib"), unversioned("gcc-14.3.0"));
+    }
+
+    #[test]
+    fn an_update_without_its_lock_file_has_no_cost() {
+        let flake = Config::Flake {
+            dir: "/nonexistent/nix-trek-cost".into(),
+            name: "pc".into(),
+            exact: true,
+        };
+        let check = Check::sample_flake();
+        let l = crate::fixture::loaded();
+        let e = cost(&flake, &check, &check.targets[0], None, &l, None).unwrap_err();
+        assert!(e.contains("preview it again"), "{e}");
     }
 
     #[test]
