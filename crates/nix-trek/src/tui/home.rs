@@ -302,6 +302,9 @@ pub fn change_words(
             if i == 0 && total > 1 {
                 let s = format!("{total} changes");
                 out.push(Span::styled(super::find::cut(&s, w), style));
+            } else if i == 0 && w >= 8 {
+                // "1 change" says more than "+…".
+                out.push(Span::styled("1 change".to_string(), style));
             } else if i == 0 {
                 out.push(Span::styled(super::find::cut(&s, w), style));
             } else {

@@ -570,7 +570,8 @@ fn clean_row<'a>(cx: &RowCtx<'a>, g: &GenRow) -> Line<'a> {
     } else {
         Span::raw(bytes(group.map_or(0, |g| g.frees)))
     };
-    let mut right = vec![(frees, 12)];
+    // Inside a group the size is the group's: no column to keep for it.
+    let mut right = vec![(frees, if inside { 0 } else { 12 })];
     if cols.len() > 1 {
         let when = super::cleanup::made(it.created);
         right.insert(0, (Span::styled(when, t.muted()), 14));
@@ -585,7 +586,8 @@ fn clean_row<'a>(cx: &RowCtx<'a>, g: &GenRow) -> Line<'a> {
             let words = lost.words();
             let style = if lost.none() { t.muted() } else { t.warn() };
             let room = w.saturating_sub(used);
-            left.push(Span::styled(ellipsize(&words, room), style));
+            let words = trek_core::format::cut_words(&words, room);
+            left.push(Span::styled(words, style));
         }
     }
     columns(left, right, w)
