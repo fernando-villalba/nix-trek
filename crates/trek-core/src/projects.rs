@@ -124,11 +124,12 @@ fn folder(link: &str) -> String {
             let name = rest.split('/').next().unwrap_or(rest);
             format!("{dir}/direnv/layouts/{name}")
         }
-        Some((_, (dir, _))) => dir.to_string(),
-        None => link
-            .rsplit_once('/')
-            .map_or("/", |(dir, _)| dir)
-            .to_string(),
+        Some((_, (dir, _))) if !dir.is_empty() => dir.to_string(),
+        None => match link.rsplit_once('/') {
+            Some((dir, _)) if !dir.is_empty() => dir.to_string(),
+            _ => "/".to_string(),
+        },
+        Some(_) => "/".to_string(),
     }
 }
 
@@ -217,6 +218,8 @@ mod tests {
     #[test]
     fn links_belong_to_the_folder_they_are_for() {
         assert_eq!(folder("/home/a/x/result-man"), "/home/a/x");
+        assert_eq!(folder("/result"), "/");
+        assert_eq!(folder("/.direnv/flake-profile-1"), "/");
         assert_eq!(folder("/home/a/x/.direnv/flake-profile-1"), "/home/a/x");
         assert_eq!(folder("/home/a/x/.direnv/inputs/abc"), "/home/a/x");
         assert_eq!(
