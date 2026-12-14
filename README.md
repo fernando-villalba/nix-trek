@@ -110,7 +110,7 @@ Close those before a cleanup; nix-trek says so on macOS.
 
 ## The app
 
-`1` home, `2` installed, `3` generations, `4` space. Then:
+`1` home, `2` installed, `3` generations, `4` space, `5` config. Then:
 
 | Key | Does |
 |---|---|
@@ -258,8 +258,9 @@ the sizes Nix records for each path. With `auto-optimise-store`, identical
 files are hard-linked and take disk space once, so the disk holds less
 than the sum. nix-trek says when that's the case.
 
-**Does it need root?** No. Only the Nix command that names running
-programs needs root, and `--sudo` runs just that one. Running the whole app
+**Does it need root?** No. Two things ask for sudo, and only for the
+Nix command that needs it: naming running programs (`--sudo`), and a
+cleanup that deletes system generations, which belong to root. Running the whole app
 with sudo works too: it says so on screen, and writes no files while it's
 root.
 
