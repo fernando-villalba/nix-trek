@@ -125,11 +125,11 @@ fn end_of_lines(s: &str) -> Option<usize> {
     while let Some(i) = s[from..].find("''").map(|i| i + from) {
         match s[i + 2..].chars().next() {
             Some('$' | '\'') => from = i + 3,
-            Some('\\') => from = (i + 4).min(s.len()),
+            Some('\\') => {
+                let escaped = s[i + 3..].chars().next().map_or(0, char::len_utf8);
+                from = i + 3 + escaped;
+            }
             _ => return Some(i + 2),
-        }
-        if !s.is_char_boundary(from) {
-            return None;
         }
     }
     None
@@ -182,5 +182,8 @@ mod tests {
         for odd in ["''\\", "''\\é", "\"\\", "/*", "'''", "é''é"] {
             kinds(odd);
         }
+        // An escaped character that takes more than a byte, then the end.
+        let code = "''a ''\\é b'' c";
+        assert_eq!(of(code, "string"), ["''a ''\\é b''"]);
     }
 }
