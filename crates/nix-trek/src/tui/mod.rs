@@ -2858,6 +2858,23 @@ mod tests {
     }
 
     #[test]
+    fn a_keeps_the_order_where_the_other_page_has_it() {
+        use narrow::Order;
+        for (presses, after) in [(1, None), (2, Some(Order::Name))] {
+            let mut a = app();
+            to_roots(&mut a);
+            press(&mut a, KeyCode::Enter);
+            assert!(matches!(a.level().view, app::View::Needs(_)));
+            for _ in 0..presses {
+                press(&mut a, KeyCode::Char('o'));
+            }
+            press(&mut a, KeyCode::Char('a'));
+            assert!(matches!(a.level().view, app::View::NeedsAll(_)));
+            assert_eq!(a.order(), after, "after {presses} o");
+        }
+    }
+
+    #[test]
     fn home_and_end_win_over_a_cursor_a_reading_lost() {
         for key in [KeyCode::Home, KeyCode::End, KeyCode::Down] {
             let mut a = app();

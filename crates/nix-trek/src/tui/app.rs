@@ -1750,13 +1750,21 @@ impl App {
             }
         };
         let on = self.selected_path();
+        // The two pages sort in different ways: the same order if the other
+        // has it, else as it comes.
+        let mut narrow = self.level().narrow.clone();
+        let was = self.order();
+        narrow.order = super::narrow::orders(&view)
+            .iter()
+            .position(|&o| Some(o) == was)
+            .unwrap_or(0);
         let (rows, truncated) = rows_for(
             d,
             &mut self.explorer,
             self.sharing.as_ref(),
             facts!(self),
             &view,
-            &self.stack.last().expect("the trail is never empty").narrow,
+            &narrow,
         );
         let at = rows
             .iter()
@@ -1764,6 +1772,7 @@ impl App {
             .unwrap_or(0);
         let lvl = self.stack.last_mut().expect("the trail is never empty");
         lvl.view = view;
+        lvl.narrow = narrow;
         lvl.selected = snap(&rows, at, 1);
         lvl.offset = 0;
         lvl.rows = rows;
