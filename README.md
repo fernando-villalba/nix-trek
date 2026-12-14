@@ -1,68 +1,16 @@
 # nix-trek
 
-nix-trek tells you where your disk went, what you can safely delete, and
-what an update will change on your Nix system. It's a full-screen terminal
-app, and every answer in it is also a command, in text or JSON.
+Your Nix store is a universe of paths, roots and generations, and nix-trek
+takes you through it. Where did my disk go? What can I safely delete? What
+did that update change? Why is this still here? nix-trek answers on one
+screen, and at every stop it shows you the Nix command behind the answer,
+so the trip teaches you Nix too.
 
 ```sh
 nix run github:fernando-villalba/nix-trek
 ```
 
-![A tour: home, where the space went, why a build is kept, the Nix command behind it, comparing two generations, search, and a cleanup stopped at its question](docs/demo.gif)
-
-## What it shows
-
-**Where the space went.** Every path in the store is counted once: kept by
-one kind of root (your system's generations, a profile, a project's
-`result` link, a running program), shared by several, or garbage. The rows
-add up to the store's size. On a 6.4 GiB test machine: 1.4 GiB kept only
-by build results, 757 MiB only by system generations, 856 MiB shared,
-3.2 GiB garbage, and the rest small.
-
-**What deleting something would free.** A generation's closure can weigh
-gigabytes and still free almost nothing, because the next generation
-shares most of it. nix-trek says what each root frees on its own, and
-what a set of them frees together. On the same machine, system generation
-6 weighs 1.1 GiB with everything it needs, and deleting it frees 2.1 MiB.
-
-**Why a path is still here.** Pick any path and see the roots that keep it,
-the shortest route from one, and what uses it directly, one level at a
-time.
-
-**What an update would change, before you make it.** On NixOS the
-generations page has one more at the top, "next": which packages would
-change, what's new, what goes, and what it would download or build.
-Nothing is built or installed to find out.
-
-![Comparing two generations: what changed, with each change's size](docs/compare.png)
-
-**A cleanup you can check first.** Tick the generations and project builds
-you can do without. nix-trek shows what would go, how much that frees, and
-the exact commands it will run, and asks before running them. The system
-you're running and the one you booted can't be ticked. On NixOS it
-refreshes the boot menu too, so it never offers a system that's gone.
-
-![The cleanup page: old generations, grouped, with what they free](docs/cleanup.png)
-
-**Who asked for each package.** On NixOS: which packages your config lists,
-which a setting like `programs.git.enable` brought, and which came with
-NixOS. The config page shows what each of your files sets.
-
-**Search.** `s` looks in your store and all of nixpkgs, by name, by command
-(`pg_isready` is in `postgresql`) or by what it does, and gives the command
-to try it, install it or add it to your config.
-
-**The Nix command behind each view.** `c` shows it, explains each part,
-and copies it. Where Nix has no command for something, nix-trek says so.
-
-## Safe to run
-
-nix-trek only reads. It opens Nix's database read-only and asks Nix's own
-commands for the rest. The one thing that changes anything is a cleanup
-(`x` in the app, `nix-trek cleanup` on the command line): it shows every
-`nix` command it will run, and runs nothing until you say yes. nix-trek
-never writes to the store or its database itself. See
-[SECURITY.md](SECURITY.md) for exactly what a cleanup runs.
+![A tour of nix-trek: home, where the space went, why a build is kept, the Nix command behind it, comparing two generations, search, and a cleanup stopped at its question](docs/demo.gif)
 
 ## Install
 
@@ -87,6 +35,15 @@ On a slow machine, `nix run github:fernando-villalba/nix-trek#quick` builds
 sooner (no link-time optimisation, tests skipped).
 
 Installing this way needs `nix-command` and flakes turned on.
+
+## Safe to run
+
+nix-trek only reads. It opens Nix's database read-only and asks Nix's own
+commands for the rest. The one thing that changes anything is a cleanup
+(`x` in the app, `nix-trek cleanup` on the command line): it shows every
+`nix` command it will run, and runs nothing until you say yes. nix-trek
+never writes to the store or its database itself. See
+[SECURITY.md](SECURITY.md) for exactly what a cleanup runs.
 
 ## Where it runs
 

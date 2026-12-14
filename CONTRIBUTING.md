@@ -81,12 +81,13 @@ the last frame into a picture. Check a layout change at 60x16, 80x24,
 ## The README's demo
 
 `docs/demo.gif` is recorded with [VHS](https://github.com/charmbracelet/vhs)
-from the script in `docs/demo.tape`. After a change to what it shows,
-record it again in the VM, which has generations, garbage and build
-results to show:
+from the script in `docs/demo.tape`, with nix-trek inside tmux, whose status
+line shows each `Caption`. After a change to what it shows, record it
+again in the VM, which has generations, garbage and build results to show
+(name a file to get an MP4 too):
 
 ```sh
-scripts/vm.sh scripts/demo.sh
+scripts/vm.sh scripts/demo.sh [demo.mp4]
 ```
 
 The tape stops at the cleanup question and answers esc. Keep it that way:

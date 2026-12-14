@@ -1,12 +1,14 @@
-# The README's demo. Re-record it in the dev VM, where there are
-# generations, garbage and build results to show:
+# The README's demo. Record it again in the dev VM, which has generations,
+# garbage and build results to show:
 #
 #   scripts/vm.sh scripts/demo.sh
 #
-# It stops at the cleanup question and answers esc: in a real terminal, y
-# would delete.
+# nix-trek runs inside tmux, whose status line is the caption: `Caption`
+# below is shorthand that scripts/demo.sh turns into hidden keystrokes.
+# The tape stops at the cleanup question and answers esc: in a real
+# terminal, y would delete.
 
-Output docs/demo.gif
+Output "/tmp/nixtrekdemo/demo.mp4"
 
 Set Shell bash
 Set FontFamily "JetBrains Mono"
@@ -20,53 +22,55 @@ Set Framerate 24
 
 Hide
 Type "clear" Enter
-Type "nix-trek" Enter
-Sleep 2.5s
+Type "tmux -f /tmp/nixtrekdemo/tmux.conf new-session nix-trek" Enter
+Sleep 3s
 Show
 
-# Home: what's worth a look, the store as a map, the generations.
-Sleep 4s
+Caption "Your Nix store, explained: what's worth a look comes first"
+Sleep 5s
 
-# Space: every path counted once, by what keeps it.
-Type "4" Sleep 2.5s
+Caption "Where did my disk go? Every path counted once, by what keeps it"
+Type "4" Sleep 4s
+Down Sleep 1.5s
+Enter Sleep 3s
+
+Caption "Why is this still here? Every root that keeps it"
+Type "w" Sleep 4.5s
+Escape Sleep 0.5s
+
+Caption "At every stop, c shows the Nix command behind what you see"
+Type "c" Sleep 3s
 Down Sleep 1s
-Enter Sleep 3s
+Down Sleep 3s
+Escape Sleep 0.5s
 
-# Why is this here, and the Nix commands behind the view.
-Type "w" Sleep 3.5s
-Escape Sleep 1s
-Type "c" Sleep 2.5s
-Down Sleep 0.8s
-Down Sleep 2s
-Escape Sleep 1s
-
-# Generations: compare two, with what changed and its size.
-Type "3" Sleep 2.5s
+Caption "What did that update change? Compare any two generations"
+Type "3" Sleep 3s
 Down Sleep 0.4s
 Down Sleep 0.4s
-Down Sleep 0.8s
+Down Sleep 1s
 Type "d" Sleep 1.5s
+Enter Sleep 4s
+Down Sleep 1s
 Enter Sleep 3.5s
-Down Sleep 0.8s
-Enter Sleep 3s
 
-# Search the store and all of nixpkgs, by name or by command.
-Type "s" Sleep 1.5s
-Type@110ms "pg_isready" Sleep 3.5s
+Caption "Search your store and all of nixpkgs, even by command"
+Type "s" Sleep 1s
+Type@110ms "pg_isready" Sleep 4s
+Escape Sleep 0.5s
+
+Caption "What can I safely delete? See exactly what will run, first"
+Type "x" Sleep 3.5s
+Down Sleep 0.4s
+Down Sleep 0.4s
+Down Sleep 0.4s
+Down Sleep 1s
+Space Sleep 2s
+Type "x" Sleep 6s
 Escape Sleep 1s
 
-# Clean up: tick a generation, see exactly what would run. Then no.
-Type "x" Sleep 3s
-Down Sleep 0.4s
-Down Sleep 0.4s
-Down Sleep 0.4s
-Down Sleep 0.8s
-Space Sleep 2s
-Type "x" Sleep 5s
-Escape Sleep 1.5s
-
-# Help: every key of the page, and what each part means.
-Type "?" Sleep 3.5s
+Caption "And ? explains every page, with this machine's numbers"
+Type "?" Sleep 5s
 Escape Sleep 1s
 Type "q"
 Sleep 0.5s
