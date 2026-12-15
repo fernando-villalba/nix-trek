@@ -153,13 +153,7 @@ fn shown(p: &Painter, s: &Shown) -> String {
 }
 
 fn platform(l: &Loaded) -> String {
-    let os = if l.system.nixos {
-        "NixOS"
-    } else if l.system.os == "macos" {
-        "macOS"
-    } else {
-        &l.system.os
-    };
+    let os = report::os_name(l);
     let nix = l
         .system
         .nix_version
@@ -212,6 +206,7 @@ pub fn status(l: &Loaded, p: &Painter, plain: bool) -> String {
             field(&mut o, "system_generation.current", &[col(&g.current)]);
             field(&mut o, "system_generation.booted", &[col(&g.booted)]);
             field(&mut o, "system_generation.profile", &[col(&g.profile)]);
+            field(&mut o, "system_generation.release", &[col(&g.release)]);
             let pending = g.reboot_pending.to_string();
             field(&mut o, "system_generation.reboot_pending", &[pending]);
             let switched = g.switched_since_boot.to_string();

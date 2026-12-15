@@ -1549,6 +1549,39 @@ mod tests {
     }
 
     #[test]
+    fn home_glances_then_says_only_what_the_selected_means() {
+        let mut a = app();
+        press(&mut a, KeyCode::Char('1'));
+        let d = a.data.clone().unwrap();
+        let all = trek_core::insights::insights(&d, &a.history);
+        assert!(all.len() >= 2, "{all:?}");
+        // The start of what each says, as it's wrapped on screen.
+        let opening = |i: usize| {
+            all[i]
+                .detail
+                .split(' ')
+                .take(4)
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let s = render(&mut a, 137, 41);
+        for label in ["system ", "store ", "history "] {
+            assert!(s.contains(label), "{label}: {s}");
+        }
+        // The fixture's generations have no dates, so no "newest".
+        assert!(s.contains("history  3 generations"), "{s}");
+        // Every headline, and only the selected one's meaning.
+        assert!(all.iter().all(|i| s.contains(&i.title)), "{s}");
+        assert!(s.contains(&opening(0)), "{s}");
+        assert!(!s.contains(&opening(1)), "{s}");
+        press(&mut a, KeyCode::Down);
+        let s = render(&mut a, 137, 41);
+        assert!(!s.contains(&opening(0)) && s.contains(&opening(1)), "{s}");
+        // With no room for it, no glance: the items come first.
+        assert!(!render(&mut a, 80, 24).contains("history "));
+    }
+
+    #[test]
     fn home_looks_the_same_whatever_i_did_elsewhere() {
         let mut a = app();
         press(&mut a, KeyCode::Char('1'));

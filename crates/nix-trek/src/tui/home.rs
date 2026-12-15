@@ -33,7 +33,7 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
     }
 
     let (list, w) = (p.list, p.list.width as usize - 4);
-    let know = knowing(&t, app, w, if list.height < 12 { 1 } else { usize::MAX });
+    let know = knowing(&t, app, &d, w, list.height >= 16);
     let hist = history(&t, app, w, 1);
     let spaced = history(&t, app, w, 2);
     let room = list.height as usize;
@@ -213,15 +213,20 @@ fn map_panel(f: &mut Frame, t: &Theme, app: &mut App, d: &Loaded, area: Rect) {
     treemap::draw(f, t, d, inner, app.store_map(), Highlight::default());
 }
 
-fn knowing(t: &Theme, app: &App, w: usize, details: usize) -> Words {
+/// The glance at the top, if there's room for it, then what's worth a
+/// look: a line each, and what the selected one means under it.
+fn knowing(t: &Theme, app: &App, d: &Loaded, w: usize, room: bool) -> Words {
     let selected = app.selected_row();
     let mut lines = Vec::new();
+    if room {
+        lines.extend(glance(t, app, d, w));
+        if !app.insights.is_empty() {
+            lines.push(Line::from(""));
+        }
+    }
     let mut sel = None;
     for (i, n) in app.insights.iter().enumerate() {
         let on = selected == Some(&Row::Insight(i));
-        if i > 0 && details > 1 {
-            lines.push(Line::from(""));
-        }
         let start = lines.len();
         let (mark, style) = match n.level {
             Level::Warn => ("▲", t.warn()),
@@ -238,7 +243,7 @@ fn knowing(t: &Theme, app: &App, w: usize, details: usize) -> Words {
             Span::styled(title, t.heading()),
         ]);
         lines.push(if on { t.select(line) } else { line });
-        if details > 1 || on {
+        if on {
             for s in wrap(&n.detail, w.saturating_sub(2)) {
                 lines.push(Line::from(Span::styled(format!("  {s}"), t.muted())));
             }
@@ -248,6 +253,97 @@ fn knowing(t: &Theme, app: &App, w: usize, details: usize) -> Words {
         }
     }
     (lines, sel)
+}
+
+/// Three lines to take in before reading anything: the system, the store
+/// as a bar of kept, shared and garbage, and the generations.
+fn glance(t: &Theme, app: &App, d: &Loaded, w: usize) -> Vec<Line<'static>> {
+    const LABEL: usize = 9;
+    let label = |s: &str| Span::styled(format!("{s:<LABEL$}"), t.muted());
+    let room = w.saturating_sub(LABEL);
+    // Parts from the end go until the rest fits, each whole or not at all.
+    let fit = |mut parts: Vec<Span<'static>>| {
+        while parts.len() > 1 && parts.iter().map(|s| s.content.width()).sum::<usize>() > room {
+            parts.pop();
+        }
+        parts
+    };
+    let mut out = Vec::new();
+
+    let mut sys = vec![Span::styled(trek_core::report::os_name(d), t.heading())];
+    if let Some(p) = app.history.iter().find(|p| p.running().is_some()) {
+        let running = p.running().map(|g| g.number);
+        if let Some(n) = running {
+            sys.push(Span::styled(format!(" · running {n}"), t.muted()));
+        }
+        if let Some(b) = p.generations.iter().find(|g| g.booted)
+            && Some(b.number) != running
+        {
+            sys.push(Span::styled(format!(" · booted {}", b.number), t.muted()));
+        }
+    }
+    out.push(Line::from([vec![label("system")], fit(sys)].concat()));
+
+    let a = &d.analysis;
+    let total = a.total_bytes.max(1) as f64;
+    let said = format!(
+        " {} · {} garbage",
+        bytes(a.total_bytes),
+        bytes(a.garbage_bytes)
+    );
+    let said = if said.width() + 10 <= room {
+        said
+    } else {
+        format!(" {}", bytes(a.total_bytes))
+    };
+    // Solid, like the map; without colour, in the map's fills.
+    use super::treemap::State;
+    let parts = [
+        (
+            a.live_bytes.saturating_sub(a.shared_bytes),
+            t.live(),
+            State::Kept,
+        ),
+        (a.shared_bytes, t.shared(), State::Shared),
+        (a.garbage_bytes, t.garbage(), State::Garbage),
+    ];
+    let bw = room.saturating_sub(said.width());
+    let mut store = vec![label("store")];
+    let (mut used, mut sum) = (0, 0u64);
+    for (b, style, state) in parts {
+        sum += b;
+        let end = ((sum as f64 / total * bw as f64).round() as usize).min(bw);
+        if end > used {
+            let fill = if t.color {
+                "█".to_string()
+            } else {
+                state.fill().to_string()
+            };
+            store.push(Span::styled(fill.repeat(end - used), style));
+            used = end;
+        }
+    }
+    store.push(Span::styled(said, t.muted()));
+    out.push(Line::from(store));
+
+    let gens: usize = app.history.iter().map(|p| p.generations.len()).sum();
+    let last = app
+        .history
+        .iter()
+        .filter_map(|p| p.current().and_then(|g| g.created))
+        .max();
+    let mut hist = vec![Span::styled(
+        plural(gens as u64, "generation", "generations"),
+        t.heading(),
+    )];
+    if let Some(c) = last {
+        hist.push(Span::styled(
+            format!(" · newest {}", ago(now().saturating_sub(c))),
+            t.muted(),
+        ));
+    }
+    out.push(Line::from([vec![label("history")], fit(hist)].concat()));
+    out
 }
 
 /// What a row says of a generation that changed nothing it can name: "same

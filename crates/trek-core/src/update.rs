@@ -1401,15 +1401,29 @@ pub(crate) fn compare(now: &Look, next: &Look, origins: Option<&Origins>) -> Pre
 /// asked: whether a newer release is out isn't known, and the date alone
 /// decides, by the same rule as a check.
 pub fn running_release_ended(l: &Loaded, now: u64) -> Option<(String, u64)> {
+    let channel = running_channel(l)?;
+    let end = crate::inputs::ends(&channel)?;
+    ended(&channel, None, now).then(|| (release_name(&channel), end))
+}
+
+/// The NixOS release that is running, "NixOS 25.11", whether or not it
+/// still gets updates.
+pub fn running_release(l: &Loaded) -> Option<String> {
+    running_channel(l).map(|c| release_name(&c))
+}
+
+/// "nixos-25.11", from the running system's name.
+fn running_channel(l: &Loaded) -> Option<String> {
     if !l.system.nixos {
         return None;
     }
     // `nixos-system-pc-25.11.20251201.c555305`: the version is last.
     let name = l.system.current_system.as_deref()?.rsplit('/').next()?;
-    let (channel, _) = from_version(name.rsplit('-').next()?);
-    let channel = channel?;
-    let end = crate::inputs::ends(&channel)?;
-    ended(&channel, None, now).then(|| (channel.replacen("nixos-", "NixOS ", 1), end))
+    from_version(name.rsplit('-').next()?).0
+}
+
+fn release_name(channel: &str) -> String {
+    channel.replacen("nixos-", "NixOS ", 1)
 }
 
 /// When the nixpkgs the system was made from was current, as far as can be

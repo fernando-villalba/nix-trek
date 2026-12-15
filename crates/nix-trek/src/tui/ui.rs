@@ -237,13 +237,7 @@ pub fn block<'a>(t: &Theme, title: Line<'a>) -> Block<'a> {
 // --- header: the pulse bar ---------------------------------------------------
 
 fn platform(d: &Loaded) -> String {
-    let os = if d.system.nixos {
-        "NixOS".to_string()
-    } else if d.system.os == "macos" {
-        "macOS".to_string()
-    } else {
-        d.system.os.clone()
-    };
+    let os = trek_core::report::os_name(d);
     let nix = d
         .system
         .nix_version

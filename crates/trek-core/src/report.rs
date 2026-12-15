@@ -101,6 +101,8 @@ pub struct SystemGeneration {
     /// The one the system profile points to: what NixOS starts at the next
     /// restart. Not `current` after `nixos-rebuild boot`.
     pub profile: Option<u32>,
+    /// The release that is running, "NixOS 25.11", by its name.
+    pub release: Option<String>,
     /// The kernel, initrd, kernel modules or kernel parameters differ
     /// between the running and the booted system: only a reboot applies
     /// them.
@@ -160,6 +162,15 @@ pub struct Status {
     pub limits: Vec<Limit>,
 }
 
+/// What the machine runs, as people say it: "NixOS 25.11", "macOS".
+pub fn os_name(l: &Loaded) -> String {
+    match () {
+        _ if l.system.nixos => crate::update::running_release(l).unwrap_or_else(|| "NixOS".into()),
+        _ if l.system.os == "macos" => "macOS".into(),
+        _ => l.system.os.clone(),
+    }
+}
+
 pub fn status(l: &Loaded) -> Status {
     let a = &l.analysis;
     let mut breakdown: Vec<Bucket> = a
@@ -217,6 +228,7 @@ pub fn status(l: &Loaded) -> Status {
             current: gen_of(&l.system.current_system),
             booted: gen_of(&l.system.booted_system),
             profile,
+            release: crate::update::running_release(l),
             reboot_pending: l.system.reboot_pending,
             switched_since_boot: l.system.switched_since_boot(),
         }

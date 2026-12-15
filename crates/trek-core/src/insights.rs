@@ -374,6 +374,12 @@ mod tests {
             at("nixos-system-pc-26.05pre904683.c555305", day("20300101")),
             None
         );
+        // Still supported or not, the release has its name.
+        l.system.current_system = Some(store(channel));
+        assert_eq!(
+            crate::update::running_release(&l).as_deref(),
+            Some("NixOS 25.11")
+        );
     }
 
     #[test]

@@ -430,6 +430,35 @@ was a text card per page: nine lines on a 320×75 screen. The rules since:
   turns a snapshot into a picture at any size. A test fails when home is
   less than 40% full at any of seven sizes.
 
+**Home's status: a glance, then a line each (decided 2026-12-15).** Each
+status item was a headline and a sentence or two: five items took 17
+lines, read like a wall of text, and pushed the generations down. Now:
+
+```
+╭ status ───────────────────────────────────────────────────────╮
+│ system   NixOS 25.11 · running 7 · booted 2                   │
+│ store    ██████████████████████▓▓▓░░░░░░░ 8.4 GiB · 2.0 GiB … │
+│ history  12 generations · newest 2 days ago                   │
+│                                                               │
+│ ▲ NixOS 25.11 gets no more updates                            │
+│   Its security fixes stopped 5 months ago. See what a newer   │
+│   release would change, before you move to it.                │
+│ ▲ 2.0 GiB of garbage to clean up                              │
+│ → 8 older generations you could do without                    │
+```
+
+- **The glance** is three lines to take in before reading: what runs, the
+  store as a bar of kept, shared and garbage (solid, like the map; the
+  map's fills without colour), and how many generations. It repeats no
+  warning: the items say those. Only when the list has 16 rows; on a
+  smaller screen the map above already is the glance.
+- **A line per item; the selected one says what it means,** under it,
+  the way an inspector would (home has none). The cursor starts on the
+  first, so the most important one is explained.
+- The release's name ("NixOS 25.11") is the engine's
+  (`report::os_name`), so the header, `status` and its JSON
+  (`system_generation.release`) say the same.
+
 **The map** is a squarified treemap: a box's area is its size, its colour
 its state. Good for "what dominates", poor for exact comparison, so the
 boxes carry sizes and the lists keep the ranking. On a needs or build

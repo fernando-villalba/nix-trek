@@ -81,9 +81,12 @@ fn text(title: &str, paras: Vec<String>) -> Topic {
 /// What a page is called and is for; its keys are `keys::page_keys`.
 /// `nixos`: whether the machine is NixOS, so has a config to read.
 fn page(view: &View, nixos: bool) -> (&'static str, &'static str) {
-    const HOME: &str = "How this machine is doing. The map is everything Nix has stored: the \
-                        bigger the box, the more space it takes, and its colour says whether \
-                        anything needs it.";
+    const HOME: &str = "How this machine is doing. At the top, a glance: what it runs, the \
+                        store as a bar of kept, shared and garbage, and its generations. Then \
+                        what's worth a look, a line each: the selected one says what it means, \
+                        and ⏎ opens it. The map is everything Nix has stored: the bigger \
+                        the box, the more space it takes, and its colour says whether anything \
+                        needs it.";
     match view {
         View::Home => ("home", HOME),
         View::Installed if nixos => (
