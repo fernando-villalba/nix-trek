@@ -8,7 +8,7 @@
 use std::fmt::Write as _;
 
 use trek_core::commands::{self, Shown};
-use trek_core::format::{ago, bytes, count, ellipsize, plural};
+use trek_core::format::{ago, bytes, count, cut_words, ellipsize, plural};
 use trek_core::load::Loaded;
 use trek_core::rebuild::{Piece, PieceKind, What};
 use trek_core::report::{self, Limit, Warning};
@@ -166,6 +166,23 @@ fn platform(l: &Loaded) -> String {
         None => "",
     };
     format!("{os} · {nix} · {source}")
+}
+
+/// Names for a list's rows: one that two rows share gets the start of its
+/// hash, so no two rows read the same.
+fn apart<'a>(rows: impl Iterator<Item = (&'a str, &'a str)> + Clone) -> Vec<String> {
+    let mut seen: std::collections::HashMap<&str, usize> = Default::default();
+    for (name, _) in rows.clone() {
+        *seen.entry(name).or_default() += 1;
+    }
+    rows.map(|(name, path)| {
+        let hash = path.strip_prefix("/nix/store/").and_then(|h| h.get(..4));
+        match (seen[name] > 1, hash) {
+            (true, Some(h)) => format!("{name}  {h}…"),
+            _ => name.to_string(),
+        }
+    })
+    .collect()
 }
 
 pub fn status(l: &Loaded, p: &Painter, plain: bool) -> String {
@@ -668,7 +685,7 @@ pub fn find(doc: &report::FindDoc, p: &Painter, plain: bool) -> String {
             o,
             "  {}  {}{tag}",
             pad(&label(f), w),
-            p.paint(Token::Muted, ellipsize(&why, 70)),
+            p.paint(Token::Muted, cut_words(&why, 70)),
         );
     }
     more(&mut o, doc.packages.len().min(12), doc.packages_total);
@@ -1793,9 +1810,10 @@ pub fn paths(doc: &report::PathsDoc, p: &Painter, plain: bool) -> String {
             format!("{n}, {}, biggest first", bytes(doc.total_bytes))
         )
     );
-    let w = doc.paths.iter().map(|x| x.name.width()).max().unwrap_or(0);
+    let names = apart(doc.paths.iter().map(|x| (x.name.as_str(), x.path.as_str())));
+    let w = names.iter().map(|n| n.width()).max().unwrap_or(0);
     let w = w.min(48);
-    for x in &doc.paths {
+    for (x, name) in doc.paths.iter().zip(&names) {
         let by = match x.garbage {
             true => p.paint(Token::Garbage, "garbage"),
             false => {
@@ -1807,7 +1825,7 @@ pub fn paths(doc: &report::PathsDoc, p: &Painter, plain: bool) -> String {
             o,
             "{}  {}  {by}",
             rpad(&bytes(x.size_bytes), 9),
-            pad(&ellipsize(&x.name, w), w)
+            pad(&ellipsize(name, w), w)
         );
     }
     if doc.paths.len() < doc.total_paths {
@@ -2024,6 +2042,27 @@ pub fn impact(l: &Loaded, id: u32, r: &report::Resolution, p: &Painter, plain: b
                 p.paint(Token::Heading, bytes(d.frees_if_holders_removed_bytes)),
                 plural(d.frees_if_holders_removed_paths as u64, "path", "paths"),
             );
+            // That's all those roots keep: so it isn't read as this path's
+            // size, say what this path is.
+            if d.frees_if_holders_removed_bytes > d.closure_bytes {
+                let what = match d.held_by.len() {
+                    1 => "it keeps",
+                    _ => "they keep",
+                };
+                let _ = writeln!(
+                    o,
+                    "{}",
+                    p.paint(
+                        Token::Muted,
+                        format!(
+                            "that's everything {what} that nothing else does, not only {}: {} with what it needs is {}",
+                            d.name,
+                            d.name,
+                            bytes(d.closure_bytes)
+                        )
+                    )
+                );
+            }
             let _ = writeln!(o, "{}", p.paint(Token::Muted, "an estimate of what a cleanup frees: removing it from your configuration and rebuilding can differ"));
         }
     }
@@ -2371,16 +2410,26 @@ pub fn closure(
                 )
             )
         );
-        for x in all {
-            let _ = writeln!(o, "{}  {}", rpad(&bytes(x.size_bytes), 10), x.name);
+        let names = apart(all.iter().map(|x| (x.name.as_str(), x.path.as_str())));
+        for (x, name) in all.iter().zip(names) {
+            let _ = writeln!(o, "{}  {name}", rpad(&bytes(x.size_bytes), 10));
         }
     } else if d.dependencies.is_empty() {
         let _ = writeln!(o, "{}", p.paint(Token::Muted, "it needs nothing else"));
     } else {
-        let w = d
+        let names: std::collections::HashMap<&str, String> = d
             .dependencies
             .iter()
-            .map(|x| x.name.width())
+            .map(|x| x.path.as_str())
+            .zip(apart(
+                d.dependencies
+                    .iter()
+                    .map(|x| (x.name.as_str(), x.path.as_str())),
+            ))
+            .collect();
+        let w = names
+            .values()
+            .map(|n| n.width())
             .max()
             .unwrap_or(10)
             .min(48);
@@ -2400,7 +2449,7 @@ pub fn closure(
         listed(&mut o, &d.dependencies, |x| {
             format!(
                 "  {}  {:>10}  {}",
-                pad(&ellipsize(&x.name, w), w),
+                pad(&ellipsize(&names[x.path.as_str()], w), w),
                 if x.only_via_bytes > 0 {
                     bytes(x.only_via_bytes)
                 } else {

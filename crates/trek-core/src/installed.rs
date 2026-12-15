@@ -1183,6 +1183,16 @@ pub struct Place {
     pub items: Vec<Item>,
 }
 
+impl Place {
+    /// Its items, what each takes the most of first: where only some fit,
+    /// the ones worth naming, not the first of the alphabet.
+    pub fn biggest_first(&self) -> Vec<&Item> {
+        let mut v: Vec<&Item> = self.items.iter().collect();
+        v.sort_by(|a, b| b.takes.cmp(&a.takes).then_with(|| a.name.cmp(&b.name)));
+        v
+    }
+}
+
 /// What `history_current` calls the running system.
 const SYSTEM: &str = "the system";
 

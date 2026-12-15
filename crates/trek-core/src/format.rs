@@ -3,24 +3,26 @@
 /// `1536` -> `1.5 KiB`. Always IEC units. One decimal below 100, none above.
 pub fn bytes(n: u64) -> String {
     const UNITS: [&str; 6] = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"];
-    if n < 1024 {
-        return format!("{n} B");
-    }
     let mut v = n as f64;
     let mut unit = 0;
     while v >= 1024.0 && unit < UNITS.len() - 1 {
         v /= 1024.0;
         unit += 1;
     }
-    // Round first, so 1023.96 MiB reads "1.0 GiB", not "1024 MiB".
-    if v >= 99.95 {
-        let r = v.round();
-        if r >= 1024.0 && unit < UNITS.len() - 1 {
-            return format!("1.0 {}", UNITS[unit + 1]);
-        }
-        format!("{r:.0} {}", UNITS[unit])
-    } else {
-        format!("{v:.1} {}", UNITS[unit])
+    // Never four digits: 1015 MiB reads "0.99 GiB", so it isn't mistaken
+    // for more than the "1.0 GiB" beside it. Rounded first, so 1023.96 MiB
+    // reads "1.0 GiB", not "1024 MiB".
+    if v.round() >= 1000.0 && unit < UNITS.len() - 1 {
+        let up = v / 1024.0;
+        return match up >= 0.995 {
+            true => format!("1.0 {}", UNITS[unit + 1]),
+            false => format!("{up:.2} {}", UNITS[unit + 1]),
+        };
+    }
+    match () {
+        _ if unit == 0 => format!("{n} B"),
+        _ if v >= 99.95 => format!("{:.0} {}", v.round(), UNITS[unit]),
+        _ => format!("{v:.1} {}", UNITS[unit]),
     }
 }
 
@@ -165,6 +167,24 @@ pub fn cut_words(s: &str, max: usize) -> String {
     }
 }
 
+/// A dotted name, an option's, in `max` columns. Its first parts go: the
+/// end says which one it is, "…services.gnome-grid-refresh.description",
+/// where cutting the middle hid the service.
+pub fn dotted(s: &str, max: usize) -> String {
+    use unicode_width::UnicodeWidthStr;
+    if s.width() <= max {
+        return s.to_string();
+    }
+    let parts: Vec<&str> = s.split('.').collect();
+    for i in 1..parts.len() {
+        let rest = format!("…{}", parts[i..].join("."));
+        if rest.width() <= max {
+            return rest;
+        }
+    }
+    ellipsize(s, max)
+}
+
 /// "a, b and c"
 pub fn and_list(parts: &[String]) -> String {
     match parts {
@@ -188,10 +208,23 @@ mod tests {
         // A long name would be lost: its ends stay instead.
         let n = "everything python3-3.12.8-with-many-packages needs";
         assert_eq!(cut_words(n, 30), ellipsize(n, 30));
+        // A description, the review's: cut at its end, never its middle.
+        let d = "combines the usability of The Silver Searcher with the raw speed of grep";
+        assert_eq!(cut_words(d, 40), "combines the usability of The Silver…");
         // Never wider than asked, even with no room at all.
         for max in 0..4 {
             assert!(cut_words(s, max).width() <= max, "{max}");
         }
+    }
+
+    #[test]
+    fn options_keep_their_end() {
+        let o = "systemd.user.services.gnome-grid-refresh.description";
+        assert_eq!(dotted(o, 60), o);
+        assert_eq!(dotted(o, 42), "…services.gnome-grid-refresh.description");
+        assert_eq!(dotted(o, 32), "…gnome-grid-refresh.description");
+        // When even the last part doesn't fit, both its ends stay.
+        assert_eq!(dotted(o, 10), ellipsize(o, 10));
     }
 
     #[test]
@@ -217,7 +250,11 @@ mod tests {
     #[test]
     fn sizes() {
         assert_eq!(bytes(0), "0 B");
-        assert_eq!(bytes(1023), "1023 B");
+        assert_eq!(bytes(999), "999 B");
+        assert_eq!(bytes(1023), "1.0 KiB");
+        assert_eq!(bytes(1015 * 1024 * 1024), "0.99 GiB");
+        assert_eq!(bytes(1000 * 1024 * 1024), "0.98 GiB");
+        assert_eq!(bytes(999 * 1024 * 1024), "999 MiB");
         assert_eq!(bytes(1536), "1.5 KiB");
         assert_eq!(bytes(488 * 1024 * 1024), "488 MiB");
         assert_eq!(bytes(44_775_096_320), "41.7 GiB");

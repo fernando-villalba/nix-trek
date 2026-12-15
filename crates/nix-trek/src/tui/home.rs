@@ -521,7 +521,7 @@ pub fn section_room(name: &str, w: usize) -> usize {
 
 /// What is installed: yours, the system's, then everyone else's, in as
 /// many columns as fit. Each gets a fair share of the rows; what a short
-/// one leaves goes to the next.
+/// one leaves goes to the next. Biggest first, so what fits is what matters.
 fn installed_panel(f: &mut Frame, t: &Theme, places: &[Place], area: Rect) {
     const INDENT: usize = 2;
     let b = block(t, title_line(t, "installed", "2"));
@@ -538,7 +538,7 @@ fn installed_panel(f: &mut Frame, t: &Theme, places: &[Place], area: Rect) {
         .map(|p| p.items.len().div_ceil(cols))
         .collect();
     for (i, place) in places.iter().enumerate() {
-        let items = &place.items;
+        let items = place.biggest_first();
         // A gap, the heading, and a row, with a line to spare for the
         // ones that don't fit.
         let left = room.saturating_sub(lines.len());
@@ -654,7 +654,11 @@ pub fn biggest_panel(f: &mut Frame, t: &Theme, d: &Loaded, title: &str, ids: &[u
             .map(|&p| {
                 let size = s.nar_size[p as usize];
                 let style = state_style(t, d.analysis.mask[p as usize]);
-                let label = ellipsize(&label(s.display_name(p)), name_w);
+                let label = match s.twin_hash(p) {
+                    Some(h) => format!("{}  {h}…", label(s.display_name(p))),
+                    None => label(s.display_name(p)),
+                };
+                let label = ellipsize(&label, name_w);
                 let mut v = vec![Span::raw(format!("{label:<name_w$} "))];
                 v.extend(bar(t, &[(size as f64 / max, style)], bar_w));
                 v.push(Span::raw(format!(" {:>9}", bytes(size))));

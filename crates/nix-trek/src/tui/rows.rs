@@ -297,7 +297,13 @@ pub(super) fn columns_tagged<'a>(
             // The name, as much as fits. What follows it, if it can be read.
             let name = i == 0 || spans.iter().all(|s: &Span| s.content.width() <= 4);
             if room > 0 && (name || room >= 12) {
-                spans.push(Span::styled(ellipsize(&s.content, room), s.style));
+                // A name keeps both ends; what follows it is prose, cut
+                // at a word.
+                let cut = match i {
+                    0 => ellipsize(&s.content, room),
+                    _ => trek_core::format::cut_words(&s.content, room),
+                };
+                spans.push(Span::styled(cut, s.style));
                 used += room;
             }
             break;
@@ -1378,6 +1384,12 @@ fn recipe_row<'a>(cx: &RowCtx<'a>, p: &u32, result: &Option<u64>) -> Line<'a> {
             Span::styled("  ● ", style),
             Span::raw(name.trim_end_matches(".drv").to_string()),
             Span::styled(".drv", t.muted()),
+            Span::styled(
+                s.twin_hash(*p)
+                    .map(|h| format!("  {h}…"))
+                    .unwrap_or_default(),
+                t.muted(),
+            ),
         ],
         &[(cx.frac(Bar::Recipe, result.unwrap_or(0)), style)],
         vec![(size, 9)],
@@ -1419,6 +1431,10 @@ fn dep_row<'a>(cx: &RowCtx<'a>, dep: &Dep) -> Line<'a> {
 pub(super) fn path_name<'a>(t: &Theme, d: &Loaded, p: u32) -> Vec<Span<'a>> {
     let name = d.snapshot.display_name(p);
     let mut v = vec![Span::raw(name.to_string())];
+    // Two of the same name: the start of the hash tells them apart.
+    if let Some(h) = d.snapshot.twin_hash(p) {
+        v.push(Span::styled(format!("  {h}…"), t.muted()));
+    }
     if let Some(i) = d.analysis.holders.iter().position(|h| h.target == p) {
         // A running program's root is named after the path itself.
         let whose = report::describe_holder(d, i);

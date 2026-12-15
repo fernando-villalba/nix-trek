@@ -181,6 +181,9 @@ pub struct Snapshot {
     pub has_drv_outputs: bool,
     /// Better names for paths Nix named badly.
     labels: HashMap<u32, Box<str>>,
+    /// By path, whether another has its `display_name`: worked out when
+    /// first asked, after the names are settled.
+    twins: std::sync::OnceLock<Vec<bool>>,
 }
 
 /// A raw path record before ids are assigned.
@@ -234,6 +237,27 @@ impl Snapshot {
         name_of(self.base_name(id))
     }
 
+    /// The start of its hash, when another path has the same name: two
+    /// "vscodium 1.143" in one list are told apart by it, as Nix's own
+    /// paths are.
+    pub fn twin_hash(&self, id: u32) -> Option<&str> {
+        let twins = self.twins.get_or_init(|| {
+            let mut seen: HashMap<&str, u32> = HashMap::with_capacity(self.len());
+            for v in 0..self.len() as u32 {
+                *seen.entry(self.display_name(v)).or_default() += 1;
+            }
+            (0..self.len() as u32)
+                .map(|v| seen[self.display_name(v)] > 1)
+                .collect()
+        });
+        twins
+            .get(id as usize)
+            .copied()
+            .unwrap_or(false)
+            .then(|| self.base_name(id).get(..4))
+            .flatten()
+    }
+
     /// Whether `display_name` isn't what Nix calls it.
     pub fn renamed(&self, id: u32) -> bool {
         self.labels.contains_key(&id)
@@ -242,6 +266,7 @@ impl Snapshot {
     /// Names a path anew, as `name_nixpkgs` does from what's in it.
     #[cfg(test)]
     pub(crate) fn rename(&mut self, id: u32, label: &str) {
+        self.twins = Default::default();
         self.labels.insert(id, label.into());
     }
 
@@ -267,6 +292,7 @@ impl Snapshot {
     /// Copies of nixpkgs go by "source" or "nixos-25.11…": says what they
     /// are. Looks in the folders themselves.
     pub fn name_nixpkgs(&mut self) {
+        self.twins = Default::default();
         for id in 0..self.len() as u32 {
             let name = self.display_name(id);
             let channel = name.starts_with("nixos-") || name.starts_with("nixpkgs-");
@@ -428,6 +454,7 @@ impl Snapshot {
             by_hash: HashMap::with_capacity(n),
             has_drv_outputs: true,
             labels: HashMap::new(),
+            twins: Default::default(),
             ..Default::default()
         };
         for (i, p) in raw.iter().enumerate() {
@@ -572,6 +599,7 @@ fn read_database(conn: &rusqlite::Connection) -> Result<Snapshot, ReadError> {
         source: Some(Source::Database),
         has_drv_outputs: true,
         labels: HashMap::new(),
+        twins: Default::default(),
         ..Default::default()
     };
     // Derivers are resolved after every path is known: only their hashes
@@ -896,6 +924,33 @@ mod source_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn two_paths_of_one_name_say_their_hash() {
+        let raw = |c: char, n: &str| RawPath {
+            came_from: Default::default(),
+            name: format!("{}-{n}", c.to_string().repeat(32)),
+            nar_size: 1,
+            registration_time: 0,
+            deriver: None,
+            references: vec![],
+        };
+        let mut s = Snapshot::from_raw(
+            vec![
+                raw('a', "vscodium-1.143"),
+                raw('b', "vscodium-1.143"),
+                raw('c', "zlib-1.3"),
+            ],
+            &[],
+        );
+        let [a, b, c] = ['a', 'b', 'c'].map(|c| s.lookup(&c.to_string().repeat(32)).unwrap());
+        assert_eq!(s.twin_hash(a), Some("aaaa"));
+        assert_eq!(s.twin_hash(b), Some("bbbb"));
+        assert_eq!(s.twin_hash(c), None);
+        // A new name settles it again.
+        s.rename(b, "vscodium (yours)");
+        assert_eq!(s.twin_hash(a), None);
+    }
 
     #[test]
     fn a_small_file_is_read_and_nothing_that_could_hang() {

@@ -649,7 +649,7 @@ pub fn bunch_row(
     let col = name_width(w) + 2;
     let mark = if open { "▾ " } else { "▸ " };
     let full = name.len();
-    let name = ellipsize(&name, col.saturating_sub(4));
+    let name = trek_core::format::dotted(&name, col.saturating_sub(4));
     let gap = col.saturating_sub(2 + name.width()).max(2);
     let count = plural(n as u64, "setting", "settings");
     let said = match open {
@@ -725,7 +725,7 @@ pub fn idle_row(t: &Theme, s: &Setting, w: usize) -> Line<'static> {
 
 fn odd_row(t: &Theme, name: &str, why: &str, w: usize) -> Line<'static> {
     let col = name_width(w);
-    let name = ellipsize(name, col - 4);
+    let name = trek_core::format::dotted(name, col - 4);
     let gap = (col - 2).saturating_sub(name.width());
     Line::from(vec![
         Span::styled("  ▲ ", t.warn()),

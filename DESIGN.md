@@ -459,6 +459,26 @@ lines, read like a wall of text, and pushed the generations down. Now:
   (`report::os_name`), so the header, `status` and its JSON
   (`system_generation.release`) say the same.
 
+**From a review on another machine (2026-12-15):**
+
+- **Sizes never take four digits:** 1015 MiB reads "0.99 GiB", so it
+  isn't taken for more than the "1.0 GiB" above it in a sorted column.
+- **What's cut, is cut where it says least.** A name keeps both ends
+  (`ellipsize`); prose after it is cut at a word (`cut_words`), so a
+  description doesn't read "the usability…earcher"; an option loses its
+  first parts (`dotted`): "…services.gnome-grid-refresh.description",
+  where the middle was the part that told it apart.
+- **No two rows read the same.** Two paths of one name (a rebuild, a
+  `.drv` built twice) carry the start of their hash, "vscodium 1.143
+  1a2b…", as Nix's own paths do: in the app, by the whole store
+  (`Snapshot::twin_hash`, worked out once); in the CLI's lists, by the
+  list.
+- **Home's installed panel lists the biggest first:** when only some fit,
+  the first of the alphabet was the least worth naming.
+- **`impact` says what its number is:** removing the roots frees all they
+  keep, so when that's more than the path, it says the path's own size
+  too, and the 2.8 GiB isn't booked against chromium's 1.7 GiB.
+
 **The map** is a squarified treemap: a box's area is its size, its colour
 its state. Good for "what dominates", poor for exact comparison, so the
 boxes carry sizes and the lists keep the ranking. On a needs or build
