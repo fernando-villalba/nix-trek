@@ -1302,7 +1302,7 @@ closures:
  ● hello 2.12.3                                       package · high confidence
    RUN    5 paths    47 MiB   hello, glibc, libgcc, libidn2, libunistring
    BUILD  350 paths           gcc-15.3.0, bash, coreutils, … bootstrap-tools
-          cached ✓  one download, nothing below it gets built
+          cached ✓  downloaded, not built: none of BUILD is needed
    BUILD-ONLY  345 paths: 312 still live (used elsewhere) · 33 garbage
 ```
 
@@ -1516,9 +1516,11 @@ $ nix-trek status --json --watch
 
 The plugin starts one long-running process and gets a new line only when
 something changed, or when a reading that failed (the daemon restarting)
-works again: that is tried by itself, after 5 s and then less often. That
-means no polling and no CPU use while idle. (Polling would also work:
-startup is ~20 ms. But watching is cleaner.) The same output feeds a Mac
+works again: that is tried by itself, after 5 s and then less often. The
+store is never rescanned on a timer: every couple of seconds a handful of
+`stat` calls check the database, profiles and root links, and only a change
+there reads the store again. Running programs leave no such trace; their
+roots are re-read with everything else. Idle, that costs no measurable CPU. The same output feeds a Mac
 menu-bar widget, a status line, or an agent.
 
 ### Configuration: flags, environment, file
