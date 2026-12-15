@@ -1,10 +1,11 @@
 # nix-trek
 
-Your Nix store is a universe of paths, roots and generations, and nix-trek
-takes you through it. Where did my disk go? What can I safely delete? What
-did that update change? Why is this still here? nix-trek answers on one
-screen, and at every stop it shows you the Nix command behind the answer,
-so the trip teaches you Nix too.
+Your Nix system is a store, profiles, generations and a config, with a
+dozen commands to look at each. nix-trek takes you through all of it on one
+screen. What's installed, and who asked for it? What did that update
+change, and what will the next one? Why is this still here? Where did my
+disk go? Every answer comes with the Nix command behind it, so the trip
+teaches you Nix too.
 
 ```sh
 nix run github:fernando-villalba/nix-trek
@@ -65,7 +66,15 @@ Close those before a cleanup; nix-trek says so on macOS.
 
 ## The app
 
-`1` home, `2` installed, `3` generations, `4` space, `5` config. Then:
+| Page | What it answers |
+|---|---|
+| `1` home | how the machine is doing: each generation and what it changed, and what's worth a look |
+| `2` installed | what's installed, and who asked for each (on NixOS: you, or NixOS by itself) |
+| `3` generations | the versions you can go back to, and what the next one would change |
+| `4` space | where the disk went, and what could go |
+| `5` config | what your NixOS config sets, file by file |
+
+On any page:
 
 | Key | Does |
 |---|---|

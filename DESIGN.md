@@ -1,8 +1,8 @@
 # nix-trek: design
 
 A terminal app that makes a Nix system **legible**. You open it and see what is
-on the machine, why each thing is there, and what happens if you remove it.
-You don't have to piece that together from a dozen commands.
+on the machine, why each thing is there, what changed, and what happens if
+you remove it. You don't have to piece that together from a dozen commands.
 
 ## Start here
 

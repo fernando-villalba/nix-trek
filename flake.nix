@@ -1,5 +1,5 @@
 {
-  description = "nix-trek: see what is on your Nix system, why it is there, and what changes if you remove it";
+  description = "nix-trek: see how your Nix system fits together: what is on it, why, and what changed";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
@@ -33,7 +33,7 @@
             mkdir -p "$HOME"
           '';
           meta = {
-            description = "See what is on your Nix system, why it is there, and what changes if you remove it";
+            description = "See how your Nix system fits together: what is on it, why, and what changed";
             license = pkgs.lib.licenses.mit;
             mainProgram = "nix-trek";
           };
