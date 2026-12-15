@@ -2,3 +2,11 @@
 result
 result-*
 .direnv/
+
+# macOS
+.DS_Store
+
+# Claude Code's per-person files (CLAUDE.md and shared settings stay)
+.claude/settings.local.json
+.claude/worktrees/
+.claude/*.lock
