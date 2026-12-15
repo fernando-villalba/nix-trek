@@ -1,26 +1,41 @@
 #!/usr/bin/env bash
-# Records the README's demo from docs/demo.tape with VHS: docs/demo.gif,
-# and an MP4 too if you name where it goes. Run it in the dev VM, which has
-# generations, garbage and build results to show:
+# Records the README's demo from docs/demo.tape: docs/demo.gif, and an MP4
+# too if you name where it goes (with music, it lasts as long as the song).
+# Run it in the dev VM, which has generations, garbage and build results to
+# show:
 #
-#   scripts/vm.sh scripts/demo.sh [demo.mp4]
+#   scripts/vm.sh scripts/demo.sh [--music song.mp3] [demo.mp4]
 #
-# nix-trek runs inside tmux, whose status line holds the captions: each
-# `Caption "..."` line of the tape becomes keystrokes to tmux, typed while
-# the recording is hidden, so a caption changes exactly where it's written.
+# VHS records the app in tmux at twice the size it's shown, and
+# scripts/demo.py edits that: camera moves, captions, keys, title and end.
+# DEMO_KEEP=1 keeps the raw recording, to cut again with other camera
+# moves: scripts/demo.sh --cut-only [--music song.mp3] [demo.mp4]
 set -euo pipefail
 cd "$(dirname "$0")/.."
+cut_only=""
+if [ "${1:-}" = --cut-only ]; then
+  cut_only=1
+  shift
+fi
+music=""
+if [ "${1:-}" = --music ]; then
+  music=$(realpath "$2")
+  shift 2
+fi
 mp4="${1:-}"
-
-cargo build --release --quiet
-bin="${CARGO_TARGET_DIR:-$PWD/target}/release"
-
 work=/tmp/nixtrekdemo
-rm -rf "$work" && mkdir -p "$work"
 
-# JetBrains Mono, and DejaVu for the symbols it doesn't have (⇄).
-fonts=$(nix build --no-link --print-out-paths nixpkgs#jetbrains-mono nixpkgs#dejavu_fonts)
-cat > "$work/fonts.conf" <<EOF
+# JetBrains Mono, DejaVu for the symbols it doesn't have (⇄), Inter for
+# the captions.
+fonts=$(nix build --no-link --print-out-paths nixpkgs#jetbrains-mono nixpkgs#dejavu_fonts nixpkgs#inter)
+python=$(nix build --no-link --print-out-paths --impure --expr \
+  '(builtins.getFlake "nixpkgs").legacyPackages.${builtins.currentSystem}.python3.withPackages (ps: [ ps.numpy ps.pillow ])')/bin/python3
+
+if [ -z "$cut_only" ]; then
+  cargo build --release --quiet
+  bin="${CARGO_TARGET_DIR:-$PWD/target}/release"
+  rm -rf "$work" && mkdir -p "$work"
+  cat > "$work/fonts.conf" <<EOF
 <?xml version="1.0"?>
 <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
 <fontconfig>
@@ -29,32 +44,32 @@ $(for f in $fonts; do echo "  <dir>$f/share/fonts</dir>"; done)
 </fontconfig>
 EOF
 
-# The caption strip: two lines at the bottom, the caption centred on the
-# second, in the theme's colours.
-cat > "$work/tmux.conf" <<'EOF'
+  # tmux's status line only carries the marks demo.py looks for; it's cut
+  # out of the video.
+  cat > "$work/tmux.conf" <<'EOF'
 set -g default-terminal "tmux-256color"
 set -ga terminal-overrides ",*:RGB"
 set -g escape-time 0
 set -g status-position bottom
-set -g status 2
 set -g status-style "bg=#181825,fg=#cdd6f4"
-set -g status-format[0] ""
-set -g status-format[1] "#[align=centre,bold]#{@cap}"
-set -g @cap ""
+set -g status-format[0] "#{@mark}"
+set -g @mark ""
 EOF
 
-# `Caption "text"` -> hidden: prefix, the command prompt, set the caption.
-sed -E 's/^Caption "(.*)"$/Hide\nCtrl+B\nType@1ms ":"\nType@1ms `set -g @cap "\1"`\nEnter\nSleep 0.2s\nShow/' \
-  docs/demo.tape > "$work/demo.tape"
+  "$python" scripts/demo.py tape docs/demo.tape "$work"
+  COLORTERM=truecolor FONTCONFIG_FILE="$work/fonts.conf" PATH="$bin:$PATH" \
+    nix shell nixpkgs#vhs nixpkgs#chromium nixpkgs#tmux -c vhs "$work/demo.tape"
+else
+  # Camera, caption and key lines can change; the keys pressed can't.
+  "$python" scripts/demo.py tape docs/demo.tape "$work"
+fi
 
-COLORTERM=truecolor FONTCONFIG_FILE="$work/fonts.conf" PATH="$bin:$PATH" \
-  nix shell nixpkgs#vhs nixpkgs#chromium nixpkgs#tmux -c vhs "$work/demo.tape"
-
-nix shell nixpkgs#ffmpeg -c ffmpeg -v error -y -i "$work/demo.mp4" \
-  -filter_complex "[0:v]fps=15,split[a][b];[a]palettegen=max_colors=128[p];[b][p]paletteuse=dither=none" \
-  docs/demo.gif
+DEMO_FONTS=$(echo $fonts | tr ' ' ':') nix shell nixpkgs#ffmpeg -c \
+  "$python" scripts/demo.py cut "$work" "$work/demo.mp4" ${music:+--music "$music"} --gif docs/demo.gif
 if [ -n "$mp4" ]; then
   cp "$work/demo.mp4" "$mp4"
 fi
-rm -rf "$work"
+if [ -z "${DEMO_KEEP:-}" ]; then
+  rm -rf "$work"
+fi
 ls -l docs/demo.gif ${mp4:+"$mp4"}

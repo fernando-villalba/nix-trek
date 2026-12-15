@@ -81,14 +81,20 @@ the last frame into a picture. Check a layout change at 60x16, 80x24,
 ## The README's demo
 
 `docs/demo.gif` is recorded with [VHS](https://github.com/charmbracelet/vhs)
-from the script in `docs/demo.tape`, with nix-trek inside tmux, whose status
-line shows each `Caption`. After a change to what it shows, record it
-again in the VM, which has generations, garbage and build results to show
-(name a file to get an MP4 too):
+from the script in `docs/demo.tape`, then `scripts/demo.py` edits it: the
+tape's `Caption`, `Camera` and `Key` lines become captions, camera moves
+and key badges, between a title and an end card. After a change to what it
+shows, record it again in the VM, which has generations, garbage and build
+results to show (name a file to get a 1080p MP4 too; with `--music`, the
+MP4 lasts exactly as long as the song):
 
 ```sh
-scripts/vm.sh scripts/demo.sh [demo.mp4]
+scripts/vm.sh scripts/demo.sh [--music song.mp3] [demo.mp4]
 ```
+
+To try other camera moves or captions without recording again, run it
+once with `DEMO_KEEP=1`, edit only those lines, then
+`scripts/demo.sh --cut-only`.
 
 The tape stops at the cleanup question and answers esc. Keep it that way:
 VHS runs a real terminal, where `y` would delete.

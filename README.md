@@ -11,7 +11,7 @@ teaches you Nix too.
 nix run github:fernando-villalba/nix-trek
 ```
 
-![A tour of nix-trek: home, where the space went, why a build is kept, the Nix command behind it, comparing two generations, search, and a cleanup stopped at its question](docs/demo.gif)
+![A tour of nix-trek: home, what's installed and who asked for it, why a package is kept, the Nix command behind it, search by command, comparing two generations, an update's preview, where the space went, and a cleanup stopped at its question](docs/demo.gif)
 
 ## Install
 
