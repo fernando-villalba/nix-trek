@@ -11,6 +11,11 @@
 #   Camera cx cy zoom     move in: cx, cy are the centre, as fractions of
 #                         the terminal's width and height; zoom 2 shows half
 #   Key "label"           show a key being pressed
+#   Fast 16               play 16 times faster from here (Fast 1 ends it),
+#                         for waiting on Nix
+#
+# The camera's rule: the whole terminal whenever a key changes the screen,
+# so you see what changed; then in, or across, to what it shows.
 #
 # Lines in a row make one moment. Each moment becomes a hidden mark in
 # tmux's status line, so the edit lands exactly where it's written, however
@@ -36,93 +41,114 @@ Sleep 3s
 Caption "Your whole Nix system on one screen, and what's worth a look"
 Camera wide
 Show
-Sleep 3s
-Camera 0.24 0.33 1.9
-Sleep 3s
+Sleep 2.2s
+Camera 0.25 0.2 1.9
+Sleep 2.6s
+Camera wide
+Sleep 0.8s
 
 Caption "What's installed, who asked for it, and why it's still here"
 Key "2"
-Type "2" Sleep 0.6s
+Type "2" Sleep 1s
+Down Sleep 0.3s
+Down Sleep 0.3s
+Down Sleep 0.5s
 Camera 0.25 0.30 2.1
-Sleep 0.8s
-Down Sleep 0.4s
-Down Sleep 0.4s
-Down Sleep 0.8s
+Sleep 1.7s
 Camera 0.71 0.69 2.0
-Sleep 2.8s
+Sleep 2s
+Camera wide
+Sleep 0.8s
 Key "w"
+Type "w" Sleep 1s
 Camera 0.3 0.4 1.6
-Type "w" Sleep 3.5s
+Sleep 2.2s
+Camera wide
+Sleep 0.8s
 
 Caption "At every stop, c shows the Nix command behind what you see"
 Key "c"
+Type "c" Sleep 1s
 Camera 0.5 0.38 1.55
-Type "c" Sleep 2.5s
-Down Sleep 2s
-Escape Sleep 0.3s
+Sleep 2.4s
+Camera wide
+Sleep 0.8s
+Escape Sleep 0.2s
 Escape Sleep 0.3s
 
 Caption "Where does a command come from? Search your system and all of nixpkgs"
 Key "s"
+Type "s" Sleep 0.3s
+Type@100ms "pg_isready" Sleep 1s
 Camera 0.24 0.30 2.0
-Type "s" Sleep 0.5s
-Type@110ms "pg_isready" Sleep 1.5s
+Sleep 1.8s
 Camera 0.74 0.27 2.0
-Sleep 2.5s
+Sleep 2s
+Camera wide
+Sleep 0.8s
 Escape Sleep 0.3s
 
 Caption "What did that update change? Compare any two generations"
 Key "3"
-Camera wide
-Type "3" Sleep 1s
+Type "3" Sleep 0.8s
 Down Sleep 0.3s
 Down Sleep 0.3s
-Down Sleep 0.6s
+Down Sleep 0.4s
 Key "d"
-Type "d" Sleep 1s
-Enter Sleep 0.6s
+Type "d" Sleep 0.8s
+Enter Sleep 1s
 Camera 0.24 0.37 2.0
-Sleep 4.5s
+Sleep 2.6s
+Camera wide
+Sleep 0.8s
 Escape Sleep 0.3s
 
 Caption "What would an update bring? See it before you make it"
+Up Sleep 0.2s
+Up Sleep 0.2s
+Up Sleep 0.2s
+Up Sleep 0.3s
+Enter Sleep 3s
+Down Sleep 0.3s
+Down Sleep 0.5s
+Enter
+Fast 16
+Sleep 36s
+Fast 1
+Camera 0.24 0.55 1.8
+Sleep 3.6s
 Camera wide
-Up Sleep 0.3s
-Up Sleep 0.3s
-Up Sleep 0.3s
-Up Sleep 0.3s
-Enter Sleep 4s
-Camera 0.24 0.25 2.0
-Sleep 3.5s
+Sleep 0.8s
 Escape Sleep 0.3s
 
 Caption "Where did my disk go? Every byte counted once, by what keeps it"
 Key "4"
-Camera wide
-Type "4" Sleep 0.8s
+Type "4" Sleep 1s
 Camera 0.24 0.35 1.9
-Sleep 4s
-Down Sleep 0.4s
-Enter Sleep 0.8s
+Sleep 2.5s
+Camera wide
+Sleep 0.8s
+Down Sleep 0.3s
+Enter Sleep 0.6s
 
 Caption "Clean up with care: see exactly what will run, before it does"
 Key "x"
-Camera wide
-Type "x" Sleep 1.5s
+Type "x" Sleep 1s
+Down Sleep 0.2s
+Down Sleep 0.2s
+Down Sleep 0.2s
 Down Sleep 0.3s
-Down Sleep 0.3s
-Down Sleep 0.3s
-Down Sleep 0.5s
-Space Sleep 0.8s
+Space Sleep 0.5s
 Key "x"
-Type "x" Sleep 0.5s
+Type "x" Sleep 0.8s
 Camera 0.5 0.5 1.45
-Sleep 3.5s
-Escape Sleep 0.5s
+Sleep 3s
+Camera wide
+Sleep 0.8s
+Escape Sleep 0.3s
 
 Caption "And ? explains every page, with this machine's numbers"
 Key "?"
-Camera wide
-Type "?" Sleep 0.8s
+Type "?" Sleep 1s
 Camera 0.5 0.37 1.6
-Sleep 4s
+Sleep 3.5s

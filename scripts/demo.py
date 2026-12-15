@@ -24,7 +24,7 @@ BAND = 120                      # the caption strip under the terminal
 VIEW_W, VIEW_H = OUT_W, OUT_H - BAND
 TITLE = 3.0                     # seconds of title card before the app
 END_MIN = 6.0                   # the end card lasts at least this long
-MOVE = 0.9                      # seconds a camera move takes
+MOVE = 0.8                      # seconds a camera move takes
 FADE = 0.35                     # caption and key fades
 KEY_SHOWN = 1.4
 
@@ -35,7 +35,7 @@ SUBTEXT = (166, 173, 200)
 SURFACE = (49, 50, 68)
 BLUE = (137, 180, 250)
 
-DIRECTIVE = re.compile(r'^(Caption|Camera|Key)\b\s*(.*)$')
+DIRECTIVE = re.compile(r'^(Caption|Camera|Key|Fast)\b\s*(.*)$')
 
 
 # ── tape ────────────────────────────────────────────────────────────────
@@ -68,6 +68,8 @@ def tape(src, work):
                 block['caption'] = json.loads(arg)
             elif kind == 'Key':
                 block['key'] = json.loads(arg)
+            elif kind == 'Fast':
+                block['fast'] = float(arg)
             elif arg == 'wide':
                 block['camera'] = [0.5, 0.5, 1.0]
             else:
@@ -215,7 +217,32 @@ def cut(work, out, music, gif):
         m['t'] = 0.0
     for m, f in zip(later, changes):
         m['t'] = f / fps
-    raw_len = count / fps
+
+    # Fast lines speed the video up from where they are: times from here
+    # on are the edited video's, not the recording's.
+    speeds = sorted((m['t'], m['fast']) for m in moments if 'fast' in m)
+
+    def edited(raw_t):
+        done, last, speed = 0.0, 0.0, 1.0
+        for at, s in speeds:
+            if at >= raw_t:
+                break
+            done, last, speed = done + (at - last) / speed, at, s
+        return done + (raw_t - last) / speed
+
+    def recorded(t):
+        done, last, speed = 0.0, 0.0, 1.0
+        for at, s in speeds:
+            step = (at - last) / speed
+            if done + step >= t:
+                break
+            done, last, speed = done + step, at, s
+        return last + (t - done) * speed
+
+    fast = [(edited(at), s) for at, s in speeds]
+    for m in moments:
+        m['t'] = edited(m['t'])
+    raw_len = edited(count / fps)
 
     total = duration(music) if music else TITLE + raw_len + END_MIN
     end_at = max(TITLE + raw_len, total - END_MIN)
@@ -284,6 +311,14 @@ def cut(work, out, music, gif):
                 d.text((72, BAND // 2), prev, font=f, anchor='lm', fill=mix(CRUST, TEXT, 1 - k))
             f = text_layer(c, 40)
             d.text((72, BAND // 2), c, font=f, anchor='lm', fill=mix(CRUST, TEXT, k))
+        now = [s for at, s in fast if at <= t]
+        if now and now[-1] > 1:
+            f = sans(34)
+            label = f'{now[-1]:g}× speed'
+            tw = f.getlength(label)
+            x1, y0, bh = OUT_W - 72, (BAND - 64) // 2, 64
+            d.rounded_rectangle((x1 - tw - 48, y0, x1, y0 + bh), radius=14, fill=SURFACE)
+            d.text((x1 - tw / 2 - 24, y0 + bh / 2), label, font=f, anchor='mm', fill=SUBTEXT)
         for at, label in keys:
             if at <= t < at + KEY_SHOWN + FADE:
                 k = min(ease((t - at) / FADE), ease((at + KEY_SHOWN + FADE - t) / FADE))
@@ -345,7 +380,7 @@ def cut(work, out, music, gif):
     for i in range(n):
         t = i / fps
         rt = t - TITLE
-        want = min(max(int(rt * fps), 0), count - 1)
+        want = min(max(int(recorded(min(max(rt, 0.0), raw_len)) * fps), 0), count - 1)
         while at < want:
             last, at = next(src, last), at + 1
         app_t = min(max(rt, 0.0), raw_len)

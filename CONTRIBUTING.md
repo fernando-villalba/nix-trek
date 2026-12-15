@@ -82,8 +82,10 @@ the last frame into a picture. Check a layout change at 60x16, 80x24,
 
 `docs/demo.gif` is recorded with [VHS](https://github.com/charmbracelet/vhs)
 from the script in `docs/demo.tape`, then `scripts/demo.py` edits it: the
-tape's `Caption`, `Camera` and `Key` lines become captions, camera moves
-and key badges, between a title and an end card. After a change to what it
+tape's `Caption`, `Camera`, `Key` and `Fast` lines become captions, camera
+moves, key badges and fast-forwards, between a title and an end card. The
+camera shows the whole terminal whenever a key changes the screen, and
+only then moves in on what it shows. After a change to what it
 shows, record it again in the VM, which has generations, garbage and build
 results to show (name a file to get a 1080p MP4 too; with `--music`, the
 MP4 lasts exactly as long as the song):
