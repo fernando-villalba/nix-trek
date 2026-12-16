@@ -96,6 +96,20 @@ impl Category {
         }
     }
 
+    /// Its word in a path's "kept by" ("profiles + builds"), and over the
+    /// roots grouped by kind that explain it.
+    pub fn short(self) -> &'static str {
+        match self {
+            Category::SystemGenerations => "system",
+            Category::ProfileGenerations => "profiles",
+            Category::Channels => "channels",
+            Category::BuildResults => "builds",
+            Category::DevShells => "dev shells",
+            Category::RunningPrograms => "running",
+            Category::Other => "other",
+        }
+    }
+
     pub fn from_bits(mask: u8) -> impl Iterator<Item = Category> {
         Category::ALL
             .into_iter()

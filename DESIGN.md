@@ -491,9 +491,20 @@ lines, read like a wall of text, and pushed the generations down. Now:
   inspector named the generation alone, as one root is named by its best
   link. Now the column never cuts a kind: it shows those that fit and
   "+1" for the rest, and is 30 wide from 120 columns, room for three. A
-  root with links of another kind says them on a dim line below it ("also
-  build result ~/result"), in the inspector and `why`; `also` in the JSON.
-  Running programs stay its "(in use)" tag.
+  path's roots are listed by kind under the column's own words, in the
+  inspector, the why page and `nix-trek why`:
+  ```
+  profiles  ◆ your bench, generation 2 (current profile)
+  builds    ◆ build result ~/trek-roots/huge-system
+  running   ◆ vhs-0.10.0 (in use)
+  ```
+  so whatever "+1" hides is on the left. A root with links of several
+  kinds is under each, by that link (`also` in the JSON), with "· same
+  root as profiles" after it: the count stays roots, as the page `w`
+  opens lists them, and that note keeps its place before the end of a
+  link's path does. A first try put
+  them on a dim "also …" line under the root: dim read as "doesn't
+  count", and "(in use)" never said "running".
 
 **The map** is a squarified treemap: a box's area is its size, its colour
 its state. Good for "what dominates", poor for exact comparison, so the

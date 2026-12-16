@@ -386,9 +386,10 @@ impl App {
                 (View::Space, Some(Row::Bucket(b))) => {
                     Some(a.mask.iter().map(|&m| b.holds(m)).collect())
                 }
-                (View::AllRoots | View::Category(_), Some(Row::Holder(h))) => {
-                    Some(keeps(a.holders[*h].target))
-                }
+                (
+                    View::AllRoots | View::Category(_),
+                    Some(Row::Holder(h) | Row::ByKind(crate::tui::app::KindRow { holder: h, .. })),
+                ) => Some(keeps(a.holders[*h].target)),
                 // Everything running programs keep, shared or not.
                 (View::AllRoots, Some(Row::Link(super::app::Link::InUse))) => {
                     let bit = trek_core::roots::Category::RunningPrograms.bit();

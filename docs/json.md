@@ -166,7 +166,7 @@ Every GC root, grouped by the store path it keeps alive.
 | `unresolved` | roots whose target isn't in the store: a running program's (`running_program`) is something Nix is building or fetching right now; any other is a stale link |
 | `with_others_bytes` | of `closure_bytes`, what other roots keep too, so removing this one doesn't free it |
 | `held_elsewhere` | another root also keeps the target, so these links free nothing |
-| `also` | its links of another kind than `category`, described (`build result ~/result`), so a path's `kept_by` kinds can each be traced to a root; empty when they are all of one kind. Running programs are left out: `description` says `(in use)` |
+| `also` | its links of another kind than `category`: `{"category": "build_results", "description": "build result ~/result"}`, a running program's too. Empty when they are all of one kind. With `category`, it gives every kind that keeps the target, so a path's `kept_by` kinds can each be traced to a root (the app and `why` list a path's roots by kind this way) |
 | `links[].kind` | `system_generation`, `current_system`, `booted_system`, `profile_generation`, `channels_generation`, `home_manager_generation`, `current_home` (Home Manager's own root for the generation in use), `build_result`, `dev_shell`, `running_program`, `nix_cache`, `other` |
 | `links[].generation`, `links[].profile` | for a generation's link: its number, and for a profile's or channels' generation, which profile, in words: `your profile`, `root's channels`, `default (system-wide)`, or its folder (`~/dev/profile`) |
 | `description` | the holder in a few words: its kind, generation numbers, and `(current system)`, `(running)` or `(starts next)` for a system generation that is |
@@ -853,7 +853,8 @@ then its fields). Without the roots, only `store.paths` and `store.bytes`.
 `nix-trek why` piped: `path`, `name`, `size_bytes`, `garbage`, then
 `kept_by`, `held_directly_by` and `route_from` lines (a root: target,
 category, description, frees_alone_bytes, recipes_bytes, closure_bytes),
-after each `kept_by` its `kept_by_also` lines (target, description),
+after each `kept_by` its `kept_by_also` lines (target, category,
+description),
 `shortest_route` and `direct_users` lines (path, name, size_bytes), and
 `garbage_direct_users`. `impact` piped: `path`, `name`, `size_bytes`,
 `closure_bytes`, `closure_paths`, `came_from` (kind, cache) when it isn't

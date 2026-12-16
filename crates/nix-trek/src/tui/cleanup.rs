@@ -95,7 +95,7 @@ impl App {
     pub fn generation_row(&self) -> Option<GenRow> {
         let h = match self.selected_row()? {
             Row::Gen(g) => return Some(*g),
-            Row::Holder(h) => *h,
+            Row::Holder(h) | Row::ByKind(crate::tui::app::KindRow { holder: h, .. }) => *h,
             _ => return None,
         };
         self.history.iter().enumerate().find_map(|(profile, p)| {
@@ -260,7 +260,11 @@ impl App {
 
     /// The selected root is a build result or dev shell.
     fn selected_is_a_project_link(&self) -> bool {
-        let (Some(d), Some(Row::Holder(h))) = (self.data.as_ref(), self.selected_row()) else {
+        let (
+            Some(d),
+            Some(Row::Holder(h) | Row::ByKind(crate::tui::app::KindRow { holder: h, .. })),
+        ) = (self.data.as_ref(), self.selected_row())
+        else {
             return false;
         };
         let kind = &trek_core::report::best_root(d, *h).kind;
@@ -271,7 +275,9 @@ impl App {
     /// The project the selected root is a link of.
     fn selected_project(&self) -> Option<usize> {
         let d = self.data.as_ref()?;
-        let Some(Row::Holder(h)) = self.selected_row() else {
+        let Some(Row::Holder(h) | Row::ByKind(crate::tui::app::KindRow { holder: h, .. })) =
+            self.selected_row()
+        else {
             return None;
         };
         let roots = &d.analysis.holders.get(*h)?.roots;

@@ -2149,7 +2149,13 @@ pub fn why(
             field(o, "kept_by", &holder_cols(h));
             // Its links of other kinds, after it, by its target.
             for also in &h.also {
-                field(o, "kept_by_also", &[&h.target, also]);
+                let kind = serde_json::to_value(also.category).unwrap();
+                let kind = kind.as_str().unwrap_or_default();
+                field(
+                    o,
+                    "kept_by_also",
+                    &[h.target.as_str(), kind, &also.description],
+                );
             }
         }
         if let Some(h) = &d.held_directly_by {
@@ -2232,17 +2238,28 @@ pub fn why(
                 ),
                 p.paint(Token::Muted, "directly or through other paths")
             );
-            listed(&mut o, &others, |h| {
-                let mut s = format!("  {} {}", p.paint(Token::Live, "◆"), h.description);
-                // Its links of other kinds, or "kept by" names one not listed.
-                for also in &h.also {
-                    s.push_str(&format!(
-                        "\n    {}",
-                        p.paint(Token::Muted, format!("also {also}"))
-                    ));
+            // By kind, under the words of a path's "kept by", as the app.
+            let groups = report::by_kind(
+                others
+                    .iter()
+                    .map(|h| (*h, h.category, h.description.clone(), h.also.clone())),
+            );
+            let label = groups.iter().map(|g| g.0.short().len()).max().unwrap_or(0);
+            for (c, roots) in &groups {
+                for (n, r) in roots.iter().enumerate() {
+                    let word = if n == 0 { c.short() } else { "" };
+                    // Listed again under another kind, it's still one root.
+                    let note = r.note().map(|n| format!(" · {n}")).unwrap_or_default();
+                    let _ = writeln!(
+                        o,
+                        "  {}  {} {}{}",
+                        p.paint(Token::Muted, format!("{word:<label$}")),
+                        p.paint(Token::Live, "◆"),
+                        r.description,
+                        p.paint(Token::Muted, note),
+                    );
                 }
-                s
-            });
+            }
             if let (Some(h), None) = (running, direct) {
                 let _ = writeln!(o);
                 let head = "A RUNNING PROGRAM IS USING IT TOO";

@@ -432,7 +432,11 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
             card
         }
         Some(Row::Bucket(b)) => bucket_card(&t, d, *b, w),
-        Some(Row::Holder(i) | Row::Gen(GenRow { holder: i, .. })) => {
+        Some(
+            Row::Holder(i)
+            | Row::ByKind(crate::tui::app::KindRow { holder: i, .. })
+            | Row::Gen(GenRow { holder: i, .. }),
+        ) => {
             // A generation's, whether on its page or among the roots.
             let this = app.generation_row().and_then(|g| {
                 let p = app.history.get(g.profile)?;
@@ -1426,27 +1430,39 @@ pub(super) fn path_card<'a>(
         "the roots that keep it",
         t.heading(),
     )));
-    for &h in i.held_by.iter().take(5) {
-        let hs = holder_style(t, d, &d.analysis.holders[h]);
-        out.push(CardLine::from(vec![
-            Span::styled("◆ ", hs),
-            Span::raw(ellipsize(
-                &report::describe_holder(d, h),
-                w.saturating_sub(2),
-            )),
-        ]));
-        // Its links of other kinds, or "kept by" names one not listed.
-        for also in report::also_links(d, h) {
-            out.push(CardLine::from(Span::styled(
-                ellipsize(&format!("  also {also}"), w),
-                t.muted(),
-            )));
+    // By kind, under the words of its "kept by", so each has its roots.
+    let groups = report::by_kind(i.held_by.iter().map(|&h| {
+        let hd = &d.analysis.holders[h];
+        let s = report::describe_holder(d, h);
+        (h, hd.category, s, report::also_links(d, h))
+    }));
+    let label = groups.iter().map(|g| g.0.short().len()).max().unwrap_or(0) + 2;
+    let all: usize = groups.iter().map(|g| g.1.len()).sum();
+    let mut shown = 0;
+    'kinds: for (c, roots) in &groups {
+        for (n, r) in roots.iter().enumerate() {
+            if shown == 6 && all > 6 {
+                break 'kinds;
+            }
+            shown += 1;
+            let hs = holder_style(t, d, &d.analysis.holders[r.key]);
+            let word = if n == 0 { c.short() } else { "" };
+            let room = w.saturating_sub(label + 2);
+            let note = r.note().map(|n| format!(" · {n}"));
+            let (desc, note) = super::rows::with_note(&r.description, note, room);
+            let mut line = vec![
+                Span::styled(format!("{word:<label$}"), t.muted()),
+                Span::styled("◆ ", hs),
+                Span::raw(desc),
+            ];
+            line.extend(note.map(|n| Span::styled(n, t.muted())));
+            out.push(CardLine::from(line));
         }
     }
-    if i.held_by.len() > 5 {
+    if all > shown {
         out.push(para(
             t,
-            &format!("… and {} more · w lists them", i.held_by.len() - 5),
+            &format!("… and {} more · w lists them", all - shown),
         ));
     }
     out.push(CardLine::from(""));

@@ -267,6 +267,20 @@ macro_rules! facts {
     };
 }
 
+/// A why page's root, by kind (`report::by_kind`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KindRow {
+    /// Index into `analysis.holders`.
+    pub holder: usize,
+    /// The kind's word, on the first of its roots.
+    pub word: Option<trek_core::roots::Category>,
+    /// The width the words take, the widest and two spaces.
+    pub pad: usize,
+    /// When it's another of a root's links: what it says for it, and the
+    /// note that it's the same root.
+    pub link: Option<(String, String)>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Row {
     /// Index into `App::insights`.
@@ -284,6 +298,9 @@ pub enum Row {
     Package(PkgRow),
     /// Index into `analysis.holders`.
     Holder(usize),
+    /// A root on a why page, under the word of its kind, as a path's
+    /// "kept by" says it; acts as the root it is.
+    ByKind(KindRow),
     /// A store path id.
     Path(u32),
     /// One step of a route from a root: the path, where the route starts
@@ -437,7 +454,7 @@ fn first_row(d: &Loaded, l: &Level) -> usize {
         }
         // Past the line that asks for a password.
         View::AllRoots | View::Category(_) => {
-            let root = |r: &Row| matches!(r, Row::Holder(_));
+            let root = |r: &Row| matches!(r, Row::Holder(_) | Row::ByKind(_));
             let first = l.rows.iter().position(root);
             first.unwrap_or_else(|| snap(&l.rows, 0, 1))
         }
@@ -1318,7 +1335,7 @@ impl App {
                 let g = self.history.get(g.profile)?.generations.get(g.index)?;
                 d.roots.get(g.root)?.link.clone()
             }
-            Row::Holder(h) => {
+            Row::Holder(h) | Row::ByKind(crate::tui::app::KindRow { holder: h, .. }) => {
                 let t = d.analysis.holders.get(*h)?.target;
                 d.snapshot.base_name(t).to_string()
             }
@@ -1514,7 +1531,9 @@ impl App {
             Row::Bucket(Bucket::Garbage) => View::Garbage,
             // Enter always goes *down*: what the selection needs, for a
             // root as for a path. What a root frees is `f`; why is `w`.
-            Row::Holder(h) | Row::Gen(GenRow { holder: h, .. }) => {
+            Row::Holder(h)
+            | Row::ByKind(crate::tui::app::KindRow { holder: h, .. })
+            | Row::Gen(GenRow { holder: h, .. }) => {
                 let t = d.analysis.holders[h].target;
                 down(d, t)
             }
@@ -1599,9 +1618,9 @@ impl App {
                 .snapshot
                 .lookup(self.change(*i)?.brought.get(*j)?.path.as_deref()?),
             Row::ElsewhereOne(j) => d.snapshot.lookup(self.elsewhere(*j)?.path.as_deref()?),
-            Row::Holder(h) | Row::Gen(GenRow { holder: h, .. }) => {
-                Some(d.analysis.holders[*h].target)
-            }
+            Row::Holder(h)
+            | Row::ByKind(crate::tui::app::KindRow { holder: h, .. })
+            | Row::Gen(GenRow { holder: h, .. }) => Some(d.analysis.holders[*h].target),
             r => r.path(),
         }
     }
@@ -1664,9 +1683,9 @@ impl App {
     pub fn frees_target_of(&self, row: &Row) -> Option<u32> {
         let d = self.data.as_ref()?;
         match row {
-            Row::Holder(h) | Row::Gen(GenRow { holder: h, .. }) => {
-                Some(d.analysis.holders[*h].target)
-            }
+            Row::Holder(h)
+            | Row::ByKind(crate::tui::app::KindRow { holder: h, .. })
+            | Row::Gen(GenRow { holder: h, .. }) => Some(d.analysis.holders[*h].target),
             r => r
                 .path()
                 .filter(|&p| d.analysis.holders.iter().any(|h| h.target == p)),

@@ -549,7 +549,9 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
         w,
         have: have.as_ref(),
         focus: match app.selected_row() {
-            Some(Row::Holder(h)) => Some(*h),
+            Some(Row::Holder(h) | Row::ByKind(crate::tui::app::KindRow { holder: h, .. })) => {
+                Some(*h)
+            }
             _ => None,
         },
         max: {
@@ -619,7 +621,7 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
             View::AllRoots | View::Category(_) => level
                 .rows
                 .iter()
-                .filter(|r| matches!(r, Row::Holder(_)))
+                .filter(|r| matches!(r, Row::Holder(_) | Row::ByKind(_)))
                 .count(),
             View::Group(..) | View::Why(_) => level
                 .rows

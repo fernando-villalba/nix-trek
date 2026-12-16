@@ -27,7 +27,11 @@ pub(super) fn shown_for(app: &App) -> Option<Shown> {
         Some(Row::Bucket(Bucket::Only(c))) => {
             commands::category(&d.system, *c, profile_of(d, *c).as_deref())
         }
-        Some(Row::Holder(i) | Row::Gen(GenRow { holder: i, .. })) => commands::closure(
+        Some(
+            Row::Holder(i)
+            | Row::ByKind(crate::tui::app::KindRow { holder: i, .. })
+            | Row::Gen(GenRow { holder: i, .. }),
+        ) => commands::closure(
             &d.system,
             &d.snapshot.full_path(d.analysis.holders[*i].target),
         ),
@@ -80,7 +84,9 @@ pub(super) fn profile_of(d: &Loaded, c: Category) -> Option<String> {
 pub(super) fn path_to_copy(app: &App) -> Option<String> {
     let d = app.data.as_ref()?;
     match app.selected_row()? {
-        Row::Holder(i) | Row::Gen(GenRow { holder: i, .. }) => {
+        Row::Holder(i)
+        | Row::ByKind(crate::tui::app::KindRow { holder: i, .. })
+        | Row::Gen(GenRow { holder: i, .. }) => {
             Some(d.snapshot.full_path(d.analysis.holders[*i].target))
         }
         Row::Setting(..) | Row::Idle(..) => Some(app.setting()?.1.name.clone()),
@@ -245,9 +251,11 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
         Some(Row::Bucket(Bucket::Only(c))) => Some(c.label().to_string()),
         Some(Row::Bucket(Bucket::Shared)) => Some("shared paths".into()),
         Some(Row::Bucket(Bucket::Garbage)) => Some("garbage".into()),
-        Some(Row::Holder(h) | Row::Gen(GenRow { holder: h, .. })) => {
-            Some(report::describe_holder(d, *h))
-        }
+        Some(
+            Row::Holder(h)
+            | Row::ByKind(crate::tui::app::KindRow { holder: h, .. })
+            | Row::Gen(GenRow { holder: h, .. }),
+        ) => Some(report::describe_holder(d, *h)),
         Some(Row::Group(g)) => app
             .sharing
             .as_ref()
@@ -258,7 +266,7 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
     if let (Some(name), Some(first)) = (&sel_name, shown_for(app)) {
         let group = format!("for {} (selected)", ellipsize(name, 44));
         let label = match &row {
-            Some(Row::Holder(_) | Row::Gen(_) | Row::Dep(_)) => "size",
+            Some(Row::Holder(_) | Row::ByKind(_) | Row::Gen(_) | Row::Dep(_)) => "size",
             Some(Row::Step(_, _, Some(_), _)) => "why",
             Some(Row::Recipe(..)) => "recipe",
             Some(Row::Group(_)) => "roots",

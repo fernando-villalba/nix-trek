@@ -224,7 +224,7 @@ fn words(r: &Row, d: &Loaded, sh: Option<&Sharing>, facts: &Facts) -> Option<Str
             w.extend(super::home::quiet_words(g));
             w.join(" ")
         }
-        Row::Holder(h) => {
+        Row::Holder(h) | Row::ByKind(crate::tui::app::KindRow { holder: h, .. }) => {
             let holder = d.analysis.holders.get(*h)?;
             let mut w = report::describe_holder(d, *h);
             w.push(' ');
@@ -271,7 +271,7 @@ fn words(r: &Row, d: &Loaded, sh: Option<&Sharing>, facts: &Facts) -> Option<Str
 fn sort(rows: &mut [Row], d: &Loaded, facts: &Facts, o: Order) {
     let kind = |r: &Row| match r {
         Row::Package(_) => 1,
-        Row::Holder(_) => 2,
+        Row::Holder(_) | Row::ByKind(_) => 2,
         Row::Path(_) => 3,
         Row::Dep(_) => 4,
         _ => 0,
@@ -292,8 +292,14 @@ fn key(r: &Row, d: &Loaded, facts: &Facts, o: Order) -> (std::cmp::Reverse<u64>,
         (Order::Size, Row::Path(p)) => s.nar_size[*p as usize],
         (Order::OnlyVia, Row::Dep(dep)) => dep.only_via_bytes,
         (Order::WithDeps, Row::Dep(dep)) => dep.closure_bytes,
-        (Order::FreesAlone, Row::Holder(h)) => d.analysis.holders[*h].frees_alone_bytes,
-        (Order::WithDeps, Row::Holder(h)) => d.analysis.holders[*h].closure_bytes,
+        (
+            Order::FreesAlone,
+            Row::Holder(h) | Row::ByKind(crate::tui::app::KindRow { holder: h, .. }),
+        ) => d.analysis.holders[*h].frees_alone_bytes,
+        (
+            Order::WithDeps,
+            Row::Holder(h) | Row::ByKind(crate::tui::app::KindRow { holder: h, .. }),
+        ) => d.analysis.holders[*h].closure_bytes,
         _ => 0,
     };
     let name = match r {
@@ -306,7 +312,9 @@ fn key(r: &Row, d: &Loaded, facts: &Facts, o: Order) -> (std::cmp::Reverse<u64>,
                 _ => name.to_string(),
             }
         }
-        Row::Holder(h) => report::describe_holder(d, *h),
+        Row::Holder(h) | Row::ByKind(crate::tui::app::KindRow { holder: h, .. }) => {
+            report::describe_holder(d, *h)
+        }
         r => r.path().map_or("", |p| s.display_name(p)).to_string(),
     };
     (std::cmp::Reverse(size), name.to_lowercase())

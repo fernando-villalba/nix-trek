@@ -591,7 +591,24 @@ fn why(d: &Loaded, ex: &mut Option<Explorer>, facts: &Facts, base: &str) -> List
                 },
                 plural(others.len() as u64, "root", "roots")
             )));
-            rows.extend(others.iter().map(|&h| Row::Holder(h)));
+            // By kind, under the words of its "kept by", as the inspector.
+            let groups = trek_core::report::by_kind(others.iter().map(|&h| {
+                let hd = &a.holders[h];
+                let s = trek_core::report::describe_holder(d, h);
+                (h, hd.category, s, trek_core::report::also_links(d, h))
+            }));
+            let pad = groups.iter().map(|g| g.0.short().len()).max().unwrap_or(0) + 2;
+            for (c, roots) in groups {
+                for (n, r) in roots.into_iter().enumerate() {
+                    let link = r.note().map(|note| (r.description, note));
+                    rows.push(Row::ByKind(crate::tui::app::KindRow {
+                        holder: r.key,
+                        word: (n == 0).then_some(c),
+                        pad,
+                        link,
+                    }));
+                }
+            }
             if let (Some(h), None) = (running, direct) {
                 rows.push(Row::Note(String::new()));
                 rows.push(Row::Section("a running program is using it too".into()));
@@ -727,7 +744,9 @@ mod tests {
         let held: Vec<usize> = rows
             .iter()
             .filter_map(|r| match r {
-                Row::Holder(h) => Some(*h),
+                Row::Holder(h) | Row::ByKind(crate::tui::app::KindRow { holder: h, .. }) => {
+                    Some(*h)
+                }
                 _ => None,
             })
             .collect();

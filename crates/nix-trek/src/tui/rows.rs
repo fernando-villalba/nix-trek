@@ -362,17 +362,7 @@ pub(super) fn columns_tagged<'a>(
 /// that fit, then how many more ("profiles + builds +1"), never a word
 /// cut, as a cut one can't be told from the others.
 pub(super) fn kept_by(mask: u8, cw: usize) -> String {
-    let names: Vec<&str> = Category::from_bits(mask)
-        .map(|c| match c {
-            Category::SystemGenerations => "system",
-            Category::ProfileGenerations => "profiles",
-            Category::Channels => "channels",
-            Category::BuildResults => "builds",
-            Category::DevShells => "dev shells",
-            Category::RunningPrograms => "running",
-            Category::Other => "other",
-        })
-        .collect();
+    let names: Vec<&str> = Category::from_bits(mask).map(Category::short).collect();
     let all = names.join(" + ");
     if all.chars().count() <= cw {
         return all;
@@ -478,7 +468,7 @@ impl Biggest {
 
 pub(super) fn bar_of(row: &Row) -> Option<Bar> {
     Some(match row {
-        Row::Holder(_) => Bar::Root,
+        Row::Holder(_) | Row::ByKind(_) => Bar::Root,
         Row::Path(_) => Bar::Path,
         Row::Group(_) => Bar::Group,
         Row::Dep(_) => Bar::Dep,
@@ -518,7 +508,7 @@ pub(super) fn row_value(d: &Loaded, sharing: Option<&Sharing>, row: &Row) -> u64
             .map_or(0, |x| x.only_bytes),
         Row::Bucket(Bucket::Shared) => a.shared_bytes,
         Row::Bucket(Bucket::Garbage) => a.garbage_bytes,
-        Row::Holder(h) => {
+        Row::Holder(h) | Row::ByKind(crate::tui::app::KindRow { holder: h, .. }) => {
             let h = &a.holders[*h];
             h.closure_bytes.max(h.frees_alone_bytes)
         }
@@ -679,7 +669,7 @@ fn with_matches(cx: &RowCtx, at: usize, note: &str) -> String {
 /// the paths'.
 fn over_roots(cx: &RowCtx, at: usize) -> bool {
     let next = cx.app.level().rows.get(at + 1);
-    matches!(cx.view, View::Group(..)) && matches!(next, Some(Row::Holder(_)))
+    matches!(cx.view, View::Group(..)) && matches!(next, Some(Row::Holder(_) | Row::ByKind(_)))
 }
 
 /// A heading's own words, then how many under it match.
@@ -866,6 +856,7 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, at: usize) -> Line<'a> {
         )),
         Row::Bucket(b) => bucket_row(cx, b),
         Row::Holder(i) => holder_row(cx, i),
+        Row::ByKind(k) => kind_row(cx, k),
         Row::Path(p) => path_row(cx, p),
         Row::Step(p, from, _, depth) => step_row(cx, p, from, *depth),
         Row::Recipe(p, result) => recipe_row(cx, p, result),
@@ -1286,6 +1277,38 @@ fn bucket_row<'a>(cx: &RowCtx<'a>, b: &Bucket) -> Line<'a> {
         right,
         w,
     )
+}
+
+/// A why page's root under its kind's word, as the inspector lists them.
+fn kind_row<'a>(cx: &RowCtx<'a>, k: &crate::tui::app::KindRow) -> Line<'a> {
+    let RowCtx { t, d, w, .. } = *cx;
+    let style = holder_style(t, d, &d.analysis.holders[k.holder]);
+    let word = k.word.map_or("", |c| c.short());
+    // "  ", the word, "◆ ", and what columns() keeps free.
+    let room = w.saturating_sub(k.pad + 5);
+    let (desc, note) = match &k.link {
+        Some((desc, note)) => (desc.clone(), Some(format!(" · {note}"))),
+        None => (report::describe_holder(d, k.holder), None),
+    };
+    let (desc, note) = with_note(&desc, note, room);
+    let mut left = vec![
+        Span::styled(format!("  {word:<pad$}", pad = k.pad), t.muted()),
+        Span::styled("◆ ", style),
+        Span::raw(desc),
+    ];
+    left.extend(note.map(|n| Span::styled(n, t.muted())));
+    columns(left, vec![], w)
+}
+
+/// A root's description in `room` columns, and " · same root as …" after
+/// it: listed again under another kind, it's still one root, which says
+/// more than the end of a link's path does. The note goes only when the
+/// description would keep too little.
+pub(super) fn with_note(desc: &str, note: Option<String>, room: usize) -> (String, Option<String>) {
+    match note {
+        Some(n) if room >= n.width() + 16 => (ellipsize(desc, room - n.width()), Some(n)),
+        _ => (ellipsize(desc, room), None),
+    }
 }
 
 fn holder_row<'a>(cx: &RowCtx<'a>, i: &usize) -> Line<'a> {
