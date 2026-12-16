@@ -1272,12 +1272,12 @@ mod tests {
             "{out}"
         );
         assert!(out.contains("biggest first"), "{out}");
-        // c offers the roots of its biggest path and nix-trek shared.
+        // c offers the roots of its biggest path and nix-trek together.
         press(&mut app, KeyCode::Esc);
         press(&mut app, KeyCode::Char('c'));
         let menu = render(&mut app, 140, 40);
         assert!(menu.contains("nix-store --query --roots"), "{menu}");
-        assert!(menu.contains("nix-trek shared"), "{menu}");
+        assert!(menu.contains("nix-trek together"), "{menu}");
     }
 
     #[test]

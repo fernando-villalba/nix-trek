@@ -171,7 +171,7 @@ yellow here).
 - Computed off the first frame, in the background: 110 ms and 3.9 MiB of
   heap at 100k paths and 300 roots (27k groups). Root sets are bits in one
   flat array; one vector per group cost 48 MiB.
-- `nix-trek shared` prints the same map; `--json` lists every group with
+- `nix-trek together` prints the same map; `--json` lists every group with
   every root.
 - Checked against brute force (which roots reach each path) on 200 random
   stores with cycles, nested roots and running programs.
@@ -478,6 +478,13 @@ lines, read like a wall of text, and pushed the generations down. Now:
 - **`impact` says what its number is:** removing the roots frees all they
   keep, so when that's more than the path, it says the path's own size
   too, and the 2.8 GiB isn't booked against chromium's 1.7 GiB.
+- **"Shared" means one thing:** kept by two or more *kinds* of root, as
+  `status` counts it. The command listing what two or more *roots* keep
+  was `shared`, so "667 MiB shared" in `status` met "1.5 GiB" under the
+  same word; it's `together` now, as the app's "kept together" and its
+  JSON's `kept_together_bytes` already were. `shared` still runs it, so
+  no script breaks; its groups' last column (`shared` / `kept`) already
+  meant what `status` means.
 
 **The map** is a squarified treemap: a box's area is its size, its colour
 its state. Good for "what dominates", poor for exact comparison, so the
@@ -1199,7 +1206,7 @@ than the treemap's named boxes. The needs page keeps the treemap.
 ### The CLI says what the app says (2026-12-14)
 
 An audit found the commands behind the app; brought in step, all at once:
-`shared` is "KEPT TOGETHER, BY WHICH ROOTS", every group, each coloured by
+`shared` (now `together`) is "KEPT TOGETHER, BY WHICH ROOTS", every group, each coloured by
 its state (green: one kind of root; yellow: several, as `status` counts
 shared), with `shared_by_kinds` and `kept_together_bytes` in its JSON;
 `roots` gives running programs' total and splits them as the app does,
@@ -1483,7 +1490,7 @@ nix-trek compare [<profile>] <a> [<b>]
                                  what differs between two generations (the system's, or a profile's)
 nix-trek cleanup                 what a cleanup would delete; asks before doing it
 nix-trek roots                   every GC root, with its cause and what it frees alone
-nix-trek shared                  space several roots keep together, grouped by which
+nix-trek together                space several roots keep together, grouped by which
 nix-trek paths [--garbage] [--top <n>]
                                  every store path, or the garbage, biggest first, and what keeps it
 nix-trek why <path|name>         every root that keeps it, the shortest route from one, its users
@@ -2216,7 +2223,7 @@ the screens.
   contradiction of a list of 2 children.
 - `c` is a menu: the selection's why / needs / size / roots commands, the
   page's own command, and the nix-trek equivalents (section 6).
-- The sharing map at the end of the roots tab, and `nix-trek shared`
+- The sharing map at the end of the roots tab, and `nix-trek together`
   (section 2).
 - A path a root points at says whose it is in every list: `profile  your
   profile, generation 5`. Each generation's environment is a separate
@@ -2366,7 +2373,7 @@ the screens.
 
 ### Later (ideas worth keeping)
 
-- A graph export of the sharing map (`nix-trek shared --dot`). Parked
+- A graph export of the sharing map (`nix-trek together --dot`). Parked
   2026-12-10: a drawn graph of roots and shared groups gets hard to read
   fast, and the list answers the same questions. Revisit if someone asks.
 - **Configured vs current vs booted**: three states, not two. *Configured*

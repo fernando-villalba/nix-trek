@@ -22,7 +22,7 @@ are a public contract for scripts, agents and desktop widgets.
   `download`, `other_store` (`cleanup` of a database that isn't the one of the
   store Nix uses, such as a copy given with `--db`).
 - **No confident wrong answers.** If the GC roots can't be read, `roots`,
-  `shared`, `why`, `impact`, `installed`, `compare` and `cleanup` fail with
+  `together`, `why`, `impact`, `installed`, `compare` and `cleanup` fail with
   `roots_unavailable` instead of reporting the whole store as garbage;
   `status` still prints (its sizes are right) with a `roots_unavailable`
   warning, a message on stderr, and exit code 1. `needs` and `closure`
@@ -687,9 +687,10 @@ registered, like a `.lock` left behind). With `--top`, the n biggest.
 | `paths[].kept_by` | the kinds of root that keep it (as `category` in `roots`); empty for garbage |
 | `paths[].added` | when it came into the store (Unix seconds); `null` when unknown |
 
-## `nix-trek shared --json`
+## `nix-trek together --json`
 
 The sharing map: space several roots keep together, grouped by exactly which roots.
+(`nix-trek shared`, its first name, still works.)
 
 ```json
 {
@@ -858,6 +859,6 @@ selected).
 `nix-trek paths` piped: a path each, biggest first: path, name,
 size_bytes, garbage, kept_by (comma-separated), added.
 
-`nix-trek shared` piped: group bytes, path count, biggest path, kept-by
+`nix-trek together` piped: group bytes, path count, biggest path, kept-by
 summary, and `shared` (kept by two or more kinds of root) or `kept` (one
 kind).

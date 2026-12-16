@@ -343,7 +343,7 @@ fn all_roots(d: &Loaded, sh: Option<&Sharing>, limit: usize, fold: bool) -> List
             rows.extend((0..shown as u32).map(Row::Group));
             if sh.groups.len() > shown {
                 rows.push(Row::Note(format!(
-                    "… and {} smaller groups (nix-trek shared lists them all)",
+                    "… and {} smaller groups (nix-trek together lists them all)",
                     count((sh.groups.len() - shown) as u64)
                 )));
             }

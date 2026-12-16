@@ -1839,7 +1839,7 @@ pub fn paths(doc: &report::PathsDoc, p: &Painter, plain: bool) -> String {
     o
 }
 
-pub fn shared(l: &Loaded, sh: &Sharing, p: &Painter, plain: bool) -> String {
+pub fn together(l: &Loaded, sh: &Sharing, p: &Painter, plain: bool) -> String {
     let mut o = String::new();
     // Shared, as everywhere: kept by two or more kinds of root. A group of
     // one kind's roots (several system generations) is kept, not shared.

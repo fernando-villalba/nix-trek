@@ -110,9 +110,9 @@ pub(super) fn script(args: String, what: &str) -> Shown {
     }
 }
 
-pub(super) fn shared_script() -> Shown {
+pub(super) fn together_script() -> Shown {
     script(
-        "shared".into(),
+        "together".into(),
         "The sharing map as text: space several roots keep together, grouped by exactly which roots.",
     )
 }
@@ -372,7 +372,7 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
         add("for this page", "yours", yours);
     }
     if matches!(view, View::AllRoots) {
-        add("for this page", "shared", commands::shared_groups());
+        add("for this page", "kept together", commands::shared_groups());
     }
 
     // The same answers from nix-trek.
@@ -462,7 +462,7 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
             "The same search: your store, then all of nixpkgs.",
         )),
         View::Search(_) => None,
-        View::Group(..) => Some(shared_script()),
+        View::Group(..) => Some(together_script()),
     };
     if let Some(p) = sel {
         add(
@@ -478,7 +478,7 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
         add(group, "script", ps);
     }
     if matches!(view, View::AllRoots) {
-        add(group, "script", shared_script());
+        add(group, "script", together_script());
     }
     (!items.is_empty()).then_some(CommandMenu { items, selected: 0 })
 }

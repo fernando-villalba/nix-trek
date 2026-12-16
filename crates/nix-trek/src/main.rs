@@ -40,7 +40,7 @@ USAGE
                                 the system's, or a profile's: nix-trek compare profile 3 5
   nix-trek cleanup              what a cleanup would delete; asks before doing it
   nix-trek roots                every GC root, with what it frees alone
-  nix-trek shared               space several roots keep together, grouped by which
+  nix-trek together             space several roots keep together, grouped by which
   nix-trek paths                every store path, biggest first, and what keeps it
   nix-trek why <path|name>      why it is here: the roots that keep it, the shortest route, its users
   nix-trek needs <path|name>    what it needs directly, and what only each dependency brings in
@@ -91,7 +91,7 @@ const COMMANDS: [&str; 15] = [
     "compare",
     "cleanup",
     "roots",
-    "shared",
+    "together",
     "paths",
     "why",
     "needs",
@@ -134,7 +134,7 @@ enum Cmd {
         b: Option<u32>,
     },
     Roots,
-    Shared,
+    Together,
     /// Every path, or only the garbage; the `top` biggest.
     Paths {
         garbage: bool,
@@ -318,7 +318,8 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
             }
         }
         "roots" => Cmd::Roots,
-        "shared" => Cmd::Shared,
+        // `shared` was its first name; `status` calls something else shared.
+        "together" | "shared" => Cmd::Together,
         "paths" => Cmd::Paths {
             garbage: given("garbage"),
             top: top.take(),
@@ -592,10 +593,10 @@ fn main() -> ExitCode {
             });
             ExitCode::SUCCESS
         }),
-        Cmd::Shared => run.load_with_roots().map(|l| {
+        Cmd::Together => run.load_with_roots().map(|l| {
             let sh = trek_core::sharing::sharing(&l.snapshot, &l.analysis);
             run.print(&report::shared_doc(&l, &sh), || {
-                cli::shared(&l, &sh, &run.painter, run.plain)
+                cli::together(&l, &sh, &run.painter, run.plain)
             });
             ExitCode::SUCCESS
         }),
@@ -1605,6 +1606,8 @@ mod tests {
         );
         assert_eq!(cmd("cleanup --yes --help"), Cmd::Help);
         assert_eq!(cmd("help roots"), Cmd::Help);
+        assert_eq!(cmd("together"), Cmd::Together);
+        assert_eq!(cmd("shared"), Cmd::Together);
         let a = parse("roots --json --sudo --color never --flake ~/x#y").unwrap();
         assert!(a.json && a.sudo);
         assert_eq!(a.flags["color"], "never");

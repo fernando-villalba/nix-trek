@@ -1292,7 +1292,7 @@ pub struct GroupDoc {
     pub shared_by_kinds: bool,
 }
 
-/// `nix-trek shared`: shared space, grouped by the exact set of roots that
+/// `nix-trek together`: shared space, grouped by the exact set of roots that
 /// keep it.
 #[derive(Debug, Serialize)]
 pub struct SharedDoc {
