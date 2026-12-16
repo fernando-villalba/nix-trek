@@ -163,15 +163,6 @@ impl Explorer {
     pub fn why(&mut self, snap: &Snapshot, a: &Analysis, current: &[bool], path: u32) -> Why {
         let i = impact(snap, a, path);
         let n = snap.len();
-        // Each holder, by the path it keeps.
-        let mut holder_of = vec![NONE; n];
-        for (h, holder) in a.holders.iter().enumerate() {
-            holder_of[holder.target as usize] = h as u32;
-        }
-        let direct_holder = match holder_of[path as usize] {
-            NONE => None,
-            h => Some(h as usize),
-        };
         // Breadth-first over everything upstream, then pick the route that
         // explains most: from a current generation, else from any root but
         // a running program, else from a running program; shortest within
@@ -184,6 +175,23 @@ impl Explorer {
             } else {
                 1
             }
+        };
+        // Each path's root, the one that explains most when several keep it
+        // (a generation and a ./result at the same system).
+        let mut holder_of = vec![NONE; n];
+        for (h, holder) in a.holders.iter().enumerate() {
+            let at = &mut holder_of[holder.target as usize];
+            let better = |o: u32| {
+                let o = o as usize;
+                (rank(h), holder.category) < (rank(o), a.holders[o].category)
+            };
+            if *at == NONE || better(*at) {
+                *at = h as u32;
+            }
+        }
+        let direct_holder = match holder_of[path as usize] {
+            NONE => None,
+            h => Some(h as usize),
         };
         // Through what uses it first: a shorter way through recipes (with
         // keep-outputs, what built it) explains it worse. Through gc's own

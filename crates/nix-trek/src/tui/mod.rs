@@ -2520,13 +2520,16 @@ mod tests {
             .unwrap();
         let mut a = App::new_with(l, Theme::new(true, true));
         a.rebuild_rows();
-        a.push(app::View::Frees(cowsay.clone()));
+        a.push(app::View::Frees(
+            cowsay.clone(),
+            trek_core::roots::Category::BuildResults,
+        ));
         // Its result link is removed: cowsay is still there, as garbage.
         let l = trek_core::fixture::loaded();
         let roots = l.roots.into_iter().filter(|r| !r.link.ends_with("/result"));
         let l = trek_core::load::Loaded::from_parts(l.snapshot, roots.collect(), l.system);
         a.reload_with(l);
-        assert!(!matches!(a.level().view, app::View::Frees(_)));
+        assert!(!matches!(a.level().view, app::View::Frees(..)));
         let said = a.toast.as_ref().map(|(s, _)| s.as_str());
         assert_eq!(
             said,
@@ -2542,14 +2545,17 @@ mod tests {
         let said = a.toast.as_ref().map(|(s, _)| s.as_str());
         assert_eq!(said, Some("refreshed"));
         // Its page closes while a filter is typed on it: the keys work again.
-        a.push(app::View::Frees(cowsay.clone()));
+        a.push(app::View::Frees(
+            cowsay.clone(),
+            trek_core::roots::Category::BuildResults,
+        ));
         press(&mut a, KeyCode::Char('/'));
         assert!(a.typing);
         let l = trek_core::fixture::loaded();
         let roots = l.roots.into_iter().filter(|r| !r.link.ends_with("/result"));
         let l = trek_core::load::Loaded::from_parts(l.snapshot, roots.collect(), l.system);
         a.reload_with(l);
-        assert!(!matches!(a.level().view, app::View::Frees(_)));
+        assert!(!matches!(a.level().view, app::View::Frees(..)));
         assert!(!a.typing);
     }
 

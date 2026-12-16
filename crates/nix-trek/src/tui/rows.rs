@@ -156,8 +156,8 @@ pub(super) fn view_heading<'a>(
         View::Shared => heading_cols(t, "SHARED PATH", &size_kept(w), w),
         View::Cleanup => heading_cols(t, "WHAT CAN GO", clean_cols(w), w),
         View::Garbage => heading_cols(t, "GARBAGE", &[("size", 9)], w),
-        View::Frees(b) => {
-            let name = super::lists::subject(d, b);
+        View::Frees(b, kind) => {
+            let name = super::lists::frees_subject(d, b, *kind);
             heading_cols(
                 t,
                 &format!(
@@ -1286,29 +1286,13 @@ fn kind_row<'a>(cx: &RowCtx<'a>, k: &crate::tui::app::KindRow) -> Line<'a> {
     let word = k.word.map_or("", |c| c.short());
     // "  ", the word, "◆ ", and what columns() keeps free.
     let room = w.saturating_sub(k.pad + 5);
-    let (desc, note) = match &k.link {
-        Some((desc, note)) => (desc.clone(), Some(format!(" · {note}"))),
-        None => (report::describe_holder(d, k.holder), None),
-    };
-    let (desc, note) = with_note(&desc, note, room);
-    let mut left = vec![
+    let desc = ellipsize(&report::describe_holder(d, k.holder), room);
+    let left = vec![
         Span::styled(format!("  {word:<pad$}", pad = k.pad), t.muted()),
         Span::styled("◆ ", style),
         Span::raw(desc),
     ];
-    left.extend(note.map(|n| Span::styled(n, t.muted())));
     columns(left, vec![], w)
-}
-
-/// A root's description in `room` columns, and " · same root as …" after
-/// it: listed again under another kind, it's still one root, which says
-/// more than the end of a link's path does. The note goes only when the
-/// description would keep too little.
-pub(super) fn with_note(desc: &str, note: Option<String>, room: usize) -> (String, Option<String>) {
-    match note {
-        Some(n) if room >= n.width() + 16 => (ellipsize(desc, room - n.width()), Some(n)),
-        _ => (ellipsize(desc, room), None),
-    }
 }
 
 fn holder_row<'a>(cx: &RowCtx<'a>, i: &usize) -> Line<'a> {
@@ -1412,9 +1396,7 @@ fn step_row<'a>(cx: &RowCtx<'a>, p: &u32, from: &u32, depth: usize) -> Line<'a> 
     let RowCtx { t, d, w, .. } = *cx;
     let a = &d.analysis;
     let s = &d.snapshot;
-    let holder = (p == from)
-        .then(|| a.holders.iter().position(|h| h.target == *p))
-        .flatten();
+    let holder = (p == from).then(|| report::root_at(d, *p)).flatten();
     let left = match holder {
         Some(i) => vec![
             Span::styled("  ◆ ", holder_style(t, d, &a.holders[i])),
@@ -1512,7 +1494,7 @@ pub(super) fn path_name<'a>(t: &Theme, d: &Loaded, p: u32) -> Vec<Span<'a>> {
     if let Some(h) = d.snapshot.twin_hash(p) {
         v.push(Span::styled(format!("  {h}…"), t.muted()));
     }
-    if let Some(i) = d.analysis.holders.iter().position(|h| h.target == p) {
+    if let Some(i) = report::root_at(d, p) {
         // A running program's root is named after the path itself.
         let whose = report::describe_holder(d, i);
         v.push(Span::styled(

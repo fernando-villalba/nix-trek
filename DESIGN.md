@@ -248,7 +248,7 @@ one from passing for another.
 |---|---|---|---|
 | **Store path** | one entry in `/nix/store`, with a size (`narSize`) | references (run-time deps), deriver (`.drv`) | ✓ |
 | **GC root** | a link Nix treats as "keep this" | target path, kind, attribution, link location | ✓ |
-| **Holder** | every root link pointing at the same path, as one unit | target, links; the unit "frees alone" is computed for | ✓ |
+| **Holder** (a root, on screen) | every root link of one kind pointing at the same path, as one unit: what one way of removing them removes | target, kind, links; the unit "frees alone" is computed for | ✓ |
 | **Generation** | a numbered link of a profile | profile, root, store path | as roots |
 | **Process** | a running program holding paths | GC roots (`/proc/<pid>/…`) | as roots, named with `--sudo` |
 | **Package** | what people mean by "firefox": one or more store paths | store paths, **origins**, dependencies | later |
@@ -277,8 +277,12 @@ one from passing for another.
 | **frees if holders removed** (of a path) | paths that become garbage if every holder that reaches the path goes | impact query, always labelled *estimate* |
 
 `only` + `shared` + `garbage` partition the store, so they add up to its total
-by construction (a test checks it on real stores). Two links to one path
-are one holder: removing one of them frees nothing, and the screen says so.
+by construction (a test checks it on real stores). Two links of one kind to
+one path are one holder (a generation and `/run/current-system`, a project's
+links): removing one of them frees nothing, and the screen says so. Links of
+two kinds to one path are two holders, each freeing nothing alone, and each
+names the other ("same path as build result ~/result"); what removing both
+frees is their group on "kept together" (2026-12-16, see below).
 A generation follows that rule on every page and in `--json` alike: deleting
 it frees nothing while any other link keeps it (a twin generation, a
 `result` link, a gcroot). Only /run's links to the running and booted
@@ -485,6 +489,21 @@ lines, read like a wall of text, and pushed the generations down. Now:
   JSON's `kept_together_bytes` already were. `shared` still runs it, so
   no script breaks; its groups' last column (`shared` / `kept`) already
   meant what `status` means.
+- **A root is one kind of link to one path** (2026-12-16). A profile's
+  generation that `~/trek-roots/huge-system` also pointed at was one root,
+  listed under profile generations as freeing 21.5 GiB, while the overview
+  put that space under "shared by 2+ kinds" (profile generations: 14.8 MiB)
+  and the cleanup said deleting the generation frees 0 B. All three were
+  true of something different: the merged root was nothing any one action
+  removes. Now links are grouped by path *and* kind, so the generation and
+  the result are two roots, both 0 B, grey, each naming the other; the
+  21.5 GiB is their group on "kept together", where what two roots keep
+  between them belongs. The overview, the roots pages, `f`, the cleanup
+  and `--json` now say the same. `f` pages carry the root's kind, as two
+  roots can point at one path; a path is named by its likeliest root (a
+  generation over a result, anything over a running program,
+  `report::root_at`). No `schema` bump: no field was renamed or removed,
+  and `frees_alone_bytes` now means what it always said.
 - **Every kind in "kept by" can be traced to a root** (2026-12-16). A
   path kept by a profile generation that `~/result` points at too read
   "profiles + … + running": the column cut a word to fit, and the
@@ -498,13 +517,11 @@ lines, read like a wall of text, and pushed the generations down. Now:
   builds    ◆ build result ~/trek-roots/huge-system
   running   ◆ vhs-0.10.0 (in use)
   ```
-  so whatever "+1" hides is on the left. A root with links of several
-  kinds is under each, by that link (`also` in the JSON), with "· same
-  root as profiles" after it: the count stays roots, as the page `w`
-  opens lists them, and that note keeps its place before the end of a
-  link's path does. A first try put
-  them on a dim "also …" line under the root: dim read as "doesn't
-  count", and "(in use)" never said "running".
+  so whatever "+1" hides is on the left. A first try put a root's links
+  of other kinds on a dim "also …" line under it: dim read as "doesn't
+  count", and "(in use)" never said "running"; a second listed them under
+  each kind with "· same root as profiles", until a root became one kind
+  of link (above), which leaves nothing to note.
 
 **The map** is a squarified treemap: a box's area is its size, its colour
 its state. Good for "what dominates", poor for exact comparison, so the

@@ -152,7 +152,7 @@ pub(super) fn page_shown(d: &Loaded, view: &View, route: Option<(u32, bool)>) ->
         View::Cleanup | View::Next | View::Compare(..) | View::Diff(..) | View::Config => {
             return None;
         }
-        View::Frees(_) => return None,
+        View::Frees(..) => return None,
         View::Why(b) => match route {
             Some((r, root)) => commands::why_depends(&d.system, &s.full_path(r), &path(b)?, root),
             None => commands::roots_of(&path(b)?),
@@ -182,9 +182,11 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
         app.plan();
     }
     let page_path = match &view {
-        View::Why(b) | View::Needs(b) | View::NeedsAll(b) | View::Build(b, _) | View::Frees(b) => {
-            app.data.as_ref().and_then(|d| d.snapshot.lookup(b))
-        }
+        View::Why(b)
+        | View::Needs(b)
+        | View::NeedsAll(b)
+        | View::Build(b, _)
+        | View::Frees(b, _) => app.data.as_ref().and_then(|d| d.snapshot.lookup(b)),
         _ => None,
     };
     let sel_route = sel.and_then(|p| app.why_depends_from(p));
@@ -460,7 +462,7 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
                 "Why it's here: every root that keeps it, the shortest route, its users.",
             )
         }),
-        View::Frees(_) => page_path.map(|p| {
+        View::Frees(..) => page_path.map(|p| {
             script(
                 format!("impact {}", s.full_path(p)),
                 "What keeps it alive, and what removing those roots frees.",

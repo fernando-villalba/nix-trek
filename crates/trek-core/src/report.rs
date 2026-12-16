@@ -351,9 +351,9 @@ pub struct HolderDoc {
     pub with_others_bytes: u64,
     /// Another root also keeps the target, so these links free nothing.
     pub held_elsewhere: bool,
-    /// Its links of another kind than `category`, each with its kind
-    /// and described: "build result ~/result". Empty when they are all of
-    /// one kind.
+    /// The other roots at its very target, each with its kind and
+    /// described: "build result ~/result". While one stands, removing this
+    /// frees nothing. Empty when it is the only one.
     pub also: Vec<AlsoLink>,
     pub links: Vec<Root>,
 }
@@ -499,28 +499,32 @@ pub fn describe_holder(l: &Loaded, i: usize) -> String {
     s
 }
 
-/// A holder's links of another kind than the one it's named by: "build
-/// result ~/result" beside "your profile, generation 2", or a program
-/// using it. Without them a path's "kept by" names a kind none of its
-/// roots seems to be.
+/// The other roots at a holder's very store path: "build result
+/// ~/result" for "your profile, generation 2". While one stands, removing
+/// another frees nothing; together they free what "kept together" says.
 pub fn also_links(l: &Loaded, i: usize) -> Vec<AlsoLink> {
-    let h = &l.analysis.holders[i];
-    let mut out: Vec<AlsoLink> = Vec::new();
-    for &r in &h.roots {
-        let root = &l.roots[r];
-        let category = root.kind.category();
-        let description = root.describe(&l.ctx);
-        if category != h.category && !out.iter().any(|a| a.description == description) {
-            out.push(AlsoLink {
-                category,
-                description,
-            });
-        }
-    }
-    out
+    let hs = &l.analysis.holders;
+    let t = hs[i].target;
+    (0..hs.len())
+        .filter(|&j| j != i && hs[j].target == t)
+        .map(|j| AlsoLink {
+            category: hs[j].category,
+            description: describe_holder(l, j),
+        })
+        .collect()
 }
 
-/// One of a holder's links of another kind, described.
+/// The root a path is named by when roots point at it: of a generation
+/// and a ./result at one system, the generation; a running program only
+/// when nothing else is.
+pub fn root_at(l: &Loaded, t: u32) -> Option<usize> {
+    let hs = &l.analysis.holders;
+    (0..hs.len())
+        .filter(|&h| hs[h].target == t)
+        .min_by_key(|&h| (hs[h].category == Category::RunningPrograms, hs[h].category))
+}
+
+/// Another root at a holder's store path, described.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct AlsoLink {
     pub category: Category,
@@ -529,56 +533,17 @@ pub struct AlsoLink {
 
 /// The roots that keep a path, grouped by kind in the order and words of
 /// its "kept by" (`Category::short`), so each word there has its roots
-/// under it. A root with links of several kinds is under each, by the
-/// link's own description, with `same_as` its kind: listed again, it is
-/// still one root. Each item: a key for the holder, its kind, its
-/// description, its links of other kinds.
-pub fn by_kind<K: Copy>(
-    holders: impl IntoIterator<Item = (K, Category, String, Vec<AlsoLink>)>,
-) -> Vec<(Category, Vec<KindRoot<K>>)> {
-    let mut groups: Vec<(Category, Vec<KindRoot<K>>)> = Vec::new();
-    let mut put = |c: Category, r: KindRoot<K>| match groups.iter_mut().find(|g| g.0 == c) {
-        Some(g) => g.1.push(r),
-        None => groups.push((c, vec![r])),
-    };
-    for (key, c, description, also) in holders {
-        put(
-            c,
-            KindRoot {
-                key,
-                description,
-                same_as: None,
-            },
-        );
-        for a in also {
-            let r = KindRoot {
-                key,
-                description: a.description,
-                same_as: Some(c),
-            };
-            put(a.category, r);
+/// under it, each in the order given. Each item: its kind, and the root.
+pub fn by_kind<T>(roots: impl IntoIterator<Item = (Category, T)>) -> Vec<(Category, Vec<T>)> {
+    let mut groups: Vec<(Category, Vec<T>)> = Vec::new();
+    for (c, r) in roots {
+        match groups.iter_mut().find(|g| g.0 == c) {
+            Some(g) => g.1.push(r),
+            None => groups.push((c, vec![r])),
         }
     }
-    // A holder's own kind comes before its others' (it's the first of
-    // them), so the root a `same_as` points to is above it.
     groups.sort_by_key(|g| g.0);
     groups
-}
-
-/// One line of `by_kind`.
-#[derive(Debug, Clone)]
-pub struct KindRoot<K> {
-    pub key: K,
-    pub description: String,
-    /// The kind it is listed under first, when this is another of its links.
-    pub same_as: Option<Category>,
-}
-
-impl<K> KindRoot<K> {
-    /// "same root as profiles", when it is another link of one listed.
-    pub fn note(&self) -> Option<String> {
-        self.same_as.map(|c| format!("same root as {}", c.short()))
-    }
 }
 
 /// A system's tag: whether it runs, and whether it's the one the system
@@ -2654,29 +2619,33 @@ mod contract {
     }
 
     #[test]
-    fn a_root_names_its_links_of_other_kinds() {
+    fn a_result_of_a_generation_is_a_root_of_its_own() {
+        // ./result and the system generation it is: two roots, as deleting
+        // the one leaves the other, so neither frees anything alone.
         let l = crate::fixture::with_a_result_of_the_running_system();
-        let i = (0..l.analysis.holders.len())
-            .find(|&i| {
-                also_links(&l, i)
-                    .iter()
-                    .any(|a| a.description.contains("nixos/result"))
-            })
-            .expect("the result is named beside the generation it is");
-        assert!(describe_holder(&l, i).contains("generation"));
-        assert_eq!(holder_doc(&l, i).also, also_links(&l, i));
-        // Grouped by kind, it is under both: the generation and the result.
-        let h = &l.analysis.holders[i];
-        let groups = by_kind([(i, h.category, describe_holder(&l, i), also_links(&l, i))]);
+        let hs = &l.analysis.holders;
+        let result = (0..hs.len())
+            .find(|&i| describe_holder(&l, i).contains("nixos/result"))
+            .expect("the result is a root");
+        let r = &hs[result];
+        assert_eq!(r.category, Category::BuildResults);
+        assert!(r.held_elsewhere);
+        assert_eq!(r.frees_alone_bytes, 0);
+        assert_eq!(r.shares_bytes, r.closure_bytes);
+        let also = also_links(&l, result);
+        assert_eq!(also.len(), 1);
+        assert_eq!(also[0].category, Category::SystemGenerations);
+        assert_eq!(holder_doc(&l, result).also, also);
+        let generation = (0..hs.len())
+            .find(|&i| i != result && hs[i].target == r.target)
+            .unwrap();
+        assert!(hs[generation].held_elsewhere);
+        assert_eq!(hs[generation].frees_alone_bytes, 0);
+        // Grouped by kind, in "kept by"'s order and words.
+        let groups = by_kind([result, generation].map(|i| (hs[i].category, i)));
         let kinds: Vec<_> = groups.iter().map(|g| g.0.short()).collect();
         assert_eq!(kinds, ["system", "builds"]);
-        assert!(groups[1].1[0].description.contains("nixos/result"));
-        assert_eq!(
-            groups[1].1[0].note().as_deref(),
-            Some("same root as system")
-        );
-        assert_eq!(groups[0].1[0].note(), None);
-        // A holder of one kind has nothing to add.
+        // A root alone at its path has no other.
         let l = crate::fixture::loaded();
         assert!((0..l.analysis.holders.len()).all(|i| also_links(&l, i).is_empty()));
     }

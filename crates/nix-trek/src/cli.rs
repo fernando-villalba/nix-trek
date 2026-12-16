@@ -524,7 +524,15 @@ pub fn roots(l: &Loaded, p: &Painter, plain: bool) -> String {
                 0 => String::new(),
                 b => p.paint(Token::Muted, format!("  {} of it recipes", bytes(b))),
             };
-            let note = if h.held_elsewhere {
+            // Another root at this very path: name it, it's what to remove too.
+            let same = report::also_links(l, i);
+            let note = if !same.is_empty() {
+                let who: Vec<&str> = same.iter().map(|a| a.description.as_str()).collect();
+                p.paint(
+                    Token::Muted,
+                    format!("  same path as {}", who.join(" and ")),
+                )
+            } else if h.held_elsewhere {
                 p.paint(Token::Muted, "  also kept by another root")
             } else if h.roots.len() > 1 {
                 p.paint(
@@ -2239,24 +2247,24 @@ pub fn why(
                 p.paint(Token::Muted, "directly or through other paths")
             );
             // By kind, under the words of a path's "kept by", as the app.
-            let groups = report::by_kind(
-                others
-                    .iter()
-                    .map(|h| (*h, h.category, h.description.clone(), h.also.clone())),
-            );
+            let groups = report::by_kind(others.iter().map(|h| (h.category, *h)));
             let label = groups.iter().map(|g| g.0.short().len()).max().unwrap_or(0);
             for (c, roots) in &groups {
-                for (n, r) in roots.iter().enumerate() {
+                for (n, h) in roots.iter().enumerate() {
                     let word = if n == 0 { c.short() } else { "" };
-                    // Listed again under another kind, it's still one root.
-                    let note = r.note().map(|n| format!(" · {n}")).unwrap_or_default();
+                    // As the app and `roots`: the current generation, one
+                    // that frees nothing alone, the rest.
+                    let tok = match (h.links.iter().any(|r| r.current), h.held_elsewhere) {
+                        (true, _) => Token::Current,
+                        (false, true) => Token::Muted,
+                        (false, false) => Token::Live,
+                    };
                     let _ = writeln!(
                         o,
-                        "  {}  {} {}{}",
+                        "  {}  {} {}",
                         p.paint(Token::Muted, format!("{word:<label$}")),
-                        p.paint(Token::Live, "◆"),
-                        r.description,
-                        p.paint(Token::Muted, note),
+                        p.paint(tok, "◆"),
+                        h.description,
                     );
                 }
             }

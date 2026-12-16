@@ -22,16 +22,17 @@ use crate::roots::{Category, Root};
 use crate::store::Snapshot;
 use crate::system::System;
 
-/// One store path held by one or more root links.
+/// A root: one store path held by one or more links of one kind, removed
+/// one way (a generation and `/run/current-system`, a project's links).
 #[derive(Debug, Clone)]
 pub struct Holder {
     /// The store path the links point at.
     pub target: u32,
     /// Indices into the roots list.
     pub roots: Vec<usize>,
-    /// The kind it is listed as, of its links' kinds.
+    /// Its links' kind: they are all of one.
     pub category: Category,
-    /// Its links' kinds, as `Category::bit`s.
+    /// Its kind, as a `Category::bit`.
     pub kinds: u8,
     /// What deleting every link in `roots` would let gc delete.
     pub frees_alone_bytes: u64,
@@ -127,29 +128,25 @@ pub fn analyse(snap: &Snapshot, roots: &[Root], sys: &System) -> Analysis {
     let n = snap.len();
     let gc = gc_graph(snap, sys);
 
-    // Group root links by the store path they hold.
+    // Group root links by the store path they hold and their kind: what
+    // one way of removing them removes. A profile's generation and a
+    // ./result at the same system are two roots, as deleting the one
+    // leaves the other (until 2026-12-16 they were one, which no single
+    // action could remove, so its "frees alone" was nobody's).
     let mut unresolved_roots = Vec::new();
-    let mut by_target: std::collections::HashMap<u32, Vec<usize>> = Default::default();
+    let mut by_target: std::collections::HashMap<(u32, Category), Vec<usize>> = Default::default();
     for (i, r) in roots.iter().enumerate() {
         match snap.lookup(&r.target) {
-            Some(t) => by_target.entry(t).or_default().push(i),
+            Some(t) => by_target.entry((t, r.kind.category())).or_default().push(i),
             None => unresolved_roots.push(i),
         }
     }
     let mut holders: Vec<Holder> = by_target
         .into_iter()
-        .map(|(target, links)| Holder {
+        .map(|((target, category), links)| Holder {
             target,
-            // Its first kind; a running program only when it's nothing else,
-            // as one that has a link of another kind stays when it exits.
-            category: links
-                .iter()
-                .map(|&i| roots[i].kind.category())
-                .min_by_key(|&c| (c == Category::RunningPrograms, c))
-                .unwrap(),
-            kinds: links
-                .iter()
-                .fold(0, |k, &i| k | roots[i].kind.category().bit()),
+            category,
+            kinds: category.bit(),
             roots: links,
             frees_alone_bytes: 0,
             frees_alone_paths: 0,
@@ -161,7 +158,14 @@ pub fn analyse(snap: &Snapshot, roots: &[Root], sys: &System) -> Analysis {
             held_elsewhere: false,
         })
         .collect();
-    holders.sort_by_key(|h| h.target); // deterministic before the final sort
+    // Deterministic before the final sort.
+    holders.sort_by_key(|h| (h.target, h.category));
+    // How many roots point at each path.
+    let mut roots_at = vec![0u8; n];
+    for h in &holders {
+        let c = &mut roots_at[h.target as usize];
+        *c = c.saturating_add(1);
+    }
 
     // Category masks.
     let mut mask = vec![0u8; n];
@@ -264,9 +268,13 @@ pub fn analyse(snap: &Snapshot, roots: &[Root], sys: &System) -> Analysis {
             p = dom.idom[p as usize];
         }
     };
+    // And only one root points at it: two (a generation and a ./result)
+    // each leave it to the other, so neither frees it, nor what it alone
+    // keeps.
     let free_target: Vec<bool> = (0..n)
         .map(|v| {
             is_target[v]
+                && roots_at[v] == 1
                 && preds
                     .succ(v as u32)
                     .iter()
@@ -321,6 +329,7 @@ pub fn analyse(snap: &Snapshot, roots: &[Root], sys: &System) -> Analysis {
             .cmp(&a.frees_alone_bytes)
             .then(b.closure_bytes.cmp(&a.closure_bytes))
             .then(a.target.cmp(&b.target))
+            .then(a.category.cmp(&b.category))
     });
     a.holders = holders;
     a.mask = mask;
@@ -706,12 +715,20 @@ mod tests {
         assert!(builds.is_some(), "the build-results row must not vanish");
         let link_total: usize = a.categories.iter().map(|c| c.roots).sum();
         assert_eq!(link_total, roots.len());
-        // Listed as a profile, it is a build result too.
+        // Two roots at one path, one of each kind: deleting either leaves
+        // the other, so neither frees anything alone.
         let p = snap.lookup(&name('p', "profile")).unwrap();
-        let h = a.holders.iter().find(|h| h.target == p).unwrap();
-        assert_eq!(h.category, Category::ProfileGenerations);
-        assert!(h.is(Category::BuildResults) && h.is(Category::ProfileGenerations));
-        assert!(!h.is(Category::SystemGenerations));
+        let at: Vec<_> = a.holders.iter().filter(|h| h.target == p).collect();
+        let kinds: Vec<_> = at.iter().map(|h| h.category).collect();
+        assert_eq!(kinds.len(), 2, "{kinds:?}");
+        assert!(kinds.contains(&Category::ProfileGenerations));
+        assert!(kinds.contains(&Category::BuildResults));
+        for h in at {
+            assert!(h.is(h.category) && h.kinds.count_ones() == 1);
+            assert!(h.held_elsewhere);
+            assert_eq!((h.frees_alone_bytes, h.frees_alone_paths), (0, 0));
+            assert_eq!(h.shares_bytes, h.closure_bytes);
+        }
     }
 
     #[test]
@@ -723,8 +740,16 @@ mod tests {
         assert_eq!(kinds, [Category::Other, Category::RunningPrograms]);
         let a = analyse(&snap, &roots, &sys());
         let r = snap.lookup(&name('r', "ripgrep")).unwrap();
-        let h = a.holders.iter().find(|h| h.target == r).unwrap();
-        assert_eq!(h.category, Category::Other);
+        // The link and the program: two roots, the link staying when the
+        // program exits.
+        let mut kinds: Vec<_> = a
+            .holders
+            .iter()
+            .filter(|h| h.target == r)
+            .map(|h| h.category)
+            .collect();
+        kinds.sort();
+        assert_eq!(kinds, [Category::RunningPrograms, Category::Other]);
         // Only a running program, it is one.
         let (snap, mut roots) = fixture();
         roots.push(root("/proc/42/exe", 'r', "ripgrep"));

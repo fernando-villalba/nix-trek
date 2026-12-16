@@ -149,7 +149,7 @@ fn page(view: &View, nixos: bool) -> (&'static str, &'static str) {
             "garbage",
             "What nothing needs any more. A cleanup deletes it.",
         ),
-        View::Frees(_) => (
+        View::Frees(..) => (
             "what removing it frees",
             "Everything a cleanup could delete if this root were gone.",
         ),
@@ -760,7 +760,7 @@ fn topics(
             View::AllRoots | View::Category(_) => {
                 vec![root(d), frees(d), generation(hist), recipe()]
             }
-            View::Group(..) | View::Shared | View::Frees(_) => vec![frees(d), root(d), garbage(d)],
+            View::Group(..) | View::Shared | View::Frees(..) => vec![frees(d), root(d), garbage(d)],
             View::Next => vec![updating(d), previewing(), nixpkgs(), generation(hist)],
             View::Config => vec![options(), config_files(), changing(rebuild), inputs()],
             View::Compare(..) => vec![generation(hist), going_back(d)],

@@ -103,8 +103,9 @@ pub enum View {
     Garbage,
     /// Cleaning up: what would go, and what else you could let go.
     Cleanup,
-    /// What one holder frees alone (base name of its target).
-    Frees(String),
+    /// What one holder frees alone: the base name of its target, and its
+    /// kind, as two roots of two kinds can point at one path.
+    Frees(String, trek_core::roots::Category),
     /// Why a path is here: the roots that keep it, the shortest route from
     /// one of them, and what uses it directly (base name).
     Why(String),
@@ -276,9 +277,6 @@ pub struct KindRow {
     pub word: Option<trek_core::roots::Category>,
     /// The width the words take, the widest and two spaces.
     pub pad: usize,
-    /// When it's another of a root's links: what it says for it, and the
-    /// note that it's the same root.
-    pub link: Option<(String, String)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1274,9 +1272,9 @@ impl App {
         let mut why = None;
         for (i, lvl) in self.stack.iter().enumerate() {
             why = match &lvl.view {
-                View::Frees(b) => gone_from_store(b).or_else(|| {
+                View::Frees(b, kind) => gone_from_store(b).or_else(|| {
                     let t = d.snapshot.lookup(b)?;
-                    let root = d.analysis.holders.iter().any(|h| h.target == t);
+                    let root = super::lists::root_of_kind(d, t, *kind).is_some();
                     (!root).then(|| format!("{} isn't a root any more", name(b)))
                 }),
                 View::Why(b) | View::Needs(b) | View::NeedsAll(b) | View::Build(b, _) => {
@@ -1566,10 +1564,7 @@ impl App {
             (Goto::Generations, _) => View::Generations,
             (Goto::Cleanup, _) => View::Cleanup,
             (Goto::Update, _) => return self.open_next(),
-            (Goto::Frees(h), Some(d)) => {
-                let t = d.analysis.holders[h].target;
-                View::Frees(d.snapshot.base_name(t).to_string())
-            }
+            (Goto::Frees(h), Some(d)) => frees_view(d, h),
             _ => View::Space,
         };
         self.push(view);
@@ -1675,20 +1670,18 @@ impl App {
 
     /// The root target `f` would show what removing frees: a selected root,
     /// or a selected path that a root points at.
-    fn frees_target(&self) -> Option<u32> {
+    fn frees_target(&self) -> Option<usize> {
         self.frees_target_of(self.selected_row()?)
     }
 
-    /// The root target a row stands for, if any.
-    pub fn frees_target_of(&self, row: &Row) -> Option<u32> {
+    /// The root a row stands for, if any: a path's, the one it is named by.
+    pub fn frees_target_of(&self, row: &Row) -> Option<usize> {
         let d = self.data.as_ref()?;
         match row {
             Row::Holder(h)
             | Row::ByKind(crate::tui::app::KindRow { holder: h, .. })
-            | Row::Gen(GenRow { holder: h, .. }) => Some(d.analysis.holders[*h].target),
-            r => r
-                .path()
-                .filter(|&p| d.analysis.holders.iter().any(|h| h.target == p)),
+            | Row::Gen(GenRow { holder: h, .. }) => Some(*h),
+            r => r.path().and_then(|p| trek_core::report::root_at(d, p)),
         }
     }
 
@@ -1725,10 +1718,10 @@ impl App {
 
     /// `f` has somewhere to go: not the page on screen.
     pub fn can_free(&self) -> bool {
-        let (Some(d), Some(t)) = (&self.data, self.frees_target()) else {
+        let (Some(d), Some(h)) = (&self.data, self.frees_target()) else {
             return false;
         };
-        self.level().view != View::Frees(d.snapshot.base_name(t).to_string())
+        self.level().view != frees_view(d, h)
     }
 
     /// Whether `b` has somewhere new to go: the selection's recipe is here,
@@ -1810,8 +1803,8 @@ impl App {
     pub fn open_frees(&mut self) {
         let target = self.frees_target();
         match (target, &self.data) {
-            (Some(t), Some(d)) => {
-                let v = View::Frees(d.snapshot.base_name(t).to_string());
+            (Some(h), Some(d)) => {
+                let v = frees_view(d, h);
                 if self.level().view != v {
                     self.push(v);
                 }
@@ -2033,7 +2026,13 @@ impl App {
                 View::Shared => "shared".into(),
                 View::Garbage => "garbage".into(),
                 View::Cleanup => "clean up".into(),
-                View::Frees(b) => format!("{} frees", short(d, b)),
+                View::Frees(b, kind) => {
+                    let name = match d {
+                        Some(d) => super::lists::frees_subject(d, b, *kind),
+                        None => b.clone(),
+                    };
+                    format!("{} frees", trek_core::format::brief(&name, 36))
+                }
                 View::Why(b) => format!("why {}", short(d, b)),
                 View::Needs(b) => format!("{} needs", short(d, b)),
                 View::NeedsAll(b) => format!("all {} needs", short(d, b)),
@@ -2044,4 +2043,10 @@ impl App {
             })
             .collect()
     }
+}
+
+/// The page `f` opens for root `h`.
+pub fn frees_view(d: &Loaded, h: usize) -> View {
+    let r = &d.analysis.holders[h];
+    View::Frees(d.snapshot.base_name(r.target).to_string(), r.category)
 }

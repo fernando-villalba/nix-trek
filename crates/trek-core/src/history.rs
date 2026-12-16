@@ -1101,7 +1101,8 @@ mod tests {
             .flat_map(|p| &p.generations)
             .find(|g| g.number == 0)
             .unwrap();
-        assert!(l.analysis.holders[g.holder].frees_alone_bytes > 0);
+        // The result is a root of its own: the generation's frees nothing.
+        assert_eq!(l.analysis.holders[g.holder].frees_alone_bytes, 0);
         assert_eq!(frees_alone(&l, g), 0);
         // Without the link it frees what it keeps.
         let l = crate::fixture::with_old_generation();

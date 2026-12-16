@@ -106,7 +106,7 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
             View::Needs(b)
             | View::NeedsAll(b)
             | View::Why(b)
-            | View::Frees(b)
+            | View::Frees(b, _)
             | View::Build(b, _) => d.snapshot.lookup(b).map(Row::Path),
             _ => None,
         }
@@ -963,6 +963,20 @@ pub(super) fn verdict(d: &Loaded, i: usize) -> String {
     if h.held_elsewhere {
         let others = d.analysis.also_kept_by(h);
         let running = h.is(trek_core::roots::Category::RunningPrograms);
+        // Another root at this very path: name it, it's what to remove too.
+        let same = report::also_links(d, i);
+        if !same.is_empty() {
+            let who: Vec<&str> = same.iter().map(|a| a.description.as_str()).collect();
+            let verb = match running {
+                true => "Stopping it",
+                false => "Removing these links",
+            };
+            return format!(
+                "{verb} frees nothing alone: {} {} at this same path. Removing both frees what they keep together.",
+                who.join(" and "),
+                if who.len() == 1 { "points" } else { "point" },
+            );
+        }
         return match (running, others.is_empty()) {
             (true, true) => "Stopping it frees nothing by itself: other running programs use this same path. No other kind of root keeps it, so it goes once they all stop (a reboot does it).".into(),
             (true, false) => format!(
@@ -1431,32 +1445,28 @@ pub(super) fn path_card<'a>(
         t.heading(),
     )));
     // By kind, under the words of its "kept by", so each has its roots.
-    let groups = report::by_kind(i.held_by.iter().map(|&h| {
-        let hd = &d.analysis.holders[h];
-        let s = report::describe_holder(d, h);
-        (h, hd.category, s, report::also_links(d, h))
-    }));
+    let groups = report::by_kind(
+        i.held_by
+            .iter()
+            .map(|&h| (d.analysis.holders[h].category, h)),
+    );
     let label = groups.iter().map(|g| g.0.short().len()).max().unwrap_or(0) + 2;
     let all: usize = groups.iter().map(|g| g.1.len()).sum();
     let mut shown = 0;
     'kinds: for (c, roots) in &groups {
-        for (n, r) in roots.iter().enumerate() {
+        for (n, &h) in roots.iter().enumerate() {
             if shown == 6 && all > 6 {
                 break 'kinds;
             }
             shown += 1;
-            let hs = holder_style(t, d, &d.analysis.holders[r.key]);
+            let hs = holder_style(t, d, &d.analysis.holders[h]);
             let word = if n == 0 { c.short() } else { "" };
             let room = w.saturating_sub(label + 2);
-            let note = r.note().map(|n| format!(" · {n}"));
-            let (desc, note) = super::rows::with_note(&r.description, note, room);
-            let mut line = vec![
+            out.push(CardLine::from(vec![
                 Span::styled(format!("{word:<label$}"), t.muted()),
                 Span::styled("◆ ", hs),
-                Span::raw(desc),
-            ];
-            line.extend(note.map(|n| Span::styled(n, t.muted())));
-            out.push(CardLine::from(line));
+                Span::raw(ellipsize(&report::describe_holder(d, h), room)),
+            ]));
         }
     }
     if all > shown {

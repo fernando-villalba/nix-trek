@@ -41,10 +41,29 @@ pub(super) fn subject(d: &Loaded, base: &str) -> String {
     let Some(id) = d.snapshot.lookup(base) else {
         return base.to_string();
     };
-    if let Some(i) = d.analysis.holders.iter().position(|h| h.target == id) {
+    if let Some(i) = trek_core::report::root_at(d, id) {
         return trek_core::report::describe_holder(d, i);
     }
     d.snapshot.display_name(id).to_string()
+}
+
+/// The root of `kind` at path `t`: a frees page's, as two roots of two
+/// kinds can point at one path.
+pub(super) fn root_of_kind(d: &Loaded, t: u32, kind: Category) -> Option<usize> {
+    let a = &d.analysis;
+    (0..a.holders.len()).find(|&h| a.holders[h].target == t && a.holders[h].category == kind)
+}
+
+/// What a frees page is about: its root, described.
+pub(super) fn frees_subject(d: &Loaded, base: &str, kind: Category) -> String {
+    match d
+        .snapshot
+        .lookup(base)
+        .and_then(|t| root_of_kind(d, t, kind))
+    {
+        Some(h) => trek_core::report::describe_holder(d, h),
+        None => subject(d, base),
+    }
 }
 
 pub(super) fn short(d: Option<&Loaded>, base: &str) -> String {
@@ -64,6 +83,8 @@ pub(super) fn group_view(d: &Loaded, sh: &Sharing, g: usize) -> View {
                 .base_name(d.analysis.holders[h].target)
                 .to_string()
         })
+        .collect::<std::collections::BTreeSet<String>>()
+        .into_iter()
         .collect();
     View::Group(names, !sh.running(g).is_empty())
 }
@@ -78,19 +99,37 @@ pub(super) fn find_group(
     let mut hs = Vec::with_capacity(names.len());
     for b in names {
         let t = d.snapshot.lookup(b)?;
-        hs.push(d.analysis.holders.iter().position(|h| h.target == t)?);
+        let at = group_roots_at(d, t);
+        if at.is_empty() {
+            return None;
+        }
+        hs.extend(at);
     }
     hs.sort_unstable();
+    hs.dedup();
     sh.find(&hs, running)
+}
+
+/// The roots at path `t` a sharing group lists (running programs aside):
+/// a group names a path once even when two roots point at it (a generation
+/// and a ./result), and those two are in every group together, keeping
+/// the same.
+fn group_roots_at(d: &Loaded, t: u32) -> Vec<usize> {
+    let a = &d.analysis;
+    (0..a.holders.len())
+        .filter(|&h| a.holders[h].target == t && !trek_core::sharing::is_running(a, h))
+        .collect()
 }
 
 /// Who keeps the group a `View::Group` names, from the names alone.
 pub(super) fn find_group_label(d: &Loaded, names: &[String], running: bool) -> String {
-    let hs: Vec<usize> = names
+    let mut hs: Vec<usize> = names
         .iter()
         .filter_map(|b| d.snapshot.lookup(b))
-        .filter_map(|t| d.analysis.holders.iter().position(|h| h.target == t))
+        .flat_map(|t| group_roots_at(d, t))
         .collect();
+    hs.sort_unstable();
+    hs.dedup();
     let mut s = trek_core::report::describe_set(d, &hs);
     if running {
         if !s.is_empty() {
@@ -176,7 +215,7 @@ fn all_rows(
         View::Shared => shared(d, limit),
         View::Cleanup => (super::cleanup::rows(d, facts), None),
         View::Garbage => garbage(d, limit),
-        View::Frees(base) => frees(d, base, limit),
+        View::Frees(base, kind) => frees(d, base, *kind, limit),
         View::Why(base) => why(d, ex, facts, base),
         View::Needs(base) => needs(d, ex, base, limit),
         View::Build(base, all) => building(d, ex, base, *all),
@@ -474,7 +513,7 @@ fn biggest(d: &Loaded, b: Bucket, some: &[u32], total: usize, limit: usize) -> L
     cap(all.into_iter().map(Row::Path).collect(), limit)
 }
 
-fn frees(d: &Loaded, base: &str, limit: usize) -> Listing {
+fn frees(d: &Loaded, base: &str, kind: Category, limit: usize) -> Listing {
     let a = &d.analysis;
     let s = &d.snapshot;
     let Some(t) = s.lookup(base) else {
@@ -486,7 +525,22 @@ fn frees(d: &Loaded, base: &str, limit: usize) -> Listing {
     owned.sort_by_key(|&v| std::cmp::Reverse(s.nar_size[v as usize]));
     if owned.is_empty() {
         // Say who else keeps it, and what it needs: kept by them too.
-        let why = match a.holders.iter().find(|h| h.target == t) {
+        let same = root_of_kind(d, t, kind)
+            .map(|h| trek_core::report::also_links(d, h))
+            .unwrap_or_default();
+        let mut notes = Vec::new();
+        let why = match root_of_kind(d, t, kind).map(|h| &a.holders[h]) {
+            // Other roots at this very path: each leaves it to the others.
+            Some(_) if !same.is_empty() => {
+                notes = same
+                    .iter()
+                    .map(|o| Row::Note(format!("  ◆ {}", o.description)))
+                    .collect();
+                match same.len() {
+                    1 => "frees nothing alone: another root points at it too".to_string(),
+                    _ => "frees nothing alone: other roots point at it too".to_string(),
+                }
+            }
             Some(h) => {
                 let others = a.also_kept_by(h);
                 match others.is_empty() {
@@ -505,14 +559,15 @@ fn frees(d: &Loaded, base: &str, limit: usize) -> Listing {
         let mut needs = Vec::new();
         trek_core::graph::Marks::new(s.len()).reach(&s.refs, &[t], |q| needs.push(q));
         needs.sort_by_key(|&v| std::cmp::Reverse(s.nar_size[v as usize]));
-        let mut rows = vec![
-            Row::Note(why),
+        let mut rows = vec![Row::Note(why)];
+        rows.extend(notes);
+        rows.extend([
             Row::Note(String::new()),
             Row::Section(format!(
                 "what it needs, {}, all kept by them too",
                 plural(needs.len() as u64, "path", "paths")
             )),
-        ];
+        ]);
         let total = needs.len();
         rows.extend(needs.into_iter().take(limit).map(Row::Path));
         (rows, (total > limit).then_some(total))
@@ -592,20 +647,15 @@ fn why(d: &Loaded, ex: &mut Option<Explorer>, facts: &Facts, base: &str) -> List
                 plural(others.len() as u64, "root", "roots")
             )));
             // By kind, under the words of its "kept by", as the inspector.
-            let groups = trek_core::report::by_kind(others.iter().map(|&h| {
-                let hd = &a.holders[h];
-                let s = trek_core::report::describe_holder(d, h);
-                (h, hd.category, s, trek_core::report::also_links(d, h))
-            }));
+            let groups =
+                trek_core::report::by_kind(others.iter().map(|&h| (a.holders[h].category, h)));
             let pad = groups.iter().map(|g| g.0.short().len()).max().unwrap_or(0) + 2;
             for (c, roots) in groups {
-                for (n, r) in roots.into_iter().enumerate() {
-                    let link = r.note().map(|note| (r.description, note));
+                for (n, holder) in roots.into_iter().enumerate() {
                     rows.push(Row::ByKind(crate::tui::app::KindRow {
-                        holder: r.key,
+                        holder,
                         word: (n == 0).then_some(c),
                         pad,
-                        link,
                     }));
                 }
             }
@@ -737,7 +787,7 @@ mod tests {
     }
 
     #[test]
-    fn a_kind_lists_every_root_with_a_link_of_it() {
+    fn a_kind_lists_its_own_roots() {
         let d = trek_core::fixture::with_a_result_of_the_running_system();
         let a = &d.analysis;
         let (rows, _) = category(&d, Category::BuildResults, 100);
@@ -750,9 +800,13 @@ mod tests {
                 _ => None,
             })
             .collect();
-        // Cowsay's result, and the system's, listed as a generation.
+        // Cowsay's result, and the system's: a root of its own, the
+        // generation it is being another, so it frees nothing alone.
         assert_eq!(held.len(), 2, "{rows:?}");
-        let system = |&h: &usize| a.holders[h].category == Category::SystemGenerations;
-        assert!(held.iter().any(system));
+        assert!(
+            held.iter()
+                .all(|&h| a.holders[h].category == Category::BuildResults)
+        );
+        assert!(held.iter().any(|&h| a.holders[h].held_elsewhere));
     }
 }

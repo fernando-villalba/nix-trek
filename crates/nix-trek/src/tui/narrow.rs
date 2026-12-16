@@ -39,7 +39,7 @@ pub fn can_filter(view: &View) -> bool {
         | View::Group(..)
         | View::Shared
         | View::Garbage
-        | View::Frees(_)
+        | View::Frees(..)
         | View::Needs(_)
         | View::NeedsAll(_)
         | View::Build(..) => true,
@@ -84,7 +84,7 @@ pub fn orders(view: &View) -> &'static [Order] {
         View::AllRoots | View::Category(_) => &[Order::FreesAlone, Order::WithDeps, Order::Name],
         // As its columns: "only via", then "with deps".
         View::Needs(_) => &[Order::OnlyVia, Order::WithDeps, Order::Name],
-        View::Garbage | View::Shared | View::Frees(_) | View::NeedsAll(_) => {
+        View::Garbage | View::Shared | View::Frees(..) | View::NeedsAll(_) => {
             &[Order::Size, Order::Name]
         }
         _ => &[],

@@ -113,12 +113,13 @@ impl App {
                     format!("kept only by {}", c.label()),
                     mask(&|m| m == c.bit()),
                 ),
-                View::Frees(b) => {
+                View::Frees(b, _) => {
                     let t = s.lookup(b)?;
                     let paths: Vec<u32> = all().filter(|&p| a.owner[p as usize] == t).collect();
-                    // Frees nothing: what it needs, kept by others too.
+                    // Frees nothing: what it needs, kept by others too. "It",
+                    // as the page names its root: another may be at the path.
                     match paths.is_empty() {
-                        true => needs(t),
+                        true => one("everything it needs".into(), closure(t)),
                         false => one("everything it would free".into(), paths),
                     }
                 }

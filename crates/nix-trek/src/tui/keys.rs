@@ -120,7 +120,7 @@ pub fn page_keys(app: &App, width: u16, every: bool) -> Vec<Key> {
         app.can_open_why(),
         |a| !why_page && any_row(a, path),
     );
-    let free_page = matches!(view, View::Frees(_));
+    let free_page = matches!(view, View::Frees(..));
     k.add(
         "f",
         Some("frees"),
