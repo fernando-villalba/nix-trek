@@ -351,6 +351,9 @@ pub struct HolderDoc {
     pub with_others_bytes: u64,
     /// Another root also keeps the target, so these links free nothing.
     pub held_elsewhere: bool,
+    /// Its links of another kind than `category`, described: "build result
+    /// ~/result". Empty when they are all of one kind.
+    pub also: Vec<String>,
     pub links: Vec<Root>,
 }
 
@@ -382,6 +385,7 @@ pub fn holder_doc(l: &Loaded, i: usize) -> HolderDoc {
         closure_paths: h.closure_paths,
         with_others_bytes: h.shares_bytes,
         held_elsewhere: h.held_elsewhere,
+        also: also_links(l, i),
         links,
     }
 }
@@ -492,6 +496,27 @@ pub fn describe_holder(l: &Loaded, i: usize) -> String {
         s.push_str(&format!(" ({})", tags.join(", ")));
     }
     s
+}
+
+/// A holder's links of another kind than the one it's named by: "build
+/// result ~/result" beside "your profile, generation 2". Without them a
+/// path's "kept by" names a kind none of its roots seems to be. A running
+/// program is said already, by "(in use)".
+pub fn also_links(l: &Loaded, i: usize) -> Vec<String> {
+    let h = &l.analysis.holders[i];
+    let mut out: Vec<String> = Vec::new();
+    for &r in &h.roots {
+        let root = &l.roots[r];
+        if root.kind.category() == h.category || root.kind == crate::roots::RootKind::RunningProgram
+        {
+            continue;
+        }
+        let s = root.describe(&l.ctx);
+        if !out.contains(&s) {
+            out.push(s);
+        }
+    }
+    out
 }
 
 /// A system's tag: whether it runs, and whether it's the one the system
@@ -2564,5 +2589,18 @@ mod contract {
             &v["preview"],
             &["changes", "kernel", "problems", "same", "warnings"],
         );
+    }
+
+    #[test]
+    fn a_root_names_its_links_of_other_kinds() {
+        let l = crate::fixture::with_a_result_of_the_running_system();
+        let i = (0..l.analysis.holders.len())
+            .find(|&i| also_links(&l, i).iter().any(|s| s.contains("nixos/result")))
+            .expect("the result is named beside the generation it is");
+        assert!(describe_holder(&l, i).contains("generation"));
+        assert_eq!(holder_doc(&l, i).also, also_links(&l, i));
+        // A holder of one kind has nothing to add.
+        let l = crate::fixture::loaded();
+        assert!((0..l.analysis.holders.len()).all(|i| also_links(&l, i).is_empty()));
     }
 }

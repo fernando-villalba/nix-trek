@@ -1435,6 +1435,13 @@ pub(super) fn path_card<'a>(
                 w.saturating_sub(2),
             )),
         ]));
+        // Its links of other kinds, or "kept by" names one not listed.
+        for also in report::also_links(d, h) {
+            out.push(CardLine::from(Span::styled(
+                ellipsize(&format!("  also {also}"), w),
+                t.muted(),
+            )));
+        }
     }
     if i.held_by.len() > 5 {
         out.push(para(

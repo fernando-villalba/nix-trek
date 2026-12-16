@@ -51,9 +51,17 @@ pub(super) fn asked_width(w: usize, order: Option<Order>) -> usize {
     }
 }
 
-pub(super) fn size_kept(w: usize) -> &'static [(&'static str, usize)] {
-    let cols = &[("size", 9), ("kept by", 22)];
-    if kept_by_fits(w) { cols } else { &cols[..1] }
+/// The width of "kept by": room for three kinds when the row has it.
+pub(super) fn kept_width(w: usize) -> usize {
+    if w >= 120 { 30 } else { 22 }
+}
+
+pub(super) fn size_kept(w: usize) -> Vec<(&'static str, usize)> {
+    let mut cols = vec![("size", 9)];
+    if kept_by_fits(w) {
+        cols.push(("kept by", kept_width(w)));
+    }
+    cols
 }
 
 /// Whether the path count fits next to the space page's other columns.
@@ -145,7 +153,7 @@ pub(super) fn view_heading<'a>(
                 w,
             )
         }
-        View::Shared => heading_cols(t, "SHARED PATH", size_kept(w), w),
+        View::Shared => heading_cols(t, "SHARED PATH", &size_kept(w), w),
         View::Cleanup => heading_cols(t, "WHAT CAN GO", clean_cols(w), w),
         View::Garbage => heading_cols(t, "GARBAGE", &[("size", 9)], w),
         View::Frees(b) => {
@@ -350,7 +358,10 @@ pub(super) fn columns_tagged<'a>(
     Line::from(spans)
 }
 
-pub(super) fn kept_by(mask: u8) -> String {
+/// The kinds of root that keep a path, in `cw` columns at most: those
+/// that fit, then how many more ("profiles + builds +1"), never a word
+/// cut, as a cut one can't be told from the others.
+pub(super) fn kept_by(mask: u8, cw: usize) -> String {
     let names: Vec<&str> = Category::from_bits(mask)
         .map(|c| match c {
             Category::SystemGenerations => "system",
@@ -362,7 +373,17 @@ pub(super) fn kept_by(mask: u8) -> String {
             Category::Other => "other",
         })
         .collect();
-    names.join(" + ")
+    let all = names.join(" + ");
+    if all.chars().count() <= cw {
+        return all;
+    }
+    for k in (1..names.len()).rev() {
+        let s = format!("{} +{}", names[..k].join(" + "), names.len() - k);
+        if s.chars().count() <= cw || k == 1 {
+            return s;
+        }
+    }
+    all
 }
 
 pub(super) fn holder_style(t: &Theme, d: &Loaded, h: &Holder) -> Style {
@@ -1331,14 +1352,17 @@ fn path_row<'a>(cx: &RowCtx<'a>, p: &u32) -> Line<'a> {
     let mut right = vec![(Span::raw(bytes(s.nar_size[*p as usize])), 9)];
     match view {
         _ if !kept_by_fits(w) => {}
-        View::Shared => right.push((Span::styled(kept_by(m), t.shared()), 22)),
+        View::Shared => right.push((
+            Span::styled(kept_by(m, kept_width(w)), t.shared()),
+            kept_width(w),
+        )),
         View::Why(_) | View::Search(_) => {
             let status = if m == 0 {
                 "garbage".to_string()
             } else {
-                kept_by(m)
+                kept_by(m, kept_width(w))
             };
-            right.push((Span::styled(status, style), 22));
+            right.push((Span::styled(status, style), kept_width(w)));
         }
         _ => {}
     }
@@ -1538,5 +1562,14 @@ mod tests {
             assert_eq!(t.matches('…').count(), 2, "{t}");
             assert_eq!(unicode_width::UnicodeWidthStr::width(t.as_str()), w, "{t}");
         }
+    }
+
+    #[test]
+    fn kept_by_never_cuts_a_kind() {
+        use trek_core::roots::Category as C;
+        let m = C::ProfileGenerations.bit() | C::BuildResults.bit() | C::RunningPrograms.bit();
+        assert_eq!(kept_by(m, 30), "profiles + builds + running");
+        assert_eq!(kept_by(m, 22), "profiles + builds +1");
+        assert_eq!(kept_by(m, 12), "profiles +2");
     }
 }

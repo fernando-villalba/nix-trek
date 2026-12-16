@@ -2147,6 +2147,10 @@ pub fn why(
         field(o, "garbage", &[d.garbage.to_string()]);
         for h in &d.kept_by {
             field(o, "kept_by", &holder_cols(h));
+            // Its links of other kinds, after it, by its target.
+            for also in &h.also {
+                field(o, "kept_by_also", &[&h.target, also]);
+            }
         }
         if let Some(h) = &d.held_directly_by {
             field(o, "held_directly_by", &holder_cols(h));
@@ -2229,7 +2233,15 @@ pub fn why(
                 p.paint(Token::Muted, "directly or through other paths")
             );
             listed(&mut o, &others, |h| {
-                format!("  {} {}", p.paint(Token::Live, "◆"), h.description)
+                let mut s = format!("  {} {}", p.paint(Token::Live, "◆"), h.description);
+                // Its links of other kinds, or "kept by" names one not listed.
+                for also in &h.also {
+                    s.push_str(&format!(
+                        "\n    {}",
+                        p.paint(Token::Muted, format!("also {also}"))
+                    ));
+                }
+                s
             });
             if let (Some(h), None) = (running, direct) {
                 let _ = writeln!(o);

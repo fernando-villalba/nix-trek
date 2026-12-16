@@ -485,6 +485,15 @@ lines, read like a wall of text, and pushed the generations down. Now:
   JSON's `kept_together_bytes` already were. `shared` still runs it, so
   no script breaks; its groups' last column (`shared` / `kept`) already
   meant what `status` means.
+- **Every kind in "kept by" can be traced to a root** (2026-12-16). A
+  path kept by a profile generation that `~/result` points at too read
+  "profiles + … + running": the column cut a word to fit, and the
+  inspector named the generation alone, as one root is named by its best
+  link. Now the column never cuts a kind: it shows those that fit and
+  "+1" for the rest, and is 30 wide from 120 columns, room for three. A
+  root with links of another kind says them on a dim line below it ("also
+  build result ~/result"), in the inspector and `why`; `also` in the JSON.
+  Running programs stay its "(in use)" tag.
 
 **The map** is a squarified treemap: a box's area is its size, its colour
 its state. Good for "what dominates", poor for exact comparison, so the
