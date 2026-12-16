@@ -614,9 +614,7 @@ pub fn impact_doc(l: &Loaded, path: u32) -> ImpactDoc {
             .renamed(path)
             .then(|| crate::store::name_of(l.snapshot.base_name(path)).to_string()),
         what_it_is: l.snapshot.what_it_is(path),
-        added: Some(l.snapshot.registration_time[path as usize])
-            .filter(|&t| t > 0)
-            .map(|t| t as u64),
+        added: added(&l.snapshot, path),
         biggest_inside: match l.snapshot.is_files(path) {
             true => {
                 crate::store::biggest_inside(std::path::Path::new(&l.snapshot.full_path(path)), 5)
@@ -1727,6 +1725,27 @@ mod limit_tests {
             .filter(|k| !doc.contains_key(*k) && !elsewhere.contains(&k.as_str()))
             .collect();
         assert!(missing.is_empty(), "compare --json lacks {missing:?}");
+        // Two paths: the same findings, with paths for sides and no profile.
+        let s = &l.snapshot;
+        let id = |n: &str| {
+            (0..s.len() as u32)
+                .find(|&p| s.display_name(p) == n)
+                .unwrap()
+        };
+        let (new, old) = (id("firefox-146.0"), id("firefox-145.0"));
+        let paths = serde_json::to_value(compare_paths_doc(&l, new, old)).unwrap();
+        let keys =
+            |v: &serde_json::Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+        let mut want = keys(&serde_json::Value::Object(doc.clone()));
+        want.retain(|k| k != "profile");
+        assert_eq!(keys(&paths), want);
+        assert_eq!(paths["old"]["name"], "firefox-145.0");
+        assert!(
+            paths["new"]["path"]
+                .as_str()
+                .unwrap()
+                .ends_with("-firefox-146.0")
+        );
     }
 
     #[test]
@@ -1937,16 +1956,18 @@ impl PreviewDoc {
 
 // --- two generations --------------------------------------------------------------
 
-/// `nix-trek compare`: what differs between two generations.
+/// `nix-trek compare`: what differs between two generations
+/// (`GenerationDoc`), or two store paths (`SideDoc`).
 #[derive(Debug, Serialize)]
-pub struct CompareDoc {
+pub struct CompareDoc<Side = GenerationDoc> {
     pub schema: u32,
     pub nix_trek_version: &'static str,
     pub generated_at: u64,
-    /// "system", "your profile".
-    pub profile: String,
-    pub old: GenerationDoc,
-    pub new: GenerationDoc,
+    /// "system", "your profile": for two generations only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
+    pub old: Side,
+    pub new: Side,
     /// The very same thing.
     pub identical: bool,
     pub changes: Vec<crate::update::Change>,
@@ -1980,6 +2001,16 @@ pub struct GenerationDoc {
     pub current: bool,
 }
 
+/// One of two store paths compared.
+#[derive(Debug, Serialize)]
+pub struct SideDoc {
+    pub path: String,
+    pub name: String,
+    /// When it came into the store (Unix seconds).
+    pub added: Option<u64>,
+    pub size_bytes: u64,
+}
+
 pub fn compare_doc(l: &Loaded, pair: &crate::compare::Pair) -> CompareDoc {
     let p = pair.compare(l);
     let one = |g: &crate::history::Generation| GenerationDoc {
@@ -1988,14 +2019,42 @@ pub fn compare_doc(l: &Loaded, pair: &crate::compare::Pair) -> CompareDoc {
         created: g.created,
         current: g.current,
     };
+    let mut doc = compared(p, one(pair.old), one(pair.new));
+    doc.profile = Some(pair.profile.name.clone());
+    doc
+}
+
+/// `nix-trek compare <a> <b>`: what differs between two store paths, the
+/// one that came into the store first as `old`.
+pub fn compare_paths_doc(l: &Loaded, a: u32, b: u32) -> CompareDoc<SideDoc> {
+    let s = &l.snapshot;
+    let (old, new) = crate::compare::in_order(s, a, b);
+    let one = |p: u32| SideDoc {
+        path: s.full_path(p),
+        name: s.display_name(p).to_string(),
+        added: added(s, p),
+        size_bytes: s.nar_size[p as usize],
+    };
+    compared(crate::compare::paths(l, old, new), one(old), one(new))
+}
+
+/// When a path came into the store, if that's known.
+fn added(s: &crate::store::Snapshot, p: u32) -> Option<u64> {
+    Some(s.registration_time[p as usize])
+        .filter(|&t| t > 0)
+        .map(|t| t as u64)
+}
+
+/// A comparison's findings, between two of anything.
+fn compared<Side>(p: crate::update::Preview, old: Side, new: Side) -> CompareDoc<Side> {
     let rest = p.rebuild.unwrap_or_default();
     CompareDoc {
         schema: SCHEMA,
         nix_trek_version: VERSION,
         generated_at: now(),
-        profile: pair.profile.name.clone(),
-        old: one(pair.old),
-        new: one(pair.new),
+        profile: None,
+        old,
+        new,
         identical: rest.applied == Some(true),
         changes: p.changes,
         same: p.same,

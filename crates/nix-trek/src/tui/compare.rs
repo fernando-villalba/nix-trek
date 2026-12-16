@@ -1,4 +1,5 @@
-//! Two generations side by side: what differs is `trek_core::compare`'s job.
+//! Two generations, or any two store paths, side by side: what differs is
+//! `trek_core::compare`'s job.
 
 use ratatui::text::Span;
 use trek_core::compare::Pair;
@@ -14,21 +15,36 @@ use super::theme::Theme;
 /// What a comparison found. Working it out reads the store, so it's kept
 /// while its page is in the trail.
 pub struct Compared {
-    /// The reading it is about, the profile and the generations.
-    key: (u64, String, u32, u32),
+    /// The reading it is about, and the page.
+    key: (u64, View),
     pub preview: Preview,
 }
 
 impl Compared {
     /// Whether this is what a page compares.
     fn is_about(&self, view: &View) -> bool {
-        let (_, path, old, new) = &self.key;
-        matches!(view, View::Compare(p, o, n) if (path, old, new) == (p, o, n))
+        self.key.1 == *view
     }
 
     /// The same, in reading `seq`.
     fn is_for(&self, seq: u64, view: &View) -> bool {
         self.key.0 == seq && self.is_about(view)
+    }
+}
+
+/// What `d` can compare: a generation (its profile's place in the history,
+/// its number, and its store path), or a store path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Side {
+    Gen(usize, u32, u32),
+    Path(u32),
+}
+
+impl Side {
+    fn path(self) -> u32 {
+        match self {
+            Side::Gen(_, _, p) | Side::Path(p) => p,
+        }
     }
 }
 
@@ -38,52 +54,122 @@ impl App {
         Some(self.data.as_ref()?.roots.get(g.root)?.link.clone())
     }
 
-    /// The generation `d` was pressed on, while the other is picked.
+    /// The generation marked to compare.
     pub fn is_picked(&self, g: &Generation) -> bool {
         let root = self.data.as_ref().and_then(|d| d.roots.get(g.root));
         root.is_some_and(|r| Some(&r.link) == self.picking.as_ref())
     }
 
-    /// What it would be compared with unless you pick another: the one in
-    /// use, else the one before, else (the oldest) the one after.
-    pub fn compare_with(&self) -> Option<&Generation> {
-        let Some(Row::Gen(row)) = self.selected_row() else {
-            return None;
+    /// The store paths this page's rows stand for, with the first row of
+    /// each. Not generations: they are compared as generations.
+    pub fn comparable(&self) -> Vec<(usize, u32)> {
+        if !can_compare_here(&self.level().view) {
+            return vec![];
+        }
+        let mut seen = std::collections::HashSet::new();
+        let rows = self.level().rows.iter().enumerate();
+        let path = |(i, r): (usize, &Row)| match r {
+            Row::Gen(_) | Row::Gens(_) => None,
+            r => self.path_of(r).map(|p| (i, p)),
         };
-        let p = self.history.get(row.profile)?;
-        let this = p.generations.get(row.index)?;
-        let other = |g: &&Generation| g.number != this.number;
-        let newer = || p.generations.get(row.index.checked_sub(1)?);
-        p.current()
-            .filter(other)
-            .or(p.generations.get(row.index + 1))
-            .or_else(newer)
+        rows.filter_map(path)
+            .filter(|(_, p)| seen.insert(*p))
+            .collect()
     }
 
-    /// `d`: which generation to compare the selected one with. The cursor
-    /// goes to the likeliest, and ⏎ takes the one it's on.
-    pub fn compare(&mut self) {
-        let Some(Row::Gen(row)) = self.selected_row().cloned() else {
-            self.toast("select a generation to compare it with another (3: generations)".into());
-            return;
-        };
-        let Some(with) = self.compare_with().map(|g| g.number) else {
-            self.toast("there is no other generation to compare it with".into());
-            return;
-        };
-        self.picking = self.selected_link();
-        let is = |r: &Row| match r {
-            Row::Gen(g) if g.profile == row.profile => {
-                self.history[g.profile].generations[g.index].number == with
+    /// What the selection is, to `d`.
+    fn selected_side(&self) -> Option<Side> {
+        let d = self.data.as_ref()?;
+        match self.selected_row()? {
+            Row::Gen(row) => {
+                let g = self.history.get(row.profile)?.generations.get(row.index)?;
+                let target = d.analysis.holders.get(g.holder)?.target;
+                Some(Side::Gen(row.profile, g.number, target))
             }
-            _ => false,
-        };
-        if let Some(at) = self.level().rows.iter().position(is) {
-            self.move_to(at);
+            r if can_compare_here(&self.level().view) => self.path_of(r).map(Side::Path),
+            _ => None,
         }
     }
 
-    /// The generation `d` was pressed on.
+    /// What is marked to compare.
+    fn marked_side(&self) -> Option<Side> {
+        if let Some((profile, g)) = self.picked() {
+            let d = self.data.as_ref()?;
+            let target = d.analysis.holders.get(g.holder)?.target;
+            return Some(Side::Gen(profile, g.number, target));
+        }
+        self.picked_path().map(Side::Path)
+    }
+
+    /// The store path marked to compare (not a generation).
+    pub fn picked_path(&self) -> Option<u32> {
+        let d = self.data.as_ref()?;
+        d.snapshot.lookup(self.picking_path.as_deref()?)
+    }
+
+    /// What's marked, named for the bottom line: "nix-tree-0.7.0",
+    /// "system 7".
+    pub fn marked_label(&self) -> Option<String> {
+        let d = self.data.as_ref()?;
+        Some(match self.marked_side()? {
+            Side::Gen(profile, n, _) => format!("{} {n}", self.history[profile].name),
+            Side::Path(p) => label(&d.snapshot, p),
+        })
+    }
+
+    /// What `d` does on the selection: "compare" (or, with nothing marked,
+    /// mark it to), "forget" (it's the one marked), or nothing.
+    pub fn d_does(&self) -> Option<&'static str> {
+        let here = self.selected_side()?;
+        match self.marked_side() {
+            Some(m) if m == here => Some("forget"),
+            _ => Some("compare"),
+        }
+    }
+
+    /// `d`: marks what's selected to compare; on another, anywhere,
+    /// compares the two; on the marked one again, forgets it. Two
+    /// generations of a profile compare as generations; anything else as
+    /// two store paths.
+    pub fn compare(&mut self) {
+        let Some(d) = self.data.clone() else { return };
+        let Some(here) = self.selected_side() else {
+            let say = match self.marked_label() {
+                Some(m) => format!("d on a generation or a store path compares it with {m}"),
+                None => "d compares two generations, or two store paths: select one".into(),
+            };
+            return self.toast(say);
+        };
+        let Some(marked) = self.marked_side() else {
+            match here {
+                Side::Gen(..) => self.picking = self.selected_link(),
+                Side::Path(p) => self.picking_path = Some(d.snapshot.full_path(p)),
+            }
+            return;
+        };
+        self.stop_picking();
+        if marked == here {
+            return;
+        }
+        let view = match (marked, here) {
+            (Side::Gen(pa, a, _), Side::Gen(pb, b, _)) if pa == pb => {
+                View::Compare(self.history[pa].path.clone(), a.min(b), a.max(b))
+            }
+            _ if marked.path() == here.path() => {
+                let s = d.snapshot.full_path(here.path());
+                return self.toast(format!("both are {s}: nothing differs"));
+            }
+            _ => {
+                let s = &d.snapshot;
+                let (old, new) = trek_core::compare::in_order(s, marked.path(), here.path());
+                View::Diff(s.full_path(old), s.full_path(new))
+            }
+        };
+        self.work_out(&view);
+        self.push(view);
+    }
+
+    /// The generation marked to compare.
     pub fn picked(&self) -> Option<(usize, &Generation)> {
         let link = self.picking.as_ref()?;
         let d = self.data.as_ref()?;
@@ -96,27 +182,28 @@ impl App {
         })
     }
 
-    /// ⏎ while picking: compare the two.
-    pub fn compare_picked(&mut self) {
-        let (Some((profile, first)), Some(Row::Gen(row))) = (self.picked(), self.selected_row())
-        else {
-            return;
-        };
-        let p = &self.history[row.profile];
-        let other = &p.generations[row.index];
-        if row.profile != profile {
-            let s = format!("pick one of {}'s", self.history[profile].name);
-            return self.toast(s);
-        }
-        if other.number == first.number {
-            return self.toast("pick another one to compare it with".into());
-        }
-        let (a, b) = (first.number, other.number);
-        let path = p.path.clone();
+    /// Forgets what's marked.
+    pub fn stop_picking(&mut self) {
         self.picking = None;
-        let view = View::Compare(path, a.min(b), a.max(b));
-        self.work_out(&view);
-        self.push(view);
+        self.picking_path = None;
+    }
+
+    /// Whether something is marked to compare.
+    pub fn is_picking(&self) -> bool {
+        self.marked_side().is_some()
+    }
+
+    /// The two store paths a comparison page is about, older first.
+    pub(super) fn compared_paths(&self, view: &View) -> Option<(u32, u32)> {
+        let d = self.data.as_ref()?;
+        match view {
+            View::Compare(..) => {
+                let pair = self.pair(view)?;
+                Some((pair.target(d, pair.old), pair.target(d, pair.new)))
+            }
+            View::Diff(old, new) => Some((d.snapshot.lookup(old)?, d.snapshot.lookup(new)?)),
+            _ => None,
+        }
     }
 
     pub(super) fn pair(&self, view: &View) -> Option<Pair<'_>> {
@@ -129,7 +216,7 @@ impl App {
 
     /// Compares what a page is about, unless that is done.
     pub(super) fn work_out(&mut self, view: &View) {
-        let (View::Compare(path, old, new), Some(d)) = (view, self.data.clone()) else {
+        let (View::Compare(..) | View::Diff(..), Some(d)) = (view, self.data.clone()) else {
             return;
         };
         let seq = self.data_seq;
@@ -140,8 +227,14 @@ impl App {
         if self.compared_for(view).is_some() {
             return;
         }
-        let key = (seq, path.clone(), *old, *new);
-        if let Some(preview) = self.pair(view).map(|p| p.compare(&d)) {
+        let key = (seq, view.clone());
+        let preview = match view {
+            View::Diff(..) => self
+                .compared_paths(view)
+                .map(|(old, new)| trek_core::compare::paths(&d, old, new)),
+            _ => self.pair(view).map(|p| p.compare(&d)),
+        };
+        if let Some(preview) = preview {
             self.compared.push(Compared { key, preview });
         }
     }
@@ -152,7 +245,30 @@ impl App {
         self.compared.iter().find(|c| c.is_for(seq, view))
     }
 
+    /// Whether the page compares two generations, or two paths.
+    pub fn is_comparison(&self) -> bool {
+        matches!(self.level().view, View::Compare(..) | View::Diff(..))
+    }
+
+    /// What the page on screen compares found, if it compares.
+    pub fn compared_here(&self) -> Option<&Compared> {
+        self.is_comparison()
+            .then(|| self.compared_for(&self.level().view))
+            .flatten()
+    }
+
+    /// What the two compared are called, older first: "3" and "5" (the
+    /// generations), or "the older" and "the newer" (two paths).
+    pub fn compared_labels(&self) -> Option<(String, String)> {
+        match &self.level().view {
+            View::Compare(_, old, new) => Some((old.to_string(), new.to_string())),
+            View::Diff(..) => Some(("the older".into(), "the newer".into())),
+            _ => None,
+        }
+    }
+
     /// The generations on screen, when they are being compared.
+    #[cfg(test)]
     pub fn comparing(&self) -> Option<(u32, u32)> {
         match self.level().view {
             View::Compare(_, old, new) => Some((old, new)),
@@ -165,15 +281,42 @@ impl App {
 /// worked out again first (`work_out`).
 pub fn rows(facts: &Facts, view: &View) -> Vec<Row> {
     match facts.compared.iter().find(|c| c.is_about(view)) {
+        // Two paths that need the same: not "a user, a group…", which is
+        // what two systems hide.
+        Some(c)
+            if matches!(view, View::Diff(..)) && trek_core::compare::own_files_only(&c.preview) =>
+        {
+            let mut rows = vec![Row::Note(String::new())];
+            rows.extend(trek_core::compare::OWN_FILES.map(|s| Row::Note(s.into())));
+            if let Some(words) = c.preview.closure_words() {
+                rows.push(Row::Note(words));
+            }
+            rows
+        }
         Some(c) => {
             super::update::changes_and(&c.preview, facts.places, true, (&[], 0, &[]), facts.folds)
+        }
+        None if matches!(view, View::Diff(..)) => {
+            vec![Row::Note("one of these is gone from the store".into())]
         }
         None => vec![Row::Note("one of these generations is gone".into())],
     }
 }
 
+/// Where `d` compares two paths: not where the rows are already a
+/// comparison, or what to clean up.
+fn can_compare_here(view: &View) -> bool {
+    !matches!(
+        view,
+        View::Compare(..) | View::Diff(..) | View::Next | View::Cleanup | View::Generations
+    )
+}
+
 /// What the two are, when nothing is selected.
 pub fn card(app: &App) -> Option<Vec<CardLine<'static>>> {
+    if matches!(app.level().view, View::Diff(..)) {
+        return paths_card(app);
+    }
     let t = &app.theme;
     let pair = app.pair(&app.level().view)?;
     let mut out = vec![
@@ -202,7 +345,73 @@ pub fn card(app: &App) -> Option<Vec<CardLine<'static>>> {
     Some(out)
 }
 
+/// Two store paths: what each is, when it came, and what it takes.
+fn paths_card(app: &App) -> Option<Vec<CardLine<'static>>> {
+    let t = &app.theme;
+    let d = app.data.as_ref()?;
+    let s = &d.snapshot;
+    let view = &app.level().view;
+    let (old, new) = app.compared_paths(view)?;
+    let mut out = vec![
+        CardLine::heading(Span::styled(
+            trek_core::compare::title(s, old, new),
+            t.heading(),
+        )),
+        CardLine::from(""),
+    ];
+    for (label, p) in [("older", old), ("newer", new)] {
+        let when = s.registration_time[p as usize];
+        let came = match when > 0 {
+            true => format!("added {}", ago(now().saturating_sub(when as u64))),
+            false => "added at an unknown time".into(),
+        };
+        let size = trek_core::format::bytes(s.nar_size[p as usize]);
+        out.push(super::inspector::kv(t, label, format!("{came} · {size}")));
+    }
+    let c = app.compared_for(view);
+    let n = c.map_or(0, |c| c.preview.changes.len());
+    out.push(super::inspector::kv(
+        t,
+        "differ",
+        plural(n as u64, "package", "packages"),
+    ));
+    if let Some(c) = c
+        && let (Some(b), Some(a)) = (
+            c.preview.closure_bytes_before,
+            c.preview.closure_bytes_after,
+        )
+    {
+        let words = trek_core::format::resized(b, a);
+        out.push(super::inspector::kv(t, "with all they need", words));
+    }
+    Some(out)
+}
+
+/// A path, named short enough for the bottom line: "firefox-146.0",
+/// "nix-trek (source) 1a2b…" when another has its name.
+pub fn label(s: &trek_core::store::Snapshot, p: u32) -> String {
+    let name = trek_core::format::brief(s.display_name(p), 28);
+    match s.twin_hash(p) {
+        Some(h) => format!("{name} {h}…"),
+        None => name,
+    }
+}
+
+/// The row of the path `d` was pressed on: ⇄ where its indent was.
+pub fn marked<'a>(t: &Theme, mut line: ratatui::text::Line<'a>) -> ratatui::text::Line<'a> {
+    let mark = Span::styled("⇄ ", t.accent());
+    match line.spans.first_mut() {
+        Some(first) if first.content.starts_with("  ") => {
+            let rest = first.content[2..].to_string();
+            *first = Span::styled(rest, first.style);
+            line.spans.insert(0, mark);
+        }
+        _ => line.spans.insert(0, mark),
+    }
+    line
+}
+
 /// Beside the generation `d` was pressed on.
 pub fn mark_span(t: &Theme) -> Span<'static> {
-    Span::styled("⇄ comparing  ", t.accent())
+    Span::styled("⇄ marked  ", t.accent())
 }

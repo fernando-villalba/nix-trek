@@ -87,6 +87,8 @@ pub enum View {
     Next,
     /// Two generations of a profile (by its path), the older one first.
     Compare(String, u32, u32),
+    /// Any two store paths (full paths), the one that came first first.
+    Diff(String, String),
     /// Where the space is: one row per bucket.
     Space,
     /// What your NixOS config sets, file by file.
@@ -630,6 +632,9 @@ pub struct App {
     /// While picking what to compare it with: the generation `d` was
     /// pressed on, by link.
     pub(super) picking: Option<String>,
+    /// While picking what to compare it with: the store path `d` was
+    /// pressed on, as a full path.
+    pub(super) picking_path: Option<String>,
     /// What each comparison in the trail found.
     pub(super) compared: Vec<super::compare::Compared>,
     /// What your config sets.
@@ -740,7 +745,7 @@ impl App {
     /// generations on a narrow screen: there the map would go on top of a
     /// long list and leave it a few rows.
     fn map_by_default(&self) -> bool {
-        !(matches!(self.level().view, View::Compare(..))
+        !(matches!(self.level().view, View::Compare(..) | View::Diff(..))
             && self.width < super::ui::INSPECTOR_MIN_WIDTH)
     }
 
@@ -768,6 +773,7 @@ impl App {
             cleaning: None,
             update: Update::default(),
             picking: None,
+            picking_path: None,
             compared: Vec::new(),
             yours: super::config::Page::default(),
             folds: Default::default(),
@@ -1259,6 +1265,7 @@ impl App {
                 View::Why(b) | View::Needs(b) | View::NeedsAll(b) | View::Build(b, _) => {
                     gone_from_store(b)
                 }
+                View::Diff(old, new) => gone_from_store(old).or_else(|| gone_from_store(new)),
                 View::Compare(path, old, new) if self.compared_for(&lvl.view).is_none() => {
                     let p = self.history.iter().find(|p| p.path == *path);
                     let here =
@@ -1993,6 +2000,13 @@ impl App {
                 View::Generations => "generations".into(),
                 View::Next => "next".into(),
                 View::Compare(_, old, new) => format!("{old} → {new}"),
+                View::Diff(old, new) => match d.map(|d| &d.snapshot) {
+                    Some(s) => match (s.lookup(old), s.lookup(new)) {
+                        (Some(o), Some(n)) => trek_core::compare::title(s, o, n),
+                        _ => "compare".into(),
+                    },
+                    None => "compare".into(),
+                },
                 View::Space => "space".into(),
                 View::Config => "config".into(),
                 View::AllRoots => "all roots".into(),

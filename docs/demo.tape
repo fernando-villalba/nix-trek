@@ -96,7 +96,11 @@ Down Sleep 0.3s
 Down Sleep 0.4s
 Key "d"
 Type "d" Sleep 0.8s
-Enter Sleep 1s
+Up Sleep 0.3s
+Up Sleep 0.3s
+Up Sleep 0.4s
+Key "d"
+Type "d" Sleep 1s
 Camera 0.24 0.37 2.0
 Sleep 2.6s
 Camera wide

@@ -171,15 +171,19 @@ impl App {
                     "what it would replace, as it is now".into(),
                     super::update::changing(self),
                 ),
-                View::Compare(..) => {
-                    let pair = self.pair(&view)?;
-                    let old = closure(pair.target(&d, pair.old));
-                    let mut paths = closure(pair.target(&d, pair.new));
+                View::Compare(..) | View::Diff(..) => {
+                    let (o, n) = self.compared_paths(&view)?;
+                    let old = closure(o);
+                    let mut paths = closure(n);
                     let old: std::collections::HashSet<u32> = old.into_iter().collect();
                     paths.retain(|p| !old.contains(p));
+                    let title = match self.pair(&view) {
+                        Some(pair) => format!("new in generation {}", pair.new.number),
+                        None => format!("new in {}", name(n)),
+                    };
                     match paths.is_empty() {
                         true => ("your Nix store".into(), self.store_map().to_vec()),
-                        false => one(format!("new in generation {}", pair.new.number), paths),
+                        false => one(title, paths),
                     }
                 }
                 View::Next => ("your Nix store".into(), self.store_map().to_vec()),
@@ -309,8 +313,7 @@ impl App {
         };
         let rebuilt: Option<Vec<u32>> = named.and_then(|(names, mut paths)| match view {
             View::Next => Some(super::update::now_paths(self, |n| names.contains(n))),
-            View::Compare(..) => self.pair(&view).map(|pair| {
-                let (o, n) = (pair.target(&d, pair.old), pair.target(&d, pair.new));
+            View::Compare(..) | View::Diff(..) => self.compared_paths(&view).map(|(o, n)| {
                 let mut marks = trek_core::graph::Marks::new(s.len());
                 let mut seen = vec![0u8; s.len()];
                 marks.reach(&s.refs, &[o], |v| seen[v as usize] |= 1);

@@ -81,7 +81,7 @@ On any page:
 | ⏎ | open: what the selection needs, one level down |
 | `w` | why is it here |
 | `f` | what removing this root would free |
-| `d` | compare two generations |
+| `d` | compare: `d` on a generation or store path, then `d` on another, on any page |
 | `x` | clean up |
 | `/` `o` | filter and sort the list |
 | `s` | search your store and nixpkgs |
@@ -99,7 +99,7 @@ Every view is also a command:
 | `nix-trek status` | how big is the store, what is garbage, is a reboot pending |
 | `nix-trek installed` | what is installed, and who asked for it |
 | `nix-trek find <words>` | which package is it, and how do I get it |
-| `nix-trek compare 3 5` | what differs between two generations (`compare profile 3 5`: a profile's) |
+| `nix-trek compare 3 5` | what differs between two generations (`compare profile 3 5`: a profile's; `compare ./result firefox`: any two store paths) |
 | `nix-trek preview` | what an update would change, without making it (NixOS) |
 | `nix-trek cleanup` | what a cleanup would delete; asks before doing it |
 | `nix-trek roots` | every GC root, and what it frees alone |

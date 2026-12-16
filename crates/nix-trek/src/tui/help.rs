@@ -130,6 +130,11 @@ fn page(view: &View, nixos: bool) -> (&'static str, &'static str) {
             "two generations",
             "What differs between them: packages, and for a system its services and files.",
         ),
+        View::Diff(..) => (
+            "two paths",
+            "What differs between them, the older first: what each needs, by package, and \
+             what that takes; for two systems, their services and files too.",
+        ),
         View::Config => (
             "config",
             "What your NixOS config sets, file by file, in the order it's written. It reads \
@@ -695,7 +700,11 @@ fn all_keys(t: &Theme, nixos: bool) -> Topic {
         ("w", "why this is here"),
         ("f", "what removing this root would free"),
         ("a", "switch between direct and all needs"),
-        ("d", "compare a generation with another: pick it, then ⏎"),
+        (
+            "d",
+            "compare: d on a generation or a store path, then d on another, on any page \
+             (d on the first again forgets it)",
+        ),
         ("x", "clean up"),
         ("space", "tick or untick, on Clean up"),
         ("e", "open or close every group, on Config"),
@@ -755,6 +764,7 @@ fn topics(
             View::Next => vec![updating(d), previewing(), nixpkgs(), generation(hist)],
             View::Config => vec![options(), config_files(), changing(rebuild), inputs()],
             View::Compare(..) => vec![generation(hist), going_back(d)],
+            View::Diff(..) => vec![closure(), store(d)],
             View::Cleanup => vec![
                 garbage(d),
                 what_stays(d),

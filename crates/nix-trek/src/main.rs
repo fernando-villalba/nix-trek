@@ -37,7 +37,8 @@ USAGE
   nix-trek preview              what an update would change, without making it (NixOS)
   nix-trek compare [<profile>] <a> [<b>]
                                 what differs between two generations (or one and the current);
-                                the system's, or a profile's: nix-trek compare profile 3 5
+                                the system's, or a profile's: nix-trek compare profile 3 5;
+                                or any two store paths: nix-trek compare ./result firefox
   nix-trek cleanup              what a cleanup would delete; asks before doing it
   nix-trek roots                every GC root, with what it frees alone
   nix-trek together             space several roots keep together, grouped by which
@@ -133,6 +134,8 @@ enum Cmd {
         a: u32,
         b: Option<u32>,
     },
+    /// Two store paths, or names of them.
+    ComparePaths(String, String),
     Roots,
     Together,
     /// Every path, or only the garbage; the `top` biggest.
@@ -288,11 +291,10 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
         "compare" => {
             let mut all: Vec<String> = words.by_ref().collect();
             let number = |s: &String| s.parse::<u32>().ok();
-            let profile = all
-                .first()
-                .filter(|w| number(w).is_none())
-                .is_some()
-                .then(|| all.remove(0));
+            // Two of anything else: store paths, or names.
+            let paths = matches!(&all[..], [a, b] if number(a).is_none() && number(b).is_none());
+            let profile =
+                (!paths && all.first().is_some_and(|w| number(w).is_none())).then(|| all.remove(0));
             match (
                 all.len(),
                 all.first().and_then(number),
@@ -308,10 +310,12 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
                     a,
                     b: Some(b),
                 },
+                (2, ..) if paths => Cmd::ComparePaths(all.remove(0), all.remove(0)),
                 _ => {
                     return Err(
-                        "compare takes one or two generations: nix-trek compare 3 5, or \
-                         nix-trek compare profile 3 5 for your own profile"
+                        "compare takes one or two generations (nix-trek compare 3 5, or \
+                         nix-trek compare profile 3 5 for your own profile), or two store \
+                         paths or names (nix-trek compare ./result /run/current-system)"
                             .into(),
                     );
                 }
@@ -582,6 +586,7 @@ fn main() -> ExitCode {
         Cmd::Find { query, update } => find(&run, &query, update),
         Cmd::Preview { kind, cost } => Ok(preview(&run, kind, cost)),
         Cmd::Compare { profile, a, b } => compare(&run, profile.as_deref(), a, b),
+        Cmd::ComparePaths(a, b) => compare_paths(&run, &a, &b),
         Cmd::Cleanup {
             older_than,
             projects,
@@ -1211,7 +1216,24 @@ fn compare(run: &Run, profile: Option<&str>, a: u32, b: Option<u32>) -> Result<E
         return Err(run.fail("not_found", &e));
     };
     let doc = report::compare_doc(&l, &pair);
-    run.print(&doc, || cli::compare(&doc, &run.painter, run.plain));
+    let title = cli::generations_title(&doc);
+    run.print(&doc, || cli::compare(&doc, &title, &run.painter, run.plain));
+    Ok(ExitCode::SUCCESS)
+}
+
+/// `compare <a> <b>`: two store paths, by path or name.
+fn compare_paths(run: &Run, a: &str, b: &str) -> Result<ExitCode, ExitCode> {
+    let l = run.load()?;
+    let (a, _) = resolve(run, &l, a, "compare")?;
+    let (b, _) = resolve(run, &l, b, "compare")?;
+    if a == b {
+        let e = format!("both are {}: name two", l.snapshot.full_path(a));
+        return Err(run.fail("usage", &e));
+    }
+    let doc = report::compare_paths_doc(&l, a, b);
+    let (old, new) = trek_core::compare::in_order(&l.snapshot, a, b);
+    let title = trek_core::compare::title(&l.snapshot, old, new);
+    run.print(&doc, || cli::compare(&doc, &title, &run.painter, run.plain));
     Ok(ExitCode::SUCCESS)
 }
 
@@ -1607,6 +1629,18 @@ mod tests {
         assert_eq!(cmd("cleanup --yes --help"), Cmd::Help);
         assert_eq!(cmd("help roots"), Cmd::Help);
         assert_eq!(cmd("together"), Cmd::Together);
+        let paths = |a: &str, b: &str| Cmd::ComparePaths(a.into(), b.into());
+        assert_eq!(
+            cmd("compare ./result firefox"),
+            paths("./result", "firefox")
+        );
+        let bench = Cmd::Compare {
+            profile: Some("bench".into()),
+            a: 1,
+            b: Some(2),
+        };
+        assert_eq!(cmd("compare bench 1 2"), bench);
+        assert!(parse("compare firefox").is_err_and(|e| e.contains("two store paths")));
         assert_eq!(cmd("shared"), Cmd::Together);
         let a = parse("roots --json --sudo --color never --flake ~/x#y").unwrap();
         assert!(a.json && a.sudo);

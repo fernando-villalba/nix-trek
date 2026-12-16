@@ -202,14 +202,14 @@ pub enum Answer {
 impl App {
     /// The package a row of changes is about, on the page on screen.
     pub fn change(&self, i: usize) -> Option<&Change> {
-        match self.comparing().and(self.compared_for(&self.level().view)) {
+        match self.compared_here() {
             Some(c) => c.preview.changes.get(i),
             None => self.update.change(i),
         }
     }
 
     pub fn piece(&self, i: usize) -> Option<&Piece> {
-        match self.comparing().and(self.compared_for(&self.level().view)) {
+        match self.compared_here() {
             Some(c) => c.preview.rebuild.as_ref()?.pieces.get(i),
             None => self.update.piece(i),
         }
@@ -620,7 +620,7 @@ impl App {
 
     /// The changes on screen: two generations', or an update's.
     pub fn shown_preview(&self) -> Option<&Preview> {
-        match self.comparing().and(self.compared_for(&self.level().view)) {
+        match self.compared_here() {
             Some(c) => Some(&c.preview),
             None => self.update.preview(),
         }
@@ -1150,11 +1150,11 @@ pub fn piece_row(t: &Theme, p: &Piece, w: usize) -> Line<'static> {
 
 // --- the inspector ---------------------------------------------------------------
 
-/// `between`: two generations that are being compared.
+/// `between`: what two that are being compared are called, older first.
 pub fn change_card(
     t: &Theme,
     c: &Change,
-    between: Option<(u32, u32)>,
+    between: Option<(String, String)>,
     w: usize,
 ) -> Vec<CardLine<'static>> {
     let mut out = vec![
@@ -1169,7 +1169,7 @@ pub fn change_card(
         };
         out.push(super::inspector::kv(t, k, v));
     };
-    match between {
+    match &between {
         Some((old, new)) => {
             row(&format!("in {old}"), &c.old, "not there");
             row(&format!("in {new}"), &c.new, "not there");

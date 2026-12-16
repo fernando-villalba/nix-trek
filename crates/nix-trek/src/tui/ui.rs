@@ -562,8 +562,16 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
             max
         },
     };
+    // The path `d` was pressed on, while the other is picked.
+    let marked = app.picked_path().and_then(|p| {
+        let here = app.comparable();
+        here.iter().find(|&&(_, q)| q == p).map(|&(i, _)| i)
+    });
     let draw_row = |i: usize| {
         let mut line = row_line(&ctx, i);
+        if marked == Some(i) {
+            line = super::compare::marked(&t, line);
+        }
         if i == level.selected && level.rows[i].selectable() {
             // The highlight goes to the edge.
             let short = w.saturating_sub(line.width());
@@ -691,31 +699,22 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
         f.render_widget(Paragraph::new(Line::from(spans)), area);
         return;
     }
-    // Picking a generation to compare with: only that.
-    if let Some((profile, g)) = app.picked() {
-        // The one the cursor is on, named: that's what ⏎ takes.
-        let with = app.generation_row().filter(|r| r.profile == profile);
-        let with = with.and_then(|r| app.history[r.profile].generations.get(r.index));
-        let with = with.filter(|w| w.number != g.number);
-        let (said, pick) = match with {
-            Some(w) => (
-                format!(" compare {} with {}:  ", g.number, w.number),
-                "pick another",
-            ),
-            None => (format!(" compare {} with:  ", g.number), "pick one"),
-        };
-        let mut spans = vec![Span::styled(said, t.heading())];
-        for (k, v) in [("↑↓", pick), ("⏎", "compare"), ("esc", "cancel")] {
-            spans.push(Span::styled(k, t.accent()));
-            spans.push(Span::styled(format!(" {v}  "), t.muted()));
-        }
-        f.render_widget(Paragraph::new(Line::from(spans)), area);
-        return;
-    }
+    // Something marked to compare: what, first, so it's never forgotten;
+    // then the keys, with `d` saying what it does here. Narrow, the name
+    // gives way.
+    let mark = app.marked_label().map(|m| match area.width {
+        110.. => format!(" ⇄ marked: {}  ", trek_core::format::brief(&m, 36)),
+        70.. => " ⇄ marked  ".to_string(),
+        _ => " ⇄ ".to_string(),
+    });
+    let mark_w = mark.as_ref().map_or(0, |m| m.width());
     // Only the keys that work on the selected row: a key that would just
     // say "select a root" is left out.
-    let keys = super::keys::bar(app, area.width);
-    let mut spans = vec![Span::raw(" ")];
+    let keys = super::keys::bar(app, area.width.saturating_sub(mark_w as u16));
+    let mut spans = match mark {
+        Some(m) => vec![Span::styled(m, t.accent())],
+        None => vec![Span::raw(" ")],
+    };
     for (k, v) in keys {
         spans.push(Span::styled(k.to_string(), t.accent()));
         spans.push(Span::styled(format!(" {v}  "), t.muted()));

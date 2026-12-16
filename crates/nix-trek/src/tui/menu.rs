@@ -143,7 +143,9 @@ pub(super) fn page_shown(d: &Loaded, view: &View, route: Option<(u32, bool)>) ->
         View::Shared => commands::shared(),
         View::Garbage => commands::garbage(),
         // Every step of it: `command_menu` lists them.
-        View::Cleanup | View::Next | View::Compare(..) | View::Config => return None,
+        View::Cleanup | View::Next | View::Compare(..) | View::Diff(..) | View::Config => {
+            return None;
+        }
         View::Frees(_) => return None,
         View::Why(b) => match route {
             Some((r, root)) => commands::why_depends(&d.system, &s.full_path(r), &path(b)?, root),
@@ -233,9 +235,8 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
     }
     // Two of them.
     let pair = app.pair(&view);
-    if let Some(p) = &pair {
-        let path = |g| s.full_path(p.target(d, g));
-        let shown = commands::diff(sys, &path(p.old), &path(p.new));
+    if let Some((old, new)) = app.compared_paths(&view) {
+        let shown = commands::diff(sys, &s.full_path(old), &s.full_path(new));
         add("for this page", "compare", shown);
     }
 
@@ -407,6 +408,10 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
                 "What differs between the two.",
             )
         }),
+        View::Diff(old, new) => Some(script(
+            format!("compare {} {}", commands::quote(old), commands::quote(new)),
+            "What differs between the two.",
+        )),
         View::Config => Some(script(
             format!("config{}", app.flake_arg()),
             "What each file of your config sets.",

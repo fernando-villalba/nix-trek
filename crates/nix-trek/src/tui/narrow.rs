@@ -48,6 +48,7 @@ pub fn can_filter(view: &View) -> bool {
         | View::Cleanup
         | View::Next
         | View::Compare(..)
+        | View::Diff(..)
         | View::Why(_)
         | View::Search(_) => false,
     }

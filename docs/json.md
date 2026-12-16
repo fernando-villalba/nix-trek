@@ -22,7 +22,7 @@ are a public contract for scripts, agents and desktop widgets.
   `download`, `other_store` (`cleanup` of a database that isn't the one of the
   store Nix uses, such as a copy given with `--db`).
 - **No confident wrong answers.** If the GC roots can't be read, `roots`,
-  `together`, `why`, `impact`, `installed`, `compare` and `cleanup` fail with
+  `together`, `why`, `impact`, `installed`, `compare` (of two generations) and `cleanup` fail with
   `roots_unavailable` instead of reporting the whole store as garbage;
   `status` still prints (its sizes are right) with a `roots_unavailable`
   warning, a message on stderr, and exit code 1. `needs` and `closure`
@@ -543,6 +543,32 @@ Piped, every change line ends with the two sizes, and a last line of kind
 `closure_bytes` has the totals before and after in the second and third
 columns.
 
+## `nix-trek compare <a> <b> --json`
+
+What differs between any two store paths, given as paths or names (as
+for `why`). The same document as for two generations, with `old` and
+`new` as paths, the one that came into the store first as `old`, and no
+`profile`:
+
+```json
+{
+  "schema": 1,
+  "old": {"path": "/nix/store/…-firefox-145.0", "name": "firefox-145.0",
+          "added": 1796864341, "size_bytes": 260046848},
+  "new": {"path": "/nix/store/…-firefox-146.0", "name": "firefox-146.0",
+          "added": 1796889862, "size_bytes": 260046848},
+  "identical": false,
+  "changes": [{"name": "nss", "old": "3.117", "new": "3.118", "dependency": true}],
+  "closure_bytes_before": 801112064, "closure_bytes_after": 802160640,
+  "closure_delta_bytes": 1048576
+}
+```
+
+`added` is when it came into the store (Unix seconds), `null` when
+unknown; `size_bytes` is the path alone. Everything else is as for two
+generations. Two paths that need the same things have no `changes`:
+only their own files differ, and the closure sizes say by how much.
+
 ## `nix-trek config --json`
 
 What each file of your NixOS config sets.
@@ -804,7 +830,7 @@ whether your release gets no more updates and which newer one is out.
 `nix-trek config` piped: file, line, setting, its value, and why it seems
 to do nothing (empty when it doesn't).
 
-`nix-trek compare` piped: name, before, after, then its kind: `package`,
+`nix-trek compare` piped (two generations, or two paths): name, before, after, then its kind: `package`,
 `package via <package>` (the versions are of what changed inside it),
 `dependency`, `brought by <package>` (needed by that package alone, came
 or went with it), `rebuilt` (same version, a new copy; no versions),

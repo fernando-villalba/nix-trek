@@ -1,5 +1,6 @@
-//! What differs between two generations: packages, and for a system its
-//! services, its files in /etc and its kernel.
+//! What differs between two generations, or any two store paths:
+//! packages, and for a system its services, its files in /etc and its
+//! kernel.
 
 use std::path::Path;
 
@@ -32,17 +33,60 @@ impl<'a> Pair<'a> {
     /// Reads a few folders of the store.
     pub fn compare(&self, l: &Loaded) -> Preview {
         let (old, new) = (self.target(l, self.old), self.target(l, self.new));
-        let mut p = match crate::history::is_channels(&l.roots[self.new.root].kind) {
-            true => difference(channels(l, old), channels(l, new), None, vec![]),
-            false => systems(l, old, new),
-        };
-        // Nobody asked for one rather than another.
-        p.changes.iter_mut().for_each(|c| c.yours = None);
-        p.yours_same = 0;
-        if !crate::history::is_channels(&l.roots[self.new.root].kind) {
-            dependencies(&l.snapshot, old, new, &mut p);
+        match crate::history::is_channels(&l.roots[self.new.root].kind) {
+            true => {
+                let mut p = difference(channels(l, old), channels(l, new), None, vec![]);
+                p.changes.iter_mut().for_each(|c| c.yours = None);
+                p.yours_same = 0;
+                p
+            }
+            false => paths(l, old, new),
         }
-        p
+    }
+}
+
+/// What differs between any two store paths, `old` first: what each
+/// needs, by package, and for two systems their services, files and
+/// kernels. What `nix store diff-closures` compares.
+pub fn paths(l: &Loaded, old: u32, new: u32) -> Preview {
+    let mut p = systems(l, old, new);
+    // Nobody asked for one rather than another.
+    p.changes.iter_mut().for_each(|c| c.yours = None);
+    p.yours_same = 0;
+    dependencies(&l.snapshot, old, new, &mut p);
+    p
+}
+
+/// Two paths that need the same things, the same versions of every
+/// package: all that can differ is the files of each.
+pub const OWN_FILES: [&str; 2] = ["Only their own files differ.", "They need the same things."];
+
+/// Whether two paths differ in their own files alone, as `paths` found.
+pub fn own_files_only(p: &Preview) -> bool {
+    p.outcome() == crate::update::Outcome::Unnamed && p.rebuilt == 0 && p.more.is_empty()
+}
+
+/// Two paths in the order they came into the store, the older first: so
+/// a comparison reads from what was there to what came.
+pub fn in_order(s: &crate::store::Snapshot, a: u32, b: u32) -> (u32, u32) {
+    let at = |p: u32| (s.registration_time[p as usize], p);
+    match at(a) <= at(b) {
+        true => (a, b),
+        false => (b, a),
+    }
+}
+
+/// What two paths are called side by side, `old` first: "firefox 140.0
+/// → 141.0", "nix-trek (source) 1a2b… → 3c4d…" for two of one name, or
+/// both names when they differ.
+pub fn title(s: &crate::store::Snapshot, old: u32, new: u32) -> String {
+    let (o, n) = (s.display_name(old), s.display_name(new));
+    let ((on, ov), (nn, nv)) = (crate::history::package(o), crate::history::package(n));
+    let hash = |p: u32| s.base_name(p).get(..4).unwrap_or_default().to_string() + "…";
+    match () {
+        _ if o == n => format!("{o} {} → {}", hash(old), hash(new)),
+        _ if on == nn && !ov.is_empty() && !nv.is_empty() => format!("{on} {ov} → {nv}"),
+        _ => format!("{o} → {n}"),
     }
 }
 
@@ -229,8 +273,15 @@ pub fn find_profile<'a>(history: &'a [Profile], name: Option<&str>) -> Option<&'
         return history.first();
     };
     let exact = history.iter().find(|p| p.name == name || p.path == name);
+    // As it's listed, less "your ": "bench" for "your bench".
+    let short = || {
+        let bare = |p: &&Profile| p.name.strip_prefix("your ") == Some(name);
+        history.iter().find(bare)
+    };
     let yours = || history.iter().find(|p| p.name.starts_with("your profile"));
-    exact.or_else(|| (name == "profile").then(yours).flatten())
+    exact
+        .or_else(short)
+        .or_else(|| (name == "profile").then(yours).flatten())
 }
 
 /// What differs between two systems, or two profiles.
@@ -344,5 +395,35 @@ mod tests {
         assert!(name("profile").is_some_and(|p| p.contains("profile")));
         assert_eq!(name("/nix/var/nix/profiles/system"), name("system"));
         assert_eq!(name("nope"), None);
+        // Any profile by the name it's listed by, less "your ".
+        let mut h = h.clone();
+        h.last_mut().unwrap().name = "your bench".into();
+        let found = |n| find_profile(&h, Some(n)).map(|p| p.name.as_str());
+        assert_eq!(found("bench"), Some("your bench"));
+        assert_eq!(found("your bench"), Some("your bench"));
+    }
+
+    #[test]
+    fn any_two_paths_compare() {
+        let l = crate::fixture::loaded();
+        let s = &l.snapshot;
+        let id = |n: &str| {
+            (0..s.len() as u32)
+                .find(|&p| s.display_name(p) == n)
+                .unwrap()
+        };
+        let (a, b) = (id("nixos-system-1"), id("nixos-system-2"));
+        let p = paths(&l, a, b);
+        let firefox = p.changes.iter().find(|c| c.name == "firefox").unwrap();
+        assert_eq!(firefox.old.as_deref(), Some("145.0"));
+        assert_eq!(firefox.new.as_deref(), Some("146.0"));
+        // Two versions of one package, and the closures they make.
+        let (o, n) = (id("firefox-145.0"), id("firefox-146.0"));
+        assert_eq!(title(s, o, n), "firefox 145.0 → 146.0");
+        assert_eq!(title(s, a, o), "nixos-system-1 → firefox-145.0");
+        let p = paths(&l, o, n);
+        assert!(p.closure_bytes_before.is_some() && p.more.iter().any(|c| c.name == "firefox"));
+        // Older first; at one time, as given.
+        assert_eq!(in_order(s, n, o), (o, n).min((n, o)));
     }
 }

@@ -164,7 +164,7 @@ fn all_rows(
             ),
             None,
         ),
-        View::Compare(..) => (super::compare::rows(facts, view), None),
+        View::Compare(..) | View::Diff(..) => (super::compare::rows(facts, view), None),
         View::Space => space(d),
         View::Config => {
             let rows = super::config::rows(facts.yours, facts.no_config, facts.next, fold);

@@ -1220,12 +1220,54 @@ app. CLAUDE.md now says the engine decides and the faces lay out.
 
 ### Comparing, and going back from it (2026-12-14)
 
-After `d`, the cursor goes to the likeliest other generation and the key
-bar names it: "compare 4 with 7: ↑↓ pick another". On the comparison, the
+`d` on one, then `d` on the other (since 2026-12-16; it was `d`, ↑↓, ⏎:
+see "Comparing any two store paths"). On the comparison, the
 heading says where `c` leads ("c: go back to 1", "c: switch to 3"), and
 the `c` dialog has the commands to go to whichever of the two isn't in
 use. Switching a system says it becomes the first in the boot menu, and
 that picking it there, for one start, needs no command.
+
+### Comparing any two store paths (2026-12-16)
+
+What compares two generations compares any two store paths: generations
+only pick which two. So `d` marks what's selected, a generation or a store
+path in any list (installed, space, roots, search, what something needs),
+and `d` on another, on any page, compares the two; `d` on the marked one
+again forgets it. Two generations of one profile compare as generations
+(with how to go back); anything else, a generation and a path included,
+as two store paths.
+
+It was first a mode, as comparing generations had been: `d`, the cursor
+jumped to the likeliest other (a twin, another version), ↑↓ to pick, ⏎ to
+compare, `esc` to stop. That kept both on one page, and the first thing
+tried was to mark nix-tree in one generation's needs and look for it in
+another's. A mode can't let you leave the page without making `esc`
+ambiguous (stop, or go back?), so there's no mode: every key works as
+ever while something is marked, and nothing moves by itself (two of one
+name is `d`, `↓`, `d`). So it can't be forgotten, the bottom line starts
+with what's marked ("⇄ marked: nix-tree-0.7.0", "⇄ marked: system 7"; narrower, "⇄
+marked", and narrower still "⇄") on every page until it's compared or
+forgotten, its row has ⇄ where it's listed, and the bar's `d` says
+"compare" or "forget it" (never left out while something is marked).
+
+The page puts the older first (as it came into the store), its title
+"firefox 145.0 → 146.0", or the two hashes for two of one name. Its rows
+are those of two generations; the card says when each came, its size and
+what both take with all they need. Two paths that need the same things
+say so ("only their own files differ"), plainly, not as a warning, and
+not "something nix-trek can't name", which is what two systems hide. `c` has `nix store diff-closures`
+and `nix-trek compare`.
+
+The CLI: `nix-trek compare <a> <b>`, two paths or names (resolved as for
+`why`; numbers stay generations). Its JSON is compare's, with `old` and
+`new` as paths (`path`, `name`, `added`, `size_bytes`) and no `profile`.
+On the bar, `d` is the first to go where it compares paths, unless
+something is marked: generations are where it matters most.
+
+Along the way: a profile is found by the name it's listed by less "your "
+(`compare bench 1 2` for "your bench"); a name's short ending (its
+hash, `.drv`) stays whole when a row is tight, and the name gives way, so
+twins in search read apart.
 
 ### Deleted generations (2026-12-14)
 
@@ -1320,7 +1362,11 @@ together" is small: under each, a line says what both's free together.
 **Comparing** (2026-12-11): `d` on a generation, then pick the other and ⏎.
 The cursor starts on the likeliest (the one in use, else the one before), so
 `d` ⏎ is the usual comparison; esc cancels. (Until 2026-12-13, `space` marked
-one and `d` compared the selected with it: nobody could tell which was which.)
+one and `d` compared the selected with it: nobody could tell which was which.
+Since 2026-12-16 it's a mark again, to compare across pages, but one key,
+`d`, does both, and what's marked is named on the bottom line of every
+page, so there's no telling which is which to do: see "Comparing any two
+store paths".)
 A generation's inspector lists all it changed, scrolling (shift ↓ or `J`),
 up to 40 lines and "d lists them all". It shows packages, and
 for a system its services, files in /etc and kernel, worked out as for a
@@ -1488,6 +1534,8 @@ nix-trek preview [--rebuild|--release|--unstable] [--no-cost]
                                  what an update would change
 nix-trek compare [<profile>] <a> [<b>]
                                  what differs between two generations (the system's, or a profile's)
+nix-trek compare <path|name> <path|name>
+                                 what differs between any two store paths
 nix-trek cleanup                 what a cleanup would delete; asks before doing it
 nix-trek roots                   every GC root, with its cause and what it frees alone
 nix-trek together                space several roots keep together, grouped by which
@@ -2382,7 +2430,8 @@ the screens.
   per generation.
 - **Why is something missing?** The inverse of "why is this here", and the
   bridge to the assertion tool.
-- **Compare any two closures**: generations, a flake change, two hosts.
+- **Compare two hosts' closures** (any two store paths compare now,
+  2026-12-16; two flake hosts would need building or evaluating first).
 - **Allocated disk size** with hard links counted once.
 
 The test of it all: each confusion in section 2 should be answerable from a

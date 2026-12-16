@@ -1243,7 +1243,18 @@ fn closure_total(o: &mut String, p: &Painter, before: Option<u64>, after: Option
 }
 
 /// What differs between two generations.
-pub fn compare(doc: &report::CompareDoc, p: &Painter, plain: bool) -> String {
+/// "system, from 6 to 7 (current)": what two generations are.
+pub fn generations_title(doc: &report::CompareDoc) -> String {
+    let one = |g: &report::GenerationDoc| match g.current {
+        true => format!("{} (current)", g.generation),
+        false => g.generation.to_string(),
+    };
+    let profile = doc.profile.as_deref().unwrap_or_default();
+    format!("{profile}, from {} to {}", one(&doc.old), one(&doc.new))
+}
+
+/// What differs between two of anything, under `title`.
+pub fn compare<S>(doc: &report::CompareDoc<S>, title: &str, p: &Painter, plain: bool) -> String {
     let mut o = String::new();
     if plain {
         for c in &doc.changes {
@@ -1266,22 +1277,15 @@ pub fn compare(doc: &report::CompareDoc, p: &Painter, plain: bool) -> String {
         plain_closure(&mut o, doc.closure_bytes_before, doc.closure_bytes_after);
         return o;
     }
-    let one = |g: &report::GenerationDoc| match g.current {
-        true => format!("{} (current)", g.generation),
-        false => g.generation.to_string(),
-    };
-    let title = format!(
-        "{}, from {} to {}",
-        doc.profile,
-        one(&doc.old),
-        one(&doc.new)
-    );
     let _ = writeln!(o, "{}", p.paint(Token::Heading, title));
     if doc.identical {
         let _ = writeln!(o, "{}", p.paint(Token::Live, "✓ exactly the same"));
         return o;
     }
-    if doc.changes.is_empty() && doc.pieces.is_empty() && doc.kernel.is_none() {
+    let nothing = doc.changes.is_empty() && doc.pieces.is_empty() && doc.kernel.is_none();
+    if nothing && doc.profile.is_none() && doc.rebuilt == 0 && doc.more.is_empty() {
+        let _ = writeln!(o, "{}", trek_core::compare::OWN_FILES.join(" "));
+    } else if nothing {
         let _ = writeln!(o, "they differ, but in nothing nix-trek can name");
     }
     if let Some((old, new)) = &doc.kernel {
@@ -2797,7 +2801,10 @@ mod tests {
             color: false,
             truecolor: false,
         };
-        let lines: Vec<String> = compare(&doc, &p, true).lines().map(String::from).collect();
+        let lines: Vec<String> = compare(&doc, "", &p, true)
+            .lines()
+            .map(String::from)
+            .collect();
         assert_eq!(
             lines,
             [

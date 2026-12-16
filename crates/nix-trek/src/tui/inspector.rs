@@ -141,7 +141,7 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
             .map(|p| super::cleanup::card(&t, p, w))
             .unwrap_or_default(),
         Some(Row::Change(i, _)) => match app.change(*i) {
-            Some(c) => super::update::change_card(&t, c, app.comparing(), w),
+            Some(c) => super::update::change_card(&t, c, app.compared_labels(), w),
             None => vec![],
         },
         Some(Row::Bunch(i, first)) => match app.yours.read.as_ref().and_then(|c| c.files.get(*i)) {
@@ -193,7 +193,7 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
             None => vec![],
         },
         Some(Row::Piece(i)) => match app.piece(*i) {
-            Some(p) => super::update::piece_card(&t, p, app.comparing().is_some(), w),
+            Some(p) => super::update::piece_card(&t, p, app.is_comparison(), w),
             None => vec![],
         },
         Some(Row::Brings(i)) => match app.change(*i) {
@@ -227,7 +227,7 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
         Some(Row::Brought(i, j)) => match app.change(*i) {
             Some(c) => match c.brought.get(*j) {
                 Some(b) => {
-                    let mut out = super::update::change_card(&t, b, app.comparing(), w);
+                    let mut out = super::update::change_card(&t, b, app.compared_labels(), w);
                     let why = match c.new {
                         Some(_) => format!("Needed by {} alone: it came with it.", c.name),
                         None => format!("Needed by {} alone: it went with it.", c.name),
@@ -252,7 +252,7 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
             out
         }
         Some(Row::ElsewhereOne(j)) => match app.elsewhere(*j) {
-            Some(c) => super::update::change_card(&t, c, app.comparing(), w),
+            Some(c) => super::update::change_card(&t, c, app.compared_labels(), w),
             None => vec![],
         },
         Some(Row::RebuiltOne(name)) => {
@@ -278,11 +278,11 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
             ];
             out.extend(super::update::text(&t, said, w));
             out.push(CardLine::from(""));
-            let why = match app.comparing() {
-                Some(_) => {
+            let why = match app.is_comparison() {
+                true => {
                     "Each was built again because something it uses changed. Their new copies take room on disk; how they work is the same. Enter lists them; the map lights them."
                 }
-                None => {
+                false => {
                     "Each would be built again because something it uses changes: a new copy on disk, working as it does now. Enter lists them; the map lights them as they are now."
                 }
             };

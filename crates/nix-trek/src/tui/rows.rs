@@ -88,6 +88,7 @@ pub(super) fn view_heading<'a>(
             Line::from(Span::styled(s, t.muted()))
         }
         View::Next => heading_cols(t, "WHAT WOULD CHANGE", &[], w),
+        View::Diff(..) => heading_cols(t, "WHAT DIFFERS, FROM THE OLDER TO THE NEWER", &[], w),
         View::Compare(path, old, new) => {
             let what = format!("FROM GENERATION {old} TO {new}");
             // Where to go from here, when one of them isn't in use: `c` has it.
@@ -287,27 +288,56 @@ pub(super) fn columns_tagged<'a>(
     let room = avail - tag_w;
     let mut spans = Vec::new();
     let mut used = 0;
-    for (i, s) in left.into_iter().enumerate() {
+    // What fits, in order. The name (after any marks of four or less) keeps
+    // both ends when cut; what follows it is prose, cut at a word. A name's
+    // short ending stays whole and the name gives way: ".drv", or the start
+    // of the hash that tells two of one name apart, which is no use cut.
+    let is_name = |i: usize| left[..i].iter().all(|s| s.content.width() <= 4);
+    for (i, s) in left.iter().enumerate() {
         let sw = s.content.width();
-        if used + sw <= room {
-            used += sw;
-            spans.push(s);
-        } else {
-            let room = room.saturating_sub(used);
-            // The name, as much as fits. What follows it, if it can be read.
-            let name = i == 0 || spans.iter().all(|s: &Span| s.content.width() <= 4);
-            if room > 0 && (name || room >= 12) {
-                // A name keeps both ends; what follows it is prose, cut
-                // at a word.
-                let cut = match i {
-                    0 => ellipsize(&s.content, room),
-                    _ => trek_core::format::cut_words(&s.content, room),
-                };
-                spans.push(Span::styled(cut, s.style));
-                used += room;
+        let name = is_name(i);
+        let ending = match name && sw > 4 {
+            true => {
+                let n = left[i + 1..]
+                    .iter()
+                    .take_while(|s| s.content.width() <= 8)
+                    .count();
+                &left[i + 1..i + 1 + n]
             }
+            false => &left[..0],
+        };
+        let ending_w: usize = ending.iter().map(|s| s.content.width()).sum();
+        let keep_ending = !ending.is_empty() && ending_w <= 14;
+        let rest = room.saturating_sub(used);
+        // Whole, with its ending to follow; or without, if that can't stay.
+        if sw + if keep_ending { ending_w } else { 0 } <= rest {
+            used += sw;
+            spans.push(s.clone());
+            continue;
+        }
+        if keep_ending && rest >= ending_w + NAME_BESIDE_A_TAG {
+            spans.push(Span::styled(
+                ellipsize(&s.content, rest - ending_w),
+                s.style,
+            ));
+            spans.extend(ending.iter().cloned());
+            used = room;
             break;
         }
+        if sw <= rest {
+            used += sw;
+            spans.push(s.clone());
+            continue;
+        }
+        if rest > 0 && (name || rest >= 12) {
+            let cut = match name {
+                true => ellipsize(&s.content, rest),
+                false => trek_core::format::cut_words(&s.content, rest),
+            };
+            spans.push(Span::styled(cut, s.style));
+            used += rest;
+        }
+        break;
     }
     spans.extend(tag);
     used += tag_w;
@@ -1483,5 +1513,30 @@ mod tests {
         assert!(step_indent(10, 58) + 2 + 24 + 9 <= 58 + 2);
         // Very narrow: as far in as fits, never past.
         assert_eq!(step_indent(30, 40), step_indent(31, 40));
+    }
+
+    #[test]
+    fn a_name_gives_way_to_its_hash() {
+        let text = |w: usize| {
+            let left = vec![
+                Span::raw("  ● "),
+                Span::raw("nixos-system-nixos-25.11.19700101.dirty"),
+                Span::raw("  rpa8…"),
+            ];
+            let line = columns(left, vec![(Span::raw("18.7 KiB"), 9)], w);
+            line.spans
+                .iter()
+                .map(|s| s.content.to_string())
+                .collect::<String>()
+        };
+        // Whole when there's room; when there isn't, the name is cut, not
+        // the hash; and the row stays its width.
+        assert!(text(80).contains("nixos-system-nixos-25.11.19700101.dirty  rpa8…"));
+        for w in [56, 50, 40] {
+            let t = text(w);
+            assert!(t.contains("dirty  rpa8…") && t.contains("● nixos-"), "{t}");
+            assert_eq!(t.matches('…').count(), 2, "{t}");
+            assert_eq!(unicode_width::UnicodeWidthStr::width(t.as_str()), w, "{t}");
+        }
     }
 }

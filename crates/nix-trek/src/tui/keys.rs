@@ -96,7 +96,9 @@ pub fn page_keys(app: &App, width: u16, every: bool) -> Vec<Key> {
         View::Cleanup => "tick a generation, a group or a project, or not (space too)",
         View::Needs(_) | View::NeedsAll(_) | View::Build(..) => "go down a level",
         View::Search(_) => "what it needs, or how to get it",
-        View::Compare(..) => "what it needs; on a ▸, open what came with it (← closes)",
+        View::Compare(..) | View::Diff(..) => {
+            "what it needs; on a ▸, open what came with it (← closes)"
+        }
         _ => "what it needs",
     };
     let opens = app.can_open() && (!tick || app.can_tick());
@@ -133,6 +135,18 @@ pub fn page_keys(app: &App, width: u16, every: bool) -> Vec<Key> {
         app.can_build() && !cleanup,
         |a| !cleanup && any_row(a, |a, r| a.builds(r)),
     );
+    // d on one, then d on another, on any page.
+    k.add(
+        "d",
+        Some(match app.d_does() {
+            Some("forget") => "forget it",
+            _ => "compare",
+        }),
+        "compare two generations or store paths: d on one, then d on the other, on any \
+         page (d on the first again forgets it)",
+        app.d_does().is_some(),
+        |a| !a.comparable().is_empty() || matches!(a.level().view, View::Generations),
+    );
 
     match &view {
         View::Cleanup => {
@@ -150,13 +164,6 @@ pub fn page_keys(app: &App, width: u16, every: bool) -> Vec<Key> {
             );
         }
         View::Generations => {
-            k.add(
-                "d",
-                Some("compare"),
-                "compare it with another: pick one, then ⏎",
-                app.compare_with().is_some(),
-                |_| true,
-            );
             k.always(
                 "x",
                 Some("clean up"),
@@ -320,9 +327,20 @@ pub fn bar(app: &App, width: u16) -> Vec<(&'static str, &'static str)> {
     let fits = |ks: &[(&str, &str)]| ks.len() <= MOST && wide(ks) <= width as usize;
     let mut keys = all.clone();
     let mut dropped = Vec::new();
-    for drop in [
+    // `d` matters most comparing generations, and once something is
+    // marked; on another page, comparing two paths is the first to make
+    // room.
+    let marked = app.is_picking();
+    let generations = app.level().view == View::Generations;
+    let first = (!generations && !marked).then_some("d");
+    let order = [
         "y", "b", "u", "o", "m", "s", "i", "w", "c", "/", "f", "a", "d",
-    ] {
+    ];
+    for drop in first
+        .into_iter()
+        .chain(order)
+        .filter(|&k| !(marked && k == "d"))
+    {
         if fits(&keys) {
             break;
         }

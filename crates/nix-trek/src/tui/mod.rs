@@ -439,21 +439,6 @@ fn on_key(app: &mut App, k: KeyEvent) {
         }
         return;
     }
-    if app.picking.is_some() {
-        match k.code {
-            KeyCode::Char('c') if ctrl => app.quit = true,
-            KeyCode::Down | KeyCode::Char('j') => app.move_by(1),
-            KeyCode::Up | KeyCode::Char('k') => app.move_by(-1),
-            KeyCode::PageDown => app.move_by(app.page as isize),
-            KeyCode::PageUp => app.move_by(-(app.page as isize)),
-            KeyCode::Home | KeyCode::Char('g') => app.move_to(0),
-            KeyCode::End | KeyCode::Char('G') => app.move_to(usize::MAX),
-            KeyCode::Enter | KeyCode::Char('d') => app.compare_picked(),
-            KeyCode::Esc | KeyCode::Char('q') => app.picking = None,
-            _ => {}
-        }
-        return;
-    }
     if let Some(menu) = &mut app.command {
         match k.code {
             KeyCode::Char('c') if ctrl => app.quit = true,
@@ -3203,20 +3188,6 @@ mod tests {
     }
 
     #[test]
-    fn the_oldest_in_use_compares_with_the_next_newer() {
-        let mut a = App::new_with(trek_core::fixture::loaded(), Theme::new(true, true));
-        a.rebuild_rows();
-        press(&mut a, KeyCode::Char('3'));
-        // Gone back to 1, the oldest, and selected it.
-        for g in &mut a.history[0].generations {
-            g.current = g.number == 1;
-        }
-        press(&mut a, KeyCode::Down);
-        assert_eq!(a.selected_generation().map(|(_, g)| g.number), Some(1));
-        assert_eq!(a.compare_with().map(|g| g.number), Some(2));
-    }
-
-    #[test]
     fn each_comparison_in_the_trail_keeps_its_own_changes() {
         let mut a = App::new_with(
             trek_core::fixture::with_old_generation(),
@@ -3225,16 +3196,20 @@ mod tests {
         a.rebuild_rows();
         press(&mut a, KeyCode::Char('3'));
         press(&mut a, KeyCode::Char('d'));
-        press(&mut a, KeyCode::Enter);
-        let first = (a.level().view.clone(), a.level().rows.clone());
-        // Another, from the cleanup page: generation 0 with the current.
-        press(&mut a, KeyCode::Char('x'));
-        let gen0 = a.level().rows.iter().position(|r| {
-            matches!(r, app::Row::Gen(g) if a.history[g.profile].generations[g.index].number == 0)
-        });
-        a.move_to(gen0.unwrap());
+        press(&mut a, KeyCode::Down);
         press(&mut a, KeyCode::Char('d'));
-        press(&mut a, KeyCode::Enter);
+        let first = (a.level().view.clone(), a.level().rows.clone());
+        // Another, from the cleanup page: generation 0 with 2.
+        press(&mut a, KeyCode::Char('x'));
+        let at = |a: &App, n: u32| {
+            a.level().rows.iter().position(|r| {
+                matches!(r, app::Row::Gen(g) if a.history[g.profile].generations[g.index].number == n)
+            })
+        };
+        a.move_to(at(&a, 0).unwrap());
+        press(&mut a, KeyCode::Char('d'));
+        a.move_to(at(&a, 2).unwrap());
+        press(&mut a, KeyCode::Char('d'));
         assert_ne!(a.level().view, first.0);
         let second = a.level().rows.clone();
         assert_ne!(second, first.1);
@@ -3266,7 +3241,8 @@ mod tests {
         a.rebuild_rows();
         press(&mut a, KeyCode::Char('3'));
         press(&mut a, KeyCode::Char('d'));
-        press(&mut a, KeyCode::Enter);
+        press(&mut a, KeyCode::Down);
+        press(&mut a, KeyCode::Char('d'));
         // Narrow: the list has the screen; m brings the map back.
         let s = render(&mut a, 80, 24);
         assert!(!a.map_shown(), "{s}");
@@ -3293,7 +3269,8 @@ mod tests {
         a.rebuild_rows();
         press(&mut a, KeyCode::Char('3'));
         press(&mut a, KeyCode::Char('d'));
-        press(&mut a, KeyCode::Enter);
+        press(&mut a, KeyCode::Down);
+        press(&mut a, KeyCode::Char('d'));
         let at = a
             .level()
             .rows
@@ -3315,6 +3292,91 @@ mod tests {
     }
 
     #[test]
+    fn any_two_paths_compare() {
+        let mut a = app();
+        press(&mut a, KeyCode::Char('2'));
+        // On firefox, d marks it, and the bottom line says so.
+        while a
+            .selected_path()
+            .map(|p| a.data.as_ref().unwrap().snapshot.display_name(p))
+            != Some("firefox-146.0")
+        {
+            press(&mut a, KeyCode::Down);
+        }
+        // Offered, though a full bar leaves it to help.
+        let keys = keys::page_keys(&a, 137, false);
+        assert!(keys.iter().any(|k| k.key == "d" && k.now));
+        press(&mut a, KeyCode::Char('d'));
+        let s = render(&mut a, 137, 41);
+        assert!(
+            s.contains("⇄ ● firefox") && s.contains("⇄ marked: firefox-146.0"),
+            "{s}"
+        );
+        // Another page: a generation compares with it as two paths.
+        press(&mut a, KeyCode::Char('3'));
+        press(&mut a, KeyCode::Char('d'));
+        assert!(matches!(a.level().view, app::View::Diff(..)));
+        assert!(!a.is_picking());
+        let s = render(&mut a, 137, 41);
+        assert!(
+            s.contains("firefox-146.0") && s.contains("nixos-system-2 →"),
+            "{s}"
+        );
+        // Two on one page.
+        press(&mut a, KeyCode::Char('2'));
+        while a
+            .selected_path()
+            .map(|p| a.data.as_ref().unwrap().snapshot.display_name(p))
+            != Some("firefox-146.0")
+        {
+            press(&mut a, KeyCode::Down);
+        }
+        press(&mut a, KeyCode::Char('d'));
+        press(&mut a, KeyCode::Down);
+        press(&mut a, KeyCode::Char('d'));
+        assert!(matches!(a.level().view, app::View::Diff(..)));
+        let s = render(&mut a, 137, 41);
+        assert!(
+            s.contains("WHAT DIFFERS, FROM THE OLDER TO THE NEWER"),
+            "{s}"
+        );
+        assert!(s.contains("firefox"), "{s}");
+        for (w, h) in [(60, 16), (80, 24), (100, 30), (320, 75)] {
+            render(&mut a, w, h);
+        }
+        // The Nix command, and nix-trek's own.
+        press(&mut a, KeyCode::Char('c'));
+        let shown: Vec<String> = (a.command.as_ref().unwrap().items.iter())
+            .filter_map(|i| i.shown.command.clone())
+            .collect();
+        assert!(
+            shown
+                .iter()
+                .any(|c| c.contains("store diff-closures /nix/store/")),
+            "{shown:?}"
+        );
+        assert!(
+            shown
+                .iter()
+                .any(|c| c.starts_with("nix-trek compare /nix/store/")),
+            "{shown:?}"
+        );
+        press(&mut a, KeyCode::Esc);
+        // A reading later, it's still there.
+        a.reload_with(trek_core::fixture::with_old_generation());
+        assert!(render(&mut a, 137, 41).contains("WHAT DIFFERS"));
+    }
+
+    #[test]
+    fn d_says_what_it_needs_where_it_cant_compare() {
+        let mut a = app();
+        press(&mut a, KeyCode::Char('4'));
+        press(&mut a, KeyCode::Char('d'));
+        assert!(!a.is_picking());
+        assert!(a.toast.as_ref().is_some_and(|t| t.0.contains("compare")));
+    }
+
+    #[test]
     fn generations_compare_and_say_how_to_go_back() {
         let mut a = App::new_with(
             trek_core::fixture::with_old_generation(),
@@ -3322,9 +3384,10 @@ mod tests {
         );
         a.rebuild_rows();
         press(&mut a, KeyCode::Char('3'));
-        // From the one in use: with the one before.
+        // The one in use with the one before: d on each.
         press(&mut a, KeyCode::Char('d'));
-        press(&mut a, KeyCode::Enter);
+        press(&mut a, KeyCode::Down);
+        press(&mut a, KeyCode::Char('d'));
         let s = render(&mut a, 137, 41);
         assert!(s.contains("generations › 1 → 2"), "{s}");
         assert!(s.contains("FROM GENERATION 1 TO 2"), "{s}");
@@ -3351,31 +3414,36 @@ mod tests {
             render(&mut a, w, h);
         }
         press(&mut a, KeyCode::Esc);
-        // Any two: d on the oldest, then pick the one before the current.
-        // (After d ⏎ the cursor is where it picked: on 1.)
+        // Any two, from anywhere: d on the oldest marks it, and every page
+        // says so; d on it again forgets it.
         assert_eq!(a.selected_generation().map(|(_, g)| g.number), Some(1));
         press(&mut a, KeyCode::Down);
         press(&mut a, KeyCode::Char('d'));
         let s = render(&mut a, 137, 41);
         assert!(
-            s.contains("⇄ comparing") && s.contains("compare 0 with 2:  ↑↓ pick another"),
+            s.contains("⇄ marked") && s.contains("⇄ marked: system 0"),
             "{s}"
         );
-        // It starts on the one in use. Not itself; q doesn't quit, it stops
-        // picking.
-        assert_eq!(a.selected_generation().map(|(_, g)| g.number), Some(2));
-        press(&mut a, KeyCode::Down);
-        press(&mut a, KeyCode::Down);
-        press(&mut a, KeyCode::Enter);
-        assert!(a.toast.as_ref().unwrap().0.contains("pick another"));
-        press(&mut a, KeyCode::Char('q'));
-        assert!(!a.quit && a.picking.is_none());
+        assert!(s.contains("d forget it"), "{s}");
         press(&mut a, KeyCode::Char('d'));
-        press(&mut a, KeyCode::Down);
-        press(&mut a, KeyCode::Enter);
+        assert!(!a.is_picking());
+        press(&mut a, KeyCode::Char('d'));
+        press(&mut a, KeyCode::Char('4'));
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("⇄ marked: system 0"), "{s}");
+        // Esc goes back, as ever: the mark stays.
+        press(&mut a, KeyCode::Esc);
+        assert!(a.is_picking());
+        press(&mut a, KeyCode::Char('3'));
+        let one = a.level().rows.iter().position(|r| {
+            matches!(r, app::Row::Gen(g) if a.history[g.profile].generations[g.index].number == 1)
+        });
+        a.move_to(one.unwrap());
+        assert!(render(&mut a, 137, 41).contains("d compare"));
+        press(&mut a, KeyCode::Char('d'));
         assert_eq!(a.comparing(), Some((0, 1)));
         press(&mut a, KeyCode::Esc);
-        assert!(!render(&mut a, 137, 41).contains("⇄ comparing"));
+        assert!(!render(&mut a, 137, 41).contains("⇄"));
         // How to go back to one, before anything else about it.
         press(&mut a, KeyCode::Char('c'));
         let m = a.command.as_ref().unwrap();
@@ -5297,7 +5365,7 @@ mod tests {
         }
         press(&mut a, KeyCode::Char('?'));
         let s = render(&mut a, 130, 60);
-        assert!(s.contains("compare it with another"), "{s}");
+        assert!(s.contains("d on one, then d on"), "{s}");
         assert!(s.contains("hide the map"), "{s}");
     }
 
