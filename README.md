@@ -195,9 +195,48 @@ Nothing, unless you ask for something that needs it:
 - **What a root frees alone** comes from a dominator tree: removing a root
   frees a path exactly when every route to that path passes through it.
 
-On a synthetic store of 100,000 paths, reading the database takes 87 ms
-and the analysis 68 ms, in 37 MiB of memory. Listing the GC roots is Nix's
-part, 40 to 300 ms depending on the platform; the app draws before it
+## Fast on big stores
+
+Measured in a NixOS VM (Apple silicon, 11 cores) on a 39 GB store of
+42,975 paths, whose biggest system has GNOME, Plasma, texliveFull and
+Chromium in it. `scripts/bench.sh` measures the same on your store.
+
+Against [nix-tree](https://github.com/utdemir/nix-tree) and its Rust port
+[nix-tree-rs](https://github.com/Mic92/nix-tree-rs), each opening the same
+thing:
+
+| | nix-tree 0.7.0 | nix-tree-rs | nix-trek | nix-trek is faster, than nix-tree · nix-tree-rs |
+|---|---|---|---|---|
+| that system (7,408 paths, 33 GB) | 7.2 s · 133 MiB | 0.35 s · 68 MiB | **0.09 s · 33 MiB** | 80× · 4× |
+| its derivation graph (19,463 paths) | 1 min 47 s · 1.0 GiB | 1.2 s · 141 MiB | **0.10 s · 36 MiB** | 1,070× · 12× |
+| every GC root (27,713 paths) | 3 min 24 s · 1.8 GiB | 1.5 s · 194 MiB | **0.08 s · 33 MiB** | 2,550× · 19× |
+
+They don't do the same work: nix-tree and nix-tree-rs work out every
+path's size with all it needs before showing anything, and nix-trek works
+those out for what's on screen; but it reads the whole store, every root
+and the garbage first, all 42,975 paths, in that time.
+
+Against Nix's own command for the same answer:
+
+| | Nix | nix-trek | nix-trek is |
+|---|---|---|---|
+| what is garbage | `nix-store --gc --print-dead`: 1.8 s | **0.09 s** | 20× faster |
+| every path and its size | `nix path-info --all -s`: 1.8 s | **0.13 s**, with what keeps each | 14× faster |
+| a system's size with all it needs | `nix path-info -rS`: 0.83 s | **0.09 s** | 9× faster |
+| why is glibc here | `nix-store -q --roots`: 0.12 s | **0.09 s**, with the route | 1.3× faster |
+| what changed between two big systems | `nix store diff-closures`: 0.26 s | **0.11 s** | 2.4× faster |
+| what changed between two small ones (559 paths) | `nix store diff-closures`: **0.035 s** | 0.087 s | 2.5× slower |
+| search nixpkgs for a command | `nix search nixpkgs ripgrep`: 6.7 s (evaluation cached) | **0.14 s** (a list it downloads once, 12 MB) | 48× faster |
+
+Nix wins on two small systems: nix-trek reads the whole store before it
+answers anything, about 60 ms here, so that every answer comes from one
+reading and the app and every command agree. It reads Nix's database
+directly, read-only, and holds the graph as arrays of numbers rather than
+strings, which is where the speed and the memory come from.
+
+On a synthetic store of 100,000 paths, reading the database takes 128 ms
+and the analysis 75 ms, in 44 MiB at most. Listing the GC roots is Nix's
+part, 25 to 300 ms depending on the platform; the app draws before it
 finishes.
 
 ## FAQ

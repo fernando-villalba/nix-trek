@@ -1874,6 +1874,12 @@ bench -- 100000`), and on the real Mac and VM stores:
 | idle CPU | 0% | 0.12 s CPU over 15 s, almost all of it the initial load |
 | binary | < 5 MiB | 4.7 MiB (Linux, the package; it was 1.4 MiB when the app was a fraction of what it is). Most of it is the bundled SQLite, Rust's standard library and our own code; no dependency is big. Built for size, it would be 28% smaller (`opt-level = "s"`) but analysis 27% and history 48% slower, or 36% smaller (`"z"`) and two to three times slower (2026-12-16, the 100k bench): speed stays the point, so `opt-level = 3` stays |
 
+The README's speed tables (2026-12-16) come from `scripts/bench.sh`, run
+in the VM on a 42,975-path store, against nix-tree, nix-tree-rs and Nix's
+own commands. The row Nix wins (two small systems compared) stays in: it's
+what one reading for every answer costs, and a table that never loses
+isn't believed.
+
 The budgets stay even though an outside review called them premature: the
 user asked for a fast, lean tool, and measuring them was cheap. Meeting the
 memory budget took one round of work (no copies of the edge list; the

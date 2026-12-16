@@ -78,6 +78,21 @@ On a Mac, `NIX_TREK_SNAPSHOT_COLOR=1` and `scripts/shot.py out.png` turn
 the last frame into a picture. Check a layout change at 60x16, 80x24,
 100x30, 137x41 and 320x75.
 
+## Speed
+
+Speed is the point, and DESIGN.md's budgets are requirements: a change
+that makes nix-trek slower needs a reason that's worth it (a smaller
+binary isn't). Two measures:
+
+```sh
+cargo run --release -p trek-core --example bench -- 100000   # a synthetic 100k-path store
+scripts/bench.sh [--no-nix-tree]   # this store: against nix-tree, nix-tree-rs and Nix
+```
+
+`scripts/bench.sh` is where the README's tables come from; run it in a VM
+with a big store (`BENCH_SYSTEM`, `BENCH_DRV`, `BENCH_OLD` and `BENCH_NEW`
+pick what it reads) and update the README's numbers when they move.
+
 ## The README's demo
 
 `docs/demo.gif` is recorded with [VHS](https://github.com/charmbracelet/vhs)
