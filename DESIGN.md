@@ -1872,7 +1872,7 @@ bench -- 100000`), and on the real Mac and VM stores:
 | memory at 100k paths | < 50 MiB | First reading: 39.8 MiB peak on Linux, sharing map included; heap peak 32.7 MiB. **Missed during a refresh**: the reading on screen is kept until the new one is in, and with both held the peak is 82 MiB (Linux, `r` four times). Once a refresh is in, the app gives back what the reading before took (glibc keeps it otherwise): 39 MiB after four refreshes, where it had grown to 84. The Mac's peak RSS swings 43–55 MiB between identical runs (its allocator), so the budget is judged on Linux and on heap |
 | first frame | < 100 ms | immediate; data fills in when Nix lists roots (40 ms on the VM, ~300 ms on the Mac, Nix's own time) |
 | idle CPU | 0% | 0.12 s CPU over 15 s, almost all of it the initial load |
-| binary | < 5 MiB | 1.4 MiB (Linux) |
+| binary | < 5 MiB | 4.7 MiB (Linux, the package; it was 1.4 MiB when the app was a fraction of what it is). Most of it is the bundled SQLite, Rust's standard library and our own code; no dependency is big. Built for size, it would be 28% smaller (`opt-level = "s"`) but analysis 27% and history 48% slower, or 36% smaller (`"z"`) and two to three times slower (2026-12-16, the 100k bench): speed stays the point, so `opt-level = 3` stays |
 
 The budgets stay even though an outside review called them premature: the
 user asked for a fast, lean tool, and measuring them was cheap. Meeting the
@@ -2433,6 +2433,19 @@ the screens.
 - **Compare two hosts' closures** (any two store paths compare now,
   2026-12-16; two flake hosts would need building or evaluating first).
 - **Allocated disk size** with hard links counted once.
+- **Reading only what a command asks about** (weighed and left,
+  2026-12-16). `nix-trek compare 6 7` takes 85 ms on a small system,
+  `nix store diff-closures` 38 ms: nix-trek reads the whole store (56 ms
+  at 43k paths) and lists every root (28 ms) first; the comparison
+  itself costs almost nothing. Reading only the two closures (one
+  recursive query) and the two profile links would take it to ~20 ms.
+  Left because every answer coming from one full reading is what makes
+  the app and every command agree: names depend on the whole store (twin
+  hashes, better names that come from a path's deriver), so a partial
+  reading could name things otherwise than the app, and it would be a
+  second loader to keep right forever, for a difference nobody feels.
+  Worth it if `nix-trek compare` (or `closure`, `needs`) is ever called
+  in a loop, where 65 ms a call adds up.
 
 The test of it all: each confusion in section 2 should be answerable from a
 single screen.
