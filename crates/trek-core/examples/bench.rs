@@ -229,10 +229,12 @@ fn measure(n: usize, db: &std::path::Path) {
     let l = trek_core::load::Loaded::from_parts(snap, roots, sys);
     let t = Instant::now();
     let h = trek_core::history::history(&l);
+    let history = t.elapsed();
+    let t = Instant::now();
     let n = trek_core::insights::insights(&l, &h).len();
     let gens: usize = h.iter().map(|p| p.generations.len()).sum();
     println!(
-        "history and insights {:?} ({gens} generations, {n} insights)",
+        "history {history:?} · insights {:?} ({gens} generations, {n} insights)",
         t.elapsed()
     );
     // What the app works out before its first frame with data, beside the

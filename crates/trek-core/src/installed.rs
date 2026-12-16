@@ -1273,7 +1273,7 @@ fn wrapped(s: &Snapshot, name: &str, paths: &[u32]) -> Option<u32> {
 /// Everything installed, in groups: what you asked for first.
 pub fn places(l: &Loaded, origins: Option<&Origins>) -> Vec<Place> {
     let s = &l.snapshot;
-    let preds = s.refs.reversed();
+    let preds = s.preds();
     let mut out = Vec::new();
     let mut add = |kind, title: String, note, items: Vec<Item>| {
         if !items.is_empty() {
@@ -1286,7 +1286,7 @@ pub fn places(l: &Loaded, origins: Option<&Origins>) -> Vec<Place> {
         }
     };
     for place in history_current(l) {
-        let all = items(s, &preds, place.target);
+        let all = items(s, preds, place.target);
         if place.name == SYSTEM {
             match origins {
                 None => add(Kind::System, SYSTEM.into(), None, all),
@@ -1315,7 +1315,7 @@ pub fn places(l: &Loaded, origins: Option<&Origins>) -> Vec<Place> {
     }
     let mut users: Vec<(String, Vec<Item>)> = user_packages(l)
         .into_iter()
-        .map(|(user, target)| (user, items(s, &preds, target)))
+        .map(|(user, target)| (user, items(s, preds, target)))
         .collect();
     let mut wanted = Vec::new();
     if let Some(o) = origins {

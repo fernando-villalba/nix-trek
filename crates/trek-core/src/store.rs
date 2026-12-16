@@ -184,6 +184,9 @@ pub struct Snapshot {
     /// By path, whether another has its `display_name`: worked out when
     /// first asked, after the names are settled.
     twins: std::sync::OnceLock<Vec<bool>>,
+    /// Who refers to each path: `refs` reversed, worked out once, when
+    /// first asked.
+    preds: std::sync::OnceLock<Csr>,
 }
 
 /// A raw path record before ids are assigned.
@@ -235,6 +238,12 @@ impl Snapshot {
             return l;
         }
         name_of(self.base_name(id))
+    }
+
+    /// What refers to each path: the references reversed. Worked out once
+    /// per reading, as the references never change.
+    pub fn preds(&self) -> &Csr {
+        self.preds.get_or_init(|| self.refs.reversed())
     }
 
     /// The start of its hash, when another path has the same name: two
@@ -455,6 +464,7 @@ impl Snapshot {
             has_drv_outputs: true,
             labels: HashMap::new(),
             twins: Default::default(),
+            preds: Default::default(),
             ..Default::default()
         };
         for (i, p) in raw.iter().enumerate() {
@@ -600,6 +610,7 @@ fn read_database(conn: &rusqlite::Connection) -> Result<Snapshot, ReadError> {
         has_drv_outputs: true,
         labels: HashMap::new(),
         twins: Default::default(),
+        preds: Default::default(),
         ..Default::default()
     };
     // Derivers are resolved after every path is known: only their hashes

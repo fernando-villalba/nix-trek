@@ -1189,7 +1189,7 @@ fn preview(run: &Run, kind: Kind, cost: bool) -> ExitCode {
 fn compare(run: &Run, profile: Option<&str>, a: u32, b: Option<u32>) -> Result<ExitCode, ExitCode> {
     use trek_core::compare::{Pair, find_profile};
     let l = run.load_with_roots()?;
-    let history = trek_core::history::history(&l);
+    let history = trek_core::history::generations(&l);
     let Some(p) = find_profile(&history, profile) else {
         let known: Vec<&str> = history.iter().map(|p| p.name.as_str()).collect();
         let e = format!("no such profile; there is: {}", known.join(", "));

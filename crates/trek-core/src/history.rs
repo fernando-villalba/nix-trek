@@ -405,7 +405,14 @@ pub fn is_channels(kind: &RootKind) -> bool {
 
 /// What changed from `old` to `new` (the targets of two generations).
 /// `channels`: they are generations of channels.
-pub fn change(snap: &Snapshot, marks: &mut Marks, old: u32, new: u32, channels: bool) -> Change {
+pub fn change(
+    snap: &Snapshot,
+    marks: &mut Marks,
+    names: &PackageNames,
+    old: u32,
+    new: u32,
+    channels: bool,
+) -> Change {
     let packages = |t| packages_as(snap, t, channels);
     let (a, b) = (packages(old), packages(new));
     let mut c = Change::default();
@@ -425,7 +432,7 @@ pub fn change(snap: &Snapshot, marks: &mut Marks, old: u32, new: u32, channels: 
         for t in [old, new] {
             skip.insert(package(snap.display_name(t)).0);
         }
-        let (under, rebuilt, bytes, _) = closure_changes(snap, marks, old, new, &skip);
+        let (under, rebuilt, bytes, _) = closure_changes(snap, marks, names, old, new, &skip);
         let (shared, packages, _) = fold(under, &skip);
         c.updated.extend(
             packages
@@ -443,6 +450,28 @@ pub fn change(snap: &Snapshot, marks: &mut Marks, old: u32, new: u32, channels: 
     c
 }
 
+/// Each path's package and version (`package`), worked out the first
+/// time it's asked for and borrowed after: generations next to each other
+/// share almost all their paths.
+pub struct PackageNames<'s> {
+    snap: &'s Snapshot,
+    of: Vec<std::cell::OnceCell<(String, String)>>,
+}
+
+impl<'s> PackageNames<'s> {
+    pub fn new(snap: &'s Snapshot) -> Self {
+        let of = (0..snap.len())
+            .map(|_| std::cell::OnceCell::new())
+            .collect();
+        Self { snap, of }
+    }
+
+    pub fn of(&self, p: u32) -> (&str, &str) {
+        let (n, v) = self.of[p as usize].get_or_init(|| package(self.snap.display_name(p)));
+        (n, v)
+    }
+}
+
 /// What differs between everything two store paths need, by package,
 /// leaving out `skip`: the versions that changed, each with the one package
 /// that alone needs it (`inside`), if one does. And how many packages were
@@ -453,38 +482,61 @@ pub fn change(snap: &Snapshot, marks: &mut Marks, old: u32, new: u32, channels: 
 pub fn closure_changes(
     snap: &Snapshot,
     marks: &mut Marks,
+    names: &PackageNames,
     old: u32,
     new: u32,
     skip: &BTreeSet<String>,
 ) -> (Vec<Under>, Vec<String>, u64, Vec<crate::update::Change>) {
-    // By name: its versions and its paths, on each side.
-    type Side = BTreeMap<String, (BTreeSet<String>, BTreeSet<u32>)>;
+    // By name: its versions and its paths, on each side. Borrowed from
+    // `names`: a closure has thousands of paths, and the generation next
+    // to it almost all the same ones.
+    type Side<'n> = BTreeMap<std::borrow::Cow<'n, str>, (BTreeSet<&'n str>, BTreeSet<u32>)>;
     let mut sides: [Side; 2] = Default::default();
     for (side, t) in [old, new].into_iter().enumerate() {
         let mut paths = Vec::new();
         marks.reach(&snap.refs, &[t], |v| paths.push(v));
-        let names = not_manuals(paths.iter().map(|&p| snap.display_name(p)));
+        // What `package_with` does, for every path of the closure.
+        let others: BTreeSet<&str> = paths
+            .iter()
+            .filter(|&&p| !manual(snap.display_name(p)))
+            .map(|&p| names.of(p).0)
+            .collect();
         for p in paths {
-            let (name, version) = package_with(snap.display_name(p), &names);
-            if !skip.contains(&name) {
+            let (n, version) = names.of(p);
+            let terminfo = || format!("{n} terminfo");
+            let name: std::borrow::Cow<str> = match manual(snap.display_name(p))
+                && !others.contains(n)
+                && others.contains(terminfo().as_str())
+            {
+                true => terminfo().into(),
+                false => n.into(),
+            };
+            if !skip.contains(name.as_ref()) {
                 let e = sides[side].entry(name).or_default();
                 e.0.insert(version);
                 e.1.insert(p);
             }
         }
     }
-    let list = |v: Option<&(BTreeSet<String>, BTreeSet<u32>)>| {
+    type Entry<'n> = (BTreeSet<&'n str>, BTreeSet<u32>);
+    let list = |v: Option<&Entry>| {
         let v = v.into_iter().flat_map(|v| &v.0).filter(|s| !s.is_empty());
-        v.cloned().collect::<Vec<_>>().join(", ")
+        v.copied().collect::<Vec<_>>().join(", ")
     };
     let [a, b] = &sides;
-    let owners = [old, new].map(|t| owners(snap, t));
+    // Which package alone needs each path: worked out for a side only
+    // when something under a package changed there.
+    let owned = [std::cell::OnceCell::new(), std::cell::OnceCell::new()];
+    let owner = |side: usize, p: u32| {
+        let t = [old, new][side];
+        owned[side].get_or_init(|| owners(snap, t)).get(&p).copied()
+    };
     let (mut out, mut rebuilt, mut bytes, mut bare) = (Vec::new(), Vec::new(), 0, Vec::new());
-    let size = |v: Option<&(BTreeSet<String>, BTreeSet<u32>)>| -> u64 {
+    let size = |v: Option<&Entry>| -> u64 {
         v.map_or(0, |v| v.1.iter().map(|&p| snap.nar_size[p as usize]).sum())
     };
-    let names: BTreeSet<&String> = a.keys().chain(b.keys()).collect();
-    for name in names {
+    let all: BTreeSet<&std::borrow::Cow<str>> = a.keys().chain(b.keys()).collect();
+    for name in all {
         let (was, now) = (list(a.get(name)), list(b.get(name)));
         // No version on either side: a setting (a unit file, `etc`), a
         // wrapper, a script. Listed when it came or went, or grew or shrank
@@ -499,7 +551,7 @@ pub fn closure_changes(
             if differs && (x.is_none() || y.is_none() || moved) {
                 let at = y.or(x).and_then(|v| v.1.iter().next().copied());
                 bare.push(crate::update::Change {
-                    name: name.clone(),
+                    name: name.to_string(),
                     old: x.map(|_| String::new()),
                     new: y.map(|_| String::new()),
                     yours: None,
@@ -520,7 +572,7 @@ pub fn closure_changes(
         if was == now {
             let (x, y) = (&a[name].1, &b[name].1);
             if x != y {
-                rebuilt.push(name.clone());
+                rebuilt.push(name.to_string());
                 bytes += y
                     .difference(x)
                     .map(|&p| snap.nar_size[p as usize])
@@ -531,12 +583,12 @@ pub fn closure_changes(
         // Where it is now, else where it was.
         let side = if b.contains_key(name) { 1 } else { 0 };
         let path = sides[side][name].1.iter().next().copied();
-        let inside = path.and_then(|p| owners[side].get(&p));
+        let inside = path.and_then(|p| owner(side, p));
         out.push(Under {
-            name: name.clone(),
+            name: name.to_string(),
             old: was,
             new: now,
-            inside: inside.map(|&p| package(snap.display_name(p)).0),
+            inside: inside.map(|p| package(snap.display_name(p)).0),
             path,
         });
     }
@@ -645,8 +697,7 @@ pub fn parts(snap: &Snapshot, target: u32, name: &str) -> Vec<u32> {
 fn owners(snap: &Snapshot, target: u32) -> std::collections::HashMap<u32, u32> {
     use crate::graph::{NONE, dominators_from};
     let tops: BTreeSet<u32> = package_paths(snap, target).into_iter().collect();
-    let preds = snap.refs.reversed();
-    let d = dominators_from(&snap.refs, &preds, &[target]);
+    let d = dominators_from(&snap.refs, snap.preds(), &[target]);
     let mut out = std::collections::HashMap::new();
     for &v in d.rpo.iter().skip(1) {
         let mut at = d.idom[v as usize];
@@ -751,6 +802,17 @@ pub fn standing(l: &Loaded, holder: usize) -> Standing {
 
 /// Every profile's history: the system first, then yours, then others.
 pub fn history(l: &Loaded) -> Vec<Profile> {
+    listed(l, true)
+}
+
+/// The same, without what each generation changed: which generations
+/// there are, for what needs only that (`compare`), as that's the slow
+/// part.
+pub fn generations(l: &Loaded) -> Vec<Profile> {
+    listed(l, false)
+}
+
+fn listed(l: &Loaded, changes: bool) -> Vec<Profile> {
     let mut sets: Vec<(u8, Profile)> = Vec::new();
     for (holder, h) in l.analysis.holders.iter().enumerate() {
         for &r in &h.roots {
@@ -807,6 +869,7 @@ pub fn history(l: &Loaded) -> Vec<Profile> {
         }
     }
     let mut marks = Marks::new(l.snapshot.len());
+    let names = PackageNames::new(&l.snapshot);
     for (rank, p) in &mut sets {
         let gens = &mut p.generations;
         gens.sort_by_key(|g| std::cmp::Reverse(g.number));
@@ -830,9 +893,9 @@ pub fn history(l: &Loaded) -> Vec<Profile> {
                 .iter()
                 .find(|g| target(g) == me)
                 .map(|g| g.number);
-            if let Some(before) = gens.get(i + 1).map(target) {
+            if let Some(before) = gens.get(i + 1).map(target).filter(|_| changes) {
                 let channels = is_channels(&l.roots[gens[i].root].kind);
-                let mut c = change(&l.snapshot, &mut marks, before, me, channels);
+                let mut c = change(&l.snapshot, &mut marks, &names, before, me, channels);
                 if *rank == 0 && before != me {
                     settings(l, &mut c, before, me);
                 }
@@ -1169,7 +1232,14 @@ mod tests {
         );
         let id = |c: char| snap.lookup(&name(c, "user-environment")).unwrap();
         let mut marks = Marks::new(snap.len());
-        let c = change(&snap, &mut marks, id('u'), id('v'), true);
+        let c = change(
+            &snap,
+            &mut marks,
+            &PackageNames::new(&snap),
+            id('u'),
+            id('v'),
+            true,
+        );
         let want = (
             "nixpkgs".into(),
             "25.11 (aaaaaaaa)".into(),
@@ -1177,7 +1247,17 @@ mod tests {
         );
         assert_eq!(c.updated, [want]);
         // Not channels: the same version is no change.
-        assert!(!change(&snap, &mut marks, id('u'), id('v'), false).packages_changed());
+        assert!(
+            !change(
+                &snap,
+                &mut marks,
+                &PackageNames::new(&snap),
+                id('u'),
+                id('v'),
+                false
+            )
+            .packages_changed()
+        );
         // What a channel says it was made from.
         let dir = std::env::temp_dir().join(format!("trek-channel-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("nixpkgs")).unwrap();
@@ -1284,7 +1364,14 @@ mod tests {
             &[],
         );
         let id = |c: char| snap.lookup(&name(c, "system-path")).unwrap();
-        let c = change(&snap, &mut Marks::new(snap.len()), id('a'), id('b'), false);
+        let c = change(
+            &snap,
+            &mut Marks::new(snap.len()),
+            &PackageNames::new(&snap),
+            id('a'),
+            id('b'),
+            false,
+        );
         // Chromium is inside the wrapper alone, and so, here, is mesa: they
         // are what the wrapper is, and change it.
         let t = |n: &str, a: &str, b: &str| (n.to_string(), a.to_string(), b.to_string());
