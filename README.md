@@ -205,11 +205,21 @@ Against [nix-tree](https://github.com/utdemir/nix-tree) and its Rust port
 [nix-tree-rs](https://github.com/Mic92/nix-tree-rs), each opening the same
 thing:
 
-| | nix-tree 0.7.0 | nix-tree-rs | nix-trek | nix-trek is faster, than nix-tree · nix-tree-rs |
-|---|---|---|---|---|
-| that system (7,408 paths, 33 GB) | 7.2 s · 133 MiB | 0.35 s · 68 MiB | **0.09 s · 33 MiB** | 80× · 4× |
-| its derivation graph (19,463 paths) | 1 min 47 s · 1.0 GiB | 1.2 s · 141 MiB | **0.10 s · 36 MiB** | 1,070× · 12× |
-| every GC root (27,713 paths) | 3 min 24 s · 1.8 GiB | 1.5 s · 194 MiB | **0.08 s · 33 MiB** | 2,550× · 19× |
+**Time to open it**
+
+| | nix-tree 0.7.0 | nix-tree-rs | nix-trek | vs nix-tree | vs nix-tree-rs |
+|---|---|---|---|---|---|
+| that system (7,408 paths, 33 GB) | 7.2 s | 0.35 s | **0.09 s** | 80× faster | 4× faster |
+| its derivation graph (19,463 paths) | 1 min 47 s | 1.2 s | **0.10 s** | 1,070× faster | 12× faster |
+| every GC root (27,713 paths) | 3 min 24 s | 1.5 s | **0.08 s** | 2,550× faster | 19× faster |
+
+**Memory it takes at most**
+
+| | nix-tree 0.7.0 | nix-tree-rs | nix-trek | vs nix-tree | vs nix-tree-rs |
+|---|---|---|---|---|---|
+| that system | 133 MiB | 68 MiB | **33 MiB** | 4× less | 2× less |
+| its derivation graph | 1.0 GiB | 141 MiB | **36 MiB** | 28× less | 4× less |
+| every GC root | 1.8 GiB | 194 MiB | **33 MiB** | 56× less | 6× less |
 
 They don't do the same work: nix-tree and nix-tree-rs work out every
 path's size with all it needs before showing anything, and nix-trek works
