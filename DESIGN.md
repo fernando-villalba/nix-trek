@@ -2522,3 +2522,9 @@ reboot frees it, then splits them: "keep something no other root does"
 stopping it frees nothing: which kinds of root keep the same path, or
 that only other running programs do. A "frees" page that frees nothing
 names who else keeps it and lists, and maps, what it needs.
+
+That verdict is the page's answer, so it stands out (a heading, not a
+grey note), and the other roots at the same path are root rows: their
+diamond, their card, Enter to their page. "What it needs" leaves the
+root's own path out, as the needs page does, so both give one count
+(7,407, not 7,408 and 7,407).

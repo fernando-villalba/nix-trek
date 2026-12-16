@@ -532,9 +532,17 @@ fn frees(d: &Loaded, base: &str, kind: Category, limit: usize) -> Listing {
         let why = match root_of_kind(d, t, kind).map(|h| &a.holders[h]) {
             // Other roots at this very path: each leaves it to the others.
             Some(_) if !same.is_empty() => {
-                notes = same
-                    .iter()
-                    .map(|o| Row::Note(format!("  ◆ {}", o.description)))
+                // Each a root of its own: its diamond, and Enter goes to it.
+                let me = root_of_kind(d, t, kind);
+                notes = (0..a.holders.len())
+                    .filter(|&h| a.holders[h].target == t && Some(h) != me)
+                    .map(|holder| {
+                        Row::ByKind(crate::tui::app::KindRow {
+                            holder,
+                            word: None,
+                            pad: 2,
+                        })
+                    })
                     .collect();
                 match same.len() {
                     1 => "frees nothing alone: another root points at it too".to_string(),
@@ -557,9 +565,14 @@ fn frees(d: &Loaded, base: &str, kind: Category, limit: usize) -> Listing {
             None => "frees nothing: other roots keep it all".into(),
         };
         let mut needs = Vec::new();
-        trek_core::graph::Marks::new(s.len()).reach(&s.refs, &[t], |q| needs.push(q));
+        // Not the thing itself, as the needs page counts.
+        trek_core::graph::Marks::new(s.len()).reach(&s.refs, &[t], |q| {
+            if q != t {
+                needs.push(q)
+            }
+        });
         needs.sort_by_key(|&v| std::cmp::Reverse(s.nar_size[v as usize]));
-        let mut rows = vec![Row::Note(why)];
+        let mut rows = vec![Row::Section(why)];
         rows.extend(notes);
         rows.extend([
             Row::Note(String::new()),
@@ -774,6 +787,36 @@ mod tests {
         };
         assert_eq!(groups(ROW_LIMIT), GROUPS_SHOWN);
         assert_eq!(groups(ALL), GROUPS_SHOWN + 5);
+    }
+
+    #[test]
+    fn what_a_root_that_frees_nothing_needs_leaves_itself_out() {
+        let d = trek_core::fixture::loaded();
+        let (a, s) = (&d.analysis, &d.snapshot);
+        let h = a
+            .holders
+            .iter()
+            .find(|h| !(0..s.len()).any(|v| a.owner[v] == h.target))
+            .expect("a root that frees nothing");
+        let base = s.base_name(h.target).to_string();
+        let (rows, _) = frees(&d, &base, h.category, ALL);
+        let paths: Vec<u32> = rows
+            .iter()
+            .filter_map(|r| match r {
+                Row::Path(p) => Some(*p),
+                _ => None,
+            })
+            .collect();
+        // As the needs page counts: what it needs, not the thing itself.
+        assert!(!paths.contains(&h.target));
+        let (needs, _) = needs_all(&d, &mut None, &base);
+        let listed = needs.iter().filter(|r| matches!(r, Row::Path(_))).count();
+        assert_eq!(paths.len(), listed);
+        let said = format!("{} paths", paths.len());
+        assert!(
+            rows.iter()
+                .any(|r| matches!(r, Row::Section(x) if x.contains(&said)))
+        );
     }
 
     #[test]

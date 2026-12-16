@@ -623,7 +623,7 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
                 .iter()
                 .filter(|r| matches!(r, Row::Holder(_) | Row::ByKind(_)))
                 .count(),
-            View::Group(..) | View::Why(_) => level
+            View::Group(..) | View::Why(_) | View::Frees(..) => level
                 .rows
                 .iter()
                 .filter(|r| matches!(r, Row::Path(_)))
