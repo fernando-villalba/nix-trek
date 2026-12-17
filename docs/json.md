@@ -714,6 +714,7 @@ What each file of your NixOS config sets.
 | `settings[].home` | whose Home Manager sets it; `null` for NixOS. Its options are under `home-manager.users.<name>.` in `options` |
 | `flake` | `null` without one; `problem` says why there are no inputs. It comes from flake.lock alone, so when the config can't be read, the `config` error has it too (`error.flake`) |
 | `options.*.off` | the switch above it that is off (`services.nginx.enable` for `services.nginx.virtualHosts`), so what it sets does nothing; otherwise `null` |
+| `inputs[].needs` | the inputs it needs itself, each `{name, follows}`: `follows` is the input of yours it makes do with, as flake.nix writes it (`home-manager/nixpkgs`, until 2026-12-17 with a dot), or `null` when it has its own |
 | `inputs[].worry` | `ended` (a NixOS release that gets no more updates), `old` (a nixpkgs from over 60 days ago) or `null` |
 | `copies` | what there are several versions of, when an input brought one in (several of your own alone aren't listed); `instead` is the line for flake.nix that makes do with yours |
 | `options.*.value` | what it comes to once every file has had its say; `null` unless it's simple |

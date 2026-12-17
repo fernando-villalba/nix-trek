@@ -205,7 +205,8 @@ fn parse(lock: &str, text: &str, now: u64) -> Result<Flake, String> {
             name: printable(need),
             follows: to.as_array().map(|p| {
                 let steps: Vec<&str> = p.iter().filter_map(Json::as_str).collect();
-                printable(&steps.join("."))
+                // As flake.nix writes it: `follows = "home-manager/nixpkgs"`.
+                printable(&steps.join("/"))
             }),
         });
         let branch = string(&o["ref"]);
@@ -478,6 +479,27 @@ pub fn sample() -> Flake {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn a_follows_path_is_written_as_flake_nix_writes_it() {
+        let lock = r#"{"root": "root", "nodes": {
+            "root": {"inputs": {"home-manager": "hm", "tool": "tool"}},
+            "hm": {"inputs": {"nixpkgs": "nixpkgs"},
+                "original": {"type": "github", "owner": "nix-community", "repo": "home-manager"},
+                "locked": {"owner": "nix-community", "repo": "home-manager", "rev": "1"}},
+            "nixpkgs": {"original": {"type": "github", "owner": "NixOS", "repo": "nixpkgs"},
+                "locked": {"owner": "NixOS", "repo": "nixpkgs", "rev": "2"}},
+            "tool": {"inputs": {"nixpkgs": ["home-manager", "nixpkgs"]},
+                "original": {"type": "github", "owner": "x", "repo": "tool"},
+                "locked": {"owner": "x", "repo": "tool", "rev": "3"}}
+        }}"#;
+        let f = parse(lock, "", 0).unwrap();
+        let tool = f.inputs.iter().find(|i| i.name == "tool").unwrap();
+        assert_eq!(
+            tool.needs[0].follows.as_deref(),
+            Some("home-manager/nixpkgs")
+        );
+    }
 
     #[test]
     fn inputs_say_where_they_come_from_and_what_is_wrong() {
