@@ -612,11 +612,10 @@ pub fn row(
     let path = path.unwrap_or_default();
     // Why is said at the top.
     let mark = if s.idle.is_some() { "▲ " } else { "" };
-    let all: u64 = s.value.text.parse().unwrap_or(s.value.items.len() as u64);
     let short = match fold {
         // Its items are the rows below.
-        Some(true) => plural(all, "item", "items"),
-        Some(false) => format!("{}: {}", plural(all, "item", "items"), s.value.short()),
+        Some(true) => s.value.count(),
+        Some(false) => s.value.counted(),
         None => s.value.short(),
     };
     let short = format!("{mark}{short}");
@@ -1053,10 +1052,8 @@ fn rich(t: &Theme, s: &str, style: Style, w: usize) -> Vec<CardLine<'static>> {
 fn value_words(v: &Value) -> String {
     match v.kind.as_str() {
         "bool" => format!("{} ({})", v.short(), v.text),
-        "list" if v.items.len() == 1 && v.items[0].starts_with("a ") => {
-            format!("1 item: {}", v.short())
-        }
-        "list" if v.items.len() > 1 => format!("{} items: {}", v.text, v.short()),
+        "list" if v.items.len() == 1 && v.items[0].starts_with("a ") => v.counted(),
+        "list" if v.items.len() > 1 => v.counted(),
         _ => v.short(),
     }
 }
@@ -1261,6 +1258,27 @@ mod tests {
         for name in said.split(", ") {
             assert!(names.contains(&name), "{name} in {line}");
         }
+    }
+
+    #[test]
+    fn a_long_list_says_how_many_once() {
+        let t = Theme::new(false, false);
+        let mut c = trek_core::config::sample();
+        let s = &mut c.files[0].settings[0];
+        s.value = serde_json::from_value(serde_json::json!(
+            {"kind": "list", "text": "62", "items": ["vim", "git"]}
+        ))
+        .unwrap();
+        let line = row(&t, s, 0, Some(false), None, 120).to_string();
+        assert!(line.contains("62 items: vim, git …"), "{line}");
+        assert!(!line.contains("more"), "{line}");
+        let card: Vec<String> = card(&t, &c, &c.files[0], &c.files[0].settings[0], 80)
+            .iter()
+            .map(|l| l.line.to_string())
+            .collect();
+        let card = card.join("\n");
+        assert!(card.contains("62 items: vim, git …"), "{card}");
+        assert!(!card.contains("more"), "{card}");
     }
 
     #[test]

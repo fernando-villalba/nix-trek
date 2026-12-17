@@ -264,6 +264,44 @@ struct ReadFile {
 }
 
 impl Value {
+    /// A list's length: "12 items".
+    pub fn count(&self) -> String {
+        plural(self.len() as u64, "item", "items")
+    }
+
+    /// A list's length, then its items: "12 items: a, b, c …". The count is
+    /// said once, so no "+9 more" after them, as `short` has.
+    pub fn counted(&self) -> String {
+        match (self.items.is_empty(), self.unsent()) {
+            (true, _) => self.count(),
+            (false, 0) => format!("{}: {}", self.count(), self.items_line()),
+            (false, _) => format!("{}: {} …", self.count(), self.items_line()),
+        }
+    }
+
+    /// How many items a list has: Nix says, and sends the first so many.
+    fn len(&self) -> usize {
+        self.text.parse().unwrap_or(self.items.len())
+    }
+
+    /// The items Nix didn't send.
+    fn unsent(&self) -> usize {
+        self.len().saturating_sub(self.items.len())
+    }
+
+    /// The items sent, each by its first line, as a string is.
+    fn items_line(&self) -> String {
+        let one = |i: &String| {
+            let mut lines = i.trim().lines();
+            let first = printable(lines.next().unwrap_or("").trim());
+            match lines.next() {
+                Some(_) => format!("{first} …"),
+                None => first,
+            }
+        };
+        self.items.iter().map(one).collect::<Vec<_>>().join(", ")
+    }
+
     /// On one line.
     pub fn short(&self) -> String {
         match self.kind.as_str() {
@@ -271,24 +309,11 @@ impl Value {
             "null" => "nothing".into(),
             "unknown" => "?".into(),
             "list" if self.items.is_empty() => "none".into(),
-            // Each by its first line, as a string is.
-            "list" => {
-                let one = |i: &String| {
-                    let mut lines = i.trim().lines();
-                    let first = printable(lines.next().unwrap_or("").trim());
-                    match lines.next() {
-                        Some(_) => format!("{first} …"),
-                        None => first,
-                    }
-                };
-                let shown = self.items.iter().map(one).collect::<Vec<_>>().join(", ");
-                // Nix sends the first so many: the rest are said, not dropped.
-                let all = self.text.parse::<usize>().unwrap_or(0);
-                match all.checked_sub(self.items.len()).filter(|&n| n > 0) {
-                    Some(n) => format!("{shown} … +{n} more"),
-                    None => shown,
-                }
-            }
+            // Nix sends the first so many: the rest are said, not dropped.
+            "list" => match self.unsent() {
+                0 => self.items_line(),
+                n => format!("{} … +{n} more", self.items_line()),
+            },
             _ => {
                 let mut lines = self.text.trim().lines();
                 let first = printable(lines.next().unwrap_or("").trim());
@@ -1271,6 +1296,20 @@ mod tests {
         // Of a long list Nix sends the first ones: the others are counted.
         assert_eq!(v("list", "62", &["a", "b"]), "a, b … +60 more");
         assert_eq!(v("null", "null", &[]), "nothing");
+    }
+
+    #[test]
+    fn a_lists_count_is_said_once() {
+        let v = |text: &str, items: &[&str]| Value {
+            kind: "list".into(),
+            text: text.into(),
+            items: items.iter().map(|i| i.to_string()).collect(),
+            lines: None,
+        };
+        assert_eq!(v("62", &["a", "b"]).counted(), "62 items: a, b …");
+        assert_eq!(v("2", &["a", "b"]).counted(), "2 items: a, b");
+        assert_eq!(v("1", &["a b"]).counted(), "1 item: a b");
+        assert_eq!(v("62", &["a", "b"]).count(), "62 items");
     }
 
     #[test]
