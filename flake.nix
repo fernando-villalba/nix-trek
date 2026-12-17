@@ -46,6 +46,11 @@
         };
       });
 
+      # Plain `nix flake check` builds the package, and so runs its tests.
+      checks = forAll (pkgs: {
+        default = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
+      });
+
       devShells = forAll (pkgs: {
         default = pkgs.mkShell {
           packages = with pkgs; [ cargo rustc clippy rustfmt rust-analyzer shellcheck ];

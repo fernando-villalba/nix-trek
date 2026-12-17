@@ -35,7 +35,8 @@ scripts/check.sh             # everything
 `--quick` checks that the flake evaluates for every platform, then runs
 `cargo fmt --check`, `cargo clippy -D warnings`, `shellcheck` on the
 scripts and the tests. The full run
-adds the sandboxed `nix build` and the live-store tests, which compare
+adds the sandboxed `nix build` (plain `nix flake check` does the same
+build) and the live-store tests, which compare
 nix-trek's answers with Nix's own on your machine's real store: for
 example, nix-trek's garbage must be exactly what `nix-store --gc
 --print-dead` lists (while no other Nix command runs: the temporary roots
