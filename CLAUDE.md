@@ -21,6 +21,8 @@ task, every time, rather than working from memory:
 - `see-the-app`: snapshots and screenshots of the app, at every size and
   colour mode, before showing a visible change.
 - `check-against-nix`: proving a number with Nix's own commands, safely.
+- `run-agent-lanes`: many agents at once (a sweep, an audit, a broad
+  refactor): lanes by files, a judge per wave, merging commit by commit.
 - `record-demo`: the README's GIF, the video with its song, the social
   preview.
 
