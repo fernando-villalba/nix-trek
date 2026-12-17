@@ -36,10 +36,20 @@ in `trek-core`.
 ## 2. Tests that test the change
 
 - Every fix or feature gets a test that **fails without it**. Check this
-  once: take the fix out (`git diff file > /tmp/p; git checkout file`),
-  run the one test, see it fail, put the fix back (`git apply /tmp/p`). A
-  test whose fixture already happened to be in the right order or size
-  passes either way and proves nothing.
+  once: copy the fixed files aside, put back the old ones, run the one
+  test, see it fail, copy the fixed ones back:
+
+  ```sh
+  mkdir -p /tmp/fixed && cp src/a.rs src/b.rs /tmp/fixed/   # the fix's files only
+  git show HEAD:src/a.rs > src/a.rs                       # the old code (keep the new test)
+  nix develop -c cargo test -q <test>                     # must fail
+  cp /tmp/fixed/a.rs src/a.rs; cp /tmp/fixed/b.rs src/b.rs; git diff --stat
+  ```
+
+  Keep the test itself in place while the fix is out. Don't use
+  `git stash` or `git apply` for this: with several files one half can
+  fail to come back, silently. A test whose fixture already happened to be
+  in the right order or size passes either way and proves nothing.
 - Engine logic: a unit test in the module. JSON: the contract test in
   `report.rs` (`has(&v, &[...])`). CLI: `cli.rs` tests, text and piped. App:
   render tests in `tui/mod.rs` (`render(&mut a, w, h)`).
