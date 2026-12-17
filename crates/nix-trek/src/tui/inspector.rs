@@ -480,9 +480,8 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
                     card.splice(at..at, more);
                 }
                 for l in &mut card {
-                    let words = l.line.to_string();
-                    if let Some(s) = words.strip_suffix(" (c says how). x adds it to a cleanup.") {
-                        *l = CardLine::from(format!("{s} (c says how)."));
+                    if let Some(s) = without_x(&l.line.to_string()) {
+                        *l = CardLine::from(s);
                     }
                 }
                 // Not what the keys do here.
@@ -1092,6 +1091,14 @@ pub(super) fn verdict(d: &Loaded, i: usize) -> String {
     }
 }
 
+/// A verdict without what `x` does elsewhere, for the cleanup page, where
+/// `x` cleans up and ⏎ ticks: "…go back (c says how)." `None` if it has
+/// nothing of that.
+fn without_x(verdict: &str) -> Option<String> {
+    let at = verdict.find(" x adds it to a cleanup")?;
+    Some(verdict[..at].to_string())
+}
+
 /// "8.5 MiB (36 paths, 1,601 recipes)". The recipes for what a root keeps
 /// go with it, so it can free more paths than it needs.
 fn frees_alone(h: &trek_core::analysis::Holder) -> String {
@@ -1535,6 +1542,28 @@ mod tests {
             .collect();
         let added = card.lines().find(|l| l.starts_with("added")).expect(&card);
         assert!(added.ends_with("just now"), "{added}");
+    }
+
+    #[test]
+    fn on_the_cleanup_page_a_generation_doesnt_offer_x() {
+        // Every way a generation's verdict can say what x does.
+        for (v, then) in [
+            (
+                "An old generation, kept so you can go back (c says how). x adds it to a cleanup.",
+                "An old generation, kept so you can go back (c says how).",
+            ),
+            (
+                "An old generation, kept so you can go back (c says how). x adds it to a cleanup, which asks for sudo.",
+                "An old generation, kept so you can go back (c says how).",
+            ),
+            (
+                "An old system generation, kept so you can go back. x adds it to a cleanup.",
+                "An old system generation, kept so you can go back.",
+            ),
+        ] {
+            assert_eq!(without_x(v).as_deref(), Some(then));
+        }
+        assert_eq!(without_x("Home Manager as it is now."), None);
     }
 
     #[test]
