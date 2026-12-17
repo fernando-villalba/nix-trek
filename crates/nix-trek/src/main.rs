@@ -1017,7 +1017,7 @@ fn ambiguous(q: &str, paths: &[String]) -> String {
 
 fn why(run: &Run, q: &str, all: bool) -> Result<ExitCode, ExitCode> {
     let l = run.load_with_roots()?;
-    let (id, r) = resolve(run, &l, q, "why")?;
+    let (id, r) = resolve(run, &l, q, why_command(all))?;
     let mut e = Explorer::new(&l.snapshot);
     let mut doc = report::why_doc(&l, &mut e, id);
     if all {
@@ -1035,6 +1035,14 @@ fn impact(run: &Run, q: &str) -> Result<ExitCode, ExitCode> {
     doc.resolution = r;
     run.print(&doc, || cli::impact(&l, id, &doc, &run.painter, run.plain));
     Ok(ExitCode::SUCCESS)
+}
+
+/// The command `why` answers, as a note to ask again would give it.
+fn why_command(all: bool) -> &'static str {
+    match all {
+        false => "why",
+        true => "why --all",
+    }
 }
 
 /// The command `needs` answers, as a note to ask again would give it.
@@ -1428,6 +1436,9 @@ mod tests {
             note.ends_with("nix-trek closure --build curl-8.20.0"),
             "{note}"
         );
+        // And `why --all`, with every route.
+        let note = output_note(&l, "curl", path, whole, why_command(true));
+        assert!(note.ends_with("nix-trek why --all curl-8.20.0"), "{note}");
     }
 
     #[test]
