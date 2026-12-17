@@ -1033,9 +1033,7 @@ fn impact(run: &Run, q: &str) -> Result<ExitCode, ExitCode> {
     let (id, r) = resolve(run, &l, q, "impact")?;
     let mut doc = report::impact_doc(&l, id);
     doc.resolution = r;
-    run.print(&doc, || {
-        cli::impact(&l, id, &doc.resolution, &run.painter, run.plain)
-    });
+    run.print(&doc, || cli::impact(&l, id, &doc, &run.painter, run.plain));
     Ok(ExitCode::SUCCESS)
 }
 
@@ -1067,17 +1065,7 @@ fn needs(run: &Run, q: &str, build: bool, all: bool) -> Result<ExitCode, ExitCod
     }
     let mut doc = report::closure_doc(&l, &mut e, id, all);
     doc.resolution = r;
-    run.print(&doc, || {
-        cli::closure(
-            &l,
-            &mut e,
-            id,
-            all,
-            &doc.resolution,
-            &run.painter,
-            run.plain,
-        )
-    });
+    run.print(&doc, || cli::closure(&doc, &run.painter, run.plain));
     Ok(ExitCode::SUCCESS)
 }
 

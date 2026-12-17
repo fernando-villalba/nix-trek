@@ -2089,15 +2089,14 @@ pub fn together(l: &Loaded, sh: &Sharing, p: &Painter, plain: bool) -> String {
     o
 }
 
-pub fn impact(l: &Loaded, id: u32, r: &report::Resolution, p: &Painter, plain: bool) -> String {
-    let d = report::impact_doc(l, id);
+pub fn impact(l: &Loaded, id: u32, d: &report::ImpactDoc, p: &Painter, plain: bool) -> String {
     let mut o = String::new();
     if plain {
         // The JSON's fields in its order; a line per entry of a list.
         let o = &mut o;
         field(o, "path", &[&d.path]);
         field(o, "name", &[&d.name]);
-        resolution_lines(o, r);
+        resolution_lines(o, &d.resolution);
         field(o, "size_bytes", &[d.size_bytes.to_string()]);
         field(o, "closure_bytes", &[d.closure_bytes.to_string()]);
         field(o, "closure_paths", &[d.closure_paths.to_string()]);
@@ -2617,23 +2616,14 @@ pub fn build(d: &report::BuildDoc, p: &Painter, plain: bool) -> String {
     o
 }
 
-/// `needs` (the first level) and `closure` (`all`: every level).
-pub fn closure(
-    l: &Loaded,
-    e: &mut trek_core::explore::Explorer,
-    id: u32,
-    all: bool,
-    r: &report::Resolution,
-    p: &Painter,
-    plain: bool,
-) -> String {
-    let d = report::closure_doc(l, e, id, all);
+/// `needs` (the first level) and `closure` (every level).
+pub fn closure(d: &report::ClosureDoc, p: &Painter, plain: bool) -> String {
     let mut o = String::new();
     if plain {
         let o = &mut o;
         field(o, "path", &[&d.path]);
         field(o, "name", &[&d.name]);
-        resolution_lines(o, r);
+        resolution_lines(o, &d.resolution);
         field(o, "size_bytes", &[d.size_bytes.to_string()]);
         field(o, "closure_bytes", &[d.closure_bytes.to_string()]);
         field(o, "closure_paths", &[d.closure_paths.to_string()]);
@@ -2748,11 +2738,6 @@ pub fn closure(
 
 #[cfg(test)]
 mod tests {
-    /// What a path, asked about as itself, resolves as.
-    const R: report::Resolution = report::Resolution {
-        resolved_from: None,
-        alternatives: Vec::new(),
-    };
     use super::*;
 
     #[test]
@@ -2898,11 +2883,11 @@ mod tests {
         let (recipe, result) = (at("hello-2.12.drv").unwrap(), at("hello-2.12").unwrap());
         for plain in [true, false] {
             assert!(
-                !impact(&l, recipe, &R, &p, plain).contains("came"),
+                !impact(&l, recipe, &report::impact_doc(&l, recipe), &p, plain).contains("came"),
                 "{plain}"
             );
             assert!(
-                impact(&l, result, &R, &p, plain).contains("came"),
+                impact(&l, result, &report::impact_doc(&l, result), &p, plain).contains("came"),
                 "{plain}"
             );
         }
@@ -2930,7 +2915,7 @@ mod tests {
             })
             .unwrap();
         let (i, w) = (
-            impact(&l, id, &R, &p, false),
+            impact(&l, id, &report::impact_doc(&l, id), &p, false),
             why(&report::why_doc(&l, &mut e, id), &p, false),
         );
         assert_eq!(heading(&i), heading(&w), "{i}\n{w}");
@@ -3004,7 +2989,7 @@ mod tests {
         for (text, doc) in [
             (status(&l, &p, true), json(report::status(&l))),
             (
-                impact(&l, id, &R, &p, true),
+                impact(&l, id, &report::impact_doc(&l, id), &p, true),
                 json(report::impact_doc(&l, id)),
             ),
             (
@@ -3016,7 +3001,7 @@ mod tests {
                 json(report::why_doc(&l, &mut e, id).with_all_routes(&l)),
             ),
             (
-                closure(&l, &mut e, id, true, &R, &p, true),
+                closure(&report::closure_doc(&l, &mut e, id, true), &p, true),
                 json(report::closure_doc(&l, &mut e, id, true)),
             ),
         ] {
