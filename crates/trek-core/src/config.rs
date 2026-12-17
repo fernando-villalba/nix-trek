@@ -752,7 +752,7 @@ pub(crate) fn kept_dir() -> Option<PathBuf> {
     let dir = crate::installed::cache_dir()?;
     let _ = std::fs::create_dir_all(&dir);
     let m = std::fs::symlink_metadata(&dir).ok()?;
-    let mine = m.is_dir() && m.uid() == crate::system::effective_uid() && m.mode() & 0o022 == 0;
+    let mine = m.is_dir() && crate::system::is_mine(&m) && m.mode() & 0o022 == 0;
     mine.then_some(dir)
 }
 
@@ -767,7 +767,7 @@ fn keep(config: &Config, kept: &Kept) {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
     // Nothing in your home owned by root.
-    if crate::system::effective_uid() == 0 {
+    if crate::system::is_root() {
         return;
     }
     let Some(path) = kept_file(config) else {

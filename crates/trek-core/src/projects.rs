@@ -134,8 +134,8 @@ fn folder(link: &str) -> String {
 /// `metadata` would follow), and every folder above belongs to you or root,
 /// and can't be written by others unless it's sticky like /tmp.
 pub fn removable(link: &str) -> bool {
+    use crate::system::is_mine;
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
-    let me = crate::system::effective_uid();
     let Some(parent) = Path::new(link).parent() else {
         return false;
     };
@@ -148,14 +148,14 @@ pub fn removable(link: &str) -> bool {
         std::fs::symlink_metadata(dir).is_ok_and(|m| {
             let mode = m.permissions().mode();
             let others_write = mode & 0o022 != 0 && mode & 0o1000 == 0;
-            m.is_dir() && (m.uid() == me || (!own && m.uid() == 0)) && !others_write
+            m.is_dir() && (is_mine(&m) || (!own && m.uid() == 0)) && !others_write
         })
     };
     // In a sticky folder (root's /tmp) only the link's owner can rename
     // or remove it, so a link of yours there stays yours.
     let sticky_and_mine = std::fs::symlink_metadata(parent).is_ok_and(|m| {
-        m.is_dir() && m.permissions().mode() & 0o1000 != 0 && (m.uid() == me || m.uid() == 0)
-    }) && std::fs::symlink_metadata(link).is_ok_and(|m| m.uid() == me);
+        m.is_dir() && m.permissions().mode() & 0o1000 != 0 && (is_mine(&m) || m.uid() == 0)
+    }) && std::fs::symlink_metadata(link).is_ok_and(|m| is_mine(&m));
     is_link_to_store(link)
         && !nix
         && plain

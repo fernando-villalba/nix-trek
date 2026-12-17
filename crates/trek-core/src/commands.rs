@@ -1349,9 +1349,7 @@ pub fn setting(
 /// What changing `path` takes: nothing more when it's yours, else sudo
 /// (`"sudo "`, and true: it needs root).
 fn as_owner(path: impl AsRef<std::path::Path>) -> (&'static str, bool) {
-    use std::os::unix::fs::MetadataExt;
-    let me = crate::system::effective_uid();
-    match std::fs::metadata(path).is_ok_and(|m| m.uid() == me) {
+    match crate::system::owns(path) {
         true => ("", false),
         false => ("sudo ", true),
     }

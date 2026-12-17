@@ -208,7 +208,6 @@ pub(crate) fn fetch_inputs(dir: &str) -> Result<(), String> {
 /// and that one repo trusted; Nix's own folder in it is a link to yours.
 /// Your settings themselves are left alone.
 pub(crate) fn trust_repo(c: &mut Command, dir: &str) {
-    use std::os::unix::fs::MetadataExt;
     let Ok(Some(mut top)) = folder(dir) else {
         return;
     };
@@ -217,9 +216,7 @@ pub(crate) fn trust_repo(c: &mut Command, dir: &str) {
             return;
         }
     }
-    let theirs = top
-        .metadata()
-        .is_ok_and(|m| m.uid() != crate::system::effective_uid());
+    let theirs = top.metadata().is_ok_and(|m| !crate::system::is_mine(&m));
     if !theirs {
         return;
     }

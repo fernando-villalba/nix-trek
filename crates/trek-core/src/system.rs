@@ -299,12 +299,11 @@ impl System {
     /// nix.conf and NIX_CONFIG, so its keep-* settings are what decide what
     /// is garbage; a trusted user's (`trusted-users`) count.
     fn gc_runs_in_daemon(&self) -> bool {
-        use std::os::unix::fs::MetadataExt;
         if self.is_root {
             return false;
         }
         match std::fs::metadata("/nix/var/nix/db") {
-            Ok(m) => m.uid() != effective_uid(),
+            Ok(m) => !is_mine(&m),
             Err(_) => true,
         }
     }
@@ -507,6 +506,18 @@ pub fn is_nixos() -> bool {
     Path::new("/etc/NIXOS").exists()
 }
 
+/// Whether this process's user owns the file `m` describes.
+pub(crate) fn is_mine(m: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    m.uid() == effective_uid()
+}
+
+/// Whether `path` is there and this process's user owns it (links
+/// followed).
+pub(crate) fn owns(path: impl AsRef<Path>) -> bool {
+    std::fs::metadata(path).is_ok_and(|m| is_mine(&m))
+}
+
 pub fn is_root() -> bool {
     effective_uid() == 0
 }
@@ -520,6 +531,18 @@ fn optimised(links: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_you_make_is_yours_and_what_isnt_there_is_not() {
+        let dir = std::env::temp_dir().join(format!("trek-owns-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(owns(&dir));
+        assert!(is_mine(&std::fs::metadata(&dir).unwrap()));
+        std::fs::remove_dir(&dir).unwrap();
+        assert!(!owns(&dir));
+        // `/` is root's: yours only when you are root.
+        assert_eq!(owns("/"), is_root());
+    }
 
     #[test]
     fn an_optimised_store_has_links() {

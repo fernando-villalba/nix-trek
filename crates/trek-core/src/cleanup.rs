@@ -146,11 +146,7 @@ pub fn access(root: &Root, ctx: &Context, is_root: bool) -> Access {
         }
         _ => {}
     }
-    use std::os::unix::fs::MetadataExt;
-    let mine = || {
-        let m = std::fs::metadata(dir);
-        ctx.read_links && m.is_ok_and(|m| m.uid() == crate::system::effective_uid())
-    };
+    let mine = || ctx.read_links && crate::system::owns(dir);
     if is_root || mine() {
         Access::Mine
     } else if rest.starts_with("per-user") && !rest.starts_with("per-user/root") {
@@ -641,9 +637,7 @@ const COLLECTING: &str = "collecting";
 /// Whether nix-trek may write its notes: root's files have no place in
 /// somebody's home (`sudo -E`).
 fn may_write_notes() -> bool {
-    use std::os::unix::fs::MetadataExt;
-    let home = std::env::var_os("HOME").and_then(|h| std::fs::metadata(h).ok());
-    home.is_some_and(|h| h.uid() == crate::system::effective_uid())
+    std::env::var_os("HOME").is_some_and(crate::system::owns)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
