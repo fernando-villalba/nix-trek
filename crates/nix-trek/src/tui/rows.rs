@@ -802,7 +802,11 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, at: usize) -> Line<'a> {
         Row::Gen(g) => generation_row(cx, g),
         Row::Link(Link::Cleanup) if *view == View::Space => space_clean_button(cx),
         Row::Link(link) => link_row(cx, link),
-        Row::Note(n) => Line::from(Span::styled(format!("  {n}"), t.muted())),
+        // An error can be long: it ends at a word, not at the edge.
+        Row::Note(n) => Line::from(Span::styled(
+            format!("  {}", super::find::cut(n, w.saturating_sub(2))),
+            t.muted(),
+        )),
         Row::Rebuilt(n) => {
             let fold = super::app::Fold::Rebuilt(n.clone());
             let open = cx.app.folds.contains(&fold);
@@ -1660,6 +1664,28 @@ mod tests {
         }
         // Its gap from the name stays.
         assert!(text(40).contains("hello-world  what it…"), "{}", text(40));
+    }
+
+    #[test]
+    fn a_long_note_ends_at_a_word() {
+        let d = trek_core::fixture::loaded();
+        let t = Theme::new(true, true);
+        let mut app = App::new_with(trek_core::fixture::loaded(), t);
+        let note = "couldn't get the list of nixpkgs: the connection was refused".to_string();
+        app.stack.last_mut().unwrap().rows = vec![Row::Note(note)];
+        let view = app.level().view.clone();
+        let cx = RowCtx {
+            t: &t,
+            app: &app,
+            d: &d,
+            view: &view,
+            w: 40,
+            have: None,
+            focus: None,
+            max: Biggest::default(),
+        };
+        let line = row_line(&cx, 0).to_string();
+        assert_eq!(line, "  couldn't get the list of nixpkgs: the…");
     }
 
     #[test]
