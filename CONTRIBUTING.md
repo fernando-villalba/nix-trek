@@ -40,7 +40,8 @@ example, nix-trek's garbage must be exactly what `nix-store --gc
 --print-dead` lists. The live tests it runs on your machine only read. The
 NixOS-only ones, which read a config and can add to the store, run only
 in a VM (below). CI runs `--quick` and the `nix build` on Linux and macOS,
-and the live-store tests on Linux.
+and the live-store tests on Linux. When GitHub has no Mac free, the macOS
+job never starts; the run stays green, with a warning to rerun it.
 
 ## A VM for the destructive parts
 

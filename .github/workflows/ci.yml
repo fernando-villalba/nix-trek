@@ -23,6 +23,11 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    # GitHub often has no Mac free: the job then ends "cancelled", "not
+    # acquired by Runner", having run nothing, and would turn the run red
+    # with nothing wrong in the code. macos-verdict below tells that apart
+    # from a real failure, which it keeps red.
+    continue-on-error: ${{ startsWith(matrix.os, 'macos') }}
     steps:
       - uses: actions/checkout@v4
       - uses: cachix/install-nix-action@v31
@@ -34,6 +39,35 @@ jobs:
       # The package as Nix builds it, with its tests, in the sandbox.
       - run: nix build --print-build-logs .#default
       - run: ./result/bin/nix-trek --version
+
+  macos-verdict:
+    # Red when the macOS check failed, green with a warning when it never
+    # got a runner.
+    needs: check
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      checks: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      JOB: check (macos-latest)
+    steps:
+      - run: |
+          set -euo pipefail
+          read -r id conclusion < <(gh api --paginate \
+            "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" \
+            -q ".jobs[] | select(.name == \"$JOB\") | \"\(.id) \(.conclusion)\"")
+          echo "$JOB: $conclusion"
+          [ "$conclusion" = success ] && exit 0
+          # A job's id is its check run's id.
+          if gh api "repos/$GITHUB_REPOSITORY/check-runs/$id/annotations" -q '.[].message' |
+              grep -q 'not acquired by Runner'; then
+            echo "::warning::$JOB got no runner (GitHub had no Mac free), so macOS wasn't checked: rerun it"
+            exit 0
+          fi
+          echo "::error::$JOB: $conclusion"
+          exit 1
 
   live-store:
     # nix-trek's answers against Nix's own on the runner's real store: the
