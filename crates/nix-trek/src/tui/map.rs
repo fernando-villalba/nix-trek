@@ -234,146 +234,135 @@ impl App {
                 timeline,
             });
         }
-        // What the cursor is on.
-        // A package in several paths (its manual, its libraries): all of
-        // them light up, not the one the row goes to.
-        let parts: Option<Vec<u32>> = match &row {
-            Some(Row::Package(r)) => self
-                .places
-                .get(r.place)
-                .and_then(|p| p.items.get(r.index))
-                .map(|i| i.paths.clone())
-                .filter(|paths| paths.len() > 1),
-            // A package that changed: all its paths. One of the system's,
-            // with what only it needs (chromium-unwrapped with chromium);
-            // else every path by its name.
-            Some(Row::Change(i, _)) => self.change(*i).map(|c| {
-                let pair = self.pair(&view);
-                let at = pair.map(|p| match c.new {
-                    Some(_) => p.target(&d, p.new),
-                    None => p.target(&d, p.old),
-                });
-                if view == View::Next {
-                    return super::update::now_paths(self, |n| n == c.name);
-                }
-                match at.filter(|_| !c.dependency) {
-                    Some(t) => trek_core::history::parts(s, t, &c.name),
-                    None => {
-                        let of =
-                            |p: &u32| trek_core::history::package(s.display_name(*p)).0 == c.name;
-                        (0..s.len() as u32).filter(of).collect()
+        // What the cursor is on: worked out when it moves, not each frame,
+        // as some of it walks the whole store.
+        if self.page_map.as_ref().is_some_and(|m| m.set_key != row) {
+            // A package in several paths (its manual, its libraries): all of
+            // them light up, not the one the row goes to.
+            let parts: Option<Vec<u32>> = match &row {
+                Some(Row::Package(r)) => self
+                    .places
+                    .get(r.place)
+                    .and_then(|p| p.items.get(r.index))
+                    .map(|i| i.paths.clone())
+                    .filter(|paths| paths.len() > 1),
+                // A package that changed: all its paths. One of the system's,
+                // with what only it needs (chromium-unwrapped with chromium);
+                // else every path by its name.
+                Some(Row::Change(i, _)) => self.change(*i).map(|c| {
+                    let pair = self.pair(&view);
+                    let at = pair.map(|p| match c.new {
+                        Some(_) => p.target(&d, p.new),
+                        None => p.target(&d, p.old),
+                    });
+                    if view == View::Next {
+                        return super::update::now_paths(self, |n| n == c.name);
                     }
-                }
-            }),
-            _ => None,
-        };
-        // Rows that stand for packages by name: "and 34 packages rebuilt
-        // at the same version", "▸ 38 more it needs", and what they list.
-        // Between generations, their paths that came (or went); in an
-        // update, the ones running now.
-        type Names = std::collections::BTreeSet<String>;
-        let one = |n: &str| -> Names { [n.to_string()].into() };
-        let named: Option<(Names, Vec<u32>)> = match &row {
-            Some(Row::Rebuilt(_)) => {
-                let names: Names = match view {
-                    View::Next => {
-                        let c = self.update.cost().and_then(|c| c.as_ref().ok());
-                        let whole = c.and_then(|c| c.whole.as_ref());
-                        match whole {
-                            Some(w) => Some(w.rebuilt_names.iter().cloned().collect()),
-                            None => c.map(|c| c.rebuilt_names.iter().cloned().collect()),
+                    match at.filter(|_| !c.dependency) {
+                        Some(t) => trek_core::history::parts(s, t, &c.name),
+                        None => {
+                            let of = |p: &u32| {
+                                trek_core::history::package(s.display_name(*p)).0 == c.name
+                            };
+                            (0..s.len() as u32).filter(of).collect()
                         }
                     }
-                    _ => self
-                        .compared_for(&view)
-                        .map(|c| c.preview.rebuilt_names.iter().cloned().collect()),
-                }
-                .unwrap_or_default();
-                Some((names, vec![]))
-            }
-            Some(Row::RebuiltOne(n)) => Some((one(n), vec![])),
-            Some(Row::Brings(i)) => self.change(*i).map(|c| {
-                let names = c.brought.iter().map(|b| b.name.clone()).collect();
-                let paths = c
-                    .brought
-                    .iter()
-                    .filter_map(|b| s.lookup(b.path.as_deref()?));
-                (names, paths.collect())
-            }),
-            Some(Row::Elsewhere) => self.shown_preview().map(|p| {
-                let all = &p.more;
-                let names = all.iter().map(|b| b.name.clone()).collect();
-                let paths = all.iter().filter_map(|b| s.lookup(b.path.as_deref()?));
-                (names, paths.collect())
-            }),
-            Some(Row::ElsewhereOne(j)) => self.elsewhere(*j).map(|b| {
-                let path = b.path.as_deref().and_then(|p| s.lookup(p));
-                (one(&b.name), path.into_iter().collect())
-            }),
-            Some(Row::Brought(i, j)) => self.change(*i).and_then(|c| c.brought.get(*j)).map(|b| {
-                let path = b.path.as_deref().and_then(|p| s.lookup(p));
-                (one(&b.name), path.into_iter().collect())
-            }),
-            _ => None,
-        };
-        let rebuilt: Option<Vec<u32>> = named.and_then(|(names, mut paths)| match view {
-            View::Next => Some(super::update::now_paths(self, |n| names.contains(n))),
-            View::Compare(..) | View::Diff(..) => self.compared_paths(&view).map(|(o, n)| {
-                let mut marks = trek_core::graph::Marks::new(s.len());
-                let mut seen = vec![0u8; s.len()];
-                marks.reach(&s.refs, &[o], |v| seen[v as usize] |= 1);
-                marks.reach(&s.refs, &[n], |v| seen[v as usize] |= 2);
-                for (p, &b) in seen.iter().enumerate() {
-                    let named =
-                        || names.contains(&trek_core::history::package(s.display_name(p as u32)).0);
-                    if (b == 1 || b == 2) && named() {
-                        paths.push(p as u32);
+                }),
+                _ => None,
+            };
+            // Rows that stand for packages by name: "and 34 packages rebuilt
+            // at the same version", "▸ 38 more it needs", and what they list.
+            // Between generations, their paths that came (or went); in an
+            // update, the ones running now.
+            type Names = std::collections::BTreeSet<String>;
+            let one = |n: &str| -> Names { [n.to_string()].into() };
+            let named: Option<(Names, Vec<u32>)> = match &row {
+                Some(Row::Rebuilt(_)) => {
+                    let names: Names = match view {
+                        View::Next => {
+                            let c = self.update.cost().and_then(|c| c.as_ref().ok());
+                            let whole = c.and_then(|c| c.whole.as_ref());
+                            match whole {
+                                Some(w) => Some(w.rebuilt_names.iter().cloned().collect()),
+                                None => c.map(|c| c.rebuilt_names.iter().cloned().collect()),
+                            }
+                        }
+                        _ => self
+                            .compared_for(&view)
+                            .map(|c| c.preview.rebuilt_names.iter().cloned().collect()),
                     }
+                    .unwrap_or_default();
+                    Some((names, vec![]))
                 }
-                paths.sort_unstable();
-                paths.dedup();
-                paths
-            }),
-            _ => None,
-        });
-        let called = match &row {
-            Some(Row::Package(r)) => self
-                .places
-                .get(r.place)
-                .and_then(|p| p.items.get(r.index))
-                .map(|i| format!("{} {}", i.name, i.version).trim_end().to_string()),
-            Some(Row::Change(i, _)) => self.change(*i).map(|c| c.name.clone()),
-            _ => None,
-        };
-        let m = self.page_map.as_mut()?;
-        m.parts = called.zip(parts.clone());
-        m.path = match (&view, sel) {
-            _ if follows || parts.is_some() => None,
-            (View::Space | View::AllRoots | View::Category(_) | View::Cleanup, _) => None,
-            // A recipe stands for what it made.
-            (View::Build(..), Some(p)) if build::is_recipe(s, p) => s
-                .drv_outputs
-                .iter()
-                .filter(|&&(r, _)| r == p)
-                .map(|&(_, o)| o)
-                .max_by_key(|&o| s.nar_size[o as usize]),
-            (_, sel) => sel,
-        };
-        if m.set_key != row {
+                Some(Row::RebuiltOne(n)) => Some((one(n), vec![])),
+                Some(Row::Brings(i)) => self.change(*i).map(|c| {
+                    let names = c.brought.iter().map(|b| b.name.clone()).collect();
+                    let paths = c
+                        .brought
+                        .iter()
+                        .filter_map(|b| s.lookup(b.path.as_deref()?));
+                    (names, paths.collect())
+                }),
+                Some(Row::Elsewhere) => self.shown_preview().map(|p| {
+                    let all = &p.more;
+                    let names = all.iter().map(|b| b.name.clone()).collect();
+                    let paths = all.iter().filter_map(|b| s.lookup(b.path.as_deref()?));
+                    (names, paths.collect())
+                }),
+                Some(Row::ElsewhereOne(j)) => self.elsewhere(*j).map(|b| {
+                    let path = b.path.as_deref().and_then(|p| s.lookup(p));
+                    (one(&b.name), path.into_iter().collect())
+                }),
+                Some(Row::Brought(i, j)) => {
+                    self.change(*i).and_then(|c| c.brought.get(*j)).map(|b| {
+                        let path = b.path.as_deref().and_then(|p| s.lookup(p));
+                        (one(&b.name), path.into_iter().collect())
+                    })
+                }
+                _ => None,
+            };
+            let rebuilt: Option<Vec<u32>> = named.and_then(|(names, mut paths)| match view {
+                View::Next => Some(super::update::now_paths(self, |n| names.contains(n))),
+                View::Compare(..) | View::Diff(..) => self.compared_paths(&view).map(|(o, n)| {
+                    let mut marks = trek_core::graph::Marks::new(s.len());
+                    let mut seen = vec![0u8; s.len()];
+                    marks.reach(&s.refs, &[o], |v| seen[v as usize] |= 1);
+                    marks.reach(&s.refs, &[n], |v| seen[v as usize] |= 2);
+                    for (p, &b) in seen.iter().enumerate() {
+                        let named = || {
+                            names.contains(&trek_core::history::package(s.display_name(p as u32)).0)
+                        };
+                        if (b == 1 || b == 2) && named() {
+                            paths.push(p as u32);
+                        }
+                    }
+                    paths.sort_unstable();
+                    paths.dedup();
+                    paths
+                }),
+                _ => None,
+            });
+            let called = match &row {
+                Some(Row::Package(r)) => self
+                    .places
+                    .get(r.place)
+                    .and_then(|p| p.items.get(r.index))
+                    .map(|i| format!("{} {}", i.name, i.version).trim_end().to_string()),
+                Some(Row::Change(i, _)) => self.change(*i).map(|c| c.name.clone()),
+                _ => None,
+            };
             // Everything a root keeps, shared or not.
             let keeps = |t: u32| -> Vec<bool> {
                 let mut v = vec![false; s.len()];
                 trek_core::graph::Marks::new(s.len()).reach(&a.gc, &[t], |p| v[p as usize] = true);
                 v
             };
-            m.set = match (&view, &row) {
+            let set = match (&view, &row) {
                 // A package of one path fades the rest too, as one of
                 // several does, its box drawn or among the small ones.
-                (View::Installed, Some(Row::Package(_))) if parts.is_none() => sel.map(|p| {
-                    let mut v = vec![false; s.len()];
-                    v[p as usize] = true;
-                    v
-                }),
+                (View::Installed, Some(Row::Package(_))) if parts.is_none() => {
+                    sel.map(|p| lit(s.len(), &[p]))
+                }
                 (
                     _,
                     Some(
@@ -384,20 +373,10 @@ impl App {
                         | Row::Elsewhere
                         | Row::ElsewhereOne(_),
                     ),
-                ) => rebuilt.map(|paths| {
-                    let mut v = vec![false; s.len()];
-                    for p in paths {
-                        v[p as usize] = true;
-                    }
-                    v
-                }),
-                (_, Some(Row::Package(_) | Row::Change(..))) => parts.map(|paths| {
-                    let mut v = vec![false; s.len()];
-                    for p in paths {
-                        v[p as usize] = true;
-                    }
-                    v
-                }),
+                ) => rebuilt.map(|paths| lit(s.len(), &paths)),
+                (_, Some(Row::Package(_) | Row::Change(..))) => {
+                    parts.as_deref().map(|paths| lit(s.len(), paths))
+                }
                 (View::Space, Some(Row::Bucket(b))) => {
                     Some(a.mask.iter().map(|&m| b.holds(m)).collect())
                 }
@@ -416,8 +395,24 @@ impl App {
                     .map(|sh| sh.group_of.iter().map(|x| x == g).collect()),
                 _ => None,
             };
+            let m = self.page_map.as_mut()?;
+            m.parts = called.zip(parts);
+            m.set = set;
             m.set_key = row;
         }
+        let m = self.page_map.as_mut()?;
+        m.path = match (&view, sel) {
+            _ if follows || m.parts.is_some() => None,
+            (View::Space | View::AllRoots | View::Category(_) | View::Cleanup, _) => None,
+            // A recipe stands for what it made.
+            (View::Build(..), Some(p)) if build::is_recipe(s, p) => s
+                .drv_outputs
+                .iter()
+                .filter(|&&(r, _)| r == p)
+                .map(|&(_, o)| o)
+                .max_by_key(|&o| s.nar_size[o as usize]),
+            (_, sel) => sel,
+        };
         self.page_map
             .as_ref()
             .filter(|m| m.groups.iter().any(|g| g.bytes > 0))
@@ -465,5 +460,43 @@ impl App {
             self.peek = Some(Peek { key, title, paths });
         }
         self.peek.as_ref()
+    }
+}
+
+/// `n` paths, only `paths` among them lit.
+fn lit(n: usize, paths: &[u32]) -> Vec<bool> {
+    let mut v = vec![false; n];
+    for &p in paths {
+        v[p as usize] = true;
+    }
+    v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::app::Tab;
+    use super::super::theme::Theme;
+    use super::*;
+
+    #[test]
+    fn the_map_lights_what_the_cursor_is_on_as_it_moves() {
+        let mut a = App::new_with(trek_core::fixture::loaded(), Theme::new(true, true));
+        a.rebuild_rows();
+        a.switch_tab(Tab::Installed);
+        let packages: Vec<usize> = (a.level().rows.iter().enumerate())
+            .filter(|(_, r)| matches!(r, Row::Package(_)))
+            .map(|(i, _)| i)
+            .collect();
+        assert!(packages.len() >= 2, "{packages:?}");
+        // Down the list and back up: each time, what is lit is the row's.
+        for &i in packages.iter().chain(packages.iter().rev()) {
+            a.move_to(i);
+            let sel = a.selected_path().unwrap();
+            for _ in 0..2 {
+                let set = a.page_map().and_then(|m| m.set.clone()).unwrap();
+                let on: Vec<u32> = (0..set.len() as u32).filter(|&p| set[p as usize]).collect();
+                assert!(on.contains(&sel), "row {i}: {on:?} without {sel}");
+            }
+        }
     }
 }
