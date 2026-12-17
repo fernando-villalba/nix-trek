@@ -752,7 +752,7 @@ pub struct Yours {
 pub fn yours(sys: &System) -> Yours {
     match profile_add(sys) {
         Some(add) => Yours {
-            add: format!("nix profile {add} nixpkgs#NAME"),
+            add: format!("nix profile {add} 'nixpkgs#NAME'"),
             remove: "nix profile remove NAME".into(),
             back: "nix profile rollback".into(),
             old: false,
@@ -828,10 +828,8 @@ pub fn ways(
         true => ("NIXPKGS_ALLOW_UNFREE=1 ", " --impure"),
         false => ("", ""),
     };
-    let from = match quote(attr) {
-        q if q == attr => format!("nixpkgs#{attr}"),
-        _ => quote(&format!("nixpkgs#{attr}")),
-    };
+    // Quoted: with zsh's extendedglob, `#` is a glob operator.
+    let from = quote(&format!("nixpkgs#{attr}"));
     let old_attr = quote(attr);
     let mut out = Vec::new();
     let mut add = |group, kind, changes, shown: Shown| {
@@ -1810,12 +1808,12 @@ mod tests {
         s.nixos = true;
         let add = |s: &System| yours(s).add;
         s.nix_version = Some("2.31.5".into());
-        assert_eq!(add(&s), "nix profile add nixpkgs#NAME");
+        assert_eq!(add(&s), "nix profile add 'nixpkgs#NAME'");
         s.nix_version = Some("2.28.4".into());
-        assert_eq!(add(&s), "nix profile install nixpkgs#NAME");
+        assert_eq!(add(&s), "nix profile install 'nixpkgs#NAME'");
         // Lix.
         s.nix_version = Some("2.94.2".into());
-        assert_eq!(add(&s), "nix profile install nixpkgs#NAME");
+        assert_eq!(add(&s), "nix profile install 'nixpkgs#NAME'");
         s.flakes_enabled = false;
         let y = yours(&s);
         assert!(y.old);
@@ -2222,9 +2220,9 @@ mod tests {
         assert_eq!(
             all(&s, "ripgrep", Some("rg")),
             [
-                "nix run nixpkgs#ripgrep",
-                "nix shell nixpkgs#ripgrep",
-                "nix profile add nixpkgs#ripgrep",
+                "nix run 'nixpkgs#ripgrep'",
+                "nix shell 'nixpkgs#ripgrep'",
+                "nix profile add 'nixpkgs#ripgrep'",
                 "environment.systemPackages = [ pkgs.ripgrep ];",
                 "home.packages = [ pkgs.ripgrep ];",
             ]
@@ -2240,27 +2238,30 @@ mod tests {
         // Not the main command: name it.
         assert_eq!(
             all(&s, "postgresql", Some("pg_isready"))[0],
-            "nix shell nixpkgs#postgresql --command pg_isready"
+            "nix shell 'nixpkgs#postgresql' --command pg_isready"
         );
         // A library has nothing to run.
         assert!(all(&s, "requests", None)[0].starts_with("nix shell"));
         // Nor has a set of tools none of which is the point of it.
-        assert_eq!(all(&s, "e2fsprogs", None)[0], "nix shell nixpkgs#e2fsprogs");
+        assert_eq!(
+            all(&s, "e2fsprogs", None)[0],
+            "nix shell 'nixpkgs#e2fsprogs'"
+        );
         // One called like the package is.
         assert_eq!(
             all(&s, "vimpager", None)[0],
-            "nix shell nixpkgs#vimpager --command vimpager"
+            "nix shell 'nixpkgs#vimpager' --command vimpager"
         );
         let free = all(&s, "vscode", None);
         assert_eq!(
             free[0],
-            "NIXPKGS_ALLOW_UNFREE=1 nix run --impure nixpkgs#vscode"
+            "NIXPKGS_ALLOW_UNFREE=1 nix run --impure 'nixpkgs#vscode'"
         );
         // An older Nix, and one without flakes.
         s.nix_version = Some("2.24.1".into());
         assert_eq!(
             all(&s, "rg", None)[2],
-            "nix profile install nixpkgs#ripgrep"
+            "nix profile install 'nixpkgs#ripgrep'"
         );
         s.flakes_enabled = false;
         assert_eq!(

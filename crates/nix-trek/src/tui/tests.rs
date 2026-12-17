@@ -1111,7 +1111,7 @@ fn search_finds_a_command_in_nixpkgs_and_how_to_get_it() {
         "○ postgresql 18.7",
         "has the command pg_isready",
         "how to get postgresql",
-        "nix shell nixpkgs#postgresql --command pg_isready",
+        "nix shell 'nixpkgs#postgresql' --command pg_isready",
         "environment.systemPackages = [ pkgs.postgresql ];",
         "not installed here",
     ] {
@@ -5033,7 +5033,7 @@ fn help_gives_the_commands_this_machine_takes() {
     let mut a = app();
     let s = help_opened(&mut a, '2');
     assert!(
-        s.contains("Just for you: nix profile add nixpkgs#NAME"),
+        s.contains("Just for you: nix profile add 'nixpkgs#NAME'"),
         "{s}"
     );
     assert!(s.contains("run: sudo nixos-rebuild switch"), "{s}");

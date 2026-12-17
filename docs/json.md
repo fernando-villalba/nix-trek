@@ -473,7 +473,7 @@ What matches in the store and in nixpkgs, at most 50 of each.
       "command": "pg_isready", "commands": ["psql", "pg_dump", "pg_isready"],
       "here": false, "unfree": false, "broken": false, "insecure": false, "unsupported": false,
       "install": [
-        {"kind": "shell", "how": "try it, without installing", "command": "nix shell nixpkgs#postgresql"}
+        {"kind": "shell", "how": "try it, without installing", "command": "nix shell 'nixpkgs#postgresql'"}
       ]
     }
   ],
