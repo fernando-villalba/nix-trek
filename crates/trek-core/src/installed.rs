@@ -1392,7 +1392,7 @@ fn items(s: &Snapshot, preds: &Csr, target: u32) -> Vec<Item> {
     let manual = |p: u32| crate::history::manual(s.display_name(p));
     by.into_iter()
         .map(|(name, (versions, paths))| {
-            let mut version = versions.into_iter().collect::<Vec<_>>().join(", ");
+            let mut version = crate::history::versions_list(versions.iter().map(String::as_str));
             let wraps = match version.is_empty() {
                 true => wrapped(s, &name, &paths),
                 false => None,
@@ -1801,6 +1801,31 @@ mod tests {
         assert_eq!(all.len(), 1);
         let path = all[0].path.map(|p| s.display_name(p));
         assert_eq!(path, Some("curl-8.20.0-bin"));
+    }
+
+    #[test]
+    fn a_packages_versions_go_oldest_first() {
+        use crate::store::RawPath;
+        let name = |c: char, n: &str| format!("{}-{n}", c.to_string().repeat(32));
+        let raw = |c: char, n: &str, size: u64, refs: &[(char, &str)]| RawPath {
+            came_from: Default::default(),
+            name: name(c, n),
+            nar_size: size,
+            registration_time: 0,
+            deriver: None,
+            references: refs.iter().map(|(c, n)| name(*c, n)).collect(),
+        };
+        let s = Snapshot::from_raw(
+            vec![
+                raw('p', "profile", 1, &[('a', "vim-10.1"), ('b', "vim-9.2")]),
+                raw('a', "vim-10.1", 100, &[]),
+                raw('b', "vim-9.2", 100, &[]),
+            ],
+            &[],
+        );
+        let profile = s.lookup(&name('p', "profile")).unwrap();
+        let all = items(&s, s.preds(), profile);
+        assert_eq!(all[0].version, "9.2, 10.1");
     }
 
     #[test]

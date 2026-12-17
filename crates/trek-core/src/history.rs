@@ -273,6 +273,66 @@ fn terminfo_manual(name: &str, n: &str, has: impl Fn(&str) -> bool) -> Option<St
     has(&with).then_some(with)
 }
 
+/// Two versions in Nix's order (`builtins.compareVersions`): "3.9.1"
+/// before "3.12.8", "1.0pre1" before "1.0". Each is split into numbers
+/// and words at `.` and `-`; numbers compare as numbers and come after
+/// words, but "pre" comes before anything.
+pub fn compare_versions(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering::*;
+    fn parts(s: &str) -> impl Iterator<Item = &str> {
+        let mut rest = s;
+        std::iter::from_fn(move || {
+            rest = rest.trim_start_matches(['.', '-']);
+            let first = rest.chars().next()?;
+            let digit = first.is_ascii_digit();
+            let end = rest
+                .find(|c: char| c.is_ascii_digit() != digit || (!digit && matches!(c, '.' | '-')))
+                .unwrap_or(rest.len());
+            let (part, after) = rest.split_at(end);
+            rest = after;
+            Some(part)
+        })
+    }
+    let number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    // Numbers of any length: by their digits, leading zeros aside.
+    let numbers = |x: &str, y: &str| {
+        let (x, y) = (x.trim_start_matches('0'), y.trim_start_matches('0'));
+        x.len().cmp(&y.len()).then(x.cmp(y))
+    };
+    let less = |x: &str, y: &str| match (number(x), number(y)) {
+        (true, true) => numbers(x, y) == Less,
+        _ if x.is_empty() && number(y) => true,
+        _ if x == "pre" && y != "pre" => true,
+        _ if y == "pre" => false,
+        (true, _) => false,
+        (_, true) => true,
+        _ => x < y,
+    };
+    let (mut x, mut y) = (parts(a), parts(b));
+    loop {
+        match (x.next(), y.next()) {
+            (None, None) => return Equal,
+            (p, q) => {
+                let (p, q) = (p.unwrap_or(""), q.unwrap_or(""));
+                if less(p, q) {
+                    return Less;
+                }
+                if less(q, p) {
+                    return Greater;
+                }
+            }
+        }
+    }
+}
+
+/// Versions as a list, in version order, oldest first: "3.9.1, 3.12.8".
+pub fn versions_list<'a>(versions: impl IntoIterator<Item = &'a str>) -> String {
+    let mut v: Vec<&str> = versions.into_iter().filter(|v| !v.is_empty()).collect();
+    v.sort_by(|a, b| compare_versions(a, b).then(a.cmp(b)));
+    v.dedup();
+    v.join(", ")
+}
+
 /// `jq-1.8.1-bin` → `("jq", "1.8.1")`. A package split over several outputs
 /// (its manual, its libraries) is still one package, but for its terminal
 /// description: `ghostty-1.3.1-terminfo` → `("ghostty terminfo", "1.3.1")`.
@@ -459,7 +519,7 @@ pub fn change_of(
     let mut c = Change::default();
     // What only each package needs, that changed, by name.
     let mut alone: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    let list = |v: &BTreeSet<String>| v.iter().cloned().collect::<Vec<_>>().join(", ");
+    let list = |v: &BTreeSet<String>| versions_list(v.iter().map(String::as_str));
     for (name, (now, _)) in &b {
         match a.get(name) {
             None => c.added.push(name.clone()),
@@ -625,10 +685,7 @@ fn changes_between(
         }
     }
     type Entry<'n> = (BTreeSet<&'n str>, BTreeSet<u32>);
-    let list = |v: Option<&Entry>| {
-        let v = v.into_iter().flat_map(|v| &v.0).filter(|s| !s.is_empty());
-        v.copied().collect::<Vec<_>>().join(", ")
-    };
+    let list = |v: Option<&Entry>| versions_list(v.into_iter().flat_map(|v| v.0.iter().copied()));
     let [a, b] = &sides;
     // Which package alone needs each path: worked out for a side only
     // when something under a package changed there.
@@ -1378,6 +1435,60 @@ mod tests {
             &snap,
             id('g', "home-manager-generation")
         ));
+    }
+
+    #[test]
+    fn versions_are_in_nixs_order() {
+        use std::cmp::Ordering::*;
+        for (a, b) in [
+            ("3.9.1", "3.12.8"),
+            ("9.2", "10.1"),
+            ("1.0pre1", "1.0"),
+            ("1.0", "1.0.1"),
+            ("2.3a", "2.3.1"),
+            ("1.2", "1.10"),
+            ("20240101", "100000000000000000000000"),
+        ] {
+            assert_eq!(compare_versions(a, b), Less, "{a} {b}");
+            assert_eq!(compare_versions(b, a), Greater, "{b} {a}");
+        }
+        assert_eq!(compare_versions("1.02", "1.2"), Equal);
+        assert_eq!(
+            versions_list(["3.12.8", "", "3.9.1", "3.12.8"]),
+            "3.9.1, 3.12.8"
+        );
+    }
+
+    #[test]
+    fn a_change_lists_several_versions_oldest_first() {
+        let snap = Snapshot::from_raw(
+            vec![
+                raw(
+                    'u',
+                    "user-environment",
+                    &[('a', "python3-3.12.8"), ('b', "python3-3.9.1")],
+                ),
+                raw(
+                    'v',
+                    "user-environment",
+                    &[('a', "python3-3.12.8"), ('c', "python3-3.10.2")],
+                ),
+                raw('a', "python3-3.12.8", &[]),
+                raw('b', "python3-3.9.1", &[]),
+                raw('c', "python3-3.10.2", &[]),
+            ],
+            &[],
+        );
+        let id = |c: char| snap.lookup(&name(c, "user-environment")).unwrap();
+        let mut marks = Marks::new(snap.len());
+        let names = PackageNames::new(&snap);
+        let c = change(&snap, &mut marks, &names, id('u'), id('v'), false);
+        let want = (
+            "python3".to_string(),
+            "3.9.1, 3.12.8".to_string(),
+            "3.10.2, 3.12.8".to_string(),
+        );
+        assert_eq!(c.updated, [want]);
     }
 
     #[test]

@@ -1505,10 +1505,7 @@ pub(crate) fn compare(now: &Look, next: &Look, origins: Option<&Origins>) -> Pre
     };
     let (old, new) = (by_name(now), by_name(next));
     let text = |v: Option<&BTreeSet<String>>| {
-        v.map(|v| {
-            let known: Vec<&str> = v.iter().map(|s| s.as_str()).filter(|s| shown(s)).collect();
-            known.join(", ")
-        })
+        v.map(|v| crate::history::versions_list(v.iter().map(|s| s.as_str()).filter(|s| shown(s))))
     };
     let all = || [now, next].into_iter().flat_map(|l| &l.user_packages);
     let others = crate::history::not_manuals(all().map(|p| p.as_str()));

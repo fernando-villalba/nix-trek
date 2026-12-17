@@ -446,6 +446,7 @@ has Nix evaluate your config (a few seconds, nothing is built);
 | `groups[].kind` | `not_applied`, `config`, `yours`, `user`, `modules`, `gone`, `nixos`, `system` (who asked isn't known) or `others` |
 | `packages[]` | by name, ignoring case (the text lists them biggest first) |
 | `packages[].path` | the store path that stands for it; `null` when not installed yet |
+| `packages[].version` | its version; several, comma-separated, in Nix's version order, oldest first (`3.9.1, 3.12.8`, as `builtins.compareVersions` sorts them); empty when its name has none |
 | `packages[].bytes` | all its own paths, manuals included; not what it needs |
 | `packages[].takes_bytes` | with what only it needs: what the system would be rid of without it |
 | `packages[].paths` | every store path `bytes` counts: `path` and its manuals, each a path of its own |
@@ -541,7 +542,7 @@ it would take.
 | `targets[].kind` | `flake` (every input of your flake at its newest, as `nix flake update` would; for a flake, in place of `latest`), `latest` (of what you follow), `release` (a newer NixOS), `unstable` or `rebuild` |
 | `previewed`, `preview` | `null` when there was nothing to preview |
 | `outcome` | what the preview comes to: `would_not_build` (`problems` says why), `nothing` (a rebuild gives what is running, or an update the same packages), `listed` (what would change is listed) or `unnamed` (the system would change, but in nothing nix-trek can name: a user, a group or a startup script, say); `null` with no preview |
-| `changes[].old`, `.new` | `null`: not there before, or gone after. Both `""`: it has no version, but what it's made of changes (a wrapper or a script your config lists) |
+| `changes[].old`, `.new` | its versions; several, comma-separated, oldest first in Nix's version order (`3.9.1, 3.12.8`). `null`: not there before, or gone after. Both `""`: it has no version, but what it's made of changes (a wrapper or a script your config lists) |
 | `preview.old_version`, `.new_version` | NixOS's version before and after, as `nixos-version` prints it: with `--rebuild` that's the system's label, which starts with any `system.nixos.tags` (`lxc-25.11…`) |
 | `preview.machine` | which of a flake's machines it is about; `null` with channels |
 | `changes[].origin` | what asks for it, as in `installed`; `null` when that isn't known |
