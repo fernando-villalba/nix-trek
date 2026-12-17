@@ -1250,7 +1250,7 @@ fn still_links(step: &Step) -> Result<Step, String> {
 /// `deleting '/nix/store/abc-hello'` → `abc-hello`.
 fn deleting(line: &str) -> Option<&str> {
     let path = line.strip_prefix("deleting ")?.trim_matches(['\'', '"']);
-    path.strip_prefix("/nix/store/")
+    crate::store::in_store(path)
 }
 
 #[cfg(test)]

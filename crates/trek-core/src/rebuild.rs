@@ -12,9 +12,9 @@ use std::process::{Command, Stdio};
 use serde::{Deserialize, Serialize};
 
 use crate::history::{is_package_name, package};
-use crate::installed::{Config, Origin, Origins, base};
+use crate::installed::{Config, Origin, Origins};
 use crate::roots::printable;
-use crate::store::name_of;
+use crate::store::{base_name_of, name_of};
 use crate::update::{Check, Look, Preview, Target, compare, look};
 
 /// What a rebuild would change besides packages.
@@ -319,7 +319,7 @@ fn linked(path: &str, links: &[String]) -> bool {
 /// Store paths, or names, as names; only those of packages.
 fn package_names(paths: &[String]) -> Vec<String> {
     let names = paths.iter().map(|p| match p.starts_with("/nix/store/") {
-        true => (name_of(base(p)), base(p).get(..8)),
+        true => (name_of(base_name_of(p)), base_name_of(p).get(..8)),
         false => (p.as_str(), None),
     });
     // One without a version, such as a wrapper made with symlinkJoin, is
@@ -357,7 +357,7 @@ fn running() -> Result<Look, String> {
 fn packages_in(env: &Path) -> Result<Vec<String>, String> {
     let mut out = Vec::new();
     for p in references(env)? {
-        match name_of(base(&p)) == "home-manager-path" {
+        match name_of(base_name_of(&p)) == "home-manager-path" {
             true => out.extend(references(Path::new(&p))?),
             false => out.push(p),
         }
@@ -387,7 +387,7 @@ pub(crate) fn kernel_and_people(
 ) {
     let kernel = std::fs::canonicalize(sys.join("kernel")).ok();
     let kernel = kernel.as_deref().and_then(Path::to_str);
-    out.kernel = kernel.map(|k| package(name_of(base(k))).1);
+    out.kernel = kernel.map(|k| package(name_of(base_name_of(k))).1);
     let version = std::fs::read_to_string(sys.join("nixos-version"));
     out.version = version.unwrap_or_default().trim().into();
     let users = std::fs::read_dir(sys.join("etc/profiles/per-user"));
@@ -437,8 +437,8 @@ fn read_units(dir: &Path, w: &mut Whole) {
         // Directly, or through a unit NixOS made of it.
         if std::fs::canonicalize(&link).is_ok_and(|c| c == Path::new(OFF)) {
             out.insert(name, OFF.into());
-        } else if to.starts_with("/nix/store/") && name_of(base(&to)).starts_with("unit-") {
-            out.insert(name, format!("/nix/store/{}", base(&to)));
+        } else if to.starts_with("/nix/store/") && name_of(base_name_of(&to)).starts_with("unit-") {
+            out.insert(name, format!("/nix/store/{}", base_name_of(&to)));
         } else {
             let file = || std::fs::read_to_string(&link).unwrap_or_default();
             if name.ends_with(".service") && unstoppable(&file()) {

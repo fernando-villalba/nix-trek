@@ -7,10 +7,10 @@ use std::process::Command;
 
 use serde::Serialize;
 
-use crate::installed::{Config, base};
+use crate::installed::Config;
 use crate::load::Loaded;
 use crate::roots::{Category, printable};
-use crate::store::name_of;
+use crate::store::{base_name_of, name_of};
 use crate::update::{Check, Kind, Target};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -162,7 +162,7 @@ pub fn cost(
         ..Cost::default()
     };
     for drv in &plan.built {
-        let name = || printable(name_of(base(drv)).trim_end_matches(".drv"));
+        let name = || printable(name_of(base_name_of(drv)).trim_end_matches(".drv"));
         match what_kind(&recipe(drv)) {
             Work::Compile => c.compile.push(name()),
             Work::Download => c.sources.push(name()),
@@ -201,7 +201,7 @@ fn whole(
     use std::collections::{BTreeMap, VecDeque};
     let s = &here.snapshot;
     let running = s.lookup(here.system.current_system.as_deref()?)?;
-    let base = |p: &str| p.trim_start_matches("/nix/store/").to_string();
+    let base = |p: &str| base_name_of(p).to_string();
     // What would be built: each output, and what its recipe names.
     let mut built: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut systems = Vec::new();
@@ -500,7 +500,7 @@ fn cached(paths: &[String]) -> std::collections::BTreeMap<String, (u64, Vec<Stri
         return out;
     }
     let caches = substituters();
-    let base = |p: &str| p.trim_start_matches("/nix/store/").to_string();
+    let base = |p: &str| base_name_of(p).to_string();
     for cache in caches.split_whitespace() {
         let left: Vec<&String> = paths
             .iter()
@@ -569,8 +569,12 @@ fn arriving(here: &Loaded, plan: &Plan) -> (Vec<crate::update::Change>, Vec<Stri
     let mut new: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     // What is fetched has a path to show; what is built, only once it is.
     let mut paths: BTreeMap<String, String> = BTreeMap::new();
-    let built = (plan.built.iter()).map(|d| (name_of(base(d)).trim_end_matches(".drv"), None));
-    let fetched = plan.fetched.iter().map(|p| (name_of(base(p)), Some(p)));
+    let built =
+        (plan.built.iter()).map(|d| (name_of(base_name_of(d)).trim_end_matches(".drv"), None));
+    let fetched = plan
+        .fetched
+        .iter()
+        .map(|p| (name_of(base_name_of(p)), Some(p)));
     for (name, path) in built.chain(fetched) {
         let (n, v) = crate::history::package(name);
         if !v.is_empty() {
@@ -743,7 +747,7 @@ struct Old {
 fn replaced(here: &Loaded, fetched: &[String]) -> Old {
     let new: BTreeSet<String> = fetched
         .iter()
-        .map(|p| unversioned(name_of(base(p))))
+        .map(|p| unversioned(name_of(base_name_of(p))))
         .collect();
     let system = Category::SystemGenerations.bit();
     let running = Category::RunningPrograms.bit();

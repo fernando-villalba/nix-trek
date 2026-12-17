@@ -16,7 +16,7 @@ use crate::graph::{Csr, dominators_from};
 use crate::history::{environment, history_current, package, package_paths};
 use crate::load::Loaded;
 use crate::roots::{Context, printable, tilde};
-use crate::store::Snapshot;
+use crate::store::{Snapshot, base_name_of};
 
 // --- who asked --------------------------------------------------------------
 
@@ -289,11 +289,6 @@ pub(crate) fn file_of(name: &str) -> String {
     }
 }
 
-pub(crate) fn base(path: &str) -> &str {
-    let p = path.strip_prefix("/nix/store/").unwrap_or(path);
-    p.split('/').next().unwrap_or(p)
-}
-
 /// Whether `text` has `name` as a whole word of Nix (`pkgs.hello`, but
 /// not `hello-world`).
 fn names(text: &str, name: &str) -> bool {
@@ -308,7 +303,7 @@ fn names(text: &str, name: &str) -> bool {
 
 /// The package a store path belongs to.
 fn package_of(path: &str) -> String {
-    let b = base(path);
+    let b = base_name_of(path);
     package(crate::store::name_of(b)).0
 }
 
@@ -377,7 +372,7 @@ impl Evaluated {
         let copy = |source: &str| {
             let (dir, rest) = file.strip_prefix("/nix/store/")?.split_once('/')?;
             let (_, of) = dir.split_once('-')?;
-            (of == base(source)).then(|| rest.to_string())
+            (of == base_name_of(source)).then(|| rest.to_string())
         };
         if let Some(file) = self
             .source
@@ -515,7 +510,7 @@ impl Evaluated {
             }
         }
         Origins {
-            system_path: base(&self.system_path).into(),
+            system_path: base_name_of(&self.system_path).into(),
             by,
             no_switches: None,
             users,
@@ -1597,7 +1592,7 @@ fn user_packages(l: &Loaded) -> Vec<(String, u32)> {
         .filter_map(|e| {
             let user = printable(&e.file_name().to_string_lossy());
             let target = std::fs::canonicalize(e.path()).ok()?;
-            let id = l.snapshot.lookup(base(target.to_str()?))?;
+            let id = l.snapshot.lookup(base_name_of(target.to_str()?))?;
             Some((user, id))
         })
         .collect();
@@ -1976,7 +1971,11 @@ mod tests {
     fn a_copy_of_your_flake_is_yours() {
         let e = evaluated();
         // snowfall-lib reads a copy of it, named after it.
-        let copy = format!("/nix/store/{}-{}", "b".repeat(32), base(&p("source")));
+        let copy = format!(
+            "/nix/store/{}-{}",
+            "b".repeat(32),
+            base_name_of(&p("source"))
+        );
         let file = format!("{copy}/systems/fir.nix");
         assert_eq!(
             e.whose(&file),
@@ -1988,7 +1987,7 @@ mod tests {
         let other = format!(
             "/nix/store/{}-{}/x.nix",
             "b".repeat(32),
-            base(&p("other-source"))
+            base_name_of(&p("other-source"))
         );
         assert!(matches!(e.whose(&other), Origin::Module { .. }));
     }

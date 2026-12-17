@@ -592,12 +592,7 @@ fn tilde_raw(path: &str, ctx: &Context) -> String {
 impl Root {
     /// The held store path's name without its hash: `nix-2.35.4`.
     pub fn target_name(&self) -> &str {
-        let base = self
-            .target
-            .strip_prefix("/nix/store/")
-            .unwrap_or(&self.target);
-        let base = base.split('/').next().unwrap_or(base);
-        crate::store::name_of(base)
+        crate::store::name_of(crate::store::base_name_of(&self.target))
     }
 
     /// A short human description: "system, generation 3".

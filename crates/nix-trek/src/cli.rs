@@ -177,9 +177,7 @@ fn apart<'a>(rows: impl Iterator<Item = (&'a str, &'a str)> + Clone) -> Vec<Stri
         *seen.entry(name).or_default() += 1;
     }
     rows.map(|(name, path)| {
-        let hash = path
-            .strip_prefix("/nix/store/")
-            .map(trek_core::store::hash_start);
+        let hash = trek_core::store::in_store(path).map(trek_core::store::hash_start);
         trek_core::store::twin_label(name, hash.filter(|h| seen[name] > 1 && !h.is_empty()))
     })
     .collect()

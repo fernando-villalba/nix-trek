@@ -95,6 +95,19 @@ impl Default for LoadOptions {
     }
 }
 
+/// The base name of a path in the store, `<hash>-<name>`:
+/// `/nix/store/abc…-bash/bin/sh` → `abc…-bash`. `None` outside the store.
+pub fn in_store(path: &str) -> Option<&str> {
+    let rest = path.strip_prefix(STORE_DIR)?.strip_prefix('/')?;
+    rest.split('/').next()
+}
+
+/// A path's base name: `in_store`'s, or for one already without the store's
+/// folder (`abc…-bash/bin/sh`), its first part.
+pub fn base_name_of(path: &str) -> &str {
+    in_store(path).unwrap_or_else(|| path.split('/').next().unwrap_or(path))
+}
+
 /// A store path's name without the hash: `abc…-hello-2.12` → `hello-2.12`.
 pub fn name_of(base: &str) -> &str {
     base.get(33..).unwrap_or(base)
@@ -411,11 +424,7 @@ impl Snapshot {
     /// Finds the store path containing `path`, which may be a full path, a
     /// path inside a store path (`/nix/store/…-bash/bin/sh`) or a base name.
     pub fn lookup(&self, path: &str) -> Option<u32> {
-        let rest = path
-            .strip_prefix(STORE_DIR)
-            .map(|r| r.trim_start_matches('/'))
-            .unwrap_or(path);
-        let hash = rest.as_bytes().get(..32)?;
+        let hash = base_name_of(path).as_bytes().get(..32)?;
         self.by_hash.get(<&[u8; 32]>::try_from(hash).ok()?).copied()
     }
 
@@ -582,12 +591,6 @@ fn hash_of(base: &str) -> Option<[u8; 32]> {
     base.as_bytes().get(..32)?.try_into().ok()
 }
 
-fn base_of(path: &str) -> &str {
-    path.strip_prefix(STORE_DIR)
-        .map(|r| r.trim_start_matches('/'))
-        .unwrap_or(path)
-}
-
 /// Why a database couldn't be read.
 #[derive(Debug)]
 enum ReadError {
@@ -669,7 +672,7 @@ fn read_database(conn: &rusqlite::Connection) -> Result<Snapshot, ReadError> {
             let ca = row.get_ref(7)?.as_str_or_null()?;
             let came_from = CameFrom::new(built, signature, ca.is_some_and(|c| !c.is_empty()));
             let index = s.push_path(
-                base_of(path),
+                base_name_of(path),
                 nar.unwrap_or(0).max(0) as u64,
                 reg.unwrap_or(0),
                 came_from,
@@ -678,7 +681,7 @@ fn read_database(conn: &rusqlite::Connection) -> Result<Snapshot, ReadError> {
                 id_to_index.resize(id + 1, NONE);
             }
             id_to_index[id] = index;
-            deriver_hash.push(deriver.and_then(|d| hash_of(base_of(d))));
+            deriver_hash.push(deriver.and_then(|d| hash_of(base_name_of(d))));
         }
     }
     s.deriver = deriver_hash
@@ -745,7 +748,7 @@ pub fn parse_path_info_json(bytes: &[u8]) -> Result<Vec<RawPath>, String> {
                 signature.as_deref(),
                 obj.get("ca").is_some_and(|c| !c.is_null()),
             ),
-            name: base_of(name).to_string(),
+            name: base_name_of(name).to_string(),
             nar_size: obj.get("narSize").and_then(Value::as_u64).unwrap_or(0),
             registration_time: obj
                 .get("registrationTime")
@@ -754,14 +757,14 @@ pub fn parse_path_info_json(bytes: &[u8]) -> Result<Vec<RawPath>, String> {
             deriver: obj
                 .get("deriver")
                 .and_then(Value::as_str)
-                .map(|d| base_of(d).to_string()),
+                .map(|d| base_name_of(d).to_string()),
             references: obj
                 .get("references")
                 .and_then(Value::as_array)
                 .map(|a| {
                     a.iter()
                         .filter_map(Value::as_str)
-                        .map(|r| base_of(r).to_string())
+                        .map(|r| base_name_of(r).to_string())
                         .collect()
                 })
                 .unwrap_or_default(),
@@ -1002,6 +1005,15 @@ mod tests {
         assert_eq!(s.twin_hash(a), Some("aaaa"));
         assert_eq!(s.twin_hash(b), Some("bbbb"));
         assert_eq!(s.twin_hash(c), None);
+        let bash = format!("/nix/store/{}-bash", "a".repeat(32));
+        assert_eq!(in_store(&format!("{bash}/bin/sh")), Some(&bash[11..]));
+        assert_eq!(base_name_of(&bash[11..]), &bash[11..]);
+        assert_eq!(
+            base_name_of(&format!("{}/bin/sh", &bash[11..])),
+            &bash[11..]
+        );
+        assert_eq!(in_store("/home/me/bash"), None);
+        assert_eq!(in_store("/nix/storefoo/x"), None);
         assert_eq!(s.twin_tag(a).as_deref(), Some("  aaaa…"));
         assert_eq!(twin_label("vscodium", s.twin_hash(a)), "vscodium  aaaa…");
         assert_eq!(twin_label("vscodium", s.twin_hash(c)), "vscodium");
