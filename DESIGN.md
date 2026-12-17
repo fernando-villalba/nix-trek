@@ -1755,7 +1755,10 @@ nix-trek settings                nix-trek's own settings, and where each came fr
 ```
 
 An option that only one command has doesn't go with another: that is an
-error, never ignored.
+error, never ignored. With no command, nix-trek opens the app, so an
+option that needs one (`--watch`, `--json`) is refused there too. There
+is no `tui` command: the app is the bare `nix-trek`, and `tui` is an
+unknown word like any other.
 
 A word it doesn't know, as a command or an option, is a usage error that
 names the one you most likely meant when one is a letter or two off

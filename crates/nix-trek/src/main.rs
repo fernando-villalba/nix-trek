@@ -247,7 +247,19 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
     }
 
     let mut words = words.into_iter();
-    let name = words.next().unwrap_or("tui".into());
+    // No command word opens the app. `tui` isn't one: it's unknown like
+    // any other word.
+    let name = words.next();
+    let valued = |older_than: Option<u64>, top: Option<usize>| {
+        older_than.map(|_| "older-than").or(top.map(|_| "top"))
+    };
+    let Some(name) = name else {
+        args.cmd = Cmd::Tui;
+        return match switches.first().copied().or(valued(older_than, top)) {
+            Some(s) => Err(format!("--{s} needs a command to go with (try --help)")),
+            None => Ok(args),
+        };
+    };
     let mut given = |switch: &str| {
         let before = switches.len();
         switches.retain(|s| *s != switch);
@@ -261,7 +273,6 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
             .ok_or_else(|| format!("which one? Give a store path or a name: nix-trek {name} hello"))
     };
     args.cmd = match name.as_str() {
-        "tui" => Cmd::Tui,
         "status" => Cmd::Status {
             watch: given("watch"),
         },
@@ -374,12 +385,8 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
         return Err(format!("unexpected argument `{extra}`"));
     }
     let left = switches.first().copied();
-    let valued = older_than.map(|_| "older-than").or(top.map(|_| "top"));
-    if let Some(s) = left.or(valued) {
-        return Err(match name.as_str() {
-            "tui" => format!("--{s} needs a command to go with (try --help)"),
-            _ => format!("--{s} doesn't go with `{name}` (try --help)"),
-        });
+    if let Some(s) = left.or(valued(older_than, top)) {
+        return Err(format!("--{s} doesn't go with `{name}` (try --help)"));
     }
     Ok(args)
 }
@@ -2203,5 +2210,26 @@ mod tests {
         assert_eq!(edits("", "abc"), 3);
         assert_eq!(edits("abc", "acb"), 1);
         assert_eq!(edits("kitten", "sitting"), 3);
+    }
+
+    #[test]
+    fn no_command_opens_the_app_and_tui_is_not_one() {
+        assert_eq!(cmd(""), Cmd::Tui);
+        assert_eq!(cmd("--sudo --color never"), Cmd::Tui);
+        let tui = parse("tui").unwrap_err();
+        assert!(
+            tui.starts_with("unknown command `tui`: it's one of"),
+            "{tui}"
+        );
+        assert!(
+            parse("--watch")
+                .unwrap_err()
+                .contains("--watch needs a command")
+        );
+        assert!(
+            parse("--top 3")
+                .unwrap_err()
+                .contains("--top needs a command")
+        );
     }
 }
