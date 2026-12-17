@@ -174,19 +174,27 @@ fn made(link: &str) -> Option<u64> {
     Some(m.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs())
 }
 
+/// What a cleanup frees without the project's links: what only the
+/// holders all of whose links are its keep.
 fn frees(l: &Loaded, marks: &mut Marks, p: &Project) -> u64 {
     let a = &l.analysis;
     let links: HashSet<&str> = p.links.iter().map(|l| l.as_str()).collect();
     let stays = |&r: &usize| !links.contains(l.roots[r].link.as_str());
-    let keep: Vec<u32> = a
-        .holders
-        .iter()
-        .filter(|h| h.roots.iter().any(stays))
-        .map(|h| h.target)
-        .collect();
-    let mut kept = 0u64;
-    marks.reach(&a.gc, &keep, |v| kept += l.snapshot.nar_size[v as usize]);
-    a.live_bytes.saturating_sub(kept)
+    let (gone, stay): (Vec<_>, Vec<_>) = a.holders.iter().partition(|h| !h.roots.iter().any(stays));
+    match gone.as_slice() {
+        // Nothing goes: everything live is still kept.
+        [] => 0,
+        // One holder goes, the usual project: what it frees alone, which
+        // the analysis has worked out already.
+        [h] => h.frees_alone_bytes,
+        // Several: what none of the rest reaches.
+        _ => {
+            let keep: Vec<u32> = stay.iter().map(|h| h.target).collect();
+            let mut kept = 0u64;
+            marks.reach(&a.gc, &keep, |v| kept += l.snapshot.nar_size[v as usize]);
+            a.live_bytes.saturating_sub(kept)
+        }
+    }
 }
 
 /// For tests: a project whose links are roots of the fixture, wherever they
@@ -307,5 +315,47 @@ mod tests {
         };
         assert_eq!(frees(&l, &mut marks, &p), build.frees_alone_bytes);
         assert_eq!(frees(&l, &mut marks, &Project::default()), 0);
+    }
+
+    #[test]
+    fn what_a_project_frees_is_what_nothing_else_reaches() {
+        // Every link alone, and every two, of stores with shared paths,
+        // twins and cycles: as much as what no other root reaches.
+        let by_reach = |l: &Loaded, marks: &mut Marks, links: &[String]| {
+            let a = &l.analysis;
+            let stays = |&r: &usize| !links.contains(&l.roots[r].link);
+            let keep: Vec<u32> = a
+                .holders
+                .iter()
+                .filter(|h| h.roots.iter().any(stays))
+                .map(|h| h.target)
+                .collect();
+            let mut kept = 0u64;
+            marks.reach(&a.gc, &keep, |v| kept += l.snapshot.nar_size[v as usize]);
+            a.live_bytes.saturating_sub(kept)
+        };
+        use crate::fixture as f;
+        for l in [
+            f::loaded(),
+            f::with_old_generation_and_a_result(),
+            f::with_twins(),
+            f::with_shared_generations(),
+            f::with_firefox_kept_by_a_result(),
+            f::running_with_its_recipe(),
+        ] {
+            let mut marks = Marks::new(l.snapshot.len());
+            let all: Vec<&String> = l.roots.iter().map(|r| &r.link).collect();
+            for (i, a) in all.iter().enumerate() {
+                for b in &all[i..] {
+                    let links: Vec<String> = [a, b].map(|s| s.to_string()).into();
+                    let p = Project {
+                        links: links.clone(),
+                        ..Project::default()
+                    };
+                    let want = by_reach(&l, &mut marks, &links);
+                    assert_eq!(frees(&l, &mut marks, &p), want, "{links:?}");
+                }
+            }
+        }
     }
 }
