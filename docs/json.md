@@ -150,7 +150,8 @@ frees).
       "name": "nixos-system-nix-trek-lxc-25.11.12484.b6018f87da91",
       "category": "system_generations",
       "description": "system, generation 3 (current system)",
-      "frees_alone_bytes": 137363456, "frees_alone_paths": 67, "recipes_bytes": 2310000,
+      "frees_alone_bytes": 137363456, "frees_alone_paths": 67,
+      "recipes_bytes": 2310000, "recipes_paths": 312,
       "closure_bytes": 1181116006, "closure_paths": 555, "with_others_bytes": 1043752550,
       "held_elsewhere": false,
       "also": [],
@@ -172,6 +173,7 @@ frees).
 |---|---|
 | `frees_alone_*` | what gc could delete if **every** link in `links` were removed. Removing only some of them frees nothing |
 | `recipes_bytes` | of `frees_alone_bytes`, what isn't in its closure: the recipes (`.drv`) it was built from, which gc keeps with it, and with `keep-outputs` what they were built from. So `frees_alone_bytes` can be more than `closure_bytes`, but never by more than this |
+| `recipes_paths` | how many of `frees_alone_paths` are recipes (`.drv` files): the app's "36 paths, 1,601 recipes" |
 | `closure_*` | the target plus everything it refers to |
 | `unresolved` | roots whose target isn't in the store: a running program's (`running_program`) is something Nix is building or fetching right now; any other is a stale link |
 | `with_others_bytes` | of `closure_bytes`, what other roots keep too, so removing this one doesn't free it |
@@ -422,7 +424,8 @@ has Nix evaluate your config (a few seconds, nothing is built);
         {
           "name": "git", "version": "2.51.2",
           "path": "/nix/store/…-git-2.51.2", "bytes": 71768592, "takes_bytes": 96468992,
-          "origin": {"kind": "switch", "option": "programs.git.enable", "file": "configuration.nix"}
+          "origin": {"kind": "switch", "option": "programs.git.enable", "file": "configuration.nix"},
+          "paths": ["/nix/store/…-git-2.51.2", "/nix/store/…-git-2.51.2-doc"]
         }
       ]
     }
@@ -441,6 +444,8 @@ has Nix evaluate your config (a few seconds, nothing is built);
 | `packages[].path` | the store path that stands for it; `null` when not installed yet |
 | `packages[].bytes` | all its own paths, manuals included; not what it needs |
 | `packages[].takes_bytes` | with what only it needs: what the system would be rid of without it |
+| `packages[].paths` | every store path `bytes` counts: `path` and its manuals, each a path of its own |
+| `packages[].wraps` | for a wrapper of yours around a package (`vscodium-libsecret` around `vscodium-1.143`), that package's path: `version` is its version. Absent when it wraps nothing |
 | `origin.kind` | `listed` (`file`), `switch` (`option`, `file`: it may have turned on the module by way of another), `profile` (`what`), `module` (`file`) or `nixos` (`module`); absent when not known |
 | `config_cost.asks[]` | what your config brings onto the disk, by what asks for it: `file`, `setting` (`null` for what the file lists, else the option that switches packages on), the `packages` and their `bytes` with what only they need (each package's `takes_bytes`, added up). Biggest file first, its list before its settings. Empty when the config wasn't read |
 | `config_cost.nixos_bytes`, `nixos_packages` | what NixOS adds by itself, the same way, to measure the rest by |
@@ -867,12 +872,14 @@ $ nix-trek roots | sort -n | tail -3
 
 Fields: frees-alone bytes, closure bytes, category, target, description,
 what other roots keep too of its closure (bytes, "with others"), and of
-what it frees alone, its recipes (`recipes_bytes`).
+what it frees alone, its recipes (`recipes_bytes`, then how many:
+`recipes_paths`).
 
 `nix-trek installed` piped: group kind, then the package's fields in the
 JSON's order: name, version, path, bytes (its own paths), takes_bytes
 (with what only it needs: what the app and the text show under "takes
-up"), and where it comes from. Then a `config_cost` line for each of
+up"), where it comes from, its `paths` (comma-separated) and what it
+`wraps` (empty when nothing). Then a `config_cost` line for each of
 `config_cost.asks` (file, setting or empty, bytes, packages by comma), a
 `nixos_cost` line (bytes and package count in the fourth and fifth
 columns), and a `several_versions` or `several_places` line for each name
@@ -932,7 +939,8 @@ then its fields). Without the roots, only `store.paths` and `store.bytes`.
 
 `nix-trek why` piped: `path`, `name`, `size_bytes`, `garbage`, then
 `kept_by`, `held_directly_by` and `route_from` lines (a root: target,
-category, description, frees_alone_bytes, recipes_bytes, closure_bytes),
+category, description, frees_alone_bytes, recipes_bytes, closure_bytes,
+recipes_paths),
 after each `kept_by` its `kept_by_also` lines (target, category,
 description: the other roots at its target),
 `shortest_route` and `direct_users` lines (path, name, size_bytes), and

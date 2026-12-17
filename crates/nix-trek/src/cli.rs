@@ -84,6 +84,7 @@ fn holder_cols(h: &report::HolderDoc) -> Vec<String> {
         h.frees_alone_bytes.to_string(),
         h.recipes_bytes.to_string(),
         h.closure_bytes.to_string(),
+        h.recipes_paths.to_string(),
     ]
 }
 
@@ -457,14 +458,15 @@ pub fn roots(l: &Loaded, p: &Painter, plain: bool) -> String {
         for (i, h) in a.holders.iter().enumerate() {
             let _ = writeln!(
                 o,
-                "{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
                 h.frees_alone_bytes,
                 h.closure_bytes,
                 col(&h.category),
                 l.snapshot.full_path(h.target),
                 report::describe_holder(l, i),
                 h.shares_bytes,
-                h.recipes_bytes
+                h.recipes_bytes,
+                h.recipes
             );
         }
         return o;
@@ -519,7 +521,18 @@ pub fn roots(l: &Loaded, p: &Painter, plain: bool) -> String {
             // "with deps".
             let recipes = match h.recipes_bytes {
                 0 => String::new(),
-                b => p.paint(Token::Muted, format!("  {} of it recipes", bytes(b))),
+                // How many, as the app's "(36 paths, 1,601 recipes)".
+                b => p.paint(
+                    Token::Muted,
+                    match h.recipes {
+                        0 => format!("  {} of it recipes", bytes(b)),
+                        n => format!(
+                            "  {} of it {}",
+                            bytes(b),
+                            plural(n as u64, "recipe", "recipes")
+                        ),
+                    },
+                ),
             };
             // Another root at this very path: name it, it's what to remove too.
             let same = report::also_links(l, i);
@@ -1816,10 +1829,10 @@ pub fn installed(doc: &report::InstalledDoc, p: &Painter, plain: bool) -> String
             let kind = col(&g.kind);
             for i in &g.packages {
                 // In the JSON's order: name, version, path, bytes,
-                // takes_bytes, origin.
+                // takes_bytes, origin, paths (by comma), wraps.
                 let _ = writeln!(
                     o,
-                    "{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                    "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
                     kind,
                     i.name,
                     i.version,
@@ -1827,6 +1840,8 @@ pub fn installed(doc: &report::InstalledDoc, p: &Painter, plain: bool) -> String
                     i.bytes,
                     i.takes_bytes,
                     asked(i).unwrap_or_default(),
+                    i.paths.join(","),
+                    i.wraps.as_deref().unwrap_or_default(),
                 );
             }
         }
@@ -1885,12 +1900,21 @@ pub fn installed(doc: &report::InstalledDoc, p: &Painter, plain: bool) -> String
                 Some(_) => bytes(i.takes_bytes),
                 None => "—".into(),
             };
+            // As the app's card: what it wraps, and how many paths it is.
+            let mut about: Vec<String> = asked(i).into_iter().collect();
+            if let Some(w) = &i.wraps {
+                let base = w.rsplit('/').next().unwrap_or(w);
+                about.push(format!("wraps {}", trek_core::store::name_of(base)));
+            }
+            if i.paths.len() > 1 {
+                about.push(plural(i.paths.len() as u64, "path", "paths"));
+            }
             let _ = writeln!(
                 o,
                 "  {}  {}  {}",
                 pad(&ellipsize(&label(i), name_w), name_w),
                 rpad(&size, 9),
-                p.paint(Token::Muted, asked(i).unwrap_or_default())
+                p.paint(Token::Muted, about.join(" · "))
             );
         }
     }
@@ -3219,6 +3243,60 @@ mod tests {
         );
         assert!(piped.contains("nixos_cost\t\t\t314572800\t0"), "{piped}");
         assert!(piped.contains("several_versions\tfuse"), "{piped}");
+    }
+
+    /// What a package wraps and its paths, as the app's card says them;
+    /// piped, at the end of its line.
+    #[test]
+    fn installed_says_what_a_package_wraps_and_its_paths() {
+        let l = trek_core::fixture::loaded();
+        let p = Painter {
+            color: false,
+            truecolor: false,
+        };
+        let mut doc = report::installed_doc(&l, None);
+        let i = (doc.groups.iter_mut())
+            .flat_map(|g| &mut g.packages)
+            .find(|i| i.path.is_some())
+            .unwrap();
+        let wrapped = format!("/nix/store/{}-vscodium-1.143", "v".repeat(32));
+        i.wraps = Some(wrapped.clone());
+        i.paths = vec!["/nix/store/a-x".into(), "/nix/store/b-x-man".into()];
+        let name = i.name.clone();
+        let s = installed(&doc, &p, false);
+        let line = s.lines().find(|l| l.contains(&name)).unwrap();
+        assert!(line.ends_with("wraps vscodium-1.143 · 2 paths"), "{line}");
+        let piped = installed(&doc, &p, true);
+        let line = piped
+            .lines()
+            .find(|l| l.split('\t').nth(1) == Some(name.as_str()))
+            .unwrap();
+        let end = format!("\t/nix/store/a-x,/nix/store/b-x-man\t{wrapped}");
+        assert!(line.ends_with(&end), "{line}");
+    }
+
+    /// How many recipes a root frees, as the app's "1,601 recipes": in the
+    /// text, and at the end of the piped lines.
+    #[test]
+    fn roots_say_how_many_recipes() {
+        let l = trek_core::fixture::with_a_recipe();
+        let p = Painter {
+            color: false,
+            truecolor: false,
+        };
+        let h = (l.analysis.holders.iter())
+            .position(|h| h.recipes == 1)
+            .unwrap();
+        let desc = report::describe_holder(&l, h);
+        let s = roots(&l, &p, false);
+        let line = s.lines().find(|x| x.contains(&desc)).unwrap();
+        assert!(line.contains(" of it 1 recipe"), "{line}");
+        let piped = roots(&l, &p, true);
+        let line = piped.lines().find(|x| x.contains(&desc)).unwrap();
+        assert!(line.ends_with("\t1"), "{line}");
+        assert_eq!(line.split('\t').count(), 8, "{line}");
+        let doc = report::holder_doc(&l, h);
+        assert_eq!(holder_cols(&doc).last().unwrap(), "1");
     }
 
     #[test]
