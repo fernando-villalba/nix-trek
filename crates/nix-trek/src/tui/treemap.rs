@@ -370,12 +370,13 @@ fn names(full: &str) -> Vec<String> {
     v
 }
 
-/// A name in a box `w` wide: whole, or losing its middle as names do
-/// ("python3…numpy"); none if that would leave too little to read.
+/// A name in a box `w` wide: whole, or what's in brackets at its end
+/// gone ("nix-trek"), or losing its middle as names do ("python3…numpy");
+/// none if that would leave too little to read.
 fn in_box(name: &str, w: usize) -> Option<String> {
     match name.width() <= w {
         true => Some(name.to_string()),
-        false => (w >= 6).then(|| ellipsize(name, w)),
+        false => (w >= 6).then(|| trek_core::format::brief(name, w)),
     }
 }
 
@@ -911,6 +912,7 @@ mod tests {
         let cut = in_box("日本語のなまえ", 8).unwrap();
         assert!(cut.width() <= 8, "{cut}");
         assert_eq!(in_box("python3.13-numpy", 5), None);
+        assert_eq!(in_box("nix-trek (source)", 11).as_deref(), Some("nix-trek"));
     }
 
     #[test]
