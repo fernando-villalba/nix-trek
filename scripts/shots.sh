@@ -45,9 +45,11 @@ esac
 # The VM sees the repo, not the Mac's other folders: it writes here first.
 tmp=".shots-tmp"
 rm -rf "$tmp" && mkdir -p "$tmp"
+trap 'rm -rf "$tmp"' EXIT
 if [ -n "$here" ]; then
-  nix develop --quiet --command cargo build --release --quiet
-  bin="${CARGO_TARGET_DIR:-$PWD/target}/release/nix-trek"
+  # The dev shell picks where it builds (on Linux, not ./target): ask it.
+  bin=$(nix develop --quiet --command bash -c \
+    'cargo build --release --quiet && echo "${CARGO_TARGET_DIR:-$PWD/target}"')/release/nix-trek
   for s in $sizes; do
     NIX_TREK_SNAPSHOT="$s" NIX_TREK_KEYS="$keys" "$bin" > "$tmp/$s.txt"
     env $env NIX_TREK_SNAPSHOT="$s" NIX_TREK_KEYS="$keys" "$bin" > "$tmp/$s.ansi"
@@ -70,5 +72,4 @@ for s in $sizes; do
     python3 scripts/shot.py "$out/$name-$s.png" < "$tmp/$s.ansi"
   fi
 done
-rm -rf "$tmp"
-ls "$out" | grep -F "$name-"
+for f in "$out/$name-"*; do echo "${f##*/}"; done
