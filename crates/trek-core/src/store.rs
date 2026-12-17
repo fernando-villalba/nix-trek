@@ -244,8 +244,7 @@ impl Snapshot {
                 Ok(s) => Ok(s),
                 Err(why) if opts.db_explicit => Err(why),
                 Err(why) => {
-                    let mut s = Snapshot::from_nix_command()
-                        .map_err(|e| format!("database: {why}; nix command: {e}"))?;
+                    let mut s = Snapshot::from_nix_command().map_err(|e| both_failed(&why, e))?;
                     s.fallback_reason = Some(why);
                     Ok(s)
                 }
@@ -544,6 +543,16 @@ impl Snapshot {
             .filter_map(|(d, o)| Some((s.lookup(d)?, s.lookup(o)?)))
             .collect();
         s
+    }
+}
+
+/// Why neither the database nor the nix command could be read. When both
+/// found the same thing (a store somewhere else), it is said once.
+fn both_failed(database: &str, nix_command: String) -> String {
+    if database == nix_command {
+        nix_command
+    } else {
+        format!("database: {database}; nix command: {nix_command}")
     }
 }
 
@@ -1140,6 +1149,19 @@ mod tests {
         assert_eq!(
             either(broken, &[], &["--json-format", "1"]),
             Err("0 failed".into())
+        );
+    }
+
+    #[test]
+    fn the_same_reason_from_both_sources_is_said_once() {
+        let said = elsewhere("/home/u/alt/store");
+        assert_eq!(both_failed(&said, said.clone()), said);
+        assert_eq!(
+            both_failed(
+                "cannot read database: locked",
+                "cannot run nix: gone".into()
+            ),
+            "database: cannot read database: locked; nix command: cannot run nix: gone"
         );
     }
 
