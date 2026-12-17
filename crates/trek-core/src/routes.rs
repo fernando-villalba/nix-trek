@@ -391,6 +391,46 @@ mod tests {
     }
 
     #[test]
+    fn past_what_can_be_counted_the_routes_are_at_least_that() {
+        // 70 diamonds in a row, each doubling the routes: 2^70 of them.
+        // Path 3j is where the j-th meets; 3j+1 and 3j+2 the ways on.
+        let k = 70;
+        let name = |i: usize| format!("{i:032}-p{i}");
+        let raw = (0..=3 * k)
+            .map(|i| RawPath {
+                came_from: Default::default(),
+                name: name(i),
+                nar_size: 1,
+                registration_time: 0,
+                deriver: None,
+                references: match i % 3 {
+                    0 if i < 3 * k => vec![name(i + 1), name(i + 2)],
+                    0 => vec![],
+                    r => vec![name(i - r + 3)],
+                },
+            })
+            .collect();
+        let s = Snapshot::from_raw(raw, &[]);
+        let r = all(&s, 0, 3 * k as u32).unwrap();
+        assert!(r.count_capped);
+        assert_eq!(r.count, u64::MAX);
+        let most = "at least 18,446,744,073,709,551,615";
+        assert_eq!(r.count_words(), most);
+        assert_eq!(
+            r.heading(&s),
+            format!("{most} routes from the root, no step in common")
+        );
+        // The last diamond's two ways: 2^69 each, past counting too.
+        assert_eq!(r.held_by.len(), 2);
+        for h in &r.held_by {
+            assert_eq!(h.routes_words(), format!("{most} routes"));
+        }
+        // One diamond fewer than a u64 holds is counted exactly.
+        let r = all(&s, 3 * 7, 3 * 70).unwrap();
+        assert_eq!((r.count, r.count_capped), (1 << 63, false));
+    }
+
+    #[test]
     fn one_route_is_its_own_ending_and_no_reference_is_no_route() {
         let s = store(&[
             ('a', "root", &['b']),
