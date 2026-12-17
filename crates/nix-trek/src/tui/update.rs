@@ -133,6 +133,21 @@ impl Update {
         self.result(name)?.as_ref().ok()
     }
 
+    /// How many packages working out a target's cost found would change
+    /// beyond its preview `p`, when it couldn't make it whole: the list
+    /// shows them after the preview's own, so its counts take them in.
+    fn more_changes(&self, name: &str, p: &Preview) -> usize {
+        let Some((_, Ok(c))) = self.costs.iter().find(|c| c.0 == name) else {
+            return 0;
+        };
+        if c.whole.is_some() {
+            return 0;
+        }
+        let said: BTreeSet<&str> = p.changes.iter().map(|c| c.name.as_str()).collect();
+        let more = c.dependencies.iter();
+        more.filter(|d| !said.contains(d.name.as_str())).count()
+    }
+
     /// The preview as Nix first read it, before the cost was worked out.
     pub fn first_preview(&self) -> Option<&Preview> {
         self.result(self.shown.as_ref()?)?.as_ref().ok()
@@ -1015,7 +1030,8 @@ pub fn target_row(app: &App, i: usize, w: usize) -> Line<'static> {
             let again = (target.kind == Kind::Rebuild).then_some(" · ⏎ looks again");
             match u.result(&target.name) {
                 Some(Ok(p)) if shown => {
-                    let (answer, said) = answer(t, u.best(&target.name).unwrap_or(p));
+                    let p = u.best(&target.name).unwrap_or(p);
+                    let (answer, said) = answer(t, p, u.more_changes(&target.name, p));
                     let both = again.map(|a| (answer.clone(), a));
                     ("▾", said, both.into_iter().chain([(answer, "")]).collect())
                 }
@@ -1052,15 +1068,20 @@ pub fn target_row(app: &App, i: usize, w: usize) -> Line<'static> {
 
 /// What a preview came to, in a few words for its row ("4 changes ↓"),
 /// and the colour of that.
-fn answer(t: &Theme, p: &Preview) -> (String, ratatui::style::Style) {
-    match p.outcome() {
+/// `more`: packages its cost found would change too (`more_changes`).
+fn answer(t: &Theme, p: &Preview, more: usize) -> (String, ratatui::style::Style) {
+    let outcome = match p.outcome() {
+        Outcome::Nothing | Outcome::Unnamed if more > 0 => Outcome::Listed,
+        o => o,
+    };
+    match outcome {
         Outcome::WouldNotBuild => ("▲ wouldn't build ↓".into(), t.warn()),
         Outcome::Nothing if p.rebuild.is_some() => ("✓ nothing to change".into(), t.live()),
         Outcome::Nothing => ("✓ no package would change".into(), t.live()),
         Outcome::Unnamed => ("something changes ↓".into(), t.muted()),
         Outcome::Listed => {
             let pieces = p.rebuild.as_ref().map_or(0, |r| r.pieces.len());
-            let n = p.changes.len() + pieces + usize::from(p.kernel.is_some());
+            let n = p.changes.len() + more + pieces + usize::from(p.kernel.is_some());
             let s = format!("{} ↓", plural(n as u64, "change", "changes"));
             (s, t.muted())
         }
@@ -1436,14 +1457,15 @@ pub fn target_card(app: &App, i: usize, w: usize) -> Vec<CardLine<'static>> {
             out.push(super::inspector::kv(t, "now", p.old_version.clone()));
             out.push(super::inspector::kv(t, "after", p.new_version.clone()));
         }
-        if p.outcome() == Outcome::Unnamed {
+        let more = app.update.more_changes(&target.name, p);
+        if p.outcome() == Outcome::Unnamed && more == 0 {
             out.extend(text(
                 t,
                 &format!("Something would change that nix-trek can't name: {UNNAMED}"),
                 w,
             ));
         } else {
-            let n = plural(p.changes.len() as u64, "package", "packages");
+            let n = plural((p.changes.len() + more) as u64, "package", "packages");
             out.push(super::inspector::kv(t, "would change", n));
             for (kind, one, many) in [
                 (PieceKind::Service, "service", "services"),
@@ -1593,6 +1615,66 @@ mod tests {
     use super::super::theme::Theme;
     use super::*;
 
+    /// A package that changes, by name, and nothing else known.
+    fn change(name: &str) -> Change {
+        Change {
+            name: name.into(),
+            old: None,
+            new: None,
+            yours: None,
+            origin: None,
+            dependency: false,
+            inside: None,
+            brought: vec![],
+            bytes: None,
+            via: None,
+            was_there: false,
+            bytes_before: None,
+            bytes_after: None,
+            path: None,
+        }
+    }
+
+    #[test]
+    fn what_its_cost_found_counts_on_the_row_and_the_card() {
+        let mut a = App::new_with(trek_core::fixture::loaded(), Theme::new(false, false));
+        a.config = Some(trek_core::installed::Config::File);
+        a.open_next();
+        let round = a.update.round;
+        a.preview_update(0);
+        a.on_update(
+            round,
+            Answer::preview("rebuild".into(), Ok(Preview::default())),
+        );
+        let said = |a: &App| {
+            let card = target_card(a, 0, 80);
+            let card: Vec<String> = card.iter().map(|l| l.line.to_string()).collect();
+            (target_row(a, 0, 80).to_string(), card.join("\n"))
+        };
+        assert!(said(&a).0.contains("no package would change"));
+        // Working out its cost finds one more that would change, and
+        // can't make the preview whole: the list shows it after.
+        let cost = Cost {
+            dependencies: vec![Change {
+                old: Some("26.3.1".into()),
+                new: Some("26.3.2".into()),
+                dependency: true,
+                ..change("mesa")
+            }],
+            ..Cost::default()
+        };
+        let asked = a.update.cost_asked();
+        a.on_update(round, Answer::cost("rebuild".into(), asked, Ok(cost)));
+        let rows = &a.level().rows;
+        assert!(
+            rows.iter().any(|r| matches!(r, Row::Change(0, _))),
+            "{rows:?}"
+        );
+        let (row, card) = said(&a);
+        assert!(row.contains("1 change ↓"), "{row}");
+        assert!(card.contains("would change    1 package"), "{card}");
+    }
+
     #[test]
     fn reading_your_config_again_lets_go_of_what_it_was_made_whole_with() {
         let mut a = App::new_with(trek_core::fixture::loaded(), Theme::new(false, false));
@@ -1638,22 +1720,6 @@ mod tests {
     fn one_more_store_change_is_one() {
         let mut p = Preview::default();
         let t = Theme::new(false, false);
-        let change = |name: &str| Change {
-            name: name.into(),
-            old: None,
-            new: None,
-            yours: None,
-            origin: None,
-            dependency: false,
-            inside: None,
-            brought: vec![],
-            bytes: None,
-            via: None,
-            was_there: false,
-            bytes_before: None,
-            bytes_after: None,
-            path: None,
-        };
         p.more = vec![change("etc")];
         let s = elsewhere_row(&t, &p, false, 80).to_string();
         assert_eq!(s.trim(), "▸ 1 more store change, without versions");
