@@ -518,58 +518,58 @@ use trek_core::cleanup::Loss;
 
 /// What deleting loses, in full on a card, and what that means.
 pub fn loss_card(this: &Loss, t: &Theme, w: usize, them: bool) -> Vec<CardLine<'static>> {
-    {
-        use super::inspector::kv;
-        let (it, its) = if them { ("them", "them") } else { ("it", "it") };
-        let mut out = Vec::new();
-        if !this.packages.is_empty() {
-            out.push(CardLine::heading(Span::styled(
-                format!("deleting {it} loses, kept nowhere else"),
-                t.heading(),
-            )));
-            for l in &this.packages {
-                let have = match l.kept.is_empty() {
-                    true => "(you have none)".to_string(),
-                    false => format!("(you have {})", l.kept.join(", ")),
-                };
-                out.push(kv(t, &l.name, format!("{}  {have}", l.versions.join(", "))));
-            }
-            out.extend(super::update::text(
-                t,
-                "These come back only by building them again, from the nixpkgs they came from.",
-                w,
-            ));
-            out.push(CardLine::from(""));
+    use super::inspector::kv;
+    use super::update::text;
+    let it = if them { "them" } else { "it" };
+    let mut out = Vec::new();
+    if !this.packages.is_empty() {
+        out.push(CardLine::heading(Span::styled(
+            format!("deleting {it} loses, kept nowhere else"),
+            t.heading(),
+        )));
+        for l in &this.packages {
+            let have = match l.kept.is_empty() {
+                true => "(you have none)".to_string(),
+                false => format!("(you have {})", l.kept.join(", ")),
+            };
+            out.push(kv(t, &l.name, format!("{}  {have}", l.versions.join(", "))));
         }
-        if !this.settings.is_empty() {
-            out.push(CardLine::heading(Span::styled(
-                format!("settings only in {its}"),
-                t.heading(),
-            )));
-            out.extend(
-                this.settings
-                    .iter()
-                    .map(|s| CardLine::from(format!("  {s}"))),
-            );
-            out.extend(super::update::text(
-                t,
-                &format!("No generation you keep has these as they are in {its}: deleting {it} means you can't go back to them. d on generations compares {it} with another."),
-                w,
-            ));
-            out.push(CardLine::from(""));
-        }
-        if this.none() {
-            out.extend(super::update::text(
-                t,
-                &match this.settings_compared {
-                    true => format!("Nothing lost: every package in {it}, at its version, and every service and file in /etc, as it is, is in a generation you keep. Deleting {it} only means you can't go back to {it}."),
-                    false => format!("Nothing lost: every package in {it}, at its version, is in a generation you keep. Deleting {it} only means you can't go back to {it}."),
-                },
-                w,
-            ));
-        }
-        out
+        out.extend(text(
+            t,
+            "These come back only by building them again, from the nixpkgs they came from.",
+            w,
+        ));
+        out.push(CardLine::from(""));
     }
+    if !this.settings.is_empty() {
+        out.push(CardLine::heading(Span::styled(
+            format!("settings only in {it}"),
+            t.heading(),
+        )));
+        out.extend(
+            this.settings
+                .iter()
+                .map(|s| CardLine::from(format!("  {s}"))),
+        );
+        out.extend(text(
+            t,
+            &format!("No generation you keep has these as they are in {it}: deleting {it} means you can't go back to them. d on generations compares {it} with another."),
+            w,
+        ));
+        out.push(CardLine::from(""));
+    }
+    if this.none() {
+        let settings = match this.settings_compared {
+            true => " and every service and file in /etc, as it is,",
+            false => "",
+        };
+        out.extend(text(
+            t,
+            &format!("Nothing lost: every package in {it}, at its version,{settings} is in a generation you keep. Deleting {it} only means you can't go back to {it}."),
+            w,
+        ));
+    }
+    out
 }
 
 pub fn choice<'a>(choices: &'a [Choice], g: &GenRow) -> Option<&'a Choice> {
@@ -741,17 +741,18 @@ pub fn group_row(t: &Theme, app: &App, i: usize, w: usize) -> Line<'static> {
     let lost = app.group_lost(i).unwrap_or_default();
     let words = lost.words();
     let said = if lost.none() { t.muted() } else { t.warn() };
+    let title = group_title(g);
+    let title_width = title.width();
     let mut left = vec![
         Span::styled(format!("  {mark} "), style),
-        Span::styled(group_title(g), t.heading()),
+        Span::styled(title, t.heading()),
     ];
     let mut right = vec![(Span::raw(bytes(g.frees)), 12)];
     if super::rows::clean_cols(w).len() > 1 {
         right.insert(0, (Span::styled(all_go(links.len()), t.muted()), 9));
     }
     // Whole or not at all: its rows say it too, and the card in full.
-    let used: usize =
-        6 + group_title(g).width() + right.iter().map(|(_, cw)| cw + 2).sum::<usize>();
+    let used: usize = 6 + title_width + right.iter().map(|(_, cw)| cw + 2).sum::<usize>();
     if used + words.width() + 2 <= w {
         left.push(Span::styled(format!("  {words}"), said));
     }
@@ -791,23 +792,21 @@ pub fn group_card(t: &Theme, app: &App, i: usize, w: usize) -> Vec<CardLine<'sta
         true,
     ));
     out.push(CardLine::from(""));
-    let said = text(
+    out.extend(super::update::text(
+        t,
         "What generations share stays until the last one that needs it goes. So deleting a few \
          of these can free much less than deleting them all. The button shows the total for \
          what you have ticked.",
-        t.muted(),
         w,
-    );
-    out.extend(said.into_iter().map(CardLine::from));
+    ));
     if g.as_now {
         out.push(CardLine::from(""));
-        let said = text(
+        out.extend(super::update::text(
+            t,
             "The generation in use comes from the same packages, so much of what these need \
              stays anyway.",
-            t.muted(),
             w,
-        );
-        out.extend(said.into_iter().map(CardLine::from));
+        ));
     }
     out
 }
@@ -1364,14 +1363,13 @@ pub fn project_card(
     out.push(kv(t, "made", made(p.made)));
     out.push(kv(t, "frees alone", bytes(p.frees)));
     out.push(CardLine::from(""));
-    let said = text(
+    out.extend(super::update::text(
+        t,
         "Only the links below go: they tell Nix to keep what was built here. The folder and \
          your files in it stay, and Nix makes it all again the next time you build it or open \
          its shell.",
-        t.muted(),
         w,
-    );
-    out.extend(said.into_iter().map(CardLine::from));
+    ));
     out.push(CardLine::from(""));
     for l in p.links.iter().take(6) {
         out.push(CardLine::from(ellipsize(&tilde(l), w)));
@@ -1456,6 +1454,34 @@ mod tests {
         let lines = running(&t, &plan, &now, 0, 80, 20);
         let text: String = lines.iter().map(|l| l.to_string() + "\n").collect();
         assert!(text.contains("5,306 of 13,266 paths"), "{text}");
+    }
+
+    #[test]
+    fn nothing_lost_says_what_was_compared() {
+        let t = Theme::new(false, false);
+        let said = |loss: &Loss, them| {
+            let lines = loss_card(loss, &t, 400, them);
+            lines.iter().map(|l| l.line.to_string()).collect::<String>()
+        };
+        let mut loss = Loss::default();
+        assert_eq!(
+            said(&loss, false),
+            "Nothing lost: every package in it, at its version, is in a generation you keep. \
+             Deleting it only means you can't go back to it."
+        );
+        loss.settings_compared = true;
+        assert_eq!(
+            said(&loss, true),
+            "Nothing lost: every package in them, at its version, and every service and file in \
+             /etc, as it is, is in a generation you keep. Deleting them only means you can't go \
+             back to them."
+        );
+        loss.settings = vec!["nginx.service".into()];
+        let s = said(&loss, true);
+        assert!(
+            s.contains("settings only in them") && !s.contains("Nothing lost"),
+            "{s}"
+        );
     }
 
     #[test]
