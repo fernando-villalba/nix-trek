@@ -619,10 +619,7 @@ pub fn fact_card(t: &Theme, label: &str, value: &str, w: usize) -> Vec<CardLine<
 
 pub fn cost_label(app: &App) -> String {
     match app.update.costing {
-        Some(_) => {
-            let s = super::ui::SPINNER[app.spinner % super::ui::SPINNER.len()];
-            format!("  {s} asking Nix…")
-        }
+        Some(_) => format!("  {} asking Nix…", spinner(app)),
         None => "  → work out what it would download and compile".into(),
     }
 }
@@ -997,7 +994,7 @@ pub fn target_row(app: &App, i: usize, w: usize) -> Line<'static> {
         Kind::Latest => format!("the latest {}", target.name),
         Kind::Flake => "your flake, every input updated".into(),
     };
-    let spinner = super::ui::SPINNER[app.spinner % super::ui::SPINNER.len()];
+    let spin = spinner(app);
     let shown = u.shown.as_ref() == Some(&target.name);
     // Its answer, since in a small window the rest is out of sight, in the
     // colour of what it came to; then, room allowing, what Enter does again.
@@ -1005,7 +1002,7 @@ pub fn target_row(app: &App, i: usize, w: usize) -> Line<'static> {
     let (mark, said, notes): (&str, ratatui::style::Style, Notes) =
         if u.reading.as_ref() == Some(&target.name) {
             let notes = progress_notes(u.progress.as_deref(), target.kind);
-            (spinner, t.muted(), notes)
+            (spin, t.muted(), notes)
         } else {
             let again = (target.kind == Kind::Rebuild).then_some(" · ⏎ looks again");
             match u.result(&target.name) {
@@ -1065,13 +1062,23 @@ fn answer(t: &Theme, p: &Preview) -> (String, ratatui::style::Style) {
 pub fn look_label(app: &App) -> String {
     let u = &app.update;
     if u.checking {
-        let s = super::ui::SPINNER[app.spinner % super::ui::SPINNER.len()];
-        return format!("  {s} asking what the latest is…");
+        return format!("  {} asking what the latest is…", spinner(app));
     }
     match u.check {
         None => "  → check for updates".into(),
         Some(_) => "  → check for updates again".into(),
     }
+}
+
+/// The spinner's frame now.
+fn spinner(app: &App) -> &'static str {
+    super::ui::SPINNER[app.spinner % super::ui::SPINNER.len()]
+}
+
+/// The names' column of the rows of changes, so that what is listed
+/// under a package lines up with it.
+fn name_col(w: usize) -> usize {
+    (w * 3 / 8).clamp(14, 30)
 }
 
 /// "~ git   2.51.2 → 2.53.0": `~`, as for a service, since a version can go down as well as up.
@@ -1085,7 +1092,7 @@ pub fn change_row(t: &Theme, c: &Change, w: usize) -> Line<'static> {
         (_, None) => ("−", t.garbage()),
         _ => ("~", t.current()),
     };
-    let col = (w * 3 / 8).clamp(14, 30);
+    let col = name_col(w);
     let name = ellipsize(&c.name, col);
     let gap = (col + 2).saturating_sub(name.width());
     let mut spans = vec![
@@ -1139,7 +1146,7 @@ pub fn brings_row(t: &Theme, c: &Change, open: bool, w: usize) -> Line<'static> 
         None => format!("{n} it needed, gone with it"),
     };
     let total: u64 = c.brought.iter().filter_map(|b| b.bytes).sum();
-    let col = (w * 3 / 8).clamp(14, 30);
+    let col = name_col(w);
     let said = ellipsize(&said, col.saturating_sub(2));
     let gap = col.saturating_sub(said.width());
     Line::from(vec![
@@ -1168,7 +1175,7 @@ pub fn brought_row(t: &Theme, c: &Change, w: usize) -> Line<'static> {
 
 /// One package rebuilt at the same version, listed under that row.
 pub fn rebuilt_one_row(t: &Theme, name: &str, size: Option<&Sized>, w: usize) -> Line<'static> {
-    let col = (w * 3 / 8).clamp(14, 30);
+    let col = name_col(w);
     let name = ellipsize(name, col.saturating_sub(4));
     let gap = col.saturating_sub(name.width());
     let mut spans = vec![Span::styled("      ~ ", t.current()), Span::raw(name)];
