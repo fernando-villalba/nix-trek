@@ -105,6 +105,10 @@ pub struct Check {
     pub ended: bool,
     /// What there is to preview.
     pub targets: Vec<Target>,
+    /// What couldn't be asked, in words: "couldn't ask about
+    /// nixos-unstable: channels.nixos.org answered 503". What was learned
+    /// stands; empty when every answer came.
+    pub unreached: Vec<String>,
 }
 
 /// What a name's paths take in two closures.
@@ -547,26 +551,40 @@ impl Check {
                 url: tarball(c),
             })
             .into(),
+            unreached: vec![],
         }
     }
 }
 
 // --- what there is --------------------------------------------------------------
 
+/// The commit a channel is at, asked of channels.nixos.org: `revision`,
+/// or in tests a server that answers as told.
+type Ask<'a> = &'a (dyn Fn(&str) -> Result<Option<String>, String> + Sync);
+
 /// Looks for something newer: a few small requests, made at once where
-/// none needs another's answer.
+/// none needs another's answer. One that fails takes nothing else with
+/// it: `unreached` says what wasn't learned.
 pub fn check(config: &Config) -> Result<Check, String> {
-    let have = source(config)?;
+    let flake = matches!(config, Config::Flake { .. });
+    Ok(check_from(source(config)?, flake, &revision))
+}
+
+fn check_from(have: Source, flake: bool, revision: Ask) -> Check {
     let mut targets = Vec::new();
     let mut ended = false;
     let channel = have.channel.as_deref();
     let (latest, releases, next_unstable) = std::thread::scope(|s| {
-        let releases = s.spawn(|| channel.map(newest_release).transpose());
+        let releases = s.spawn(|| channel.map(|c| newest_release(c, revision)));
         let next_unstable = s.spawn(|| {
             let c = channel.and_then(unstable)?;
-            Some(revision(&c).map(|r| r.map(|r| (c, r))))
+            Some(
+                revision(&c)
+                    .map(|r| r.map(|r| (c.clone(), r)))
+                    .map_err(|e| (c, e)),
+            )
         });
-        let latest = channel.map(revision).transpose();
+        let latest = channel.map(|c| revision(c).map_err(|e| (c.to_string(), e)));
         let asked = "the thread that asks channels.nixos.org panicked";
         (
             latest,
@@ -574,9 +592,15 @@ pub fn check(config: &Config) -> Result<Check, String> {
             next_unstable.join().expect(asked),
         )
     });
-    // Its errors in the order they were asked one after another.
-    let latest = latest?.flatten();
-    let (releases, next_unstable) = (releases?, next_unstable.transpose()?.flatten());
+    // Each error said, in the order they would be asked one by one.
+    let mut unreached = Vec::new();
+    let mut said =
+        |(c, e): (String, String)| unreached.push(format!("couldn't ask about {c}: {e}"));
+    let latest = latest.and_then(|l| l.map_err(&mut said).ok()).flatten();
+    let releases = releases.and_then(|r| r.map_err(&mut said).ok());
+    let next_unstable = next_unstable
+        .and_then(|n| n.map_err(&mut said).ok())
+        .flatten();
     // Channels name a commit by its start.
     let same = match (&have.revision, &latest) {
         (Some(a), Some(b)) => Some(b.starts_with(a.as_str()) || a.starts_with(b.as_str())),
@@ -588,7 +612,7 @@ pub fn check(config: &Config) -> Result<Check, String> {
     };
     // A flake: everything in it at its newest, whatever nixpkgs is at.
     // Whether anything is newer takes fetching it all: that's the preview.
-    if let Config::Flake { .. } = config {
+    if flake {
         targets.push(Target {
             name: "your flake updated".into(),
             revision: None,
@@ -611,8 +635,11 @@ pub fn check(config: &Config) -> Result<Check, String> {
         }
     }
     if let Some(have_channel) = &have.channel {
-        let (newest, newer) = releases.unwrap_or_default();
-        ended = self::ended(have_channel, Some(newer), crate::load::now());
+        // How many releases are out isn't known when that couldn't be
+        // asked: the date its support ends says.
+        let newer = releases.as_ref().map(|r| r.1);
+        ended = self::ended(have_channel, newer, crate::load::now());
+        let (newest, _) = releases.unwrap_or_default();
         let newest = newest.map(|(c, r)| (c, r, Kind::Release));
         let unstable = next_unstable.map(|(c, r)| (c, r, Kind::Unstable));
         for (c, r, kind) in newest.into_iter().chain(unstable) {
@@ -633,21 +660,27 @@ pub fn check(config: &Config) -> Result<Check, String> {
             }
         }
     }
-    Ok(Check {
+    Check {
         have,
         latest: same,
         ended,
         targets,
-    })
+        unreached,
+    }
 }
 
+/// The newest release out and its commit, and how many are out.
+type Newest = (Option<(String, String)>, usize);
+/// A channel that couldn't be asked about, and why.
+type Unasked = (String, String);
+
 /// The newest release after `channel` that is out, with its commit, and
-/// how many newer ones are out.
-fn newest_release(channel: &str) -> Result<(Option<(String, String)>, usize), String> {
+/// how many newer ones are out. An error names the release it was about.
+fn newest_release(channel: &str, revision: Ask) -> Result<Newest, Unasked> {
     let mut newest = None;
     let mut newer = 0;
     for c in releases_after(channel) {
-        match revision(&c)? {
+        match revision(&c).map_err(|e| (c.clone(), e))? {
             Some(r) => {
                 newest = Some((c, r));
                 newer += 1;
@@ -1565,6 +1598,55 @@ pub(crate) fn days_from(s: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_channel_that_cant_be_asked_takes_nothing_else_with_it() {
+        // On 25.11 with 26.05 out: unstable's request fails, and what the
+        // others said is offered all the same, with what wasn't learned.
+        let have = Source {
+            channel: Some("nixos-25.11".into()),
+            revision: Some("b6018f87da91".into()),
+            ..Source::default()
+        };
+        let server = |c: &str| match c {
+            "nixos-25.11" => Ok(Some("4d32be5ef474".to_string())),
+            "nixos-26.05" => Ok(Some("aaaabbbbcccc".to_string())),
+            "nixos-unstable" => Err("channels.nixos.org answered 503".to_string()),
+            _ => Ok(None),
+        };
+        let check = check_from(have.clone(), false, &server);
+        let kinds: Vec<_> = check
+            .targets
+            .iter()
+            .map(|t| (t.name.as_str(), t.kind))
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                ("nixos-25.11", Kind::Latest),
+                ("nixos-26.05", Kind::Release)
+            ]
+        );
+        assert_eq!(check.latest, Some(false));
+        assert_eq!(
+            check.unreached,
+            ["couldn't ask about nixos-unstable: channels.nixos.org answered 503"]
+        );
+        // Nothing answers: what you have is still there to see, and each
+        // question that went unanswered is said.
+        let down = |_: &str| Err("could not resolve host".to_string());
+        let check = check_from(have, false, &down);
+        assert_eq!(check.have.channel.as_deref(), Some("nixos-25.11"));
+        assert_eq!(check.latest, None);
+        assert_eq!(
+            check.unreached,
+            [
+                "couldn't ask about nixos-25.11: could not resolve host",
+                "couldn't ask about nixos-26.05: could not resolve host",
+                "couldn't ask about nixos-unstable: could not resolve host",
+            ]
+        );
+    }
 
     #[test]
     fn a_name_with_its_hash_comes_apart_again() {

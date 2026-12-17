@@ -453,6 +453,8 @@ pub fn rows(u: &Update, places: &[Place], others: &[String], open: &BTreeSet<Fol
             }
             _ => {}
         }
+        // Cut to fit, it's whole in the inspector.
+        rows.extend(check.unreached.iter().cloned().map(Row::Said));
         rows.push(Row::Note(String::new()));
     }
     rows.push(Row::divider("preview changes", "nothing gets installed"));

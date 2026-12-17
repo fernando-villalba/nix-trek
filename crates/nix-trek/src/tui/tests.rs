@@ -1416,6 +1416,24 @@ fn next_says_when_it_guessed_which_nixpkgs() {
 }
 
 #[test]
+fn next_says_what_it_couldnt_ask_and_offers_the_rest() {
+    let mut a = next_app();
+    let mut check = trek_core::update::Check::sample();
+    check.unreached =
+        vec!["couldn't ask about nixos-unstable: channels.nixos.org answered 503".into()];
+    check
+        .targets
+        .retain(|t| t.kind != trek_core::update::Kind::Unstable);
+    answer(&mut a, update::Answer::Check(Ok(check)));
+    let s = render(&mut a, 137, 41);
+    assert!(s.contains("▲ couldn't ask about nixos-unstable"), "{s}");
+    assert!(s.contains("→ NixOS 26.11"), "{s}");
+    // All of it, cut on screen, is in the inspector.
+    let said = "couldn't ask about nixos-unstable: channels.nixos.org answered 503";
+    assert!(a.level().rows.contains(&app::Row::Said(said.into())));
+}
+
+#[test]
 fn the_next_generation_shows_before_it_is_made() {
     use trek_core::update::{Change, Check, Preview};
     let mut a = next_app();

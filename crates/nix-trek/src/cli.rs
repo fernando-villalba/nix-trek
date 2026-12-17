@@ -1043,6 +1043,9 @@ fn standing(doc: &report::PreviewDoc) -> Vec<(Option<Token>, &'static str, Strin
     } else if check.latest == Some(true) {
         out.push((Some(Token::Live), "✓ ", "that's the latest".into()));
     }
+    for u in &check.unreached {
+        out.push((Some(Token::Warn), "▲ ", u.clone()));
+    }
     let waiting = check.targets.iter().find(|t| t.kind == Kind::Release);
     if let Some(t) = waiting.filter(|t| Some(&t.name) != doc.previewed.as_ref()) {
         let name = t.name.replacen("nixos-", "NixOS ", 1);
@@ -3551,6 +3554,24 @@ mod tests {
         let s = preview(&doc, &p, false);
         let said = "▲ a guess: nixpkgs-stable, one of 2 in your flake";
         assert!(s.contains(said), "{s}");
+    }
+
+    #[test]
+    fn what_channels_nixos_org_didnt_answer_is_said_in_every_form() {
+        let mut check = trek_core::update::Check::sample();
+        let gone = "couldn't ask about nixos-unstable: channels.nixos.org answered 503";
+        check.unreached = vec![gone.into()];
+        check.targets.retain(|t| t.kind != Kind::Unstable);
+        let doc = report::PreviewDoc::new(check, None, None, None);
+        let p = Painter {
+            color: false,
+            truecolor: false,
+        };
+        assert!(preview(&doc, &p, false).contains(&format!("▲ {gone}")));
+        let notes = preview_notes(&doc, Kind::Latest, true);
+        assert!(notes.contains(&gone.to_string()), "{notes:?}");
+        let json = serde_json::to_value(&doc).unwrap();
+        assert_eq!(json["unreached"][0], gone);
     }
 
     #[test]

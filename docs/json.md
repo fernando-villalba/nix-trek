@@ -510,7 +510,7 @@ it would take.
 {
   "schema": 1,
   "have": {"channel": "nixos-25.11", "revision": "b6018f87da91", "date": null, "of_several": []},
-  "latest": true, "ended": true,
+  "latest": true, "ended": true, "unreached": [],
   "targets": [{"name": "nixos-26.11", "revision": "4d32be5ef474bfdd57d7074c70e61e1f029b62af", "kind": "release"}],
   "previewed": "nixos-26.11",
   "preview": {
@@ -535,6 +535,7 @@ it would take.
 | `ended` | your release gets no more updates: its support ended, about a month after the next release came out |
 | `latest` | the one you have is the latest; `null` when there is no telling |
 | `targets` | what there is to preview |
+| `unreached` | what channels.nixos.org couldn't be asked, in words ("couldn't ask about nixos-unstable: channels.nixos.org answered 503"); what it did answer is offered all the same. Empty when every answer came |
 | `targets[].kind` | `flake` (every input of your flake at its newest, as `nix flake update` would; for a flake, in place of `latest`), `latest` (of what you follow), `release` (a newer NixOS), `unstable` or `rebuild` |
 | `previewed`, `preview` | `null` when there was nothing to preview |
 | `outcome` | what the preview comes to: `would_not_build` (`problems` says why), `nothing` (a rebuild gives what is running, or an update the same packages), `listed` (what would change is listed) or `unnamed` (the system would change, but in nothing nix-trek can name: a user, a group or a startup script, say); `null` with no preview |

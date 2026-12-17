@@ -2254,6 +2254,10 @@ An update is **your next generation**, so that's where it is: the row
 | **What would my own edits change?** | Enter on "rebuild now" | 6 s; no network |
 | **What would change?** | Enter on one | 1 s once its nixpkgs is here; 12 s (shallow Git) to 24 s (tarball) with the download |
 
+- **A request that fails takes nothing else with it.** If one of
+  channels.nixos.org's answers doesn't come (unstable's, say), the rest
+  are offered as they are, and the page says what couldn't be asked
+  (`unreached` in `--json`).
 - **How:** the same config, evaluated with another nixpkgs "just this
   once": `-I nixpkgs=…` with channels, `--override-input` and
   `--no-write-lock-file` with a flake (`preview.nix`). Read-only: nothing
