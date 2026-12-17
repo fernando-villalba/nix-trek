@@ -248,8 +248,10 @@ pub(crate) fn trust_repo(c: &mut Command, dir: &str) {
     // Written beside and moved into place: another read at the same
     // moment never sees it half written.
     let tmp = here.join(format!("git/config.{}", std::process::id()));
-    let written = std::fs::write(&tmp, settings).is_ok()
-        && std::fs::rename(&tmp, here.join("git/config")).is_ok();
+    let written = crate::dirs::write_whole(&tmp, &here.join("git/config"), |tmp| {
+        std::fs::write(tmp, settings)
+    })
+    .is_ok();
     if written {
         c.env("XDG_CONFIG_HOME", &here);
     }

@@ -2,7 +2,7 @@
 //! `~/` in paths people type.
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// An XDG base folder: `$var`, else `$HOME/<under_home>`. Only an absolute
 /// folder counts (as the XDG spec says): an empty or relative one would
@@ -30,9 +30,47 @@ fn expand(path: &str, home: Option<OsString>) -> Option<PathBuf> {
     }
 }
 
+/// Writes `file` whole or not at all: `write` fills `part`, a file beside
+/// it, which is then moved into place, so a reader never sees it half
+/// written. If either step fails, `part` is removed, not left behind.
+pub fn write_whole(
+    part: &Path,
+    file: &Path,
+    write: impl FnOnce(&Path) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    let done = write(part).and_then(|()| std::fs::rename(part, file));
+    if done.is_err() {
+        let _ = std::fs::remove_file(part);
+    }
+    done
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_write_that_fails_leaves_nothing_behind() {
+        let dir = std::env::temp_dir().join(format!("trek-whole-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("taken/full")).unwrap();
+        let part = dir.join("f.part");
+        // The move fails: a folder that isn't empty is where it would go.
+        let to_a_folder = write_whole(&part, &dir.join("taken"), |p| std::fs::write(p, "x"));
+        assert!(to_a_folder.is_err());
+        assert!(!part.exists());
+        // The write fails half way.
+        let half = write_whole(&part, &dir.join("f"), |p| {
+            std::fs::write(p, "half")?;
+            Err(std::io::Error::other("disk full"))
+        });
+        assert!(half.is_err() && !part.exists() && !dir.join("f").exists());
+        // And when all goes well, the file is there and the part isn't.
+        write_whole(&part, &dir.join("f"), |p| std::fs::write(p, "whole")).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("f")).unwrap(), "whole");
+        assert!(!part.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_folder_is_never_relative() {

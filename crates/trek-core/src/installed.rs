@@ -1118,8 +1118,8 @@ pub fn remember(o: &Origins, l: &Loaded) {
         std::fs::create_dir_all(file.parent()?).ok()?;
         // Whole or not at all, if two run at once.
         let part = file.with_extension(format!("{}.part", std::process::id()));
-        std::fs::write(&part, serde_json::to_vec(o).ok()?).ok()?;
-        std::fs::rename(&part, &file).ok()
+        let text = serde_json::to_vec(o).ok()?;
+        crate::dirs::write_whole(&part, &file, |part| std::fs::write(part, text)).ok()
     };
     let _ = write();
 }

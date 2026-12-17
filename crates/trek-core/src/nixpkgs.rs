@@ -701,14 +701,10 @@ fn head_line(channel: &str, commands: bool, stamp: &str) -> String {
 /// Whole or not at all.
 fn save(file: &Path, text: String) -> Result<Packages, String> {
     let part = file.with_extension(format!("{}.part", std::process::id()));
-    let put = || -> std::io::Result<()> {
-        File::create(&part)?.write_all(text.as_bytes())?;
-        std::fs::rename(&part, file)
-    };
-    put().map_err(|e| {
-        let _ = std::fs::remove_file(&part);
-        format!("couldn't save the list: {e}")
-    })?;
+    crate::dirs::write_whole(&part, file, |part| {
+        File::create(part)?.write_all(text.as_bytes())
+    })
+    .map_err(|e| format!("couldn't save the list: {e}"))?;
     Packages::new(text).ok_or_else(|| "the list made no sense".into())
 }
 

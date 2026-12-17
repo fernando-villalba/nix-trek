@@ -779,15 +779,14 @@ fn keep(config: &Config, kept: &Kept) {
     // Its own name: two nix-trek at once don't write into one.
     let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
     let _ = std::fs::remove_file(&tmp);
-    let written = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&tmp)
-        .and_then(|mut f| f.write_all(&text));
-    if written.is_ok() {
-        let _ = std::fs::rename(&tmp, &path);
-    }
+    let _ = crate::dirs::write_whole(&tmp, &path, |tmp| {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(tmp)?
+            .write_all(&text)
+    });
 }
 
 /// The config as it was last read on this machine, and when (Unix
