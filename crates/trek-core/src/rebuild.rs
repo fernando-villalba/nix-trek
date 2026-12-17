@@ -275,6 +275,9 @@ fn pieces(kind: PieceKind, was: &Named, will: &Named, shipped: &BTreeSet<String>
             // Switched off: it goes if it was there.
             (None, Some(OFF)) => ships.then_some(What::Removed),
             (Some(_), Some(OFF)) => Some(What::Removed),
+            // Off, and no longer in the config: systemd's own comes back,
+            // and one nobody ships stays not there.
+            (Some(OFF), None) => ships.then_some(What::Added),
             // Switched back on: there again.
             (Some(OFF), _) => Some(What::Added),
             // Settings of NixOS's, to add to a unit systemd has, or to
@@ -834,6 +837,12 @@ mod tests {
             all.iter()
                 .any(|p| p.name == "rfkill.service" && p.what == What::Added)
         );
+        // Off, then gone from the config: a unit nobody ships stays not
+        // there; systemd's own is there again.
+        let was = named(&[("old.service", OFF), ("sleep.target", OFF)]);
+        let all = pieces(PieceKind::Service, &was, &Named::new(), &shipped);
+        let got: Vec<_> = all.iter().map(|p| (p.name.as_str(), p.what)).collect();
+        assert_eq!(got, [("sleep.target", What::Added)]);
     }
 
     #[test]
