@@ -1245,13 +1245,15 @@ fn evaluate(
     // nothing downloaded.
     let other = target.filter(|t| t.kind != Kind::Rebuild);
     let (host, exact) = match config {
-        Config::File => ("null".to_string(), false),
-        Config::Flake { name, exact, .. } => (crate::flake::string(name), *exact),
+        Config::File => (None, false),
+        Config::Flake { name, exact, .. } => (Some(name.as_str()), *exact),
     };
-    let expr = format!(
-        "({}) {{ host = {host}; exact = {exact}; checks = {checks}; whole = {whole}; }}",
-        include_str!("preview.nix")
-    );
+    // A rebuild is compared with what is running: in a specialisation,
+    // that is what the config gives.
+    let special = whole
+        .then(crate::installed::running_specialisation)
+        .flatten();
+    let expr = preview_expr(host, exact, checks, whole, special.as_deref());
     let command = |impure: bool| {
         let mut cmd = crate::installed::reader_writing(config, allow.writes);
         match config {
@@ -1306,6 +1308,24 @@ fn evaluate(
         }
         r => r,
     }
+}
+
+/// `preview.nix`, given what to read: `host`, the flake's machine (`None`
+/// for configuration.nix); `special`, the specialisation running now.
+fn preview_expr(
+    host: Option<&str>,
+    exact: bool,
+    checks: bool,
+    whole: bool,
+    special: Option<&str>,
+) -> String {
+    let nix = |s: Option<&str>| s.map_or("null".into(), crate::flake::string);
+    format!(
+        "({}) {{ host = {}; exact = {exact}; checks = {checks}; whole = {whole}; special = {}; }}",
+        include_str!("preview.nix"),
+        nix(host),
+        nix(special),
+    )
 }
 
 /// Whether Nix failed only for want of `--impure`.
@@ -2054,6 +2074,58 @@ mod tests {
         assert_eq!(m[0].newer(), "12 days newer");
         assert!(moved(&old, &old).is_empty());
         assert!(moved("not json", &new).is_empty());
+    }
+
+    #[test]
+    fn a_rebuild_in_a_specialisation_reads_that_specialisation() {
+        // A machine as nixosSystem gives it, with only what preview.nix reads.
+        let system = |top: &str, special: &str| {
+            format!(
+                r#"{{
+                system.nixos.label = "26.05"; boot.isContainer = true;
+                environment = {{ systemPackages = [ "/nix/store/{h}-{top}-pkg" ];
+                    extraOutputsToInstall = [ ]; pathsToLink = [ ]; etc = {{ }}; }};
+                users.users = {{ }}; warnings = [ ]; assertions = [ ];
+                system.build.toplevel.outPath = "/nix/store/{h}-{top}";
+                system.path.outPath = "/nix/store/{h}-{top}-path";
+                systemd = {{ services = {{ }}; units = {{ }}; }};
+                specialisation = {special};
+            }}"#,
+                h = "a".repeat(32)
+            )
+        };
+        let gaming = system("gaming", "{ }");
+        let base = system("base", &format!("{{ gaming.configuration = {gaming}; }}"));
+        let read = |special: Option<&str>| -> Option<serde_json::Value> {
+            let expr = format!(
+                "({}) {{ pc.config = {base}; }}",
+                preview_expr(Some("pc"), true, true, true, special)
+            );
+            let out = std::process::Command::new("nix-instantiate")
+                .args(["--eval", "--strict", "--json", "--expr", &expr])
+                .stdin(std::process::Stdio::null())
+                .output()
+                // Where there is no Nix (the package's own build), no telling.
+                .ok()?;
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            Some(serde_json::from_slice(&out.stdout).unwrap())
+        };
+        let Some(running) = read(Some("gaming")) else {
+            return;
+        };
+        let system = |v: &serde_json::Value| v["whole"]["system"].as_str().unwrap().to_string();
+        assert!(system(&running).ends_with("-gaming"), "{running}");
+        assert_eq!(
+            running["packages"][0].as_str().unwrap().rsplit('-').nth(1),
+            Some("gaming")
+        );
+        // Not in one, or in one the config doesn't have: the system itself.
+        assert!(system(&read(None).unwrap()).ends_with("-base"));
+        assert!(system(&read(Some("nope")).unwrap()).ends_with("-base"));
     }
 
     #[test]

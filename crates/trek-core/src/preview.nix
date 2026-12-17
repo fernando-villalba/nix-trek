@@ -10,11 +10,14 @@
 # `checks`: what NixOS checks before it builds a system. Asking can fail
 # where the rest doesn't.
 # `whole`: everything a rebuild would change, rather than packages alone.
+# `special`: the specialisation running now (`specialisation.<name>`), or
+# `null`: what is running is that, so that is what the config is read for.
 {
   host,
   exact,
   checks,
   whole,
+  special ? null,
 }:
 let
   attempt =
@@ -158,8 +161,14 @@ let
     else
       [ ];
   look =
-    machine:
-    { config, ... }:
+    machine: system:
+    let
+      config =
+        if special != null && (system.config.specialisation or { }) ? ${special} then
+          system.config.specialisation.${special}.configuration
+        else
+          system.config;
+    in
     {
       inherit machine;
       # What `nixos-version` prints, when that's what it is compared with.
