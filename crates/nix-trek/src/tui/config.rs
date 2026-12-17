@@ -56,7 +56,10 @@ pub const OPEN_UP_TO: usize = 5;
 /// What opens and closes: a heading, or a list, by its file, the user
 /// whose Home Manager sets it, and its name.
 fn key(f: &File, name: &str) -> String {
-    let under = |s: &&Setting| s.name == name || s.name.starts_with(&format!("{name}."));
+    let under = |s: &&Setting| {
+        let rest = s.name.strip_prefix(name);
+        rest.is_some_and(|r| r.is_empty() || r.starts_with('.'))
+    };
     let home = f
         .settings
         .iter()
@@ -510,17 +513,23 @@ pub fn rows(page: &Page, no_config: &str, ask: bool, fold: bool) -> Vec<Row> {
             None => note,
         };
         rows.push(Row::divider(&f.name, &note));
-        let groups = f.groups();
         let open = |name: &str, n: usize| !fold || page.is_open(f, name, n);
-        for s in 0..f.settings.len() {
-            let group = groups.iter().find(|g| (g.0..g.0 + g.1).contains(&s));
-            if group.is_some_and(|g| g.0 == s) {
+        // Each setting's heading, and whether that is open: asked once a
+        // heading, not once a setting (`is_open` looks through the file).
+        let mut headings = vec![None; f.settings.len()];
+        for (start, n, name) in f.groups() {
+            let shown = open(&name, n);
+            let said = name.len() + 1;
+            headings[start..start + n].fill(Some((start, shown, said)));
+        }
+        for (s, &group) in headings.iter().enumerate() {
+            if group.is_some_and(|(start, _, _)| start == s) {
                 rows.push(Row::Bunch(i, s));
             }
-            if group.is_some_and(|g| !open(&g.2, g.1)) {
+            if group.is_some_and(|(_, shown, _)| !shown) {
                 continue;
             }
-            let said = group.map_or(0, |g| g.2.len() + 1);
+            let said = group.map_or(0, |(_, _, said)| said);
             rows.push(Row::Setting(i, s, said));
             let setting = &f.settings[s];
             if long_list(setting) && open(&setting.name, setting.value.items.len()) {
