@@ -659,6 +659,7 @@ fn symbols(t: &Theme) -> Topic {
             shape("●", "a store path"),
             shape("○", "a package that isn't in your store"),
             shape("◉", "a generation"),
+            shape("◌", "a generation that isn't there yet: next"),
             shape("■", "a group of paths"),
             shape("▲", "something that needs your attention"),
             Body::Text("The colour says how it's doing, on any shape:".into()),
@@ -1123,6 +1124,25 @@ mod tests {
         // `y` copies a setting's or a package's name where there's no path.
         let y = said("y");
         assert!(y.contains("setting") && y.contains("package"), "{y}");
+    }
+
+    #[test]
+    fn the_next_generations_shape_is_explained() {
+        let t = Theme::new(false, false);
+        let next = super::super::update::next_row(&t, 80);
+        let shape = next.spans[0].content.trim().to_string();
+        let lines: Vec<String> = symbols(&t)
+            .body
+            .iter()
+            .filter_map(|b| match b {
+                Body::Line(l) => Some(l.to_string()),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            lines.iter().any(|l| l.starts_with(&shape)),
+            "{shape}: {lines:?}"
+        );
     }
 
     #[test]
