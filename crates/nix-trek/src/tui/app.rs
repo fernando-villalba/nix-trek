@@ -1585,6 +1585,11 @@ impl App {
     }
 
     pub(super) fn push(&mut self, view: View) {
+        self.push_with(view, Narrow::default());
+    }
+
+    /// A page on top of the trail, its list narrowed from the start.
+    fn push_with(&mut self, view: View, narrow: Narrow) {
         let Some(d) = &self.data else { return };
         let (rows, truncated) = rows_for(
             d,
@@ -1592,11 +1597,12 @@ impl App {
             self.sharing.as_ref(),
             facts!(self),
             &view,
-            &Narrow::default(),
+            &narrow,
         );
         let mut level = Level {
             rows,
             truncated,
+            narrow,
             ..Level::new(view)
         };
         level.selected = first_row(d, &level);
@@ -1670,17 +1676,24 @@ impl App {
 
     /// `w`: why the selected path is here.
     pub fn open_why(&mut self) {
+        let (Some(d), Some(p)) = (&self.data, self.selected_path()) else {
+            let hint = "select a root or a path to ask why it's here";
+            return self.toast(self.no_path(hint));
+        };
+        let view = View::Why(d.snapshot.base_name(p).to_string());
+        if self.level().view == view {
+            return;
+        }
         // From every route, the next why shows every route too: going up a
         // step at a time is the way past what holds the shared end.
         let all = matches!(self.level().view, View::Why(_)) && self.level().narrow.all;
-        let depth = self.stack.len();
-        self.open_with(View::Why, "select a root or a path to ask why it's here");
-        if all && self.stack.len() > depth {
-            if let Some(l) = self.stack.last_mut() {
-                l.narrow.all = true;
-            }
-            self.relist();
-        }
+        self.push_with(
+            view,
+            Narrow {
+                all,
+                ..Narrow::default()
+            },
+        );
     }
 
     /// The root target `f` would show what removing frees: a selected root,
@@ -1853,18 +1866,6 @@ impl App {
                 "f works on a root: pick one on page 3, or under \"every root\" on page 4".into(),
             ),
         }
-    }
-
-    fn open_with(&mut self, view: fn(String) -> View, hint: &str) {
-        let (Some(d), Some(p)) = (&self.data, self.selected_path()) else {
-            self.toast(self.no_path(hint));
-            return;
-        };
-        let v = view(d.snapshot.base_name(p).to_string());
-        if self.level().view == v {
-            return;
-        }
-        self.push(v);
     }
 
     /// Why a key that needs a path has none to go by: a package selected
