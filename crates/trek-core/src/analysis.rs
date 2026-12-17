@@ -17,7 +17,7 @@
 
 use serde::Serialize;
 
-use crate::graph::{Csr, Marks, NONE, dominators_from};
+use crate::graph::{Csr, Marks, NONE, dominators_from, reach_many};
 use crate::roots::{Category, Root};
 use crate::store::Snapshot;
 use crate::system::System;
@@ -302,21 +302,27 @@ pub fn analyse(snap: &Snapshot, roots: &[Root], sys: &System) -> Analysis {
             }
         }
     }
-    for h in &mut holders {
-        h.held_elsewhere = !free_target[h.target as usize];
-        (h.frees_alone_bytes, h.frees_alone_paths) = frees[h.target as usize];
-        let (mut bytes, mut paths, mut shares) = (0u64, 0u32, 0u64);
-        marks.reach(&snap.refs, &[h.target], |v| {
-            let size = snap.nar_size[v as usize];
-            bytes += size;
-            paths += 1;
+    // Every holder's closure, in one walk per 64 of them.
+    let mut closures = vec![(0u64, 0u32, 0u64); holders.len()];
+    reach_many(&snap.refs, &targets, |first, v, mut bits| {
+        let size = snap.nar_size[v as usize];
+        while bits != 0 {
+            let i = first + bits.trailing_zeros() as usize;
+            bits &= bits - 1;
+            let (bytes, paths, shares) = &mut closures[i];
+            *bytes += size;
+            *paths += 1;
             // What it frees alone also counts recipes and, with
             // keep-outputs, what it was built from, which aren't in here:
             // so what it shares is counted, not taken from the rest.
-            if owner[v as usize] != h.target {
-                shares += size;
+            if owner[v as usize] != targets[i] {
+                *shares += size;
             }
-        });
+        }
+    });
+    for (h, &(bytes, paths, shares)) in holders.iter_mut().zip(&closures) {
+        h.held_elsewhere = !free_target[h.target as usize];
+        (h.frees_alone_bytes, h.frees_alone_paths) = frees[h.target as usize];
         h.closure_bytes = bytes;
         h.closure_paths = paths;
         h.shares_bytes = shares;

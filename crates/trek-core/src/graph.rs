@@ -179,6 +179,81 @@ impl Marks {
     }
 }
 
+/// What each of many starts reaches, 64 starts at a time: one walk of the
+/// graph per 64 rather than one per start. For each batch, calls
+/// `f(first, v, bits)` once for every node `v` that some start of the
+/// batch reaches, bit `i` of `bits` set when `starts[first + i]` does.
+///
+/// Within a batch, bits flow along the edges in reverse postorder, which
+/// in a graph without cycles (a store's references) is one pass; a cycle
+/// takes another pass, until nothing changes.
+pub fn reach_many(g: &Csr, starts: &[u32], mut f: impl FnMut(usize, u32, u64)) {
+    let n = g.len();
+    // Reverse postorder of everything the starts reach, and each node's
+    // place in it.
+    let mut pos = vec![NONE; n];
+    let mut post: Vec<u32> = Vec::new();
+    let mut stack: Vec<(u32, usize)> = Vec::new();
+    for &s in starts {
+        if pos[s as usize] != NONE {
+            continue;
+        }
+        pos[s as usize] = 0; // open
+        stack.push((s, 0));
+        while let Some(&mut (v, ref mut i)) = stack.last_mut() {
+            let succ = g.succ(v);
+            if let Some(&w) = succ.get(*i) {
+                *i += 1;
+                if pos[w as usize] == NONE {
+                    pos[w as usize] = 0;
+                    stack.push((w, 0));
+                }
+            } else {
+                post.push(v);
+                stack.pop();
+            }
+        }
+    }
+    let order: Vec<u32> = post.into_iter().rev().collect();
+    for (at, &v) in order.iter().enumerate() {
+        pos[v as usize] = at as u32;
+    }
+    let mut bits = vec![0u64; n];
+    for (batch, chunk) in starts.chunks(64).enumerate() {
+        for &v in &order {
+            bits[v as usize] = 0;
+        }
+        for (i, &s) in chunk.iter().enumerate() {
+            bits[s as usize] |= 1 << i;
+        }
+        loop {
+            let mut again = false;
+            for &v in &order {
+                let b = bits[v as usize];
+                if b == 0 {
+                    continue;
+                }
+                for &w in g.succ(v) {
+                    let had = bits[w as usize];
+                    if had | b != had {
+                        bits[w as usize] = had | b;
+                        // Already passed: a cycle back to it.
+                        again |= pos[w as usize] <= pos[v as usize];
+                    }
+                }
+            }
+            if !again {
+                break;
+            }
+        }
+        for &v in &order {
+            if bits[v as usize] != 0 {
+                f(batch * 64, v, bits[v as usize]);
+            }
+        }
+    }
+}
+
 /// Result of a dominator computation.
 pub struct Dominators {
     /// Immediate dominator of each node; `NONE` when unreachable from the
@@ -416,6 +491,44 @@ mod tests {
                         "graph {edges:?}: does {v} dominate {w}?"
                     );
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn reach_many_matches_one_walk_per_start() {
+        let mut seed: u64 = 0x9E37_79B9_7F4A_7C15;
+        let mut rand = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        for _ in 0..300 {
+            let n = 1 + (rand() % 40) as usize;
+            let m = (rand() % 80) as usize;
+            let edges: Vec<(u32, u32)> = (0..m)
+                .map(|_| ((rand() % n as u64) as u32, (rand() % n as u64) as u32))
+                .collect();
+            let g = Csr::from_edges(n, &edges);
+            // Over 64 starts, some twice, so that batches and repeats come up.
+            let k = (rand() % 150) as usize;
+            let starts: Vec<u32> = (0..k).map(|_| (rand() % n as u64) as u32).collect();
+            let mut many = vec![vec![false; n]; k];
+            reach_many(&g, &starts, |first, v, bits| {
+                assert_ne!(bits, 0);
+                for i in 0..64 {
+                    if bits & (1 << i) != 0 {
+                        assert!(!many[first + i][v as usize], "{v} given twice");
+                        many[first + i][v as usize] = true;
+                    }
+                }
+            });
+            let mut marks = Marks::new(n);
+            for (i, &s) in starts.iter().enumerate() {
+                let mut one = vec![false; n];
+                marks.reach(&g, &[s], |v| one[v as usize] = true);
+                assert_eq!(many[i], one, "graph {edges:?}, start {s}");
             }
         }
     }
