@@ -1064,13 +1064,16 @@ fn also_matches(
     r: &report::Resolution,
     whole: Option<u32>,
 ) -> Option<String> {
-    let whole = whole.map(|w| l.snapshot.full_path(w));
+    let s = &l.snapshot;
+    let whole = whole.map(|w| s.full_path(w));
+    // Two of one name are told apart as lists tell them, by their hash.
+    let named = |id: u32| trek_core::store::twin_label(s.display_name(id), s.twin_hash(id));
     // Recipes are rarely what's meant: the JSON lists them, this doesn't.
-    let rest: Vec<&str> = r
+    let rest: Vec<String> = r
         .alternatives
         .iter()
         .filter(|a| Some(&a.path) != whole.as_ref() && !a.path.ends_with(".drv"))
-        .map(|a| a.name.as_str())
+        .map(|a| s.lookup(&a.path).map_or_else(|| a.name.clone(), named))
         .collect();
     if rest.is_empty() {
         return None;
@@ -1082,7 +1085,7 @@ fn also_matches(
     };
     Some(format!(
         "nix-trek: `{q}` is taken as {}; it also matches {}{more} (--json lists them; give a full path for another)",
-        l.snapshot.display_name(path),
+        named(path),
         rest[..shown].join(", ")
     ))
 }
@@ -1589,6 +1592,26 @@ mod tests {
             note.ends_with("nix-trek compare 'my app' curl-8.20.0"),
             "{note}"
         );
+    }
+
+    #[test]
+    fn what_else_a_name_matches_tells_twins_apart() {
+        let l = trek_core::fixture::with_a_side_output_and_twins();
+        let Resolved::Found {
+            path,
+            whole,
+            others,
+        } = report::resolve(&l, "curl")
+        else {
+            panic!("curl isn't found");
+        };
+        let r = report::Resolution::of(&l, "curl", others.as_deref());
+        let note = also_matches(&l, "curl", path, &r, whole).unwrap();
+        assert!(
+            note.contains("curl-8.20.0-lib  3333…, curl-8.20.0-lib  4444…"),
+            "{note}"
+        );
+        assert!(note.contains("taken as curl-8.20.0-bin;"), "{note}");
     }
 
     #[test]

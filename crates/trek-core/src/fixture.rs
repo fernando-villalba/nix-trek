@@ -329,6 +329,20 @@ pub fn with_a_side_output() -> Loaded {
     build(paths, vec![running], |r| r.link == "/run/current-system")
 }
 
+/// The same, with two libraries of one name left behind as garbage, that
+/// the name `curl` matches too.
+pub fn with_a_side_output_and_twins() -> Loaded {
+    let paths = vec![
+        path('m', "curl-8.20.0-bin", 1_000, &[]),
+        path('2', "curl-8.20.0", 1_000, &[]),
+        path('3', "curl-8.20.0-lib", 1_000, &[]),
+        path('4', "curl-8.20.0-lib", 1_000, &[]),
+        path('q', "nixos-system-3", 10_000, &[('m', "curl-8.20.0-bin")]),
+    ];
+    let running = root("/run/current-system", 'q', "nixos-system-3");
+    build(paths, vec![running], |r| r.link == "/run/current-system")
+}
+
 /// The same, with the recipes of packages that aren't here, left behind as
 /// garbage: one with a name too long for its column.
 pub fn with_a_lone_recipe() -> Loaded {
