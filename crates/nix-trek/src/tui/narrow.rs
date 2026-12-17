@@ -138,8 +138,20 @@ pub(super) fn narrow(
     rows
 }
 
-/// Where NixOS lists every setting, searched for these words.
+/// Where NixOS lists every setting, searched for these words. Each word is
+/// escaped: a `+`, `&` or `#` in one would otherwise change the query.
 pub fn options_url(words: &[&str]) -> String {
+    let escape = |w: &&str| {
+        w.bytes()
+            .map(|b| match b {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                    (b as char).to_string()
+                }
+                b => format!("%{b:02X}"),
+            })
+            .collect::<String>()
+    };
+    let words: Vec<String> = words.iter().map(escape).collect();
     format!("https://search.nixos.org/options?query={}", words.join("+"))
 }
 
@@ -459,4 +471,18 @@ pub fn heading(t: &Theme, filter: &str, typing: bool, rows: &[Row], w: usize) ->
         spans.push(Span::styled(found, t.muted()));
     }
     Line::from(spans)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_options_address_keeps_each_word_whole() {
+        let url = |w: &[&str]| options_url(w).replace("https://search.nixos.org/options", "");
+        assert_eq!(url(&["hardware", "bluetooth"]), "?query=hardware+bluetooth");
+        assert_eq!(url(&["services.nginx"]), "?query=services.nginx");
+        // What would end the query, or join two words, is escaped.
+        assert_eq!(url(&["c++", "a&b", "#x"]), "?query=c%2B%2B+a%26b+%23x");
+    }
 }
