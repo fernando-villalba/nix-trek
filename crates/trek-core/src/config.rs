@@ -863,7 +863,9 @@ pub fn written(config: &Config) -> Option<YourConfig> {
 /// whose text is the same, none; where only settings' own lines changed,
 /// those whose lines read otherwise now; where anything else changed (a
 /// `let`, an `if` around them, a file brought in), all of the file's, as
-/// any of them may come to something else.
+/// any of them may come to something else. A setting whose text can't be
+/// found (written inside `mkIf` under `config`, or a Home Manager user's)
+/// is one an edit may have changed too.
 fn edited_since(c: &YourConfig) -> std::collections::HashSet<(usize, usize)> {
     let mut out = std::collections::HashSet::new();
     for (i, f) in c.files.iter().enumerate() {
@@ -873,13 +875,23 @@ fn edited_since(c: &YourConfig) -> std::collections::HashSet<(usize, usize)> {
         }
         let (was, is) = (crate::syntax::shape(&f.text), crate::syntax::shape(&now));
         for (j, s) in f.settings.iter().enumerate() {
-            let same = was.rest == is.rest && was.leaves.get(&s.name) == is.leaves.get(&s.name);
+            let text = written_in(&was, s);
+            let same = was.rest == is.rest && text.is_some() && text == written_in(&is, s);
             if !same {
                 out.insert((i, j));
             }
         }
     }
     out
+}
+
+/// The text a setting is written in: its own, or that of the binding it is
+/// inside (`services.openssh = mkIf c { enable = …; }`).
+fn written_in<'a>(shape: &'a crate::syntax::Shape, s: &Setting) -> Option<&'a Vec<String>> {
+    let parts = s.parts();
+    (1..=parts.len())
+        .rev()
+        .find_map(|k| shape.leaves.get(&parts[..k].join(".")))
 }
 
 /// What an edit since a kept reading touched, worked out again: files can
@@ -1322,6 +1334,20 @@ mod tests {
         // Something around them changes: all of the file's.
         let edited = now(&before.replace("{ pkgs, ... }:", "{ pkgs, lib, ... }:"));
         assert_eq!(edited.len(), c.files[0].settings.len());
+        // Inside what it's written in: `services.openssh = mkIf … { … }`.
+        let edited = now(&before.replace("enable = true;", "enable = false;"));
+        assert_eq!(edited, [(0, 2)].into());
+        // Under a module's `config`: by the name Nix gives it.
+        let config = before.replace("  networking", "  config.networking");
+        c.files[0].text = config.clone();
+        let now = |text: &str| {
+            std::fs::write(&path, text).unwrap();
+            edited_since(&c)
+        };
+        let edited = now(&config.replace("\"audio\"", "\"video\""));
+        assert_eq!(edited, [(0, 1)].into());
+        let edited = now(&config.replace("useDHCP = false;", "useDHCP = true;"));
+        assert_eq!(edited, [(0, 0)].into());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

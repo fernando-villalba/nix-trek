@@ -372,7 +372,8 @@ pub fn shape(text: &str) -> Shape {
     Shape { rest, leaves }
 }
 
-/// A binding's whole name, nested sets joined, as Nix shows it.
+/// A binding's whole name, nested sets joined, as Nix shows it: a module's
+/// `config.boot.x` is `boot.x`, as `written` has it.
 fn whole_name(a: &ast::AttrpathValue) -> Option<String> {
     let mut names = names_of(&a.attrpath()?);
     for p in a
@@ -384,6 +385,9 @@ fn whole_name(a: &ast::AttrpathValue) -> Option<String> {
         let mut above = names_of(&p.attrpath()?);
         above.extend(names);
         names = above;
+    }
+    if names.len() > 1 && names[0] == "config" {
+        names.remove(0);
     }
     Some(names.join("."))
 }
