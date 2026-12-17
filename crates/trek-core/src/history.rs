@@ -1099,6 +1099,23 @@ mod tests {
     use crate::roots::{Context, classify};
     use crate::store::RawPath;
 
+    /// A store path's base name: its hash is `c` over and over.
+    fn name(c: char, n: &str) -> String {
+        format!("{}-{n}", c.to_string().repeat(32))
+    }
+
+    /// A path of 100 bytes, and what it refers to.
+    fn raw(c: char, n: &str, refs: &[(char, &str)]) -> RawPath {
+        RawPath {
+            came_from: Default::default(),
+            name: name(c, n),
+            nar_size: 100,
+            registration_time: 0,
+            deriver: None,
+            references: refs.iter().map(|(c, n)| name(*c, n)).collect(),
+        }
+    }
+
     #[test]
     fn nix_profile_list_is_told_the_profile_when_you_have_none() {
         // Only root's, as on a Mac before you install anything.
@@ -1216,15 +1233,6 @@ mod tests {
 
     #[test]
     fn home_managers_packages_are_opened_up_in_a_profile() {
-        let name = |c: char, n: &str| format!("{}-{n}", c.to_string().repeat(32));
-        let raw = |c: char, n: &str, refs: &[(char, &str)]| RawPath {
-            came_from: Default::default(),
-            name: name(c, n),
-            nar_size: 100,
-            registration_time: 0,
-            deriver: None,
-            references: refs.iter().map(|(c, n)| name(*c, n)).collect(),
-        };
         let snap = Snapshot::from_raw(
             vec![
                 // `nix profile add` beside Home Manager.
@@ -1273,15 +1281,6 @@ mod tests {
 
     #[test]
     fn a_channel_update_is_one() {
-        let name = |c: char, n: &str| format!("{}-{n}", c.to_string().repeat(32));
-        let raw = |c: char, n: &str, refs: &[(char, &str)]| RawPath {
-            came_from: Default::default(),
-            name: name(c, n),
-            nar_size: 100,
-            registration_time: 0,
-            deriver: None,
-            references: refs.iter().map(|(c, n)| name(*c, n)).collect(),
-        };
         // `nixpkgs-25.11` twice: the name says nothing of what's in it.
         let snap = Snapshot::from_raw(
             vec![
@@ -1372,15 +1371,6 @@ mod tests {
 
     #[test]
     fn a_packages_parts_are_it_and_what_only_it_needs() {
-        let name = |c: char, n: &str| format!("{}-{n}", c.to_string().repeat(32));
-        let raw = |c: char, n: &str, refs: &[(char, &str)]| RawPath {
-            came_from: Default::default(),
-            name: name(c, n),
-            nar_size: 100,
-            registration_time: 0,
-            deriver: None,
-            references: refs.iter().map(|(c, n)| name(*c, n)).collect(),
-        };
         let snap = Snapshot::from_raw(
             vec![
                 raw('p', "profile", &[('g', "git-2.51"), ('c', "curl-8.20")]),
@@ -1431,15 +1421,6 @@ mod tests {
 
     #[test]
     fn what_changed_underneath_is_said_too() {
-        let name = |c: char, n: &str| format!("{}-{n}", c.to_string().repeat(32));
-        let raw = |c: char, n: &str, refs: &[(char, &str)]| RawPath {
-            came_from: Default::default(),
-            name: name(c, n),
-            nar_size: 100,
-            registration_time: 0,
-            deriver: None,
-            references: refs.iter().map(|(c, n)| name(*c, n)).collect(),
-        };
         // A wrapper of yours, whose name never changes, around chromium.
         let snap = Snapshot::from_raw(
             vec![
@@ -1494,15 +1475,6 @@ mod tests {
 
     #[test]
     fn a_generation_says_what_it_changed() {
-        let name = |c: char, n: &str| format!("{}-{n}", c.to_string().repeat(32));
-        let raw = |c: char, n: &str, refs: &[(char, &str)]| RawPath {
-            came_from: Default::default(),
-            name: name(c, n),
-            nar_size: 100,
-            registration_time: 0,
-            deriver: None,
-            references: refs.iter().map(|(c, n)| name(*c, n)).collect(),
-        };
         let snap = Snapshot::from_raw(
             vec![
                 raw('a', "nixos-system-1", &[('s', "system-path")]),
