@@ -471,6 +471,11 @@ fn on_key(app: &mut App, k: KeyEvent) {
         {
             app.inspector_scroll = app.inspector_scroll.saturating_sub(1)
         }
+        // Said rather than done nothing: where they'd work.
+        KeyCode::Char('J' | 'K') => app.toast(match app.level().view {
+            app::View::Home => "no details to scroll on home".into(),
+            _ => "J K scroll the details, when they're shown: i shows them".into(),
+        }),
         KeyCode::PageDown if shift && app.inspector_drawn => app.inspector_scroll += 10,
         KeyCode::PageUp if shift && app.inspector_drawn => {
             app.inspector_scroll = app.inspector_scroll.saturating_sub(10)
@@ -504,7 +509,9 @@ fn on_key(app: &mut App, k: KeyEvent) {
         KeyCode::Char('b') => app.open_build(),
         KeyCode::Char('x') => app.clean_up(),
         KeyCode::Char('u') if find::can_update(app) => app.get_list(),
+        KeyCode::Char('u') => app.toast(find::why_no_update(app).into()),
         KeyCode::Char(' ') if app.level().view == app::View::Cleanup => app.open(),
+        KeyCode::Char(' ') => app.toast("space ticks what goes, on the clean-up page: x".into()),
         KeyCode::Char('d') => app.compare(),
         KeyCode::Char('/') => app.start_filter(),
         KeyCode::Char('s') => app.start_search(),
@@ -518,6 +525,10 @@ fn on_key(app: &mut App, k: KeyEvent) {
             app.inspector = Some(!app.inspector.unwrap_or(auto));
         }
         KeyCode::Char('m') if app.has_map_pane() => app.map_hidden = Some(app.map_shown()),
+        KeyCode::Char('m') => app.toast(match app.level().view {
+            app::View::Config => "no map here: the file is beside the list".into(),
+            _ => "no map on this page: m shows or hides one where there is".into(),
+        }),
         KeyCode::Char('r') => {
             app.refresh();
             app.toast("refreshing…".into());

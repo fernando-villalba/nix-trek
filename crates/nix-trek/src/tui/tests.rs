@@ -5185,3 +5185,38 @@ fn b_is_among_the_cleanup_pages_keys_where_it_works() {
     press(&mut a, KeyCode::Char('b'));
     assert!(matches!(a.level().view, app::View::Build(..)));
 }
+
+#[test]
+fn keys_that_do_nothing_here_say_where_they_work() {
+    let said = |a: &mut App, k: char| {
+        a.toast = None;
+        press(a, KeyCode::Char(k));
+        a.toast.take().map(|(s, _)| s).unwrap_or_default()
+    };
+    let mut a = app();
+    a.config = Some(trek_core::installed::Config::File);
+    // Space, with neither a config, a search, a cleanup nor details shown.
+    assert!(said(&mut a, 'e').contains("config page: 5"));
+    assert!(said(&mut a, 'u').contains("on a search: s"));
+    assert!(said(&mut a, ' ').contains("clean-up page: x"));
+    assert!(said(&mut a, 'J').contains("i shows them"));
+    assert!(said(&mut a, 'K').contains("i shows them"));
+    press(&mut a, KeyCode::Char('1'));
+    assert!(said(&mut a, 'm').contains("no map on this page"));
+    assert!(said(&mut a, 'J').contains("on home"));
+    // The config page: not read yet, then under a filter.
+    press(&mut a, KeyCode::Char('5'));
+    assert!(said(&mut a, 'e').contains("until your config is read"));
+    assert!(said(&mut a, 'm').contains("the file is beside"));
+    a.on_msg(app::Msg::Settings(Box::new(Ok(config_with_much()))));
+    press(&mut a, KeyCode::Char('/'));
+    typed(&mut a, "zsh");
+    press(&mut a, KeyCode::Enter);
+    assert!(said(&mut a, 'e').contains("esc clears it"));
+    // A search before its list is read.
+    press(&mut a, KeyCode::Char('s'));
+    typed(&mut a, "zsh");
+    press(&mut a, KeyCode::Enter);
+    let u = said(&mut a, 'u');
+    assert!(u.contains("list of nixpkgs"), "{u}");
+}

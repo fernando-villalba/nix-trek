@@ -377,8 +377,23 @@ impl App {
     /// The cursor stays where it was, or, if that closed, goes to what it
     /// was under.
     pub(super) fn flip_all_folds(&mut self) {
-        if self.level().view != View::Config || self.yours.read.is_none() || self.filtered() {
-            return;
+        // Where it does nothing, it says where it would.
+        let config = self.tabs().iter().position(|&t| t == Tab::Config);
+        let not = match self.level().view == View::Config {
+            true if self.yours.read.is_none() => {
+                Some("nothing to open until your config is read".to_string())
+            }
+            true if self.filtered() => {
+                Some("under a filter all that matches is open: esc clears it".into())
+            }
+            true => None,
+            false => Some(match config {
+                Some(i) => format!("e opens every heading, on the config page: {}", i + 1),
+                None => "nothing here opens or closes all at once".into(),
+            }),
+        };
+        if let Some(not) = not {
+            return self.toast(not);
         }
         let at = self.level().selected;
         let mut names: Vec<String> = Vec::new();

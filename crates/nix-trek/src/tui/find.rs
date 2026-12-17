@@ -533,6 +533,20 @@ pub fn can_update(app: &App) -> bool {
         && app.fetching.is_none()
 }
 
+/// Why `u` has nothing to update here: where it works instead.
+pub fn why_no_update(app: &App) -> &'static str {
+    match () {
+        _ if !matches!(app.level().view, View::Search(_)) => {
+            "u gets the latest list of nixpkgs, on a search: s"
+        }
+        _ if app.fetching.is_some() => "already getting the list of nixpkgs",
+        _ => match app.list {
+            List::Unknown | List::Reading => "still reading the list of nixpkgs",
+            _ => "no list of nixpkgs yet: ⏎ on \"search nixpkgs too\" gets one",
+        },
+    }
+}
+
 pub fn here(have: Option<&Arc<Have>>, l: &Packages, i: usize) -> bool {
     have.is_some_and(|h| is_here(h, &l.get(i)))
 }

@@ -1107,6 +1107,8 @@ for those words, where every setting is. Esc clears it.
   the filter moves beside the page's name.
 - On Installed, Generations and Config the heading above stays on top.
 - **Keys**: the bar shows ten at most, `?` the rest. A key means one thing.
+  Pressed where it does nothing, a key says where it would (`/`, `a`, `o`,
+  `e`, `u`, `m`, space, `J K`): never nothing at all.
   `d` by date is gone (groups do it), and so is `s` for sudo: naming hidden
   programs is rare, so it's a line in the list of roots. Only on Linux: on
   macOS Nix doesn't name them even to root, so there is no line, and help
