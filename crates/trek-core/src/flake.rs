@@ -309,7 +309,11 @@ fn unescape(s: &str) -> Option<String> {
             out.push(b);
             continue;
         }
+        // Two hex digits: `from_str_radix` alone would take `+f`, a sign.
         let hex = [rest.next()?, rest.next()?];
+        if !hex.iter().all(u8::is_ascii_hexdigit) {
+            return None;
+        }
         out.push(u8::from_str_radix(std::str::from_utf8(&hex).ok()?, 16).ok()?);
     }
     String::from_utf8(out).ok()
@@ -391,6 +395,8 @@ mod tests {
         );
         assert_eq!(r.folder, None);
         assert_eq!(file_path("file:///a%2"), None);
+        assert_eq!(file_path("file:///a%+f"), None);
+        assert_eq!(file_path("file:///a%2f").as_deref(), Some("/a/"));
     }
 
     #[test]
