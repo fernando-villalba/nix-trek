@@ -801,13 +801,14 @@ impl<'a> Reader<'a> {
     /// What to call a file Nix names, if it's one of yours: in the copy of
     /// your flake, or a file outside the store. Not one of nixpkgs': a
     /// line in the module system says nothing of where the mistake is.
+    /// Nor what Nix calls no file (`«string»`, nix-trek's own expression).
     fn yours(&self, file: &str) -> Option<String> {
         match &self.flake {
             Some(f) => {
                 let rest = file.strip_prefix(f.store.as_deref()?)?.strip_prefix('/')?;
                 Some(printable(rest))
             }
-            None => (!file.starts_with("/nix/store/"))
+            None => (file.starts_with('/') && !file.starts_with("/nix/store/"))
                 .then(|| crate::roots::tilde(file, &crate::roots::Context::detect())),
         }
     }
@@ -2314,6 +2315,21 @@ mod tests {
             Some(("a:b.nix".into(), 3))
         );
         assert_eq!(place("error: x"), None);
+        // A config of channels: a file of yours is any outside the store,
+        // but what Nix calls no file isn't one.
+        let file = Reader {
+            config: &Config::File,
+            flake: None,
+            downloads: false,
+            writes: false,
+        };
+        let e = "error: undefined variable 'foo'\n       at /etc/nixos/hosts.nix:5:17:\n";
+        assert_eq!(
+            file.complaint(e),
+            "undefined variable 'foo' (/etc/nixos/hosts.nix, line 5)"
+        );
+        let e = "error: undefined variable 'foo'\n       at «string»:12:5:\n";
+        assert_eq!(file.complaint(e), "undefined variable 'foo'");
     }
 
     #[test]
