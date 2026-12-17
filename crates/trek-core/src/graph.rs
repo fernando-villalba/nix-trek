@@ -341,12 +341,18 @@ fn dominators_with<'a>(
         }
         a
     };
+    // Without a cycle every node's predecessors come before it in reverse
+    // postorder, so one pass is exact; only a cycle (an edge back to a
+    // node passed already) needs another, until nothing changes.
     let mut changed = true;
-    while changed {
-        changed = false;
+    let mut cycle = true;
+    while changed && cycle {
+        (changed, cycle) = (false, false);
         for &v in rpo.iter().skip(1) {
             let mut new_idom = NONE;
             for_each_pred(v, &mut |p| {
+                let at = post[p as usize];
+                cycle |= at != NONE && at <= post[v as usize];
                 if idom[p as usize] == NONE {
                     return; // unreachable, or not processed yet
                 }
