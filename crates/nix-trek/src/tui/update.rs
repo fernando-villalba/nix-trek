@@ -292,8 +292,11 @@ impl App {
         }
         self.update.read.retain(|r| r.0 != name);
         // The cost being worked out is of the config before, or of what
-        // isn't on screen any more: its answer is let go.
+        // isn't on screen any more: its answer is let go. So is the one
+        // worked out: made whole, it would stand for the preview, listing
+        // the old changes until the new ones come.
         self.update.costing = None;
+        self.update.costs.retain(|c| c.0 != name);
         self.update.shown = Some(name.clone());
         self.update.reading = Some(name.clone());
         self.rebuild_rows();
@@ -1573,5 +1576,41 @@ mod progress_tests {
         );
         assert_eq!(bar(0.0, 4), "░░░░");
         assert_eq!(bar(1.5, 4), "████");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::theme::Theme;
+    use super::*;
+
+    #[test]
+    fn reading_your_config_again_lets_go_of_what_it_was_made_whole_with() {
+        let mut a = App::new_with(trek_core::fixture::loaded(), Theme::new(false, false));
+        a.config = Some(trek_core::installed::Config::File);
+        a.open_next();
+        let round = a.update.round;
+        a.preview_update(0);
+        a.on_update(
+            round,
+            Answer::preview("rebuild".into(), Ok(Preview::default())),
+        );
+        // Its cost is asked for by itself, and makes it whole.
+        let whole = Preview {
+            new_version: "whole".into(),
+            ..Preview::default()
+        };
+        let cost = Cost {
+            whole: Some(whole),
+            ..Cost::default()
+        };
+        let asked = a.update.cost_asked();
+        a.on_update(round, Answer::cost("rebuild".into(), asked, Ok(cost)));
+        assert_eq!(a.update.preview().unwrap().new_version, "whole");
+        // Read again: what's listed is nothing until it's read, and so
+        // is what the map lights and the rows' changes are looked up in.
+        a.preview_update(0);
+        assert!(a.update.preview().is_none());
+        assert_eq!(a.update.shown_key().1, 0);
     }
 }
