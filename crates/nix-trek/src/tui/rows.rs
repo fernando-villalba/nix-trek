@@ -340,10 +340,17 @@ pub(super) fn columns_tagged<'a>(
         if rest > 0 && (name || rest >= 12) {
             let cut = match name {
                 true => ellipsize(&s.content, rest),
-                false => trek_core::format::cut_words(&s.content, rest),
+                // The gap before it stays: it is no part of the words.
+                false => {
+                    let words = s.content.trim_start();
+                    let gap = &s.content[..s.content.len() - words.len()];
+                    let room = rest.saturating_sub(gap.width());
+                    format!("{gap}{}", trek_core::format::cut_words(words, room))
+                }
             };
+            // Cut at a word, it can come out shorter than its room.
+            used += cut.width();
             spans.push(Span::styled(cut, s.style));
-            used += rest;
         }
         break;
     }
@@ -1624,6 +1631,29 @@ mod tests {
             assert_eq!(t.matches('…').count(), 2, "{t}");
             assert_eq!(unicode_width::UnicodeWidthStr::width(t.as_str()), w, "{t}");
         }
+    }
+
+    #[test]
+    fn prose_cut_at_a_word_keeps_the_columns_in_place() {
+        let text = |w: usize| {
+            let left = vec![
+                Span::raw("  ● "),
+                Span::raw("hello-world"),
+                Span::raw("  what it needs and where it comes from"),
+            ];
+            let line = columns(left, vec![(Span::raw("18.7 KiB"), 9)], w);
+            line.spans
+                .iter()
+                .map(|s| s.content.to_string())
+                .collect::<String>()
+        };
+        for w in 30..60 {
+            let t = text(w);
+            assert_eq!(unicode_width::UnicodeWidthStr::width(t.as_str()), w, "{t}");
+            assert!(t.ends_with(" 18.7 KiB"), "{t}");
+        }
+        // Its gap from the name stays.
+        assert!(text(40).contains("hello-world  what it…"), "{}", text(40));
     }
 
     #[test]
