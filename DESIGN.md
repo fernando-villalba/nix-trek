@@ -631,8 +631,9 @@ in three groups, with the highlighted one explained underneath:
 - **For this page:** the command behind the list itself, whatever is
   selected (the needs page's `--references`, the why page's
   `why-depends`, the overview's pipeline).
-- **The same answer from nix-trek:** `nix-trek why …`, `closure …`,
-  `roots`, `status`, each with `--json` explained: the scriptable form.
+- **The same answer from nix-trek:** `nix-trek why …` (`why --all …` on
+  a why page showing every route), `closure …`, `roots`, `status`, each
+  with `--json` explained: the scriptable form.
 - **A setting's value** (Config): `nix eval` of it in your config, as a
   rebuild reads it. A package or a list of them is printed by name
   (`--apply 'map (p: p.name or p)'`): bare, Nix prints each package's
@@ -1611,9 +1612,12 @@ among them is shown by whose it is, decided once (`report::root_at`) for
 the app and the CLI. Going further up is `w` on one, which keeps every
 route on: the app's usual step at a time, not a web at once. `a` puts the
 selection on the route's root, where the two pages differ (on the roots
-at the top it stays). `c` gives `nix why-depends --all` to check against;
-`--all` with nothing more to show says why ("it's the only route", or
-kept through its recipe). once. No hashes beside names in the app: each path is there once, and
+at the top it stays). `c` gives `nix why-depends --all` to check against,
+and as the same answer from nix-trek `nix-trek why --all <path>`, for the
+page and for the selection (`w` from here keeps every route on too); on a
+why page of the shortest route they are `nix-trek why <path>`. `--all`
+with nothing more to show says why ("it's the only route", or kept
+through its recipe). No hashes beside names in the app: each path is there once, and
 `w` follows the exact one. Two holders of one name say what holds each
 ("in system-units"); only when that can't tell them apart, the start of
 the hash. The CLI prints each row's full store path
