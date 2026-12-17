@@ -1382,11 +1382,10 @@ fn watch_status(run: &Run) -> ExitCode {
                 Ok(l) => {
                     let wrong = l.roots_error.as_ref().map(|e| no_roots(e));
                     if worth_printing(changed, &wrong, &said) {
-                        if run.json {
-                            print_json(&report::status(&l), false);
-                        } else {
-                            let text = cli::status(&l, &run.painter, run.plain);
-                            say(&format!("{text}{}\n", "─".repeat(40)));
+                        let (out, err) = reading(run, &l);
+                        say(&out);
+                        if let Some(e) = err {
+                            eprintln!("{e}");
                         }
                     }
                     watcher.follow(&l.roots);
@@ -1410,6 +1409,27 @@ fn watch_status(run: &Run) -> ExitCode {
         }
         std::thread::sleep(Duration::from_secs(2));
     }
+}
+
+/// One reading of `status --watch`, for stdout; and for stderr, as
+/// `status` says it, that the roots couldn't be read: piped, the reading
+/// is only the store's size, and nothing else would say why.
+fn reading(run: &Run, l: &Loaded) -> (String, Option<String>) {
+    let out = match run.json {
+        true => format!(
+            "{}\n",
+            serde_json::to_string(&report::status(l)).expect("serialisable")
+        ),
+        false => {
+            let text = cli::status(l, &run.painter, run.plain);
+            format!("{text}{}\n", "─".repeat(40))
+        }
+    };
+    let err = l
+        .roots_error
+        .as_ref()
+        .map(|e| format!("nix-trek: {}", no_roots(e)));
+    (out, err)
 }
 
 /// Whether `status --watch` prints a reading: after a change always; after
@@ -1491,6 +1511,34 @@ mod tests {
         assert!(m.contains("/nix/store/9-zlib\n  … and 2 more"), "{m}");
         assert!(!m.contains("10-zlib"));
         assert!(!ambiguous("zlib", &paths[..2]).contains("more"));
+    }
+
+    #[test]
+    fn a_watch_reading_without_the_roots_says_why_on_stderr() {
+        let mut l = trek_core::fixture::loaded();
+        let run = |json, plain| Run {
+            json,
+            sudo: false,
+            settings: Settings::resolve(&HashMap::new()).unwrap(),
+            painter: Painter {
+                color: false,
+                truecolor: false,
+            },
+            plain,
+            opts: LoadOptions::default(),
+        };
+        let (_, err) = reading(&run(false, true), &l);
+        assert_eq!(err, None);
+        l.roots_error = Some("permission denied".into());
+        for (json, plain) in [(false, true), (false, false), (true, true)] {
+            let (out, err) = reading(&run(json, plain), &l);
+            let err = err.expect("why is said");
+            assert!(err.ends_with("what is kept: permission denied"), "{err}");
+            assert!(out.ends_with('\n'), "{out}");
+        }
+        // Piped, the reading is only the store's size.
+        let (out, _) = reading(&run(false, true), &l);
+        assert!(!out.contains("permission denied"), "{out}");
     }
 
     #[test]
