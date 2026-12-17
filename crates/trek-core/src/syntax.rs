@@ -258,11 +258,12 @@ pub fn machine_modules(
         let Some(path) = a.attrpath() else { continue };
         let names = names_of(&path);
         let Some(value) = a.value() else { continue };
+        // Under whatever holds them: flake-parts' `flake.`, say.
         match names.as_slice() {
-            [c, m] if c == "nixosConfigurations" => {
+            [.., c, m] if c == "nixosConfigurations" => {
                 machines.push((m.clone(), value.syntax().clone()))
             }
-            [c] if c == "nixosConfigurations" => {
+            [.., c] if c == "nixosConfigurations" => {
                 if let Expr::AttrSet(set) = value {
                     use rnix::ast::HasEntry;
                     for e in set.attrpath_values() {
@@ -493,6 +494,19 @@ mod tests {
         );
         // Two machines and none named: no telling.
         assert!(machine_modules(flake, None, &dir).is_empty());
+        // flake-parts keeps them under `flake`, written whole or as a set.
+        for parts in [
+            "flake.nixosConfigurations.laptop = nixpkgs.lib.nixosSystem { modules = [ ./hosts/laptop.nix ]; };",
+            "flake.nixosConfigurations = { laptop = nixpkgs.lib.nixosSystem { modules = [ ./hosts/laptop.nix ]; }; };",
+        ] {
+            let flake = format!(
+                "{{ outputs = inputs: flake-parts.lib.mkFlake {{ inherit inputs; }} {{ {parts} }}; }}"
+            );
+            assert_eq!(
+                machine_modules(&flake, None, &dir),
+                [real("hosts/laptop.nix")]
+            );
+        }
         let module = "{ imports = [ ./hw.nix ./hosts/../hw.nix ]; home-manager.users.me = { imports = [ ./home.nix ]; }; }";
         assert_eq!(imports_of(module, &dir), [real("hw.nix"), real("hw.nix")]);
         std::fs::remove_dir_all(&dir).unwrap();
