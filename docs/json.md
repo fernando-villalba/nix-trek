@@ -124,12 +124,13 @@ once, read lines as they come.
 Programs starting and stopping don't count as a change: their roots are
 read again with the next line. A reading that fails prints an error line
 (`{"schema": 1, "error": …}`), or a document with a `roots_unavailable`
-warning, and watching goes on: it is read again by itself after 5 s, then
+warning and, as `status` does, why on stderr; and watching goes on: it is read again by itself after 5 s, then
 less often, up to once a minute, until it works. A retry that fails the same
 way prints nothing new.
 
 Without `--json`, `--watch` prints the text (piped: the lines below, in
-*Plain text*), and a line of `─` after each reading.
+*Plain text*), and a line of `─` after each reading; a reading without the
+GC roots says why on stderr there too.
 
 ## `nix-trek roots --json`
 
@@ -437,7 +438,7 @@ has Nix evaluate your config (a few seconds, nothing is built);
 |---|---|
 | `config.read` | whether the config was read; without it the system is one group |
 | `config.applied` | the config gives exactly the packages that are running: the system's, and each user's it lists; absent when not read |
-| `config.error` | why it couldn't be read, in Nix's words |
+| `config.error` | why it couldn't be read, in Nix's words; on NixOS, also when no config was found (none in /etc/nixos, none named), with how to name one (`--flake`, or the config file). Off NixOS, set only when a flake was named (it can be read on NixOS only). Absent with `--no-config` |
 | `config.switches_error` | read, but not which of your settings brought packages: why, in Nix's words. Those packages then count as NixOS's; absent when all is known |
 | `groups[].kind` | `not_applied`, `config`, `yours`, `user`, `modules`, `gone`, `nixos`, `system` (who asked isn't known) or `others` |
 | `packages[]` | by name, ignoring case (the text lists them biggest first) |
@@ -886,7 +887,10 @@ columns), and a `several_versions` or `several_places` line for each name
 in `worth_knowing`.
 
 `nix-trek find` piped: `store`, name, path; or `nixpkgs`, name to install
-it by, version, the command that matched, description.
+it by, version, the command that matched, description. Each list stops at
+50; when one was cut, stderr says how many of how many it lists (`the first
+50 of 1,535 matches in your store are listed`), so count the matches with
+`--json`'s `store_total` and `packages_total`, not `wc -l`.
 
 `nix-trek preview` piped: first, always, a line of kind `outcome`, with
 the JSON's `outcome` in the first column (`listed`, `nothing`,
@@ -920,7 +924,10 @@ whether your release gets no more updates and which newer one is out.
 to do nothing (empty when it doesn't). A list's value is its things
 joined by ", ", and nothing else: of a long list Nix sends only the
 first so many, and stderr says, for each list cut short, how many of how
-many are listed (the screen says "… +40 more" in the value).
+many are listed (the screen says "… +40 more" in the value). When the
+list isn't the whole config, stderr says so too, as the text does below
+the settings: why part of it can't be read (the JSON's `problem`) and a
+`not shown:` line for each part left out (`missing`).
 
 `nix-trek compare` piped (two generations, or two paths): name, before, after, then its kind: `package`,
 `package via <package>` (the versions are of what changed inside it),
@@ -935,7 +942,8 @@ version says `added` or `removed` in its column. With these, every line
 `breakdown` line per bucket (bucket, category, bytes, paths, roots,
 label, freed_by), `system_generation.*` on NixOS, `roots.total`, `roots.hidden`,
 `roots.unresolved`, and a `warnings` and `limits` line each (its kind,
-then its fields). Without the roots, only `store.paths` and `store.bytes`.
+then its fields). Without the roots, only `store.paths` and `store.bytes`,
+and stderr says why (with `--watch` too, with each such reading).
 
 `why`, `impact`, `needs` and `closure` piped, after `path` and `name`:
 `resolved_from` and an `alternatives` line each (path, name, size_bytes).
