@@ -5,7 +5,7 @@
 //! The config file is optional and never created by nix-trek.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub struct Setting {
     /// Config-file key. The variable is `NIX_TREK_<KEY>`, the flag `--<key>`.
@@ -88,10 +88,18 @@ pub fn config_file() -> Option<PathBuf> {
     Some(base.join("nix-trek").join("config.toml"))
 }
 
+/// A value from the config file, and the line it's on, to name it by
+/// when it's wrong.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileValue {
+    pub value: String,
+    pub line: usize,
+}
+
 /// Parses the small subset of TOML we need: `key = value` lines, the value
 /// in double quotes, single quotes or none, and `#` comments. Each key is a
 /// setting, given once (as TOML has it): the first wrong line is named.
-pub fn parse_file(text: &str) -> Result<HashMap<String, String>, String> {
+pub fn parse_file(text: &str) -> Result<HashMap<String, FileValue>, String> {
     let mut out = HashMap::new();
     for (n, line) in text.lines().enumerate() {
         let at = |e: String| format!("line {}: {e}", n + 1);
@@ -109,7 +117,11 @@ pub fn parse_file(text: &str) -> Result<HashMap<String, String>, String> {
             return Err(at(e));
         }
         let value = parse_value(v.trim()).map_err(at)?;
-        if out.insert(key.to_string(), value).is_some() {
+        let line = n + 1;
+        if out
+            .insert(key.to_string(), FileValue { value, line })
+            .is_some()
+        {
             return Err(at(format!("`{key}` is set twice")));
         }
     }
@@ -149,6 +161,11 @@ fn from_env(key: &str) -> Result<Option<String>, String> {
     }
 }
 
+/// A line of the config file, as an error names it.
+fn where_in(file: &Path, line: usize) -> String {
+    format!("{}, line {line}", file.display())
+}
+
 impl Settings {
     /// Resolves every setting. `flags` holds values given on the command line.
     pub fn resolve(flags: &HashMap<&'static str, String>) -> Result<Settings, String> {
@@ -161,6 +178,17 @@ impl Settings {
             }
             None => HashMap::new(),
         };
+        Settings::from_sources(flags, from_env, file, &from_file)
+    }
+
+    /// `resolve`, from each source given: a wrong value is named by where
+    /// it came from, a file's by the file and line.
+    fn from_sources(
+        flags: &HashMap<&'static str, String>,
+        env: impl Fn(&str) -> Result<Option<String>, String>,
+        file: Option<PathBuf>,
+        from_file: &HashMap<String, FileValue>,
+    ) -> Result<Settings, String> {
         let mut values = HashMap::new();
         for s in SETTINGS {
             let v = if let Some(v) = flags.get(s.key) {
@@ -168,14 +196,14 @@ impl Settings {
                     value: v.clone(),
                     origin: Origin::Flag,
                 }
-            } else if let Some(v) = from_env(s.key)? {
+            } else if let Some(v) = env(s.key)? {
                 Value {
                     value: v,
                     origin: Origin::Environment,
                 }
             } else if let Some(v) = from_file.get(s.key) {
                 Value {
-                    value: v.clone(),
+                    value: v.value.clone(),
                     origin: Origin::File,
                 }
             } else {
@@ -185,11 +213,14 @@ impl Settings {
                 }
             };
             if !s.values.is_empty() && !s.values.contains(&v.value.as_str()) {
+                let from = match (v.origin, &file, from_file.get(s.key)) {
+                    (Origin::File, Some(p), Some(f)) => where_in(p, f.line),
+                    _ => v.origin.label().to_string(),
+                };
                 return Err(format!(
-                    "{} = `{}` (from {}): expected one of {}",
+                    "{} = `{}` (from {from}): expected one of {}",
                     s.key,
                     v.value,
-                    v.origin.label(),
                     s.values.join(", ")
                 ));
             }
@@ -231,27 +262,27 @@ mod tests {
     #[test]
     fn parses_simple_toml() {
         let f = parse_file("# comment\ncolor = \"never\"\nsource=database # trailing\n\n").unwrap();
-        assert_eq!(f["color"], "never");
-        assert_eq!(f["source"], "database");
+        assert_eq!(f["color"].value, "never");
+        assert_eq!(f["source"].value, "database");
         assert!(parse_file("nonsense").is_err());
         let q = parse_file("db = \"/tmp/a #b\" # comment").unwrap();
-        assert_eq!(q["db"], "/tmp/a #b");
+        assert_eq!(q["db"].value, "/tmp/a #b");
     }
 
     #[test]
     fn a_hash_without_a_space_before_it_is_text() {
         let f = parse_file("flake = /etc/nixos#myhost\ndb = /tmp/x # note").unwrap();
-        assert_eq!(f["flake"], "/etc/nixos#myhost");
-        assert_eq!(f["db"], "/tmp/x");
-        assert_eq!(parse_file("flake = #x").unwrap()["flake"], "");
+        assert_eq!(f["flake"].value, "/etc/nixos#myhost");
+        assert_eq!(f["db"].value, "/tmp/x");
+        assert_eq!(parse_file("flake = #x").unwrap()["flake"].value, "");
     }
 
     #[test]
     fn single_quotes_work_and_text_after_a_quote_is_refused() {
         let f = parse_file("color = 'never'\nflake = '/etc/nixos#h' # c").unwrap();
-        assert_eq!(f["color"], "never");
-        assert_eq!(f["flake"], "/etc/nixos#h");
-        assert_eq!(parse_file("db = \"it's\"").unwrap()["db"], "it's");
+        assert_eq!(f["color"].value, "never");
+        assert_eq!(f["flake"].value, "/etc/nixos#h");
+        assert_eq!(parse_file("db = \"it's\"").unwrap()["db"].value, "it's");
         let e = parse_file("\ncolor = \"never\" junk").unwrap_err();
         assert_eq!(e, "line 2: unexpected `junk` after the closing quote");
         assert!(parse_file("color = 'never").is_err());
@@ -289,5 +320,26 @@ mod tests {
         let mut flags = HashMap::new();
         flags.insert("color", "purple".to_string());
         assert!(Settings::resolve(&flags).is_err());
+    }
+
+    #[test]
+    fn a_bad_value_in_the_file_is_named_by_its_file_and_line() {
+        let from_file = parse_file("# mine\n\ncolor = purple\n").unwrap();
+        let file = PathBuf::from("/home/me/.config/nix-trek/config.toml");
+        let none = |_: &str| Ok(None);
+        let e = Settings::from_sources(&HashMap::new(), none, Some(file), &from_file)
+            .err()
+            .unwrap();
+        assert_eq!(
+            e,
+            "color = `purple` (from /home/me/.config/nix-trek/config.toml, line 3): \
+             expected one of auto, always, never"
+        );
+        // A variable that wins over it is named as before.
+        let env = |k: &str| Ok((k == "color").then(|| "pink".to_string()));
+        let e = Settings::from_sources(&HashMap::new(), env, None, &from_file)
+            .err()
+            .unwrap();
+        assert!(e.contains("(from environment)"), "{e}");
     }
 }
