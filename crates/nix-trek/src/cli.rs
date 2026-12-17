@@ -566,16 +566,7 @@ pub fn roots(l: &Loaded, p: &Painter, plain: bool) -> String {
             let said = report::running_together(st.only_bytes);
             let _ = writeln!(o, "{}", p.paint(Token::Muted, said));
         }
-        let (alone, kept): (Vec<usize>, Vec<usize>) =
-            hs.iter().partition(|&&i| !a.holders[i].held_elsewhere);
-        for (title, list) in [
-            ("keep something no other root does", alone),
-            ("also kept by other roots: stopping one frees nothing", kept),
-        ] {
-            if list.is_empty() {
-                continue;
-            }
-            let title = format!("{title} · {}", count(list.len() as u64));
+        for (title, list) in report::running_split(l, &hs) {
             let _ = writeln!(o, "{}", p.paint(Token::Muted, title));
             for i in list {
                 line(&mut o, i);

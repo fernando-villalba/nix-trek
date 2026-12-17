@@ -94,6 +94,27 @@ pub fn running_together(bytes: u64) -> String {
     )
 }
 
+/// Running programs split by what stopping one frees: first those that
+/// keep something no other root does, then those that free nothing
+/// alone. Each part its heading ("… · 3") and its roots, in the order
+/// given; a part with none is left out.
+pub fn running_split(l: &Loaded, holders: &[usize]) -> Vec<(String, Vec<usize>)> {
+    let hs = &l.analysis.holders;
+    let (alone, kept): (Vec<usize>, Vec<usize>) =
+        holders.iter().partition(|&&i| !hs[i].held_elsewhere);
+    [
+        ("keep something no other root does", alone),
+        ("also kept by other roots: stopping one frees nothing", kept),
+    ]
+    .into_iter()
+    .filter(|(_, list)| !list.is_empty())
+    .map(|(title, list)| {
+        let n = crate::format::count(list.len() as u64);
+        (format!("{title} · {n}"), list)
+    })
+    .collect()
+}
+
 #[derive(Debug, Serialize)]
 pub struct SystemGeneration {
     pub current: Option<u32>,
@@ -2798,6 +2819,33 @@ mod contract {
         // A root alone at its path has no other.
         let l = crate::fixture::loaded();
         assert!((0..l.analysis.holders.len()).all(|i| also_links(&l, i).is_empty()));
+    }
+
+    /// Running programs part by what stopping one frees, in one place for
+    /// the app and the CLI: those that keep something of their own first.
+    #[test]
+    fn running_programs_split_by_what_one_frees() {
+        let l = crate::fixture::loaded();
+        let hs = &l.analysis.holders;
+        let all: Vec<usize> = (0..hs.len()).collect();
+        let parts = running_split(&l, &all);
+        let alone = all.iter().filter(|&&i| !hs[i].held_elsewhere).count();
+        let kept = all.len() - alone;
+        assert!(alone > 0 && kept > 0, "the fixture has both");
+        let titles: Vec<&str> = parts.iter().map(|p| p.0.as_str()).collect();
+        assert_eq!(
+            titles,
+            [
+                format!("keep something no other root does · {alone}"),
+                format!("also kept by other roots: stopping one frees nothing · {kept}"),
+            ]
+        );
+        assert!(parts[0].1.iter().all(|&i| !hs[i].held_elsewhere));
+        assert!(parts[1].1.iter().all(|&i| hs[i].held_elsewhere));
+        // A part with none isn't said.
+        let lone: Vec<usize> = parts[0].1.clone();
+        assert_eq!(running_split(&l, &lone).len(), 1);
+        assert!(running_split(&l, &[]).is_empty());
     }
 
     /// What a root frees alone counts its recipes; the document says how

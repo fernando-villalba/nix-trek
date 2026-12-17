@@ -459,22 +459,11 @@ fn category(d: &Loaded, c: Category, limit: usize) -> Listing {
         )));
     }
     let total = all.len();
-    let (alone, kept): (Vec<usize>, Vec<usize>) =
-        all.into_iter().partition(|&i| !a.holders[i].held_elsewhere);
     // Each list is cut short on its own; what's left out is of them all.
     let mut cut = false;
-    for (title, list) in [
-        ("keep something no other root does", alone),
-        ("also kept by other roots: stopping one frees nothing", kept),
-    ] {
-        if list.is_empty() {
-            continue;
-        }
+    for (title, list) in trek_core::report::running_split(d, &all) {
         rows.push(Row::Note(String::new()));
-        rows.push(Row::Section(format!(
-            "{title} · {}",
-            count(list.len() as u64)
-        )));
+        rows.push(Row::Section(title));
         let (r, t) = cap(list.into_iter().map(Row::Holder).collect(), limit);
         cut |= t.is_some();
         rows.extend(r);
