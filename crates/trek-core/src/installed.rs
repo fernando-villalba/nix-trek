@@ -1369,10 +1369,7 @@ fn items(s: &Snapshot, preds: &Csr, target: u32) -> Vec<Item> {
         e.1.push(p);
     }
     let size = |p: u32| s.nar_size[p as usize];
-    let manual = |p: u32| {
-        let name = s.display_name(p);
-        ["-man", "-doc", "-info"].iter().any(|e| name.ends_with(e))
-    };
+    let manual = |p: u32| crate::history::manual(s.display_name(p));
     by.into_iter()
         .map(|(name, (versions, paths))| {
             let mut version = versions.into_iter().collect::<Vec<_>>().join(", ");
@@ -1751,6 +1748,39 @@ mod tests {
             .collect();
         assert_eq!(files, [("configuration.nix", 112, 1), ("extra.nix", 5, 0)]);
         assert_eq!((c.nixos_bytes, c.nixos_packages), (300, 1));
+    }
+
+    #[test]
+    fn a_package_stands_by_its_program_not_its_manual() {
+        use crate::store::RawPath;
+        let name = |c: char, n: &str| format!("{}-{n}", c.to_string().repeat(32));
+        let raw = |c: char, n: &str, size: u64, refs: &[(char, &str)]| RawPath {
+            came_from: Default::default(),
+            name: name(c, n),
+            nar_size: size,
+            registration_time: 0,
+            deriver: None,
+            references: refs.iter().map(|(c, n)| name(*c, n)).collect(),
+        };
+        // Its developer manual is bigger than its program.
+        let s = Snapshot::from_raw(
+            vec![
+                raw(
+                    'p',
+                    "profile",
+                    1,
+                    &[('c', "curl-8.20.0-bin"), ('d', "curl-8.20.0-devdoc")],
+                ),
+                raw('c', "curl-8.20.0-bin", 100, &[]),
+                raw('d', "curl-8.20.0-devdoc", 500, &[]),
+            ],
+            &[],
+        );
+        let profile = s.lookup(&name('p', "profile")).unwrap();
+        let all = items(&s, s.preds(), profile);
+        assert_eq!(all.len(), 1);
+        let path = all[0].path.map(|p| s.display_name(p));
+        assert_eq!(path, Some("curl-8.20.0-bin"));
     }
 
     #[test]

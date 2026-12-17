@@ -238,7 +238,7 @@ pub const PARTS: [&str; 10] = [
 ];
 
 /// Whether a store path's name is a package's manual.
-fn manual(name: &str) -> bool {
+pub(crate) fn manual(name: &str) -> bool {
     ["-man", "-doc", "-devdoc", "-info"]
         .iter()
         .any(|m| name.ends_with(m))
