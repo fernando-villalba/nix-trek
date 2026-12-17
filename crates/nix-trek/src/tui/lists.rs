@@ -426,14 +426,14 @@ fn group(
         )));
         rows.extend(run.iter().map(|&h| Row::Holder(h)));
     }
-    let paths = sh.paths(s, g);
+    // Only the rows shown are sorted: a group can hold thousands.
+    let total = sh.groups[g].paths as usize;
     rows.push(Row::Note(String::new()));
     rows.push(Row::Section(format!(
         "its {}, biggest first",
-        plural(paths.len() as u64, "path", "paths")
+        plural(total as u64, "path", "paths")
     )));
-    let total = paths.len();
-    rows.extend(paths.into_iter().take(limit).map(Row::Path));
+    rows.extend(sh.biggest(s, g, limit).into_iter().map(Row::Path));
     (rows, (total > limit).then_some(total))
 }
 

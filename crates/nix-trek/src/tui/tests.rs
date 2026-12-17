@@ -701,6 +701,10 @@ fn a_group_opens_to_its_roots_and_paths() {
     }
     let card = render(&mut app, 140, 40);
     assert!(card.contains("Exactly these roots keep it"), "{card}");
+    let Some(&app::Row::Group(g)) = app.selected_row() else {
+        unreachable!()
+    };
+    let g = g as usize;
     press(&mut app, KeyCode::Enter);
     let out = render(&mut app, 140, 40);
     assert!(out.contains("SHARED BY"), "{out}");
@@ -709,6 +713,20 @@ fn a_group_opens_to_its_roots_and_paths() {
         "{out}"
     );
     assert!(out.contains("biggest first"), "{out}");
+    // Every path of the group, biggest first, counted as the engine does.
+    {
+        let sh = app.sharing.as_ref().unwrap();
+        let d = app.data.as_ref().unwrap();
+        let listed: Vec<u32> = (app.level().rows.iter())
+            .filter_map(|r| match r {
+                app::Row::Path(p) => Some(*p),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(listed, sh.paths(&d.snapshot, g));
+        let n = sh.groups[g].paths;
+        assert!(out.contains(&format!("its {n} path")), "{out}");
+    }
     // c offers the roots of its biggest path and nix-trek together.
     press(&mut app, KeyCode::Esc);
     press(&mut app, KeyCode::Char('c'));
