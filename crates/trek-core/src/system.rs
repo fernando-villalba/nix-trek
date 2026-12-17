@@ -499,16 +499,11 @@ fn resolve(link: &str) -> Option<String> {
 
 pub(crate) fn effective_uid() -> u32 {
     // SAFETY: geteuid has no preconditions and cannot fail.
-    unsafe { libc_geteuid() }
+    unsafe { libc::geteuid() }
 }
 
 pub fn is_root() -> bool {
     effective_uid() == 0
-}
-
-unsafe extern "C" {
-    #[link_name = "geteuid"]
-    fn libc_geteuid() -> u32;
 }
 
 /// Whether `links` (the store's `.links`) has anything in it. Only the

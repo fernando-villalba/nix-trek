@@ -268,28 +268,14 @@ fn measure(n: usize, db: &std::path::Path) {
 
 fn peak_rss() -> String {
     // getrusage: ru_maxrss is bytes on macOS, KiB on Linux.
-    #[repr(C)]
-    struct RUsage {
-        utime: [i64; 2],
-        stime: [i64; 2],
-        maxrss: i64,
-        rest: [i64; 13],
-    }
-    unsafe extern "C" {
-        fn getrusage(who: i32, usage: *mut RUsage) -> i32;
-    }
-    let mut u = RUsage {
-        utime: [0; 2],
-        stime: [0; 2],
-        maxrss: 0,
-        rest: [0; 13],
-    };
-    // SAFETY: getrusage fills the struct; RUSAGE_SELF = 0.
-    unsafe { getrusage(0, &mut u) };
+    // SAFETY: rusage is plain numbers, all zero is a valid value.
+    let mut u: libc::rusage = unsafe { std::mem::zeroed() };
+    // SAFETY: getrusage only fills the struct it is given.
+    unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut u) };
     let bytes = if cfg!(target_os = "macos") {
-        u.maxrss as u64
+        u.ru_maxrss as u64
     } else {
-        u.maxrss as u64 * 1024
+        u.ru_maxrss as u64 * 1024
     };
     trek_core::format::bytes(bytes)
 }
