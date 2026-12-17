@@ -113,6 +113,22 @@ pub fn with_two_profiles() -> Loaded {
     ])
 }
 
+/// A profile of yours besides your default one, `bench`, at two
+/// generations; the one in use (gcc) is also kept by a `result`.
+pub fn with_a_profile_of_its_own() -> Loaded {
+    let at = "/home/alice/.local/state/nix/profiles";
+    let mut l = with_roots(vec![
+        root(&format!("{at}/bench-1-link"), 'd', "python3-3.13.12"),
+        Root {
+            current: true,
+            ..root(&format!("{at}/bench-2-link"), 'e', "gcc-15.3.0")
+        },
+        root("/home/alice/trek/huge", 'e', "gcc-15.3.0"),
+    ]);
+    l.ctx.home = Some("/home/alice".into());
+    l
+}
+
 /// Two old system generations that share python, and nothing booted.
 pub fn with_shared_generations() -> Loaded {
     const OLD: [&str; 2] = [

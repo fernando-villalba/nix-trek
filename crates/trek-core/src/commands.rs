@@ -1394,6 +1394,77 @@ pub fn generations(sys: &System, profile: &str, root: &crate::roots::RootKind) -
     }
 }
 
+/// How to remove a whole profile, for one nix-trek won't empty: a cleanup
+/// never deletes the generation in use, as that is the profile itself.
+/// Only a profile of yours that nothing is known to use: not your default
+/// profile (`~/.nix-profile`), Home Manager's, channels or the system.
+/// Nix has no command that removes a profile; it deletes every generation
+/// but the one in use, and `rm` takes the profile's two links, each named.
+pub fn remove_profile(l: &crate::load::Loaded, profile: &crate::history::Profile) -> Option<Shown> {
+    use crate::roots::RootKind;
+    let current = profile.current()?;
+    let root = l.roots.get(current.root)?;
+    if !matches!(root.kind, RootKind::ProfileGeneration { .. })
+        || profile.generations.iter().any(|g| g.home_manager)
+    {
+        return None;
+    }
+    let path = std::path::Path::new(&profile.path);
+    let file = path.file_name()?.to_string_lossy();
+    if file == "profile" || file == "home-manager" {
+        return None;
+    }
+    // The one ~/.nix-profile points at is in use, whatever its name.
+    let default = l.ctx.home.as_ref().and_then(|h| {
+        let to = std::fs::read_link(h.join(".nix-profile")).ok()?;
+        Some(to == path)
+    });
+    if default == Some(true) || !crate::roots::holds_yours(path.parent()?, &l.ctx) {
+        return None;
+    }
+    let p = quote(&profile.path);
+    let mut command = String::new();
+    if profile.generations.len() > 1 {
+        command.push_str(&format!("nix-env -p {p} --delete-generations old && "));
+    }
+    command.push_str(&format!("rm {p} {}", quote(&root.link)));
+    let mut what = "Removes the whole profile: first every generation but the one in use, with \
+                    Nix's own command, then the profile and that generation, both links. Only if \
+                    nothing uses it any more: a script, a service or your PATH may."
+        .to_string();
+    // Other roots at the same path keep it all the same.
+    let others = crate::report::also_links(l, current.holder);
+    if !others.is_empty() {
+        let names: Vec<String> = others.iter().map(|o| o.description.clone()).collect();
+        what.push_str(&format!(
+            " What it keeps stays while {} points at it too.",
+            names.join(" and ")
+        ));
+    }
+    let mut parts = vec![part(
+        "rm",
+        "the profile's link and its generation's; never a folder",
+    )];
+    if profile.generations.len() > 1 {
+        parts.insert(
+            0,
+            part(
+                "--delete-generations old",
+                "every generation but the one in use",
+            ),
+        );
+    }
+    Some(Shown {
+        changes: Some("removes this profile and everything installed in it"),
+        ..shown(
+            command,
+            Some("no Nix command removes a profile; this is the pipeline"),
+            &what,
+            parts,
+        )
+    })
+}
+
 /// Whether `go_to` says how to go to a system generation here: with
 /// NixOS's switch-to-configuration. nix-darwin's isn't offered, as it
 /// hasn't been tried.
@@ -2160,6 +2231,31 @@ mod tests {
         let (p, root) = generation(dir, "profile", 3);
         let c = generations(&s, &p.path, &root.kind).command.unwrap();
         assert!(c.contains("profile history"), "{c}");
+    }
+
+    #[test]
+    fn a_profile_of_its_own_can_be_removed_by_hand() {
+        let l = crate::fixture::with_a_profile_of_its_own();
+        let h = crate::history::history(&l);
+        let named = |n: &str| h.iter().find(|p| p.path.ends_with(n)).unwrap();
+        let s = remove_profile(&l, named("/bench")).expect("bench can go");
+        let at = "/home/alice/.local/state/nix/profiles";
+        // Each link named, never a glob; Nix's own command first.
+        assert_eq!(
+            s.command.as_deref(),
+            Some(
+                format!("nix-env -p {at}/bench --delete-generations old && rm {at}/bench {at}/bench-2-link")
+                    .as_str()
+            )
+        );
+        assert!(
+            s.what.contains("~/trek/huge") || s.what.contains("/home/alice/trek/huge"),
+            "{}",
+            s.what
+        );
+        // Never your default profile, nor the system.
+        assert!(remove_profile(&l, named("/profile")).is_none());
+        assert!(remove_profile(&l, named("/system")).is_none());
     }
 
     #[test]

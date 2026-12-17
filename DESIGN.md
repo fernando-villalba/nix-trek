@@ -820,6 +820,23 @@ definition of `environment.systemPackages`, the file it is in.
   is "same versions as now". Projects "can be built again", not "easily":
   a whole system build isn't quick. A project with one link is named by
   the link (`~/update-unstable`), not its folder (`~`).
+- **A profile it won't empty says how to remove it** (2026-12-17). The
+  cleanup's card said "the current generation can't be deleted" of any
+  profile, read as "impossible", though a profile of your own (`bench`,
+  made with `nix-env -p … --set`) can be removed: it's two links. nix-trek
+  still never deletes the generation in use, but for a profile of yours
+  that isn't your default one, Home Manager's, channels or the system, it
+  says "nix-trek won't delete the generation in use: that removes the
+  whole profile. If nothing uses it any more, c shows how", and `c`, the
+  CLI's cleanup text and the JSON (`profiles[].remove_by_hand`) give the
+  command: Nix's own `nix-env -p … --delete-generations old`, then `rm`
+  of the profile's link and its current generation's, each named, never
+  a glob (`bench-*-link` would take what you may want to keep). Nix has
+  no command that removes a profile. Other roots at the same path are
+  named, as what it keeps stays while they point at it. It can't know
+  whether a script, a service or your PATH uses a profile, so it never
+  runs this itself, and the system, your default profile and Home
+  Manager's get no command: removing those uninstalls what you use.
 - **Links, not projects** (2026-12-16). The cleanup listed these as
   "your projects" ("~/x · 3 builds"), and `--projects` let go of them:
   read as ticking the folder, as if it and whatever else is in it would

@@ -610,8 +610,11 @@ fn clean_row<'a>(cx: &RowCtx<'a>, g: &GenRow) -> Line<'a> {
         ),
     ];
     let cols = clean_cols(w);
-    let frees = if c.kept.is_some() {
-        Span::styled("can't delete", t.muted())
+    let frees = if let Some(k) = c.kept {
+        match cx.app.by_hand(g, k) {
+            true => Span::styled("won't delete", t.muted()),
+            false => Span::styled("can't delete", t.muted()),
+        }
     } else if inside {
         Span::raw("")
     } else {

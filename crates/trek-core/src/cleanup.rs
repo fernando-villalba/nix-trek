@@ -49,6 +49,12 @@ impl Kept {
         }
     }
 
+    /// Why it isn't deleted, for the generation in use of a profile
+    /// `commands::remove_profile` says how to remove: Nix could, by
+    /// removing the profile, so "can't" would be wrong.
+    pub const WONT: &'static str =
+        "nix-trek won't delete the generation in use: that removes the whole profile";
+
     /// Why it can't be deleted, as a sentence.
     pub fn refusal(self) -> String {
         match self {

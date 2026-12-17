@@ -4083,6 +4083,39 @@ mod tests {
     }
 
     #[test]
+    fn a_profile_it_wont_empty_says_how_to_remove_it() {
+        let l = trek_core::fixture::with_a_profile_of_its_own();
+        let mut a = App::new_with(l, Theme::new(true, true));
+        a.rebuild_rows();
+        press(&mut a, KeyCode::Char('x'));
+        let s = render(&mut a, 137, 41);
+        // The system's in use and booted ones can't; bench's won't.
+        assert_eq!(s.matches("won't delete").count(), 1, "{s}");
+        let at = a
+            .choices
+            .iter()
+            .position(|c| c.link.ends_with("bench-2-link"));
+        let at = at.unwrap();
+        let gens = |r: &app::Row| matches!(r, app::Row::Gen(_));
+        let first = a.level().rows.iter().position(gens).unwrap();
+        let row = (first..a.level().rows.len())
+            .filter(|&i| gens(&a.level().rows[i]))
+            .find(|&i| {
+                matches!(&a.level().rows[i], app::Row::Gen(g) if a.choice(g).is_some_and(|c| c.link == a.choices[at].link))
+            })
+            .unwrap();
+        a.move_to(row);
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("c shows how to remove it"), "{s}");
+        press(&mut a, KeyCode::Enter);
+        assert!(a.ticked.is_empty());
+        assert!(a.toast.as_ref().unwrap().0.contains("won't delete"));
+        press(&mut a, KeyCode::Char('c'));
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("to remove this profile"), "{s}");
+    }
+
+    #[test]
     fn cleanup_ticks_only_what_may_go() {
         let mut a = cleanup_app();
         let s = render(&mut a, 137, 41);

@@ -686,7 +686,7 @@ older generation.
 | `generations[].older` | older than the generation in use; a newer one is there because you went back, and `--older-than` never selects it |
 | `generations[].selected` | whether this cleanup would delete it |
 | `generations[].loses` | what deleting it loses, that no generation left has (those this cleanup deletes count as gone): `packages[]` (`name`, `versions` only it has, `kept`: the versions left, empty when none) and `settings[]` (services and /etc files, as `sshd.service`, `/etc/hostname`, it alone has as they are), and `settings_compared`: whether there were settings to compare (a system's; false for a user profile, whose `settings` is then always empty); `null` when it's kept. Piped as text, a `loses` line each |
-| `profiles[]` | the profiles `generations` lists, in its order: `profile` (its name there) and `deleted`, the numbers missing from its run from 1 to the newest, so generations deleted before (Nix never reuses a number): a `{"from", "to"}` range each, oldest first, `from` = `to` for one; empty when none is |
+| `profiles[]` | the profiles `generations` lists, in its order: `profile` (its name there) and `deleted`, the numbers missing from its run from 1 to the newest, so generations deleted before (Nix never reuses a number): a `{"from", "to"}` range each, oldest first, `from` = `to` for one; empty when none is. `remove_by_hand`, only for a profile of yours that isn't your default one, Home Manager's, channels or the system: how to remove the whole profile yourself, as a command (`command`, `what`, `parts`, `changes`), since a cleanup never deletes the generation in use. It deletes the older generations with `nix-env --delete-generations old`, then `rm`s the profile's link and its current generation's, each named. With it, `also`: the other roots at its generation in use (`category`, `description`, as a root's `also`), which keep what it keeps after it goes; omitted when none |
 | `projects[]` | the links your builds and dev shells left, by the folder they are in (`folder`, `links`); `selected` with `--links` (with `--older-than`, those at least that old). A cleanup removes only the `links`, never the folder |
 
 Other people's profiles, and any whose generation in use isn't known, are
@@ -888,7 +888,9 @@ needs_sudo, older, selected, kept), each followed by its
 `generations.loses` lines (profile, generation, `packages` or `settings`,
 name, and for a package the versions that go and those kept), a
 `profiles.deleted` line per range of deleted generations (profile, from,
-to), then a `projects` line each (folder, links, made, frees_alone_bytes,
+to) and a `profiles.remove_by_hand` line (profile, command) for a profile
+that has one, with a `profiles.also` line (profile, root) for each other
+root at its generation in use, then a `projects` line each (folder, links, made, frees_alone_bytes,
 selected).
 
 `nix-trek paths` piped: a path each, biggest first: path, name,

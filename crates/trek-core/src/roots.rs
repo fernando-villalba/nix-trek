@@ -524,6 +524,11 @@ pub fn profile_of(link: &str) -> Option<&str> {
     Some(&link[..link.len() - file.len() + name.len()])
 }
 
+/// Whether a folder holds your own profiles, not someone else's.
+pub fn holds_yours(dir: &Path, ctx: &Context) -> bool {
+    whose(dir, ctx).as_deref() == Some("your")
+}
+
 /// Whose profiles a folder holds: "your", "bob's".
 fn whose(dir: &Path, ctx: &Context) -> Option<String> {
     const HOME: &str = ".local/state/nix/profiles";

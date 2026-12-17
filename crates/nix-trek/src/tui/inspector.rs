@@ -450,7 +450,7 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
                 && let Some(c) = app.choice(g)
             {
                 let (s, style) = match c.kept {
-                    Some(k) => (k.refusal(), t.live()),
+                    Some(k) => (app.refusal(g, k), t.live()),
                     None if app.ticked.contains(&c.link) => {
                         ("ticked: it will be deleted".into(), t.garbage())
                     }

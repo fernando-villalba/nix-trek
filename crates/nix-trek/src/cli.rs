@@ -1484,6 +1484,16 @@ pub fn cleanup(
                 let cols = [pr.profile.clone(), d.from.to_string(), d.to.to_string()];
                 field(o, "profiles.deleted", &cols);
             }
+            if let Some(c) = pr.remove_by_hand.as_ref().and_then(|s| s.command.clone()) {
+                field(o, "profiles.remove_by_hand", &[pr.profile.clone(), c]);
+            }
+            for a in &pr.also {
+                field(
+                    o,
+                    "profiles.also",
+                    &[pr.profile.clone(), a.description.clone()],
+                );
+            }
         }
         for p in &doc.projects {
             let cols = [
@@ -1628,6 +1638,30 @@ pub fn cleanup(
         .chain(deleted)
     {
         let _ = writeln!(o, "\n{}", p.paint(Token::Muted, s));
+    }
+    // A profile it won't empty, and how to remove it by hand.
+    for pr in &doc.profiles {
+        let Some(s) = &pr.remove_by_hand else {
+            continue;
+        };
+        let Some(c) = &s.command else {
+            continue;
+        };
+        let said = format!(
+            "{}: {}. If nothing uses it any more, this removes it:",
+            pr.profile,
+            trek_core::cleanup::Kept::WONT
+        );
+        let _ = writeln!(o, "\n{}", p.paint(Token::Muted, said));
+        let _ = writeln!(o, "  {c}");
+        if !pr.also.is_empty() {
+            let names: Vec<&str> = pr.also.iter().map(|a| a.description.as_str()).collect();
+            let s = format!(
+                "What it keeps stays while {} points at it too.",
+                names.join(" and ")
+            );
+            let _ = writeln!(o, "{}", p.paint(Token::Muted, s));
+        }
     }
     if !letting {
         let frees: u64 = doc.projects.iter().map(|p| p.frees_alone_bytes).sum();
@@ -2559,6 +2593,8 @@ mod tests {
             profiles: vec![report::CleanupProfile {
                 profile: "system".into(),
                 deleted: vec![trek_core::history::Deleted { from: 3, to: 4 }],
+                remove_by_hand: None,
+                also: vec![],
             }],
             projects: vec![],
         };
@@ -2599,6 +2635,20 @@ mod tests {
         let s = cleanup(&d, Some(0), false, &p, false);
         assert!(!s.contains("--older-than"), "{s}");
         assert!(s.contains("only if ticked in the app"), "{s}");
+        // A profile it won't empty: how to remove it by hand, each link
+        // named.
+        let l = trek_core::fixture::with_a_profile_of_its_own();
+        let (_, d2) = report::cleanup_doc(&l, None, false);
+        let s = cleanup(&d2, None, false, &p, false);
+        assert!(s.contains("won't delete the generation in use"), "{s}");
+        assert!(s.contains("rm /home/alice/.local/state/nix/profiles/bench /home/alice/.local/state/nix/profiles/bench-2-link"), "{s}");
+        assert!(
+            s.contains("stays while ~/trek/huge points at it too"),
+            "{s}"
+        );
+        let piped = cleanup(&d2, None, false, &p, true);
+        assert!(piped.contains("profiles.remove_by_hand"), "{piped}");
+        assert!(piped.contains("profiles.also"), "{piped}");
         // A link too young for --older-than: --links was given already.
         let mut d = doc(vec![]);
         d.projects = vec![report::CleanupProject {

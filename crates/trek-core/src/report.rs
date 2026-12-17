@@ -1396,6 +1396,27 @@ mod shared_tests {
     use super::*;
 
     #[test]
+    fn a_cleanup_says_how_to_remove_a_profile_it_wont_empty() {
+        let l = crate::fixture::with_a_profile_of_its_own();
+        let (_, doc) = cleanup_doc(&l, None, false);
+        let by_hand = |end: &str| {
+            let pr = doc.profiles.iter().find(|p| p.profile.ends_with(end));
+            pr.and_then(|p| p.remove_by_hand.as_ref()?.command.clone())
+        };
+        let bench = by_hand("bench").expect("bench is in the document");
+        assert!(bench.ends_with("/bench-2-link"), "{bench}");
+        assert!(!bench.contains('*'), "{bench}");
+        // Never the default profile, nor the system.
+        let rest = doc
+            .profiles
+            .iter()
+            .filter(|p| !p.profile.ends_with("bench"));
+        assert!(rest.clone().all(|p| p.remove_by_hand.is_none()));
+        let v = serde_json::to_value(&doc).unwrap();
+        assert!(v.to_string().contains("remove_by_hand"));
+    }
+
+    #[test]
     fn a_plain_cleanup_takes_only_the_garbage() {
         // A project of yours: a real link, as nix-trek looks before it may go.
         let Some(dir) = crate::fixture::owned_scratch("doc") else {
@@ -2247,6 +2268,15 @@ pub struct CleanupProfile {
     /// Numbers missing from its run, 1 to the newest: generations deleted
     /// before. A range each, oldest first.
     pub deleted: Vec<crate::history::Deleted>,
+    /// How to remove the whole profile by hand, when it is one of yours
+    /// that nothing is known to use: the cleanup never deletes the
+    /// generation in use, and so never the profile.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remove_by_hand: Option<crate::commands::Shown>,
+    /// With it: the other roots at its generation in use, which keep what
+    /// it keeps after it goes.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub also: Vec<AlsoLink>,
 }
 
 #[derive(Debug, Serialize)]
@@ -2364,6 +2394,14 @@ pub fn cleanup_doc(
                 .map(|i| CleanupProfile {
                     profile: history[i].name.clone(),
                     deleted: history[i].deleted(),
+                    remove_by_hand: crate::commands::remove_profile(l, &history[i]),
+                    also: match crate::commands::remove_profile(l, &history[i]) {
+                        Some(_) => history[i]
+                            .current()
+                            .map(|g| also_links(l, g.holder))
+                            .unwrap_or_default(),
+                        None => vec![],
+                    },
                 })
                 .collect()
         },

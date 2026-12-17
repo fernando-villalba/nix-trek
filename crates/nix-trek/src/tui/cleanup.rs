@@ -37,6 +37,27 @@ pub enum Cleaning {
 }
 
 impl App {
+    /// Why a generation is kept, as its card and a tick say it: for a
+    /// profile of yours that could be removed by hand, that it won't be,
+    /// and where to see how.
+    pub fn refusal(&self, g: &GenRow, k: cleanup::Kept) -> String {
+        match self.by_hand(g, k) {
+            true => format!(
+                "{}. If nothing uses it any more, c shows how to remove it.",
+                cleanup::Kept::WONT
+            ),
+            false => k.refusal(),
+        }
+    }
+
+    /// Whether a kept generation is the one in use of a profile you could
+    /// remove by hand: nix-trek won't, rather than can't.
+    pub fn by_hand(&self, g: &GenRow, k: cleanup::Kept) -> bool {
+        let removable = self.data.as_ref().zip(self.history.get(g.profile));
+        k == cleanup::Kept::InUse
+            && removable.is_some_and(|(d, p)| trek_core::commands::remove_profile(d, p).is_some())
+    }
+
     /// The choice a generation's row stands for.
     pub fn choice(&self, g: &GenRow) -> Option<&Choice> {
         choice(&self.choices, g)
@@ -176,7 +197,7 @@ impl App {
             return;
         };
         if let Some(k) = c.kept {
-            return self.toast(k.refusal());
+            return self.toast(self.refusal(g, k));
         }
         if !self.ticked.remove(&c.link) {
             self.ticked.insert(c.link);

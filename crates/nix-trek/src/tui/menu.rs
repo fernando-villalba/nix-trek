@@ -226,6 +226,16 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
             add(&group, label, shown);
         }
     }
+    // The generation in use of a profile nix-trek won't empty: how to
+    // remove the profile by hand.
+    if !matches!(view, View::Compare(..))
+        && let Some(g) = app.generation_row()
+        && let Some(p) = app.history.get(g.profile)
+        && p.generations.get(g.index).is_some_and(|it| it.current)
+        && let Some(shown) = commands::remove_profile(d, p)
+    {
+        add("to remove this profile", "remove it", shown);
+    }
     // A heading stands for several settings, not its first.
     let heading = matches!(row, Some(Row::Bunch(..)));
     if let (Some((f, s)), Some(config), false) = (app.setting(), &app.config, heading) {
