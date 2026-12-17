@@ -171,23 +171,26 @@ struct Args {
     flags: HashMap<&'static str, String>,
 }
 
+/// Switches that go with one command, which says so in `HELP`. `--cost`
+/// is what a preview does anyway: still taken, not listed.
+const OF_ONE_COMMAND: [&str; 13] = [
+    "watch",
+    "build",
+    "no-config",
+    "yes",
+    "update",
+    "release",
+    "unstable",
+    "rebuild",
+    "cost",
+    "no-cost",
+    "links",
+    "all",
+    "garbage",
+];
+
 fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
     use lexopt::prelude::*;
-    const OF_ONE_COMMAND: [&str; 13] = [
-        "watch",
-        "build",
-        "no-config",
-        "yes",
-        "update",
-        "release",
-        "unstable",
-        "rebuild",
-        "cost",
-        "no-cost",
-        "links",
-        "all",
-        "garbage",
-    ];
     let mut words: Vec<String> = Vec::new();
     let mut switches: Vec<&'static str> = Vec::new();
     let mut older_than = None;
@@ -1735,6 +1738,30 @@ mod tests {
             let r = parse(&format!("{c} x"));
             assert!(!r.is_err_and(|e| e.contains("unknown command")), "{c}");
         }
+    }
+
+    #[test]
+    fn the_help_lists_every_option_and_each_goes_with_a_command() {
+        let listed = |flag: &str| {
+            HELP.lines()
+                .any(|l| l.trim_start().starts_with(&format!("{flag} ")))
+        };
+        for s in OF_ONE_COMMAND.iter().filter(|s| **s != "cost") {
+            assert!(listed(&format!("--{s}")), "--{s} isn't in the help");
+            // Taken by one of the commands, else it's refused by all.
+            let taken = COMMANDS.iter().any(|c| {
+                parse(&format!("{c} --{s} x")).is_ok() || parse(&format!("{c} --{s}")).is_ok()
+            });
+            assert!(taken, "no command takes --{s}");
+        }
+        for s in SETTINGS {
+            let line = HELP
+                .lines()
+                .find(|l| l.trim_start().starts_with(&format!("--{} ", s.key)));
+            let line = line.unwrap_or_else(|| panic!("--{} isn't in the help", s.key));
+            assert!(line.ends_with(&format!("[{}]", env_name(s.key))), "{line}");
+        }
+        assert!(HELP.contains(&format!("({})", trek_core::nixpkgs::DOWNLOAD)));
     }
 
     #[test]
