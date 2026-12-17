@@ -777,17 +777,10 @@ impl<'a> Reader<'a> {
     /// The same, with what Nix printed, to keep.
     pub fn read_kept<T: serde::de::DeserializeOwned>(
         &self,
-        mut cmd: Command,
+        cmd: Command,
     ) -> Result<(T, String), String> {
-        let out =
-            crate::children::output(&mut cmd).map_err(|e| format!("could not run Nix: {e}"))?;
-        if !out.status.success() {
-            return Err(self.complaint(&String::from_utf8_lossy(&out.stderr)));
-        }
-        let raw = String::from_utf8_lossy(&out.stdout).into_owned();
-        let t = serde_json::from_str(&raw)
-            .map_err(|e| format!("did not understand Nix's answer: {e}"))?;
-        Ok((t, raw))
+        let (t, raw) = read_raw(cmd, |stderr| self.complaint(stderr))?;
+        Ok((t, String::from_utf8_lossy(&raw).into_owned()))
     }
 
     fn complaint(&self, stderr: &str) -> String {
@@ -821,14 +814,26 @@ pub(crate) fn read<T: serde::de::DeserializeOwned>(cmd: Command) -> Result<T, St
 
 /// Runs a command, and says what went wrong as `said` has it.
 fn read_with<T: serde::de::DeserializeOwned>(
-    mut cmd: Command,
+    cmd: Command,
     said: impl Fn(&str) -> String,
 ) -> Result<T, String> {
+    read_raw(cmd, said).map(|(t, _)| t)
+}
+
+/// The same, with what it printed.
+fn read_raw<T: serde::de::DeserializeOwned>(
+    mut cmd: Command,
+    said: impl Fn(&str) -> String,
+) -> Result<(T, Vec<u8>), String> {
     let out = crate::children::output(&mut cmd).map_err(|e| format!("could not run Nix: {e}"))?;
     if !out.status.success() {
         return Err(said(&String::from_utf8_lossy(&out.stderr)));
     }
-    serde_json::from_slice(&out.stdout).map_err(|e| format!("did not understand Nix's answer: {e}"))
+    // A Nix string can hold any bytes, a file's name in Latin-1 say: one
+    // that isn't UTF-8 is read as it best can be, not refused whole.
+    let t = serde_json::from_str(&String::from_utf8_lossy(&out.stdout))
+        .map_err(|e| format!("did not understand Nix's answer: {e}"))?;
+    Ok((t, out.stdout))
 }
 
 /// What Nix says went wrong, in one line: the last `error:` is the cause,
@@ -2404,6 +2409,14 @@ mod tests {
         };
         assert_eq!(said(Some("/home/me/cfg")).as_deref(), Some("/home/me/cfg"));
         assert_eq!(said(None).as_deref(), Some("/home/me/cfg/hosts"));
+    }
+
+    #[test]
+    fn an_answer_that_isnt_utf8_is_still_read() {
+        let mut c = Command::new("sh");
+        c.args(["-c", r#"printf '["caf\351"]'"#]);
+        let read: Result<Vec<String>, String> = read(c);
+        assert_eq!(read, Ok(vec!["caf\u{fffd}".to_string()]));
     }
 
     #[test]
