@@ -3684,6 +3684,22 @@ mod tests {
     }
 
     #[test]
+    fn a_setting_at_its_default_says_so_in_words_and_in_one_when_short() {
+        let mut a = app();
+        a.config = Some(trek_core::installed::Config::File);
+        press(&mut a, KeyCode::Char('5'));
+        let mut c = trek_core::config::sample();
+        c.files[0].settings[0].as_normal = true;
+        a.yours.read = Some(std::sync::Arc::new(c));
+        a.rebuild_rows();
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("already the default"), "{s}");
+        assert!(!s.contains("as normal"), "{s}");
+        let s = render(&mut a, 60, 16);
+        assert!(s.contains("default"), "{s}");
+    }
+
+    #[test]
     fn a_config_kept_from_before_says_so_and_dims_what_an_edit_touched() {
         let mut a = app();
         a.config = Some(trek_core::installed::Config::File);

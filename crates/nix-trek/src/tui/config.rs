@@ -610,17 +610,19 @@ pub fn row(
         _ => t.muted(),
     };
     let value = cut_words(&short, room);
-    let tag = match (unsure, s.as_normal) {
-        (Some(""), _) => "",
-        (Some("edited since"), _) => "  edited since",
-        (Some(_), _) => "",
-        (None, true) => "  as normal",
-        (None, false) => "",
+    // Said in full where it fits, else in a word.
+    let tags: &[&str] = match (unsure, s.as_normal) {
+        (Some(""), _) => &[],
+        (Some("edited since"), _) => &["  edited since"],
+        (Some(_), _) => &[],
+        (None, true) => &["  already the default", "  default"],
+        (None, false) => &[],
     };
-    let tag = match value.width() + tag.width() <= room {
-        true => tag,
-        false => "",
-    };
+    let tag = tags
+        .iter()
+        .find(|tag| value.width() + tag.width() <= room)
+        .copied()
+        .unwrap_or("");
     Line::from(vec![
         Span::styled(indent, t.muted()),
         Span::styled(path, t.muted()),

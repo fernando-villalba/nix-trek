@@ -1209,7 +1209,9 @@ config; it never edits one (`c` has the command).
   (`services.nginx.virtualHosts` without `services.nginx.enable`), which is
   only *probably* nothing, since a few options are used without it (so
   `xdg.enable` and others that broad don't count). A
-  setting that is what it would be anyway says "as normal", a package too
+  setting that is what it would be anyway says "already the default"
+  ("default" where a row is short; it said "as normal" until 2026-12-17,
+  which read as nothing), a package too
   (the very same one, unless the default depends on other settings). Nix
   compares the line's own value with the default, not their text (two lists
   of sets can read alike). Never `system.stateVersion`: that has to stay.
