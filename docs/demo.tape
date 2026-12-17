@@ -43,13 +43,13 @@ Camera wide
 Show
 Sleep 2.2s
 Camera 0.25 0.2 1.9
-Sleep 2.6s
+Sleep 2.2s
 
 Caption "How each generation grew, and what your config brings onto the disk"
 Camera 0.25 0.52 1.9
-Sleep 2.8s
+Sleep 2.2s
 Camera 0.74 0.84 1.9
-Sleep 2.6s
+Sleep 2.0s
 Camera wide
 Sleep 0.8s
 
@@ -67,7 +67,7 @@ Sleep 0.8s
 Key "w"
 Type "w" Sleep 1s
 Camera 0.3 0.4 1.6
-Sleep 2.2s
+Sleep 1.9s
 Camera wide
 Sleep 0.8s
 
@@ -160,4 +160,4 @@ Caption "And ? explains every page, with this machine's numbers"
 Key "?"
 Type "?" Sleep 1s
 Camera 0.5 0.37 1.6
-Sleep 3.5s
+Sleep 3.0s
