@@ -506,11 +506,11 @@ pub fn change(
 
 /// `change`, from closures already walked: a generation's is in two
 /// changes, the one to it and the one from it.
-pub fn change_of(
+pub fn change_of<'n>(
     snap: &Snapshot,
-    names: &PackageNames,
-    old_closure: &Closure,
-    new_closure: &Closure,
+    names: &'n PackageNames,
+    old_closure: &Closure<'n>,
+    new_closure: &Closure<'n>,
     channels: bool,
 ) -> Change {
     let (old, new) = (old_closure.target, new_closure.target);
@@ -614,17 +614,60 @@ impl<'s> PackageNames<'s> {
 
 /// Everything a store path needs, walked once: a generation's closure is
 /// in the change to it and the one from it, so `history` keeps it for the
-/// next.
-pub struct Closure {
+/// next. So too its paths by package (`named`), and which package alone
+/// needs each (`owners`), worked out the first time a change asks.
+pub struct Closure<'n> {
     pub target: u32,
     pub paths: Vec<u32>,
+    named: std::cell::OnceCell<Side<'n>>,
+    owners: std::cell::OnceCell<Vec<u32>>,
 }
 
-impl Closure {
+/// A closure by package: each one's versions and paths. Borrowed from
+/// `PackageNames`: a closure has thousands of paths, and the generation
+/// next to it almost all the same ones.
+type Side<'n> = BTreeMap<std::borrow::Cow<'n, str>, Entry<'n>>;
+type Entry<'n> = (BTreeSet<&'n str>, BTreeSet<u32>);
+
+impl<'n> Closure<'n> {
     pub fn new(snap: &Snapshot, marks: &mut Marks, target: u32) -> Self {
         let mut paths = Vec::new();
         marks.reach(&snap.refs, &[target], |v| paths.push(v));
-        Closure { target, paths }
+        Closure {
+            target,
+            paths,
+            named: Default::default(),
+            owners: Default::default(),
+        }
+    }
+
+    /// Its paths by package, each named as `package_with` would.
+    fn named(&self, snap: &Snapshot, names: &'n PackageNames) -> &Side<'n> {
+        self.named.get_or_init(|| {
+            let others: BTreeSet<&str> = (self.paths.iter())
+                .filter(|&&p| !manual(snap.display_name(p)))
+                .map(|&p| names.of(p).0)
+                .collect();
+            let mut side = Side::new();
+            for &p in &self.paths {
+                let (n, version) = names.of(p);
+                let name: std::borrow::Cow<str> =
+                    match terminfo_manual(snap.display_name(p), n, |o| others.contains(o)) {
+                        Some(with) => with.into(),
+                        None => n.into(),
+                    };
+                let e = side.entry(name).or_default();
+                e.0.insert(version);
+                e.1.insert(p);
+            }
+            side
+        })
+    }
+
+    /// The package alone needing path `p`, if one does.
+    fn owner(&self, snap: &Snapshot, p: u32) -> Option<u32> {
+        let o = self.owners.get_or_init(|| owners(snap, self.target))[p as usize];
+        (o != crate::graph::NONE).then_some(o)
     }
 }
 
@@ -651,56 +694,33 @@ pub fn closure_changes(
 }
 
 /// `closure_changes`, from closures already walked.
-fn changes_between(
+fn changes_between<'n>(
     snap: &Snapshot,
-    names: &PackageNames,
-    old_closure: &Closure,
-    new_closure: &Closure,
+    names: &'n PackageNames,
+    old_closure: &Closure<'n>,
+    new_closure: &Closure<'n>,
     skip: &BTreeSet<String>,
 ) -> (Vec<Under>, Vec<String>, u64, Vec<crate::update::Change>) {
-    let (old, new) = (old_closure.target, new_closure.target);
-    // By name: its versions and its paths, on each side. Borrowed from
-    // `names`: a closure has thousands of paths, and the generation next
-    // to it almost all the same ones.
-    type Side<'n> = BTreeMap<std::borrow::Cow<'n, str>, (BTreeSet<&'n str>, BTreeSet<u32>)>;
-    let mut sides: [Side; 2] = Default::default();
-    for (side, c) in [old_closure, new_closure].into_iter().enumerate() {
-        // What `package_with` does, for every path of the closure.
-        let others: BTreeSet<&str> = (c.paths.iter())
-            .filter(|&&p| !manual(snap.display_name(p)))
-            .map(|&p| names.of(p).0)
-            .collect();
-        for &p in &c.paths {
-            let (n, version) = names.of(p);
-            let name: std::borrow::Cow<str> =
-                match terminfo_manual(snap.display_name(p), n, |o| others.contains(o)) {
-                    Some(with) => with.into(),
-                    None => n.into(),
-                };
-            if !skip.contains(name.as_ref()) {
-                let e = sides[side].entry(name).or_default();
-                e.0.insert(version);
-                e.1.insert(p);
-            }
-        }
-    }
-    type Entry<'n> = (BTreeSet<&'n str>, BTreeSet<u32>);
+    // By name: its versions and its paths, on each side.
+    let sides = [old_closure, new_closure].map(|c| c.named(snap, names));
+    // Several versions oldest first, as `versions_list` says them.
     let list = |v: Option<&Entry>| versions_list(v.into_iter().flat_map(|v| v.0.iter().copied()));
-    let [a, b] = &sides;
+    let [a, b] = sides;
     // Which package alone needs each path: worked out for a side only
     // when something under a package changed there.
-    let owned = [std::cell::OnceCell::new(), std::cell::OnceCell::new()];
-    let owner = |side: usize, p: u32| {
-        let t = [old, new][side];
-        let o = owned[side].get_or_init(|| owners(snap, t))[p as usize];
-        (o != crate::graph::NONE).then_some(o)
-    };
+    let owner = |side: usize, p: u32| [old_closure, new_closure][side].owner(snap, p);
     let (mut out, mut rebuilt, mut bytes, mut bare) = (Vec::new(), Vec::new(), 0, Vec::new());
     let size = |v: Option<&Entry>| -> u64 {
         v.map_or(0, |v| v.1.iter().map(|&p| snap.nar_size[p as usize]).sum())
     };
-    let all: BTreeSet<&std::borrow::Cow<str>> = a.keys().chain(b.keys()).collect();
+    let all: BTreeSet<&std::borrow::Cow<str>> = (a.keys().chain(b.keys()))
+        .filter(|n| !skip.contains(n.as_ref()))
+        .collect();
     for name in all {
+        // The same versions and paths: nothing changed (most of them).
+        if a.get(name) == b.get(name) {
+            continue;
+        }
         let (was, now) = (list(a.get(name)), list(b.get(name)));
         // No version on either side: a setting (a unit file, `etc`), a
         // wrapper, a script. Listed when it came or went, or grew or shrank
@@ -752,7 +772,7 @@ fn changes_between(
             name: name.to_string(),
             old: was,
             new: now,
-            inside: inside.map(|p| package(snap.display_name(p)).0),
+            inside: inside.map(|p| names.of(p).0.to_string()),
             path,
         });
     }
@@ -1683,6 +1703,46 @@ mod tests {
             )]
         );
         assert!(c.under.is_empty(), "{:?}", c.under);
+    }
+
+    #[test]
+    fn a_closure_is_named_once_for_both_its_changes() {
+        // Three generations: b is the new side of one change, the old of
+        // the next.
+        let snap = Snapshot::from_raw(
+            vec![
+                raw('a', "system-path", &[('w', "app-1.0")]),
+                raw('b', "system-path", &[('x', "app-1.0")]),
+                raw('c', "system-path", &[('y', "app-1.0")]),
+                raw('w', "app-1.0", &[('m', "mesa-26.3.1")]),
+                raw('x', "app-1.0", &[('n', "mesa-26.3.2")]),
+                raw('y', "app-1.0", &[('o', "mesa-26.3.3")]),
+                raw('m', "mesa-26.3.1", &[]),
+                raw('n', "mesa-26.3.2", &[]),
+                raw('o', "mesa-26.3.3", &[]),
+            ],
+            &[],
+        );
+        let id = |c: char| snap.lookup(&name(c, "system-path")).unwrap();
+        let names = PackageNames::new(&snap);
+        let mut marks = Marks::new(snap.len());
+        let [a, b, c] = ['a', 'b', 'c'].map(|g| Closure::new(&snap, &mut marks, id(g)));
+        let first = change_of(&snap, &names, &a, &b, false);
+        let named = b.named.get().map(|s| s as *const Side);
+        let owned = b.owners.get().map(|o| o.as_ptr());
+        assert!(named.is_some() && owned.is_some());
+        let second = change_of(&snap, &names, &b, &c, false);
+        // The same naming, not a second one.
+        assert_eq!(b.named.get().map(|s| s as *const Side), named);
+        assert_eq!(b.owners.get().map(|o| o.as_ptr()), owned);
+        // And what each says is what it says from closures walked afresh.
+        let fresh = |o, n| change(&snap, &mut Marks::new(snap.len()), &names, o, n, false);
+        assert_eq!(first, fresh(id('a'), id('b')));
+        assert_eq!(second, fresh(id('b'), id('c')));
+        assert_eq!(
+            first.updated,
+            [("app".into(), "via mesa 26.3.1".into(), "26.3.2".into())]
+        );
     }
 
     #[test]
