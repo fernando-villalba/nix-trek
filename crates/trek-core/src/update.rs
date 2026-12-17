@@ -546,15 +546,30 @@ impl Check {
 
 // --- what there is --------------------------------------------------------------
 
-/// Looks for something newer: a few small requests.
+/// Looks for something newer: a few small requests, made at once where
+/// none needs another's answer.
 pub fn check(config: &Config) -> Result<Check, String> {
     let have = source(config)?;
     let mut targets = Vec::new();
     let mut ended = false;
-    let latest = match &have.channel {
-        Some(c) => revision(c)?,
-        None => None,
-    };
+    let channel = have.channel.as_deref();
+    let (latest, releases, next_unstable) = std::thread::scope(|s| {
+        let releases = s.spawn(|| channel.map(newest_release).transpose());
+        let next_unstable = s.spawn(|| {
+            let c = channel.and_then(unstable)?;
+            Some(revision(&c).map(|r| r.map(|r| (c, r))))
+        });
+        let latest = channel.map(revision).transpose();
+        let asked = "the thread that asks channels.nixos.org panicked";
+        (
+            latest,
+            releases.join().expect(asked),
+            next_unstable.join().expect(asked),
+        )
+    });
+    // Its errors in the order they were asked one after another.
+    let latest = latest?.flatten();
+    let (releases, next_unstable) = (releases?, next_unstable.transpose()?.flatten());
     // Channels name a commit by its start.
     let same = match (&have.revision, &latest) {
         (Some(a), Some(b)) => Some(b.starts_with(a.as_str()) || a.starts_with(b.as_str())),
@@ -589,25 +604,10 @@ pub fn check(config: &Config) -> Result<Check, String> {
         }
     }
     if let Some(have_channel) = &have.channel {
-        let mut newest = None;
-        let mut newer = 0;
-        for c in releases_after(have_channel) {
-            match revision(&c) {
-                Ok(Some(r)) => {
-                    newest = Some((c, r));
-                    newer += 1;
-                }
-                // The next one isn't out, nor any after it.
-                Ok(None) => break,
-                Err(e) => return Err(e),
-            }
-        }
+        let (newest, newer) = releases.unwrap_or_default();
         ended = self::ended(have_channel, Some(newer), crate::load::now());
         let newest = newest.map(|(c, r)| (c, r, Kind::Release));
-        let unstable = match unstable(have_channel) {
-            Some(c) => revision(&c)?.map(|r| (c, r, Kind::Unstable)),
-            None => None,
-        };
+        let unstable = next_unstable.map(|(c, r)| (c, r, Kind::Unstable));
         for (c, r, kind) in newest.into_iter().chain(unstable) {
             let url = match &have.input {
                 Some(i) if i.url.contains(have_channel.as_str()) => {
@@ -632,6 +632,24 @@ pub fn check(config: &Config) -> Result<Check, String> {
         ended,
         targets,
     })
+}
+
+/// The newest release after `channel` that is out, with its commit, and
+/// how many newer ones are out.
+fn newest_release(channel: &str) -> Result<(Option<(String, String)>, usize), String> {
+    let mut newest = None;
+    let mut newer = 0;
+    for c in releases_after(channel) {
+        match revision(&c)? {
+            Some(r) => {
+                newest = Some((c, r));
+                newer += 1;
+            }
+            // The next one isn't out, nor any after it.
+            None => break,
+        }
+    }
+    Ok((newest, newer))
 }
 
 /// Whether a release gets no more fixes at `now`: by the date its support
