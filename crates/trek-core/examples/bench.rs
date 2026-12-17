@@ -270,6 +270,9 @@ fn measure(n: usize, db: &std::path::Path) {
         (heap::live() - live) as f64 / 1048576.0,
     );
     let peak = heap::ever();
+    // Counting is done: what follows runs on threads, which would wait on
+    // one another's counts, as the app's don't.
+    heap::stop();
     drop((a, sh));
     let l = trek_core::load::Loaded::from_parts(snap, roots, sys);
     let t = Instant::now();
@@ -328,16 +331,21 @@ fn peak_rss() -> String {
 /// Counts heap bytes, to see what one phase allocates.
 mod heap {
     use std::alloc::{GlobalAlloc, Layout, System};
-    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 
     static LIVE: AtomicUsize = AtomicUsize::new(0);
     static PEAK: AtomicUsize = AtomicUsize::new(0);
     static EVER: AtomicUsize = AtomicUsize::new(0);
+    static OFF: AtomicBool = AtomicBool::new(false);
 
     struct Counting;
 
     unsafe impl GlobalAlloc for Counting {
         unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+            if OFF.load(Relaxed) {
+                // SAFETY: forwarded unchanged to the system allocator.
+                return unsafe { System.alloc(l) };
+            }
             let now = LIVE.fetch_add(l.size(), Relaxed) + l.size();
             PEAK.fetch_max(now, Relaxed);
             EVER.fetch_max(now, Relaxed);
@@ -345,6 +353,10 @@ mod heap {
             unsafe { System.alloc(l) }
         }
         unsafe fn realloc(&self, p: *mut u8, l: Layout, new: usize) -> *mut u8 {
+            if OFF.load(Relaxed) {
+                // SAFETY: forwarded unchanged to the system allocator.
+                return unsafe { System.realloc(p, l, new) };
+            }
             let now = LIVE.fetch_add(new, Relaxed) + new;
             PEAK.fetch_max(now, Relaxed);
             EVER.fetch_max(now, Relaxed);
@@ -353,6 +365,10 @@ mod heap {
             unsafe { System.realloc(p, l, new) }
         }
         unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+            if OFF.load(Relaxed) {
+                // SAFETY: forwarded unchanged to the system allocator.
+                return unsafe { System.dealloc(p, l) };
+            }
             LIVE.fetch_sub(l.size(), Relaxed);
             // SAFETY: forwarded unchanged to the system allocator.
             unsafe { System.dealloc(p, l) }
@@ -371,6 +387,10 @@ mod heap {
     /// The most ever allocated at once in this run.
     pub fn ever() -> usize {
         EVER.load(Relaxed)
+    }
+    /// Stops counting: the counts after are not read.
+    pub fn stop() {
+        OFF.store(true, Relaxed);
     }
     pub fn reset_peak() {
         PEAK.store(LIVE.load(Relaxed), Relaxed);

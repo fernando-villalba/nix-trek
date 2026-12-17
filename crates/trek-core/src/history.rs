@@ -1353,10 +1353,6 @@ fn listed(l: &Loaded, changes: bool) -> Vec<Profile> {
             p.name = format!("{} ({})", p.name, crate::roots::tilde(&p.path, &l.ctx));
         }
     }
-    let mut marks = Marks::new(l.snapshot.len());
-    // Named only for what changed: `generations` needs no names.
-    let names = std::cell::OnceCell::new();
-    let names = || names.get_or_init(|| PackageNames::new(&l.snapshot));
     for (rank, p) in &mut sets {
         let gens = &mut p.generations;
         gens.sort_by_key(|g| std::cmp::Reverse(g.number));
@@ -1373,39 +1369,94 @@ fn listed(l: &Loaded, changes: bool) -> Vec<Profile> {
                 g.current = true;
             }
         }
-        // The one before's closure, walked for the change to it, is the
-        // next change's new side.
-        let mut kept: Option<Closure> = None;
+        let target = |g: &Generation| l.analysis.holders[g.holder].target;
         for i in 0..gens.len() {
-            let target = |g: &Generation| l.analysis.holders[g.holder].target;
             let me = target(&gens[i]);
             gens[i].same_as = gens[i + 1..]
                 .iter()
                 .find(|g| target(g) == me)
                 .map(|g| g.number);
-            if let Some(before) = gens.get(i + 1).map(target).filter(|_| changes) {
-                let channels = is_channels(&l.roots[gens[i].root].kind);
-                let mut walk = |t| Closure::new(&l.snapshot, &mut marks, t);
-                let now = kept
-                    .take()
-                    .filter(|c| c.target == me)
-                    .unwrap_or_else(|| walk(me));
-                let then = if before == me {
-                    None
-                } else {
-                    Some(walk(before))
-                };
-                let old = then.as_ref().unwrap_or(&now);
-                let mut c = change_of(&l.snapshot, names(), old, &now, channels);
-                if *rank == 0 && before != me {
-                    settings(l, &mut c, before, me);
-                }
-                gens[i].change = Some(c);
-                kept = Some(then.unwrap_or(now));
-            }
         }
     }
+    if changes {
+        changed(l, &mut sets);
+    }
     sets.into_iter().map(|(_, p)| p).collect()
+}
+
+/// One generation's change to work out: from the one before it.
+struct Step {
+    /// Which profile, and which of its generations.
+    set: usize,
+    at: usize,
+    old: u32,
+    new: u32,
+    channels: bool,
+    system: bool,
+}
+
+/// What each generation changed from the one before. Each change is
+/// apart from the others, so a few threads take a run of generations
+/// each: the closure walked for one change's old side is the next one's
+/// new side, in the same run.
+fn changed(l: &Loaded, sets: &mut [(u8, Profile)]) {
+    let target = |g: &Generation| l.analysis.holders[g.holder].target;
+    let mut steps = Vec::new();
+    for (set, (rank, p)) in sets.iter().enumerate() {
+        for (at, two) in p.generations.windows(2).enumerate() {
+            steps.push(Step {
+                set,
+                at,
+                old: target(&two[1]),
+                new: target(&two[0]),
+                channels: is_channels(&l.roots[two[0].root].kind),
+                system: *rank == 0,
+            });
+        }
+    }
+    if steps.is_empty() {
+        return;
+    }
+    let names = PackageNames::new(&l.snapshot);
+    // A thread for 8 changes or more, and 4 at most: the app's other
+    // work before its first frame runs beside it.
+    let cpus = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let threads = cpus.min(4).min(steps.len().div_ceil(8));
+    let run = steps.len().div_ceil(threads);
+    let changes: Vec<Change> = std::thread::scope(|s| {
+        let each = steps
+            .chunks(run)
+            .map(|run| s.spawn(|| run_of(l, &names, run)));
+        let all: Vec<_> = each.collect();
+        all.into_iter()
+            .flat_map(|t| t.join().expect("a history thread"))
+            .collect()
+    });
+    for (step, c) in steps.iter().zip(changes) {
+        sets[step.set].1.generations[step.at].change = Some(c);
+    }
+}
+
+/// The changes of a run of generations, newest first.
+fn run_of(l: &Loaded, names: &PackageNames, run: &[Step]) -> Vec<Change> {
+    let mut marks = Marks::new(l.snapshot.len());
+    let mut kept: Option<Closure> = None;
+    let mut out = Vec::with_capacity(run.len());
+    for step in run {
+        let mut walk = |t| Closure::new(&l.snapshot, &mut marks, t);
+        let now = (kept.take())
+            .filter(|c| c.target == step.new)
+            .unwrap_or_else(|| walk(step.new));
+        let then = (step.old != step.new).then(|| walk(step.old));
+        let old = then.as_ref().unwrap_or(&now);
+        let mut c = change_of(&l.snapshot, names, old, &now, step.channels);
+        if step.system && step.old != step.new {
+            settings(l, &mut c, step.old, step.new);
+        }
+        out.push(c);
+        kept = Some(then.unwrap_or(now));
+    }
+    out
 }
 
 /// What is installed in one place now.
