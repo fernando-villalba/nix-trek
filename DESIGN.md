@@ -1776,7 +1776,7 @@ Nix) and the `nix-trek` command (to script it).
 | Mode | When | Shape |
 |---|---|---|
 | **text** | default when stdout is a terminal | aligned, coloured, the same words as the TUI |
-| **plain text** | default when piped | no colour, stable columns, one record per line, for `grep`/`awk`; the JSON's names and order (a line per field, or per thing listed) |
+| **plain text** | default when piped | no colour, stable columns, one record per line, for `grep`/`awk`; the JSON's names and order (a line per field, or per thing listed); what the columns can't say goes to stderr, so a partial answer never passes for a whole one: a list cut at 50 (`find`), a part of the config not read (`config`), no config found (`installed`), no GC roots (`status`, each `--watch` reading) |
 | **`--json`** | asked for | one JSON document, versioned schema |
 | **`--json --watch`** | asked for | NDJSON: one JSON line now, and another each time the store changes |
 
