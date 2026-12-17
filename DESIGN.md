@@ -240,7 +240,11 @@ in one look.
    `rollback`), gets `'nix-command flakes'` when flakes are off. On Linux but
    not NixOS, sudo's own PATH tends to leave Nix out (Ubuntu's
    `secure_path`), so a program run with sudo is named by where it is, as
-   nix-trek runs it.
+   nix-trek runs it. Written as this Nix version takes it: `nix profile
+   add` from 2.30 (`install` before, and in Lix, whose versions start at
+   2.90); `nix flake update INPUT --flake DIR` from 2.19, and before it and
+   in Lix `nix flake lock --update-input INPUT DIR` (`nix flake update DIR`
+   for every input).
 3. **Honest about being an equivalent.** We read the store from SQLite, not
    by running the command we show. So the dialog says "same answer as" rather
    than implying we ran it. A test runs every shown command on the dev VM and

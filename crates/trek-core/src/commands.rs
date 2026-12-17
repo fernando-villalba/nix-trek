@@ -736,20 +736,61 @@ pub fn rebuild(
     }
 }
 
+/// This machine's Nix version, as (major, minor), when it is known. Lix's
+/// versions start at 2.90; it forked from Nix 2.18.
+fn version(sys: &System) -> Option<(u32, u32)> {
+    let mut v = sys.nix_version.as_deref()?.split('.');
+    let mut next = || v.next()?.parse::<u32>().ok();
+    Some((next()?, next()?))
+}
+
 /// `nix profile`'s word for installing, or `None` when flakes are off here
-/// and it's nix-env. Renamed `add` in 2.30; Lix, whose versions start at
-/// 2.90, kept `install`.
+/// and it's nix-env. Renamed `add` in 2.30; Lix kept `install`.
 fn profile_add(sys: &System) -> Option<&'static str> {
     if !(sys.nix_command_enabled && sys.flakes_enabled) {
         return None;
     }
-    let v = sys.nix_version.as_deref().unwrap_or("");
-    let mut v = v.split('.').map(|n| n.parse::<u32>().unwrap_or(0));
-    let v = (v.next().unwrap_or(0), v.next().unwrap_or(0));
-    Some(match ((2, 30)..(2, 90)).contains(&v) {
-        true => "add",
-        false => "install",
-    })
+    Some(
+        match version(sys).is_some_and(|v| ((2, 30)..(2, 90)).contains(&v)) {
+            true => "add",
+            false => "install",
+        },
+    )
+}
+
+/// Whether `nix flake update` takes the inputs to update by name, and the
+/// flake with `--flake`: from Nix 2.19 (and when the version isn't known,
+/// as most Nix is newer). Older Nix and Lix take the flake as its
+/// argument, and one input with `nix flake lock --update-input`.
+fn flake_update_by_name(sys: &System) -> bool {
+    version(sys).is_none_or(|v| ((2, 19)..(2, 90)).contains(&v))
+}
+
+/// Updating `input` of the flake in `dir` (quoted), or with `None` every
+/// input; `with`: flags between, each after a space. And what to say of
+/// the older form's flag.
+fn flake_update(
+    sys: &System,
+    input: Option<&str>,
+    with: &str,
+    dir: &str,
+) -> (String, Option<Part>) {
+    let nix = nix_flakes(sys);
+    match (flake_update_by_name(sys), input) {
+        (true, Some(i)) => (
+            format!("{nix} flake update{with} {} --flake {dir}", quote(i)),
+            None,
+        ),
+        (true, None) => (format!("{nix} flake update{with} --flake {dir}"), None),
+        (false, Some(i)) => (
+            format!("{nix} flake lock --update-input {}{with} {dir}", quote(i)),
+            Some(part(
+                "--update-input",
+                "the input to update: this Nix's `nix flake update` updates them all",
+            )),
+        ),
+        (false, None) => (format!("{nix} flake update{with} {dir}"), None),
+    }
 }
 
 /// The commands for your own profile, as this machine's Nix takes them.
@@ -1138,12 +1179,13 @@ pub fn update(
         let mut command = all.iter().map(|a| quote(a)).collect::<Vec<_>>().join(" ");
         if let (Config::Flake { dir, .. }, Kind::Flake) = (config, t.kind) {
             const LOCK: &str = "/tmp/flake-update.lock";
-            command = format!(
-                "{} flake update --output-lock-file {LOCK} --flake {} && {command} \
-                 --reference-lock-file {LOCK}",
-                nix_flakes(sys),
-                quote(dir)
+            let (lock, _) = flake_update(
+                sys,
+                None,
+                &format!(" --output-lock-file {LOCK}"),
+                &quote(dir),
             );
+            command = format!("{lock} && {command} --reference-lock-file {LOCK}");
             note = Some(NOTE_PIPELINE);
             parts.extend([
                 part(
@@ -1163,8 +1205,11 @@ pub fn update(
         out.push((LOOK, "cost", cost));
     }
 
-    let mut step =
-        |label, command, what, changes| out.push((DO, label, change(command, what, changes)));
+    let mut step = |label, command, what, changes, parts: Vec<Part>| {
+        let mut shown = change(command, what, changes);
+        shown.parts = parts;
+        out.push((DO, label, shown))
+    };
     match config {
         Config::File => {
             if let (true, Some(c)) = (moves, channel) {
@@ -1179,6 +1224,7 @@ pub fn update(
                         _ => "Has your system follow the newer release from now on.",
                     },
                     "changes which nixpkgs your system follows",
+                    vec![],
                 );
             }
             step(
@@ -1187,6 +1233,7 @@ pub fn update(
                 "Gets the latest nixpkgs of the channel you follow, and rebuilds your system \
                  with it.",
                 REBUILD,
+                vec![],
             );
         }
         Config::Flake { dir, .. } => {
@@ -1213,31 +1260,29 @@ pub fn update(
                         }
                     },
                     "changes your flake.nix",
+                    vec![],
                 );
             }
             let input = have.and_then(|h| h.input.as_ref());
             let input = input.map_or("nixpkgs", |i| i.name.as_str());
-            let (what, says) = match kind {
-                Kind::Flake => (
-                    String::new(),
-                    "Writes the newest of every input into flake.lock.",
-                ),
-                _ => (
-                    format!(" {}", quote(input)),
-                    "Writes the latest nixpkgs into flake.lock.",
-                ),
+            let (which, says) = match kind {
+                Kind::Flake => (None, "Writes the newest of every input into flake.lock."),
+                _ => (Some(input), "Writes the latest nixpkgs into flake.lock."),
             };
+            let (command, flag) = flake_update(sys, which, "", &at);
             step(
                 if moves { "2" } else { "1" },
-                format!("{sudo}{} flake update{what} --flake {at}", nix_flakes(sys)),
+                format!("{sudo}{command}"),
                 says,
                 "changes your flake.lock",
+                flag.into_iter().collect(),
             );
             step(
                 if moves { "3" } else { "2" },
                 format!("sudo {}", rebuild("switch", Some(config), machine)),
                 "Rebuilds your system with it.",
                 REBUILD,
+                vec![],
             );
         }
     }
@@ -1417,16 +1462,15 @@ fn editor(var: Option<String>) -> (String, &'static str) {
 pub fn input(sys: &System, flake: &crate::inputs::Flake, name: &str) -> Vec<(&'static str, Shown)> {
     let dir = quote(&flake.dir.to_string_lossy());
     let (sudo, needs_root) = as_owner(&flake.dir);
+    let (command, flag) = flake_update(sys, Some(name), "", &dir);
+    let mut parts = flakes_part(sys);
+    parts.extend(flag);
     let mut update = shown(
-        format!(
-            "{sudo}{} flake update {} --flake {dir}",
-            nix_flakes(sys),
-            quote(name)
-        ),
+        format!("{sudo}{command}"),
         None,
         "Gets its latest version, and writes that into flake.lock. Nothing else changes until \
          you rebuild.",
-        flakes_part(sys),
+        parts,
     );
     update.changes = Some("changes your flake.lock");
     update.needs_root = needs_root;
@@ -2065,6 +2109,60 @@ mod tests {
         let c = cost.command.as_deref().unwrap();
         assert!(!c.contains("reference-lock-file"), "{c}");
         assert!(c.contains("--override-input nixpkgs "), "{c}");
+    }
+
+    #[test]
+    fn updating_an_input_is_written_as_this_nix_takes_it() {
+        use crate::installed::Config;
+        let mut f = crate::inputs::Flake::default();
+        f.dir = "/nowhere".into();
+        let flake = Config::Flake {
+            dir: "/nowhere".into(),
+            name: "pc".into(),
+            exact: true,
+        };
+        let commands = |v: Option<&str>| -> Vec<String> {
+            let mut s = sys(true);
+            s.nix_version = v.map(String::from);
+            let one = input(&s, &f, "nixpkgs").remove(0).1;
+            let check = crate::update::Check::sample_flake();
+            let all = update(&s, &flake, Some(&check.have), Some(&check.targets[0]), None);
+            let cost = all.iter().find(|(_, l, _)| *l == "cost").unwrap();
+            let every = all.iter().find(|(_, l, _)| *l == "1").unwrap();
+            // (sudo: /nowhere isn't yours.)
+            [&one, &cost.2, &every.2]
+                .map(|s| s.command.clone().unwrap().replace("sudo ", ""))
+                .to_vec()
+        };
+        let new = [
+            "nix flake update nixpkgs --flake /nowhere",
+            "nix flake update --output-lock-file /tmp/flake-update.lock --flake /nowhere",
+            "nix flake update --flake /nowhere",
+        ];
+        // Nix 2.19 on, and a Nix that didn't say.
+        for v in [None, Some("2.19.0"), Some("2.31.2")] {
+            let got = commands(v);
+            assert_eq!(got[0], new[0]);
+            assert!(got[1].starts_with(new[1]), "{}", got[1]);
+            assert_eq!(got[2], new[2]);
+        }
+        // Older Nix, and Lix (2.90 on).
+        for v in ["2.18.9", "2.93.3"] {
+            let got = commands(Some(v));
+            assert_eq!(got[0], "nix flake lock --update-input nixpkgs /nowhere");
+            assert!(
+                got[1].starts_with(
+                    "nix flake update --output-lock-file /tmp/flake-update.lock /nowhere && "
+                ),
+                "{}",
+                got[1]
+            );
+            assert_eq!(got[2], "nix flake update /nowhere");
+        }
+        let mut s = sys(true);
+        s.nix_version = Some("2.93.3".into());
+        let one = input(&s, &f, "nixpkgs").remove(0).1;
+        assert!(one.parts.iter().any(|p| p.part == "--update-input"));
     }
 
     #[test]
