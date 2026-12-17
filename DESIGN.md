@@ -2586,7 +2586,12 @@ panel that is a picture of it, and the pages are for working with them.
   the bar is short (after it when too short for any). Every other bar a
   shade deeper, so neighbours stay apart (an underline in the
   background's colour made a gap, but some terminals can't colour one);
-  a blank line between profiles. As many as fit, newest first, a profile
+  a blank line between profiles. In a 256-colour terminal the deeper
+  shades are the cube's nearest colours. Without colour (`NO_COLOR`) the
+  two parts are two shapes, ▇ before and ▒ new, as the map draws its
+  kinds, with the words after the bar; the generations page's timeline
+  and both legends do the same (2026-12-17: before, home's bars vanished
+  and the timeline's parts looked alike). As many as fit, newest first, a profile
   at a time in turn; no "3 shows all", the title says 3. The text-beside
   version and a sparkline of sizes were tried: the first gave the words
   too little room, the second was flat (generations hardly differ in

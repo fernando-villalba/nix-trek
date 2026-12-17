@@ -56,8 +56,10 @@ pub fn draw(f: &mut Frame, t: &Theme, area: Rect, steps: &[super::map::Step]) {
             x += text.width() as u16;
         };
         put(&label, strong(if s.here { t.accent() } else { t.muted() }));
-        put(&"▇".repeat(old), Style::new().fg(t.current));
-        put(&"▇".repeat(new), Style::new().fg(t.accent));
+        // In colour, blue and purple; without, two shapes.
+        let (before, fresh) = parts(t);
+        put(&before.0.repeat(old), before.1);
+        put(&fresh.0.repeat(new), fresh.1);
         put(&" ".repeat(bar_w - all + 1), Style::new());
         let words = match s.new {
             n if n == s.total => format!("{} new", bytes(s.total)),
@@ -77,13 +79,26 @@ pub fn with_legend(
     let title = Line::from(title);
     let legend = Line::from(vec![
         Span::raw(" "),
-        Span::styled("▇ ", Style::new().fg(t.current)),
+        Span::styled(format!("{} ", parts(t).0.0), parts(t).0.1),
         Span::styled("in the one before  ", t.muted()),
-        Span::styled("▇ ", Style::new().fg(t.accent)),
+        Span::styled(format!("{} ", parts(t).1.0), parts(t).1.1),
         Span::styled("new ", t.muted()),
     ])
     .right_aligned();
     let fits = title.width() + legend.width() + 6 <= w as usize;
     let b = super::ui::block(t, title);
     if fits { b.title(legend) } else { b }
+}
+
+/// How a bar draws what was in the generation before and what's new: in
+/// colour, blue and purple blocks; without, a solid block and a shaded one,
+/// so the two still tell apart (and `NO_COLOR` leaves no colour behind).
+pub fn parts(t: &Theme) -> ((&'static str, Style), (&'static str, Style)) {
+    match t.color {
+        true => (
+            ("▇", Style::new().fg(t.current)),
+            ("▇", Style::new().fg(t.accent)),
+        ),
+        false => (("▇", Style::new()), ("▒", Style::new())),
+    }
 }

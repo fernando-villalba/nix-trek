@@ -1044,6 +1044,26 @@ mod tests {
     }
 
     #[test]
+    fn generation_bars_keep_their_two_parts_without_colour() {
+        // NO_COLOR: what was there before and what's new by shape, on home
+        // and on the generations page, legend included.
+        let mut a = app();
+        a.theme = Theme::new(false, false);
+        for page in ['1', '3'] {
+            press(&mut a, KeyCode::Char(page));
+            if page == '3' {
+                press(&mut a, KeyCode::Down);
+            }
+            let s = render(&mut a, 137, 41);
+            assert!(s.contains('▇') && s.contains('▒'), "{page}:\n{s}");
+            // The legend, where it fits beside the title (home's does).
+            if page == '1' {
+                assert!(s.contains("▒ new"), "{s}");
+            }
+        }
+    }
+
+    #[test]
     fn installed_opens_biggest_first() {
         let mut a = app();
         // Sizes the other way round from the names, so by name would fail.

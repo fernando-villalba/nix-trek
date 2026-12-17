@@ -576,8 +576,13 @@ fn history(t: &Theme, app: &App, w: usize, room: usize) -> Vec<Line<'static>> {
         for (i, g) in profile.generations.iter().take(shown[p]).enumerate() {
             let all = total(g);
             let new = g.change.as_ref().map_or(all, |c| c.new_bytes).min(all);
-            let cells = |b: u64| ((b as f64 / max as f64) * bar_w as f64).round() as usize;
-            let filled = cells(all).clamp(1, bar_w.max(1));
+            // Without colour the words go after the bar: it gets a third.
+            let scale = match t.color {
+                true => bar_w,
+                false => (bar_w / 3).clamp(6, 24).min(bar_w),
+            };
+            let cells = |b: u64| ((b as f64 / max as f64) * scale as f64).round() as usize;
+            let filled = cells(all).clamp(1, scale.max(1));
             let fresh = cells(new).min(filled);
             let name = match i {
                 0 => ellipsize(&profile.name, name_w),
@@ -601,7 +606,9 @@ fn history(t: &Theme, app: &App, w: usize, room: usize) -> Vec<Line<'static>> {
             };
             // Words on the bar, a cell in from each end; on one too short
             // for any, after it.
-            let inside = filled >= 9;
+            // Words on the bar need colour behind them; without it the bar
+            // is drawn in two shapes, the words after it.
+            let inside = filled >= 9 && t.color;
             let room = match inside {
                 true => filled - 2,
                 false => bar_w.saturating_sub(filled + 1),
@@ -612,21 +619,15 @@ fn history(t: &Theme, app: &App, w: usize, room: usize) -> Vec<Line<'static>> {
             let text = ellipsize(&text, room);
             // Deep shades, so white words read on them; every other row a
             // little deeper still, so bars on rows next to each other
-            // stay apart.
-            // Every other row a deeper shade, so bars on rows next to each
-            // other stay apart.
+            // stay apart (in a 256-colour terminal too: see `sunk`).
             let deep = if i % 2 == 0 { 0.38 } else { 0.70 };
             let (old_bg, new_bg) = (sunk(t.current, deep), sunk(t.accent, deep));
             let ink = match t.live {
                 Color::Rgb(..) => Style::new().fg(Color::Rgb(245, 246, 250)),
-                _ => Style::new().fg(t.on_accent),
+                _ => Style::new().fg(Color::Indexed(255)),
             };
-            let cell_style = |j: usize| -> Style {
-                match t.color {
-                    true => ink.bg(if j < filled - fresh { old_bg } else { new_bg }),
-                    false => Style::new().add_modifier(Modifier::REVERSED),
-                }
-            };
+            let cell_style =
+                |j: usize| -> Style { ink.bg(if j < filled - fresh { old_bg } else { new_bg }) };
             // The bar, cell by cell, in runs of one style.
             let chars: Vec<char> = text.chars().collect();
             let mut run = String::new();
@@ -634,6 +635,10 @@ fn history(t: &Theme, app: &App, w: usize, room: usize) -> Vec<Line<'static>> {
             for j in 0..filled {
                 let c = match inside {
                     true if j >= 1 && j - 1 < chars.len() => chars[j - 1],
+                    // Without colour, the two parts by shape, as the map's
+                    // legend draws them.
+                    _ if !t.color && j < filled - fresh => '▇',
+                    _ if !t.color => '▒',
                     _ => ' ',
                 };
                 let style = cell_style(j);
@@ -672,10 +677,25 @@ fn history(t: &Theme, app: &App, w: usize, room: usize) -> Vec<Line<'static>> {
 /// A colour taken toward the panels' own background by `k` (0 to 1), in
 /// a terminal with true colour; elsewhere as it is.
 fn sunk(c: Color, k: f64) -> Color {
+    let m = |x: u8, y: u8| (x as f64 * (1.0 - k) + y as f64 * k) as u8;
     match c {
-        Color::Rgb(r, g, b) => {
-            let m = |x: u8, y: u8| (x as f64 * (1.0 - k) + y as f64 * k) as u8;
-            Color::Rgb(m(r, 42), m(g, 46), m(b, 55))
+        Color::Rgb(r, g, b) => Color::Rgb(m(r, 42), m(g, 46), m(b, 55)),
+        // A 256-colour terminal: the same shade, as the nearest colour of
+        // its 6x6x6 cube.
+        Color::Indexed(i @ 16..=231) => {
+            const LEVELS: [u8; 6] = [0, 95, 135, 175, 215, 255];
+            let n = i - 16;
+            let (r, g, b) = (
+                LEVELS[(n / 36) as usize],
+                LEVELS[(n / 6 % 6) as usize],
+                LEVELS[(n % 6) as usize],
+            );
+            let near = |v: u8| {
+                (0..6u8)
+                    .min_by_key(|&l| (LEVELS[l as usize] as i16 - v as i16).abs())
+                    .unwrap_or(0)
+            };
+            Color::Indexed(16 + 36 * near(m(r, 42)) + 6 * near(m(g, 46)) + near(m(b, 55)))
         }
         c => c,
     }
@@ -1295,6 +1315,18 @@ mod tests {
             "{:?}",
             card(&g, 14)
         );
+    }
+
+    #[test]
+    fn deeper_shades_exist_in_a_256_colour_terminal_too() {
+        // The bars' alternating shades: in true colour, and as the nearest
+        // colours of the 256-colour cube, not the plain colour unchanged.
+        for t in [Theme::new(true, true), Theme::new(true, false)] {
+            for c in [t.current, t.accent] {
+                let (a, b) = (sunk(c, 0.38), sunk(c, 0.70));
+                assert!(a != c && b != c && a != b, "{c:?}: {a:?} {b:?}");
+            }
+        }
     }
 
     #[test]
