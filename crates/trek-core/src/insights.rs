@@ -131,7 +131,7 @@ pub fn insights(l: &Loaded, history: &[Profile]) -> Vec<Insight> {
         add(
             Level::Warn,
             format!("{} is nearly full", b.path),
-            match b.delete_unused() {
+            match b.delete_unused(crate::commands::needs_sudo(&l.system)) {
                 // GRUB: the menu can't be written again until these go.
                 Some(cmd) => format!(
                     "{} left. Kernel files no generation uses take {}; until they go, \

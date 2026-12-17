@@ -114,9 +114,18 @@ pub fn sudo_by_path(sys: &System) -> bool {
     sys.os == "linux" && !sys.nixos
 }
 
-/// `command` (a program and what follows) run with sudo, as nix-trek runs
-/// it (`sudo_by_path`).
-fn sudo(sys: &System, command: &str) -> String {
+/// Whether a command to copy that takes root starts with sudo: not when
+/// nix-trek already runs as root. The one rule for every such command.
+pub fn needs_sudo(sys: &System) -> bool {
+    !sys.is_root
+}
+
+/// `command` (a program and what follows) as root: with sudo, as nix-trek
+/// runs it (`sudo_by_path`), unless it is root already (`needs_sudo`).
+pub fn sudo(sys: &System, command: &str) -> String {
+    if !needs_sudo(sys) {
+        return command.to_string();
+    }
     let (program, rest) = command.split_once(' ').unwrap_or((command, ""));
     let program = match sudo_by_path(sys) {
         true => quote(&crate::roots::program(program).to_string_lossy()),
@@ -205,8 +214,9 @@ impl Shown {
         self
     }
 
-    fn needs_root(mut self) -> Shown {
-        self.needs_root = true;
+    /// It needs root for the full answer, and nix-trek isn't.
+    fn needs_root_unless(mut self, sys: &System) -> Shown {
+        self.needs_root = needs_sudo(sys);
         self
     }
 }
@@ -637,16 +647,19 @@ pub fn category(sys: &System, c: Category, profile: Option<&str>) -> Shown {
             ),
             Some(NOTE_PIPELINE),
             "Lists the roots held by running programs, named by process.",
-            vec![
-                part("sudo", "without root, Nix hides these as `{censored}`"),
-                part("--gc --print-roots", "every GC root"),
-                part(
-                    "grep -E '^\"?(/proc/|\\{)'",
-                    "keep the ones held by a running process, or that Nix won't name",
-                ),
-            ],
+            needs_sudo(sys)
+                .then(|| part("sudo", "without root, Nix hides these as `{censored}`"))
+                .into_iter()
+                .chain([
+                    part("--gc --print-roots", "every GC root"),
+                    part(
+                        "grep -E '^\"?(/proc/|\\{)'",
+                        "keep the ones held by a running process, or that Nix won't name",
+                    ),
+                ])
+                .collect(),
         )
-        .needs_root()
+        .needs_root_unless(sys)
         .prunes_stale_links()
         .differs(COMPUTED),
         Category::RunningPrograms => shown(
@@ -1017,7 +1030,10 @@ pub fn ways(
             ),
             false => (
                 "in your nix-darwin config, if you use that",
-                "Put this in your nix-darwin config, then: sudo darwin-rebuild switch".into(),
+                format!(
+                    "Put this in your nix-darwin config, then: {}",
+                    sudo(sys, "darwin-rebuild switch")
+                ),
             ),
         };
         config(group, "environment.systemPackages", &what, LIST);
@@ -1032,10 +1048,11 @@ pub fn ways(
         (true, None) => "Put this in your Home Manager config, then: home-manager switch. If \
                          Home Manager is part of your NixOS config, rebuild instead."
             .into(),
-        (false, _) if sys.os == "macos" => "Put this in your Home Manager config, then: \
-                                            home-manager switch. If Home Manager is part of \
-                                            your nix-darwin config: sudo darwin-rebuild switch"
-            .into(),
+        (false, _) if sys.os == "macos" => format!(
+            "Put this in your Home Manager config, then: home-manager switch. If Home Manager \
+             is part of your nix-darwin config: {}",
+            sudo(sys, "darwin-rebuild switch")
+        ),
         (false, _) => "Put this in your Home Manager config, then: home-manager switch".into(),
     };
     config(
@@ -1082,7 +1099,7 @@ pub fn update(
         // The preview compared with the specialisation running: the switch
         // stays in it, as without the flag it starts the base system.
         let special = crate::installed::running_specialisation();
-        return rebuild_now(config, machine, special.as_deref());
+        return rebuild_now(sys, config, machine, special.as_deref());
     }
     let channel = target
         .map(|t| t.name.as_str())
@@ -1215,9 +1232,12 @@ pub fn update(
             if let (true, Some(c)) = (moves, channel) {
                 step(
                     "1",
-                    format!(
-                        "sudo nix-channel --add {} nixos",
-                        quote(&format!("https://channels.nixos.org/{c}"))
+                    sudo(
+                        sys,
+                        &format!(
+                            "nix-channel --add {} nixos",
+                            quote(&format!("https://channels.nixos.org/{c}"))
+                        ),
                     ),
                     match kind {
                         Kind::Unstable => "Has your system follow unstable from now on.",
@@ -1229,7 +1249,7 @@ pub fn update(
             }
             step(
                 if moves { "2" } else { "1" },
-                "sudo nixos-rebuild switch --upgrade".into(),
+                sudo(sys, "nixos-rebuild switch --upgrade"),
                 "Gets the latest nixpkgs of the channel you follow, and rebuilds your system \
                  with it.",
                 REBUILD,
@@ -1238,7 +1258,7 @@ pub fn update(
         }
         Config::Flake { dir, .. } => {
             let at = quote(dir);
-            let (sudo, _) = as_owner(dir);
+            let (sudo, _) = as_owner(sys, dir);
             if let (true, Some(t), Some(old)) =
                 (moves, target, have.and_then(|h| h.channel.as_ref()))
             {
@@ -1279,7 +1299,7 @@ pub fn update(
             );
             step(
                 if moves { "3" } else { "2" },
-                format!("sudo {}", rebuild("switch", Some(config), machine)),
+                self::sudo(sys, &rebuild("switch", Some(config), machine)),
                 "Rebuilds your system with it.",
                 REBUILD,
                 vec![],
@@ -1292,6 +1312,7 @@ pub fn update(
 /// Seeing what a rebuild would do, and doing it. `special`: the
 /// specialisation running now, which the rebuild preview compares with.
 fn rebuild_now(
+    sys: &System,
     config: &crate::installed::Config,
     machine: Option<&str>,
     special: Option<&str>,
@@ -1301,7 +1322,7 @@ fn rebuild_now(
         "Lists what a rebuild would build and download. It doesn't say what that changes.",
         "leaves recipes in the store, as garbage",
     );
-    let mut command = format!("sudo {}", rebuild("switch", Some(config), machine));
+    let mut command = sudo(sys, &rebuild("switch", Some(config), machine));
     let mut parts = vec![];
     if let Some(name) = special {
         let flag = format!("--specialisation {}", quote(name));
@@ -1335,7 +1356,7 @@ pub fn setting(
 ) -> Vec<(&'static str, Shown)> {
     use crate::installed::Config;
     let mut out = Vec::new();
-    let (sudo, needs_root) = as_owner(&file.path);
+    let (sudo, needs_root) = as_owner(sys, &file.path);
     let line = s.line.map(|l| format!("+{l} ")).unwrap_or_default();
     let path = quote(&file.path.to_string_lossy());
     let (editor, which) = editor(std::env::var("EDITOR").ok());
@@ -1438,10 +1459,10 @@ pub fn setting(
     out
 }
 
-/// What changing `path` takes: nothing more when it's yours, else sudo
-/// (`"sudo "`, and true: it needs root).
-fn as_owner(path: impl AsRef<std::path::Path>) -> (&'static str, bool) {
-    match crate::system::owns(path) {
+/// What changing `path` takes: nothing more when it's yours or nix-trek
+/// runs as root, else sudo (`"sudo "`, and true: it needs root).
+fn as_owner(sys: &System, path: impl AsRef<std::path::Path>) -> (&'static str, bool) {
+    match !needs_sudo(sys) || crate::system::owns(path) {
         true => ("", false),
         false => ("sudo ", true),
     }
@@ -1461,7 +1482,7 @@ fn editor(var: Option<String>) -> (String, &'static str) {
 /// in flake.nix has no update: `nix flake update` leaves it as it is.
 pub fn input(sys: &System, flake: &crate::inputs::Flake, name: &str) -> Vec<(&'static str, Shown)> {
     let dir = quote(&flake.dir.to_string_lossy());
-    let (sudo, needs_root) = as_owner(&flake.dir);
+    let (sudo, needs_root) = as_owner(sys, &flake.dir);
     let (command, flag) = flake_update(sys, Some(name), "", &dir);
     let mut parts = flakes_part(sys);
     parts.extend(flag);
@@ -1616,20 +1637,23 @@ pub fn go_to(
             };
             let (try_label, try_it) = one(
                 "try it",
-                format!("sudo {link}/bin/switch-to-configuration test"),
+                sudo(sys, &format!("{link}/bin/switch-to-configuration test")),
                 &after,
                 for_system,
             );
             let (a, mut first) = one(
                 "1",
-                format!("sudo nix-env --profile {p} --switch-generation {generation}"),
+                sudo(
+                    sys,
+                    &format!("nix-env --profile {p} --switch-generation {generation}"),
+                ),
                 "Makes it the system profile's current generation. Step 2 switches to it.",
                 "changes which generation is the current one",
             );
             first.note = Some(NOTE_OLD_CLI);
             let (b, second) = one(
                 "2",
-                format!("sudo {p}/bin/switch-to-configuration switch"),
+                sudo(sys, &format!("{p}/bin/switch-to-configuration switch")),
                 &format!(
                     "Switches to it now, and makes it the one your machine starts with: the \
                      first in the boot menu. {undone} For one start only, without a command, \
@@ -1789,8 +1813,12 @@ mod tests {
             name: "pc".into(),
             exact: false,
         };
+        let nixos = System {
+            nixos: true,
+            ..sys(true)
+        };
         let switch = |special| {
-            let all = rebuild_now(&flake, None, special);
+            let all = rebuild_now(&nixos, &flake, None, special);
             all.into_iter().find(|s| s.1 == "rebuild").unwrap().2
         };
         let s = switch(Some("gaming"));
@@ -2628,6 +2656,84 @@ mod tests {
         nixos.nixos = true;
         let command = go_to(&nixos, &home(), &p, 1, &root)[0].1.command.clone();
         assert_eq!(command.as_deref(), Some("sudo nix-channel --rollback 1"));
+    }
+
+    #[test]
+    fn as_root_no_command_starts_with_sudo() {
+        use crate::installed::Config;
+        let mut l = crate::fixture::loaded();
+        l.system.is_root = true;
+        l.system.nixos = true;
+        let s = &l.system;
+        let mut all: Vec<Shown> = vec![category(s, Category::RunningPrograms, None)];
+        let mut texts = vec![system_back(s).unwrap()];
+        for p in crate::history::history(&l) {
+            for g in &p.generations {
+                all.extend(
+                    go_to(s, &l.ctx, &p, g.number, &l.roots[g.root])
+                        .into_iter()
+                        .map(|x| x.1),
+                );
+            }
+        }
+        let flake = Config::Flake {
+            dir: "/nowhere".into(),
+            name: "pc".into(),
+            exact: true,
+        };
+        let (plain, flaked) = (
+            crate::update::Check::sample(),
+            crate::update::Check::sample_flake(),
+        );
+        for (config, check) in [(&Config::File, &plain), (&flake, &plain), (&flake, &flaked)] {
+            for t in &check.targets {
+                let steps = update(s, config, Some(&check.have), Some(t), None);
+                all.extend(steps.into_iter().map(|x| x.2));
+            }
+        }
+        let mut f = crate::inputs::Flake::default();
+        f.dir = "/nowhere".into();
+        all.extend(input(s, &f, "nixpkgs").into_iter().map(|x| x.1));
+        let mut file = crate::config::File::default();
+        file.path = "/nowhere/x.nix".into();
+        let set = crate::config::Setting {
+            name: "a".into(),
+            ..Default::default()
+        };
+        all.extend(
+            setting(s, &Config::File, &file, &set, None)
+                .into_iter()
+                .map(|x| x.1),
+        );
+        let pkgs = crate::nixpkgs::Packages::sample();
+        let rg = pkgs.get(pkgs.search("ripgrep", 1).0[0].index);
+        let mut mac = s.clone();
+        (mac.os, mac.nixos) = ("macos".into(), false);
+        for w in ways(&mac, &rg, None, None) {
+            texts.push(w.shown.what.clone());
+            all.push(w.shown);
+        }
+        assert!(all.len() > 10);
+        for sh in &all {
+            let c = sh.command.clone().unwrap_or_default();
+            assert!(!c.starts_with("sudo ") && !c.contains("&& sudo "), "{c}");
+            assert!(!sh.needs_root, "{c}");
+            assert!(sh.parts.iter().all(|p| p.part != "sudo"), "{c}");
+        }
+        for t in texts {
+            assert!(!t.contains("sudo"), "{t}");
+        }
+        let boot = crate::system::Boot {
+            path: "/boot".into(),
+            free_bytes: 0,
+            kernel_bytes: 0,
+            unused: vec!["/boot/kernels/a".into()],
+            unused_bytes: 1,
+        };
+        assert_eq!(
+            boot.delete_unused(needs_sudo(s)).unwrap(),
+            "rm /boot/kernels/a"
+        );
     }
 
     #[test]

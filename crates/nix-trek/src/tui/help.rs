@@ -881,7 +881,11 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
     let t = app.theme;
     let view = app.level().view.clone();
     let rebuild = commands::rebuild("switch", app.config.as_ref(), app.machine());
-    let rebuild = format!("sudo {rebuild}");
+    // Until the system is read, as most run it: not as root.
+    let rebuild = match app.data.as_deref() {
+        Some(d) => commands::sudo(&d.system, &rebuild),
+        None => format!("sudo {rebuild}"),
+    };
     let (topics, about_nix) = topics(&t, app.data.as_deref(), &app.history, &view, &rebuild);
     let nixos = app.data.as_ref().is_none_or(|d| d.system.nixos);
     let keys = super::keys::page_keys(app, area.width, true);

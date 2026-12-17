@@ -139,7 +139,7 @@ impl App {
             &d.system,
             &l.get(i),
             command,
-            Some(&format!("sudo {rebuild}")),
+            Some(&commands::sudo(&d.system, &rebuild)),
         )
     }
 

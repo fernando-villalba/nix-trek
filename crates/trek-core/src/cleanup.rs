@@ -806,14 +806,15 @@ fn default_specialisation(
 /// GRUB, which copies every generation's kernel before removing old ones,
 /// running it again fails the same way until the files no generation uses
 /// go. Read now, after the generations went.
-fn with_room_to_make(said: String) -> String {
+/// `sudo`: the menu's step ran with it, so this would too.
+fn with_room_to_make(said: String, sudo: bool) -> String {
     if !said.contains("No space left on device") {
         return said;
     }
     let Some(b) = crate::system::Boot::detect() else {
         return said;
     };
-    match b.delete_unused() {
+    match b.delete_unused(sudo) {
         Some(cmd) => format!(
             "{said}\n{} is full. GRUB copies every kernel before it removes old ones, so \
              this fails again until the kernel files no generation uses go ({}). To \
@@ -989,7 +990,7 @@ fn plan_full(
             kind: StepKind::BootMenu,
             what,
             argv: vec![switch, "boot".into()],
-            sudo: !l.system.is_root,
+            sudo: crate::commands::needs_sudo(&l.system),
             by_path,
         });
     }
@@ -1093,7 +1094,7 @@ impl Job {
                 // has really failed.
                 let cut = self.stopping() && step.kind == StepKind::Collect;
                 let e = match step.kind {
-                    StepKind::BootMenu => with_room_to_make(e),
+                    StepKind::BootMenu => with_room_to_make(e, step.sudo),
                     _ => e,
                 };
                 return Err(fail(cut, e));

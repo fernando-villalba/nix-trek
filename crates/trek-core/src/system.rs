@@ -84,8 +84,9 @@ pub struct Boot {
 }
 
 impl Boot {
-    /// The command that deletes GRUB's unused kernel files, to copy.
-    pub fn delete_unused(&self) -> Option<String> {
+    /// The command that deletes GRUB's unused kernel files, to copy;
+    /// `sudo`: with sudo in front (`commands::needs_sudo`).
+    pub fn delete_unused(&self, sudo: bool) -> Option<String> {
         if self.unused.is_empty() {
             return None;
         }
@@ -94,7 +95,8 @@ impl Boot {
             .iter()
             .map(|f| crate::commands::quote(f))
             .collect();
-        Some(format!("sudo rm {}", files.join(" ")))
+        let sudo = if sudo { "sudo " } else { "" };
+        Some(format!("{sudo}rm {}", files.join(" ")))
     }
 
     pub(crate) fn detect() -> Option<Boot> {
