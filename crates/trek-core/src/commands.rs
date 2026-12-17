@@ -1140,20 +1140,29 @@ pub fn update(
     let kind = target.map_or(Kind::Latest, |t| t.kind);
     // It means following something else from now on.
     let moves = !matches!(kind, Kind::Latest | Kind::Flake);
-    let apply = "map (p: p.name) config.environment.systemPackages";
     // Only with another nixpkgs to use: without, it lists what you have.
     let preview = match config {
         Config::File => channel.map(|c| {
             let at = format!("nixpkgs=https://channels.nixos.org/{c}/nixexprs.tar.xz");
+            let mut parts = flag_part(sys);
+            parts.extend([
+                part("-I nixpkgs=…", "the nixpkgs to use, just this once"),
+                part(
+                    "-f '<nixpkgs/nixos>'",
+                    "your NixOS config, read as a rebuild reads it",
+                ),
+            ]);
             shown(
                 format!(
-                    "nix-instantiate --eval --strict -I {} --expr 'with import <nixpkgs/nixos> {{}}; {apply}'",
+                    "{} eval -I {} -f '<nixpkgs/nixos>' config.environment.systemPackages \
+                     --apply 'map (p: p.name)'",
+                    nix(sys),
                     quote(&at)
                 ),
                 None,
                 "Lists the packages your config would give with another nixpkgs. Compare it with \
                  what you get without -I.",
-                vec![part("-I nixpkgs=…", "the nixpkgs to use, just this once")],
+                parts,
             )
         }),
         Config::Flake { dir, name, .. } => {
@@ -2277,7 +2286,16 @@ mod tests {
         assert!(!labels(none).contains(&"preview"));
         // A channel config with the channel known has one.
         let file = update(&sys(true), &Config::File, Some(&check.have), Some(t), None);
-        assert!(labels(file).contains(&"preview"));
+        let (_, _, preview) = file.iter().find(|(_, l, _)| *l == "preview").unwrap();
+        // The new CLI, as the flake's preview and a setting's value.
+        let c = preview.command.as_deref().unwrap();
+        assert!(c.starts_with("nix eval -I nixpkgs=https://"), "{c}");
+        assert!(
+            c.ends_with(
+                " -f '<nixpkgs/nixos>' config.environment.systemPackages --apply 'map (p: p.name)'"
+            ),
+            "{c}"
+        );
         let mut have = check.have.clone();
         have.channel = None;
         let file = update(&sys(true), &Config::File, Some(&have), None, None);
