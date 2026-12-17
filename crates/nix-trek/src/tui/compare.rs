@@ -330,19 +330,21 @@ pub fn card(app: &App) -> Option<Vec<CardLine<'static>>> {
         CardLine::from(""),
     ];
     for g in [pair.old, pair.new] {
-        let made = g.created.map(|c| ago(now().saturating_sub(c)));
-        let mut v = made.unwrap_or_default();
+        let mut v = super::cleanup::made(g.created);
         if g.current {
             v.push_str(" (current)");
         }
         let label = format!("{} made", g.number);
         out.push(super::inspector::kv(t, &label, v));
     }
-    let c = app.compared_for(&app.level().view);
-    let n = c.map_or(0, |c| c.preview.changes.len());
-    let n = plural(n as u64, "package", "packages");
-    out.push(super::inspector::kv(t, "differ", n));
+    out.push(differ(t, app.compared_for(&app.level().view)));
     Some(out)
+}
+
+/// "differ   3 packages"
+fn differ(t: &Theme, c: Option<&Compared>) -> CardLine<'static> {
+    let n = c.map_or(0, |c| c.preview.changes.len());
+    super::inspector::kv(t, "differ", plural(n as u64, "package", "packages"))
 }
 
 /// Two store paths: what each is, when it came, and what it takes.
@@ -369,12 +371,7 @@ fn paths_card(app: &App) -> Option<Vec<CardLine<'static>>> {
         out.push(super::inspector::kv(t, label, format!("{came} · {size}")));
     }
     let c = app.compared_for(view);
-    let n = c.map_or(0, |c| c.preview.changes.len());
-    out.push(super::inspector::kv(
-        t,
-        "differ",
-        plural(n as u64, "package", "packages"),
-    ));
+    out.push(differ(t, c));
     if let Some(c) = c
         && let (Some(b), Some(a)) = (
             c.preview.closure_bytes_before,
@@ -414,4 +411,31 @@ pub fn marked<'a>(t: &Theme, mut line: ratatui::text::Line<'a>) -> ratatui::text
 /// Beside the generation `d` was pressed on.
 pub fn mark_span(t: &Theme) -> Span<'static> {
     Span::styled("⇄ marked  ", t.accent())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::app::Tab;
+    use super::*;
+
+    #[test]
+    fn two_generations_say_when_each_was_made_and_how_many_differ() {
+        let l = trek_core::fixture::with_old_generation();
+        let mut a = App::new_with(l, Theme::new(false, false));
+        a.rebuild_rows();
+        a.switch_tab(Tab::Generations);
+        a.compare();
+        a.move_by(1);
+        a.compare();
+        assert!(a.comparing().is_some());
+        let lines = card(&a).unwrap();
+        let s: Vec<String> = lines.iter().map(|l| l.line.to_string()).collect();
+        let s = s.join("\n");
+        assert!(s.contains("(current)"), "{s}");
+        assert!(s.contains("1 made") && s.contains("2 made"), "{s}");
+        let n = a.compared_here().unwrap().preview.changes.len() as u64;
+        let line = s.lines().find(|l| l.starts_with("differ"));
+        let line = line.unwrap_or_default();
+        assert!(line.ends_with(&plural(n, "package", "packages")), "{s}");
+    }
 }
