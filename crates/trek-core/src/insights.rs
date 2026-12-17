@@ -1,6 +1,7 @@
 //! Home's "status": what a person would want pointed out about this
 //! machine, in plain sentences, the most important first.
 
+use crate::cleanup::Choice;
 use crate::format::{age, bytes, plural};
 use crate::history::{Profile, package};
 use crate::load::{Loaded, now};
@@ -39,23 +40,27 @@ pub struct Insight {
 /// Only what the cleanup itself offers: not other people's, nor one newer
 /// than the one in use.
 pub fn old_generations(l: &Loaded, history: &[Profile]) -> (u64, usize) {
-    let choices = crate::cleanup::choices(l, history);
-    let links: std::collections::HashSet<&str> = choices
-        .iter()
-        .filter(|c| c.may_go() && c.older)
-        .map(|c| c.link.as_str())
-        .collect();
+    old_ones(l, &crate::cleanup::choices(l, history))
+}
+
+/// `old_generations`, from the cleanup's choices.
+fn old_ones(l: &Loaded, choices: &[Choice]) -> (u64, usize) {
+    let links: std::collections::HashSet<&str> = older(choices).map(|c| c.link.as_str()).collect();
     if links.is_empty() {
         return (0, 0);
     }
     (crate::cleanup::frees(l, &links), links.len())
 }
 
+/// The older generations a cleanup may delete.
+fn older(choices: &[Choice]) -> impl Iterator<Item = &Choice> {
+    choices.iter().filter(|c| c.may_go() && c.older)
+}
+
 /// "4 in system, 4 in your profile. ", when they're in more than one.
-fn old_by_profile(l: &Loaded, history: &[Profile]) -> String {
-    let choices = crate::cleanup::choices(l, history);
+fn old_by_profile(history: &[Profile], choices: &[Choice]) -> String {
     let mut by: Vec<(usize, usize)> = Vec::new();
-    for c in choices.iter().filter(|c| c.may_go() && c.older) {
+    for c in older(choices) {
         match by.iter_mut().find(|(p, _)| *p == c.profile) {
             Some((_, n)) => *n += 1,
             None => by.push((c.profile, 1)),
@@ -208,7 +213,9 @@ pub fn insights(l: &Loaded, history: &[Profile]) -> Vec<Insight> {
             Goto::Space,
         );
     }
-    let (old_bytes, old) = old_generations(l, history);
+    // Worked out once: it looks at every generation's links.
+    let choices = crate::cleanup::choices(l, history);
+    let (old_bytes, old) = old_ones(l, &choices);
     if old > 0 {
         add(
             Level::Info,
@@ -218,7 +225,7 @@ pub fn insights(l: &Loaded, history: &[Profile]) -> Vec<Insight> {
             ),
             format!(
                 "{}Deleting {} frees {}.",
-                old_by_profile(l, history),
+                old_by_profile(history, &choices),
                 if old == 1 { "it" } else { "them all" },
                 bytes(old_bytes)
             ),
