@@ -718,6 +718,26 @@ pub fn find(doc: &report::FindDoc, p: &Painter, plain: bool) -> String {
     o
 }
 
+/// Piped, for stderr: a list cut short, which the lines can't say. The
+/// JSON has the totals; the text says "… and n more".
+pub fn find_notes(doc: &report::FindDoc) -> Vec<String> {
+    let cut = |listed: usize, total: usize, where_: &str| {
+        (total > listed).then(|| {
+            format!(
+                "the first {listed} of {} matches in {where_} are listed; more words narrow it",
+                count(total as u64)
+            )
+        })
+    };
+    [
+        cut(doc.store.len(), doc.store_total, "your store"),
+        cut(doc.packages.len(), doc.packages_total, "nixpkgs"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
 /// What an update would change.
 pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
     let mut o = String::new();
@@ -2903,6 +2923,24 @@ mod tests {
         let to_get = s.split("to get xnest").nth(1).unwrap();
         let first = to_get.lines().nth(1).unwrap();
         assert_eq!(first, "  ▲ Not made for this kind of machine.", "{s}");
+    }
+
+    #[test]
+    fn find_says_piped_when_a_list_is_cut_short() {
+        let l = trek_core::fixture::loaded();
+        let list = trek_core::nixpkgs::Packages::sample();
+        let mut doc = report::find_doc(&l, Some(&list), "xnest");
+        assert_eq!(find_notes(&doc), Vec::<String>::new());
+        doc.store_total = doc.store.len() + 1200;
+        let notes = find_notes(&doc);
+        let n = doc.store.len();
+        assert_eq!(
+            notes,
+            [format!(
+                "the first {n} of {} matches in your store are listed; more words narrow it",
+                count(doc.store_total as u64)
+            )]
+        );
     }
 
     #[test]

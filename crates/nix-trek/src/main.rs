@@ -1126,8 +1126,13 @@ fn find(run: &Run, q: &str, update: bool) -> Result<ExitCode, ExitCode> {
     let l = run.load()?;
     let doc = report::find_doc(&l, list.as_ref(), q);
     run.print(&doc, || cli::find(&doc, &run.painter, run.plain));
-    if run.plain && !run.json && list.is_none() {
-        eprintln!("nix-trek: only the store was searched; --update gets the list of nixpkgs");
+    if run.plain && !run.json {
+        if list.is_none() {
+            eprintln!("nix-trek: only the store was searched; --update gets the list of nixpkgs");
+        }
+        for n in cli::find_notes(&doc) {
+            eprintln!("nix-trek: {n}");
+        }
     }
     // Everything is found all the same; only which packages are here isn't
     // known (`here` is null).
