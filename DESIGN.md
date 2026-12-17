@@ -716,10 +716,12 @@ definition of `environment.systemPackages`, the file it is in.
   `specialisation/<name>` is `/run/current-system`) is what Installed
   compares: its `system-path`, and the packages it adds, which count as
   asked for by `specialisation.<name>` in the file that makes it (only its
-  config can be read, not who set what in it). Previews don't: the
-  `nixos-rebuild switch` they show activates the base system unless given
-  `--specialisation`, so they compare what is running with the base, and
-  what the specialisation adds shows as going.
+  config can be read, not who set what in it). A rebuild preview does
+  too (2026-12-17): it reads `specialisation.<name>.configuration`, as
+  NixOS builds that specialisation's system, so it says when the config
+  is what is running rather than listing all the specialisation adds as
+  going. An update compares the config with itself, so it reads the
+  base.
 - **It proves itself.** The evaluation also gives the `system-path`; when
   that is the running one, and each user has all the packages the config
   lists for them, the answer is about exactly this system. Only then is
@@ -2304,7 +2306,9 @@ An update is **your next generation**, so that's where it is: the row
   a preview with none would read as if it would build.
 - **Your own edits** ("rebuild now", the first row): the config as it is
   against the system that is *running*, so it answers "what will this rebuild
-  do?" before it does it. Names settle it: NixOS names what it makes after
+  do?" before it does it. Booted into a specialisation, the config is read
+  for that specialisation (`specialisation.<name>.configuration`), since
+  that is what runs. Names settle it: NixOS names what it makes after
   what goes into it, so if the config gives the running system's name there
   is nothing to rebuild, and the same goes for each service
   (`systemd.units`) and each file in /etc. A unit switched off is linked
