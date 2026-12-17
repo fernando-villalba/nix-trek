@@ -524,71 +524,70 @@ fn frees(d: &Loaded, base: &str, kind: Category, limit: usize) -> Listing {
     let mut owned: Vec<u32> = (0..s.len() as u32)
         .filter(|&v| a.owner[v as usize] == t)
         .collect();
-    owned.sort_by_key(|&v| std::cmp::Reverse(s.nar_size[v as usize]));
-    if owned.is_empty() {
-        // Say who else keeps it, and what it needs: kept by them too.
-        let same = root_of_kind(d, t, kind)
-            .map(|h| trek_core::report::also_links(d, h))
-            .unwrap_or_default();
-        let mut notes = Vec::new();
-        let why = match root_of_kind(d, t, kind).map(|h| &a.holders[h]) {
-            // Other roots at this very path: each leaves it to the others.
-            Some(_) if !same.is_empty() => {
-                // Each a root of its own: its diamond, and Enter goes to it.
-                let me = root_of_kind(d, t, kind);
-                notes = (0..a.holders.len())
-                    .filter(|&h| a.holders[h].target == t && Some(h) != me)
-                    .map(|holder| {
-                        Row::ByKind(crate::tui::app::KindRow {
-                            holder,
-                            word: None,
-                            pad: 2,
-                        })
-                    })
-                    .collect();
-                match same.len() {
-                    1 => "frees nothing alone: another root points at it too".to_string(),
-                    _ => "frees nothing alone: other roots point at it too".to_string(),
-                }
-            }
-            Some(h) => {
-                let others = a.also_kept_by(h);
-                match others.is_empty() {
-                    true if h.is(Category::RunningPrograms) => {
-                        "frees nothing: other running programs keep it too".to_string()
-                    }
-                    true => "frees nothing: other roots of its kind keep it too".to_string(),
-                    false => format!(
-                        "frees nothing: {} keep it too",
-                        super::inspector::kinds_words(&others)
-                    ),
-                }
-            }
-            None => "frees nothing: other roots keep it all".into(),
-        };
-        let mut needs = Vec::new();
-        // Not the thing itself, as the needs page counts.
-        trek_core::graph::Marks::new(s.len()).reach(&s.refs, &[t], |q| {
-            if q != t {
-                needs.push(q)
-            }
-        });
-        needs.sort_by_key(|&v| std::cmp::Reverse(s.nar_size[v as usize]));
-        let mut rows = vec![Row::Section(why)];
-        rows.extend(notes);
-        rows.extend([
-            Row::Note(String::new()),
-            Row::Section(format!(
-                "what it needs, {}, all kept by them too",
-                plural(needs.len() as u64, "path", "paths")
-            )),
-        ]);
-        let total = needs.len();
-        rows.extend(needs.into_iter().take(limit).map(Row::Path));
-        (rows, (total > limit).then_some(total))
-    } else {
-        cap(owned.into_iter().map(Row::Path).collect(), limit)
+    if !owned.is_empty() {
+        owned.sort_by_key(|&v| std::cmp::Reverse(s.nar_size[v as usize]));
+        return cap(owned.into_iter().map(Row::Path).collect(), limit);
     }
+    // Say who else keeps it, and what it needs: kept by them too.
+    let me = root_of_kind(d, t, kind);
+    let same = me
+        .map(|h| trek_core::report::also_links(d, h))
+        .unwrap_or_default();
+    let mut notes = Vec::new();
+    let why = match me {
+        // Other roots at this very path: each leaves it to the others.
+        Some(me) if !same.is_empty() => {
+            // Each a root of its own: its diamond, and Enter goes to it.
+            notes = (0..a.holders.len())
+                .filter(|&h| a.holders[h].target == t && h != me)
+                .map(|holder| {
+                    Row::ByKind(crate::tui::app::KindRow {
+                        holder,
+                        word: None,
+                        pad: 2,
+                    })
+                })
+                .collect();
+            match same.len() {
+                1 => "frees nothing alone: another root points at it too".to_string(),
+                _ => "frees nothing alone: other roots point at it too".to_string(),
+            }
+        }
+        Some(me) => {
+            let others = a.also_kept_by(&a.holders[me]);
+            match others.is_empty() {
+                true if a.holders[me].is(Category::RunningPrograms) => {
+                    "frees nothing: other running programs keep it too".to_string()
+                }
+                true => "frees nothing: other roots of its kind keep it too".to_string(),
+                false => format!(
+                    "frees nothing: {} keep it too",
+                    super::inspector::kinds_words(&others)
+                ),
+            }
+        }
+        None => "frees nothing: other roots keep it all".into(),
+    };
+    let mut needs = Vec::new();
+    // Not the thing itself, as the needs page counts.
+    trek_core::graph::Marks::new(s.len()).reach(&s.refs, &[t], |q| {
+        if q != t {
+            needs.push(q)
+        }
+    });
+    needs.sort_by_key(|&v| std::cmp::Reverse(s.nar_size[v as usize]));
+    let mut rows = vec![Row::Section(why)];
+    rows.extend(notes);
+    rows.extend([
+        Row::Note(String::new()),
+        Row::Section(format!(
+            "what it needs, {}, all kept by them too",
+            plural(needs.len() as u64, "path", "paths")
+        )),
+    ]);
+    let total = needs.len();
+    rows.extend(needs.into_iter().take(limit).map(Row::Path));
+    (rows, (total > limit).then_some(total))
 }
 
 fn why(
