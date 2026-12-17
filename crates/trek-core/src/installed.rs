@@ -116,10 +116,7 @@ pub fn find_config(flake: &str, nixos: bool) -> Option<Config> {
     }
     let at = |dir: &str, name: String, exact: bool| {
         // `/etc/nixos` is often a link into someone's home.
-        let dir = match dir.strip_prefix("~/") {
-            Some(rest) => PathBuf::from(std::env::var_os("HOME")?).join(rest),
-            None => PathBuf::from(dir),
-        };
+        let dir = crate::dirs::expand_home(dir)?;
         let dir = std::fs::canonicalize(&dir).unwrap_or(dir);
         Some(Config::Flake {
             dir: dir.to_string_lossy().into_owned(),

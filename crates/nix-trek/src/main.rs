@@ -384,10 +384,8 @@ fn load_options(s: &Settings) -> LoadOptions {
             "nix" => SourceChoice::NixCommand,
             _ => SourceChoice::Auto,
         },
-        db_path: match (s.get("db").strip_prefix("~/"), std::env::var_os("HOME")) {
-            (Some(rest), Some(home)) => PathBuf::from(home).join(rest),
-            _ => PathBuf::from(s.get("db")),
-        },
+        db_path: trek_core::dirs::expand_home(s.get("db"))
+            .unwrap_or_else(|| PathBuf::from(s.get("db"))),
         db_explicit: s.entry("db").origin != settings::Origin::Default,
     }
 }
