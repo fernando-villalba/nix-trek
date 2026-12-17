@@ -685,15 +685,7 @@ pub fn impact_doc(l: &Loaded, path: u32) -> ImpactDoc {
         }),
         garbage: i.garbage,
         held_by: i.held_by.iter().map(|&h| holder_doc(l, h)).collect(),
-        direct_users: i
-            .direct_users
-            .iter()
-            .map(|&u| PathRef {
-                path: l.snapshot.full_path(u),
-                name: l.snapshot.display_name(u).to_string(),
-                size_bytes: l.snapshot.nar_size[u as usize],
-            })
-            .collect(),
+        direct_users: i.direct_users.iter().map(|&u| path_ref(l, u)).collect(),
         garbage_direct_users: i.garbage_users as u64,
         frees_if_holders_removed_bytes: i.frees_bytes,
         frees_if_holders_removed_paths: i.frees_paths,
@@ -2316,9 +2308,7 @@ pub fn paths_doc(l: &Loaded, garbage_only: bool, top: Option<usize>) -> PathsDoc
                 size_bytes: s.nar_size[v as usize],
                 garbage: mask[v as usize] == 0,
                 kept_by: Category::from_bits(mask[v as usize]).collect(),
-                added: Some(s.registration_time[v as usize])
-                    .filter(|&t| t > 0)
-                    .map(|t| t as u64),
+                added: added(s, v),
             })
             .collect(),
     }
