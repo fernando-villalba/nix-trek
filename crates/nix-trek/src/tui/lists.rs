@@ -595,21 +595,8 @@ fn why(
     let w = e.why(s, a, &trek_core::report::current_holders(d), p);
     let mut rows = Vec::new();
     // What it's really about: who asked for it.
-    let items = facts.places.iter().flat_map(|p| &p.items);
-    let asked = items
-        .filter(|i| i.paths.contains(&p))
-        .find_map(|i| i.origin.as_ref());
-    if let Some(o) = asked {
-        use trek_core::installed::Origin;
-        rows.push(Row::Section(match o {
-            Origin::Listed { file } => format!("you asked for it, in {file}"),
-            Origin::Switch { option, file } => {
-                format!("{option} brings it: you set that in {file}")
-            }
-            Origin::Profile { what } => format!("you installed it, as {what}"),
-            Origin::Module { file } => format!("a module you import brings it: {file}"),
-            Origin::Nixos { .. } => "NixOS brings it by itself".into(),
-        }));
+    if let Some(o) = trek_core::installed::asked_for(facts.places, p) {
+        rows.push(Row::Section(o.asked()));
         rows.push(Row::Note(String::new()));
     }
     if w.garbage {

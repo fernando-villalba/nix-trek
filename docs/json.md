@@ -272,7 +272,7 @@ ones and then the biggest first; the `message` shows the first ten:
 
 ## `nix-trek why <path|name> [--all] --json`
 
-Why a path is on the system: every root that keeps it, the shortest route
+Why a path is on the system: who asked for it, every root that keeps it, the shortest route
 from one of them, and what uses it directly. With `--all`, every route from
 that root too (`all_routes`): what every route passes through, and what holds that.
 
@@ -281,6 +281,7 @@ that root too (`all_routes`): what every route passes through, and what holds th
   "schema": 1, "nix_trek_version": "0.1.0", "generated_at": 1796899696,
   "path": "/nix/store/5zq1…-zlib-1.3.2", "name": "zlib-1.3.2", "size_bytes": 147080,
   "garbage": false,
+  "who_asked": {"says": "NixOS brings it by itself", "origin": {"kind": "nixos", "module": "config/system-path"}},
   "kept_by": [ { "description": "system, generation 6 (current system)", "…": "a holder, as in roots" } ],
   "held_directly_by": { "description": "zlib-1.3.2 (in use)", "…": "a holder, or null" },
   "route_from": { "description": "system, generation 6 (current system)", "…": "a holder, or null when garbage" },
@@ -302,6 +303,14 @@ rest. `kept_by` lists current generations first. `route_from` prefers a current
 generation, then any root except a running program, then a running
 program; the route is the shortest from that kind of root. It follows gc's
 graph, so with `keep-derivations` a route can pass through a `.drv`.
+
+`who_asked` is who asked for it, when it is one of the installed
+packages' paths (as `installed` gives them) and that's known: `says` in
+words ("you asked for it, in hosts/laptop.nix", "programs.git.enable
+brings it: you set that in configuration.nix", "NixOS brings it by
+itself"), and `origin` as in `installed`. It knows what an earlier
+`installed --config` (or the app) read of your config; else only what
+profiles and NixOS say. `null` otherwise.
 
 `all_routes` is `null` unless `--all` is given, or when references don't
 lead from the route's root to the path (a recipe kept by gc). With
@@ -924,10 +933,12 @@ category, description, frees_alone_bytes, recipes_bytes, closure_bytes),
 after each `kept_by` its `kept_by_also` lines (target, category,
 description: the other roots at its target),
 `shortest_route` and `direct_users` lines (path, name, size_bytes), and
-`garbage_direct_users`; with `--all`, an `all_routes.count` line, an
+`garbage_direct_users`; with `--all`, an `all_routes_note` line when
+there is one, an `all_routes.count` line, an
 `all_routes.count_capped` line, an `all_routes.ending` line each (path,
 name, size_bytes), and an `all_routes.held_by` line each (path, name,
-size_bytes, routes, within, root), and an `all_routes_note` line when there is one. `impact` piped: `path`, `name`, `size_bytes`,
+size_bytes, routes, within, root); last, a `who_asked` line when it's
+known (says, then the origin's kind and fields). `impact` piped: `path`, `name`, `size_bytes`,
 `closure_bytes`, `closure_paths`, `came_from` (kind, cache) when it isn't
 a recipe, `nix_name`, `what_it_is`, `added`, `biggest_inside` lines (name,
 bytes), `garbage`, `held_by` and `direct_users` lines as `why` has them,

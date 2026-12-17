@@ -2379,6 +2379,11 @@ pub fn why(d: &report::WhyDoc, p: &Painter, plain: bool) -> String {
                 field(o, "all_routes.held_by", &cols);
             }
         }
+        if let Some(w) = &d.who_asked {
+            let mut cols = vec![one_line(&w.says)];
+            cols.extend(object_cols(&w.origin));
+            field(o, "who_asked", &cols);
+        }
         return std::mem::take(o);
     }
     let _ = writeln!(
@@ -2388,6 +2393,11 @@ pub fn why(d: &report::WhyDoc, p: &Painter, plain: bool) -> String {
         p.paint(Token::Muted, &d.path)
     );
     let _ = writeln!(o);
+    // What it's really about, as the app: who asked for it.
+    if let Some(w) = &d.who_asked {
+        let _ = writeln!(o, "{}", p.paint(Token::Heading, &w.says));
+        let _ = writeln!(o);
+    }
     if d.garbage {
         let _ = writeln!(
             o,
@@ -3018,11 +3028,60 @@ mod tests {
             .unwrap();
         let (i, w) = (
             impact(&l, id, &report::impact_doc(&l, id), &p, false),
-            why(&report::why_doc(&l, &mut e, id), &p, false),
+            why(&report::why_doc(&l, &mut e, id, &[]), &p, false),
         );
         assert_eq!(heading(&i), heading(&w), "{i}\n{w}");
         assert!(i.contains("of them garbage, not listed"), "{i}");
         assert!(w.contains("garbage"), "{w}");
+    }
+
+    /// Who asked for it comes first, as in the app; piped and in JSON too.
+    #[test]
+    fn why_says_who_asked_for_it() {
+        use trek_core::installed::{Item, Kind, Origin, Place};
+        let l = trek_core::fixture::loaded();
+        let p = Painter {
+            color: false,
+            truecolor: false,
+        };
+        let id = (0..l.snapshot.len() as u32)
+            .find(|&v| l.analysis.mask[v as usize] != 0)
+            .unwrap();
+        let places = [Place {
+            kind: Kind::Config,
+            title: String::new(),
+            note: None,
+            items: vec![Item {
+                name: "x".into(),
+                version: String::new(),
+                path: Some(id),
+                paths: vec![id],
+                bytes: 1,
+                takes: 1,
+                origin: Some(Origin::Listed {
+                    file: "hosts/laptop.nix".into(),
+                }),
+                wraps: None,
+            }],
+        }];
+        let mut e = trek_core::explore::Explorer::new(&l.snapshot);
+        let d = report::why_doc(&l, &mut e, id, &places);
+        let text = why(&d, &p, false);
+        let said = "you asked for it, in hosts/laptop.nix";
+        assert_eq!(text.lines().nth(2), Some(said), "{text}");
+        let piped = why(&d, &p, true);
+        assert_eq!(
+            piped.lines().last(),
+            Some(format!("who_asked\t{said}\tlisted\thosts/laptop.nix").as_str()),
+            "{piped}"
+        );
+        let v = serde_json::to_value(&d).unwrap();
+        assert_eq!(v["who_asked"]["says"], said);
+        assert_eq!(v["who_asked"]["origin"]["file"], "hosts/laptop.nix");
+        // Nothing known, nothing said.
+        let d = report::why_doc(&l, &mut e, id, &[]);
+        assert!(d.who_asked.is_none());
+        assert!(!why(&d, &p, true).contains("who_asked"));
     }
 
     #[test]
@@ -3035,7 +3094,7 @@ mod tests {
         let mut e = trek_core::explore::Explorer::new(&l.snapshot);
         // A path with more than one route from its root.
         let doc = (0..l.snapshot.len() as u32)
-            .map(|v| report::why_doc(&l, &mut e, v).with_all_routes(&l))
+            .map(|v| report::why_doc(&l, &mut e, v, &[]).with_all_routes(&l))
             .find(|d| d.all_routes.as_ref().is_some_and(|a| a.routes.count > 1))
             .unwrap();
         let a = doc.all_routes.as_ref().unwrap();
@@ -3096,11 +3155,11 @@ mod tests {
             ),
             (
                 why(
-                    &report::why_doc(&l, &mut e, id).with_all_routes(&l),
+                    &report::why_doc(&l, &mut e, id, &[]).with_all_routes(&l),
                     &p,
                     true,
                 ),
-                json(report::why_doc(&l, &mut e, id).with_all_routes(&l)),
+                json(report::why_doc(&l, &mut e, id, &[]).with_all_routes(&l)),
             ),
             (
                 closure(&report::closure_doc(&l, &mut e, id, true), &p, true),

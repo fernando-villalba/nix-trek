@@ -785,6 +785,9 @@ pub struct WhyDoc {
     pub size_bytes: u64,
     /// Nothing keeps it; gc would delete it.
     pub garbage: bool,
+    /// Who asked for it, when it is one of the installed packages' paths
+    /// and that is known: "you asked for it, in hosts/laptop.nix".
+    pub who_asked: Option<WhoAsked>,
     /// Every root whose closure contains the path, current generations first.
     pub kept_by: Vec<HolderDoc>,
     /// A root that points at the path itself, if any.
@@ -863,7 +866,31 @@ pub fn current_holders(l: &Loaded) -> Vec<bool> {
         .collect()
 }
 
-pub fn why_doc(l: &Loaded, e: &mut Explorer, path: u32) -> WhyDoc {
+/// Who asked for a path, and in words.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct WhoAsked {
+    /// "you asked for it, in hosts/laptop.nix"
+    pub says: String,
+    /// As `installed`'s packages give it.
+    pub origin: crate::installed::Origin,
+}
+
+/// Who asked for `path`, of what is installed (`installed::places`).
+pub fn who_asked(places: &[crate::installed::Place], path: u32) -> Option<WhoAsked> {
+    let o = crate::installed::asked_for(places, path)?;
+    Some(WhoAsked {
+        says: o.asked(),
+        origin: o.clone(),
+    })
+}
+
+/// `places`: what is installed, to say who asked for it.
+pub fn why_doc(
+    l: &Loaded,
+    e: &mut Explorer,
+    path: u32,
+    places: &[crate::installed::Place],
+) -> WhyDoc {
     let w = e.why(&l.snapshot, &l.analysis, &current_holders(l), path);
     let full = l.snapshot.full_path(path);
     let mut commands = vec![];
@@ -885,6 +912,7 @@ pub fn why_doc(l: &Loaded, e: &mut Explorer, path: u32) -> WhyDoc {
         name: l.snapshot.display_name(path).to_string(),
         size_bytes: l.snapshot.nar_size[path as usize],
         garbage: w.garbage,
+        who_asked: who_asked(places, path),
         kept_by: w.kept_by.iter().map(|&h| holder_doc(l, h)).collect(),
         held_directly_by: w.direct_holder.map(|h| holder_doc(l, h)),
         route_from: w.route_holder.map(|h| holder_doc(l, h)),
@@ -1566,7 +1594,7 @@ mod shared_tests {
                 .snapshot
                 .lookup(&format!("{}-{n}", c.to_string().repeat(32)))
                 .unwrap();
-            let doc = why_doc(&l, e, p);
+            let doc = why_doc(&l, e, p, &[]);
             doc.commands
                 .iter()
                 .filter_map(|c| c.command.clone())

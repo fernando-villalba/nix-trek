@@ -1726,7 +1726,7 @@ nix-trek roots                   every GC root, with its cause and what it frees
 nix-trek together                space several roots keep together, grouped by which
 nix-trek paths [--garbage] [--top <n>]
                                  every store path, or the garbage, biggest first, and what keeps it
-nix-trek why <path|name>         every root that keeps it, the shortest route from one, its users
+nix-trek why <path|name>         who asked for it, every root that keeps it, the shortest route from one, its users
                                  (--all: every route, as `a` on the why page shows)
 nix-trek needs <x> [--build]     what it needs directly to run (or build)
 nix-trek closure <x> [--build]   everything it needs, at every level

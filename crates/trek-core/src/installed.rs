@@ -66,6 +66,28 @@ impl Origin {
             Origin::Nixos { module } => vec![("added by", format!("NixOS ({module})"))],
         }
     }
+
+    /// Who asked for a path, in a sentence: what `why` says first.
+    pub fn asked(&self) -> String {
+        match self {
+            Origin::Listed { file } => format!("you asked for it, in {file}"),
+            Origin::Switch { option, file } => {
+                format!("{option} brings it: you set that in {file}")
+            }
+            Origin::Profile { what } => format!("you installed it, as {what}"),
+            Origin::Module { file } => format!("a module you import brings it: {file}"),
+            Origin::Nixos { .. } => "NixOS brings it by itself".into(),
+        }
+    }
+}
+
+/// What asked for a path: of the installed packages, the first that has
+/// it among its paths and knows who asked for it.
+pub fn asked_for(places: &[Place], path: u32) -> Option<&Origin> {
+    let items = places.iter().flat_map(|p| &p.items);
+    items
+        .filter(|i| i.paths.contains(&path))
+        .find_map(|i| i.origin.as_ref())
 }
 
 /// Where this machine's config is.

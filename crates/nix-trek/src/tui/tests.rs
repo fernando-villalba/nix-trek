@@ -390,7 +390,7 @@ fn why_names_the_roots_that_keep_it_before_a_running_program() {
         truecolor: false,
     };
     let t = crate::cli::why(
-        &trek_core::report::why_doc(&d, &mut e, glibc.unwrap()),
+        &trek_core::report::why_doc(&d, &mut e, glibc.unwrap(), &[]),
         &p,
         false,
     );

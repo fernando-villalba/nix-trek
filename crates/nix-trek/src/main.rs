@@ -1067,7 +1067,11 @@ fn why(run: &Run, q: &str, all: bool) -> Result<ExitCode, ExitCode> {
     let l = run.load_with_roots()?;
     let (id, r) = resolve(run, &l, q, asking(why_command(all)))?;
     let mut e = Explorer::new(&l.snapshot);
-    let mut doc = report::why_doc(&l, &mut e, id);
+    // Who asked for it, as far as an earlier read of the config knows:
+    // reading it again would take far longer than the rest.
+    let origins = trek_core::installed::remembered(&l);
+    let places = trek_core::installed::places(&l, origins.as_ref());
+    let mut doc = report::why_doc(&l, &mut e, id, &places);
     if all {
         doc = doc.with_all_routes(&l);
     }
