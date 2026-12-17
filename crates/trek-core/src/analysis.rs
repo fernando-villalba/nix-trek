@@ -235,9 +235,14 @@ pub fn analyse(snap: &Snapshot, roots: &[Root], sys: &System) -> Analysis {
             stat.only_paths += 1;
         }
     }
+    // The 200 biggest, ties in store order, without sorting the rest.
     let biggest = |mut v: Vec<u32>| {
-        v.sort_by_key(|&p| std::cmp::Reverse(snap.nar_size[p as usize]));
-        v.truncate(200);
+        let key = |&p: &u32| (std::cmp::Reverse(snap.nar_size[p as usize]), p);
+        if v.len() > 200 {
+            v.select_nth_unstable_by_key(200, key);
+            v.truncate(200);
+        }
+        v.sort_unstable_by_key(key);
         v
     };
     a.biggest_garbage = biggest(garbage);
@@ -762,6 +767,22 @@ mod tests {
         let a = analyse(&snap, &roots, &sys());
         let h = a.holders.iter().find(|h| h.target == r).unwrap();
         assert_eq!(h.category, Category::RunningPrograms);
+    }
+
+    #[test]
+    fn the_biggest_garbage_is_the_200_biggest_ties_in_store_order() {
+        let raw: Vec<RawPath> = (0..450)
+            .map(|i| RawPath {
+                name: format!("{i:032}-p{i}"),
+                ..path('a', "x", (i * 7919 % 13) as u64, &[])
+            })
+            .collect();
+        let snap = Snapshot::from_raw(raw, &[]);
+        let a = analyse(&snap, &[], &sys());
+        let mut all: Vec<u32> = (0..snap.len() as u32).collect();
+        all.sort_by_key(|&p| std::cmp::Reverse(snap.nar_size[p as usize]));
+        all.truncate(200);
+        assert_eq!(a.biggest_garbage, all);
     }
 
     #[test]
