@@ -66,6 +66,79 @@ impl<'de> serde::de::Visitor<'de> for Cols<'_> {
     }
 }
 
+/// Piped, an object as a line per field, in the JSON's order: `name.key`
+/// and its value; a nested object's fields go deeper (`system.boot.path`),
+/// a list gives a line per entry, and `null` an empty column.
+fn dotted<T: serde::Serialize>(o: &mut String, name: &str, v: &T) {
+    let text = serde_json::to_string(v).unwrap_or_default();
+    let mut de = serde_json::Deserializer::from_str(&text);
+    let _ = serde::de::DeserializeSeed::deserialize(Dotted { o, name }, &mut de);
+}
+
+/// `dotted`'s walk: a value, written as lines under its name.
+struct Dotted<'a> {
+    o: &'a mut String,
+    name: &'a str,
+}
+
+impl<'de> serde::de::DeserializeSeed<'de> for Dotted<'_> {
+    type Value = ();
+    fn deserialize<D: serde::Deserializer<'de>>(self, d: D) -> Result<(), D::Error> {
+        d.deserialize_any(self)
+    }
+}
+
+impl<'de> serde::de::Visitor<'de> for Dotted<'_> {
+    type Value = ();
+    fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("a JSON value")
+    }
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, mut m: A) -> Result<(), A::Error> {
+        while let Some(key) = m.next_key::<String>()? {
+            let name = format!("{}.{key}", self.name);
+            m.next_value_seed(Dotted {
+                o: self.o,
+                name: &name,
+            })?;
+        }
+        Ok(())
+    }
+    fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut q: A) -> Result<(), A::Error> {
+        while let Some(v) = q.next_element::<serde_json::Value>()? {
+            let cols = match &v {
+                serde_json::Value::Object(_) => object_cols(&v),
+                _ => vec![col(&v)],
+            };
+            field(self.o, self.name, &cols);
+        }
+        Ok(())
+    }
+    fn visit_unit<E>(self) -> Result<(), E> {
+        field::<&str>(self.o, self.name, &[""]);
+        Ok(())
+    }
+    fn visit_bool<E>(self, v: bool) -> Result<(), E> {
+        field(self.o, self.name, &[v.to_string()]);
+        Ok(())
+    }
+    fn visit_u64<E>(self, v: u64) -> Result<(), E> {
+        field(self.o, self.name, &[v.to_string()]);
+        Ok(())
+    }
+    fn visit_i64<E>(self, v: i64) -> Result<(), E> {
+        field(self.o, self.name, &[v.to_string()]);
+        Ok(())
+    }
+    fn visit_f64<E>(self, v: f64) -> Result<(), E> {
+        field(self.o, self.name, &[v.to_string()]);
+        Ok(())
+    }
+    fn visit_str<E>(self, v: &str) -> Result<(), E> {
+        field(self.o, self.name, &[one_line(v)]);
+        Ok(())
+    }
+}
+
 /// Piped, how a name was taken: `resolved_from` and an `alternatives`
 /// line each, as the JSON has them.
 fn resolution_lines(o: &mut String, r: &report::Resolution) {
@@ -193,7 +266,14 @@ pub fn status(l: &Loaded, p: &Painter, plain: bool) -> String {
         let s = &st.store;
         field(&mut o, "store.paths", &[s.paths.to_string()]);
         field(&mut o, "store.bytes", &[s.bytes.to_string()]);
+        // What the machine is, and where each part was read from: last,
+        // so the lines before keep their places.
+        let about = |o: &mut String| {
+            dotted(o, "system", &st.system);
+            dotted(o, "provenance", &st.provenance);
+        };
         if l.roots_error.is_some() {
+            about(&mut o);
             return o;
         }
         for (k, v) in [
@@ -242,6 +322,7 @@ pub fn status(l: &Loaded, p: &Painter, plain: bool) -> String {
         for x in &st.limits {
             field(&mut o, "limits", &object_cols(x));
         }
+        about(&mut o);
         return o;
     }
 
@@ -3259,6 +3340,50 @@ mod tests {
                 assert!(has(&doc, name), "`{name}` isn't in the JSON:\n{text}");
             }
         }
+    }
+
+    #[test]
+    fn piped_status_carries_the_system_and_where_it_was_read() {
+        let mut l = trek_core::fixture::loaded();
+        l.system.boot = Some(trek_core::system::Boot {
+            path: "/boot".into(),
+            free_bytes: 400,
+            kernel_bytes: 50,
+            unused: vec!["/boot/kernels/old".into()],
+            unused_bytes: 30,
+        });
+        let p = Painter {
+            color: false,
+            truecolor: false,
+        };
+        let text = status(&l, &p, true);
+        let doc = serde_json::to_value(report::status(&l)).unwrap();
+        // Every field of both, by its dotted name, deepest first.
+        fn leaves(v: &serde_json::Value, name: &str, out: &mut Vec<String>) {
+            match v.as_object() {
+                Some(m) => m
+                    .iter()
+                    .for_each(|(k, v)| leaves(v, &format!("{name}.{k}"), out)),
+                None => out.push(name.to_string()),
+            }
+        }
+        let mut names = Vec::new();
+        leaves(&doc["system"], "system", &mut names);
+        leaves(&doc["provenance"], "provenance", &mut names);
+        assert!(names.contains(&"system.boot.unused".to_string()));
+        for n in &names {
+            let line = format!("\n{n}\t");
+            assert!(text.contains(&line), "`{n}` isn't piped:\n{text}");
+        }
+        assert!(text.contains("\nsystem.os\tlinux\n"), "{text}");
+        assert!(text.contains("\nsystem.boot.unused\t/boot/kernels/old\n"));
+        assert!(text.contains("\nsystem.keep_derivations\ttrue\n"));
+        // At the end, after what was there before.
+        let limits = text.rfind("\nroots.unresolved\t").unwrap();
+        assert!(text.find("\nsystem.os\t").unwrap() > limits, "{text}");
+        // Without the roots too.
+        l.roots_error = Some("no".into());
+        assert!(status(&l, &p, true).contains("\nprovenance.roots_elevated\tfalse\n"));
     }
 
     #[test]

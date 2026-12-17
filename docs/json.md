@@ -871,6 +871,13 @@ value; a list gives a line per entry, named after the list, with that
 entry's fields in order. `null` is an empty column; `true` and `false` are
 words.
 
+`nix-trek status` piped ends with what the JSON's `system` and
+`provenance` say, a line per field (`system.os`, `system.nix_version`,
+`provenance.store_source`, …); `system.boot` is an empty column when
+there's no boot partition of its own, else a line per field of it
+(`system.boot.free_bytes`), and a list such as `system.notes` a line per
+entry. Without the GC roots, they follow `store.bytes`.
+
 ```
 $ nix-trek roots | sort -n | tail -3
 137363456	1181116006	system_generations	/nix/store/w27g…	system, generation 3 (current system)
