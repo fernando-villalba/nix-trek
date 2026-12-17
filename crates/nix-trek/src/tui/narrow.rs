@@ -19,7 +19,8 @@ pub struct Narrow {
     pub filter: String,
     /// Which of the page's `orders`; the first is how it comes.
     pub order: usize,
-    /// The why page shows every route, not only the shortest (`a`).
+    /// All there is, not the few: the why page's every route, not only
+    /// the shortest (`a`); a search's every store path found, not a few.
     pub all: bool,
 }
 

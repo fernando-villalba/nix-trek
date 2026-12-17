@@ -163,11 +163,10 @@ pub struct Facts<'a> {
     pub list: &'a List,
     pub fetching: bool,
     pub error: Option<&'a str>,
-    /// Every store result, rather than a few.
-    pub all: bool,
 }
 
-pub fn rows(d: &Loaded, f: &Facts, q: &str) -> (Vec<Row>, Option<usize>) {
+/// `all`: every store result, rather than a few.
+pub fn rows(d: &Loaded, f: &Facts, q: &str, all: bool) -> (Vec<Row>, Option<usize>) {
     let mut rows = Vec::new();
     let asked = !q.trim().is_empty();
     if asked {
@@ -182,7 +181,7 @@ pub fn rows(d: &Loaded, f: &Facts, q: &str) -> (Vec<Row>, Option<usize>) {
             n => n,
         };
         let few = match worth {
-            _ if f.all => hits.len(),
+            _ if all => hits.len(),
             n if n <= FEW + 1 => n,
             _ => FEW,
         };

@@ -5239,3 +5239,36 @@ fn e_is_offered_only_where_something_opens() {
     a.on_msg(app::Msg::Settings(Box::new(Ok(config_with_much()))));
     assert!(has_e(&a));
 }
+
+#[test]
+fn each_search_in_a_trail_shows_all_it_found_on_its_own() {
+    let all_link = |a: &App| {
+        let link = |r: &app::Row| matches!(r, app::Row::Link(app::Link::AllFound(..)));
+        a.level().rows.iter().position(link)
+    };
+    let q = ["e", "a", "-", "1", "o"]
+        .into_iter()
+        .find(|q| all_link(&search_for(q)).is_some())
+        .expect("a search that finds more than a few");
+    let mut a = search_for(q);
+    // Down a path, then a second search from there.
+    let path = a
+        .level()
+        .rows
+        .iter()
+        .position(|r| matches!(r, app::Row::Path(_)));
+    a.move_to(path.unwrap());
+    press(&mut a, KeyCode::Enter);
+    press(&mut a, KeyCode::Char('s'));
+    q.chars().for_each(|c| press(&mut a, KeyCode::Char(c)));
+    press(&mut a, KeyCode::Enter);
+    assert_eq!(a.stack.len(), 4);
+    a.move_to(all_link(&a).unwrap());
+    press(&mut a, KeyCode::Enter);
+    assert_eq!(all_link(&a), None);
+    // The first search still shows a few.
+    press(&mut a, KeyCode::Esc);
+    press(&mut a, KeyCode::Esc);
+    assert!(matches!(a.level().view, app::View::Search(_)));
+    assert!(all_link(&a).is_some());
+}

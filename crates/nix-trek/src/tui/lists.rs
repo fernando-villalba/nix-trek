@@ -222,7 +222,7 @@ fn all_rows(
         View::Needs(base) => needs(d, ex, base, limit),
         View::Build(base, all) => building(d, ex, base, *all),
         View::NeedsAll(base) => needs_all(d, ex, base),
-        View::Search(q) => find::rows(d, &facts.find, q),
+        View::Search(q) => find::rows(d, &facts.find, q, every_route),
     }
 }
 

@@ -262,7 +262,6 @@ macro_rules! facts {
                 list: &$app.list,
                 fetching: $app.fetching.is_some(),
                 error: $app.list_error.as_deref(),
-                all: $app.all_found,
             },
         }
     };
@@ -681,8 +680,6 @@ pub struct App {
     pub list: List,
     pub fetching: Option<Arc<trek_core::nixpkgs::Fetch>>,
     pub list_error: Option<String>,
-    /// The search page shows every store path it found.
-    pub all_found: bool,
     /// The search on screen as it was before it was changed (`s`), and
     /// whether it showed every path: esc puts it back.
     search_was: Option<(String, bool)>,
@@ -815,7 +812,6 @@ impl App {
             list: List::default(),
             fetching: None,
             list_error: None,
-            all_found: false,
             search_was: None,
             have: None,
             want_sudo_cleanup: false,
@@ -1521,7 +1517,7 @@ impl App {
             }
             Row::Link(Link::GetList) => return self.get_list(),
             Row::Link(Link::AllFound(..)) => {
-                self.all_found = true;
+                self.level_mut().narrow.all = true;
                 return self.rebuild_rows();
             }
             Row::Found(..) => {
@@ -1897,7 +1893,6 @@ impl App {
     fn search_for(&mut self) {
         let q = self.level().narrow.filter.trim().to_string();
         self.want_list();
-        self.all_found = false;
         self.push(View::Search(q));
     }
 
@@ -1916,7 +1911,7 @@ impl App {
             return;
         }
         self.search_was = match &self.level().view {
-            View::Search(q) => Some((q.clone(), self.all_found)),
+            View::Search(q) => Some((q.clone(), self.level().narrow.all)),
             _ => None,
         };
         if self.search_was.is_none() {
@@ -1935,7 +1930,7 @@ impl App {
             return;
         };
         edit(q);
-        self.all_found = false;
+        lvl.narrow.all = false;
         self.relist();
     }
 
@@ -1971,7 +1966,7 @@ impl App {
         match was {
             Some((before, all)) => {
                 *q = before;
-                self.all_found = all;
+                self.level_mut().narrow.all = all;
                 self.relist();
             }
             None => self.back(),
