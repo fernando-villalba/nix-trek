@@ -969,6 +969,9 @@ fn not_found(q: &str) -> String {
             quote(q)
         );
     }
+    if q.trim_end_matches('/') == trek_core::store::STORE_DIR {
+        return format!("`{q}` is the store itself: name a path in it");
+    }
     let base = q.trim_end_matches('/').rsplit('/').next().unwrap_or("");
     let (name, what) = match q.starts_with(trek_core::store::STORE_DIR) {
         true => (
@@ -1563,6 +1566,18 @@ mod tests {
         // --json, or nothing to do: never, --yes or not.
         assert_eq!(go(true, true, TTY, TTY), Go::No);
         assert_eq!(go(true, false, PIPE, PIPE), Go::No);
+    }
+
+    #[test]
+    fn not_found_suggests_only_a_search_that_means_something() {
+        assert!(not_found("hello").ends_with("nix-trek find hello"));
+        let gone = not_found("/nix/store/zapnsdffrbxffy1w9g9k36672hl6qdg7-hello-2.12");
+        assert!(gone.ends_with("nix-trek find hello-2.12"), "{gone}");
+        for store in ["/nix/store", "/nix/store/"] {
+            let m = not_found(store);
+            assert!(!m.contains("find"), "{m}");
+            assert!(m.contains("the store itself"), "{m}");
+        }
     }
 
     #[test]
