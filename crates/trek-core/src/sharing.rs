@@ -14,7 +14,7 @@
 use std::collections::HashMap;
 
 use crate::analysis::Analysis;
-use crate::graph::{Marks, NONE};
+use crate::graph::{NONE, reach_many};
 use crate::roots::Category;
 use crate::store::Snapshot;
 
@@ -149,20 +149,28 @@ impl SetKey {
 
 pub fn sharing(snap: &Snapshot, a: &Analysis) -> Sharing {
     let n = snap.len();
-    let mut marks = Marks::new(n);
+    let targets: Vec<u32> = a.holders.iter().map(|h| h.target).collect();
+    // Per 64 holders (as `reach_many` takes them), which are running
+    // programs.
+    let mut running_words = vec![0u64; a.holders.len().div_ceil(64)];
+    for i in (0..a.holders.len()).filter(|&i| is_running(a, i)) {
+        running_words[i / 64] |= 1 << (i % 64);
+    }
     let mut groups: Vec<Group> = Vec::new();
     let mut group_of = vec![NONE; n];
     {
+        let keys_of: Vec<(u64, u32)> = (0..a.holders.len()).map(|i| key(i as u64 + 1)).collect();
         let mut keys = vec![SetKey::default(); n];
         let mut run = vec![false; n];
-        for (i, h) in a.holders.iter().enumerate() {
-            if is_running(a, i) {
-                marks.reach(&a.gc, &[h.target], |v| run[v as usize] = true);
-            } else {
-                let k = key(i as u64 + 1);
-                marks.reach(&a.gc, &[h.target], |v| keys[v as usize].add(k));
+        reach_many(&a.gc, &targets, |first, v, bits| {
+            let running = running_words[first / 64];
+            run[v as usize] |= bits & running != 0;
+            let mut others = bits & !running;
+            while others != 0 {
+                keys[v as usize].add(keys_of[first + others.trailing_zeros() as usize]);
+                others &= others - 1;
             }
-        }
+        });
         let running_key = key(0);
         let mut index: HashMap<SetKey, u32> = HashMap::new();
         for v in 0..n {
@@ -216,24 +224,18 @@ pub fn sharing(snap: &Snapshot, a: &Analysis) -> Sharing {
     let words = a.holders.len().div_ceil(64).max(1);
     let mut holder_bits = vec![0u64; groups.len() * words];
     let mut running_bits = vec![0u64; groups.len() * words];
-    for (i, h) in a.holders.iter().enumerate() {
-        let (w, bit) = (i / 64, 1u64 << (i % 64));
-        if is_running(a, i) {
-            marks.reach(&a.gc, &[h.target], |v| {
-                let g = group_of[v as usize];
-                if g != NONE {
-                    running_bits[g as usize * words + w] |= bit;
-                }
-            });
-        } else {
-            marks.reach(&a.gc, &[h.target], |v| {
-                let g = group_of[v as usize];
-                if g != NONE && groups[g as usize].biggest == v {
-                    holder_bits[g as usize * words + w] |= bit;
-                }
-            });
+    reach_many(&a.gc, &targets, |first, v, bits| {
+        let g = group_of[v as usize];
+        if g == NONE {
+            return;
         }
-    }
+        let (w, running) = (first / 64, running_words[first / 64]);
+        let at = g as usize * words + w;
+        running_bits[at] |= bits & running;
+        if groups[g as usize].biggest == v {
+            holder_bits[at] |= bits & !running;
+        }
+    });
     Sharing {
         shared_bytes: groups.iter().map(|g| g.bytes).sum(),
         shared_paths: groups.iter().map(|g| g.paths).sum(),
@@ -249,6 +251,7 @@ pub fn sharing(snap: &Snapshot, a: &Analysis) -> Sharing {
 mod tests {
     use super::*;
     use crate::fixture;
+    use crate::graph::Marks;
 
     /// The roots that reach `v`, by brute force: (others, running programs).
     fn reachers(a: &Analysis, n: usize, v: u32) -> (Vec<usize>, Vec<usize>) {
