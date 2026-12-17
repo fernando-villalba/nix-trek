@@ -2122,6 +2122,21 @@ fn the_cursor_stays_on_the_target_it_was_on() {
 }
 
 #[test]
+fn what_is_inside_a_folder_is_kept_only_for_the_reading_it_was_of() {
+    let mut a = app();
+    let p = 0;
+    let seq = a.data_seq;
+    let what = vec![("big".to_string(), 10)];
+    // A reading comes before the answer: ids are its own now.
+    a.reload_with(trek_core::fixture::loaded());
+    a.on_msg(app::Msg::Inside(seq, p, what.clone()));
+    assert_eq!(a.inside_found(p), None);
+    // An answer about this reading is kept.
+    a.on_msg(app::Msg::Inside(a.data_seq, p, what.clone()));
+    assert_eq!(a.inside_found(p), Some(&what));
+}
+
+#[test]
 fn a_reading_asked_for_while_one_is_under_way_follows_it() {
     let mut a = app();
     // As when sudo has just been given: the reading under way doesn't

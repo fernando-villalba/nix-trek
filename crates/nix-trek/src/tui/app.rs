@@ -607,8 +607,9 @@ pub enum Msg {
     Update(u64, Box<update::Answer>),
     /// The list of nixpkgs, read or downloaded.
     List(Result<Box<trek_core::nixpkgs::Packages>, String>),
-    /// What takes the room in a folder in the store (`inside_of`).
-    Inside(u32, Vec<(String, u64)>),
+    /// What takes the room in a folder in the store (`inside_of`): the
+    /// reading its id is of, the id, and what was found.
+    Inside(u64, u32, Vec<(String, u64)>),
 }
 
 pub struct App {
@@ -901,6 +902,13 @@ impl App {
         (self.flake, self.flake_origin) = (flake.into(), origin);
     }
 
+    /// What was found inside folder `p`, whatever kind of path it is
+    /// (tests: no fixture has a folder of files).
+    #[cfg(test)]
+    pub fn inside_found(&self, p: u32) -> Option<&Vec<(String, u64)>> {
+        self.inside.get(&p)?.as_ref()
+    }
+
     /// Whether another reading follows the one under way (tests).
     #[cfg(test)]
     pub fn reads_again(&self) -> bool {
@@ -979,8 +987,12 @@ impl App {
             }
             Msg::Update(round, a) => self.on_update(round, *a),
             Msg::List(r) => self.got_list(r),
-            Msg::Inside(p, v) => {
-                self.inside.insert(p, Some(v));
+            // Ids are another reading's after a reload: one from before
+            // would be put on another path.
+            Msg::Inside(seq, p, v) => {
+                if seq == self.data_seq {
+                    self.inside.insert(p, Some(v));
+                }
             }
             Msg::Cleaned(r) => self.cleaned(*r),
             Msg::Settings(r) => self.got_settings(*r),
@@ -2024,10 +2036,10 @@ impl App {
         if let std::collections::hash_map::Entry::Vacant(e) = self.inside.entry(path) {
             e.insert(None);
             if !self.offline {
-                let (tx, dir) = (self.tx.clone(), s.full_path(path));
+                let (tx, dir, seq) = (self.tx.clone(), s.full_path(path), self.data_seq);
                 std::thread::spawn(move || {
                     let v = trek_core::store::biggest_inside(std::path::Path::new(&dir), 5);
-                    let _ = tx.send(Msg::Inside(path, v));
+                    let _ = tx.send(Msg::Inside(seq, path, v));
                 });
             }
         }
