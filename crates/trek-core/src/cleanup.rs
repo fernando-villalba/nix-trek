@@ -336,12 +336,7 @@ pub fn groups(l: &Loaded, history: &[Profile], choices: &[Choice]) -> Groups {
     let mut marks = Marks::new(l.snapshot.len());
     let mut frees = |members: &[usize]| {
         let links: HashSet<&str> = members.iter().map(|&i| choices[i].link.as_str()).collect();
-        let total: u64 = l.snapshot.nar_size.iter().sum();
-        let mut kept = 0;
-        marks.reach(&l.analysis.gc, &keepers(l, &links), |v| {
-            kept += l.snapshot.nar_size[v as usize];
-        });
-        total.saturating_sub(kept + l.analysis.garbage_bytes)
+        frees_with(l, &links, &mut marks)
     };
     for (profile, p) in history.iter().enumerate() {
         let from = |i: usize| {
@@ -428,12 +423,16 @@ fn keepers(l: &Loaded, links: &HashSet<&str>) -> Vec<u32> {
 
 /// What deleting these links frees, beside the garbage there is.
 pub fn frees(l: &Loaded, links: &HashSet<&str>) -> u64 {
-    let total: u64 = l.snapshot.nar_size.iter().sum();
+    frees_with(l, links, &mut Marks::new(l.snapshot.len()))
+}
+
+/// `frees`, with marks to reuse: what is live now and no root left keeps.
+fn frees_with(l: &Loaded, links: &HashSet<&str>, marks: &mut Marks) -> u64 {
     let mut kept = 0;
-    Marks::new(l.snapshot.len()).reach(&l.analysis.gc, &keepers(l, links), |v| {
+    marks.reach(&l.analysis.gc, &keepers(l, links), |v| {
         kept += l.snapshot.nar_size[v as usize];
     });
-    total.saturating_sub(kept + l.analysis.garbage_bytes)
+    l.analysis.live_bytes.saturating_sub(kept)
 }
 
 /// What a cleanup deletes once these links are gone, biggest first.
