@@ -538,8 +538,8 @@ fn not_all(d: &Loaded) -> Topic {
 
 fn going_back(d: &Loaded) -> Topic {
     let mut p = vec!["nix-trek won't do it for you, but these go back one generation:".into()];
-    if d.system.nixos {
-        p.push("The system: sudo nixos-rebuild switch --rollback".into());
+    if let Some(back) = commands::system_back(&d.system) {
+        p.push(format!("The system: {back}"));
     }
     p.push(format!("Your profile: {}", commands::yours(&d.system).back));
     if d.system.nixos {

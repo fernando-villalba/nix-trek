@@ -766,6 +766,12 @@ pub fn yours(sys: &System) -> Yours {
     }
 }
 
+/// Going back one system generation: `None` off NixOS.
+pub fn system_back(sys: &System) -> Option<String> {
+    sys.nixos
+        .then(|| sudo(sys, "nixos-rebuild switch --rollback"))
+}
+
 /// What nix-env calls nixpkgs here.
 fn channel(sys: &System) -> &'static str {
     if sys.nixos { "nixos" } else { "nixpkgs" }
@@ -1763,6 +1769,17 @@ mod tests {
                 "nix-env -e NAME",
                 "nix-env --rollback"
             ]
+        );
+    }
+
+    #[test]
+    fn the_system_goes_back_only_on_nixos() {
+        let mut s = sys(true);
+        assert_eq!(system_back(&s), None);
+        s.nixos = true;
+        assert_eq!(
+            system_back(&s).as_deref(),
+            Some("sudo nixos-rebuild switch --rollback")
         );
     }
 
