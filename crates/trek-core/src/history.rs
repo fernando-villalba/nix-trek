@@ -93,6 +93,14 @@ pub struct Change {
     /// their new copies take on disk.
     pub rebuilt: usize,
     pub rebuilt_bytes: u64,
+    /// What its new paths take: what came into the store with it, that the
+    /// generation before didn't have.
+    pub new_bytes: u64,
+    /// Of `new_bytes`, by package: what its own new paths take, and those
+    /// of what only it needs (git brings gettext), as the compare page
+    /// counts them. What several need, or the generation itself, is in no
+    /// package's.
+    pub new_by: BTreeMap<String, u64>,
     /// A system's services and files in /etc, when its packages are the same.
     pub pieces: Vec<Piece>,
     /// Services and files in /etc were compared (a system's, with the same
@@ -126,6 +134,12 @@ impl Profile {
     /// command among them: the one in use has them, `g` hasn't.
     pub fn leaves_home_manager(&self, g: &Generation) -> bool {
         self.current().is_some_and(|c| c.home_manager) && !g.home_manager
+    }
+
+    /// The generation `g`'s change is from: the one kept before it.
+    pub fn before(&self, g: &Generation) -> Option<u32> {
+        let at = self.generations.iter().position(|x| x.number == g.number)?;
+        self.generations.get(at + 1).map(|x| x.number)
     }
 
     pub fn current(&self) -> Option<&Generation> {
@@ -416,6 +430,8 @@ pub fn change(
     let packages = |t| packages_as(snap, t, channels);
     let (a, b) = (packages(old), packages(new));
     let mut c = Change::default();
+    // What only each package needs, that changed, by name.
+    let mut alone: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let list = |v: &BTreeSet<String>| v.iter().cloned().collect::<Vec<_>>().join(", ");
     for (name, (now, _)) in &b {
         match a.get(name) {
@@ -433,7 +449,17 @@ pub fn change(
             skip.insert(package(snap.display_name(t)).0);
         }
         let (under, rebuilt, bytes, _) = closure_changes(snap, marks, names, old, new, &skip);
-        let (shared, packages, _) = fold(under, &skip);
+        let (shared, packages, brought) = fold(under, &skip);
+        for (name, all) in brought {
+            alone
+                .entry(name)
+                .or_default()
+                .extend(all.into_iter().map(|u| u.name));
+        }
+        for v in &packages {
+            let all = v.all.iter().map(|u| u.name.clone());
+            alone.entry(v.name.clone()).or_default().extend(all);
+        }
         c.updated.extend(
             packages
                 .into_iter()
@@ -447,6 +473,29 @@ pub fn change(
     marks.reach(&snap.refs, &[new], |v| seen[v as usize] |= 2);
     c.gone_paths = seen.iter().filter(|&&s| s == 1).count();
     c.new_paths = seen.iter().filter(|&&s| s == 2).count();
+    let mut took: BTreeMap<&str, u64> = BTreeMap::new();
+    for (p, _) in seen.iter().enumerate().filter(|(_, s)| **s == 2) {
+        let size = snap.nar_size[p];
+        c.new_bytes += size;
+        *took.entry(names.of(p as u32).0).or_default() += size;
+    }
+    let own = |n: &str| took.get(n).copied().unwrap_or(0);
+    for (name, size) in &took {
+        let brings: u64 = alone.get(*name).map_or(0, |all| {
+            let all: BTreeSet<&String> = all.iter().filter(|n| n.as_str() != *name).collect();
+            all.into_iter().map(|n| own(n)).sum()
+        });
+        c.new_by.insert(name.to_string(), size + brings);
+    }
+    for (name, all) in &alone {
+        if !took.contains_key(name.as_str()) {
+            let all: BTreeSet<&String> = all.iter().collect();
+            let brings: u64 = all.into_iter().map(|n| own(n)).sum();
+            if brings > 0 {
+                c.new_by.insert(name.clone(), brings);
+            }
+        }
+    }
     c
 }
 
@@ -738,6 +787,9 @@ fn add_settings(c: &mut Change, p: crate::update::Preview, with_pieces: bool) {
     }
     if let Some((old, new)) = p.kernel {
         c.updated.push(("kernel".into(), old, new));
+        if let Some(&b) = c.new_by.get("linux") {
+            c.new_by.insert("kernel".into(), b);
+        }
         // Said already, by its usual name.
         c.under.retain(|u| u.name != "linux");
     }
@@ -1441,6 +1493,12 @@ mod tests {
         assert_eq!(c.removed, ["nano"]);
         assert_eq!(c.updated, [("vim".into(), "9.0".into(), "9.1".into())]);
         assert_eq!((c.new_paths, c.gone_paths), (4, 4));
+        // What came, 100 bytes a path: the system, its system-path, vim
+        // 9.1 and git's manual; by package, what each brought.
+        assert_eq!(c.new_bytes, 400);
+        assert_eq!(c.new_by.get("vim"), Some(&100));
+        assert_eq!(c.new_by.get("git"), Some(&100));
+        assert_eq!(c.new_by.get("nano"), None);
         assert_eq!(g[2].change, None);
     }
 }

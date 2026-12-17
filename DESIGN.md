@@ -1396,6 +1396,16 @@ it; the selected one marked ▸ and always in view. It shows which change
 brought the bulk, and why deleting a middle generation frees little: most
 of it is in its neighbours too.
 
+The inspector says the bar's part in words, and what made it
+(2026-12-17): "new here 131 MiB, not in generation 2", then each change
+with what it brought that's new ("+ git 92.2 MiB new": its own new paths
+and those of what only it needs, as the compare page counts git with
+gettext), then "and 1.9 MiB new that several need, or the generation
+itself" for the rest. A narrow screen has no room for the map, so the
+number can't live only on the bar. "Shares 99.9% with 3" was considered
+and dropped: it is the "+140 KiB new" again, and what deleting one gives
+back is the list's "frees" column.
+
 ### ¹ Overview: the store at a glance
 
 The space page asks two questions (2026-12-14). WHERE THE SPACE IS: the

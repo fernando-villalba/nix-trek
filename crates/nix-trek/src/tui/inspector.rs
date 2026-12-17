@@ -520,7 +520,9 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
                     );
                 }
             }
-            if let Some((_, g)) = app.selected_generation()
+            if let Some(Row::Gen(at)) = &row
+                && let Some(p) = app.history.get(at.profile)
+                && let Some(g) = p.generations.get(at.index)
                 && changes
             {
                 let at = card
@@ -538,6 +540,7 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
                     super::home::change_card(
                         &t,
                         g,
+                        p.before(g),
                         w,
                         43,
                         trek_core::installed::your_names(&app.places).as_ref(),

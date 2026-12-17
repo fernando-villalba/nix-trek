@@ -385,7 +385,7 @@ pub fn change_words(
     let total = items.len();
     let mut out = Vec::new();
     let mut used = 0;
-    for (i, (_, s, style)) in items.into_iter().enumerate() {
+    for (i, (_, s, style, _)) in items.into_iter().enumerate() {
         let left = total - i;
         let more = format!("+{left} more");
         // The last one has nothing after it, so no gap to pay for.
@@ -676,7 +676,7 @@ fn change_items(
     t: &Theme,
     c: &Change,
     mine: Option<&BTreeSet<String>>,
-) -> Vec<(bool, String, Style)> {
+) -> Vec<(bool, String, Style, u64)> {
     let yours = |n: &str, inside: Option<&String>| trek_core::update::named_yours(mine, n, inside);
     let mut items: Vec<(bool, &str, String, Style)> = Vec::new();
     for (n, old, new) in &c.updated {
@@ -708,9 +708,15 @@ fn change_items(
         items.push((yours(n, u.inside.as_ref()), n, s, style));
     }
     items.sort_by(|a, b| (!a.0, a.1).cmp(&(!b.0, b.1)));
-    let mut out: Vec<(bool, String, Style)> = items
+    // What it brought that's new: nothing for one that went.
+    let new = |n: &str, s: &str| match s.starts_with('−') {
+        true => 0,
+        false => c.new_by.get(n).copied().unwrap_or(0),
+    };
+    let mut out: Vec<(bool, String, Style, u64)> = items
         .into_iter()
-        .map(|(y, _, s, style)| (y, s, style))
+        .map(|(y, n, s, style)| (y, new(n, &s), s, style))
+        .map(|(y, b, s, style)| (y, s, style, b))
         .collect();
     out.extend(c.pieces.iter().map(|p| {
         let (mark, style) = super::update::piece_mark(t, p);
@@ -718,7 +724,7 @@ fn change_items(
             PieceKind::Service => p.name.trim_end_matches(".service").to_string(),
             PieceKind::File => format!("/etc/{}", p.name),
         };
-        (false, format!("{mark} {name}"), style)
+        (false, format!("{mark} {name}"), style, 0)
     }));
     out
 }
@@ -727,14 +733,25 @@ fn change_items(
 pub fn change_card(
     t: &Theme,
     g: &Generation,
+    before: Option<u32>,
     w: usize,
     room: usize,
     mine: Option<&BTreeSet<String>>,
 ) -> Vec<CardLine<'static>> {
-    let mut out = vec![
+    let mut out = vec![];
+    // What the timeline's bar shows as new, said here too: a narrow
+    // screen has no room for the map.
+    if let (Some(c), None, Some(n)) = (&g.change, g.same_as, before) {
+        let s = match c.new_bytes {
+            0 => format!("nothing, all was in generation {n}"),
+            b => format!("{}, not in generation {n}", bytes(b)),
+        };
+        out.push(super::inspector::kv(t, "new here", s));
+    }
+    out.extend([
         CardLine::from(""),
         CardLine::heading(Span::styled("what changed", t.heading())),
-    ];
+    ]);
     let c = match &g.change {
         Some(c)
             if g.same_as.is_none()
@@ -761,7 +778,7 @@ pub fn change_card(
     // Headed only when there are both.
     let both = mine.is_some() && items.iter().any(|i| i.0) && items.iter().any(|i| !i.0);
     let mut was = None;
-    for (yours, s, style) in items.iter().take(shown) {
+    for (yours, s, style, new) in items.iter().take(shown) {
         if both && was != Some(*yours) {
             let head = if *yours {
                 "your packages"
@@ -771,7 +788,22 @@ pub fn change_card(
             out.push(CardLine::from(Span::styled(head, t.muted())));
             was = Some(*yours);
         }
-        out.push(CardLine::from(Span::styled(ellipsize(s, w), *style)));
+        // What it brought, at the right when there's room for both.
+        let size = match *new {
+            0 => String::new(),
+            b => format!("{} new", bytes(b)),
+        };
+        match size.is_empty() || s.width() + 2 + size.width() > w {
+            true => out.push(CardLine::from(Span::styled(ellipsize(s, w), *style))),
+            false => {
+                let gap = " ".repeat(w - s.width() - size.width());
+                out.push(CardLine::from(vec![
+                    Span::styled(s.clone(), *style),
+                    Span::raw(gap),
+                    Span::styled(size, t.muted()),
+                ]));
+            }
+        }
     }
     if shown < items.len() {
         out.push(CardLine::from(Span::styled(
@@ -784,6 +816,16 @@ pub fn change_card(
             "and {} rebuilt at the same version: {} new",
             plural(c.rebuilt as u64, "package", "packages"),
             bytes(c.rebuilt_bytes)
+        );
+        out.push(CardLine::from(Span::styled(s, t.muted())));
+    }
+    // The rest of what's new: no one change's alone.
+    let named: u64 = items.iter().map(|i| i.3).sum::<u64>() + c.rebuilt_bytes;
+    let rest = c.new_bytes.saturating_sub(named);
+    if rest > 0 && named > 0 {
+        let s = format!(
+            "and {} new that several need, or the generation itself",
+            bytes(rest)
         );
         out.push(CardLine::from(Span::styled(s, t.muted())));
     }
@@ -940,11 +982,41 @@ mod tests {
             piece(PieceKind::File, "ssh/sshd_config", What::Added),
         ];
         assert_eq!(words(&g, 40).trim(), "~ sshd  + /etc/ssh/sshd_config");
-        let card: Vec<String> = change_card(&t, &g, 40, 9, None)
+        let card: Vec<String> = change_card(&t, &g, Some(1), 40, 9, None)
             .iter()
             .map(|l| l.line.to_string())
             .collect();
         assert!(card.contains(&"~ sshd".to_string()), "{card:?}");
+        // What each change brought, and what is no one change's: together,
+        // what the timeline's bar shows as new.
+        let c = g.change.as_mut().unwrap();
+        c.added = vec!["git".into()];
+        c.new_by = [("git".to_string(), 3 << 20)].into();
+        c.new_bytes = 4 << 20;
+        let card = |g: &Generation, w| -> Vec<String> {
+            let card = change_card(&t, g, Some(1), w, 9, None);
+            card.iter().map(|l| l.line.to_string()).collect()
+        };
+        let at40 = card(&g, 40);
+        assert_eq!(
+            at40[0].split_whitespace().collect::<Vec<_>>().join(" "),
+            "new here 4.0 MiB, not in generation 1"
+        );
+        assert!(
+            at40.contains(&format!("+ git{}3.0 MiB new", " ".repeat(24))),
+            "{at40:?}"
+        );
+        assert!(
+            at40.iter()
+                .any(|l| l.starts_with("and 1.0 MiB new that several need")),
+            "{at40:?}"
+        );
+        // Too narrow for both: the name keeps the room.
+        assert!(
+            card(&g, 14).contains(&"+ git".to_string()),
+            "{:?}",
+            card(&g, 14)
+        );
     }
 
     #[test]
