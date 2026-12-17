@@ -5272,3 +5272,28 @@ fn each_search_in_a_trail_shows_all_it_found_on_its_own() {
     assert!(matches!(a.level().view, app::View::Search(_)));
     assert!(all_link(&a).is_some());
 }
+
+#[test]
+fn a_cursor_that_hasnt_moved_starts_where_the_new_rows_do() {
+    let mut a = app();
+    press(&mut a, KeyCode::Char('3'));
+    let first = a.level().selected;
+    assert!(matches!(a.selected_row(), Some(app::Row::Gen(_))));
+    // A reading that had two lines more above the first generation, the
+    // cursor where the page put it: on that generation.
+    let l = a.stack.last_mut().unwrap();
+    for _ in 0..2 {
+        l.rows.insert(0, app::Row::Note("a line that goes".into()));
+    }
+    l.selected = first + 2;
+    a.reload_with(trek_core::fixture::loaded());
+    assert_eq!(a.level().selected, first);
+    // One that moved stays on its row.
+    press(&mut a, KeyCode::Down);
+    let on = a.selected_row().cloned();
+    let l = a.stack.last_mut().unwrap();
+    l.rows.insert(0, app::Row::Note("a line that goes".into()));
+    l.selected += 1;
+    a.reload_with(trek_core::fixture::loaded());
+    assert_eq!(a.selected_row().cloned(), on);
+}

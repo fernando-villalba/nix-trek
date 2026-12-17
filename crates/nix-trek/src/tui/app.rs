@@ -515,6 +515,9 @@ pub struct Level {
     pub truncated: Option<usize>,
     /// What the cursor was on before a reload, until it's found again.
     pub(super) on: Option<String>,
+    /// The cursor is still where the page put it: with new rows, it goes
+    /// where the page starts them.
+    start: bool,
     /// The filter, and the order.
     pub narrow: Narrow,
 }
@@ -537,6 +540,7 @@ impl Level {
             rows: Vec::new(),
             truncated: None,
             on: None,
+            start: false,
             narrow: Narrow::default(),
         }
     }
@@ -1324,9 +1328,9 @@ impl App {
             .map(|l| rows_for(d, ex, sh, facts!(self), &l.view, &l.narrow))
             .collect();
         for (lvl, (rows, truncated)) in self.stack.iter_mut().zip(rows) {
-            // Where the cursor starts, on a page that had nothing yet; else
-            // where it was, which may be the top.
-            let fresh = lvl.rows.is_empty();
+            // Where the cursor starts, on a page that had nothing yet or
+            // whose cursor hadn't moved; else where it was.
+            let fresh = lvl.rows.is_empty() || std::mem::take(&mut lvl.start);
             lvl.rows = rows;
             lvl.truncated = truncated;
             let i = lvl.selected.min(lvl.rows.len().saturating_sub(1));
@@ -1402,15 +1406,16 @@ impl App {
     fn name_cursors(&mut self, moved: bool) {
         let d = self.data.as_ref();
         let start = |l: &Level| d.is_some_and(|d| moved && l.selected == first_row(d, l));
-        let on: Vec<Option<String>> = self
+        let on: Vec<(bool, Option<String>)> = self
             .stack
             .iter()
             .map(|l| match start(l) {
-                true => None,
-                false => self.row_name(l.rows.get(l.selected)?),
+                true => (true, None),
+                false => (false, l.rows.get(l.selected).and_then(|r| self.row_name(r))),
             })
             .collect();
-        for (l, name) in self.stack.iter_mut().zip(on) {
+        for (l, (start, name)) in self.stack.iter_mut().zip(on) {
+            l.start = start;
             // Not found again yet, maybe.
             l.on = name.or(l.on.take());
         }
