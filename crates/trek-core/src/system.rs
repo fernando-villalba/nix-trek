@@ -323,25 +323,38 @@ impl System {
             .env_remove("NIX_CONFIG")
             .env("NIX_USER_CONF_FILES", "/dev/null")
             .output();
-        let Some(json) = out.ok().filter(|o| o.status.success()).map(|o| o.stdout) else {
+        let json = out.ok().filter(|o| o.status.success()).map(|o| o.stdout);
+        self.take_daemon_gc_settings(json.as_deref());
+    }
+
+    /// What `nix config show --json` said as the daemon reads it, or
+    /// `None` if it couldn't be asked. Either way, a note says when the
+    /// user's own settings stand in.
+    fn take_daemon_gc_settings(&mut self, json: Option<&[u8]>) {
+        let Some(json) = json else {
             self.notes
                 .push("could not read the daemon's gc settings; using yours".into());
             return;
         };
-        if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&json) {
-            let get = |k: &str| {
-                v.get(k)
-                    .and_then(|s| s.get("value"))
-                    .and_then(|b| b.as_bool())
-            };
-            if let Some(b) = get("keep-derivations") {
-                self.keep_derivations = b;
-            }
-            if let Some(b) = get("keep-outputs") {
-                self.keep_outputs = b;
-            }
-            if let Some(b) = get("auto-optimise-store") {
-                self.auto_optimise_store = b;
+        match serde_json::from_slice(json) {
+            Ok(v) => self.take_gc_settings(&v),
+            Err(_) => self
+                .notes
+                .push("could not parse the daemon's gc settings; using yours".into()),
+        }
+    }
+
+    /// The settings that decide what gc keeps, from `nix config show
+    /// --json`; those it doesn't give stay as they are.
+    fn take_gc_settings(&mut self, v: &serde_json::Value) {
+        let get = |k: &str| setting(v, k).and_then(serde_json::Value::as_bool);
+        for (k, to) in [
+            ("keep-derivations", &mut self.keep_derivations),
+            ("keep-outputs", &mut self.keep_outputs),
+            ("auto-optimise-store", &mut self.auto_optimise_store),
+        ] {
+            if let Some(b) = get(k) {
+                *to = b;
             }
         }
     }
@@ -389,27 +402,18 @@ impl System {
                 .push("could not parse Nix settings; assuming defaults".into());
             return;
         };
-        let store = v.get("store").and_then(|s| s.get("value"));
-        self.store = store.and_then(|s| s.as_str()).map(String::from);
-        let features = v.get("experimental-features");
-        if let Some(f) = features.and_then(|f| f.get("value")?.as_array()) {
+        let store = setting(&v, "store").and_then(|s| s.as_str());
+        self.store = store.map(String::from);
+        if let Some(f) = setting(&v, "experimental-features").and_then(|f| f.as_array()) {
             self.flakes_enabled = f.iter().any(|f| f.as_str() == Some("flakes"));
         }
-        let get_bool = |k: &str| {
-            v.get(k)
-                .and_then(|s| s.get("value"))
-                .and_then(|b| b.as_bool())
-        };
-        if let Some(b) = get_bool("keep-derivations") {
-            self.keep_derivations = b;
-        }
-        if let Some(b) = get_bool("keep-outputs") {
-            self.keep_outputs = b;
-        }
-        if let Some(b) = get_bool("auto-optimise-store") {
-            self.auto_optimise_store = b;
-        }
+        self.take_gc_settings(&v);
     }
+}
+
+/// A setting's value in what `nix config show --json` prints.
+fn setting<'a>(v: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
+    v.get(key)?.get("value")
 }
 
 /// The database of the store Nix uses, from its `store` setting: on this
@@ -542,6 +546,26 @@ mod tests {
                    Data directory: /nix/store/6y09aaaa-lix-2.95.4/share\n";
         assert_eq!(v(lix).as_deref(), Some("2.95.4"));
         assert_eq!(v(""), None);
+    }
+
+    #[test]
+    fn the_daemons_gc_settings_say_so_when_they_cant_be_read() {
+        let mut sys = crate::fixture::system();
+        let said = br#"{"keep-outputs":{"value":true},"keep-derivations":{"value":false}}"#;
+        sys.take_daemon_gc_settings(Some(said));
+        assert_eq!((sys.keep_derivations, sys.keep_outputs), (false, true));
+        assert!(sys.notes.is_empty());
+        // Nix answered, but not with JSON: the user's settings stand in,
+        // and that is said, as when it couldn't be asked.
+        sys.take_daemon_gc_settings(Some(b"warning: something\n"));
+        assert_eq!((sys.keep_derivations, sys.keep_outputs), (false, true));
+        assert!(
+            sys.notes[0].contains("daemon's gc settings"),
+            "{:?}",
+            sys.notes
+        );
+        sys.take_daemon_gc_settings(None);
+        assert_eq!(sys.notes.len(), 2);
     }
 
     #[test]
