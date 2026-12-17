@@ -910,12 +910,13 @@ fn go(only_shown: bool, yes: bool, stdin: bool, stdout: bool) -> Go {
     }
 }
 
-/// The store path a query means, for `command`, and how it was found.
+/// The store path a query means, and how it was found. `again` is the
+/// command that would ask about another path, given its name.
 fn resolve(
     run: &Run,
     l: &Loaded,
     q: &str,
-    command: &str,
+    again: impl Fn(&str) -> String,
 ) -> Result<(u32, report::Resolution), ExitCode> {
     match report::resolve(l, q) {
         Resolved::Found {
@@ -928,7 +929,7 @@ fn resolve(
             let r = report::Resolution::of(l, q, others.as_deref());
             if !run.json {
                 if let Some(whole) = whole {
-                    eprintln!("{}", output_note(l, q, path, whole, command));
+                    eprintln!("{}", output_note(l, q, path, whole, again));
                 }
                 if let Some(n) = also_matches(l, q, path, &r, whole) {
                     eprintln!("{n}");
@@ -975,15 +976,26 @@ fn not_found(q: &str) -> String {
 }
 
 /// `glibc` meant `glibc-2.40-224-bin`, though `glibc-2.40-224` is here too.
-fn output_note(l: &Loaded, q: &str, part: u32, whole: u32, command: &str) -> String {
+fn output_note(
+    l: &Loaded,
+    q: &str,
+    part: u32,
+    whole: u32,
+    again: impl Fn(&str) -> String,
+) -> String {
     let (part, whole) = (
         l.snapshot.display_name(part),
         l.snapshot.display_name(whole),
     );
     format!(
-        "nix-trek: `{q}` is {part}, what's installed by that name; for {whole}: nix-trek {command} {}",
-        trek_core::commands::quote(whole)
+        "nix-trek: `{q}` is {part}, what's installed by that name; for {whole}: nix-trek {}",
+        again(whole)
     )
+}
+
+/// `command`, asking about a path by its name: `why --all curl-8.20.0`.
+fn asking(command: &str) -> impl Fn(&str) -> String {
+    move |name| format!("{command} {}", trek_core::commands::quote(name))
 }
 
 /// A name that matched more than the path it was taken to mean: which it
@@ -1033,7 +1045,7 @@ fn ambiguous(q: &str, paths: &[String]) -> String {
 
 fn why(run: &Run, q: &str, all: bool) -> Result<ExitCode, ExitCode> {
     let l = run.load_with_roots()?;
-    let (id, r) = resolve(run, &l, q, why_command(all))?;
+    let (id, r) = resolve(run, &l, q, asking(why_command(all)))?;
     let mut e = Explorer::new(&l.snapshot);
     let mut doc = report::why_doc(&l, &mut e, id);
     if all {
@@ -1046,7 +1058,7 @@ fn why(run: &Run, q: &str, all: bool) -> Result<ExitCode, ExitCode> {
 
 fn impact(run: &Run, q: &str) -> Result<ExitCode, ExitCode> {
     let l = run.load_with_roots()?;
-    let (id, r) = resolve(run, &l, q, "impact")?;
+    let (id, r) = resolve(run, &l, q, asking("impact"))?;
     let mut doc = report::impact_doc(&l, id);
     doc.resolution = r;
     run.print(&doc, || cli::impact(&l, id, &doc, &run.painter, run.plain));
@@ -1075,7 +1087,7 @@ fn needs_command(build: bool, all: bool) -> &'static str {
 fn needs(run: &Run, q: &str, build: bool, all: bool) -> Result<ExitCode, ExitCode> {
     // What it needs is in the store's graph: the roots don't come into it.
     let l = run.load()?;
-    let (id, r) = resolve(run, &l, q, needs_command(build, all))?;
+    let (id, r) = resolve(run, &l, q, asking(needs_command(build, all)))?;
     let mut e = Explorer::new(&l.snapshot);
     if build {
         let Some(mut doc) = report::build_doc(&l, &mut e, id, all) else {
@@ -1240,8 +1252,9 @@ fn compare(run: &Run, profile: Option<&str>, a: u32, b: Option<u32>) -> Result<E
 /// `compare <a> <b>`: two store paths, by path or name.
 fn compare_paths(run: &Run, a: &str, b: &str) -> Result<ExitCode, ExitCode> {
     let l = run.load()?;
-    let (a, _) = resolve(run, &l, a, "compare")?;
-    let (b, _) = resolve(run, &l, b, "compare")?;
+    let a_given = a;
+    let (a, _) = resolve(run, &l, a, compare_again(b, true))?;
+    let (b, _) = resolve(run, &l, b, compare_again(a_given, false))?;
     if a == b {
         let e = format!("both are {}: name two", l.snapshot.full_path(a));
         return Err(run.fail("usage", &e));
@@ -1251,6 +1264,19 @@ fn compare_paths(run: &Run, a: &str, b: &str) -> Result<ExitCode, ExitCode> {
     let title = trek_core::compare::title(&l.snapshot, old, new);
     run.print(&doc, || cli::compare(&doc, &title, &run.painter, run.plain));
     Ok(ExitCode::SUCCESS)
+}
+
+/// `compare`, asking about a path by its name with `other` as it was
+/// given: before it when this one came `first`, else after.
+fn compare_again(other: &str, first: bool) -> impl Fn(&str) -> String {
+    let other = trek_core::commands::quote(other);
+    move |name| {
+        let name = trek_core::commands::quote(name);
+        match first {
+            true => format!("compare {name} {other}"),
+            false => format!("compare {other} {name}"),
+        }
+    }
 }
 
 /// Gets the list of nixpkgs, saying so on stderr.
@@ -1462,19 +1488,30 @@ mod tests {
             panic!("curl's package isn't named");
         };
         assert_eq!(
-            output_note(&l, "curl", path, whole, "why"),
+            output_note(&l, "curl", path, whole, asking("why")),
             "nix-trek: `curl` is curl-8.20.0-bin, what's installed by that name; \
              for curl-8.20.0: nix-trek why curl-8.20.0"
         );
         // Asked with `closure --build`, it says to ask that again.
-        let note = output_note(&l, "curl", path, whole, needs_command(true, true));
+        let note = output_note(&l, "curl", path, whole, asking(needs_command(true, true)));
         assert!(
             note.ends_with("nix-trek closure --build curl-8.20.0"),
             "{note}"
         );
         // And `why --all`, with every route.
-        let note = output_note(&l, "curl", path, whole, why_command(true));
+        let note = output_note(&l, "curl", path, whole, asking(why_command(true)));
         assert!(note.ends_with("nix-trek why --all curl-8.20.0"), "{note}");
+        // `compare` takes two: the other one stays where it was.
+        let note = output_note(&l, "curl", path, whole, compare_again("./result", true));
+        assert!(
+            note.ends_with("nix-trek compare curl-8.20.0 ./result"),
+            "{note}"
+        );
+        let note = output_note(&l, "curl", path, whole, compare_again("my app", false));
+        assert!(
+            note.ends_with("nix-trek compare 'my app' curl-8.20.0"),
+            "{note}"
+        );
     }
 
     #[test]
