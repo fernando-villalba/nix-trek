@@ -246,8 +246,8 @@ reading and the app and every command agree. It reads Nix's database
 directly, read-only, and holds the graph as arrays of numbers rather than
 strings, which is where the speed and the memory come from.
 
-On a synthetic store of 100,000 paths, reading the database takes 128 ms
-and the analysis 75 ms, in 44 MiB at most. Listing the GC roots is Nix's
+On a synthetic store of 100,000 paths, reading the database takes about
+115 ms and the analysis about 30 ms, in 44 MiB at most. Listing the GC roots is Nix's
 part, 25 to 300 ms depending on the platform; the app draws before it
 finishes.
 

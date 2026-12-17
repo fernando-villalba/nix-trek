@@ -198,8 +198,9 @@ yellow here).
   running programs" read as generation 81; now "running programs (81
   paths)". Where even that doesn't fit, a row says only whose,
   "system + your profile + dev shell", so rows cut apart.)
-- Computed off the first frame, in the background: 110 ms and 3.9 MiB of
-  heap at 100k paths and 300 roots (27k groups). Root sets are bits in one
+- Computed off the first frame, in the background: 21–23 ms and 4.7 MiB of
+  heap at 100k paths and 300 roots (27k groups), walking the graph for 64
+  roots at a time (`graph::reach_many`); one walk per root took 110 ms. Root sets are bits in one
   flat array; one vector per group cost 48 MiB.
 - `nix-trek together` prints the same map; `--json` lists every group with
   every root.
@@ -2062,14 +2063,16 @@ use would be lost"; JSON has `open_shells_kept: false`.
 ## 11. Performance
 
 Fast and lean from the first commit. These are budgets, measured, not
-hopes. Measured 2026-12-10 on a synthetic 100,000-path, 900,000-reference
-store built with Nix's schema (`cargo run --release -p trek-core --example
-bench -- 100000`), and on the real Mac and VM stores:
+hopes. Measured 2026-12-10, and again 2026-12-17 where a figure says so,
+on a synthetic 100,000-path, 900,000-reference store built with Nix's
+schema (`cargo run --release -p trek-core --example bench -- 100000`), and
+on the real Mac and VM stores. The 2026-12-17 figures are from a Mac busy
+with other builds (load 10 to 16), so a quiet one does at least as well:
 
 | Budget | Target | Measured |
 |---|---|---|
-| engine at 100k paths | < 300 ms | database read 87 ms + analysis 68 ms; the sharing map (TUI: after the first frame) 110 ms. Before its first frame with data the app also works out history and insights, the cleanup's groups and the projects. With 100 system generations of as many releases and 200 projects, these took 38, 78 and 159 ms on the Mac one after another (the bench); the app works out insights, groups and projects side by side, so they took 197 ms in all there rather than 275. On the VM the projects alone take 160 ms, so side by side gains little. **Missed, 2026-12-12 to 12-16**: listing what changed underneath each generation (as diff-closures does) took history to 1.5 s, reversing the whole graph twice per generation and naming every path of both closures afresh each time. Now the graph is reversed once per reading (`Snapshot::preds`), which package alone needs a path is worked out only when something under one changed, and each path is named once per reading (`PackageNames`): 118 ms on the Mac, 110 ms on the VM; `bench` times history and insights apart. `compare` lists the generations without what each changed (`history::generations`) |
-| memory at 100k paths | < 50 MiB | First reading: 39.8 MiB peak on Linux, sharing map included; heap peak 32.7 MiB. **Missed during a refresh**: the reading on screen is kept until the new one is in, and with both held the peak is 82 MiB (Linux, `r` four times). Once a refresh is in, the app gives back what the reading before took (glibc keeps it otherwise): 39 MiB after four refreshes, where it had grown to 84. The Mac's peak RSS swings 43–55 MiB between identical runs (its allocator), so the budget is judged on Linux and on heap |
+| engine at 100k paths | < 300 ms | 2026-12-17: database read 115–120 ms + analysis 27–34 ms; the sharing map (TUI: after the first frame) 21–27 ms. The analysis was 68–84 ms and the sharing map 110 ms while each walked the graph once per root: both now walk it for 64 roots at a time (`graph::reach_many`), and the dominator passes stop after one where the graph has no cycle. Before its first frame with data the app also works out history and insights, the cleanup's groups and the projects. With 100 system generations of as many releases and 200 projects, insights, groups and projects took 38, 78 and 159 ms on the Mac one after another (the bench), 197 ms side by side. Now what a group of one generation, or a project whose links are all one root's, frees is taken from the analysis (what that root dominates) rather than walked again, and insights ask the cleanup for its choices once: 5–6, 2 and 4–6 ms (2026-12-17). A query once the store is read: the explorer is ready in 4–35 µs (it shares the snapshot's reversed references; it reversed them itself in 1.7 ms), what the biggest root needs takes 10–15 ms, why the most used path is here 9–10 ms, and every route from the biggest root to it (787 billion routes, `why --all`) 5–8 ms. **Missed, 2026-12-12 to 12-16**: listing what changed underneath each generation (as diff-closures does) took history to 1.5 s, reversing the whole graph twice per generation and naming every path of both closures afresh each time. Now the graph is reversed once per reading (`Snapshot::preds`), which package alone needs a path is worked out only when something under one changed, and each path is named once per reading (`PackageNames`): 118 ms on the Mac, 110 ms on the VM; `bench` times history and insights apart. `compare` lists the generations without what each changed (`history::generations`) |
+| memory at 100k paths | < 50 MiB | First reading: 39.8 MiB peak on Linux, sharing map included; heap peak 32.7 MiB, 33.6 MiB since the sharing map walks 64 roots at a time (2026-12-17, the bench on the Mac). **Missed during a refresh**: the reading on screen is kept until the new one is in, and with both held the peak is 82 MiB (Linux, `r` four times). Once a refresh is in, the app gives back what the reading before took (glibc keeps it otherwise): 39 MiB after four refreshes, where it had grown to 84. The Mac's peak RSS swings 43–55 MiB between identical runs (its allocator), so the budget is judged on Linux and on heap |
 | first frame | < 100 ms | immediate; data fills in when Nix lists roots (40 ms on the VM, ~300 ms on the Mac, Nix's own time) |
 | idle CPU | 0% | 0.12 s CPU over 15 s, almost all of it the initial load |
 | binary | < 5 MiB | 4.7 MiB (Linux, the package; it was 1.4 MiB when the app was a fraction of what it is). Most of it is the bundled SQLite, Rust's standard library and our own code; no dependency is big. Built for size, it would be 28% smaller (`opt-level = "s"`) but analysis 27% and history 48% slower, or 36% smaller (`"z"`) and two to three times slower (2026-12-16, the 100k bench): speed stays the point, so `opt-level = 3` stays |
