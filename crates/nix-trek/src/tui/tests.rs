@@ -3275,7 +3275,7 @@ fn e_is_offered_only_where_it_opens_or_closes() {
     let mut a = app();
     a.config = Some(trek_core::installed::Config::File);
     press(&mut a, KeyCode::Char('5'));
-    a.yours.read = Some(std::sync::Arc::new(trek_core::config::sample()));
+    a.yours.read = Some(std::sync::Arc::new(config_with_much()));
     a.rebuild_rows();
     let has_e = |a: &App| keys::page_keys(a, 137, true).iter().any(|k| k.key == "e");
     assert!(has_e(&a));
@@ -5219,4 +5219,23 @@ fn keys_that_do_nothing_here_say_where_they_work() {
     press(&mut a, KeyCode::Enter);
     let u = said(&mut a, 'u');
     assert!(u.contains("list of nixpkgs"), "{u}");
+}
+
+#[test]
+fn e_is_offered_only_where_something_opens() {
+    let has_e = |a: &App| keys::page_keys(a, 320, true).iter().any(|k| k.key == "e");
+    let mut a = app();
+    a.config = Some(trek_core::installed::Config::File);
+    press(&mut a, KeyCode::Char('5'));
+    // A config of three settings, none under a heading or a long list.
+    a.on_msg(app::Msg::Settings(Box::new(
+        Ok(trek_core::config::sample()),
+    )));
+    assert!(!a.yours.has_folds());
+    assert!(!has_e(&a));
+    press(&mut a, KeyCode::Char('e'));
+    let said = a.toast.take().map(|(s, _)| s).unwrap_or_default();
+    assert_eq!(said, "nothing here opens or closes");
+    a.on_msg(app::Msg::Settings(Box::new(Ok(config_with_much()))));
+    assert!(has_e(&a));
 }

@@ -178,7 +178,7 @@ pub fn page_keys(app: &App, width: u16, every: bool) -> Vec<Key> {
             );
         }
         // Under a filter, everything that matches is open already.
-        View::Config if app.yours.read.is_some() && !app.filtered() => {
+        View::Config if app.yours.has_folds() && !app.filtered() => {
             let bar = match app.yours.all_open() {
                 true => "close all",
                 false => "open all",

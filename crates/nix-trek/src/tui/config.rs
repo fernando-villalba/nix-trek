@@ -103,6 +103,11 @@ impl Page {
         out
     }
 
+    /// Whether anything opens: a heading, or a long list.
+    pub fn has_folds(&self) -> bool {
+        !self.foldable().is_empty()
+    }
+
     /// Whether everything that opens is open.
     pub fn all_open(&self) -> bool {
         let all = self.foldable();
@@ -386,6 +391,7 @@ impl App {
             true if self.filtered() => {
                 Some("under a filter all that matches is open: esc clears it".into())
             }
+            true if !self.yours.has_folds() => Some("nothing here opens or closes".into()),
             true => None,
             false => Some(match config {
                 Some(i) => format!("e opens every heading, on the config page: {}", i + 1),
