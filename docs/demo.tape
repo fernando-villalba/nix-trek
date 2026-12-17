@@ -26,7 +26,7 @@
 Output "/tmp/nixtrekdemo/raw.mp4"
 Set Shell bash
 Set FontFamily "JetBrains Mono"
-Set FontSize 30
+Set FontSize 24
 Set Width 2560
 Set Height 1344
 Set Padding 32
@@ -44,13 +44,18 @@ Show
 Sleep 2.2s
 Camera 0.25 0.2 1.9
 Sleep 2.6s
+
+Caption "How each generation grew, and what your config brings onto the disk"
+Camera 0.25 0.52 1.9
+Sleep 2.8s
+Camera 0.74 0.84 1.9
+Sleep 2.6s
 Camera wide
 Sleep 0.8s
 
 Caption "What's installed, who asked for it, and why it's still here"
 Key "2"
 Type "2" Sleep 1s
-Down Sleep 0.3s
 Down Sleep 0.3s
 Down Sleep 0.5s
 Camera 0.25 0.30 2.1
