@@ -25,7 +25,8 @@ impl Lists {
             let (Some(path), Some(list)) = (a.attrpath(), a.value().and_then(list_in)) else {
                 continue;
             };
-            let Some(last) = path.attrs().last() else {
+            // As Nix names it: `"systemPackages"` is `systemPackages`.
+            let Some(last) = names_of(&path).pop() else {
                 continue;
             };
             let at = line_of(a.syntax().text_range().start().into());
@@ -33,7 +34,7 @@ impl Lists {
                 .items()
                 .map(|i| line_of(i.syntax().text_range().start().into()))
                 .collect();
-            out.insert((at, last.syntax().text().to_string()), lines);
+            out.insert((at, last), lines);
         }
         Lists(out)
     }
@@ -436,6 +437,9 @@ mod tests {
         // After letters wider than a byte.
         assert_eq!(l.lines(13, "e", 2), Some(vec![13, 14]));
         assert_eq!(Lists::of("not nix (").lines(1, "x", 1), None);
+        // A name in quotes goes by the name Nix gives it.
+        let quoted = Lists::of("{\n  environment.\"systemPackages\" = [\n    vim\n  ];\n}\n");
+        assert_eq!(quoted.lines(2, "systemPackages", 1), Some(vec![3]));
     }
 
     #[test]
