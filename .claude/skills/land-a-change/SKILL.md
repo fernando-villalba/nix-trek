@@ -133,6 +133,12 @@ Mac (paths, the store's database, process handling), offer to run it
 (`gh workflow run macos.yml`) rather than doing it unasked, and say when
 macOS wasn't checked.
 
+Each job keeps cargo's downloads and compiled dependencies between runs
+(`Swatinem/rust-cache`, saved only by runs on `main`). A run after
+`Cargo.lock` or the toolchain changed has no cache and builds everything,
+about ten minutes: slow, not stuck. The sandboxed `nix build` step always
+builds from scratch; that cache can't help it.
+
 ## 7. Tell the user
 
 Lead with what changed for them, then what was checked (and what wasn't),

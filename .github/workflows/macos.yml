@@ -22,6 +22,13 @@ jobs:
       - uses: cachix/install-nix-action@v31
         with:
           github_access_token: ${{ secrets.GITHUB_TOKEN }}
+      # Cargo's downloads and compiled dependencies, from the last Mac run:
+      # without them every run builds them all again. cargo and rustc come
+      # from the dev shell, so the cache asks them through it.
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          cmd-format: nix develop -c {0}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: scripts/check.sh --quick
       - run: nix build --print-build-logs .#default
       - run: ./result/bin/nix-trek --version

@@ -22,13 +22,24 @@ jobs:
     # red whatever continue-on-error says, so a red mark here would no
     # longer mean broken code.
     runs-on: ubuntu-latest
-    # About ten minutes; a hung test would otherwise hold a runner six hours.
+    # About ten minutes without the cache below; a hung test would
+    # otherwise hold a runner six hours.
     timeout-minutes: 45
+    # The dev shell builds into ~/.cache on Linux; the cache keeps ./target.
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
     steps:
       - uses: actions/checkout@v4
       - uses: cachix/install-nix-action@v31
         with:
           github_access_token: ${{ secrets.GITHUB_TOKEN }}
+      # Cargo's downloads and compiled dependencies, from the last run on
+      # main: without them every run builds them all again. cargo and rustc
+      # come from the dev shell, so the cache asks them through it.
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          cmd-format: nix develop -c {0}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # The flake for every platform, fmt, clippy -D warnings, shellcheck,
       # unit and render tests: the same as a contributor runs before a commit.
       - run: scripts/check.sh --quick
@@ -41,10 +52,20 @@ jobs:
     # garbage set must equal `nix-store --gc --print-dead`.
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # The dev shell builds into ~/.cache on Linux; the cache keeps ./target.
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
     steps:
       - uses: actions/checkout@v4
       - uses: cachix/install-nix-action@v31
         with:
           github_access_token: ${{ secrets.GITHUB_TOKEN }}
+      # Cargo's downloads and compiled dependencies, from the last run on
+      # main: without them every run builds them all again. cargo and rustc
+      # come from the dev shell, so the cache asks them through it.
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          cmd-format: nix develop -c {0}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: nix develop --command cargo test --release -p trek-core --test live_store -- --ignored
       - run: nix develop --command cargo test --release -p nix-trek --test live_cli -- --ignored
