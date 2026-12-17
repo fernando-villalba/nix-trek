@@ -619,12 +619,17 @@ fn unasked(said: &str) -> Option<String> {
         );
     }
     // After its retries; one that worked in the end says nothing more.
-    let mut caches: Vec<&str> = said
+    let mut caches: Vec<&str> = Vec::new();
+    let failed = said
         .lines()
         .filter_map(|l| l.strip_prefix("warning: unable to download '"))
-        .filter_map(|l| l.split_once('\'')?.0.strip_suffix("/nix-cache-info"))
-        .collect();
-    caches.dedup();
+        .filter_map(|l| l.split_once('\'')?.0.strip_suffix("/nix-cache-info"));
+    // Each once, though Nix may say them in turn.
+    for cache in failed {
+        if !caches.contains(&cache) {
+            caches.push(cache);
+        }
+    }
     (!caches.is_empty()).then(|| {
         format!(
             "Nix couldn't reach {}, so it can't tell what is ready-made there",
@@ -861,6 +866,17 @@ mod tests {
         let hiccup = "warning: error: unable to download 'https://cache.nixos.org/nix-cache-info': \
                       timeout; retrying in 305 ms\nthis path will be fetched (1 MiB download):\n";
         assert_eq!(unasked(hiccup), None);
+        // Two caches down, said in turn: each named once.
+        let gone = |c: &str| format!("warning: unable to download '{c}/nix-cache-info': timeout\n");
+        let (a, b) = ("https://a.example", "https://b.example");
+        let turns = [gone(a), gone(b), gone(a)].concat();
+        assert_eq!(
+            unasked(&turns).as_deref(),
+            Some(
+                "Nix couldn't reach https://a.example, https://b.example, so it can't tell what \
+                 is ready-made there"
+            )
+        );
     }
 
     #[test]
