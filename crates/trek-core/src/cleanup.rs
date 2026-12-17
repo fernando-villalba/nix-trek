@@ -1151,9 +1151,9 @@ impl Job {
         // are async-signal-safe.
         unsafe {
             cmd.pre_exec(move || {
-                signal(SIGINT, SIG_IGN);
+                libc::signal(libc::SIGINT, libc::SIG_IGN);
                 if alone {
-                    setpgid(0, 0);
+                    libc::setpgid(0, 0);
                 }
                 Ok(())
             })
@@ -1218,14 +1218,6 @@ impl Job {
             Err(e) => Err(e.to_string()),
         }
     }
-}
-
-const SIGINT: i32 = 2;
-const SIG_IGN: usize = 1;
-
-unsafe extern "C" {
-    fn signal(signum: i32, handler: usize) -> usize;
-    fn setpgid(pid: i32, pgid: i32) -> i32;
 }
 
 /// The links a step removes that are still there. Anything else there by
