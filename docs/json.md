@@ -157,7 +157,7 @@ frees).
       "frees_alone_bytes": 137363456, "frees_alone_paths": 67,
       "recipes_bytes": 2310000, "recipes_paths": 312,
       "closure_bytes": 1181116006, "closure_paths": 555, "with_others_bytes": 1043752550,
-      "held_elsewhere": false,
+      "held_elsewhere": false, "frees_nothing": null,
       "also": [],
       "links": [
         {"link": "/nix/var/nix/profiles/system-3-link", "target": "/nix/store/w27g…",
@@ -182,6 +182,7 @@ frees).
 | `unresolved` | roots whose target isn't in the store: a running program's (`running_program`) is something Nix is building or fetching right now; any other is a stale link |
 | `with_others_bytes` | of `closure_bytes`, what other roots keep too, so removing this one doesn't free it |
 | `held_elsewhere` | another root also keeps the target, so these links free nothing |
+| `frees_nothing` | with `held_elsewhere`, why, in the words the app and the text use: `frees nothing: the system generations keep it too`, `frees nothing alone: another root points at it too`; `null` when it frees something |
 | `also` | the other holders at the same `target`, of other kinds: `{"category": "build_results", "description": "build result ~/result"}`. While one stands, removing this one frees nothing; what removing them all frees is their group in `together`. Empty when it is the only one |
 | `links[].kind` | `system_generation`, `current_system`, `booted_system`, `profile_generation`, `channels_generation`, `home_manager_generation`, `current_home` (Home Manager's own root for the generation in use), `build_result`, `dev_shell`, `running_program`, `nix_cache`, `other` |
 | `links[].generation`, `links[].profile` | for a generation's link: its number, and for a profile's or channels' generation, which profile, in words: `your profile`, `root's channels`, `default (system-wide)`, or its folder (`~/dev/profile`) |
@@ -888,7 +889,7 @@ $ nix-trek roots | sort -n | tail -3
 Fields: frees-alone bytes, closure bytes, category, target, description,
 what other roots keep too of its closure (bytes, "with others"), and of
 what it frees alone, its recipes (`recipes_bytes`, then how many:
-`recipes_paths`).
+`recipes_paths`), and `frees_nothing` (empty when it frees something).
 
 `nix-trek installed` piped: group kind, then the package's fields in the
 JSON's order: name, version, path, bytes (its own paths), takes_bytes
@@ -965,7 +966,7 @@ and stderr says why (with `--watch` too, with each such reading).
 `nix-trek why` piped: `path`, `name`, `size_bytes`, `garbage`, then
 `kept_by`, `held_directly_by` and `route_from` lines (a root: target,
 category, description, frees_alone_bytes, recipes_bytes, closure_bytes,
-recipes_paths),
+recipes_paths, frees_nothing),
 after each `kept_by` its `kept_by_also` lines (target, category,
 description: the other roots at its target),
 `shortest_route` and `direct_users` lines (path, name, size_bytes), and

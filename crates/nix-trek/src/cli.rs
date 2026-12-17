@@ -158,6 +158,7 @@ fn holder_cols(h: &report::HolderDoc) -> Vec<String> {
         h.recipes_bytes.to_string(),
         h.closure_bytes.to_string(),
         h.recipes_paths.to_string(),
+        h.frees_nothing.clone().unwrap_or_default(),
     ]
 }
 
@@ -539,7 +540,7 @@ pub fn roots(l: &Loaded, p: &Painter, plain: bool) -> String {
         for (i, h) in a.holders.iter().enumerate() {
             let _ = writeln!(
                 o,
-                "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
                 h.frees_alone_bytes,
                 h.closure_bytes,
                 col(&h.category),
@@ -547,7 +548,8 @@ pub fn roots(l: &Loaded, p: &Painter, plain: bool) -> String {
                 report::describe_holder(l, i),
                 h.shares_bytes,
                 h.recipes_bytes,
-                h.recipes
+                h.recipes,
+                report::holder_frees_nothing(l, i).unwrap_or_default()
             );
         }
         return o;
@@ -623,9 +625,8 @@ pub fn roots(l: &Loaded, p: &Painter, plain: bool) -> String {
                     Token::Muted,
                     format!("  same path as {}", trek_core::format::and_list(&who)),
                 )
-            } else if h.held_elsewhere {
+            } else if let Some(why) = report::holder_frees_nothing(l, i) {
                 // As the app's frees page: what keeps it instead.
-                let why = report::frees_nothing(l, Some(i));
                 p.paint(Token::Muted, format!("  {why}"))
             } else if h.roots.len() > 1 {
                 p.paint(
@@ -3491,10 +3492,10 @@ mod tests {
         assert!(line.contains(" of it 1 recipe"), "{line}");
         let piped = roots(&l, &p, true);
         let line = piped.lines().find(|x| x.contains(&desc)).unwrap();
-        assert!(line.ends_with("\t1"), "{line}");
-        assert_eq!(line.split('\t').count(), 8, "{line}");
+        assert!(line.contains("\t1\t"), "{line}");
+        assert_eq!(line.split('\t').count(), 9, "{line}");
         let doc = report::holder_doc(&l, h);
-        assert_eq!(holder_cols(&doc).last().unwrap(), "1");
+        assert_eq!(holder_cols(&doc)[6], "1");
     }
 
     #[test]
@@ -3523,6 +3524,25 @@ mod tests {
             line.ends_with("frees nothing: the system generations keep it too"),
             "{s}"
         );
+        // Piped and in JSON, the same words, at the line's end.
+        let piped = super::roots(&l, &p, true);
+        let line = piped.lines().find(|l| l.contains("ff/result")).unwrap();
+        assert!(
+            line.ends_with("\tfrees nothing: the system generations keep it too"),
+            "{line}"
+        );
+        let doc = report::roots_doc(&l);
+        let h = doc
+            .holders
+            .iter()
+            .find(|h| h.description.contains("ff/result"));
+        let why = h.unwrap().frees_nothing.as_deref();
+        assert_eq!(
+            why,
+            Some("frees nothing: the system generations keep it too")
+        );
+        let frees = doc.holders.iter().find(|h| !h.held_elsewhere).unwrap();
+        assert_eq!(frees.frees_nothing, None);
     }
 
     #[test]

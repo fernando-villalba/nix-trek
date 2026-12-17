@@ -375,6 +375,9 @@ pub struct HolderDoc {
     pub with_others_bytes: u64,
     /// Another root also keeps the target, so these links free nothing.
     pub held_elsewhere: bool,
+    /// When `held_elsewhere`, why it frees nothing, in a line (`frees_nothing`):
+    /// "frees nothing: the system generations keep it too". `None` otherwise.
+    pub frees_nothing: Option<String>,
     /// The other roots at its very target, each with its kind and
     /// described: "build result ~/result". While one stands, removing this
     /// frees nothing. Empty when it is the only one.
@@ -411,6 +414,7 @@ pub fn holder_doc(l: &Loaded, i: usize) -> HolderDoc {
         closure_paths: h.closure_paths,
         with_others_bytes: h.shares_bytes,
         held_elsewhere: h.held_elsewhere,
+        frees_nothing: holder_frees_nothing(l, i),
         also: also_links(l, i),
         links,
     }
@@ -566,6 +570,14 @@ pub fn frees_nothing(l: &Loaded, h: Option<usize>) -> String {
         true => "frees nothing: other roots of its kind keep it too".into(),
         false => format!("frees nothing: {} keep it too", kinds_words(&others)),
     }
+}
+
+/// A root's `frees_nothing`, when another root keeps its target too and
+/// removing it alone frees nothing; `None` when it frees something.
+pub fn holder_frees_nothing(l: &Loaded, i: usize) -> Option<String> {
+    l.analysis.holders[i]
+        .held_elsewhere
+        .then(|| frees_nothing(l, Some(i)))
 }
 
 /// The root a path is named by when roots point at it: of a generation
