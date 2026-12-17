@@ -36,7 +36,9 @@ one, and say which ones it touches:
 - shape for kind, colour for state, and it still works without colour;
 - nothing blank at any size, words cut at a word;
 - nothing left out that Nix would show;
-- the same in the app, the CLI's text, piped lines and JSON.
+- the same in the app, the CLI's text, piped lines and JSON;
+- read-only until a key says otherwise, and every command shown first;
+- within the speed budgets (DESIGN.md section 11).
 
 Explain it simply first (three sentences), then the mockup, then what it
 fixes. Offer one recommendation, not a menu. **Wait for the user's

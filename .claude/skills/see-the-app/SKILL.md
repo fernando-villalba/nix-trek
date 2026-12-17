@@ -39,8 +39,13 @@ use all three; a change that only works in true colour isn't done.
 
 **Before and after.** For a visible change, take the same shots of the
 code before it, so the user (and you) can compare: a worktree at `HEAD`
-(`git worktree add /tmp/before HEAD`, then `scripts/shots.sh` from there),
-or `git stash` the change if nothing else is in the tree.
+(`git worktree add /tmp/before HEAD`, then `scripts/shots.sh` from there).
+Not `git stash`: its stack is shared with every other worktree and
+session, and a pop can take someone else's work.
+
+Files are named after the keys (`""` is `home`, `/` becomes `_`), with
+`-256` or `-nocolor` added for those terminals, so a second run with
+other keys or colours doesn't overwrite the first.
 
 ## Keys
 

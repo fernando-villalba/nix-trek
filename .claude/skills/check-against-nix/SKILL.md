@@ -35,7 +35,7 @@ truth was 954 MiB, a size line that said −43 MiB where the system grew
 | what an update really adds after cleanup | build it in the VM and measure (below) |
 | what a cleanup frees | the dead set after removing the roots, from `--print-dead`, summed with `path-info` |
 
-`crates/trek-core/tests/live_*.rs` are these comparisons as tests (run by
+`crates/*/tests/live_*.rs` are these comparisons as tests (run by
 `scripts/check.sh`). When you add a new kind of number, add a live test
 beside them if Nix can answer the same question.
 
@@ -47,6 +47,7 @@ generation number. Hide the root from gc instead, ask, and put it back:
 
 ```sh
 nix-store --gc --print-dead | sort > /tmp/before    # twice, until it's stable
+mkdir -p /tmp/held
 mv /nix/var/nix/profiles/system-3-link /tmp/held/   # out of gc's sight (sudo for the system's)
 nix-store --gc --print-dead | sort > /tmp/after
 mv /tmp/held/system-3-link /nix/var/nix/profiles/   # back, same date and owner
@@ -76,8 +77,8 @@ and compare:
    scripts/vm.sh --no-shell scripts/sweep.sh "$since" --delete   # deletes it
    ```
 
-   It deletes only paths nothing keeps that were registered after
-   `$since`, in one `nix-store --delete` (split calls can delete nothing,
+   It deletes only paths nothing keeps that were registered at or
+   after `$since`, in one `nix-store --delete` (split calls can delete nothing,
    as a path still needed by another call's paths is refused).
 
 **Never run a full gc or `nix-collect-garbage` in the VM**, and never
