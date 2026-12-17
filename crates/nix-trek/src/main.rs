@@ -1016,8 +1016,9 @@ fn not_found(q: &str) -> String {
     }
     let base = q.trim_end_matches('/').rsplit('/').next().unwrap_or("");
     let (name, what) = match q.starts_with(trek_core::store::STORE_DIR) {
+        // Named by its package, not by the file inside it.
         true => (
-            trek_core::store::name_of(base),
+            trek_core::store::name_of(trek_core::store::base_name_of(q)),
             "isn't in your store (gone, or never here)",
         ),
         false => (base, "isn't in your store, nor a link into it"),
@@ -1669,6 +1670,9 @@ mod tests {
         assert!(not_found("hello").ends_with("nix-trek find hello"));
         let gone = not_found("/nix/store/zapnsdffrbxffy1w9g9k36672hl6qdg7-hello-2.12");
         assert!(gone.ends_with("nix-trek find hello-2.12"), "{gone}");
+        // A file inside one is named by the package, not the file.
+        let inside = not_found("/nix/store/zapnsdffrbxffy1w9g9k36672hl6qdg7-foo-1.0/bin/x");
+        assert!(inside.ends_with("nix-trek find foo-1.0"), "{inside}");
         for store in ["/nix/store", "/nix/store/"] {
             let m = not_found(store);
             assert!(!m.contains("find"), "{m}");
