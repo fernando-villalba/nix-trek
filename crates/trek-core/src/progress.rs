@@ -43,12 +43,6 @@ impl Progress {
         (s.phase, s.since.elapsed().as_secs())
     }
 
-    /// For tests elsewhere: as if Nix had said so.
-    #[doc(hidden)]
-    pub fn set_for_test(&self, phase: Phase) {
-        self.set(phase);
-    }
-
     pub(crate) fn set(&self, phase: Phase) {
         let mut s = self.0.lock().unwrap_or_else(|e| e.into_inner());
         // Seconds count from when the phase began, not from each update.
@@ -57,6 +51,71 @@ impl Progress {
         }
         s.phase = phase;
     }
+}
+
+/// What reading another nixpkgs may download: its source, compressed
+/// (about 32 MB from channels.nixos.org, 44 MB from GitHub). In MiB, as
+/// every other size: one unit family.
+pub const NIXPKGS_DOWNLOAD: &str = "43 MiB";
+const NIXPKGS_BYTES: u64 = 43 << 20;
+
+/// How reading a preview's target is going, in words, longest first (the
+/// app takes what fits; the CLI the first): a bar while it downloads,
+/// measured against what the server says it will send (or, when it
+/// doesn't say, about what nixpkgs is), then for how long Nix has been
+/// reading, which it can't say more of.
+pub fn notes(progress: Option<&Progress>, kind: crate::update::Kind) -> Vec<String> {
+    use crate::format::bytes;
+    use crate::update::Kind;
+    let (phase, secs) = progress.map_or((Phase::Reading, 0), Progress::now);
+    let secs = match secs {
+        0..2 => String::new(),
+        s => format!(" {s} s"),
+    };
+    match phase {
+        Phase::Downloading { done, total } => {
+            let (part, of) = match total {
+                Some(t) => (
+                    done as f64 / t.max(1) as f64,
+                    format!("{} of {}", bytes(done), bytes(t)),
+                ),
+                // Past what it was thought to be: only how much so far.
+                None if done >= NIXPKGS_BYTES => (0.95, bytes(done)),
+                None => (
+                    (done as f64 / NIXPKGS_BYTES as f64).min(0.95),
+                    format!("{} of about {}", bytes(done), bytes(NIXPKGS_BYTES)),
+                ),
+            };
+            let bar = bar(part, 10);
+            let what = match kind {
+                Kind::Flake => "your inputs",
+                _ => "nixpkgs",
+            };
+            vec![
+                format!("downloading {what}  {bar}  {of}"),
+                format!("{bar}  {of}"),
+                of,
+            ]
+        }
+        Phase::Reading if kind == Kind::Rebuild => vec![
+            format!("reading your config…{secs}"),
+            format!("reading…{secs}"),
+        ],
+        Phase::Reading => vec![
+            format!("reading your config against it…{secs}"),
+            format!("reading…{secs}"),
+        ],
+        Phase::Waiting if kind == Kind::Rebuild => vec![format!("reading your config…{secs}")],
+        Phase::Waiting if kind == Kind::Flake => vec![format!("getting your inputs…{secs}")],
+        Phase::Waiting => vec![format!("getting that nixpkgs…{secs}")],
+    }
+}
+
+/// A bar `width` cells long, `part` (0 to 1) of it filled.
+fn bar(part: f64, width: usize) -> String {
+    // Full only when it is: rounded down.
+    let filled = ((part.clamp(0.0, 1.0) * width as f64).floor() as usize).min(width);
+    format!("{}{}", "█".repeat(filled), "░".repeat(width - filled))
 }
 
 /// Runs `cmd` (a `nix` command), following what it downloads in
@@ -203,6 +262,51 @@ mod tests {
             error_of("warning: plain").as_deref(),
             Some("warning: plain")
         );
+    }
+
+    #[test]
+    fn a_download_shows_a_bar_then_reading_shows_seconds() {
+        use crate::update::Kind;
+        let p = Progress::default();
+        assert_eq!(
+            notes(None, Kind::Latest)[0],
+            "reading your config against it…"
+        );
+        p.set(Phase::Downloading {
+            done: 16_000_000,
+            total: Some(32_000_000),
+        });
+        let said = notes(Some(&p), Kind::Latest);
+        assert!(
+            said[0].starts_with("downloading nixpkgs  █████░░░░░  "),
+            "{said:?}"
+        );
+        assert!(said[0].contains(" of "), "{said:?}");
+        // Not said how much: measured against what nixpkgs is, and never
+        // full until it's done.
+        p.set(Phase::Downloading {
+            done: 90_000_000,
+            total: None,
+        });
+        let said = notes(Some(&p), Kind::Latest);
+        assert!(said[0].contains("█████████░  85.8 MiB"), "{said:?}");
+        p.set(Phase::Downloading {
+            done: 10 << 20,
+            total: None,
+        });
+        let said = notes(Some(&p), Kind::Latest);
+        assert!(
+            said[0].contains("██░░░░░░░░  10.0 MiB of about 43"),
+            "{said:?}"
+        );
+        p.set(Phase::Reading);
+        assert_eq!(
+            notes(Some(&p), Kind::Latest)[0],
+            "reading your config against it…"
+        );
+        assert_eq!(notes(None, Kind::Rebuild)[0], "reading your config…");
+        assert_eq!(bar(0.0, 4), "░░░░");
+        assert_eq!(bar(1.5, 4), "████");
     }
 
     #[test]

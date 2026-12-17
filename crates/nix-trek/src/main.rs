@@ -1192,8 +1192,8 @@ fn preview(run: &Run, kind: Kind, cost: bool) -> ExitCode {
         std::thread::scope(|s| {
             let read = s.spawn(|| update::preview_with(&config, &check, t, &progress));
             while !read.is_finished() {
-                let notes = tui::progress_notes(Some(&progress), t.kind);
-                if let Some((note, _)) = notes.first() {
+                let notes = trek_core::progress::notes(Some(&progress), t.kind);
+                if let Some(note) = notes.first() {
                     run.progress(note);
                 }
                 std::thread::sleep(std::time::Duration::from_millis(200));

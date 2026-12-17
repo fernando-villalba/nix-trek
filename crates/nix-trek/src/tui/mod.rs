@@ -22,8 +22,6 @@ mod treemap;
 mod ui;
 mod update;
 
-pub(crate) use update::progress_notes;
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
