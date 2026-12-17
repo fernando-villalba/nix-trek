@@ -576,7 +576,7 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         Cmd::Version => {
-            say(&format!("nix-trek {}\n", report::VERSION));
+            say(&version(args.json));
             return ExitCode::SUCCESS;
         }
         _ => {}
@@ -719,6 +719,32 @@ fn your_config(run: &Run) -> ExitCode {
             let e = format!("couldn't read your config: {e}");
             fail_with(run.json, "config", &e, extra, 1)
         }
+    }
+}
+
+/// `--version --json`: a document's header, and nothing else.
+#[derive(serde::Serialize)]
+struct VersionDoc {
+    schema: u32,
+    nix_trek_version: &'static str,
+    generated_at: u64,
+}
+
+/// What `--version` prints: a line, or with `--json` a document.
+fn version(json: bool) -> String {
+    match json {
+        true => {
+            let doc = VersionDoc {
+                schema: report::SCHEMA,
+                nix_trek_version: report::VERSION,
+                generated_at: trek_core::load::now(),
+            };
+            format!(
+                "{}\n",
+                serde_json::to_string_pretty(&doc).expect("serialisable")
+            )
+        }
+        false => format!("nix-trek {}\n", report::VERSION),
     }
 }
 
@@ -1693,6 +1719,16 @@ mod tests {
             serde_json::to_string(&error).unwrap(),
             r#"{"schema":1,"error":{"kind":"ambiguous","message":"two","matches":["a","b"]}}"#
         );
+    }
+
+    #[test]
+    fn the_version_is_a_document_with_json() {
+        assert_eq!(version(false), format!("nix-trek {}\n", report::VERSION));
+        let doc: serde_json::Value = serde_json::from_str(&version(true)).unwrap();
+        assert_eq!(doc["schema"], report::SCHEMA);
+        assert_eq!(doc["nix_trek_version"], report::VERSION);
+        assert!(doc["generated_at"].as_u64().unwrap() > 0);
+        assert!(version(true).starts_with("{\n  \"schema\""));
     }
 
     #[test]

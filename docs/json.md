@@ -1,7 +1,9 @@
 # JSON output
 
-Every command but `--help` and `--version` takes `--json`. The documents
-are a public contract for scripts, agents and desktop widgets.
+Every command but `--help` takes `--json`. The documents are a public
+contract for scripts, agents and desktop widgets. `--version --json` is
+the header alone: `{"schema": 1, "nix_trek_version": "0.1.0",
+"generated_at": 1796899696}`.
 
 ## The rules
 
