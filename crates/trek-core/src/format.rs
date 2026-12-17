@@ -162,18 +162,16 @@ pub fn cut_words(s: &str, max: usize) -> String {
     if s.width() <= max {
         return s.to_string();
     }
-    let mut out = String::new();
-    for word in s.split(' ') {
-        let next = match out.is_empty() {
-            true => word.to_string(),
-            false => format!("{out} {word}"),
-        };
-        if next.width() + 1 > max {
-            break;
-        }
-        out = next;
-    }
-    let out = out.trim_end_matches([',', ':', ';', ' ', '·']).to_string();
+    // Up to the last word that leaves room for the "…".
+    let t = s.trim_start_matches(' ');
+    let end = t
+        .match_indices(' ')
+        .map(|(i, _)| i)
+        .chain([t.len()])
+        .take_while(|&i| t[..i].width() < max)
+        .last()
+        .unwrap_or(0);
+    let out = t[..end].trim_end_matches([',', ':', ';', ' ', '·']);
     match !out.is_empty() && out.width() * 2 >= max {
         true => format!("{out}…"),
         false => ellipsize(s, max),
@@ -188,14 +186,15 @@ pub fn dotted(s: &str, max: usize) -> String {
     if s.width() <= max {
         return s.to_string();
     }
-    let parts: Vec<&str> = s.split('.').collect();
-    for i in 1..parts.len() {
-        let rest = format!("…{}", parts[i..].join("."));
-        if rest.width() <= max {
-            return rest;
-        }
+    // What follows each dot, the longest that fits.
+    match s
+        .match_indices('.')
+        .map(|(i, _)| &s[i + 1..])
+        .find(|rest| rest.width() < max)
+    {
+        Some(rest) => format!("…{rest}"),
+        None => ellipsize(s, max),
     }
-    ellipsize(s, max)
 }
 
 /// "a, b and c"
