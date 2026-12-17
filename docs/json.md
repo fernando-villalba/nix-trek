@@ -100,6 +100,7 @@ add up to `store.bytes`.
 | `provenance.store_source` | `database` (Nix's database, read-only) or `nix_command` (`nix path-info`, slower); `fallback_reason` says why it isn't the database when it was meant to be |
 | `roots.hidden` | roots held by running programs that Nix hides from normal users (`{censored}`). They still count; `--sudo` names them on Linux (on macOS Nix doesn't, even to root, and `limits` says so) |
 | `provenance.*_read_at` | when each source was read. Sources are read in parallel, not atomically; running-program roots go stale fastest |
+| `provenance.roots_elevated` | Nix's list of roots was read with sudo (`--sudo`), so running programs are named where Nix allows it |
 | `warnings[].kind` | `roots_unavailable` (the store's size is right; every kept/garbage number is not), `gc_available`, `reboot_pending` |
 | `limits[].kind` | `hidden_roots`, `slow_mode` (database unusable, read through `nix`), `nix_command_disabled`, `hard_links` (sizes overstate disk use), `no_derivation_outputs`, `settings_unread` |
 
