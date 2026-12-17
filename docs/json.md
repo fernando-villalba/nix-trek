@@ -984,9 +984,7 @@ and stderr says why (with `--watch` too, with each such reading).
 `nix-trek why` piped: `path`, `name`, `size_bytes`, `garbage`, then
 `kept_by`, `held_directly_by` and `route_from` lines (a root: target,
 category, description, frees_alone_bytes, recipes_bytes, closure_bytes,
-recipes_paths, frees_nothing), `itself_heading` and `no_other_root`
-when there are, an `others` line (the indexes, comma-separated) when not
-empty, `others_heading` and `running_heading` when there are,
+recipes_paths, frees_nothing),
 after each `kept_by` its `kept_by_also` lines (target, category,
 description: the other roots at its target),
 `shortest_route` and `direct_users` lines (path, name, size_bytes), and
@@ -994,8 +992,11 @@ description: the other roots at its target),
 there is one, an `all_routes.count` line, an
 `all_routes.count_capped` line, an `all_routes.ending` line each (path,
 name, size_bytes), and an `all_routes.held_by` line each (path, name,
-size_bytes, routes, within, root); last, a `who_asked` line when it's
-known (says, then the origin's kind and fields). `impact` piped: `path`, `name`, `size_bytes`,
+size_bytes, routes, within, root); a `who_asked` line when it's
+known (says, then the origin's kind and fields); last, the layout the
+text has: `itself_heading` and `no_other_root` when there are, an
+`others` line (the indexes, comma-separated) when not empty, and
+`others_heading` and `running_heading` when there are. `impact` piped: `path`, `name`, `size_bytes`,
 `closure_bytes`, `closure_paths`, `came_from` (kind, cache) when it isn't
 a recipe, `nix_name`, `what_it_is`, `added`, `biggest_inside` lines (name,
 bytes), `garbage`, `held_by` and `direct_users` lines as `why` has them,

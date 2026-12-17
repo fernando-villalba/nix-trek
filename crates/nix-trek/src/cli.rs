@@ -2488,27 +2488,6 @@ pub fn why(d: &report::WhyDoc, p: &Painter, plain: bool) -> String {
         if let Some(h) = &d.route_from {
             field(o, "route_from", &holder_cols(h));
         }
-        // How the text lays them out: its headings, and which are others.
-        for (name, v) in [
-            ("itself_heading", &d.itself_heading),
-            ("no_other_root", &d.no_other_root),
-        ] {
-            if let Some(v) = v {
-                field(o, name, &[v]);
-            }
-        }
-        if !d.others.is_empty() {
-            let others: Vec<String> = d.others.iter().map(|i| i.to_string()).collect();
-            field(o, "others", &[others.join(",")]);
-        }
-        for (name, v) in [
-            ("others_heading", &d.others_heading),
-            ("running_heading", &d.running_heading),
-        ] {
-            if let Some(v) = v {
-                field(o, name, &[v]);
-            }
-        }
         for r in &d.shortest_route {
             field(o, "shortest_route", &path_cols(r));
         }
@@ -2542,6 +2521,29 @@ pub fn why(d: &report::WhyDoc, p: &Painter, plain: bool) -> String {
             let mut cols = vec![one_line(&w.says)];
             cols.extend(object_cols(&w.origin));
             field(o, "who_asked", &cols);
+        }
+        // How the text lays them out: its headings, and which are others.
+        // Last, as they came last: a script reading by position keeps its
+        // place.
+        for (name, v) in [
+            ("itself_heading", &d.itself_heading),
+            ("no_other_root", &d.no_other_root),
+        ] {
+            if let Some(v) = v {
+                field(o, name, &[v]);
+            }
+        }
+        if !d.others.is_empty() {
+            let others: Vec<String> = d.others.iter().map(|i| i.to_string()).collect();
+            field(o, "others", &[others.join(",")]);
+        }
+        for (name, v) in [
+            ("others_heading", &d.others_heading),
+            ("running_heading", &d.running_heading),
+        ] {
+            if let Some(v) = v {
+                field(o, name, &[v]);
+            }
         }
         return std::mem::take(o);
     }
@@ -3234,8 +3236,9 @@ mod tests {
         let said = "you asked for it, in hosts/laptop.nix";
         assert_eq!(text.lines().nth(2), Some(said), "{text}");
         let piped = why(&d, &p, true);
+        // After what came before it; the text's layout lines follow.
         assert_eq!(
-            piped.lines().last(),
+            piped.lines().find(|l| l.starts_with("who_asked\t")),
             Some(format!("who_asked\t{said}\tlisted\thosts/laptop.nix").as_str()),
             "{piped}"
         );
