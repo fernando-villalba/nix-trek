@@ -393,9 +393,10 @@ impl Snapshot {
             }
             Ok(_) => {}
         }
-        // Nix keeps the version of its database's layout beside it.
+        // Nix keeps the version of its database's layout beside it. Read as
+        // a file anyone may have put there is: a FIFO isn't waited on.
         let schema_file = db_path.with_file_name("schema");
-        match std::fs::read_to_string(&schema_file) {
+        match read_small_file(&schema_file, 64) {
             Ok(v) if v.trim() == KNOWN_SCHEMA => {}
             Ok(v) => return Err(format!("{db}: unknown Nix database schema {}", v.trim())),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -1072,6 +1073,11 @@ mod tests {
             err(&hosts),
             format!("{}: unknown Nix database schema 7", name(&hosts))
         );
+        // Nor is one waited on that never says.
+        std::fs::remove_file(dir.join("schema")).unwrap();
+        let fifo = std::ffi::CString::new(dir.join("schema").to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+        assert!(err(&hosts).starts_with("cannot read "), "{}", err(&hosts));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
