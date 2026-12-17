@@ -82,7 +82,7 @@ pub fn in_order(s: &crate::store::Snapshot, a: u32, b: u32) -> (u32, u32) {
 pub fn title(s: &crate::store::Snapshot, old: u32, new: u32) -> String {
     let (o, n) = (s.display_name(old), s.display_name(new));
     let ((on, ov), (nn, nv)) = (crate::history::package(o), crate::history::package(n));
-    let hash = |p: u32| s.base_name(p).get(..4).unwrap_or_default().to_string() + "…";
+    let hash = |p: u32| format!("{}…", crate::store::hash_start(s.base_name(p)));
     match () {
         _ if o == n => format!("{o} {} → {}", hash(old), hash(new)),
         _ if on == nn && !ov.is_empty() && !nv.is_empty() => format!("{on} {ov} → {nv}"),

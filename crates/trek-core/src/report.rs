@@ -934,8 +934,7 @@ impl WhyDoc {
                         within: h.within.map(|w| s.display_name(w).to_string()),
                         twin_hash: h
                             .twin
-                            .then(|| s.base_name(h.path).get(..4).map(str::to_string))
-                            .flatten(),
+                            .then(|| crate::store::hash_start(s.base_name(h.path)).to_string()),
                         root: root_at(l, h.path).map(|i| describe_holder(l, i)),
                         routes_words: h.routes_words(),
                     })

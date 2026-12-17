@@ -385,13 +385,10 @@ fn paths_card(app: &App) -> Option<Vec<CardLine<'static>>> {
 }
 
 /// A path, named short enough for the bottom line: "firefox-146.0",
-/// "nix-trek (source) 1a2b…" when another has its name.
+/// "nix-trek (source)  1a2b…" when another has its name.
 pub fn label(s: &trek_core::store::Snapshot, p: u32) -> String {
     let name = trek_core::format::brief(s.display_name(p), 28);
-    match s.twin_hash(p) {
-        Some(h) => format!("{name} {h}…"),
-        None => name,
-    }
+    trek_core::store::twin_label(&name, s.twin_hash(p))
 }
 
 /// The row of the path `d` was pressed on: ⇄ where its indent was.
@@ -437,5 +434,21 @@ mod tests {
         let line = s.lines().find(|l| l.starts_with("differ"));
         let line = line.unwrap_or_default();
         assert!(line.ends_with(&plural(n, "package", "packages")), "{s}");
+    }
+
+    #[test]
+    fn two_of_one_name_are_labelled_as_every_page_labels_them() {
+        use trek_core::store::{RawPath, Snapshot};
+        let raw = |c: char| RawPath {
+            came_from: Default::default(),
+            name: format!("{}-nix-trek-source", c.to_string().repeat(32)),
+            nar_size: 1,
+            registration_time: 0,
+            deriver: None,
+            references: vec![],
+        };
+        let s = Snapshot::from_raw(vec![raw('a'), raw('b')], &[]);
+        let a = s.lookup(&"a".repeat(32)).unwrap();
+        assert_eq!(label(&s, a), "nix-trek-source  aaaa…");
     }
 }

@@ -100,6 +100,27 @@ pub fn name_of(base: &str) -> &str {
     base.get(33..).unwrap_or(base)
 }
 
+/// The start of a base name's hash, which tells two paths of one name
+/// apart: "1a2b" of `1a2b…-firefox-146.0`.
+pub fn hash_start(base: &str) -> &str {
+    base.get(..4).unwrap_or_default()
+}
+
+/// What follows a name to tell it from another of the same name: the start
+/// of its hash, "  1a2b…".
+pub fn hash_tag(hash: &str) -> String {
+    format!("  {hash}…")
+}
+
+/// A name, with the start of its hash after it when it has a twin:
+/// "nix-trek (source)  1a2b…".
+pub fn twin_label(name: &str, hash: Option<&str>) -> String {
+    match hash {
+        Some(h) => format!("{name}{}", hash_tag(h)),
+        None => name.to_string(),
+    }
+}
+
 /// How a path got here, as far as Nix wrote down.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum CameFrom {
@@ -263,8 +284,13 @@ impl Snapshot {
             .get(id as usize)
             .copied()
             .unwrap_or(false)
-            .then(|| self.base_name(id).get(..4))
-            .flatten()
+            .then(|| hash_start(self.base_name(id)))
+            .filter(|h| !h.is_empty())
+    }
+
+    /// `twin_hash` as it follows a name: "  1a2b…".
+    pub fn twin_tag(&self, id: u32) -> Option<String> {
+        self.twin_hash(id).map(hash_tag)
     }
 
     /// Whether `display_name` isn't what Nix calls it.
@@ -976,6 +1002,9 @@ mod tests {
         assert_eq!(s.twin_hash(a), Some("aaaa"));
         assert_eq!(s.twin_hash(b), Some("bbbb"));
         assert_eq!(s.twin_hash(c), None);
+        assert_eq!(s.twin_tag(a).as_deref(), Some("  aaaa…"));
+        assert_eq!(twin_label("vscodium", s.twin_hash(a)), "vscodium  aaaa…");
+        assert_eq!(twin_label("vscodium", s.twin_hash(c)), "vscodium");
         // A new name settles it again.
         s.rename(b, "vscodium (yours)");
         assert_eq!(s.twin_hash(a), None);

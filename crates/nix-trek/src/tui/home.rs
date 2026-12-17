@@ -940,7 +940,7 @@ pub fn label(full: &str) -> String {
 fn with_hash(name: &str, hash: Option<&str>, w: usize) -> String {
     match hash {
         Some(h) => {
-            let tag = format!("  {h}…");
+            let tag = trek_core::store::hash_tag(h);
             match w.checked_sub(tag.width()).filter(|&n| n >= 4) {
                 Some(n) => format!("{}{tag}", trek_core::format::brief(name, n)),
                 None => ellipsize(&format!("{name}{tag}"), w),
