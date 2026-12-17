@@ -95,10 +95,21 @@ impl Sharing {
 
     /// The paths of one group, biggest first.
     pub fn paths(&self, snap: &Snapshot, g: usize) -> Vec<u32> {
+        self.biggest(snap, g, usize::MAX)
+    }
+
+    /// The `n` biggest paths of one group, biggest first: without sorting
+    /// all of a group of thousands to show a few.
+    pub fn biggest(&self, snap: &Snapshot, g: usize, n: usize) -> Vec<u32> {
         let mut v: Vec<u32> = (0..self.group_of.len() as u32)
             .filter(|&p| self.group_of[p as usize] == g as u32)
             .collect();
-        v.sort_by_key(|&p| std::cmp::Reverse(snap.nar_size[p as usize]));
+        let key = |&p: &u32| (std::cmp::Reverse(snap.nar_size[p as usize]), p);
+        if n < v.len() {
+            v.select_nth_unstable_by_key(n, key);
+            v.truncate(n);
+        }
+        v.sort_unstable_by_key(key);
         v
     }
 
@@ -301,6 +312,10 @@ mod tests {
             assert!(hs.len() + usize::from(!run.is_empty()) >= 2);
             assert_eq!(s.find(&hs.to_vec(), !run.is_empty()), Some(i));
             let paths = s.paths(snap, i);
+            for n in 0..=paths.len() + 1 {
+                let some = &paths[..n.min(paths.len())];
+                assert_eq!(s.biggest(snap, i, n), some, "group {i}, {n} biggest");
+            }
             assert_eq!(paths.len() as u32, g.paths);
             assert_eq!(paths[0], g.biggest);
             let b: u64 = paths.iter().map(|&p| snap.nar_size[p as usize]).sum();

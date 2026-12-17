@@ -898,13 +898,7 @@ pub(super) fn group_card<'a>(
             &format!("… and {} more (⏎ lists them)", hs.len() - SHOWN),
         ));
     }
-    push_biggest(
-        t,
-        d,
-        &mut out,
-        &sh.paths(&d.snapshot, g)[..gr.paths.min(5) as usize],
-        w,
-    );
+    push_biggest(t, d, &mut out, &sh.biggest(&d.snapshot, g, 5), w);
     out.push(CardLine::from(""));
     out.push(para(t, "⏎ its roots and paths"));
     out
