@@ -647,6 +647,13 @@ fn no_config(nixos: bool, doing: &str) -> String {
     }
 }
 
+/// Why `installed` has no config to read, when that's worth saying: on
+/// NixOS, it wasn't found (and where to say it is); elsewhere, only when a
+/// flake was named, as it can't be read here.
+fn not_found_config(nixos: bool, flake: &str) -> Option<String> {
+    (nixos || !flake.is_empty()).then(|| no_config(nixos, READING))
+}
+
 fn your_config(run: &Run) -> ExitCode {
     let nixos = std::path::Path::new("/etc/NIXOS").exists();
     let Some(config) = trek_core::installed::find_config(run.settings.get("flake"), nixos) else {
@@ -826,9 +833,8 @@ fn installed(run: &Run, config: bool) -> Result<ExitCode, ExitCode> {
             run.progress("");
             Some(read)
         }
-        // A flake was named, and can't be read here: say so.
-        Some(None) if !l.system.nixos && !flake.is_empty() => Some(Err(no_config(false, READING))),
-        _ => None,
+        Some(None) => not_found_config(l.system.nixos, flake).map(Err),
+        None => None,
     };
     if let Some(Ok(o)) = &config {
         installed::remember(o, &l);
@@ -1598,6 +1604,17 @@ mod tests {
         assert!(no_config(true, READING).contains("--flake"));
         let off = no_config(false, READING);
         assert_eq!(off, "reading a NixOS config works on NixOS only, for now");
+    }
+
+    #[test]
+    fn installed_says_why_it_cant_say_who_asked() {
+        // On NixOS, a config that isn't found is said, with the way out.
+        let nixos = not_found_config(true, "").expect("said");
+        assert!(nixos.contains("--flake"), "{nixos}");
+        // Elsewhere, only a flake that was named.
+        assert_eq!(not_found_config(false, ""), None);
+        let named = not_found_config(false, "~/nixos").expect("said");
+        assert_eq!(named, "reading a NixOS config works on NixOS only, for now");
     }
 
     #[test]
