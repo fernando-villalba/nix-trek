@@ -1433,16 +1433,29 @@ pub fn config(doc: &report::ConfigDoc, p: &Painter, plain: bool) -> String {
             let _ = writeln!(o, "  {}  {value}", pad(&s.name, w));
         }
     }
-    if let Some(e) = c.problem.as_ref().filter(|_| !plain) {
-        let s = format!("\n▲ part of your config can't be read: {e}");
-        let _ = writeln!(o, "{}", p.paint(Token::Warn, s));
+    if plain {
+        return o;
     }
-    for m in c.missing.iter().filter(|_| !plain) {
+    let (problem, missing) = config_notes(c);
+    if let Some(s) = problem {
+        let _ = writeln!(o, "{}", p.paint(Token::Warn, format!("\n▲ {s}")));
+    }
+    for s in missing {
         o.push('\n');
-        let s = format!("not shown: {}", m.describe());
         let _ = writeln!(o, "{}", p.paint(Token::Muted, s));
     }
     o
+}
+
+/// What `config` can't show: why part of it can't be read, and each part
+/// not shown. Below the text; piped, on stderr, as the columns can't say it.
+pub fn config_notes(c: &trek_core::config::YourConfig) -> (Option<String>, Vec<String>) {
+    let problem = (c.problem.as_ref()).map(|e| format!("part of your config can't be read: {e}"));
+    let missing = c
+        .missing
+        .iter()
+        .map(|m| format!("not shown: {}", m.describe()));
+    (problem, missing.collect())
 }
 
 /// What a cleanup would do; `older_than` and `links` are what
@@ -2841,6 +2854,38 @@ mod tests {
         let s = cleanup(&d, Some(30), true, &p, false);
         assert!(!s.contains(": --links"), "{s}");
         assert!(s.contains("but none was made 30 or more days ago"), "{s}");
+    }
+
+    #[test]
+    fn what_config_cant_show_is_said_piped_too() {
+        let mut yours = trek_core::config::sample();
+        yours.problem = Some("flake.nix: syntax error".into());
+        yours.missing = vec![trek_core::config::Missing::FlakeNix];
+        let doc = report::ConfigDoc {
+            schema: 1,
+            nix_trek_version: "0",
+            generated_at: 0,
+            config: yours,
+            flake: None,
+        };
+        let p = Painter {
+            color: false,
+            truecolor: false,
+        };
+        let (problem, missing) = config_notes(&doc.config);
+        let problem = problem.expect("the problem is said");
+        assert_eq!(
+            problem,
+            "part of your config can't be read: flake.nix: syntax error"
+        );
+        assert_eq!(missing, ["not shown: anything set in flake.nix itself"]);
+        // On a terminal, under the settings.
+        let text = config(&doc, &p, false);
+        assert!(text.contains(&format!("▲ {problem}")), "{text}");
+        assert!(text.contains(&missing[0]), "{text}");
+        // Piped, a line each is a setting: main.rs says these on stderr.
+        let piped = config(&doc, &p, true);
+        assert!(!piped.contains("can't be read"), "{piped}");
     }
 
     #[test]

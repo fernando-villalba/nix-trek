@@ -664,6 +664,12 @@ fn your_config(run: &Run) -> ExitCode {
                 config: yours,
             };
             run.print(&doc, || cli::config(&doc, &run.painter, run.plain));
+            if run.plain && !run.json {
+                let (problem, missing) = cli::config_notes(&doc.config);
+                for n in problem.into_iter().chain(missing) {
+                    eprintln!("nix-trek: {n}");
+                }
+            }
             ExitCode::SUCCESS
         }
         Err(e) => {
