@@ -859,17 +859,24 @@ pub fn what_folder_is(dir: &std::path::Path) -> Option<String> {
     }
     // `name = "…"` in a [package] or [project] table, `"name": "…"` in
     // package.json.
-    for (file, key) in [("Cargo.toml", "name"), ("pyproject.toml", "name")] {
+    // The string alone, in either of TOML's quotes, without what follows
+    // it (a comment).
+    fn quoted(v: &str) -> Option<&str> {
+        let q = v.chars().next().filter(|q| matches!(q, '"' | '\''))?;
+        v[1..].split(q).next()
+    }
+    for file in ["Cargo.toml", "pyproject.toml"] {
         let Some(text) = read(file) else { continue };
         let mut table = "";
         for line in text.lines().map(str::trim) {
             if line.starts_with('[') {
                 table = line;
             } else if (table == "[package]" || table == "[project]")
-                && let Some(v) = line.strip_prefix(key).map(str::trim_start)
-                && let Some(v) = v.strip_prefix('=')
+                && let Some(v) = line.strip_prefix("name").map(str::trim_start)
+                && let Some(name) = v.strip_prefix('=').map(str::trim_start)
+                && let Some(name) = quoted(name).and_then(short)
             {
-                return short(v.trim().trim_matches('"'));
+                return Some(name);
             }
         }
     }
@@ -922,6 +929,17 @@ mod source_tests {
         std::fs::create_dir_all(at("rust")).unwrap();
         std::fs::write(at("rust/Cargo.toml"), "[package]\nname = \"ripgrep\"\n").unwrap();
         assert_eq!(what_folder_is(&at("rust")).as_deref(), Some("ripgrep"));
+        // Its name alone, whichever quotes, with a comment after it.
+        std::fs::create_dir_all(at("python")).unwrap();
+        let py = "[project]\nname = 'httpie' # the client\n";
+        std::fs::write(at("python/pyproject.toml"), py).unwrap();
+        assert_eq!(what_folder_is(&at("python")).as_deref(), Some("httpie"));
+        // A name that's empty says nothing: what's in it does.
+        std::fs::write(at("python/pyproject.toml"), "[project]\nname = \"\"\n").unwrap();
+        assert_eq!(
+            what_folder_is(&at("python")).as_deref(),
+            Some("pyproject.toml")
+        );
         // Else its first entries.
         std::fs::create_dir_all(at("plain/src")).unwrap();
         for f in ["a", "b", "c"] {
