@@ -695,8 +695,7 @@ fn group_title(g: &Group) -> String {
     let from = match cleanup::release_day(release) {
         Some((y, m, d)) => {
             let day = format!("{d} {}", MONTHS[m as usize - 1]);
-            // Near enough: it only says whether to name the year.
-            match u64::from(y) == 1970 + now() / 31_556_952 {
+            match u64::from(y) == year_of(now()) {
                 true => day,
                 false => format!("{day} {y}"),
             }
@@ -704,6 +703,20 @@ fn group_title(g: &Group) -> String {
         None => format!("NixOS {release}"),
     };
     format!("packages from {from}")
+}
+
+/// The year (UTC) of a moment in Unix seconds, by the calendar: an
+/// average year's length is a day out either side of New Year.
+fn year_of(secs: u64) -> u64 {
+    // Days since 1 March of year 0, in 400-year eras (Howard Hinnant's
+    // civil_from_days).
+    let z = secs / 86_400 + 719_468;
+    let (era, doe) = (z / 146_097, z % 146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    // From March: the months after December are the next year's.
+    let january_or_february = (5 * doy + 2) / 153 >= 10;
+    era * 400 + yoe + u64::from(january_or_february)
 }
 
 fn all_go(n: usize) -> String {
@@ -1443,6 +1456,19 @@ mod tests {
         let lines = running(&t, &plan, &now, 0, 80, 20);
         let text: String = lines.iter().map(|l| l.to_string() + "\n").collect();
         assert!(text.contains("5,306 of 13,266 paths"), "{text}");
+    }
+
+    #[test]
+    fn the_year_turns_at_new_year() {
+        // 2024-12-31 23:00 and 2025-01-01 00:00 UTC: an average year's
+        // length put the first in 2025.
+        assert_eq!(year_of(1_735_686_000), 2024);
+        assert_eq!(year_of(1_735_689_600), 2025);
+        // 1970-01-01, a leap day, and the day after.
+        assert_eq!(year_of(0), 1970);
+        assert_eq!(year_of(951_782_400), 2000);
+        assert_eq!(year_of(1_709_164_800 + 86_400), 2024);
+        assert_eq!(year_of(4_102_444_800 - 1), 2099);
     }
 
     #[test]
