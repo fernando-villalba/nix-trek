@@ -124,14 +124,14 @@ gh run view "$id" --json jobs -q '.jobs[]|"\(.name) \(.conclusion)"'
 ```
 
 Run it in the background and wait for its notification, rather than
-polling. CI runs `check (ubuntu-latest)`, `check (macos-latest)`,
-`macos-verdict` and `live-store`. GitHub often has no Mac free: the macOS
-job then ends "cancelled" with "not acquired by Runner" in its annotations
-(`gh api repos/<repo>/check-runs/<job>/annotations`), having run nothing.
-That job may fail without failing the run; `macos-verdict` is red when it
-really failed, and green with a warning when it got no runner. So a green
-run can still mean macOS wasn't checked: read each job's line, say so, and
-offer to rerun it rather than doing it unasked.
+polling. CI runs `check` (Linux) and `live-store` on every push, so a red
+run means broken code. macOS has its own workflow (`macos.yml`), daily and
+by hand: GitHub often has no Mac free, and a job that never got a runner
+("not acquired by Runner" in its annotations) turns a whole run red, which
+continue-on-error doesn't prevent. After a change that could differ on a
+Mac (paths, the store's database, process handling), offer to run it
+(`gh workflow run macos.yml`) rather than doing it unasked, and say when
+macOS wasn't checked.
 
 ## 7. Tell the user
 

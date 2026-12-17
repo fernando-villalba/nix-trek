@@ -1,0 +1,27 @@
+name: macOS
+
+# The same check as ci.yml's, on a Mac. Not on every push: GitHub often has
+# no Mac free, and a job that never gets a runner ends the run red with
+# nothing wrong in the code. Daily, and by hand (Actions > macOS > Run
+# workflow, or `gh workflow run macos.yml`), it says whether main builds and
+# passes on macOS; a run that got no runner says so in its log.
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+      - run: scripts/check.sh --quick
+      - run: nix build --print-build-logs .#default
+      - run: ./result/bin/nix-trek --version
