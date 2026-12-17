@@ -705,7 +705,7 @@ pub fn find(doc: &report::FindDoc, p: &Painter, plain: bool) -> String {
     let mut o = String::new();
     if plain {
         for s in &doc.store {
-            let _ = writeln!(o, "store\t{}\t{}", s.name, s.path);
+            let _ = writeln!(o, "store\t{}\t{}\t{}", s.name, s.path, s.size_bytes);
         }
         for f in &doc.packages {
             let _ = writeln!(
@@ -3151,6 +3151,10 @@ mod tests {
         };
         let s = find(&doc, &p, false);
         assert!(s.contains("vimpager-2.06.drv  recipe"), "{s}");
+        // Piped, its size last, as the JSON has it.
+        let piped = find(&doc, &p, true);
+        let line = format!("store\tvimpager-2.06.drv\t{}\t3000\n", doc.store[0].path);
+        assert_eq!(piped, line);
     }
 
     #[test]

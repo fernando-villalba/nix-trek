@@ -898,7 +898,7 @@ up"), where it comes from, its `paths` (comma-separated) and what it
 columns), and a `several_versions` or `several_places` line for each name
 in `worth_knowing`.
 
-`nix-trek find` piped: `store`, name, path; or `nixpkgs`, name to install
+`nix-trek find` piped: `store`, name, path, `size_bytes`; or `nixpkgs`, name to install
 it by, version, the command that matched, description. Each list stops at
 50; when one was cut, stderr says how many of how many it lists (`the first
 50 of 1,535 matches in your store are listed`), so count the matches with
