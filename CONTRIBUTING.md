@@ -136,7 +136,7 @@ VHS runs a real terminal, where `y` would delete.
 |---|---|
 | `crates/trek-core` | the engine: store graph, roots, analysis, JSON documents (`report.rs`) |
 | `crates/nix-trek` | the binary: CLI text (`cli.rs`), settings, the TUI (`tui/`) |
-| `crates/trek-core/tests/live_*.rs` | the live-store tests, ignored by default |
+| `crates/*/tests/live_*.rs` | the live-store tests, ignored by default |
 | `crates/trek-core/examples/bench.rs` | `cargo run --release -p trek-core --example bench -- 100000` |
 | `docs/json.md` | the JSON contract |
 
@@ -184,8 +184,8 @@ Tests: check.sh --quick; compare 3 → 7 at 60x16 in the VM.
 ## AI agents
 
 `CLAUDE.md` holds these rules for coding agents, and `.claude/skills/` the
-workflows above as skills (landing a change, seeing the app, checking
-numbers against Nix, recording the demo), plus one more rule: an agent
+workflows above as skills (designing a feature, landing a change, seeing
+the app, checking numbers against Nix, recording the demo), plus one more rule: an agent
 works only on a dev VM or with read-only commands, and never runs a
 cleanup, gc, sudo or a rebuild on somebody's own machine unless asked to
 in so many words.
