@@ -235,6 +235,18 @@ pub fn block<'a>(t: &Theme, title: Line<'a>) -> Block<'a> {
         .padding(Padding::horizontal(1))
 }
 
+/// A frame with `legend` at the right of its top edge, when it fits beside
+/// the title.
+pub fn with_legend<'a>(t: &Theme, title: Line<'a>, legend: Line<'a>, w: u16) -> Block<'a> {
+    let fits = title.width() + legend.width() + 6 <= w as usize;
+    let b = block(t, title);
+    if fits {
+        b.title(legend.right_aligned())
+    } else {
+        b
+    }
+}
+
 // --- header: the pulse bar ---------------------------------------------------
 
 /// "NixOS 25.11 · Nix 2.31.5 · slow mode": what is known of it.

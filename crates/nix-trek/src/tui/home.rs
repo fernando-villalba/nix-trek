@@ -290,7 +290,7 @@ fn legend(t: &Theme) -> Line<'static> {
     v.push(Span::styled("shared  ", t.muted()));
     v.push(key(t.garbage(), State::Garbage));
     v.push(Span::styled("garbage ", t.muted()));
-    Line::from(v).right_aligned()
+    Line::from(v)
 }
 
 /// A map's frame: the title, and the legend if it fits beside it.
@@ -299,11 +299,7 @@ pub fn with_legend(
     title: Vec<Span<'static>>,
     w: u16,
 ) -> ratatui::widgets::Block<'static> {
-    let title = Line::from(title);
-    let legend = legend(t);
-    let fits = title.width() + legend.width() + 6 <= w as usize;
-    let b = block(t, title);
-    if fits { b.title(legend) } else { b }
+    super::ui::with_legend(t, Line::from(title), legend(t), w)
 }
 
 fn map_panel(f: &mut Frame, t: &Theme, app: &mut App, d: &Loaded, area: Rect) {

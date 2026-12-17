@@ -76,18 +76,15 @@ pub fn with_legend(
     title: Vec<Span<'static>>,
     w: u16,
 ) -> ratatui::widgets::Block<'static> {
-    let title = Line::from(title);
+    let (before, fresh) = parts(t);
     let legend = Line::from(vec![
         Span::raw(" "),
-        Span::styled(format!("{} ", parts(t).0.0), parts(t).0.1),
+        Span::styled(format!("{} ", before.0), before.1),
         Span::styled("in the one before  ", t.muted()),
-        Span::styled(format!("{} ", parts(t).1.0), parts(t).1.1),
+        Span::styled(format!("{} ", fresh.0), fresh.1),
         Span::styled("new ", t.muted()),
-    ])
-    .right_aligned();
-    let fits = title.width() + legend.width() + 6 <= w as usize;
-    let b = super::ui::block(t, title);
-    if fits { b.title(legend) } else { b }
+    ]);
+    super::ui::with_legend(t, Line::from(title), legend, w)
 }
 
 /// How a bar draws what was in the generation before and what's new: in
