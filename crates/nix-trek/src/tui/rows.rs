@@ -663,7 +663,7 @@ fn matched_under(cx: &RowCtx, at: usize) -> Option<String> {
         .get(at + 1..)?
         .iter()
         .take_while(|r| !r.is_heading());
-    let n = under.filter(|r| r.selectable()).count();
+    let n = under.filter(|r| super::narrow::is_match(r)).count();
     Some(plural(n as u64, "match", "matches"))
 }
 

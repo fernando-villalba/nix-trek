@@ -3761,6 +3761,9 @@ fn a_heading_kept_over_what_matches_isnt_counted_as_a_match() {
     let s = render(&mut a, 137, 41);
     let title = s.lines().find(|l| l.contains("/ xyzzy")).unwrap_or(&s);
     assert!(title.contains("/ xyzzy  1 match "), "{s}");
+    // The heading over them counts the same way.
+    assert!(!s.contains("2 matches"), "{s}");
+    assert!(s.matches("1 match").count() >= 2, "{s}");
 }
 
 #[test]
