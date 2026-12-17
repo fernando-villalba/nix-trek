@@ -57,7 +57,9 @@ impl Painter {
         let code = match color {
             Color::Rgb(r, g, b) => format!("38;2;{r};{g};{b}"),
             Color::Indexed(i) => format!("38;5;{i}"),
-            c => unreachable!("the theme only makes RGB and indexed colours: {c:?}"),
+            // The theme makes only these; anything else is printed plain
+            // rather than crash a command over a colour.
+            _ => return s.to_string(),
         };
         format!("\x1b[{code}m{s}\x1b[0m")
     }

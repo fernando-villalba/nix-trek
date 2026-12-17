@@ -1467,11 +1467,7 @@ pub fn remove_profile(l: &crate::load::Loaded, profile: &crate::history::Profile
     // Other roots at the same path keep it all the same.
     let others = crate::report::also_links(l, current.holder);
     if !others.is_empty() {
-        let names: Vec<String> = others.iter().map(|o| o.description.clone()).collect();
-        what.push_str(&format!(
-            " What it keeps stays while {} points at it too.",
-            names.join(" and ")
-        ));
+        what.push_str(&also_points(&others));
     }
     let mut parts = vec![part(
         "rm",
@@ -1685,6 +1681,16 @@ pub fn cleanup(step: &crate::cleanup::Step) -> Shown {
     };
     s.needs_root = step.sudo;
     s
+}
+
+/// " What it keeps stays while your profile, generation 3 points at it
+/// too.": other roots at a profile's path, said once for every face.
+pub fn also_points(others: &[crate::report::AlsoLink]) -> String {
+    let names: Vec<String> = others.iter().map(|o| o.description.clone()).collect();
+    format!(
+        " What it keeps stays while {} at it too.",
+        crate::format::and_list_verb(&names, "points", "point")
+    )
 }
 
 #[cfg(test)]

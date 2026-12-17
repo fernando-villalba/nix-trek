@@ -234,6 +234,12 @@ pub fn dotted(s: &str, max: usize) -> String {
 }
 
 /// "a, b and c"
+/// "a points" or "a and b point": `and_list` with its verb agreeing.
+pub fn and_list_verb(parts: &[String], one: &str, many: &str) -> String {
+    let verb = if parts.len() == 1 { one } else { many };
+    format!("{} {verb}", and_list(parts))
+}
+
 pub fn and_list(parts: &[String]) -> String {
     match parts {
         [] => String::new(),
@@ -373,5 +379,15 @@ mod tests {
         assert_eq!(ellipsize("abcdefghij", 5), "ab…ij");
         assert_eq!(ellipsize("abcdefghij", 6), "abc…ij");
         assert_eq!(ellipsize("abc", 1), "…");
+    }
+
+    #[test]
+    fn and_list_verb_agrees_with_how_many() {
+        let v = |n: &[&str]| n.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(and_list_verb(&v(&["a"]), "points", "point"), "a points");
+        assert_eq!(
+            and_list_verb(&v(&["a", "b", "c"]), "points", "point"),
+            "a, b and c point"
+        );
     }
 }

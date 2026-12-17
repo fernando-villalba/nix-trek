@@ -952,15 +952,14 @@ pub(super) fn verdict(d: &Loaded, i: usize) -> String {
         // Another root at this very path: name it, it's what to remove too.
         let same = report::also_links(d, i);
         if !same.is_empty() {
-            let who: Vec<&str> = same.iter().map(|a| a.description.as_str()).collect();
+            let who: Vec<String> = same.iter().map(|a| a.description.clone()).collect();
             let verb = match running {
                 true => "Stopping it",
                 false => "Removing these links",
             };
             return format!(
-                "{verb} frees nothing alone: {} {} at this same path. Removing both frees what they keep together.",
-                who.join(" and "),
-                if who.len() == 1 { "points" } else { "point" },
+                "{verb} frees nothing alone: {} at this same path. Removing both frees what they keep together.",
+                trek_core::format::and_list_verb(&who, "points", "point"),
             );
         }
         return match (running, others.is_empty()) {

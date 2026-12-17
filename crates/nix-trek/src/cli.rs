@@ -537,10 +537,10 @@ pub fn roots(l: &Loaded, p: &Painter, plain: bool) -> String {
             // Another root at this very path: name it, it's what to remove too.
             let same = report::also_links(l, i);
             let note = if !same.is_empty() {
-                let who: Vec<&str> = same.iter().map(|a| a.description.as_str()).collect();
+                let who: Vec<String> = same.iter().map(|a| a.description.clone()).collect();
                 p.paint(
                     Token::Muted,
-                    format!("  same path as {}", who.join(" and ")),
+                    format!("  same path as {}", trek_core::format::and_list(&who)),
                 )
             } else if h.held_elsewhere {
                 // As the app's frees page: what keeps it instead.
@@ -1444,7 +1444,12 @@ pub fn config(doc: &report::ConfigDoc, p: &Painter, plain: bool) -> String {
         }
         let _ = writeln!(o, "{}", p.paint(Token::Heading, &f.name));
         for s in &f.settings {
-            let mut value = ellipsize(&s.value.short(), 60);
+            // A list as the app says it: its count once, then its things.
+            let shown = match s.value.kind.as_str() {
+                "list" => s.value.counted(),
+                _ => s.value.short(),
+            };
+            let mut value = ellipsize(&shown, 60);
             match c.normally(s) {
                 _ if s.idle.is_some() => {
                     let why = s.idle.as_ref().map(|i| i.short()).unwrap_or_default();
@@ -1741,12 +1746,8 @@ pub fn cleanup(
         let _ = writeln!(o, "\n{}", p.paint(Token::Muted, said));
         let _ = writeln!(o, "  {c}");
         if !pr.also.is_empty() {
-            let names: Vec<&str> = pr.also.iter().map(|a| a.description.as_str()).collect();
-            let s = format!(
-                "What it keeps stays while {} points at it too.",
-                names.join(" and ")
-            );
-            let _ = writeln!(o, "{}", p.paint(Token::Muted, s));
+            let s = trek_core::commands::also_points(&pr.also);
+            let _ = writeln!(o, "{}", p.paint(Token::Muted, s.trim_start()));
         }
     }
     if !letting {
@@ -2982,7 +2983,8 @@ mod tests {
             ["users.users.me.extraGroups in configuration.nix: the first 2 of 62 listed"]
         );
         let text = config(&doc, &p, false);
-        assert!(text.contains("wheel, audio … +60 more"), "{text}");
+        // The text says a list as the app does: its count once, then its things.
+        assert!(text.contains("62 items: wheel, audio …"), "{text}");
     }
 
     #[test]

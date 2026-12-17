@@ -124,7 +124,8 @@ once, read lines as they come.
 Programs starting and stopping don't count as a change: their roots are
 read again with the next line. A reading that fails prints an error line
 (`{"schema": 1, "error": …}`), or a document with a `roots_unavailable`
-warning and, as `status` does, why on stderr; and watching goes on: it is read again by itself after 5 s, then
+warning and, as `status` does, why on stderr; and watching goes on: it is
+read again by itself after 5 s, then
 less often, up to once a minute, until it works. A retry that fails the same
 way prints nothing new.
 
@@ -924,7 +925,7 @@ whether your release gets no more updates and which newer one is out.
 to do nothing (empty when it doesn't). A list's value is its things
 joined by ", ", and nothing else: of a long list Nix sends only the
 first so many, and stderr says, for each list cut short, how many of how
-many are listed (the screen says "… +40 more" in the value). When the
+many are listed (the text says "40 items: a, b …" there). When the
 list isn't the whole config, stderr says so too, as the text does below
 the settings: why part of it can't be read (the JSON's `problem`) and a
 `not shown:` line for each part left out (`missing`).
