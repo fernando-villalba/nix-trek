@@ -531,7 +531,7 @@ it would take.
 ```json
 {
   "schema": 1,
-  "have": {"channel": "nixos-25.11", "revision": "b6018f87da91", "date": null, "of_several": []},
+  "have": {"channel": "nixos-25.11", "revision": "b6018f87da91", "date": null, "of_several": [], "channel_guessed": false},
   "latest": true, "ended": true, "unreached": [],
   "targets": [{"name": "nixos-26.11", "revision": "4d32be5ef474bfdd57d7074c70e61e1f029b62af", "kind": "release"}],
   "previewed": "nixos-26.11",
@@ -554,6 +554,7 @@ it would take.
 |---|---|
 | `have.date` | when that commit was made; `null` with channels |
 | `have.of_several` | a flake with several nixpkgs, when nothing says which the machine uses (the system running now wasn't made from any of their commits, or it's another machine): every one's input name, the one taken first. Empty when there's no doubt |
+| `have.channel_guessed` | channels only: root's channel list couldn't be read (only root can), so `channel` is what NixOS's version says, and a `-small` channel would look the same (`nixos-25.11-small` previewed as `nixos-25.11`). `false` when a channel list said which, and for flakes |
 | `ended` | your release gets no more updates: its support ended, about a month after the next release came out |
 | `latest` | the one you have is the latest; `null` when there is no telling |
 | `targets` | what there is to preview |
@@ -948,10 +949,13 @@ can't name, and (unless `--no-cost`) the lines of kind `cost` (`download_bytes`,
 `disk_bytes`, `after_cleanup_bytes` when known, and `old_kept_bytes` with
 `old_kept_by` in the second column, comma-separated, when other roots keep
 old versions; the number in the third column) and the packages it
-would `compile` and the `source` it would fetch, by name. stderr says what it
-comes to (nothing would change, it wouldn't build, or something it can't
-name), names the files Git doesn't know and, as the screen does, says
-whether your release gets no more updates and which newer one is out.
+would `compile` and the `source` it would fetch, by name. Last, when the
+channel is only what NixOS's version says (`have.channel_guessed`), a line
+of kind `channel_guessed` with that channel first, previewed or not. stderr
+says what it comes to (nothing would change, it wouldn't build, or
+something it can't name), names the files Git doesn't know and, as the
+screen does, says whether your release gets no more updates, which newer
+one is out, and what it assumed.
 
 `nix-trek config` piped: file, line, setting, its value, and why it seems
 to do nothing (empty when it doesn't). A list's value is its things

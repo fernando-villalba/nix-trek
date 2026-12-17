@@ -39,6 +39,10 @@ pub struct Source {
     /// machine uses: all of them, by name, the one taken first. Empty when
     /// there is one, or the system running now says which.
     pub of_several: Vec<String>,
+    /// Channels only: root's channel list couldn't be read (only root
+    /// can), so `channel` is what NixOS's version says, and the version
+    /// never says `-small`. False when a list said, and for flakes.
+    pub channel_guessed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -501,8 +505,20 @@ impl Check {
     }
 
     /// "a guess: nixpkgs-stable, one of 2 in your flake", when nothing says
-    /// which of several it is.
+    /// which of several it is; or, with channels, that the channel is the
+    /// version's, as root's list couldn't be read.
     pub fn assumed(&self) -> Option<String> {
+        if let Some(c) = self
+            .have
+            .channel
+            .as_ref()
+            .filter(|_| self.have.channel_guessed)
+        {
+            return Some(format!(
+                "couldn't read root's channel list: assuming {c} \
+                 (a -small channel would look the same)"
+            ));
+        }
         let first = self.have.of_several.first()?;
         let n = self.have.of_several.len();
         Some(format!("a guess: {first}, one of {n} in your flake"))
@@ -536,6 +552,7 @@ impl Check {
                 date: None,
                 input: None,
                 of_several: vec![],
+                channel_guessed: false,
             },
             latest: Some(false),
             ended: false,
@@ -800,7 +817,9 @@ pub fn source(config: &Config) -> Result<Source, String> {
             let (channel, short) = from_version(&version);
             // The version never says `-small`: the channel list does,
             // where it can be read.
-            let listed = channel_lists().iter().find_map(|t| followed(t));
+            let (lists, root_unread) = channel_lists();
+            let listed = lists.iter().find_map(|t| followed(t));
+            let channel_guessed = guessed(channel.as_deref(), listed.as_deref(), root_unread);
             let channel = with_listed(channel, listed);
             Ok(Source {
                 revision: at(".git-revision").and_then(|r| hex(&r)).or(short),
@@ -808,6 +827,7 @@ pub fn source(config: &Config) -> Result<Source, String> {
                 date: None,
                 input: None,
                 of_several: vec![],
+                channel_guessed,
             })
         }
         Config::Flake { dir, name, exact } => {
@@ -837,8 +857,9 @@ pub fn source(config: &Config) -> Result<Source, String> {
 
 /// What `nix-channel --add` wrote, root's first (the system's nixpkgs is
 /// root's `nixos`), then your own: each that can be read. Root's is only
-/// readable as root; read as anyone else, the version alone says.
-fn channel_lists() -> Vec<String> {
+/// readable as root; read as anyone else, the version alone says. And
+/// whether root's was there but couldn't be read.
+fn channel_lists() -> (Vec<String>, bool) {
     let home = std::env::var("HOME").ok().filter(|h| !h.is_empty());
     let state = std::env::var("XDG_STATE_HOME")
         .ok()
@@ -853,10 +874,25 @@ fn channel_lists() -> Vec<String> {
         home.iter()
             .map(|h| format!("{h}/.local/state/nix/channels")),
     );
-    files
-        .iter()
-        .filter_map(|f| std::fs::read_to_string(f).ok())
-        .collect()
+    let read: Vec<_> = files.iter().map(std::fs::read_to_string).collect();
+    // As anyone else, /root can't even be looked in: denied, not missing.
+    let root_unread = read[..2].iter().all(Result::is_err)
+        && read[..2].iter().any(|r| {
+            r.as_ref()
+                .is_err_and(|e| e.kind() != std::io::ErrorKind::NotFound)
+        });
+    (
+        read.into_iter().filter_map(Result::ok).collect(),
+        root_unread,
+    )
+}
+
+/// Whether the channel is the version's guess: root's list couldn't be
+/// read, and no list made it exact.
+fn guessed(version: Option<&str>, listed: Option<&str>, root_unread: bool) -> bool {
+    let Some(v) = version else { return false };
+    let exact = listed.is_some_and(|l| l.strip_suffix("-small").unwrap_or(l) == v);
+    root_unread && !exact
 }
 
 /// The channel a list (`<url> <name>` a line) follows for nixpkgs: the
@@ -1040,6 +1076,7 @@ fn from_lock(text: &str, running: Option<&str>) -> Result<Source, String> {
             url,
         }),
         of_several,
+        channel_guessed: false,
     })
 }
 
@@ -1731,6 +1768,38 @@ mod tests {
             followed("https://nixos.org/channels/nixpkgs-unstable nixpkgs\n").as_deref(),
             Some("nixpkgs-unstable")
         );
+    }
+
+    #[test]
+    fn a_channel_guessed_from_the_version_says_so() {
+        // A normal user can't read root's list: the version says 25.11,
+        // which nixos-25.11-small says too.
+        assert!(guessed(Some("nixos-25.11"), None, true));
+        // A list of your own that names another channel settles nothing.
+        assert!(guessed(Some("nixos-25.11"), Some("nixpkgs-unstable"), true));
+        // Read, or made exact by a list: no guess.
+        assert!(!guessed(Some("nixos-25.11"), None, false));
+        assert!(!guessed(
+            Some("nixos-25.11"),
+            Some("nixos-25.11-small"),
+            true
+        ));
+        assert!(!guessed(Some("nixos-25.11"), Some("nixos-25.11"), true));
+        // No channel at all is no guess at one.
+        assert!(!guessed(None, None, true));
+
+        let mut c = Check::sample();
+        assert_eq!(c.assumed(), None);
+        c.have.channel_guessed = true;
+        assert_eq!(
+            c.assumed().as_deref(),
+            Some(
+                "couldn't read root's channel list: assuming nixos-25.11 \
+                 (a -small channel would look the same)"
+            )
+        );
+        let v = serde_json::to_value(&c.have).unwrap();
+        assert_eq!(v["channel_guessed"], true);
     }
 
     #[test]

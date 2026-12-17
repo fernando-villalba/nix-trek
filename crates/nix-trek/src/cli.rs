@@ -912,6 +912,12 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
                 let _ = writeln!(o, "{}\t\t\tunsized_built", one_line(n));
             }
         }
+        // Last: the channel, when only the version said it (stderr says
+        // why).
+        let h = &doc.check.have;
+        if let Some(c) = h.channel.as_ref().filter(|_| h.channel_guessed) {
+            let _ = writeln!(o, "{c}\t\t\tchannel_guessed");
+        }
         return o;
     }
     let rebuild = doc.preview.as_ref().and_then(|p| p.rebuild.as_ref());
@@ -3705,6 +3711,33 @@ mod tests {
         let s = preview(&doc, &p, false);
         let said = "▲ a guess: nixpkgs-stable, one of 2 in your flake";
         assert!(s.contains(said), "{s}");
+    }
+
+    #[test]
+    fn a_channel_guessed_from_the_version_is_said_in_every_form() {
+        let said = "couldn't read root's channel list: assuming nixos-25.11 \
+                    (a -small channel would look the same)";
+        let p = Painter {
+            color: false,
+            truecolor: false,
+        };
+        let mut check = trek_core::update::Check::sample();
+        // Read from a list, or a flake: not a word.
+        let doc = report::PreviewDoc::new(check.clone(), None, None, None);
+        assert!(!preview(&doc, &p, false).contains("root's channel list"));
+        assert!(!preview(&doc, &p, true).contains("channel_guessed"));
+        check.have.channel_guessed = true;
+        let doc = report::PreviewDoc::new(check, None, None, None);
+        let text = preview(&doc, &p, false);
+        assert!(text.contains(&format!("▲ {said}")), "{text}");
+        // Piped: a last line of its own kind, and the words on stderr.
+        let piped = preview(&doc, &p, true);
+        let last = piped.lines().last().unwrap();
+        assert_eq!(last, "nixos-25.11\t\t\tchannel_guessed", "{piped}");
+        let notes = preview_notes(&doc, Kind::Latest, true);
+        assert!(notes.contains(&said.to_string()), "{notes:?}");
+        let json = serde_json::to_value(&doc).unwrap();
+        assert_eq!(json["have"]["channel_guessed"], true);
     }
 
     #[test]

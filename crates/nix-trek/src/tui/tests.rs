@@ -1518,6 +1518,28 @@ fn next_says_when_it_guessed_which_nixpkgs() {
 }
 
 #[test]
+fn next_says_when_the_channel_is_the_versions_guess() {
+    let mut a = next_app();
+    let mut check = trek_core::update::Check::sample();
+    answer(&mut a, update::Answer::Check(Ok(check.clone())));
+    let s = render(&mut a, 137, 41);
+    assert!(!s.contains("root's channel list"), "{s}");
+    check.have.channel_guessed = true;
+    answer(&mut a, update::Answer::Check(Ok(check)));
+    let s = render(&mut a, 320, 75);
+    let said = "▲ couldn't read root's channel list: assuming nixos-25.11 \
+                (a -small channel would look the same)";
+    assert!(s.contains(said), "{s}");
+    for (w, h) in [(60, 16), (80, 24), (100, 30), (137, 41)] {
+        let s = render(&mut a, w, h);
+        assert!(s.contains("▲ couldn't read root's"), "{w}x{h}\n{s}");
+    }
+    // Cut on screen, all of it is in the inspector.
+    let said = &said["▲ ".len()..];
+    assert!(a.level().rows.contains(&app::Row::Said(said.into())));
+}
+
+#[test]
 fn next_says_what_it_couldnt_ask_and_offers_the_rest() {
     let mut a = next_app();
     let mut check = trek_core::update::Check::sample();

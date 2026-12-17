@@ -2344,7 +2344,12 @@ An update is **your next generation**, so that's where it is: the row
   says the release (`.version`) but never `-small`: the channel list
   says that, where it can be read (root's `/root/.nix-channels` when run
   as root, else your own), so "the latest" of `nixos-25.11-small` is the
-  small one's. A flake's nixpkgs is found by what it is,
+  small one's. Where root's list can't be read (anyone but root) and no
+  list settles it, the channel is the version's guess, and every face
+  says so: "couldn't read root's channel list: assuming nixos-25.11 (a
+  -small channel would look the same)" (`have.channel_guessed`, a last
+  piped line of kind `channel_guessed`). Never when a list said, or for
+  a flake (2026-12-17). A flake's nixpkgs is found by what it is,
   not its name or how long that is: NixOS's own nixpkgs, by its address,
   then a fork named nixpkgs, then one whose registry name or address says
   nixpkgs; one that follows another input's is that one, and is
