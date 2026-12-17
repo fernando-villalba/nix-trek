@@ -427,7 +427,7 @@ pub fn frees(l: &Loaded, links: &HashSet<&str>) -> u64 {
 }
 
 /// `frees`, with marks to reuse: what is live now and no root left keeps.
-fn frees_with(l: &Loaded, links: &HashSet<&str>, marks: &mut Marks) -> u64 {
+pub(crate) fn frees_with(l: &Loaded, links: &HashSet<&str>, marks: &mut Marks) -> u64 {
     let goes = |r: &usize| links.contains(l.roots[*r].link.as_str());
     let mut gone = l
         .analysis

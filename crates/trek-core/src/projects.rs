@@ -174,27 +174,10 @@ fn made(link: &str) -> Option<u64> {
     Some(m.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs())
 }
 
-/// What a cleanup frees without the project's links: what only the
-/// holders all of whose links are its keep.
+/// What a cleanup frees without the project's links.
 fn frees(l: &Loaded, marks: &mut Marks, p: &Project) -> u64 {
-    let a = &l.analysis;
     let links: HashSet<&str> = p.links.iter().map(|l| l.as_str()).collect();
-    let stays = |&r: &usize| !links.contains(l.roots[r].link.as_str());
-    let (gone, stay): (Vec<_>, Vec<_>) = a.holders.iter().partition(|h| !h.roots.iter().any(stays));
-    match gone.as_slice() {
-        // Nothing goes: everything live is still kept.
-        [] => 0,
-        // One holder goes, the usual project: what it frees alone, which
-        // the analysis has worked out already.
-        [h] => h.frees_alone_bytes,
-        // Several: what none of the rest reaches.
-        _ => {
-            let keep: Vec<u32> = stay.iter().map(|h| h.target).collect();
-            let mut kept = 0u64;
-            marks.reach(&a.gc, &keep, |v| kept += l.snapshot.nar_size[v as usize]);
-            a.live_bytes.saturating_sub(kept)
-        }
-    }
+    crate::cleanup::frees_with(l, &links, marks)
 }
 
 /// For tests: a project whose links are roots of the fixture, wherever they
