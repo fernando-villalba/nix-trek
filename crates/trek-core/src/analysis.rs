@@ -15,8 +15,6 @@
 //! `keep-derivations` (the default) a live output keeps its `.drv`; with
 //! `keep-outputs` a live `.drv` keeps its outputs.
 
-use serde::Serialize;
-
 use crate::graph::{Csr, Marks, NONE, dominators_from, reach_many};
 use crate::roots::{Category, Root};
 use crate::store::Snapshot;
@@ -52,7 +50,7 @@ pub struct Holder {
     pub held_elsewhere: bool,
 }
 
-#[derive(Debug, Clone, Copy, Serialize)]
+#[derive(Debug, Clone, Copy)]
 pub struct CategoryStat {
     pub category: Category,
     /// Space held by this kind of root and no other.
