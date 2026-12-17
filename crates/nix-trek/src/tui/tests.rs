@@ -5347,3 +5347,31 @@ fn a_cursor_that_hasnt_moved_starts_where_the_new_rows_do() {
     a.reload_with(trek_core::fixture::loaded());
     assert_eq!(a.selected_row().cloned(), on);
 }
+
+#[test]
+fn an_inspector_cut_short_leaves_no_blank_row_above_more() {
+    let mut a = app();
+    for page in ['1', '2', '3', '4'] {
+        press(&mut a, KeyCode::Char(page));
+        for _ in 0..12 {
+            for (w, h) in [(100, 30), (100, 24), (80, 24), (137, 41)] {
+                let s = render(&mut a, w, h);
+                let lines: Vec<Vec<char>> = s.lines().map(|l| l.chars().collect()).collect();
+                let Some(at) = lines.iter().position(|l| {
+                    let l: String = l.iter().collect();
+                    l.contains("↓ more: shift ↓ or J")
+                }) else {
+                    continue;
+                };
+                // The inspector's own columns, inside its frame.
+                let left = lines[at].iter().rposition(|&c| c == '╰').unwrap();
+                let above = &lines[at - 1][left + 1..lines[at - 1].len() - 1];
+                assert!(
+                    above.iter().any(|c| !c.is_whitespace()),
+                    "page {page} at {w}x{h}:\n{s}"
+                );
+            }
+            press(&mut a, KeyCode::Down);
+        }
+    }
+}

@@ -662,14 +662,12 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
         f.render_widget(Paragraph::new(up), top);
     }
     if lines.len() > room {
-        lines.truncate(room);
-        // A heading or a gap with nothing under it says nothing.
-        while lines
-            .last()
-            .is_some_and(|(l, heading)| l.width() == 0 || *heading)
-        {
-            lines.pop();
-        }
+        lines = cut(
+            lines,
+            room,
+            |(_, heading)| *heading,
+            |(l, _)| l.width() == 0,
+        );
         // On the frame, as the lists say so.
         let more = Line::from(Span::styled(" ↓ more: shift ↓ or J ", t.muted())).right_aligned();
         let bottom = Rect {
@@ -682,6 +680,36 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
     }
     let lines: Vec<Line> = lines.into_iter().map(|(l, _)| l).collect();
     f.render_widget(Paragraph::new(lines), inner);
+}
+
+/// The first `room` of `lines`, for a card cut short. A heading or a gap
+/// with nothing under it says nothing, and dropped it would leave rows
+/// blank: the gap nearest the cut goes instead, and the next line comes
+/// in, until the last says something. Only when no gap is left does a
+/// bare heading go.
+fn cut<T>(
+    mut lines: Vec<T>,
+    room: usize,
+    heading: impl Fn(&T) -> bool,
+    gap: impl Fn(&T) -> bool,
+) -> Vec<T> {
+    if lines.len() <= room {
+        return lines;
+    }
+    let mut rest = lines.split_off(room).into_iter();
+    let bare = |l: &[T]| l.last().is_some_and(|x| heading(x) || gap(x));
+    while bare(&lines) {
+        let Some(at) = lines.iter().rposition(&gap) else {
+            break;
+        };
+        let Some(next) = rest.next() else { break };
+        lines.remove(at);
+        lines.push(next);
+    }
+    while bare(&lines) {
+        lines.pop();
+    }
+    lines
 }
 
 /// A line in rows of `w` columns, broken between words, each word in its
@@ -1498,6 +1526,22 @@ fn first_up(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_card_cut_short_ends_on_a_line_that_says_something() {
+        let card = |s: &str| s.split('|').map(String::from).collect::<Vec<_>>();
+        let cut = |s: &str, room| {
+            let heading = |l: &String| l.starts_with('#');
+            cut(card(s), room, heading, |l: &String| l.is_empty()).join("|")
+        };
+        // A heading at the cut: the gap above it goes, its first line comes.
+        assert_eq!(cut("#a|1|2||#b|3|4", 5), "#a|1|2|#b|3");
+        // A gap at the cut, a heading next: both gaps up to it go.
+        assert_eq!(cut("#a|1||2||#b|3|4", 5), "#a|1|2|#b|3");
+        // No gap to spare: the bare heading goes, as before.
+        assert_eq!(cut("#a|1|#b|3", 3), "#a|1");
+        assert_eq!(cut("#a|1|2", 5), "#a|1|2");
+    }
 
     #[test]
     fn only_the_running_system_is_called_running() {
