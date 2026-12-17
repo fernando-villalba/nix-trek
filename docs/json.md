@@ -466,6 +466,7 @@ What matches in the store and in nixpkgs, at most 50 of each.
 | `list` | the list of nixpkgs that was searched; `null` when none is downloaded (`--update` does) |
 | `list.checked_at` | when it was last known to be the latest |
 | `list.stale` | that was a week ago or more: `--update` gets a newer one |
+| `list.knows_commands` | it says which commands each package gives (from nix-index-database); when `false`, nothing is found by its command (`packages[].command` and `commands` are empty) |
 | `store`, `store_total` | at most 50 paths (`{path, name, size_bytes}`), and how many match in all; `packages_total` likewise |
 | `store` | paths whose name has every word; a pasted store path is that one path, if it's here (else its name is looked for); a word of 7 or more that could be a hash also finds paths whose hash starts with it |
 | `query` | `""` for `find --update --json` with nothing to look for: then only `list` is filled, to say which list it got |
