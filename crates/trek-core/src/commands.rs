@@ -169,6 +169,16 @@ fn shown(command: String, note: Option<&'static str>, what: &str, parts: Vec<Par
     }
 }
 
+/// A command that changes something: `changes`, what. It needs root
+/// when it runs with sudo.
+fn change(command: String, what: &str, changes: &'static str) -> Shown {
+    Shown {
+        needs_root: command.starts_with("sudo "),
+        changes: Some(changes),
+        ..shown(command, None, what, vec![])
+    }
+}
+
 impl Shown {
     fn differs(mut self, s: &str) -> Shown {
         self.differs = Some(s.to_string());
@@ -1009,22 +1019,17 @@ pub fn update(
     const REBUILD: &str = "rebuilds your system, as a new generation";
     let mut out = Vec::new();
     if target.is_some_and(|t| t.kind == crate::update::Kind::Rebuild) {
-        let mut dry = shown(
+        let dry = change(
             rebuild("dry-build", Some(config), machine),
-            None,
             "Lists what a rebuild would build and download. It doesn't say what that changes.",
-            vec![],
+            "leaves recipes in the store, as garbage",
         );
-        dry.changes = Some("leaves recipes in the store, as garbage");
         out.push((LOOK, "preview", dry));
-        let mut switch = shown(
+        let switch = change(
             format!("sudo {}", rebuild("switch", Some(config), machine)),
-            None,
             "Rebuilds your system with your edits.",
-            vec![],
+            REBUILD,
         );
-        switch.needs_root = true;
-        switch.changes = Some(REBUILD);
         out.push(("to do it", "rebuild", switch));
         return out;
     }
@@ -1148,12 +1153,8 @@ pub fn update(
         out.push((LOOK, "cost", cost));
     }
 
-    let mut step = |label, command: String, what: &str, changes| {
-        let mut s = shown(command, None, what, vec![]);
-        s.needs_root = s.command.as_ref().is_some_and(|c| c.starts_with("sudo"));
-        s.changes = Some(changes);
-        out.push((DO, label, s));
-    };
+    let mut step =
+        |label, command, what, changes| out.push((DO, label, change(command, what, changes)));
     match config {
         Config::File => {
             if let (true, Some(c)) = (moves, channel) {
@@ -1511,12 +1512,7 @@ pub fn go_to(
     use crate::roots::RootKind::*;
     let p = quote(&profile.path);
     let link = quote(&root.link);
-    let one = |label, command: String, what: &str, changes| {
-        let mut s = shown(command, None, what, vec![]);
-        s.needs_root = s.command.as_ref().is_some_and(|c| c.starts_with("sudo"));
-        s.changes = Some(changes);
-        (label, s)
-    };
+    let one = |label, command, what, changes| (label, change(command, what, changes));
     let for_system = "switches your running system";
     let for_profile = "changes what is installed in this profile";
     match &root.kind {
