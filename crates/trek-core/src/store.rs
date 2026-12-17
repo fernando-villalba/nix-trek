@@ -284,6 +284,32 @@ impl Snapshot {
         self.origins.get(i as usize).unwrap_or(&CameFrom::Copied)
     }
 
+    /// An empty snapshot with room for `n` paths.
+    fn with_capacity(n: usize) -> Snapshot {
+        Snapshot {
+            names: Vec::with_capacity(n),
+            nar_size: Vec::with_capacity(n),
+            registration_time: Vec::with_capacity(n),
+            came_from: Vec::with_capacity(n),
+            by_hash: HashMap::with_capacity(n),
+            has_drv_outputs: true,
+            ..Default::default()
+        }
+    }
+
+    /// Adds a path by its base name, as the next id; returns that id.
+    fn push_path(&mut self, base: &str, nar_size: u64, registered: i64, c: CameFrom) -> u32 {
+        let id = self.names.len() as u32;
+        if let Some(h) = hash_of(base) {
+            self.by_hash.insert(h, id);
+        }
+        self.names.push(base.into());
+        self.nar_size.push(nar_size);
+        self.registration_time.push(registered);
+        self.push_came_from(c);
+        id
+    }
+
     fn push_came_from(&mut self, c: CameFrom) {
         // A few caches at most. Past 255 origins a path is "copied": index
         // 255 is never one of `origins`, so `came_from` gives the default.
@@ -456,26 +482,15 @@ impl Snapshot {
     /// Builds a snapshot from raw records. `drv_outputs` pairs are base names.
     pub fn from_raw(raw: Vec<RawPath>, drv_outputs: &[(String, String)]) -> Snapshot {
         let n = raw.len();
-        let mut s = Snapshot {
-            names: Vec::with_capacity(n),
-            nar_size: Vec::with_capacity(n),
-            registration_time: Vec::with_capacity(n),
-            deriver: vec![NONE; n],
-            by_hash: HashMap::with_capacity(n),
-            has_drv_outputs: true,
-            labels: HashMap::new(),
-            twins: Default::default(),
-            preds: Default::default(),
-            ..Default::default()
-        };
-        for (i, p) in raw.iter().enumerate() {
-            if let Some(h) = hash_of(&p.name) {
-                s.by_hash.insert(h, i as u32);
-            }
-            s.names.push(p.name.clone().into_boxed_str());
-            s.nar_size.push(p.nar_size);
-            s.registration_time.push(p.registration_time);
-            s.push_came_from(p.came_from.clone());
+        let mut s = Snapshot::with_capacity(n);
+        s.deriver = vec![NONE; n];
+        for p in &raw {
+            s.push_path(
+                &p.name,
+                p.nar_size,
+                p.registration_time,
+                p.came_from.clone(),
+            );
         }
         let mut edges = Vec::new();
         for (i, p) in raw.iter().enumerate() {
@@ -602,18 +617,8 @@ fn read_database(conn: &rusqlite::Connection) -> Result<Snapshot, ReadError> {
     let tx = conn.unchecked_transaction()?;
     let count: i64 = tx.query_row("SELECT count(*) FROM ValidPaths", [], |r| r.get(0))?;
     let cap = count.max(0) as usize;
-    let mut s = Snapshot {
-        names: Vec::with_capacity(cap),
-        nar_size: Vec::with_capacity(cap),
-        registration_time: Vec::with_capacity(cap),
-        by_hash: HashMap::with_capacity(cap),
-        source: Some(Source::Database),
-        has_drv_outputs: true,
-        labels: HashMap::new(),
-        twins: Default::default(),
-        preds: Default::default(),
-        ..Default::default()
-    };
+    let mut s = Snapshot::with_capacity(cap);
+    s.source = Some(Source::Database);
     // Derivers are resolved after every path is known: only their hashes
     // are kept meanwhile, not the full strings.
     let mut deriver_hash: Vec<Option<[u8; 32]>> = Vec::with_capacity(cap);
@@ -636,23 +641,17 @@ fn read_database(conn: &rusqlite::Connection) -> Result<Snapshot, ReadError> {
             let built = row.get::<_, Option<i64>>(5)?.unwrap_or(0) != 0;
             let signature = row.get_ref(6)?.as_str_or_null()?;
             let ca = row.get_ref(7)?.as_str_or_null()?;
-            s.push_came_from(CameFrom::new(
-                built,
-                signature,
-                ca.is_some_and(|c| !c.is_empty()),
-            ));
+            let came_from = CameFrom::new(built, signature, ca.is_some_and(|c| !c.is_empty()));
+            let index = s.push_path(
+                base_of(path),
+                nar.unwrap_or(0).max(0) as u64,
+                reg.unwrap_or(0),
+                came_from,
+            );
             if id >= id_to_index.len() {
                 id_to_index.resize(id + 1, NONE);
             }
-            let index = s.names.len() as u32;
             id_to_index[id] = index;
-            let base = base_of(path);
-            if let Some(h) = hash_of(base) {
-                s.by_hash.insert(h, index);
-            }
-            s.names.push(base.into());
-            s.nar_size.push(nar.unwrap_or(0).max(0) as u64);
-            s.registration_time.push(reg.unwrap_or(0));
             deriver_hash.push(deriver.and_then(|d| hash_of(base_of(d))));
         }
     }
