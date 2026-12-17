@@ -506,11 +506,11 @@ pub fn change(
 
 /// `change`, from closures already walked: a generation's is in two
 /// changes, the one to it and the one from it.
-pub fn change_of<'n>(
+pub fn change_of(
     snap: &Snapshot,
-    names: &'n PackageNames,
-    old_closure: &Closure<'n>,
-    new_closure: &Closure<'n>,
+    names: &PackageNames,
+    old_closure: &Closure,
+    new_closure: &Closure,
     channels: bool,
 ) -> Change {
     let (old, new) = (old_closure.target, new_closure.target);
@@ -556,118 +556,400 @@ pub fn change_of<'n>(
         c.under = shared;
         (c.rebuilt, c.rebuilt_bytes) = (rebuilt.len(), bytes);
     }
-    let mut seen = vec![0u8; snap.len()];
-    for (bit, c) in [(1, old_closure), (2, new_closure)] {
-        for &v in &c.paths {
-            seen[v as usize] |= bit;
-        }
+    let (was, now) = (&old_closure.set, &new_closure.set);
+    c.gone_paths = (was.iter().zip(now))
+        .map(|(a, b)| (a & !b).count_ones() as usize)
+        .sum();
+    // What came, by package: by number, then each named once.
+    let mut came = vec![0u64; names.names.len().div_ceil(64)];
+    let mut sizes = vec![0u64; names.names.len()];
+    for p in only(now, was) {
+        let n = names.name[p as usize];
+        came[n as usize / 64] |= 1 << (n % 64);
+        sizes[n as usize] += snap.nar_size[p as usize];
+        c.new_paths += 1;
+        c.new_bytes += snap.nar_size[p as usize];
     }
-    c.gone_paths = seen.iter().filter(|&&s| s == 1).count();
-    c.new_paths = seen.iter().filter(|&&s| s == 2).count();
-    let mut took: BTreeMap<&str, u64> = BTreeMap::new();
-    for (p, _) in seen.iter().enumerate().filter(|(_, s)| **s == 2) {
-        let size = snap.nar_size[p];
-        c.new_bytes += size;
-        *took.entry(names.of(p as u32).0).or_default() += size;
-    }
+    let took: BTreeMap<&str, u64> = ones(came.into_iter())
+        .map(|n| (names.names[n as usize].as_str(), sizes[n as usize]))
+        .collect();
     let own = |n: &str| took.get(n).copied().unwrap_or(0);
+    let mut by: Vec<(String, u64)> = Vec::with_capacity(took.len());
+    // Both in their names' order: read side by side.
+    let mut rest = alone.iter().peekable();
     for (name, size) in &took {
-        let brings: u64 = alone.get(*name).map_or(0, |all| {
+        while rest.next_if(|(n, _)| n.as_str() < *name).is_some() {}
+        let mine = rest
+            .next_if(|(n, _)| n.as_str() == *name)
+            .map(|(_, all)| all);
+        let brings: u64 = mine.map_or(0, |all| {
             let all: BTreeSet<&String> = all.iter().filter(|n| n.as_str() != *name).collect();
             all.into_iter().map(|n| own(n)).sum()
         });
-        c.new_by.insert(name.to_string(), size + brings);
+        by.push((name.to_string(), size + brings));
     }
     for (name, all) in &alone {
         if !took.contains_key(name.as_str()) {
             let all: BTreeSet<&String> = all.iter().collect();
             let brings: u64 = all.into_iter().map(|n| own(n)).sum();
             if brings > 0 {
-                c.new_by.insert(name.clone(), brings);
+                by.push((name.clone(), brings));
             }
         }
     }
+    // Mostly in order already: built at once, not a name at a time.
+    c.new_by = by.into_iter().collect();
     c
 }
 
-/// Each path's package and version (`package`), worked out the first
-/// time it's asked for and borrowed after: generations next to each other
-/// share almost all their paths.
-pub struct PackageNames<'s> {
-    snap: &'s Snapshot,
-    of: Vec<std::cell::OnceCell<(String, String)>>,
+/// The store paths in set `a` and not in `b` (one bit a path).
+fn only<'a>(a: &'a [u64], b: &'a [u64]) -> impl Iterator<Item = u32> + 'a {
+    ones(a.iter().zip(b).map(|(x, y)| x & !y))
 }
 
-impl<'s> PackageNames<'s> {
-    pub fn new(snap: &'s Snapshot) -> Self {
-        let of = (0..snap.len())
-            .map(|_| std::cell::OnceCell::new())
+/// The numbers whose bits are set, in order.
+fn ones(words: impl Iterator<Item = u64>) -> impl Iterator<Item = u32> {
+    words.enumerate().flat_map(|(i, mut w)| {
+        std::iter::from_fn(move || {
+            (w != 0).then(|| {
+                let bit = w.trailing_zeros();
+                w &= w - 1;
+                (i * 64) as u32 + bit
+            })
+        })
+    })
+}
+
+/// Whether bit `i` of a set is set.
+fn has(set: &[u64], i: u32) -> bool {
+    set[i as usize / 64] >> (i % 64) & 1 == 1
+}
+
+/// Each path's package and version (`package`), worked out once per
+/// reading, each name and version kept once and known by a number: two
+/// generations are compared by numbers, not strings. And each package's
+/// paths, so a change names only what differs: generations next to each
+/// other share almost all their paths.
+pub struct PackageNames {
+    /// By path: its package and its version, by number.
+    name: Vec<u32>,
+    version: Vec<u32>,
+    /// By path, a bit: it's a manual (`manual`).
+    manual: Vec<u64>,
+    /// Numbered in order: a lower number, a name sorted first.
+    names: Vec<String>,
+    versions: Vec<String>,
+    /// Each package's number, by its name.
+    numbers: std::collections::HashMap<String, u32>,
+    /// By package, its paths in order: `paths[at[n]..at[n + 1]]`.
+    at: Vec<u32>,
+    paths: Vec<u32>,
+    /// By package: "ghostty terminfo" for "ghostty", and back, when
+    /// there is one (`NONE` when not). A manual can be named either.
+    terminfo: Vec<u32>,
+    of_terminfo: Vec<u32>,
+}
+
+impl PackageNames {
+    pub fn new(snap: &Snapshot) -> Self {
+        use crate::graph::NONE;
+        use std::collections::HashMap;
+        let n = snap.len();
+        let mut known: [HashMap<String, u32>; 2] = Default::default();
+        let mut lists: [Vec<String>; 2] = Default::default();
+        let mut number = |k: usize, s: String| -> u32 {
+            if let Some(&i) = known[k].get(&s) {
+                return i;
+            }
+            let i = lists[k].len() as u32;
+            lists[k].push(s.clone());
+            known[k].insert(s, i);
+            i
+        };
+        let (mut name, mut version) = (Vec::with_capacity(n), Vec::with_capacity(n));
+        let mut manuals = vec![0u64; n.div_ceil(64)];
+        for p in 0..n as u32 {
+            let display = snap.display_name(p);
+            let (pn, pv) = package(display);
+            name.push(number(0, pn));
+            version.push(number(1, pv));
+            if manual(display) {
+                manuals[p as usize / 64] |= 1 << (p % 64);
+            }
+        }
+        // Numbered again in their names' order.
+        let [mut names, versions] = lists;
+        let count = names.len();
+        let mut order: Vec<u32> = (0..count as u32).collect();
+        order.sort_unstable_by(|&x, &y| names[x as usize].cmp(&names[y as usize]));
+        let mut renumber = vec![0; count];
+        for (r, &i) in order.iter().enumerate() {
+            renumber[i as usize] = r as u32;
+        }
+        name.iter_mut().for_each(|n| *n = renumber[*n as usize]);
+        let mut numbers = std::mem::take(&mut known[0]);
+        numbers
+            .values_mut()
+            .for_each(|n| *n = renumber[*n as usize]);
+        names = order
+            .iter()
+            .map(|&i| std::mem::take(&mut names[i as usize]))
             .collect();
-        Self { snap, of }
+        let mut at = vec![0u32; count + 1];
+        for &i in &name {
+            at[i as usize + 1] += 1;
+        }
+        for i in 0..count {
+            at[i + 1] += at[i];
+        }
+        let mut next = at.clone();
+        let mut paths = vec![0; n];
+        for (p, &i) in name.iter().enumerate() {
+            paths[next[i as usize] as usize] = p as u32;
+            next[i as usize] += 1;
+        }
+        let (mut terminfo, mut of_terminfo) = (vec![NONE; count], vec![NONE; count]);
+        for (i, s) in names.iter().enumerate() {
+            if let Some(&t) = numbers.get(&format!("{s} terminfo")) {
+                terminfo[i] = t;
+                of_terminfo[t as usize] = i as u32;
+            }
+        }
+        PackageNames {
+            name,
+            version,
+            manual: manuals,
+            names,
+            versions,
+            numbers,
+            at,
+            paths,
+            terminfo,
+            of_terminfo,
+        }
     }
 
     pub fn of(&self, p: u32) -> (&str, &str) {
-        let (n, v) = self.of[p as usize].get_or_init(|| package(self.snap.display_name(p)));
-        (n, v)
+        let p = p as usize;
+        let (n, v) = (self.name[p] as usize, self.version[p] as usize);
+        (&self.names[n], &self.versions[v])
+    }
+
+    /// The paths of package `n`, in order.
+    fn paths_of(&self, n: u32) -> &[u32] {
+        let n = n as usize;
+        &self.paths[self.at[n] as usize..self.at[n + 1] as usize]
+    }
+
+    fn is_manual(&self, p: u32) -> bool {
+        has(&self.manual, p)
+    }
+
+    /// Path `p`'s package, among packages `with` (other than by a
+    /// manual): `package_with`.
+    fn in_side(&self, with: &[u64], p: u32) -> u32 {
+        let n = self.name[p as usize];
+        let t = self.terminfo[n as usize];
+        match self.is_manual(p) && !has(with, n) && t != crate::graph::NONE && has(with, t) {
+            true => t,
+            false => n,
+        }
+    }
+
+    /// Package `n`'s paths on a side (`set`, its packages `with`), in
+    /// order, into `v`: those named it there, a terminal description's
+    /// manual among them.
+    fn entry(&self, v: &mut Vec<u32>, set: &[u64], with: &[u64], n: u32) {
+        let mine = |&&p: &&u32| has(set, p) && self.in_side(with, p) == n;
+        v.clear();
+        v.extend(self.paths_of(n).iter().filter(mine));
+        let of = self.of_terminfo[n as usize];
+        if of != crate::graph::NONE {
+            let all = self.paths_of(of).iter().filter(mine);
+            v.extend(all.filter(|&&p| self.is_manual(p)));
+            v.sort_unstable();
+        }
+    }
+
+    /// The versions of `paths`, by number, into `v`: each once, but none.
+    fn versions(&self, v: &mut Vec<u32>, paths: &[u32]) {
+        v.clear();
+        v.extend(paths.iter().map(|&p| self.version[p as usize]));
+        v.retain(|&n| !self.versions[n as usize].is_empty());
+        v.sort_unstable();
+        v.dedup();
     }
 }
 
 /// Everything a store path needs, walked once: a generation's closure is
 /// in the change to it and the one from it, so `history` keeps it for the
-/// next. So too its paths by package (`named`), and which package alone
-/// needs each (`owners`), worked out the first time a change asks.
-pub struct Closure<'n> {
+/// next. So too which packages it has (`named`), and which package alone
+/// needs each path asked about (`owners`), worked out the first time a
+/// change asks.
+pub struct Closure {
     pub target: u32,
     pub paths: Vec<u32>,
-    named: std::cell::OnceCell<Side<'n>>,
-    owners: std::cell::OnceCell<Vec<u32>>,
+    /// Its paths, a bit each: two closures differ where their bits do.
+    set: Vec<u64>,
+    named: std::cell::OnceCell<Side>,
+    owners: std::cell::OnceCell<std::cell::RefCell<Owners>>,
 }
 
-/// A closure by package: each one's versions and paths. Borrowed from
-/// `PackageNames`: a closure has thousands of paths, and the generation
-/// next to it almost all the same ones.
-type Side<'n> = BTreeMap<std::borrow::Cow<'n, str>, Entry<'n>>;
-type Entry<'n> = (BTreeSet<&'n str>, BTreeSet<u32>);
+/// The packages a closure has, other than by a manual, a bit each by
+/// number: what `package_with` asks of a manual.
+type Side = Vec<u64>;
 
-impl<'n> Closure<'n> {
+impl Closure {
     pub fn new(snap: &Snapshot, marks: &mut Marks, target: u32) -> Self {
         let mut paths = Vec::new();
-        marks.reach(&snap.refs, &[target], |v| paths.push(v));
+        let mut set = vec![0u64; snap.len().div_ceil(64)];
+        marks.reach(&snap.refs, &[target], |v| {
+            paths.push(v);
+            set[v as usize / 64] |= 1 << (v % 64);
+        });
         Closure {
             target,
             paths,
+            set,
             named: Default::default(),
             owners: Default::default(),
         }
     }
 
-    /// Its paths by package, each named as `package_with` would.
-    fn named(&self, snap: &Snapshot, names: &'n PackageNames) -> &Side<'n> {
+    /// Which packages it has, other than by a manual.
+    fn named(&self, names: &PackageNames) -> &Side {
         self.named.get_or_init(|| {
-            let others: BTreeSet<&str> = (self.paths.iter())
-                .filter(|&&p| !manual(snap.display_name(p)))
-                .map(|&p| names.of(p).0)
-                .collect();
-            let mut side = Side::new();
-            for &p in &self.paths {
-                let (n, version) = names.of(p);
-                let name: std::borrow::Cow<str> =
-                    match terminfo_manual(snap.display_name(p), n, |o| others.contains(o)) {
-                        Some(with) => with.into(),
-                        None => n.into(),
-                    };
-                let e = side.entry(name).or_default();
-                e.0.insert(version);
-                e.1.insert(p);
+            let mut with = vec![0u64; names.names.len().div_ceil(64)];
+            for &p in self.paths.iter().filter(|&&p| !names.is_manual(p)) {
+                let n = names.name[p as usize];
+                with[n as usize / 64] |= 1 << (n % 64);
             }
-            side
+            with
         })
     }
 
     /// The package alone needing path `p`, if one does.
     fn owner(&self, snap: &Snapshot, p: u32) -> Option<u32> {
-        let o = self.owners.get_or_init(|| owners(snap, self.target))[p as usize];
+        let owners = self.owners.get_or_init(|| {
+            let mut tops = package_paths(snap, self.target);
+            tops.sort_unstable();
+            std::cell::RefCell::new(Owners {
+                tops,
+                known: Default::default(),
+                all: None,
+            })
+        });
+        let o = owners.borrow_mut().of(snap, self, p);
         (o != crate::graph::NONE).then_some(o)
+    }
+}
+
+/// Which package alone needs each path of a closure, as asked: the one of
+/// its packages that every way to the path goes through. Nix's
+/// references never loop (but for a path's own), so a path's is what all
+/// that refer to it say: the same package, or one of them is it. Only
+/// what refers to the paths asked about is looked at, never the whole
+/// closure, unless it loops: then `owners`, for all of it.
+struct Owners {
+    /// Its packages, in order.
+    tops: Vec<u32>,
+    /// By path: its owner (`NONE`: none), or `BUSY` while working it out.
+    known: std::collections::HashMap<u32, u32, std::hash::BuildHasherDefault<Mix>>,
+    all: Option<Vec<u32>>,
+}
+
+/// A hash of a path's number, cheaper than the standard one, which
+/// guards against what a store's numbers can't do.
+#[derive(Default)]
+struct Mix(u64);
+
+impl std::hash::Hasher for Mix {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        bytes.iter().for_each(|&b| self.write_u32(b.into()));
+    }
+
+    fn write_u32(&mut self, n: u32) {
+        let h = (self.0 ^ u64::from(n)).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        self.0 = h ^ (h >> 32);
+    }
+}
+
+impl Owners {
+    fn of(&mut self, snap: &Snapshot, c: &Closure, p: u32) -> u32 {
+        if let Some(all) = &self.all {
+            return all[p as usize];
+        }
+        match self.walk(snap, c, p) {
+            Some(o) => o,
+            None => self.all.insert(owners(snap, c.target))[p as usize],
+        }
+    }
+
+    /// `None` when it loops.
+    fn walk(&mut self, snap: &Snapshot, c: &Closure, p: u32) -> Option<u32> {
+        use crate::graph::NONE;
+        const BUSY: u32 = NONE - 1;
+        // Nothing said yet; else NONE, or the one package all say.
+        const UNSAID: u32 = NONE - 2;
+        let both = |acc: u32, o: u32| match acc {
+            UNSAID => o,
+            a if a == o => a,
+            _ => NONE,
+        };
+        if let Some(&o) = self.known.get(&p) {
+            return (o != BUSY).then_some(o);
+        }
+        let preds = snap.preds();
+        self.known.insert(p, BUSY);
+        // Each path being worked out: how many of what refers to it are
+        // looked at, and what they say so far.
+        let mut stack: Vec<(u32, usize, u32)> = vec![(p, 0, UNSAID)];
+        while let Some(&mut (v, ref mut i, ref mut acc)) = stack.last_mut() {
+            let from = preds.succ(v);
+            if *acc == NONE || *i == from.len() {
+                let o = match *acc {
+                    UNSAID => NONE,
+                    o => o,
+                };
+                self.known.insert(v, o);
+                stack.pop();
+                match stack.last_mut() {
+                    Some((_, i, acc)) => {
+                        *acc = both(*acc, o);
+                        *i += 1;
+                        continue;
+                    }
+                    None => return Some(o),
+                }
+            }
+            let u = from[*i];
+            if u == v || !has(&c.set, u) {
+                *i += 1;
+                continue;
+            }
+            let says = if u == c.target {
+                NONE
+            } else if self.tops.binary_search(&u).is_ok() {
+                u
+            } else {
+                match self.known.get(&u) {
+                    Some(&BUSY) => return None,
+                    Some(&o) => o,
+                    None => {
+                        self.known.insert(u, BUSY);
+                        stack.push((u, 0, UNSAID));
+                        continue;
+                    }
+                }
+            };
+            *acc = both(*acc, says);
+            *i += 1;
+        }
+        unreachable!("the walk ends when its first path is worked out")
     }
 }
 
@@ -693,58 +975,76 @@ pub fn closure_changes(
     changes_between(snap, names, &old, &new, skip)
 }
 
-/// `closure_changes`, from closures already walked.
-fn changes_between<'n>(
+/// `closure_changes`, from closures already walked. The two are compared
+/// first, and only the packages of paths on one side alone are named: a
+/// package none of whose paths differ is the same on both sides, but for
+/// a manual, named after a terminal description when its program isn't
+/// there, so those two go together.
+fn changes_between(
     snap: &Snapshot,
-    names: &'n PackageNames,
-    old_closure: &Closure<'n>,
-    new_closure: &Closure<'n>,
+    names: &PackageNames,
+    old_closure: &Closure,
+    new_closure: &Closure,
     skip: &BTreeSet<String>,
 ) -> (Vec<Under>, Vec<String>, u64, Vec<crate::update::Change>) {
-    // By name: its versions and its paths, on each side.
-    let sides = [old_closure, new_closure].map(|c| c.named(snap, names));
+    use crate::graph::NONE;
+    let sides = [old_closure, new_closure];
+    let with = sides.map(|c| c.named(names));
+    let (was, now) = (&old_closure.set, &new_closure.set);
+    // The packages of what differs, and their terminal descriptions'
+    // (or theirs), a bit each: by number is in their names' order.
+    let mut touched = vec![0u64; names.names.len().div_ceil(64)];
+    for p in only(was, now).chain(only(now, was)) {
+        let n = names.name[p as usize];
+        let relatives = [n, names.terminfo[n as usize], names.of_terminfo[n as usize]];
+        for r in relatives.into_iter().filter(|&r| r != NONE) {
+            touched[r as usize / 64] |= 1 << (r % 64);
+        }
+    }
+    for n in skip.iter().filter_map(|s| names.numbers.get(s)) {
+        touched[*n as usize / 64] &= !(1 << (n % 64));
+    }
     // Several versions oldest first, as `versions_list` says them.
-    let list = |v: Option<&Entry>| versions_list(v.into_iter().flat_map(|v| v.0.iter().copied()));
-    let [a, b] = sides;
-    // Which package alone needs each path: worked out for a side only
-    // when something under a package changed there.
-    let owner = |side: usize, p: u32| [old_closure, new_closure][side].owner(snap, p);
-    let (mut out, mut rebuilt, mut bytes, mut bare) = (Vec::new(), Vec::new(), 0, Vec::new());
-    let size = |v: Option<&Entry>| -> u64 {
-        v.map_or(0, |v| v.1.iter().map(|&p| snap.nar_size[p as usize]).sum())
+    let list = |v: &[u32]| match v {
+        [one] => names.versions[*one as usize].clone(),
+        _ => versions_list(v.iter().map(|&v| names.versions[v as usize].as_str())),
     };
-    let all: BTreeSet<&std::borrow::Cow<str>> = (a.keys().chain(b.keys()))
-        .filter(|n| !skip.contains(n.as_ref()))
-        .collect();
-    for name in all {
-        // The same versions and paths: nothing changed (most of them).
-        if a.get(name) == b.get(name) {
+    let size = |v: &[u32]| -> u64 { v.iter().map(|&p| snap.nar_size[p as usize]).sum() };
+    let (mut out, mut rebuilt, mut bytes, mut bare) = (Vec::new(), Vec::new(), 0, Vec::new());
+    // A package's paths on each side, none where it isn't; and its
+    // versions there, by number, but none.
+    let [mut x, mut y, mut was, mut now]: [Vec<u32>; 4] = Default::default();
+    for n in ones(touched.into_iter()) {
+        let name = names.names[n as usize].as_str();
+        names.entry(&mut x, &old_closure.set, with[0], n);
+        names.entry(&mut y, &new_closure.set, with[1], n);
+        // The same paths: nothing changed.
+        if x == y {
             continue;
         }
-        let (was, now) = (list(a.get(name)), list(b.get(name)));
+        names.versions(&mut was, &x);
+        names.versions(&mut now, &y);
         // No version on either side: a setting (a unit file, `etc`), a
         // wrapper, a script. Listed when it came or went, or grew or shrank
         // by more than 8 KiB: what diff-closures lists.
         if was.is_empty() && now.is_empty() {
-            let (x, y) = (a.get(name), b.get(name));
             // A size of 0 is one not known yet (what an update would build):
             // listed, as it may well have moved.
-            let known = size(x) > 0 && size(y) > 0;
-            let moved = !known || size(y).abs_diff(size(x)) > 8 * 1024;
-            let differs = x.map(|v| &v.1) != y.map(|v| &v.1);
-            if differs && (x.is_none() || y.is_none() || moved) {
-                let at = y.or(x).and_then(|v| v.1.iter().next().copied());
+            let known = size(&x) > 0 && size(&y) > 0;
+            let moved = !known || size(&y).abs_diff(size(&x)) > 8 * 1024;
+            if x.is_empty() || y.is_empty() || moved {
+                let there = if y.is_empty() { &x } else { &y };
                 bare.push(crate::update::Change {
                     name: name.to_string(),
-                    old: x.map(|_| String::new()),
-                    new: y.map(|_| String::new()),
+                    old: (!x.is_empty()).then(String::new),
+                    new: (!y.is_empty()).then(String::new),
                     yours: None,
                     origin: None,
                     dependency: true,
                     inside: None,
-                    path: at.map(|p| snap.full_path(p)),
+                    path: there.first().map(|&p| snap.full_path(p)),
                     brought: vec![],
-                    bytes: Some(size(y.or(x))),
+                    bytes: Some(size(there)),
                     via: None,
                     was_there: false,
                     bytes_before: None,
@@ -754,24 +1054,21 @@ fn changes_between<'n>(
             continue;
         }
         if was == now {
-            let (x, y) = (&a[name].1, &b[name].1);
-            if x != y {
-                rebuilt.push(name.to_string());
-                bytes += y
-                    .difference(x)
-                    .map(|&p| snap.nar_size[p as usize])
-                    .sum::<u64>();
-            }
+            rebuilt.push(name.to_string());
+            bytes += (y.iter())
+                .filter(|p| x.binary_search(p).is_err())
+                .map(|&p| snap.nar_size[p as usize])
+                .sum::<u64>();
             continue;
         }
         // Where it is now, else where it was.
-        let side = if b.contains_key(name) { 1 } else { 0 };
-        let path = sides[side][name].1.iter().next().copied();
-        let inside = path.and_then(|p| owner(side, p));
+        let (side, there) = if y.is_empty() { (0, &x) } else { (1, &y) };
+        let path = there.first().copied();
+        let inside = path.and_then(|p| sides[side].owner(snap, p));
         out.push(Under {
             name: name.to_string(),
-            old: was,
-            new: now,
+            old: list(&was),
+            new: list(&now),
             inside: inside.map(|p| names.of(p).0.to_string()),
             path,
         });
@@ -1057,7 +1354,9 @@ fn listed(l: &Loaded, changes: bool) -> Vec<Profile> {
         }
     }
     let mut marks = Marks::new(l.snapshot.len());
-    let names = PackageNames::new(&l.snapshot);
+    // Named only for what changed: `generations` needs no names.
+    let names = std::cell::OnceCell::new();
+    let names = || names.get_or_init(|| PackageNames::new(&l.snapshot));
     for (rank, p) in &mut sets {
         let gens = &mut p.generations;
         gens.sort_by_key(|g| std::cmp::Reverse(g.number));
@@ -1097,7 +1396,7 @@ fn listed(l: &Loaded, changes: bool) -> Vec<Profile> {
                     Some(walk(before))
                 };
                 let old = then.as_ref().unwrap_or(&now);
-                let mut c = change_of(&l.snapshot, &names, old, &now, channels);
+                let mut c = change_of(&l.snapshot, names(), old, &now, channels);
                 if *rank == 0 && before != me {
                     settings(l, &mut c, before, me);
                 }
@@ -1797,5 +2096,309 @@ mod tests {
         assert_eq!(c.new_by.get("git"), Some(&100));
         assert_eq!(c.new_by.get("nano"), None);
         assert_eq!(g[2].change, None);
+    }
+
+    /// The way changes were worked out before closures were compared
+    /// first: every path of both named, by string, and grouped; which
+    /// package alone needs a path from the whole closure's dominators.
+    /// Kept to check the fast way says exactly what it said.
+    mod slow {
+        use super::*;
+        use std::borrow::Cow;
+
+        type Entry<'n> = (BTreeSet<&'n str>, BTreeSet<u32>);
+        type Side<'n> = BTreeMap<Cow<'n, str>, Entry<'n>>;
+
+        fn named<'n>(snap: &Snapshot, names: &'n PackageNames, c: &Closure) -> Side<'n> {
+            let others: BTreeSet<&str> = (c.paths.iter())
+                .filter(|&&p| !manual(snap.display_name(p)))
+                .map(|&p| names.of(p).0)
+                .collect();
+            let mut side = Side::new();
+            for &p in &c.paths {
+                let (n, version) = names.of(p);
+                let name: Cow<str> =
+                    match terminfo_manual(snap.display_name(p), n, |o| others.contains(o)) {
+                        Some(with) => with.into(),
+                        None => n.into(),
+                    };
+                let e = side.entry(name).or_default();
+                e.0.insert(version);
+                e.1.insert(p);
+            }
+            side
+        }
+
+        pub fn changes_between(
+            snap: &Snapshot,
+            names: &PackageNames,
+            old_closure: &Closure,
+            new_closure: &Closure,
+            skip: &BTreeSet<String>,
+        ) -> (Vec<Under>, Vec<String>, u64, Vec<crate::update::Change>) {
+            let sides = [old_closure, new_closure].map(|c| named(snap, names, c));
+            let owned = [old_closure, new_closure].map(|c| owners(snap, c.target));
+            let list =
+                |v: Option<&Entry>| versions_list(v.into_iter().flat_map(|v| v.0.iter().copied()));
+            let [a, b] = &sides;
+            let owner = |side: usize, p: u32| {
+                let o = owned[side][p as usize];
+                (o != crate::graph::NONE).then_some(o)
+            };
+            let (mut out, mut rebuilt, mut bytes, mut bare) =
+                (Vec::new(), Vec::new(), 0, Vec::new());
+            let size = |v: Option<&Entry>| -> u64 {
+                v.map_or(0, |v| v.1.iter().map(|&p| snap.nar_size[p as usize]).sum())
+            };
+            let all: BTreeSet<&Cow<str>> = (a.keys().chain(b.keys()))
+                .filter(|n| !skip.contains(n.as_ref()))
+                .collect();
+            for name in all {
+                if a.get(name) == b.get(name) {
+                    continue;
+                }
+                let (was, now) = (list(a.get(name)), list(b.get(name)));
+                if was.is_empty() && now.is_empty() {
+                    let (x, y) = (a.get(name), b.get(name));
+                    let known = size(x) > 0 && size(y) > 0;
+                    let moved = !known || size(y).abs_diff(size(x)) > 8 * 1024;
+                    let differs = x.map(|v| &v.1) != y.map(|v| &v.1);
+                    if differs && (x.is_none() || y.is_none() || moved) {
+                        let at = y.or(x).and_then(|v| v.1.iter().next().copied());
+                        bare.push(crate::update::Change {
+                            name: name.to_string(),
+                            old: x.map(|_| String::new()),
+                            new: y.map(|_| String::new()),
+                            yours: None,
+                            origin: None,
+                            dependency: true,
+                            inside: None,
+                            path: at.map(|p| snap.full_path(p)),
+                            brought: vec![],
+                            bytes: Some(size(y.or(x))),
+                            via: None,
+                            was_there: false,
+                            bytes_before: None,
+                            bytes_after: None,
+                        });
+                    }
+                    continue;
+                }
+                if was == now {
+                    let (x, y) = (&a[name].1, &b[name].1);
+                    if x != y {
+                        rebuilt.push(name.to_string());
+                        bytes += y
+                            .difference(x)
+                            .map(|&p| snap.nar_size[p as usize])
+                            .sum::<u64>();
+                    }
+                    continue;
+                }
+                let side = if b.contains_key(name) { 1 } else { 0 };
+                let path = sides[side][name].1.iter().next().copied();
+                let inside = path.and_then(|p| owner(side, p));
+                out.push(Under {
+                    name: name.to_string(),
+                    old: was,
+                    new: now,
+                    inside: inside.map(|p| names.of(p).0.to_string()),
+                    path,
+                });
+            }
+            (out, rebuilt, bytes, bare)
+        }
+
+        /// What `change_of` said: the same, but for what came by package.
+        pub fn change_of(
+            snap: &Snapshot,
+            names: &PackageNames,
+            old_closure: &Closure,
+            new_closure: &Closure,
+        ) -> Change {
+            let (old, new) = (old_closure.target, new_closure.target);
+            let (a, b) = (packages(snap, old), packages(snap, new));
+            let mut c = Change::default();
+            let mut alone: BTreeMap<String, Vec<String>> = BTreeMap::new();
+            let list = |v: &BTreeSet<String>| versions_list(v.iter().map(String::as_str));
+            for (name, (now, _)) in &b {
+                match a.get(name) {
+                    None => c.added.push(name.clone()),
+                    Some((was, _)) if was != now => {
+                        c.updated.push((name.clone(), list(was), list(now)))
+                    }
+                    Some(_) => {}
+                }
+            }
+            c.removed = a.keys().filter(|n| !b.contains_key(*n)).cloned().collect();
+            let said = c.added.iter().chain(&c.removed);
+            let mut skip: BTreeSet<String> = said.cloned().collect();
+            skip.extend(c.updated.iter().map(|(n, _, _)| n.clone()));
+            for t in [old, new] {
+                skip.insert(package(snap.display_name(t)).0);
+            }
+            let (under, rebuilt, bytes, _) =
+                changes_between(snap, names, old_closure, new_closure, &skip);
+            let (shared, packages, brought) = fold(under, &skip);
+            for (name, all) in brought {
+                let all = all.into_iter().map(|u| u.name);
+                alone.entry(name).or_default().extend(all);
+            }
+            for v in &packages {
+                let all = v.all.iter().map(|u| u.name.clone());
+                alone.entry(v.name.clone()).or_default().extend(all);
+            }
+            let rows = packages
+                .into_iter()
+                .map(|v| (v.name.clone(), v.was(), v.now()));
+            c.updated.extend(rows);
+            c.under = shared;
+            (c.rebuilt, c.rebuilt_bytes) = (rebuilt.len(), bytes);
+            let mut seen = vec![0u8; snap.len()];
+            for (bit, c) in [(1, old_closure), (2, new_closure)] {
+                for &v in &c.paths {
+                    seen[v as usize] |= bit;
+                }
+            }
+            c.gone_paths = seen.iter().filter(|&&s| s == 1).count();
+            c.new_paths = seen.iter().filter(|&&s| s == 2).count();
+            let mut took: BTreeMap<&str, u64> = BTreeMap::new();
+            for (p, _) in seen.iter().enumerate().filter(|(_, s)| **s == 2) {
+                let size = snap.nar_size[p];
+                c.new_bytes += size;
+                *took.entry(names.of(p as u32).0).or_default() += size;
+            }
+            let own = |n: &str| took.get(n).copied().unwrap_or(0);
+            for (name, size) in &took {
+                let brings: u64 = alone.get(*name).map_or(0, |all| {
+                    let all: BTreeSet<&String> =
+                        all.iter().filter(|n| n.as_str() != *name).collect();
+                    all.into_iter().map(|n| own(n)).sum()
+                });
+                c.new_by.insert(name.to_string(), size + brings);
+            }
+            for (name, all) in &alone {
+                if !took.contains_key(name.as_str()) {
+                    let all: BTreeSet<&String> = all.iter().collect();
+                    let brings: u64 = all.into_iter().map(|n| own(n)).sum();
+                    if brings > 0 {
+                        c.new_by.insert(name.clone(), brings);
+                    }
+                }
+            }
+            c
+        }
+    }
+
+    /// A random store like a real one in what naming cares about: packages
+    /// in versions and outputs, manuals, terminal descriptions with and
+    /// without their program, things with no version, sizes of 0 and
+    /// sizes a few KiB apart, references to itself, and sometimes a loop.
+    /// Then generations of a profile, each a few of its packages.
+    fn random_store(seed: u64) -> (Snapshot, Vec<u32>) {
+        let mut state = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
+        let mut rand = move |n: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state % n as u64) as usize
+        };
+        let families = [
+            "glibc",
+            "ghostty",
+            "curl",
+            "mesa",
+            "python3.12-requests",
+            "kitty-terminfo",
+            "etc",
+            "source",
+            "unit-x.service",
+            "bash-interactive",
+        ];
+        let versions = ["1.0", "1.1", "2.0", "", "1.0-rc1"];
+        let outputs = ["", "", "-man", "-dev", "-terminfo", "-bin", "-doc", "-lib"];
+        let sizes = [0, 100, 5000, 9000, 20000, 30000];
+        let n = 120 + rand(120);
+        let base = |i: usize, name: &str| format!("{i:032}-{name}");
+        let mut raw: Vec<RawPath> = Vec::new();
+        let mut named: Vec<String> = Vec::new();
+        for i in 0..n {
+            let (f, v) = (
+                families[rand(families.len())],
+                versions[rand(versions.len())],
+            );
+            let o = outputs[rand(outputs.len())];
+            let name = match v {
+                "" => format!("{f}{o}"),
+                v => format!("{f}-{v}{o}"),
+            };
+            let mut refs: Vec<String> = (0..rand(5))
+                .filter(|_| i > 0)
+                .map(|_| rand(i))
+                .map(|j| base(j, &named[j]))
+                .collect();
+            if rand(4) == 0 {
+                refs.push(base(i, &name));
+            }
+            raw.push(RawPath {
+                came_from: Default::default(),
+                name: base(i, &name),
+                nar_size: sizes[rand(sizes.len())],
+                registration_time: 0,
+                deriver: None,
+                references: refs,
+            });
+            named.push(name);
+        }
+        // A loop, now and then: Nix makes none, but the walk mustn't care.
+        if rand(5) == 0 {
+            let (a, b) = (rand(n / 2), n / 2 + rand(n / 2));
+            raw[a].references.push(base(b, &named[b]));
+        }
+        let gens = 6;
+        for g in 0..gens {
+            let refs = (0..2 + rand(8))
+                .map(|_| n / 3 + rand(n - n / 3))
+                .map(|j| base(j, &named[j]))
+                .collect();
+            raw.push(RawPath {
+                came_from: Default::default(),
+                name: base(n + g, "user-environment"),
+                nar_size: 100,
+                registration_time: 0,
+                deriver: None,
+                references: refs,
+            });
+        }
+        let snap = Snapshot::from_raw(raw, &[]);
+        let targets = (0..gens)
+            .map(|g| snap.lookup(&base(n + g, "user-environment")).unwrap())
+            .collect();
+        (snap, targets)
+    }
+
+    #[test]
+    fn comparing_first_says_what_naming_everything_said() {
+        let mut said = 0;
+        for seed in 1..60 {
+            let (snap, targets) = random_store(seed);
+            let names = PackageNames::new(&snap);
+            let mut marks = Marks::new(snap.len());
+            let all: Vec<Closure> = (targets.iter())
+                .map(|&t| Closure::new(&snap, &mut marks, t))
+                .collect();
+            for (a, b) in all.iter().flat_map(|a| all.iter().map(move |b| (a, b))) {
+                let fast = change_of(&snap, &names, a, b, false);
+                assert_eq!(fast, slow::change_of(&snap, &names, a, b), "seed {seed}");
+                for skip in [BTreeSet::new(), ["curl".to_string(), "etc".into()].into()] {
+                    let fast = changes_between(&snap, &names, a, b, &skip);
+                    let slow = slow::changes_between(&snap, &names, a, b, &skip);
+                    assert_eq!(fast, slow, "seed {seed}");
+                }
+                said += fast.under.len() + fast.updated.len() + fast.rebuilt;
+            }
+        }
+        // It said something: the stores differ where it matters.
+        assert!(said > 1000, "{said}");
     }
 }
