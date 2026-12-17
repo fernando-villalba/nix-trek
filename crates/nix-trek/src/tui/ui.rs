@@ -237,19 +237,22 @@ pub fn block<'a>(t: &Theme, title: Line<'a>) -> Block<'a> {
 
 // --- header: the pulse bar ---------------------------------------------------
 
+/// "NixOS 25.11 · Nix 2.31.5 · slow mode": what is known of it.
 fn platform(d: &Loaded) -> String {
     let os = trek_core::report::os_name(d);
-    let nix = d
-        .system
-        .nix_version
-        .as_deref()
-        .map(|v| format!("Nix {v}"))
-        .unwrap_or_default();
-    let src = match d.snapshot.source {
-        Some(trek_core::store::Source::NixCommand) => " · slow mode",
-        _ => "",
-    };
-    format!(" {os} · {nix}{src} ")
+    let nix = d.system.nix_version.as_ref().map(|v| format!("Nix {v}"));
+    let slow = matches!(
+        d.snapshot.source,
+        Some(trek_core::store::Source::NixCommand)
+    )
+    .then(|| "slow mode".to_string());
+    let parts = [Some(os), nix, slow];
+    let known: Vec<String> = parts
+        .into_iter()
+        .flatten()
+        .filter(|s| !s.is_empty())
+        .collect();
+    known.join(" · ")
 }
 
 /// One line: the name, the pages, and what matters wherever you are.
@@ -322,7 +325,7 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
     };
     let a = &d.analysis;
     let mut right: Vec<Span> = vec![
-        Span::styled(platform(d).trim().to_string(), t.muted()),
+        Span::styled(platform(d), t.muted()),
         Span::styled(fresh, fresh_style),
     ];
     if app.level().view != View::Home {
@@ -783,6 +786,20 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn the_platform_says_what_is_known_and_no_more() {
+        let mut d = trek_core::fixture::loaded();
+        d.system.os = "linux".into();
+        d.system.nixos = false;
+        d.system.nix_version = None;
+        assert_eq!(platform(&d), "linux");
+        d.system.nix_version = Some("2.31.5".into());
+        assert_eq!(platform(&d), "linux · Nix 2.31.5");
+        d.snapshot.source = Some(trek_core::store::Source::NixCommand);
+        d.system.nix_version = None;
+        assert_eq!(platform(&d), "linux · slow mode");
     }
 
     #[test]
