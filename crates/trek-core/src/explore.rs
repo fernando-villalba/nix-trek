@@ -291,7 +291,7 @@ pub fn search(snap: &Snapshot, a: &Analysis, query: &str, limit: usize) -> (Vec<
             None => search(snap, a, crate::store::name_of(base), limit),
         };
     }
-    let q = query.trim().to_lowercase();
+    let q: String = query.trim().chars().flat_map(char::to_lowercase).collect();
     // Store names have no spaces: "git 2.51" is two words of `git-2.51.2`.
     let words: Vec<&str> = q.split_whitespace().collect();
     let Some(first) = words.first() else {
@@ -304,8 +304,15 @@ pub fn search(snap: &Snapshot, a: &Analysis, query: &str, limit: usize) -> (Vec<
     let mut low = String::new();
     let mut lower = |s: &str| -> (bool, bool) {
         low.clear();
-        low.push_str(s);
-        low.make_ascii_lowercase();
+        // Store names are ASCII; a name nix-trek gives one (from a flake's
+        // description) may not be, and is lowered as the query is.
+        match s.is_ascii() {
+            true => {
+                low.push_str(s);
+                low.make_ascii_lowercase();
+            }
+            false => low.extend(s.chars().flat_map(char::to_lowercase)),
+        }
         let has = words.iter().all(|w| low.contains(w));
         (has, low.starts_with(first))
     };
@@ -593,6 +600,17 @@ mod tests {
         assert_eq!(names("hello 2.12"), ["hello-2.12", "hello-2.12.drv"]);
         assert_eq!(names("2.12 hello"), names("hello 2.12"));
         assert!(names("hello 9").is_empty());
+    }
+
+    #[test]
+    fn search_lowers_a_name_nix_trek_gave_as_it_lowers_the_query() {
+        let mut l = fixture::with_a_recipe();
+        let patch = id(&l.snapshot, "hello-fix.patch");
+        l.snapshot.rename(patch, "Übersicht (source)");
+        for q in ["übersicht", "ÜBERSICHT", "Übersicht"] {
+            let (hits, _) = search(&l.snapshot, &l.analysis, q, 10);
+            assert_eq!(hits, [patch], "{q}");
+        }
     }
 
     #[test]
