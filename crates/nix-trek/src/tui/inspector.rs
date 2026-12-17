@@ -947,16 +947,6 @@ fn proc_link_means(what: &str) -> &'static str {
     }
 }
 
-/// "the system generations and build results".
-pub(super) fn kinds_words(cs: &[trek_core::roots::Category]) -> String {
-    let names: Vec<String> = cs.iter().map(|c| format!("the {}", c.label())).collect();
-    match names.split_last() {
-        None => String::new(),
-        Some((last, [])) => last.clone(),
-        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
-    }
-}
-
 /// What a holder is, and what you could do about it (said, never done).
 pub(super) fn verdict(d: &Loaded, i: usize) -> String {
     let h = &d.analysis.holders[i];
@@ -983,12 +973,12 @@ pub(super) fn verdict(d: &Loaded, i: usize) -> String {
             (true, true) => "Stopping it frees nothing by itself: other running programs use this same path. No other kind of root keeps it, so it goes once they all stop (a reboot does it).".into(),
             (true, false) => format!(
                 "Stopping it frees nothing: {} keep this same path.",
-                kinds_words(&others)
+                report::kinds_words(&others)
             ),
             (false, true) => "Removing these links frees nothing: other roots of this kind keep this path too.".into(),
             (false, false) => format!(
                 "Removing these links frees nothing: {} keep this path too.",
-                kinds_words(&others)
+                report::kinds_words(&others)
             ),
         };
     }

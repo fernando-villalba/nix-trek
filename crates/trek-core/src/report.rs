@@ -539,6 +539,39 @@ pub fn also_links(l: &Loaded, i: usize) -> Vec<AlsoLink> {
         .collect()
 }
 
+/// "the system generations and build results".
+pub fn kinds_words(cs: &[Category]) -> String {
+    let names: Vec<String> = cs.iter().map(|c| format!("the {}", c.label())).collect();
+    match names.split_last() {
+        None => String::new(),
+        Some((last, [])) => last.clone(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// Why a root frees nothing alone, in a line: "frees nothing: the system
+/// generations keep it too". `None`: no root of that kind is there now.
+pub fn frees_nothing(l: &Loaded, h: Option<usize>) -> String {
+    let Some(h) = h else {
+        return "frees nothing: other roots keep it all".into();
+    };
+    // Other roots at this very path: each leaves it to the others.
+    match also_links(l, h).len() {
+        0 => {}
+        1 => return "frees nothing alone: another root points at it too".into(),
+        _ => return "frees nothing alone: other roots point at it too".into(),
+    }
+    let holder = &l.analysis.holders[h];
+    let others = l.analysis.also_kept_by(holder);
+    match others.is_empty() {
+        true if holder.is(Category::RunningPrograms) => {
+            "frees nothing: other running programs keep it too".into()
+        }
+        true => "frees nothing: other roots of its kind keep it too".into(),
+        false => format!("frees nothing: {} keep it too", kinds_words(&others)),
+    }
+}
+
 /// The root a path is named by when roots point at it: of a generation
 /// and a ./result at one system, the generation; a running program only
 /// when nothing else is.
@@ -2847,6 +2880,42 @@ mod contract {
         // A root alone at its path has no other.
         let l = crate::fixture::loaded();
         assert!((0..l.analysis.holders.len()).all(|i| also_links(&l, i).is_empty()));
+    }
+
+    /// Why a root frees nothing, once for the app's frees page and the
+    /// CLI's roots: what else keeps it.
+    #[test]
+    fn a_root_that_frees_nothing_says_what_keeps_it() {
+        // ./result and the generation it is: each points at the other's path.
+        let l = crate::fixture::with_a_result_of_the_running_system();
+        let hs = &l.analysis.holders;
+        let result = (0..hs.len())
+            .find(|&i| describe_holder(&l, i).contains("nixos/result"))
+            .unwrap();
+        assert_eq!(
+            frees_nothing(&l, Some(result)),
+            "frees nothing alone: another root points at it too"
+        );
+        // A result inside the system: the system generations keep it.
+        let l = crate::fixture::with_firefox_kept_by_a_result();
+        let hs = &l.analysis.holders;
+        let result = (0..hs.len())
+            .find(|&i| describe_holder(&l, i).contains("ff/result"))
+            .unwrap();
+        assert!(hs[result].held_elsewhere);
+        assert_eq!(
+            frees_nothing(&l, Some(result)),
+            "frees nothing: the system generations keep it too"
+        );
+        assert_eq!(
+            frees_nothing(&l, None),
+            "frees nothing: other roots keep it all"
+        );
+        use Category::*;
+        assert_eq!(
+            kinds_words(&[SystemGenerations, BuildResults, Channels]),
+            "the system generations, the build results and the channels"
+        );
     }
 
     /// Running programs part by what stopping one frees, in one place for

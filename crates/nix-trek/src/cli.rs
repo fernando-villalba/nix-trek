@@ -530,7 +530,9 @@ pub fn roots(l: &Loaded, p: &Painter, plain: bool) -> String {
                     format!("  same path as {}", who.join(" and ")),
                 )
             } else if h.held_elsewhere {
-                p.paint(Token::Muted, "  also kept by another root")
+                // As the app's frees page: what keeps it instead.
+                let why = report::frees_nothing(l, Some(i));
+                p.paint(Token::Muted, format!("  {why}"))
             } else if h.roots.len() > 1 {
                 p.paint(
                     Token::Muted,
@@ -3236,6 +3238,22 @@ mod tests {
         };
         let s = status(&l, &p, false);
         assert!(s.contains("▲ could not read GC roots"), "{s}");
+    }
+
+    /// A root another kind keeps too says what, as the app's frees page.
+    #[test]
+    fn roots_say_what_keeps_a_root_that_frees_nothing() {
+        let l = trek_core::fixture::with_firefox_kept_by_a_result();
+        let p = Painter {
+            color: false,
+            truecolor: false,
+        };
+        let s = super::roots(&l, &p, false);
+        let line = s.lines().find(|l| l.contains("ff/result")).unwrap();
+        assert!(
+            line.ends_with("frees nothing: the system generations keep it too"),
+            "{s}"
+        );
     }
 
     #[test]
