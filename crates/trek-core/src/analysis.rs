@@ -169,12 +169,12 @@ pub fn analyse(snap: &Snapshot, roots: &[Root], sys: &System) -> Analysis {
     let mut marks = Marks::new(n);
     let mut categories = Vec::new();
     for cat in Category::ALL {
-        // Each link counts for its own kind, even when its holder is listed
-        // under another (a build result pointing at a profile path).
-        let starts: Vec<u32> = roots
+        // Each link counts for its own kind: a build result pointing at a
+        // profile's path is held by both.
+        let starts: Vec<u32> = holders
             .iter()
-            .filter(|r| r.kind.category() == cat)
-            .filter_map(|r| snap.lookup(&r.target))
+            .filter(|h| h.category == cat)
+            .map(|h| h.target)
             .collect();
         if starts.is_empty() {
             continue;
