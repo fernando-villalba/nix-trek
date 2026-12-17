@@ -780,7 +780,7 @@ definition of `environment.systemPackages`, the file it is in.
 | an older generation | goes if you tick it: one by one, by group, or `a` all older; with `--older-than 30d`, those made over 30 days ago but the one in use then |
 | a generation newer than the one in use (you went back) | only by hand, one by one |
 | the one in use, the one that starts next, the one running, the one booted (or one of its specialisations) | never, labelled as on Generations; Nix itself only protects the profile's |
-| a project's `result` links and dev shells | goes if you tick it, or with `--projects` |
+| the links your builds and dev shells left (`result`, `.direnv`) | go if you tick them, or with `--links` |
 | other people's profiles, or any whose current generation can't be seen | not listed |
 
 - **Sizes go on groups of generations** (2026-12-11), not on each one. It
@@ -820,6 +820,15 @@ definition of `environment.systemPackages`, the file it is in.
   is "same versions as now". Projects "can be built again", not "easily":
   a whole system build isn't quick. A project with one link is named by
   the link (`~/update-unstable`), not its folder (`~`).
+- **Links, not projects** (2026-12-16). The cleanup listed these as
+  "your projects" ("~/x · 3 builds"), and `--projects` let go of them:
+  read as ticking the folder, as if it and whatever else is in it would
+  go, though only links ever do. The heading is now "links your builds
+  left", a row counts and names the links it removes ("~/x · 2 build
+  links: result, result-man"), not the builds they came from, the card
+  says the folder and your files stay, and the flag is `--links` (renamed
+  outright: no release had it). The JSON keeps `projects[]`, each a
+  folder and its `links`: no field changes, so no schema bump.
 - **Nothing is deleted before you have seen it**: the map shows what would
   go, and the question shows every command. `y` is yes; Enter isn't, since
   Enter opened it.
@@ -832,7 +841,7 @@ definition of `environment.systemPackages`, the file it is in.
   generations point at one file (`…-env`), never a folder, and it isn't
   where profiles are kept. Its generations' links go; `dev` itself, a
   link to them rather than into the store, stays, pointing at nothing.
-  Ticking a project removes its
+  Ticking a folder's row removes its
   links with `rm`, and nothing else of its: only symbolic links into the
   store, in folders you own, looked at again just before. Any that has
   become something else stops the step before it starts. It's the first

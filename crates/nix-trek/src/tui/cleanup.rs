@@ -631,7 +631,10 @@ pub fn rows(d: &Loaded, facts: &Facts) -> Vec<Row> {
         if !first {
             rows.push(Row::Note(String::new()));
         }
-        rows.push(Row::divider("your projects", "can be built again"));
+        rows.push(Row::divider(
+            "links your builds left",
+            "only these links go",
+        ));
         rows.extend((0..facts.projects.len()).map(Row::Project));
     }
     rows.push(Row::Link(Link::CleanNow));
@@ -1067,7 +1070,8 @@ fn confirm(t: &Theme, p: &Plan, w: usize) -> Vec<Line<'static>> {
         out.extend(text(s, t.warn(), w));
     }
     if p.links > 0 {
-        let s = "Your projects' own files stay. What they built is made again when you need it.";
+        let s = "Only those links go: the folders and your files in them stay. What they kept is \
+                 made again when you build.";
         out.extend(text(s, t.muted(), w));
     }
     if let Some(s) = lately(p) {
@@ -1318,17 +1322,18 @@ pub fn project_card(
         t.heading(),
     ))];
     out.push(CardLine::from(match ticked {
-        true => Span::styled("ticked: its links will be removed", t.garbage()),
+        true => Span::styled("ticked: these links will be removed", t.garbage()),
         false => Span::styled("⏎ ticks it", t.muted()),
     }));
     out.push(CardLine::from(""));
-    out.push(kv(t, "keeps", p.what()));
+    out.push(kv(t, "removes", p.what()));
     out.push(kv(t, "made", made(p.made)));
     out.push(kv(t, "frees alone", bytes(p.frees)));
     out.push(CardLine::from(""));
     let said = text(
-        "Only the links below go: they tell Nix to keep what was built here. Your own files \
-         stay, and Nix makes it all again the next time you build it or open its shell.",
+        "Only the links below go: they tell Nix to keep what was built here. The folder and \
+         your files in it stay, and Nix makes it all again the next time you build it or open \
+         its shell.",
         t.muted(),
         w,
     );
@@ -1344,20 +1349,57 @@ pub fn project_card(
     out
 }
 
-/// "[x] ~/src/moo   a build    3 months ago   5.0 MiB"
+/// "[x] ~/src/moo   2 build links: result, result-man    3 months ago   5.0 MiB"
 pub fn project_row(t: &Theme, d: &Loaded, p: &Project, ticked: bool, w: usize) -> Line<'static> {
     let (mark, style) = match ticked {
         true => ("[x]", t.garbage()),
         false => ("[ ]", t.muted()),
     };
-    let left = vec![
-        Span::styled(format!("  {mark} "), style),
-        Span::styled(trek_core::roots::tilde(p.name(), &d.ctx), t.heading()),
-        Span::styled(format!("  {}", p.what()), t.muted()),
-    ];
+    let name = trek_core::roots::tilde(p.name(), &d.ctx);
+    let what = p.what();
     let mut right = vec![(Span::raw(bytes(p.frees)), 12)];
-    if super::rows::clean_cols(w).len() > 1 {
-        right.insert(0, (Span::styled(made(p.made), t.muted()), 14));
+    let room = |right: &[(Span, usize)]| {
+        let taken: usize = right.iter().map(|(_, cw)| cw + 2).sum();
+        w.saturating_sub("  [ ] ".width() + name.width() + "  ".width() + taken + 1)
+    };
+    // When it was made gives way to what goes.
+    let dated = [
+        (Span::styled(made(p.made), t.muted()), 14),
+        right[0].clone(),
+    ];
+    if super::rows::clean_cols(w).len() > 1 && what.width() <= room(&dated) {
+        right = dated.to_vec();
+    }
+    // What goes, by name: the links, not the folder they are in. Names
+    // give way first, then the count; a word is never cut.
+    let room = room(&right);
+    let names = p.link_names();
+    let mut said = String::new();
+    if !names.is_empty() {
+        let mut all = format!("{what}: {}", names[0]);
+        for (i, n) in names.iter().enumerate().skip(1) {
+            let rest = names.len() - i;
+            let more = format!(" +{rest}");
+            if all.width() + 2 + n.width() + if rest > 1 { more.width() } else { 0 } > room {
+                all.push_str(&more);
+                break;
+            }
+            all.push_str(", ");
+            all.push_str(n);
+        }
+        if all.width() <= room {
+            said = all;
+        }
+    }
+    if said.is_empty() && what.width() <= room {
+        said = what;
+    }
+    let mut left = vec![
+        Span::styled(format!("  {mark} "), style),
+        Span::styled(name, t.heading()),
+    ];
+    if !said.is_empty() {
+        left.push(Span::styled(format!("  {said}"), t.muted()));
     }
     super::rows::columns(left, right, w)
 }

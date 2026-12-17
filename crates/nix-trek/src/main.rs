@@ -61,8 +61,9 @@ OPTIONS
   --unstable        preview only: NixOS unstable, rather than yours
   --older-than <n>d cleanup only: also delete older generations made over n days ago,
                     but the one in use then
-  --projects        cleanup only: also let go of what your projects built
-                    (with --older-than, only if it's that old)
+  --links           cleanup only: also remove the links your builds and dev
+                    shells left (the folders and your files stay; with
+                    --older-than, only links that old)
   --yes             cleanup only: don't ask
   --garbage         paths only: only what nothing keeps (what gc would delete)
   --top <n>         paths only: the n biggest
@@ -124,7 +125,7 @@ enum Cmd {
     /// `older_than`: days.
     Cleanup {
         older_than: Option<u64>,
-        projects: bool,
+        links: bool,
         yes: bool,
     },
     /// Two generations of a profile; by default the system's, and the
@@ -182,7 +183,7 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
         "rebuild",
         "cost",
         "no-cost",
-        "projects",
+        "links",
         "garbage",
     ];
     let mut words: Vec<String> = Vec::new();
@@ -284,7 +285,7 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
             }
             Cmd::Cleanup {
                 older_than: older_than.take(),
-                projects: given("projects"),
+                links: given("links"),
                 yes,
             }
         }
@@ -589,9 +590,9 @@ fn main() -> ExitCode {
         Cmd::ComparePaths(a, b) => compare_paths(&run, &a, &b),
         Cmd::Cleanup {
             older_than,
-            projects,
+            links,
             yes,
-        } => cleanup(&run, older_than, projects, yes),
+        } => cleanup(&run, older_than, links, yes),
         Cmd::Roots => run.load_with_roots().map(|l| {
             run.print(&report::roots_doc(&l), || {
                 cli::roots(&l, &run.painter, run.plain)
@@ -832,16 +833,16 @@ fn installed(run: &Run, config: bool) -> Result<ExitCode, ExitCode> {
 fn cleanup(
     run: &Run,
     older_than: Option<u64>,
-    projects: bool,
+    links: bool,
     yes: bool,
 ) -> Result<ExitCode, ExitCode> {
     let l = run.load_with_roots()?;
     if let Some(why) = &l.other_store {
         return Err(run.fail("other_store", &format!("can't clean up: {why}")));
     }
-    let (plan, doc) = report::cleanup_doc(&l, older_than, projects);
+    let (plan, doc) = report::cleanup_doc(&l, older_than, links);
     run.print(&doc, || {
-        cli::cleanup(&doc, older_than, projects, &run.painter, run.plain)
+        cli::cleanup(&doc, older_than, links, &run.painter, run.plain)
     });
     let go = go(
         run.json || plan.is_empty(),
@@ -1549,7 +1550,7 @@ mod tests {
             cmd("cleanup --older-than 30d --yes"),
             Cmd::Cleanup {
                 older_than: Some(30),
-                projects: false,
+                links: false,
                 yes: true
             }
         );
@@ -1558,7 +1559,7 @@ mod tests {
             cmd("cleanup"),
             Cmd::Cleanup {
                 older_than: None,
-                projects: false,
+                links: false,
                 yes: false
             }
         );

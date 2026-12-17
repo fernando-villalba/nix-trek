@@ -913,12 +913,12 @@ fn plan_full(
         argv.extend(theirs.iter().map(|l| l.to_string()));
         let of = match projects {
             [p] => crate::roots::tilde(&p.dir, &l.ctx),
-            _ => format!("{} projects", projects.len()),
+            _ => format!("{} folders", projects.len()),
         };
         let s = if theirs.len() == 1 { "" } else { "s" };
         plan.steps.push(Step {
             kind: StepKind::RemoveLinks,
-            what: format!("remove the link{s} to what {of} built"),
+            what: format!("remove the link{s} in {of}"),
             argv,
             sudo: false,
             by_path,
@@ -1368,7 +1368,7 @@ mod tests {
         let p = Project {
             dir: "/home/alice/src/moo".into(),
             links: vec![link.clone()],
-            builds: 1,
+            build_links: vec![link.clone()],
             ..Project::default()
         };
         let without = plan_full(&l, &h, &[old], &[], Menu::Fresh);
@@ -1385,10 +1385,7 @@ mod tests {
         );
         assert_eq!(plan.steps[0].argv, ["rm".to_string(), link]);
         // It reads as a sentence after "It couldn't".
-        assert_eq!(
-            plan.steps[0].what,
-            "remove the link to what /home/alice/src/moo built"
-        );
+        assert_eq!(plan.steps[0].what, "remove the link in /home/alice/src/moo");
         assert!(!plan.steps[0].sudo);
         assert_eq!((plan.generations, plan.links), (1, 1));
         assert!(plan.bytes > without.bytes);

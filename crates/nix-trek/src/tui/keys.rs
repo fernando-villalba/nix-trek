@@ -93,7 +93,7 @@ pub fn page_keys(app: &App, width: u16, every: bool) -> Vec<Key> {
         View::Space => "open a row",
         View::Next => "see what one would change",
         View::Config => "open a heading (▸) or a long list; ← closes it",
-        View::Cleanup => "tick a generation, a group or a project, or not (space too)",
+        View::Cleanup => "tick a generation, a group or links, or not (space too)",
         View::Needs(_) | View::NeedsAll(_) | View::Build(..) => "go down a level",
         View::Search(_) => "what it needs, or how to get it",
         View::Compare(..) | View::Diff(..) => {

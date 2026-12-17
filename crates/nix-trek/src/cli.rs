@@ -1421,12 +1421,12 @@ pub fn config(doc: &report::ConfigDoc, p: &Painter, plain: bool) -> String {
     o
 }
 
-/// What a cleanup would do; `older_than` and `projects` are what
-/// `--older-than` and `--projects` asked for.
+/// What a cleanup would do; `older_than` and `links` are what
+/// `--older-than` and `--links` asked for.
 pub fn cleanup(
     doc: &report::CleanupDoc,
     older_than: Option<u64>,
-    projects: bool,
+    links: bool,
     p: &Painter,
     plain: bool,
 ) -> String {
@@ -1632,14 +1632,19 @@ pub fn cleanup(
     if !letting {
         let frees: u64 = doc.projects.iter().map(|p| p.frees_alone_bytes).sum();
         if frees > 0 {
-            let n = plural(doc.projects.len() as u64, "project", "projects");
+            let n = doc.projects.iter().map(|p| p.links.len() as u64).sum();
+            let n = plural(
+                n,
+                "link your builds left keeps",
+                "links your builds left keep",
+            );
             let frees = bytes(frees);
             // Asked for, but none is as old as --older-than wants.
-            let s = match (projects, older_than) {
+            let s = match (links, older_than) {
                 (true, Some(d)) => {
-                    format!("\n{n} could let go of {frees}, but none was made {d} or more days ago")
+                    format!("\n{n} {frees}, but none was made {d} or more days ago")
                 }
-                _ => format!("\n{n} could let go of {frees}: --projects"),
+                _ => format!("\n{n} {frees}: --links removes them"),
             };
             let _ = writeln!(o, "{}", p.paint(Token::Muted, s));
         }
@@ -2594,7 +2599,7 @@ mod tests {
         let s = cleanup(&d, Some(0), false, &p, false);
         assert!(!s.contains("--older-than"), "{s}");
         assert!(s.contains("only if ticked in the app"), "{s}");
-        // A project too young for --older-than: --projects was given already.
+        // A link too young for --older-than: --links was given already.
         let mut d = doc(vec![]);
         d.projects = vec![report::CleanupProject {
             folder: "/home/me/app".into(),
@@ -2605,11 +2610,11 @@ mod tests {
         }];
         let s = cleanup(&d, None, false, &p, false);
         assert!(
-            s.contains("1 project could let go of 1.0 MiB: --projects"),
+            s.contains("1 link your builds left keeps 1.0 MiB: --links removes them"),
             "{s}"
         );
         let s = cleanup(&d, Some(30), true, &p, false);
-        assert!(!s.contains(": --projects"), "{s}");
+        assert!(!s.contains(": --links"), "{s}");
         assert!(s.contains("but none was made 30 or more days ago"), "{s}");
     }
 

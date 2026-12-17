@@ -380,8 +380,8 @@ fn what_stays(d: &Loaded) -> Topic {
             "Everything you have installed and everything running. The generation in use never \
              goes{booted}."
         ),
-        "Older generations stay too, and what your projects' `result` links and dev shells \
-         keep, unless you tick them."
+        "Older generations stay too, and what the links your builds and dev shells left \
+         (`result`, `.direnv`) keep, unless you tick them."
             .into(),
     ];
     if !d.keeps_open_shells() {
@@ -1027,7 +1027,7 @@ mod tests {
         let Body::Text(unless) = &t.body[1] else {
             panic!()
         };
-        assert!(unless.contains("projects") && unless.ends_with("unless you tick them."));
+        assert!(unless.contains("links your builds") && unless.ends_with("unless you tick them."));
     }
 
     #[test]

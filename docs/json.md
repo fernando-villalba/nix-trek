@@ -687,7 +687,7 @@ older generation.
 | `generations[].selected` | whether this cleanup would delete it |
 | `generations[].loses` | what deleting it loses, that no generation left has (those this cleanup deletes count as gone): `packages[]` (`name`, `versions` only it has, `kept`: the versions left, empty when none) and `settings[]` (services and /etc files, as `sshd.service`, `/etc/hostname`, it alone has as they are), and `settings_compared`: whether there were settings to compare (a system's; false for a user profile, whose `settings` is then always empty); `null` when it's kept. Piped as text, a `loses` line each |
 | `profiles[]` | the profiles `generations` lists, in its order: `profile` (its name there) and `deleted`, the numbers missing from its run from 1 to the newest, so generations deleted before (Nix never reuses a number): a `{"from", "to"}` range each, oldest first, `from` = `to` for one; empty when none is |
-| `projects[]` | your folders with a `result` link or a dev shell; `selected` with `--projects` (with `--older-than`, those at least that old) |
+| `projects[]` | the links your builds and dev shells left, by the folder they are in (`folder`, `links`); `selected` with `--links` (with `--older-than`, those at least that old). A cleanup removes only the `links`, never the folder |
 
 Other people's profiles, and any whose generation in use isn't known, are
 left out.

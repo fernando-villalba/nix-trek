@@ -4019,12 +4019,12 @@ mod tests {
     }
 
     #[test]
-    fn a_cleanup_can_let_go_of_projects() {
+    fn a_cleanup_can_let_go_of_build_links() {
         let mut a = cleanup_app();
         a.projects = vec![trek_core::projects::Project {
             dir: "/home/alice/src/moo".into(),
             links: vec!["/home/alice/src/moo/result".into()],
-            builds: 1,
+            build_links: vec!["/home/alice/src/moo/result".into()],
             frees: 5 << 20,
             ..Default::default()
         }];
@@ -4034,11 +4034,11 @@ mod tests {
         a.move_to(at);
         let s = render(&mut a, 137, 41);
         for want in [
-            "your projects",
+            "links your builds left",
             "[ ] ",
             "src/moo",
-            "a build",
-            "Your own files",
+            "a build link",
+            "your files in it stay",
             "⏎ tick",
         ] {
             assert!(s.contains(want), "{want}:\n{s}");
@@ -4053,7 +4053,7 @@ mod tests {
         press(&mut a, KeyCode::Char('x'));
         let s = render(&mut a, 137, 41);
         assert!(s.contains("rm /home/alice/src/moo/result"), "{s}");
-        assert!(s.contains("own files stay"), "{s}");
+        assert!(s.contains("your files in them stay"), "{s}");
         for (w, h) in [(60, 16), (80, 24), (320, 75)] {
             render(&mut a, w, h);
         }
