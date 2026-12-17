@@ -1541,6 +1541,26 @@ pub fn group_doc(l: &Loaded, sh: &crate::sharing::Sharing, i: usize) -> GroupDoc
     }
 }
 
+/// What a sharing group's page says first: how many roots keep it, and
+/// when it goes. `roots` and `running` count `Sharing::holders` and
+/// `Sharing::running`.
+pub fn group_heading(roots: usize, running: usize) -> String {
+    use crate::format::plural;
+    let exit = if running > 0 {
+        ", and programs exit"
+    } else {
+        ""
+    };
+    match roots {
+        0 => "used by running programs only: it goes when they exit".into(),
+        1 => format!("kept by 1 root: it goes when that root does{exit}"),
+        n => format!(
+            "kept by {}: it goes when they all do{exit}",
+            plural(n as u64, "root", "roots")
+        ),
+    }
+}
+
 /// Whether a sharing group's roots are of two or more kinds, so it counts
 /// in `status`'s shared bucket. Every path in a group has the same roots.
 pub fn shared_by_kinds(l: &Loaded, g: &crate::sharing::Group) -> bool {
@@ -1563,6 +1583,26 @@ pub fn shared_doc(l: &Loaded, s: &crate::sharing::Sharing) -> SharedDoc {
 #[cfg(test)]
 mod shared_tests {
     use super::*;
+
+    #[test]
+    fn a_groups_heading_agrees_with_how_many_roots_keep_it() {
+        assert_eq!(
+            group_heading(1, 2),
+            "kept by 1 root: it goes when that root does, and programs exit"
+        );
+        assert_eq!(
+            group_heading(3, 0),
+            "kept by 3 roots: it goes when they all do"
+        );
+        assert_eq!(
+            group_heading(2, 1),
+            "kept by 2 roots: it goes when they all do, and programs exit"
+        );
+        assert_eq!(
+            group_heading(0, 2),
+            "used by running programs only: it goes when they exit"
+        );
+    }
 
     #[test]
     fn a_cleanup_says_how_to_remove_a_profile_it_wont_empty() {

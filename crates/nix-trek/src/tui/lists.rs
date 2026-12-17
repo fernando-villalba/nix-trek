@@ -408,14 +408,9 @@ fn group(
     let hs = sh.holders(g).to_vec();
     let run = sh.running(g).to_vec();
     let mut rows = Vec::new();
-    rows.push(Row::Section(format!(
-        "kept by {}: it goes when they all do{}",
-        plural(hs.len() as u64, "root", "roots"),
-        if run.is_empty() {
-            ""
-        } else {
-            ", and programs exit"
-        }
+    rows.push(Row::Section(trek_core::report::group_heading(
+        hs.len(),
+        run.len(),
     )));
     rows.extend(hs.iter().map(|&h| Row::Holder(h)));
     if !run.is_empty() {
