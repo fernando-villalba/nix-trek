@@ -289,14 +289,7 @@ fn attr_part(name: &str) -> Option<String> {
     if plain(name) {
         return Some(name.to_string());
     }
-    if printable(name) != name {
-        return None;
-    }
-    let escaped = name
-        .replace('\\', "\\\\")
-        .replace('"', "\\\"")
-        .replace("${", "\\${");
-    Some(format!("\"{escaped}\""))
+    (printable(name) == name).then(|| crate::flake::string(name))
 }
 
 /// Everything there are several versions of, at any depth.
