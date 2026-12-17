@@ -1218,7 +1218,7 @@ fn rebuilt_and_more(
         let _ = writeln!(o, "  {}", named.join(", "));
     }
     if !more.is_empty() {
-        let said = format!("{} more store changes, without versions", more.len());
+        let said = trek_core::update::more_store_changes(more.len());
         let _ = writeln!(o, "{}", p.paint(Token::Muted, said));
         for c in more {
             let _ = writeln!(o, "{}", change_line(c, p, w));
@@ -3340,6 +3340,27 @@ mod tests {
             ..Default::default()
         };
         report::PreviewDoc::new(check, Some("rebuild".into()), Some(preview), None)
+    }
+
+    /// "1 more store change", as the app says it, not "1 … changes".
+    #[test]
+    fn more_store_changes_count_as_the_app_does() {
+        let p = Painter {
+            color: false,
+            truecolor: false,
+        };
+        let c = trek_core::update::Change {
+            name: "unit-foo.service".into(),
+            ..Default::default()
+        };
+        for (n, said) in [
+            (1, "1 more store change, without versions"),
+            (2, "2 more store changes, without versions"),
+        ] {
+            let mut o = String::new();
+            rebuilt_and_more(&mut o, &p, 20, (0, 0, &[]), &[], &vec![c.clone(); n]);
+            assert_eq!(o.lines().next(), Some(said), "{o}");
+        }
     }
 
     /// What the cost finds beyond the preview, piped as on the screen:

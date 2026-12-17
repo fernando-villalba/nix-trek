@@ -218,6 +218,13 @@ impl Change {
     }
 }
 
+/// "13 more store changes, without versions": what heads a preview's or a
+/// comparison's `more`.
+pub fn more_store_changes(n: usize) -> String {
+    let n = crate::format::plural(n as u64, "more store change", "more store changes");
+    format!("{n}, without versions")
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Preview {
     /// Which of the flake's machines it is about.

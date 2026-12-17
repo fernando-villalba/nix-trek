@@ -1178,11 +1178,7 @@ pub fn brings_row(t: &Theme, c: &Change, open: bool, w: usize) -> Line<'static> 
 
 /// "▸ 13 more store changes": the rest of what diff-closures lists.
 pub fn elsewhere_row(t: &Theme, p: &Preview, open: bool, w: usize) -> Line<'static> {
-    let n = p.more.len() as u64;
-    let said = format!(
-        "{}, without versions",
-        plural(n, "more store change", "more store changes")
-    );
+    let said = update::more_store_changes(p.more.len());
     Line::from(vec![
         Span::styled(if open { "  ▾ " } else { "  ▸ " }, t.accent()),
         Span::raw(trek_core::format::cut_words(&said, w.saturating_sub(4))),
