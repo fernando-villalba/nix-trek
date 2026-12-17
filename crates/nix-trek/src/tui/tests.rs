@@ -1583,6 +1583,7 @@ fn your_edits_show_before_a_rebuild() {
                 piece(PieceKind::File, "hosts", What::Changed),
             ],
             unknown_to_git: vec!["new.nix".into(), "my host.nix".into()],
+            unknown_to_git_total: 5,
         }),
         ..Preview::default()
     };
@@ -1594,6 +1595,11 @@ fn your_edits_show_before_a_rebuild() {
     });
     assert!(said.clone().any(|s| s.ends_with("git add new.nix")));
     assert!(said.clone().any(|s| s.ends_with("git add 'my host.nix'")));
+    // Those not named are counted.
+    assert!(
+        said.clone()
+            .any(|s| s == "+ 3 more files Git doesn't know: git status lists them all")
+    );
     answer(&mut a, update::Answer::preview("rebuild".into(), Ok(p)));
     let s = render(&mut a, 137, 41);
     for want in [

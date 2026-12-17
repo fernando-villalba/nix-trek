@@ -1003,6 +1003,10 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
         let s = format!("▲ Nix leaves out {f}: Git doesn't know it (git add)");
         let _ = writeln!(o, "{}", p.paint(Token::Warn, s));
     }
+    if let Some(more) = rebuild.and_then(|r| r.unknown_to_git_more()) {
+        let s = format!("▲ {more} (git status)");
+        let _ = writeln!(o, "{}", p.paint(Token::Warn, s));
+    }
     if !preview.inputs.is_empty() {
         let moved: Vec<String> = preview
             .inputs
@@ -1099,6 +1103,11 @@ pub fn preview_notes(doc: &report::PreviewDoc, asked: Kind, plain: bool) -> Vec<
             "Nix leaves out {f}: Git doesn't know it (git add {add})"
         ));
     }
+    let more = preview
+        .rebuild
+        .as_ref()
+        .and_then(|r| r.unknown_to_git_more());
+    out.extend(more.map(|m| format!("{m} (git status)")));
     out
 }
 
@@ -3617,6 +3626,30 @@ mod tests {
         let doc = report::PreviewDoc::new(check, None, None, None);
         let notes = preview_notes(&doc, Kind::Latest, true);
         assert_eq!(notes[0], "that's the latest");
+    }
+
+    #[test]
+    fn files_git_doesnt_know_beyond_those_named_are_counted() {
+        let mut doc = rebuild_doc(Some(false), &[]);
+        let r = doc.preview.as_mut().unwrap().rebuild.as_mut().unwrap();
+        r.unknown_to_git = vec!["new.nix".into()];
+        r.unknown_to_git_total = 4;
+        let p = Painter {
+            color: false,
+            truecolor: false,
+        };
+        let s = preview(&doc, &p, false);
+        assert!(
+            s.contains("▲ + 3 more files Git doesn't know (git status)"),
+            "{s}"
+        );
+        let notes = preview_notes(&doc, Kind::Rebuild, true);
+        assert!(
+            notes.contains(&"+ 3 more files Git doesn't know (git status)".into()),
+            "{notes:?}"
+        );
+        let json = serde_json::to_value(&doc).unwrap();
+        assert_eq!(json["preview"]["rebuild"]["unknown_to_git_total"], 4);
     }
 
     #[test]

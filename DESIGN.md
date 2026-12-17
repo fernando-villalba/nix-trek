@@ -2352,7 +2352,8 @@ An update is **your next generation**, so that's where it is: the row
   it puts them in your profile instead, a rebuild shows as its service
   changing.
   For a flake it also lists the `.nix` files Nix silently leaves out because
-  Git doesn't know them, each with the `git add` that adds it; one the
+  Git doesn't know them, each with the `git add` that adds it (the first
+  20; more are counted, "+ 3 more files Git doesn't know"); one the
   config uses stops the preview, and the error names it.
 - **One answer.** A preview comes to one of four, decided once in
   trek-core (`Preview::outcome`) for the app, the CLI and its JSON alike:

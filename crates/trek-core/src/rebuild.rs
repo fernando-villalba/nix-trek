@@ -24,9 +24,14 @@ pub struct Rebuild {
     pub applied: Option<bool>,
     pub pieces: Vec<Piece>,
     /// Files of your flake that Nix leaves out, because Git doesn't know
-    /// them.
+    /// them: the first `UNKNOWN_LISTED`.
     pub unknown_to_git: Vec<String>,
+    /// How many there are in all, listed or not.
+    pub unknown_to_git_total: usize,
 }
+
+/// How many files Git doesn't know are named; the rest are counted.
+pub const UNKNOWN_LISTED: usize = 20;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Piece {
@@ -71,6 +76,18 @@ pub enum What {
 }
 
 impl Rebuild {
+    /// "+ 3 more files Git doesn't know": those not named, when some
+    /// aren't.
+    pub fn unknown_to_git_more(&self) -> Option<String> {
+        let more = self
+            .unknown_to_git_total
+            .saturating_sub(self.unknown_to_git.len());
+        (more > 0).then(|| {
+            let n = crate::format::plural(more as u64, "more file", "more files");
+            format!("+ {n} Git doesn't know")
+        })
+    }
+
     pub fn of(&self, kind: PieceKind) -> impl Iterator<Item = (usize, &Piece)> {
         let all = self.pieces.iter().enumerate();
         all.filter(move |(_, p)| p.kind == kind)
@@ -129,12 +146,12 @@ pub(crate) fn preview(config: &Config, target: &Target) -> Result<Preview, Strin
             .map_err(|e| format!("Nix can't read your config: {e}"))?;
         let origins = origins.join().ok().flatten();
         let now = running()?;
-        Ok(difference(
-            now,
-            next,
-            origins.as_ref(),
-            unknown_to_git(config),
-        ))
+        let (unknown, total) = unknown_to_git(config);
+        let mut p = difference(now, next, origins.as_ref(), unknown);
+        if let Some(r) = &mut p.rebuild {
+            r.unknown_to_git_total = total;
+        }
+        Ok(p)
     })
 }
 
@@ -170,6 +187,7 @@ pub(crate) fn difference(
     within_packages(&mut was, &mut will);
     let mut r = Rebuild {
         applied: will.system.as_ref().map(|s| Some(s) == was.system.as_ref()),
+        unknown_to_git_total: unknown_to_git.len(),
         unknown_to_git,
         ..Rebuild::default()
     };
@@ -477,14 +495,15 @@ fn read_files(dir: &Path, within: &str, out: &mut Named) {
 }
 
 /// Nix takes a flake's files from Git, and says nothing about the ones Git
-/// doesn't know.
-fn unknown_to_git(config: &Config) -> Vec<String> {
+/// doesn't know: the first `UNKNOWN_LISTED` of them, and how many there
+/// are.
+fn unknown_to_git(config: &Config) -> (Vec<String>, usize) {
     let Config::Flake { dir, .. } = config else {
-        return vec![];
+        return (vec![], 0);
     };
     // What Nix fails to find is the flake's to say, not this hint's.
     let Ok(Some(folder)) = crate::flake::folder(dir) else {
-        return vec![];
+        return (vec![], 0);
     };
     let mut git = Command::new("git");
     git.arg("-C")
@@ -498,11 +517,12 @@ fn unknown_to_git(config: &Config) -> Vec<String> {
     crate::flake::trust_repo(&mut git, dir);
     let out = git.output();
     let Some(out) = out.ok().filter(|o| o.status.success()) else {
-        return vec![];
+        return (vec![], 0);
     };
     let files = String::from_utf8_lossy(&out.stdout).into_owned();
-    let files = files.split('\0').filter(|f| !f.is_empty());
-    files.take(20).map(printable).collect()
+    let files: Vec<&str> = files.split('\0').filter(|f| !f.is_empty()).collect();
+    let listed = files.iter().take(UNKNOWN_LISTED).map(|f| printable(f));
+    (listed.collect(), files.len())
 }
 
 /// A built system's setup: each of NixOS's services ("sshd.service") and
@@ -548,7 +568,8 @@ mod tests {
                 name: "pc".into(),
                 exact: true,
             };
-            let mut files = unknown_to_git(&flake);
+            let (mut files, total) = unknown_to_git(&flake);
+            assert_eq!(files.len(), total);
             files.sort();
             files
         };
@@ -556,6 +577,26 @@ mod tests {
         assert_eq!(files(&dir), all);
         // Given a folder in the flake, still the flake's own.
         assert_eq!(files(&dir.join("hosts")), all);
+        // More than are named: they're counted, and said.
+        for i in 0..UNKNOWN_LISTED {
+            std::fs::write(dir.join(format!("host{i}.nix")), "{}").unwrap();
+        }
+        let flake = Config::Flake {
+            dir: dir.to_string_lossy().into_owned(),
+            name: "pc".into(),
+            exact: true,
+        };
+        let (files, total) = unknown_to_git(&flake);
+        assert_eq!((files.len(), total), (UNKNOWN_LISTED, UNKNOWN_LISTED + 3));
+        let r = Rebuild {
+            unknown_to_git: files,
+            unknown_to_git_total: total,
+            ..Rebuild::default()
+        };
+        assert_eq!(
+            r.unknown_to_git_more().as_deref(),
+            Some("+ 3 more files Git doesn't know")
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

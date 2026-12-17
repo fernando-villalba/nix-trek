@@ -791,6 +791,10 @@ pub fn changes_and(
                     trek_core::commands::quote(f)
                 ))
             }));
+            rows.extend(
+                r.unknown_to_git_more()
+                    .map(|m| Row::Said(format!("{m}: git status lists them all"))),
+            );
         }
     }
     if !p.problems.is_empty() {
