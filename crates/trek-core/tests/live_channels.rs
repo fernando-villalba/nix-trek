@@ -22,7 +22,7 @@ fn flake_nixpkgs() -> String {
 #[test]
 #[ignore]
 fn nixos_own_files_are_known_with_pkgs_of_another_nixpkgs() {
-    if !std::path::Path::new("/etc/NIXOS").exists() {
+    if !trek_core::system::is_nixos() {
         eprintln!("not NixOS: nothing checked");
         return;
     }

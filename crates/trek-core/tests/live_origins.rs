@@ -3,7 +3,7 @@
 //! reading a config copies its flake into the store: on other machines it
 //! says so and checks nothing.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 
 use trek_core::installed::{Config, Origin, Origins, read_config};
@@ -88,7 +88,7 @@ fn read(f: &Flake, name: &str) -> Result<Origins, String> {
 }
 
 fn nixos() -> bool {
-    let is = Path::new("/etc/NIXOS").exists();
+    let is = trek_core::system::is_nixos();
     if !is {
         eprintln!("not NixOS: nothing checked");
     }

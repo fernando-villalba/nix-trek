@@ -240,7 +240,7 @@ impl System {
         let said = said.unwrap_or_default();
         let mut sys = System {
             os: std::env::consts::OS.to_string(),
-            nixos: Path::new("/etc/NIXOS").exists(),
+            nixos: is_nixos(),
             nix_version: version_of(&said),
             nix_command_enabled: true,
             flakes_enabled: true,
@@ -500,6 +500,11 @@ fn resolve(link: &str) -> Option<String> {
 pub(crate) fn effective_uid() -> u32 {
     // SAFETY: geteuid has no preconditions and cannot fail.
     unsafe { libc::geteuid() }
+}
+
+/// Whether this machine runs NixOS: it marks itself with `/etc/NIXOS`.
+pub fn is_nixos() -> bool {
+    Path::new("/etc/NIXOS").exists()
 }
 
 pub fn is_root() -> bool {

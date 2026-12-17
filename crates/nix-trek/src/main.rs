@@ -636,12 +636,6 @@ fn main() -> ExitCode {
 
 const READING: &str = "reading a NixOS config";
 
-/// Whether this is NixOS, as the store's reading says, for what doesn't
-/// read the store.
-fn on_nixos() -> bool {
-    std::path::Path::new("/etc/NIXOS").exists()
-}
-
 /// Why there's no config to read: on NixOS, where to say it is; elsewhere
 /// `doing` can't be done, so --flake is no help.
 fn no_config(nixos: bool, doing: &str) -> String {
@@ -664,7 +658,7 @@ fn not_found_config(nixos: bool, flake: &str) -> Option<String> {
 }
 
 fn your_config(run: &Run) -> ExitCode {
-    let nixos = on_nixos();
+    let nixos = trek_core::system::is_nixos();
     let Some(config) = trek_core::installed::find_config(run.settings.get("flake"), nixos) else {
         return run.fail("no_config", &no_config(nixos, READING));
     };
@@ -1163,7 +1157,7 @@ fn find(run: &Run, q: &str, update: bool) -> Result<ExitCode, ExitCode> {
 
 fn preview(run: &Run, kind: Kind, cost: bool) -> ExitCode {
     use trek_core::{installed, update};
-    let nixos = on_nixos();
+    let nixos = trek_core::system::is_nixos();
     let Some(config) = installed::find_config(run.settings.get("flake"), nixos) else {
         return run.fail("no_config", &no_config(nixos, "previewing an update"));
     };
@@ -1317,7 +1311,7 @@ fn compare_again(other: &str, first: bool) -> impl Fn(&str) -> String {
 
 /// Gets the list of nixpkgs, saying so on stderr.
 fn update_list(quiet: bool) -> Result<trek_core::nixpkgs::Packages, String> {
-    let nixos = on_nixos();
+    let nixos = trek_core::system::is_nixos();
     let fetch = trek_core::nixpkgs::Fetch::default();
     let tty = !quiet && std::io::stderr().is_terminal();
     let r = std::thread::scope(|s| {

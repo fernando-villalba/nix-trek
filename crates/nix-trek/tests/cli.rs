@@ -92,7 +92,7 @@ fn a_config_file_whose_path_isnt_utf8_is_shown() {
 
 #[test]
 fn off_nixos_config_doesnt_ask_for_flake() {
-    if std::path::Path::new("/etc/NIXOS").exists() {
+    if trek_core::system::is_nixos() {
         return;
     }
     let o = nix_trek(&["config", "--flake", "/tmp", "--json"], &[]);

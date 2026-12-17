@@ -53,7 +53,7 @@ fn copies_of(name: &str) -> Vec<PathBuf> {
 #[test]
 #[ignore]
 fn a_flake_in_git_reaches_the_store_without_what_git_ignores() {
-    if !Path::new("/etc/NIXOS").exists() {
+    if !trek_core::system::is_nixos() {
         eprintln!("not NixOS: nothing checked");
         return;
     }
