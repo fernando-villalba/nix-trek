@@ -138,6 +138,7 @@ VHS runs a real terminal, where `y` would delete.
 |---|---|
 | `crates/trek-core` | the engine: store graph, roots, analysis, JSON documents (`report.rs`) |
 | `crates/nix-trek` | the binary: CLI text (`cli.rs`), settings, the TUI (`tui/`) |
+| `crates/nix-trek/src/tui/tests.rs` | the app's tests: keys, pages and render snapshots (`render(&mut a, w, h)`) |
 | `crates/*/tests/live_*.rs` | the live-store tests, ignored by default |
 | `crates/trek-core/examples/bench.rs` | `cargo run --release -p trek-core --example bench -- 100000` |
 | `docs/json.md` | the JSON contract |

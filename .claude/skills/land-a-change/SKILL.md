@@ -52,7 +52,7 @@ in `trek-core`.
   in the right order or size passes either way and proves nothing.
 - Engine logic: a unit test in the module. JSON: the contract test in
   `report.rs` (`has(&v, &[...])`). CLI: `cli.rs` tests, text and piped. App:
-  render tests in `tui/mod.rs` (`render(&mut a, w, h)`).
+  render tests in `crates/nix-trek/src/tui/tests.rs` (`render(&mut a, w, h)`).
 - Numbers that claim to match Nix: check them against Nix itself (the
   `check-against-nix` skill), not only against a fixture.
 - Layout changes: look at them (the `see-the-app` skill) at 60x16, 80x24,
