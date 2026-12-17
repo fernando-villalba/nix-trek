@@ -620,10 +620,13 @@ pub fn fact_card(t: &Theme, label: &str, value: &str, w: usize) -> Vec<CardLine<
     out
 }
 
+/// The row that works out what the one on screen would take: asking
+/// only while it's this one's being worked out; another's comes first.
 pub fn cost_label(app: &App) -> String {
-    match app.update.costing {
-        Some(_) => format!("  {} asking Nix…", spinner(app)),
-        None => "  → work out what it would download and compile".into(),
+    let u = &app.update;
+    match u.costing.is_some() && u.costing == u.shown {
+        true => format!("  {} asking Nix…", spinner(app)),
+        false => "  → work out what it would download and compile".into(),
     }
 }
 
@@ -1612,5 +1615,28 @@ mod tests {
         a.preview_update(0);
         assert!(a.update.preview().is_none());
         assert_eq!(a.update.shown_key().1, 0);
+    }
+
+    #[test]
+    fn only_the_one_being_worked_out_is_asking_nix() {
+        let mut a = App::new_with(trek_core::fixture::loaded(), Theme::new(false, false));
+        a.config = Some(trek_core::installed::Config::File);
+        a.open_next();
+        let round = a.update.round;
+        a.on_update(round, Answer::Check(Ok(Check::sample())));
+        let read = |a: &mut App, i: usize| {
+            a.preview_update(i);
+            let name = a.update.target_at(i).unwrap().name;
+            a.on_update(round, Answer::preview(name, Ok(Preview::default())));
+        };
+        // Two read; the second's cost is worked out by itself.
+        read(&mut a, 1);
+        read(&mut a, 2);
+        assert!(cost_label(&a).contains("asking Nix"));
+        // Back on the first, its own waits for that one.
+        a.preview_update(1);
+        assert_eq!(a.update.shown.as_deref(), Some("nixos-25.11"));
+        assert_eq!(a.update.costing.as_deref(), Some("nixos-26.11"));
+        assert!(cost_label(&a).contains("→ work out"), "{}", cost_label(&a));
     }
 }
