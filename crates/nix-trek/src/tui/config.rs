@@ -71,15 +71,19 @@ fn key(f: &File, name: &str) -> String {
 impl Page {
     /// Whether a heading or list of `n` is open.
     pub fn is_open(&self, f: &File, name: &str, n: usize) -> bool {
-        self.opened
-            .get(&key(f, name))
-            .copied()
-            .unwrap_or(n <= OPEN_UP_TO)
+        self.open_at(&key(f, name), n)
+    }
+
+    /// The same, by its `key`: as opened or closed by hand, else open
+    /// when it's short.
+    fn open_at(&self, key: &str, n: usize) -> bool {
+        self.opened.get(key).copied().unwrap_or(n <= OPEN_UP_TO)
     }
 
     pub fn flip(&mut self, f: &File, name: &str, n: usize) {
-        let open = self.is_open(f, name, n);
-        self.opened.insert(key(f, name), !open);
+        let key = key(f, name);
+        let open = self.open_at(&key, n);
+        self.opened.insert(key, !open);
     }
 
     /// Everything that opens, and how many it has.
@@ -102,9 +106,7 @@ impl Page {
     /// Whether everything that opens is open.
     pub fn all_open(&self) -> bool {
         let all = self.foldable();
-        let open =
-            |(k, n): &(String, usize)| self.opened.get(k).copied().unwrap_or(*n <= OPEN_UP_TO);
-        !all.is_empty() && all.iter().all(open)
+        !all.is_empty() && all.iter().all(|(k, n)| self.open_at(k, *n))
     }
 
     /// Opens everything, or, when it all is, closes everything.
