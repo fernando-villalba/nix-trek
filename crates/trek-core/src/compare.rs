@@ -8,7 +8,7 @@ use crate::history::{Generation, Profile, package_paths};
 use crate::load::Loaded;
 use crate::rebuild::{Whole, difference, kernel_and_people, system_parts};
 use crate::store::name_of;
-use crate::update::{Look, Preview};
+use crate::update::{Change, Look, Preview};
 
 /// Two generations of a profile, the older one first.
 #[derive(Debug, Clone)]
@@ -155,7 +155,7 @@ pub(crate) fn dependencies(s: &crate::store::Snapshot, old: u32, new: u32, p: &m
     let listed = |all: Vec<crate::history::Under>| {
         let mut list: Vec<_> = all
             .into_iter()
-            .map(|u| crate::update::Change {
+            .map(|u| Change {
                 old: there(&u.old),
                 new: there(&u.new),
                 bytes: Some(
@@ -165,16 +165,9 @@ pub(crate) fn dependencies(s: &crate::store::Snapshot, old: u32, new: u32, p: &m
                         .unwrap_or(0),
                 ),
                 name: u.name,
-                yours: None,
-                origin: None,
                 dependency: true,
-                inside: None,
-                brought: vec![],
-                via: None,
-                was_there: false,
-                bytes_before: None,
-                bytes_after: None,
                 path: u.path.map(|p| s.full_path(p)),
+                ..Change::default()
             })
             .collect();
         list.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.name.cmp(&b.name)));
@@ -190,21 +183,14 @@ pub(crate) fn dependencies(s: &crate::store::Snapshot, old: u32, new: u32, p: &m
     p.more = bare;
     let (o, n) = (s.display_name(old), s.display_name(new));
     let ((on, ov), (nn, nv)) = (crate::history::package(o), crate::history::package(n));
-    let top = |t: u32, old: Option<String>, new: Option<String>| crate::update::Change {
+    let top = |t: u32, old: Option<String>, new: Option<String>| Change {
         name: crate::history::package(s.display_name(t)).0,
         old,
         new,
-        yours: None,
-        origin: None,
         dependency: true,
-        inside: None,
         path: Some(s.full_path(t)),
-        brought: vec![],
         bytes: Some(s.nar_size[t as usize]),
-        via: None,
-        was_there: false,
-        bytes_before: None,
-        bytes_after: None,
+        ..Change::default()
     };
     if on != nn {
         p.more.push(top(old, Some(ov), None));
@@ -216,43 +202,27 @@ pub(crate) fn dependencies(s: &crate::store::Snapshot, old: u32, new: u32, p: &m
     // Your own wrapper's versions are what it holds: a package as any other.
     p.same = p.same.saturating_sub(packages.len());
     for v in packages {
-        p.changes.push(crate::update::Change {
+        p.changes.push(Change {
             old: there(&v.old),
             new: there(&v.new),
             via: Some(v.via),
             name: v.name,
-            yours: None,
-            origin: None,
-            dependency: false,
-            inside: None,
             brought: listed(v.all),
-            bytes: None,
-            was_there: false,
-            bytes_before: None,
-            bytes_after: None,
-            path: None,
+            ..Change::default()
         });
     }
-    p.changes
-        .extend(shared.into_iter().map(|u| crate::update::Change {
-            old: there(&u.old),
-            new: there(&u.new),
-            name: u.name,
-            yours: None,
-            origin: None,
-            dependency: true,
-            inside: u.inside,
-            brought: vec![],
-            bytes: None,
-            via: None,
-            was_there: false,
-            bytes_before: None,
-            bytes_after: None,
-            path: u.path.map(|p| s.full_path(p)),
-        }));
+    p.changes.extend(shared.into_iter().map(|u| Change {
+        old: there(&u.old),
+        new: there(&u.new),
+        name: u.name,
+        dependency: true,
+        inside: u.inside,
+        path: u.path.map(|p| s.full_path(p)),
+        ..Change::default()
+    }));
     // Every change, at every depth, with what its name takes before and
     // after.
-    let sized = |c: &mut crate::update::Change| {
+    let sized = |c: &mut Change| {
         let (b, a) = sizes.get(&c.name).copied().unwrap_or_default();
         (c.bytes_before, c.bytes_after) = (Some(b), Some(a));
     };

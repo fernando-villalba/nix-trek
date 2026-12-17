@@ -122,7 +122,7 @@ impl Sized {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Change {
     pub name: String,
     /// `None`: it's new.
@@ -1404,15 +1404,7 @@ pub(crate) fn compare(now: &Look, next: &Look, origins: Option<&Origins>) -> Pre
             new,
             yours,
             origin: origins.and_then(|o| o.by.get(name)).cloned(),
-            dependency: false,
-            inside: None,
-            brought: vec![],
-            bytes: None,
-            via: None,
-            was_there: false,
-            bytes_before: None,
-            bytes_after: None,
-            path: None,
+            ..Change::default()
         });
     }
     p
@@ -1539,17 +1531,8 @@ mod tests {
             name: "man-db".into(),
             old: old.map(String::from),
             new: new.map(String::from),
-            yours: None,
-            origin: None,
-            dependency: false,
-            inside: None,
-            brought: vec![],
-            bytes: None,
             via: Some("groff".into()),
-            was_there: false,
-            bytes_before: None,
-            bytes_after: None,
-            path: None,
+            ..Change::default()
         };
         let words = |o, n| c(o, n).via_words().unwrap();
         assert_eq!(
