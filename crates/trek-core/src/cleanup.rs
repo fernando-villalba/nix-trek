@@ -746,10 +746,9 @@ fn menu_caught_up(notes: &Path) {
 /// there's no telling from what runs, so the system's writes it, and the
 /// question says so. systemd-boot's default doesn't depend on who writes.
 fn menu_switch() -> (String, bool) {
-    let profile = "/nix/var/nix/profiles/system";
     let grub = std::fs::read("/run/current-system/bin/switch-to-configuration")
         .is_ok_and(|s| String::from_utf8_lossy(&s).contains("install-grub"));
-    let dir = std::fs::read_dir(format!("{profile}/specialisation"));
+    let dir = std::fs::read_dir(format!("{SYSTEM}/specialisation"));
     let specs: Vec<(String, String)> = match dir {
         Ok(dir) if grub => dir
             .flatten()
@@ -767,7 +766,7 @@ fn menu_switch() -> (String, bool) {
     let menu = std::fs::read_to_string("/boot/grub/grub.cfg").ok();
     match default_specialisation(menu.as_deref(), &specs) {
         Some(Some(name)) => (
-            format!("{profile}/specialisation/{name}/bin/switch-to-configuration"),
+            format!("{SYSTEM}/specialisation/{name}/bin/switch-to-configuration"),
             false,
         ),
         Some(None) => (SWITCH.into(), false),
