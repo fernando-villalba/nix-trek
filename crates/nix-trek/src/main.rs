@@ -224,7 +224,11 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
                 } else if let Some(s) = SETTINGS.iter().find(|s| s.key == name) {
                     flags.insert(s.key, text(p.value())?);
                 } else {
-                    return Err(Long(name).unexpected().to_string());
+                    let err = Long(name).unexpected().to_string();
+                    return Err(match closest(name, &known_options()) {
+                        Some(near) => format!("{err}: did you mean `--{near}`?"),
+                        None => err,
+                    });
                 }
             }
             Value(v) => words.push(text(Ok(v))?),
@@ -357,8 +361,11 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
             Cmd::Help
         }
         other => {
+            let near = closest(other, &COMMAND_WORDS)
+                .map(|w| format!("did you mean `{w}`? It's "))
+                .unwrap_or_else(|| "it's ".into());
             return Err(format!(
-                "unknown command `{other}`: it's one of {} (try --help)",
+                "unknown command `{other}`: {near}one of {} (try --help)",
                 COMMANDS.join(", ")
             ));
         }
@@ -375,6 +382,71 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
         });
     }
     Ok(args)
+}
+
+/// Every word that names a command: `COMMANDS`, then the ones `HELP`
+/// doesn't list but `parse_args` takes.
+const COMMAND_WORDS: [&str; 17] = [
+    "status",
+    "installed",
+    "find",
+    "preview",
+    "compare",
+    "cleanup",
+    "roots",
+    "together",
+    "paths",
+    "why",
+    "needs",
+    "closure",
+    "impact",
+    "config",
+    "settings",
+    "shared",
+    "help",
+];
+
+/// Every long option `parse_args` takes, without its `--`.
+fn known_options() -> Vec<&'static str> {
+    let mut all = vec!["help", "version", "json", "sudo", "older-than", "top"];
+    all.extend(OF_ONE_COMMAND);
+    all.extend(SETTINGS.iter().map(|s| s.key));
+    all
+}
+
+/// The word among `known` that `typed` was most likely meant to be: a
+/// letter or two off (a third of its length at most, so a short word
+/// isn't matched to anything), else none.
+fn closest<'a>(typed: &str, known: &[&'a str]) -> Option<&'a str> {
+    let typed = typed.to_lowercase();
+    known
+        .iter()
+        .map(|k| (edits(&typed, k), *k))
+        .filter(|(d, k)| *d <= (k.chars().count() / 3).clamp(1, 2))
+        .min_by_key(|(d, _)| *d)
+        .map(|(_, k)| k)
+}
+
+/// How many letters to add, remove, change or swap with the next one to
+/// turn `a` into `b` (Damerau-Levenshtein, the restricted kind).
+fn edits(a: &str, b: &str) -> usize {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    // d[i][j]: the edits from a's first i letters to b's first j.
+    let mut d: Vec<Vec<usize>> = (0..=a.len()).map(|i| vec![i; b.len() + 1]).collect();
+    d[0] = (0..=b.len()).collect();
+    for i in 1..=a.len() {
+        for j in 1..=b.len() {
+            let change = usize::from(a[i - 1] != b[j - 1]);
+            let mut best = (d[i - 1][j] + 1)
+                .min(d[i][j - 1] + 1)
+                .min(d[i - 1][j - 1] + change);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                best = best.min(d[i - 2][j - 2] + 1);
+            }
+            d[i][j] = best;
+        }
+    }
+    d[a.len()][b.len()]
 }
 
 /// Until `done`: each Nix command the load has waited two seconds on is
@@ -2040,7 +2112,8 @@ mod tests {
             .filter_map(|l| l.split_whitespace().next())
             .collect();
         assert_eq!(listed, COMMANDS);
-        for c in COMMANDS {
+        assert_eq!(COMMAND_WORDS[..COMMANDS.len()], COMMANDS);
+        for c in COMMAND_WORDS {
             let r = parse(&format!("{c} x"));
             assert!(!r.is_err_and(|e| e.contains("unknown command")), "{c}");
         }
@@ -2100,5 +2173,35 @@ mod tests {
         assert!(err("frobnicate").contains("unknown command"));
         assert!(err("instaled").contains("one of status, installed, find,"));
         assert!(err("--frobnicate").contains("frobnicate"));
+    }
+
+    #[test]
+    fn a_slip_of_the_keys_gets_the_word_it_meant() {
+        let err = |line: &str| parse(line).unwrap_err();
+        assert!(
+            err("instaled").starts_with("unknown command `instaled`: did you mean `installed`? It's one of status, installed,"),
+            "{}",
+            err("instaled")
+        );
+        assert!(err("statsu").contains("did you mean `status`?"));
+        assert!(err("Roots").contains("did you mean `roots`?"));
+        assert!(err("clenaup --yes").contains("did you mean `cleanup`?"));
+        // Too far from any: the list alone.
+        assert_eq!(
+            err("frobnicate"),
+            format!(
+                "unknown command `frobnicate`: it's one of {} (try --help)",
+                COMMANDS.join(", ")
+            )
+        );
+        assert!(!err("ab").contains("did you mean"));
+        assert!(err("--jsn status").ends_with(": did you mean `--json`?"));
+        assert!(err("roots --older-then 3d").contains("did you mean `--older-than`?"));
+        assert!(err("status --flak x").contains("did you mean `--flake`?"));
+        assert!(!err("--frobnicate").contains("did you mean"));
+        assert_eq!(closest("hepl", &COMMAND_WORDS), Some("help"));
+        assert_eq!(edits("", "abc"), 3);
+        assert_eq!(edits("abc", "acb"), 1);
+        assert_eq!(edits("kitten", "sitting"), 3);
     }
 }

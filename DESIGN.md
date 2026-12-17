@@ -1757,6 +1757,12 @@ nix-trek settings                nix-trek's own settings, and where each came fr
 An option that only one command has doesn't go with another: that is an
 error, never ignored.
 
+A word it doesn't know, as a command or an option, is a usage error that
+names the one you most likely meant when one is a letter or two off
+(`nix-trek instaled`: "did you mean `installed`?"; a third of the word's
+length at most, so a short word isn't matched to anything), then lists
+the commands as before.
+
 A name (`why glibc`) means what is installed by that name, which may be
 one of a package's outputs (`glibc-2.40-224-bin`). When the package itself
 is in the store too, a line on stderr says which was taken and how to ask

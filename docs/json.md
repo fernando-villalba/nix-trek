@@ -37,7 +37,7 @@ the header alone: `{"schema": 1, "nix_trek_version": "0.1.0",
 |---|---|
 | 0 | answered |
 | 1 | could not answer: an error of any kind but `usage`; also `status` without the GC roots (it still prints), and a cleanup that failed or was stopped |
-| 2 | usage error: an unknown command, a bad flag or setting, a blank word given as a path, name or search (`why ""`, `find " "`), a config file line it can't take (an unknown key, a key set twice, or a value the setting doesn't take: the file and the line are named), or a `NIX_TREK_*` variable that isn't UTF-8 text |
+| 2 | usage error: an unknown command or option (its `message` names the closest one when one is a letter or two off: "did you mean `installed`?"), a bad flag or setting, a blank word given as a path, name or search (`why ""`, `find " "`), a config file line it can't take (an unknown key, a key set twice, or a value the setting doesn't take: the file and the line are named), or a `NIX_TREK_*` variable that isn't UTF-8 text |
 
 ## `nix-trek status --json`
 
