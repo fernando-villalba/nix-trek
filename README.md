@@ -164,8 +164,10 @@ byte counts, ready for `sort`, `awk` and `cut`.
 
 A flag wins over a variable, which wins over the optional config file,
 `~/.config/nix-trek/config.toml` (or under `$XDG_CONFIG_HOME`), with
-`key = value` lines such as `flake = "~/nixos"`.
-`NO_COLOR` is respected. `nix-trek settings` shows where each value came
+`key = value` lines such as `flake = "~/nixos"`. A key it doesn't know,
+or one set twice, is refused with its line number, as is a `NIX_TREK_*`
+variable that isn't UTF-8 text: a usage error (exit code 2), never passed
+over. `NO_COLOR` is respected. `nix-trek settings` shows where each value came
 from.
 
 ## What goes over the network

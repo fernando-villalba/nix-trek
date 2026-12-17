@@ -1837,6 +1837,14 @@ and nowhere to put a file.
   `NIX_TREK_FLAKE` → flag `--flake`.
 - **The config file is optional, never required.** No file means defaults.
   nix-trek never creates one unless you ask it to save something.
+- **A setting it can't take is refused, never passed over** for the next
+  source: a file key it doesn't know, or one set twice (TOML refuses it,
+  and the first looks as if it counts), is named by its line, the first
+  wrong line in the file; a `NIX_TREK_*` variable that isn't UTF-8 text is
+  refused as a flag that isn't would be (an empty one counts as unset).
+  Each is a usage error (exit code 2), as is a blank word where a path,
+  name or search goes (`why ""`, from an unset variable in a script),
+  which is refused rather than searched for.
 - **`nix-trek settings` shows the effective settings and where each value
   came from** (flag, environment, file or default). Without it, three
   sources become a guessing game.
