@@ -439,16 +439,34 @@ fn fail_with(
     code: u8,
 ) -> ExitCode {
     if json {
-        let mut error = serde_json::json!({"kind": kind, "message": message});
-        error.as_object_mut().expect("an object").extend(extra);
-        print_json(
-            &serde_json::json!({"schema": report::SCHEMA, "error": error}),
-            false,
-        );
+        let doc = ErrorDoc {
+            schema: report::SCHEMA,
+            error: ErrorBody {
+                kind,
+                message,
+                extra,
+            },
+        };
+        print_json(&doc, false);
     } else {
         eprintln!("nix-trek: {message}");
     }
     ExitCode::from(code)
+}
+
+/// An error as JSON: `schema` first, as in every document.
+#[derive(serde::Serialize)]
+struct ErrorDoc<'a> {
+    schema: u32,
+    error: ErrorBody<'a>,
+}
+
+#[derive(serde::Serialize)]
+struct ErrorBody<'a> {
+    kind: &'a str,
+    message: &'a str,
+    #[serde(flatten)]
+    extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// How to answer: what every command needs to know.
@@ -704,26 +722,49 @@ fn your_config(run: &Run) -> ExitCode {
     }
 }
 
-fn show_settings(run: &Run) -> ExitCode {
-    let settings = &run.settings;
-    if run.json {
-        let v: Vec<_> = SETTINGS
+/// `settings --json`: `schema` first, as in every document.
+#[derive(serde::Serialize)]
+struct SettingsDoc<'a> {
+    schema: u32,
+    nix_trek_version: &'static str,
+    generated_at: u64,
+    file: Option<std::borrow::Cow<'a, str>>,
+    settings: Vec<SettingDoc<'a>>,
+}
+
+#[derive(serde::Serialize)]
+struct SettingDoc<'a> {
+    key: &'static str,
+    env: String,
+    value: &'a str,
+    origin: &'static str,
+}
+
+fn settings_doc(settings: &Settings) -> SettingsDoc<'_> {
+    SettingsDoc {
+        schema: report::SCHEMA,
+        nix_trek_version: report::VERSION,
+        generated_at: trek_core::load::now(),
+        file: settings.file.as_ref().map(|f| f.to_string_lossy()),
+        settings: SETTINGS
             .iter()
             .map(|s| {
                 let e = settings.entry(s.key);
-                serde_json::json!({"key": s.key, "env": env_name(s.key), "value": e.value, "origin": e.origin.label()})
+                SettingDoc {
+                    key: s.key,
+                    env: env_name(s.key),
+                    value: &e.value,
+                    origin: e.origin.label(),
+                }
             })
-            .collect();
-        print_json(
-            &serde_json::json!({
-                "schema": report::SCHEMA,
-                "nix_trek_version": report::VERSION,
-                "generated_at": trek_core::load::now(),
-                "file": settings.file.as_ref().map(|f| f.to_string_lossy()),
-                "settings": v,
-            }),
-            true,
-        );
+            .collect(),
+    }
+}
+
+fn show_settings(run: &Run) -> ExitCode {
+    let settings = &run.settings;
+    if run.json {
+        print_json(&settings_doc(settings), true);
         return ExitCode::SUCCESS;
     }
     if run.plain {
@@ -1576,6 +1617,34 @@ mod tests {
         let path = l.snapshot.full_path(0);
         let code = compare_loaded(&run, &l, &path, &path).unwrap_err();
         assert_eq!(code, ExitCode::from(2));
+    }
+
+    #[test]
+    fn settings_and_errors_put_schema_first() {
+        let doc = serde_json::to_string(&settings_doc(&Settings::defaults())).unwrap();
+        assert!(
+            doc.starts_with(r#"{"schema":1,"nix_trek_version":""#),
+            "{doc}"
+        );
+        assert!(doc.contains(r#","file":null,"settings":[{"key":"#), "{doc}");
+        assert!(
+            doc.contains(r#""env":"NIX_TREK_COLOR","value":"auto","origin":"default"}"#),
+            "{doc}"
+        );
+        let mut extra = serde_json::Map::new();
+        extra.insert("matches".into(), serde_json::json!(["a", "b"]));
+        let error = ErrorDoc {
+            schema: report::SCHEMA,
+            error: ErrorBody {
+                kind: "ambiguous",
+                message: "two",
+                extra,
+            },
+        };
+        assert_eq!(
+            serde_json::to_string(&error).unwrap(),
+            r#"{"schema":1,"error":{"kind":"ambiguous","message":"two","matches":["a","b"]}}"#
+        );
     }
 
     #[test]
