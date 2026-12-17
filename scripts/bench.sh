@@ -29,6 +29,8 @@ rs=$(build github:Mic92/nix-tree-rs)/bin/nix-tree
 hs=$(build nixpkgs#nix-tree)/bin/nix-tree
 hyperfine=$(build nixpkgs#hyperfine)/bin/hyperfine
 jq=$(build nixpkgs#jq.bin)/bin/jq
+out=$(mktemp)
+trap 'rm -f "$out"' EXIT
 
 system=$(readlink -f "${BENCH_SYSTEM:-/run/current-system}")
 drv=${BENCH_DRV:-$(nix-store -qd "$system" 2>/dev/null || true)}
@@ -44,18 +46,18 @@ echo "store: $(ls /nix/store | wc -l) paths · $(echo "$roots" | wc -l) roots ·
     "${drv:+· its derivation graph: $(nix-store -qR "$drv" | wc -l) paths}"
 echo "$("$trek" --version) · $(uname -sm) · $(nproc 2>/dev/null || sysctl -n hw.ncpu) cores"
 
-# One line: the mean of `runs` runs after a warm-up, and peak memory.
+# One line: the mean of `runs` runs after a warm-up, and peak memory
+# (hyperfine 2 measures it; older ones gave only the time).
 run() {
     local label=$1 runs=$2
     shift 2
-    local kib
-    kib=$( { /usr/bin/env time -f %M "$@" >/dev/null; } 2>&1 | tail -1) || kib=
     "$hyperfine" -N -i --style none --warmup 1 --runs "$runs" \
-        --export-json /tmp/nix-trek-bench.json "$(printf '%q ' "$@")" >/dev/null 2>&1
-    "$jq" -r --arg l "$label" --arg k "$kib" '.results[0] |
-        "  \($l + (" " * 52) | .[0:52]) \(.mean * 1000 | round) ms" +
-        (if ($k | test("^[0-9]+$")) then "   \(($k | tonumber) / 1024 | round) MiB" else "" end)' \
-        /tmp/nix-trek-bench.json
+        --export-json "$out" "$(printf '%q ' "$@")" >/dev/null 2>&1
+    "$jq" -r --arg l "$label" '.results[0] |
+        (.summary.time_wall_clock.mean // .mean) as $s |
+        .summary.memory_peak_resident.max as $b |
+        "  \($l + (" " * 52) | .[0:52]) \($s * 1000 | round) ms" +
+        (if $b then "   \($b / 1048576 | round) MiB" else "" end)' "$out"
 }
 
 echo
