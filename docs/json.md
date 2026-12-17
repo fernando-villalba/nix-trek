@@ -384,6 +384,7 @@ has Nix evaluate your config (a few seconds, nothing is built);
 | `config.error` | why it couldn't be read, in Nix's words |
 | `config.switches_error` | read, but not which of your settings brought packages: why, in Nix's words. Those packages then count as NixOS's; absent when all is known |
 | `groups[].kind` | `not_applied`, `config`, `yours`, `user`, `modules`, `gone`, `nixos`, `system` (who asked isn't known) or `others` |
+| `packages[]` | by name, ignoring case (the text lists them biggest first) |
 | `packages[].path` | the store path that stands for it; `null` when not installed yet |
 | `packages[].bytes` | all its own paths, manuals included; not what it needs |
 | `packages[].takes_bytes` | with what only it needs: what the system would be rid of without it |

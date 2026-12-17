@@ -480,6 +480,11 @@ lines, read like a wall of text, and pushed the generations down. Now:
   1a2b…", as Nix's own paths do: in the app, by the whole store
   (`Snapshot::twin_hash`, worked out once); in the CLI's lists, by the
   list.
+- **The installed page opens biggest first** (2026-12-17), as its "takes
+  up" column says what's worth knowing; `o` then sorts by name and by
+  where it comes from. Names sort as people read them: `R` among the r's,
+  not before every lowercase name, as byte order put it. The CLI's text
+  goes biggest first too; its JSON and piped lines stay by name.
 - **Home's installed panel lists the biggest first:** when only some fit,
   the first of the alphabet was the least worth naming. (Superseded
   2026-12-17: it counts, see "Home: a panel a tab".)

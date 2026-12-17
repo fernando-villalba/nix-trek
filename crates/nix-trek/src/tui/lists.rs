@@ -171,7 +171,8 @@ pub(super) fn rows_for(
     view: &View,
     n: &Narrow,
 ) -> Listing {
-    if !n.active() {
+    // Installed comes by name and opens biggest first: always sorted.
+    if !n.active() && !matches!(view, View::Installed) {
         return all_rows(d, ex, sh, &facts, view, (ROW_LIMIT, true));
     }
     // All of them: what is looked for may be among the ones left out. Only

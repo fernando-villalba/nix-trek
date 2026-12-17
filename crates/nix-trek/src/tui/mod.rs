@@ -1039,6 +1039,39 @@ mod tests {
     }
 
     #[test]
+    fn installed_opens_biggest_first() {
+        let mut a = app();
+        // Sizes the other way round from the names, so by name would fail.
+        for p in std::sync::Arc::make_mut(&mut a.places) {
+            let n = p.items.len() as u64;
+            for (i, item) in p.items.iter_mut().enumerate() {
+                item.takes = (i as u64 + 1) * 1000 + n;
+            }
+        }
+        press(&mut a, KeyCode::Char('2'));
+        let takes: Vec<u64> = a
+            .level()
+            .rows
+            .iter()
+            .filter_map(|r| match r {
+                app::Row::Package(p) => Some(a.places[p.place].items[p.index].takes),
+                _ => None,
+            })
+            .collect();
+        // Within each group (the rows run in groups), never smaller then bigger.
+        assert!(takes.len() >= 2, "{takes:?}");
+        let rows = &a.level().rows;
+        for w in rows.windows(2) {
+            if let [app::Row::Package(x), app::Row::Package(y)] = w
+                && x.place == y.place
+            {
+                let size = |p: &app::PkgRow| a.places[p.place].items[p.index].takes;
+                assert!(size(x) >= size(y), "{takes:?}");
+            }
+        }
+    }
+
+    #[test]
     fn own_words_fit_whole_at_100_columns() {
         let mut a = app();
         press(&mut a, KeyCode::Char('3'));

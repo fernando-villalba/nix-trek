@@ -1852,7 +1852,10 @@ pub fn installed(doc: &report::InstalledDoc, p: &Painter, plain: bool) -> String
             " ".repeat(name_w),
             p.paint(Token::Muted, rpad("takes up", 9))
         );
-        for i in &g.packages {
+        // As the app lists them: the biggest first.
+        let mut by_size: Vec<&report::InstalledPackage> = g.packages.iter().collect();
+        by_size.sort_by_key(|i| std::cmp::Reverse(i.takes_bytes));
+        for i in by_size {
             let size = match i.path {
                 Some(_) => bytes(i.takes_bytes),
                 None => "—".into(),

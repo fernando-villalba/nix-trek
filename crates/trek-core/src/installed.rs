@@ -1491,7 +1491,15 @@ pub fn places(l: &Loaded, origins: Option<&Origins>) -> Vec<Place> {
         }
     }
     out.sort_by(|a, b| (a.kind, &a.title).cmp(&(b.kind, &b.title)));
+    for p in &mut out {
+        by_name(&mut p.items);
+    }
     out
+}
+
+/// By name as people read it: `R` among the r's, not before the a's.
+fn by_name(items: &mut [Item]) {
+    items.sort_by_cached_key(|i| (i.name.to_lowercase(), i.name.clone()));
 }
 
 const NOT_APPLIED: &str = "in your config, not applied yet";
@@ -1743,6 +1751,19 @@ mod tests {
             .collect();
         assert_eq!(files, [("configuration.nix", 112, 1), ("extra.nix", 5, 0)]);
         assert_eq!((c.nixos_bytes, c.nixos_packages), (300, 1));
+    }
+
+    #[test]
+    fn names_go_in_the_order_people_read_them() {
+        let mut items = vec![
+            item("acl", "", 1, None),
+            item("R", "", 1, None),
+            item("ark", "", 1, None),
+            item("rsync", "", 1, None),
+        ];
+        by_name(&mut items);
+        let names: Vec<&str> = items.iter().map(|i| i.name.as_str()).collect();
+        assert_eq!(names, ["acl", "ark", "R", "rsync"]);
     }
 
     #[test]

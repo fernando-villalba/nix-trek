@@ -80,7 +80,8 @@ impl Order {
 /// The orders a page's list can be in; the first is how it comes.
 pub fn orders(view: &View) -> &'static [Order] {
     match view {
-        View::Installed => &[Order::Name, Order::Size, Order::From],
+        // Biggest first: what's worth knowing about is what takes room.
+        View::Installed => &[Order::Size, Order::Name, Order::From],
         View::AllRoots | View::Category(_) => &[Order::FreesAlone, Order::WithDeps, Order::Name],
         // As its columns: "only via", then "with deps".
         View::Needs(_) => &[Order::OnlyVia, Order::WithDeps, Order::Name],
@@ -100,7 +101,8 @@ pub(super) fn narrow(
     view: &View,
     n: &Narrow,
 ) -> Vec<Row> {
-    if n.order > 0
+    // Installed comes by name; its first order is the biggest first.
+    if (n.order > 0 || matches!(view, View::Installed))
         && let Some(&o) = orders(view).get(n.order)
     {
         sort(&mut rows, d, facts, o);
