@@ -542,11 +542,7 @@ pub fn also_links(l: &Loaded, i: usize) -> Vec<AlsoLink> {
 /// "the system generations and build results".
 pub fn kinds_words(cs: &[Category]) -> String {
     let names: Vec<String> = cs.iter().map(|c| format!("the {}", c.label())).collect();
-    match names.split_last() {
-        None => String::new(),
-        Some((last, [])) => last.clone(),
-        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
-    }
+    crate::format::and_list(&names)
 }
 
 /// Why a root frees nothing alone, in a line: "frees nothing: the system
