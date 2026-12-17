@@ -283,6 +283,11 @@ pub struct KindRow {
 pub enum Row {
     /// Index into `App::insights`.
     Insight(usize),
+    /// A step of the end every route shares, and how far down it is.
+    Ending(u32, usize),
+    /// A path that holds where every route meets, and how many routes
+    /// come through it.
+    HeldBy(trek_core::routes::HeldBy),
     /// A generation, in a profile's history.
     Gen(GenRow),
     /// Old generations that share what they keep: their place in
@@ -407,6 +412,8 @@ impl Row {
     pub fn path(&self) -> Option<u32> {
         match self {
             Row::Path(p) | Row::Step(p, ..) | Row::Recipe(p, _) => Some(*p),
+            Row::Ending(p, _) => Some(*p),
+            Row::HeldBy(h) => Some(h.path),
             Row::Dep(d) => Some(d.path),
             Row::Package(p) => p.path,
             Row::Change(_, p) => *p,
@@ -1537,6 +1544,8 @@ impl App {
             }
             Row::Dep(dep) => down(d, dep.path),
             Row::Path(p) | Row::Step(p, ..) | Row::Recipe(p, _) => down(d, p),
+            Row::Ending(p, _) => down(d, p),
+            Row::HeldBy(h) => down(d, h.path),
             Row::Group(g) => {
                 let Some(sh) = &self.sharing else { return };
                 group_view(d, sh, g as usize)
@@ -1665,7 +1674,17 @@ impl App {
 
     /// `w`: why the selected path is here.
     pub fn open_why(&mut self) {
+        // From every route, the next why shows every route too: going up a
+        // step at a time is the way past what holds the shared end.
+        let all = matches!(self.level().view, View::Why(_)) && self.level().narrow.all;
+        let depth = self.stack.len();
         self.open_with(View::Why, "select a root or a path to ask why it's here");
+        if all && self.stack.len() > depth {
+            if let Some(l) = self.stack.last_mut() {
+                l.narrow.all = true;
+            }
+            self.relist();
+        }
     }
 
     /// The root target `f` would show what removing frees: a selected root,
@@ -1764,8 +1783,35 @@ impl App {
             View::NeedsAll(b) => View::Needs(b.clone()),
             View::Build(b, all) => View::Build(b.clone(), !all),
             View::Cleanup => return self.tick_all(),
+            // Every route, or the shortest: the same page.
+            View::Why(_) => {
+                let all = !self.level().narrow.all;
+                if let Some(l) = self.stack.last_mut() {
+                    l.narrow.all = all;
+                }
+                // The roots at the top are the same on both: the selection
+                // stays on one; anywhere else, it goes to the route's root,
+                // where the two differ.
+                let keep = matches!(self.selected_row(), Some(Row::Holder(_)));
+                let at = self.level().selected;
+                self.relist();
+                let route = self
+                    .level()
+                    .rows
+                    .iter()
+                    .position(|r| matches!(r, Row::Step(..)));
+                if let Some(i) = if keep { Some(at) } else { route } {
+                    self.move_to(i);
+                }
+                return self.toast(match all {
+                    true => "every route from the root".into(),
+                    false => "the shortest route".into(),
+                });
+            }
             _ => {
-                self.toast("a works on a needs or build page: ⏎ or b on a root or a path".into());
+                self.toast(
+                    "a works on a needs, build or why page: ⏎, b or w on a root or a path".into(),
+                );
                 return;
             }
         };

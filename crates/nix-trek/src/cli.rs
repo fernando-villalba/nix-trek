@@ -2265,21 +2265,22 @@ fn users_heading(o: &mut String, p: &Painter, n: usize, note: Option<String>) {
     }
 }
 
-/// One direct user. Several by one name: the start of its hash tells
-/// them apart.
+/// One direct user, its store path after it: what a next `nix-trek why`
+/// takes, and what tells apart several of one name.
 fn user_line(p: &Painter, all: &[report::PathRef], u: &report::PathRef, garbage: bool) -> String {
-    let twins = all.iter().filter(|o| o.name == u.name).count() > 1;
-    let hash = u.path.strip_prefix("/nix/store/").and_then(|p| p.get(..4));
-    let which = match hash.filter(|_| twins) {
-        Some(h) => p.paint(Token::Muted, format!("  {h}…")),
-        None => String::new(),
-    };
+    let wide = all
+        .iter()
+        .map(|o| o.name.chars().count().min(70))
+        .max()
+        .unwrap_or(0);
+    let name = ellipsize(&u.name, 70);
+    let which = p.paint(Token::Muted, format!("  {}", u.path));
     let dot = if garbage {
         p.paint(Token::Garbage, "●")
     } else {
         "●".to_string()
     };
-    format!("  {dot} {}{which}", ellipsize(&u.name, 70))
+    format!("  {dot} {name:<wide$}{which}")
 }
 
 /// Every line: a script, or an agent, reads all of it, as the app shows
@@ -2290,15 +2291,8 @@ fn listed<T>(o: &mut String, items: &[T], mut line: impl FnMut(&T) -> String) {
     }
 }
 
-pub fn why(
-    l: &Loaded,
-    e: &mut trek_core::explore::Explorer,
-    id: u32,
-    r: &report::Resolution,
-    p: &Painter,
-    plain: bool,
-) -> String {
-    let d = report::why_doc(l, e, id);
+pub fn why(d: &report::WhyDoc, p: &Painter, plain: bool) -> String {
+    let r = &d.resolution;
     let mut o = String::new();
     if plain {
         // The JSON's fields in its order; a line per entry of a list.
@@ -2335,6 +2329,27 @@ pub fn why(
         }
         let n = d.garbage_direct_users.to_string();
         field(o, "garbage_direct_users", &[n]);
+        if let Some(n) = &d.all_routes_note {
+            field(o, "all_routes_note", &[n]);
+        }
+        if let Some(a) = &d.all_routes {
+            field(o, "all_routes.count", &[a.routes.count.to_string()]);
+            field(
+                o,
+                "all_routes.count_capped",
+                &[a.routes.count_capped.to_string()],
+            );
+            for r in &a.ending {
+                field(o, "all_routes.ending", &path_cols(r));
+            }
+            for h in &a.held_by {
+                let mut cols = path_cols(&h.path);
+                cols.push(h.held.routes.to_string());
+                cols.push(h.within.clone().unwrap_or_default());
+                cols.push(h.root.clone().unwrap_or_default());
+                field(o, "all_routes.held_by", &cols);
+            }
+        }
         return std::mem::take(o);
     }
     let _ = writeln!(
@@ -2430,27 +2445,86 @@ pub fn why(
                 let _ = writeln!(o, "  {} {}", p.paint(Token::Live, "◆"), h.description);
             }
         }
-        // Held directly with no longer route: the line above says it all.
-        if d.shortest_route.len() > 1 {
-            let _ = writeln!(o);
-            let _ = writeln!(
-                o,
-                "{}",
-                p.paint(Token::Heading, "SHORTEST ROUTE FROM A ROOT")
-            );
-            let last = d.shortest_route.len().saturating_sub(1);
-            for (i, r) in d.shortest_route.iter().enumerate() {
-                let line = match (i, &d.route_from) {
-                    (0, Some(h)) => format!("  {} {}", p.paint(Token::Live, "◆"), h.description),
-                    _ if i == last => format!(
-                        "  {} {}",
-                        p.paint(Token::Muted, "→"),
-                        p.paint(Token::Heading, &r.name)
-                    ),
-                    _ => format!("  {} {}", p.paint(Token::Muted, "→"), r.name),
-                };
-                let _ = writeln!(o, "{line}");
+        // Each path with its store path after it: what the next command
+        // (`nix-trek why --all <path>`) takes, as a name can match several.
+        let at = |r: &report::PathRef| p.paint(Token::Muted, format!("  {}", r.path));
+        let root = |o: &mut String| {
+            if let (Some(h), Some(r)) = (&d.route_from, d.shortest_route.first()) {
+                let _ = writeln!(
+                    o,
+                    "  {} {}{}",
+                    p.paint(Token::Live, "◆"),
+                    h.description,
+                    at(r)
+                );
             }
+        };
+        // A route is a staircase: each step under the one that needs it.
+        let stairs = |o: &mut String, route: &[report::PathRef], from: usize| {
+            let last = route.len().saturating_sub(1);
+            for (i, r) in route.iter().enumerate() {
+                let pad = "  ".repeat(i + from);
+                let name = match i == last {
+                    true => p.paint(Token::Heading, &r.name),
+                    false => r.name.clone(),
+                };
+                let _ = writeln!(o, "  {pad}{} {name}{}", p.paint(Token::Muted, "└"), at(r));
+            }
+        };
+        match &d.all_routes {
+            // Every route: the root, the end they share, then what holds
+            // its top.
+            Some(a) if a.routes.count > 1 => {
+                let _ = writeln!(o);
+                let _ = writeln!(o, "{}", p.paint(Token::Heading, a.heading.to_uppercase()));
+                root(&mut o);
+                let _ = writeln!(o, "    {}", p.paint(Token::Muted, format!("⋮ {}", a.via)));
+                stairs(&mut o, &a.ending, 1);
+                let _ = writeln!(o);
+                let _ = writeln!(
+                    o,
+                    "{}",
+                    p.paint(Token::Heading, a.held_heading.to_uppercase())
+                );
+                let name = |h: &report::HeldByDoc| {
+                    let name = h.root.as_ref().unwrap_or(&h.path.name);
+                    match &h.within {
+                        Some(w) => format!("{name}  in {w}"),
+                        None => name.clone(),
+                    }
+                };
+                let wide = a.held_by.iter().map(|h| name(h).chars().count()).max();
+                let rw = a.held_by.iter().map(|h| h.routes_words.len()).max();
+                let (wide, rw) = (wide.unwrap_or(0), rw.unwrap_or(0));
+                for h in &a.held_by {
+                    let mark = match h.root {
+                        Some(_) => p.paint(Token::Live, "◆"),
+                        None => p.paint(Token::Muted, "●"),
+                    };
+                    let _ = writeln!(
+                        o,
+                        "  {mark} {:<wide$}  {}{}",
+                        name(h),
+                        p.paint(Token::Muted, format!("{:<rw$}", h.routes_words)),
+                        at(&h.path)
+                    );
+                }
+            }
+            // Held directly with no longer route: the line above says it all.
+            _ if d.shortest_route.len() > 1 => {
+                let _ = writeln!(o);
+                let _ = writeln!(
+                    o,
+                    "{}",
+                    p.paint(Token::Heading, "SHORTEST ROUTE FROM A ROOT")
+                );
+                if let Some(note) = &d.all_routes_note {
+                    let _ = writeln!(o, "  {}", p.paint(Token::Muted, note));
+                }
+                root(&mut o);
+                stairs(&mut o, &d.shortest_route[1..], 1);
+            }
+            _ => {}
         }
     }
     if !d.direct_users.is_empty() {
@@ -2857,11 +2931,48 @@ mod tests {
             .unwrap();
         let (i, w) = (
             impact(&l, id, &R, &p, false),
-            why(&l, &mut e, id, &R, &p, false),
+            why(&report::why_doc(&l, &mut e, id), &p, false),
         );
         assert_eq!(heading(&i), heading(&w), "{i}\n{w}");
         assert!(i.contains("of them garbage, not listed"), "{i}");
         assert!(w.contains("garbage"), "{w}");
+    }
+
+    #[test]
+    fn every_route_says_what_holds_it_with_paths_to_follow() {
+        let l = trek_core::fixture::loaded();
+        let p = Painter {
+            color: false,
+            truecolor: false,
+        };
+        let mut e = trek_core::explore::Explorer::new(&l.snapshot);
+        // A path with more than one route from its root.
+        let doc = (0..l.snapshot.len() as u32)
+            .map(|v| report::why_doc(&l, &mut e, v).with_all_routes(&l))
+            .find(|d| d.all_routes.as_ref().is_some_and(|a| a.routes.count > 1))
+            .unwrap();
+        let a = doc.all_routes.as_ref().unwrap();
+        let t = why(&doc, &p, false);
+        assert!(t.contains("ROUTES FROM THE ROOT"), "{t}");
+        assert!(t.contains(&a.held_heading.to_uppercase()), "{t}");
+        // The root is named, as the shortest route names it.
+        let from = doc.route_from.as_ref().unwrap();
+        assert!(t.contains(&format!("◆ {}", from.description)), "{t}");
+        assert!(t.contains(&format!("⋮ {}", a.via)), "{t}");
+        // Each holder's line ends with its store path, to go up a step.
+        for h in &a.held_by {
+            assert!(
+                t.lines()
+                    .any(|l| l.ends_with(&h.path.path) && l.contains("route")),
+                "{}: {t}",
+                h.path.path
+            );
+        }
+        // Together they carry every route.
+        let sum: u64 = a.held_by.iter().map(|h| h.held.routes).sum();
+        assert_eq!(sum, a.routes.count);
+        // The check against Nix is its own --all.
+        assert!(t.contains("nix why-depends --all "), "{t}");
     }
 
     #[test]
@@ -2897,8 +3008,12 @@ mod tests {
                 json(report::impact_doc(&l, id)),
             ),
             (
-                why(&l, &mut e, id, &R, &p, true),
-                json(report::why_doc(&l, &mut e, id)),
+                why(
+                    &report::why_doc(&l, &mut e, id).with_all_routes(&l),
+                    &p,
+                    true,
+                ),
+                json(report::why_doc(&l, &mut e, id).with_all_routes(&l)),
             ),
             (
                 closure(&l, &mut e, id, true, &R, &p, true),

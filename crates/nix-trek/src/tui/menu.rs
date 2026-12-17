@@ -126,7 +126,12 @@ pub(super) fn together_script() -> Shown {
 /// The command behind the page itself, whatever is selected.
 /// `route`: where `nix why-depends` starts on a why page, and whether that
 /// is the route's root (`App::why_depends_from`).
-pub(super) fn page_shown(d: &Loaded, view: &View, route: Option<(u32, bool)>) -> Option<Shown> {
+pub(super) fn page_shown(
+    d: &Loaded,
+    view: &View,
+    route: Option<(u32, bool)>,
+    all: bool,
+) -> Option<Shown> {
     let s = &d.snapshot;
     let path = |b: &str| s.lookup(b).map(|p| s.full_path(p));
     Some(match view {
@@ -154,6 +159,10 @@ pub(super) fn page_shown(d: &Loaded, view: &View, route: Option<(u32, bool)>) ->
         }
         View::Frees(..) => return None,
         View::Why(b) => match route {
+            // Every route shown (`a`): Nix's own --all, from the same root.
+            Some((r, true)) if all => {
+                commands::why_depends_all(&d.system, &s.full_path(r), &path(b)?)
+            }
             Some((r, root)) => commands::why_depends(&d.system, &s.full_path(r), &path(b)?, root),
             None => commands::roots_of(&path(b)?),
         },
@@ -329,7 +338,7 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
             "page",
             commands::generations(sys, &p.path, kind),
         );
-    } else if let Some(page) = page_shown(d, &view, page_route) {
+    } else if let Some(page) = page_shown(d, &view, page_route, app.level().narrow.all) {
         add("for this page", "page", page);
     }
     // Comparing two: how to go to either, unless it's the one in use.

@@ -18,6 +18,8 @@ pub struct Narrow {
     pub filter: String,
     /// Which of the page's `orders`; the first is how it comes.
     pub order: usize,
+    /// The why page shows every route, not only the shortest (`a`).
+    pub all: bool,
 }
 
 impl Narrow {

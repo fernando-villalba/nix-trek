@@ -28,6 +28,36 @@ Sections that carry a date are a decision log: they say what was decided
 that day and why. A later section can refine an earlier one; where they
 differ, the later one and the code win.
 
+## Design rules
+
+What every screen, and every line of the CLI, is checked against. The
+sections below argue each one; this is the list to hold a change up to.
+
+1. **Answer first.** A page leads with its verdict ("frees nothing alone",
+   "every route goes through…"); the evidence follows.
+2. **Plain words.** Written for someone new to Nix: no jargon where a
+   word will do, and the Nix term beside it when it matters.
+3. **Hierarchy is a staircase.** What needs what is drawn indented, each
+   step under the one that needs it (`└`, `├`, `│`), never as flat lines
+   or arrows side by side (section 7, "the route is a staircase").
+4. **Shape says what a thing is; colour says its state.** One glyph per
+   kind everywhere; green kept, yellow shared, red garbage, blue current,
+   purple the accent and new. Colour is never decoration (sections 5, 9).
+5. **It works without colour.** Nothing is told apart by colour alone: in
+   256 colours and with `NO_COLOR`, shapes and words still carry it.
+6. **Nothing blank, at any size.** From 60x16 to 320x75 every panel
+   earns its space and none is cut; panels that can grow share the room
+   (section 6).
+7. **Words are cut at a word,** never through one; names lose their
+   middle, prose its end.
+8. **Never lie by omission.** If Nix would list it, nix-trek shows it,
+   folded if need be, never dropped; an estimate says it's one.
+9. **One question, every face.** The app, the CLI's text, piped lines and
+   JSON say the same thing, from the same engine.
+10. **Read-only until a key says otherwise.** Anything that changes the
+    system shows every command first and asks.
+11. **Fast.** The budgets in section 11 are requirements.
+
 ---
 
 ## 1. The one question
@@ -1555,6 +1585,47 @@ things side by side under the root. The indent stops growing after the
 steps it has room for: two columns each, while a name of 24 and the
 size still fit (ten in a list 58 wide), so names keep their room.
 
+**Every route (`a`, `nix-trek why --all`; 2026-12-17).** `nix why-depends
+--all` prints every route as one tree. But routes form a web, and a web
+drawn as a tree needs cross-references: Nix repeats the step where routes
+meet and stops there; ours said "↑ as above", then lettered the repeated
+steps (`Ⓐ`, `→ Ⓐ`). Both were tried and read as puzzles: nobody should need
+30 seconds to understand a page. So `a` answers the question behind it
+instead, as a staircase from the root it counts from (the shortest
+route's; a page with many roots must say which):
+
+    all 10 routes from the root pass through system-path
+    ◆ your bench, generation 2 (current profile)
+      ⋮ 10 routes, through the 7 paths below
+      └ system-path
+        └ texlive-2025-env
+          └ dvisvgm-3.2.2
+    7 paths hold system-path
+      ● dbus-1                3 routes
+
+(or "15 routes from the root, no step in common", and the path right
+under the `⋮`). Headings are short enough for 100 columns, a count before
+a name, so a cut takes the name, which is just above, not the meaning.
+Each holder says how many routes come through it, the most first; a root
+among them is shown by whose it is, decided once (`report::root_at`) for
+the app and the CLI. Going further up is `w` on one, which keeps every
+route on: the app's usual step at a time, not a web at once. `a` puts the
+selection on the route's root, where the two pages differ (on the roots
+at the top it stays). `c` gives `nix why-depends --all` to check against;
+`--all` with nothing more to show says why ("it's the only route", or
+kept through its recipe). once. No hashes beside names in the app: each path is there once, and
+`w` follows the exact one. Two holders of one name say what holds each
+("in system-units"); only when that can't tell them apart, the start of
+the hash. The CLI prints each row's full store path
+after it (the route, the shared end, what holds it, its direct users):
+going up is `nix-trek why --all <path>`, and a name alone can match
+several paths, which it refuses (`dbus-1` matches 8). A terminal has the
+width; a path that can't be copied is a dead end. The shared end is
+found by going up from the path while it has one way in on a route
+(`routes::all`, which counts the routes without listing them: glibc has
+billions, and past 2^64 it says "at least"). Like why-depends it follows
+references only; checked against it in the VM.
+
 **Enter goes down, `w` goes up, `f` frees.** Enter (or →) always opens
 what the selection needs, for a root as for a path, so every hop is the
 same kind of hop, as in any dependency browser. `w` asks why it's here
@@ -1656,6 +1727,7 @@ nix-trek together                space several roots keep together, grouped by w
 nix-trek paths [--garbage] [--top <n>]
                                  every store path, or the garbage, biggest first, and what keeps it
 nix-trek why <path|name>         every root that keeps it, the shortest route from one, its users
+                                 (--all: every route, as the why page's a)
 nix-trek needs <x> [--build]     what it needs directly to run (or build)
 nix-trek closure <x> [--build]   everything it needs, at every level
 nix-trek impact <path|name>      what keeps it, and what removing that frees

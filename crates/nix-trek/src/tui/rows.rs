@@ -862,6 +862,8 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, at: usize) -> Line<'a> {
         Row::ByKind(k) => kind_row(cx, k),
         Row::Path(p) => path_row(cx, p),
         Row::Step(p, from, _, depth) => step_row(cx, p, from, *depth),
+        Row::Ending(p, depth) => ending_row(cx, *p, *depth),
+        Row::HeldBy(h) => held_by_row(cx, h),
         Row::Recipe(p, result) => recipe_row(cx, p, result),
         Row::Dep(dep) => dep_row(cx, dep),
     }
@@ -1419,6 +1421,58 @@ fn step_row<'a>(cx: &RowCtx<'a>, p: &u32, from: &u32, depth: usize) -> Line<'a> 
         vec![(Span::raw(bytes(s.nar_size[*p as usize])), 9)],
         w,
     )
+}
+
+/// A step of the end every route shares, under the root: a staircase, as
+/// a route is drawn.
+fn ending_row<'a>(cx: &RowCtx<'a>, p: u32, depth: usize) -> Line<'a> {
+    let RowCtx { t, d, w, .. } = *cx;
+    let mut left = vec![
+        Span::raw(" ".repeat(step_indent(depth, w))),
+        Span::styled("└ ", t.muted()),
+    ];
+    left.push(Span::raw(d.snapshot.display_name(p).to_string()));
+    let size = bytes(d.snapshot.nar_size[p as usize]);
+    columns(left, vec![(Span::raw(size), 9)], w)
+}
+
+/// A path that holds where every route meets: a root's own mark when it is
+/// the root, and how many routes come through it.
+fn held_by_row<'a>(cx: &RowCtx<'a>, h: &trek_core::routes::HeldBy) -> Line<'a> {
+    let RowCtx { t, d, w, .. } = *cx;
+    let p = h.path;
+    // A root by whose it is ("your bench, generation 2"), as above on the
+    // page; any other path by its name alone: each is one path here, so no
+    // hash to tell twins apart.
+    let left = match report::root_at(d, p) {
+        Some(i) => vec![
+            Span::styled("  ◆ ", t.live()),
+            Span::raw(report::describe_holder(d, i)),
+        ],
+        None => vec![
+            Span::styled("  ● ", t.muted()),
+            Span::raw(d.snapshot.display_name(p).to_string()),
+        ],
+    };
+    // Another of the same name here: what holds this one tells them apart.
+    // Another of the same name here: what holds this one tells them apart,
+    // or, when that can't, the start of the hash.
+    let mut left = left;
+    let s = &d.snapshot;
+    match (h.within, h.twin) {
+        (Some(u), _) => left.push(Span::styled(
+            format!("  in {}", s.display_name(u)),
+            t.muted(),
+        )),
+        (None, true) => left.push(Span::styled(
+            format!("  {}…", s.base_name(p).get(..4).unwrap_or_default()),
+            t.muted(),
+        )),
+        _ => {}
+    }
+    let n = h.routes_words();
+    let width = n.chars().count().max(10);
+    columns(left, vec![(Span::styled(n, t.muted()), width)], w)
 }
 
 /// How far in a route's step `depth` starts: two more each step, while a

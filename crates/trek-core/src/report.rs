@@ -782,6 +782,12 @@ pub struct WhyDoc {
     pub direct_users: Vec<PathRef>,
     /// How many of `direct_users`, the last ones, are garbage.
     pub garbage_direct_users: u64,
+    /// Every route from `route_from`'s target, with `--all`; else, and
+    /// when references don't lead there (a recipe kept by gc), `null`.
+    pub all_routes: Option<AllRoutesDoc>,
+    /// With `--all`, when there's no more than the shortest route to show,
+    /// why: "the only route", or `routes::NO_ROUTE`.
+    pub all_routes_note: Option<String>,
     pub commands: Vec<Shown>,
 }
 
@@ -874,6 +880,96 @@ pub fn why_doc(l: &Loaded, e: &mut Explorer, path: u32) -> WhyDoc {
             .count() as u64,
         commands,
         path: full,
+        all_routes: None,
+        all_routes_note: None,
+    }
+}
+
+/// Every route from a root to a path (`routes::all`), its paths named.
+#[derive(Debug, Serialize)]
+pub struct AllRoutesDoc {
+    #[serde(flatten)]
+    pub routes: crate::routes::AllRoutes,
+    /// As nix-trek words them: the heading, what joins the root to the
+    /// shared end, and the heading of what holds it.
+    pub heading: String,
+    pub via: String,
+    pub held_heading: String,
+    /// From where routes stop differing, down to the path.
+    pub ending: Vec<PathRef>,
+    /// What refers to `ending`'s first step, with the routes through each.
+    pub held_by: Vec<HeldByDoc>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct HeldByDoc {
+    #[serde(flatten)]
+    pub path: PathRef,
+    #[serde(flatten)]
+    pub held: crate::routes::HeldBy,
+    /// Beside another of the same name: what holds this one, by name.
+    pub within: Option<String>,
+    /// Beside another of the same name `within` can't tell apart: the
+    /// start of its hash.
+    pub twin_hash: Option<String>,
+    /// When a root points at it: whose ("your profile, generation 5").
+    pub root: Option<String>,
+    /// "3 routes", or "at least …" past what's counted.
+    pub routes_words: String,
+}
+
+impl WhyDoc {
+    /// With every route from the route's root, as `--all` asks.
+    pub fn with_all_routes(mut self, l: &Loaded) -> Self {
+        let s = &l.snapshot;
+        let from = self.shortest_route.first().and_then(|r| s.lookup(&r.path));
+        let to = s.lookup(&self.path);
+        self.all_routes = from
+            .zip(to)
+            .and_then(|(f, t)| crate::routes::all(s, f, t))
+            .map(|r| AllRoutesDoc {
+                ending: r.ending.iter().map(|&v| path_ref(l, v)).collect(),
+                held_by: r
+                    .held_by
+                    .iter()
+                    .map(|&h| HeldByDoc {
+                        path: path_ref(l, h.path),
+                        held: h,
+                        within: h.within.map(|w| s.display_name(w).to_string()),
+                        twin_hash: h
+                            .twin
+                            .then(|| s.base_name(h.path).get(..4).map(str::to_string))
+                            .flatten(),
+                        root: root_at(l, h.path).map(|i| describe_holder(l, i)),
+                        routes_words: h.routes_words(),
+                    })
+                    .collect(),
+                heading: r.heading(s),
+                via: r.via(),
+                held_heading: r.held_heading(s),
+                routes: r,
+            });
+        // The command that shows the same, to check it against: in place
+        // of the one for a single route.
+        let many = self.all_routes.as_ref().is_some_and(|a| a.routes.count > 1);
+        self.all_routes_note = match (&self.all_routes, self.shortest_route.is_empty()) {
+            (Some(a), _) if a.routes.count == 1 => Some(crate::routes::ONLY_ROUTE.into()),
+            (None, false) => Some(crate::routes::NO_ROUTE.into()),
+            _ => None,
+        };
+        if let (true, Some(from)) = (many, self.shortest_route.first()) {
+            let all = commands::why_depends_all(&l.system, &from.path, &self.path);
+            let one = self.commands.iter().position(|c| {
+                c.command
+                    .as_deref()
+                    .is_some_and(|c| c.contains(" why-depends "))
+            });
+            match one {
+                Some(i) => self.commands[i] = all,
+                None => self.commands.insert(0, all),
+            }
+        }
+        self
     }
 }
 

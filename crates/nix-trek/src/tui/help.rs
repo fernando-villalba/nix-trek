@@ -156,7 +156,8 @@ fn page(view: &View, nixos: bool) -> (&'static str, &'static str) {
         View::Why(_) => (
             "why it's here",
             "The roots that keep this, the shortest way from one of them to it, and what \
-             uses it directly.",
+             uses it directly. a counts every route: what all of them pass through, \
+             then what holds that, with the routes through each (w on one goes up).",
         ),
         View::Needs(_) | View::NeedsAll(_) => ("what it needs", "What this needs in order to run."),
         View::Build(..) => (

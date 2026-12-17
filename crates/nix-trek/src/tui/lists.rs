@@ -173,12 +173,12 @@ pub(super) fn rows_for(
 ) -> Listing {
     // Installed comes by name and opens biggest first: always sorted.
     if !n.active() && !matches!(view, View::Installed) {
-        return all_rows(d, ex, sh, &facts, view, (ROW_LIMIT, true));
+        return all_rows(d, ex, sh, &facts, view, (ROW_LIMIT, true), n.all);
     }
     // All of them: what is looked for may be among the ones left out. Only
     // a filter looks among the folded ones; sorting leaves them folded.
     let fold = n.filter.trim().is_empty();
-    let (rows, truncated) = all_rows(d, ex, sh, &facts, view, (ALL, fold));
+    let (rows, truncated) = all_rows(d, ex, sh, &facts, view, (ALL, fold), n.all);
     let rows = super::narrow::narrow(rows, d, sh, &facts, view, n);
     (rows, truncated)
 }
@@ -190,6 +190,7 @@ fn all_rows(
     facts: &Facts,
     view: &View,
     (limit, fold): (usize, bool),
+    every_route: bool,
 ) -> Listing {
     match view {
         View::Home => home(facts),
@@ -217,7 +218,7 @@ fn all_rows(
         View::Cleanup => (super::cleanup::rows(d, facts), None),
         View::Garbage => garbage(d, limit),
         View::Frees(base, kind) => frees(d, base, *kind, limit),
-        View::Why(base) => why(d, ex, facts, base),
+        View::Why(base) => why(d, ex, facts, base, every_route),
         View::Needs(base) => needs(d, ex, base, limit),
         View::Build(base, all) => building(d, ex, base, *all),
         View::NeedsAll(base) => needs_all(d, ex, base),
@@ -588,7 +589,13 @@ fn frees(d: &Loaded, base: &str, kind: Category, limit: usize) -> Listing {
     }
 }
 
-fn why(d: &Loaded, ex: &mut Option<Explorer>, facts: &Facts, base: &str) -> Listing {
+fn why(
+    d: &Loaded,
+    ex: &mut Option<Explorer>,
+    facts: &Facts,
+    base: &str,
+    every_route: bool,
+) -> Listing {
     let a = &d.analysis;
     let s = &d.snapshot;
     let Some(p) = s.lookup(base) else {
@@ -677,9 +684,22 @@ fn why(d: &Loaded, ex: &mut Option<Explorer>, facts: &Facts, base: &str) -> List
                 rows.push(Row::Holder(h));
             }
         }
-        if w.route.len() > 1 {
+        // Every route (`a`): the root, the end they share, what holds it.
+        let all = (every_route && w.route.len() > 1)
+            .then(|| trek_core::routes::all(&d.snapshot, w.route[0], p))
+            .flatten();
+        if let Some(r) = all.as_ref().filter(|r| r.count > 1) {
+            rows.extend(every_route_rows(&d.snapshot, r));
+        } else if w.route.len() > 1 {
             rows.push(Row::Note(String::new()));
             rows.push(Row::Section("shortest route from a root".into()));
+            // Asked for every route, and there's no more to show: why.
+            if every_route {
+                rows.push(Row::Note(match all {
+                    Some(_) => trek_core::routes::ONLY_ROUTE.into(),
+                    None => trek_core::routes::NO_ROUTE.into(),
+                }));
+            }
             rows.extend(
                 (w.route.iter().zip(&w.depends_from))
                     .enumerate()
@@ -764,6 +784,25 @@ fn needs_all(d: &Loaded, ex: &mut Option<Explorer>, base: &str) -> Listing {
         return empty("it needs nothing else");
     }
     (rows, None)
+}
+
+/// The why page's every route: how many, the end they share, and what
+/// holds its top, the most routes first. Going further up is `w` on one.
+fn every_route_rows(s: &trek_core::store::Snapshot, r: &trek_core::routes::AllRoutes) -> Vec<Row> {
+    let mut rows = vec![Row::Note(String::new()), Row::Section(r.heading(s))];
+    // The root, how it's joined to the end every route shares, that end.
+    rows.push(Row::Step(r.root, r.root, None, 0));
+    rows.push(Row::Note(format!("  ⋮ {}", r.via())));
+    rows.extend(
+        r.ending
+            .iter()
+            .enumerate()
+            .map(|(i, &v)| Row::Ending(v, i + 1)),
+    );
+    rows.push(Row::Note(String::new()));
+    rows.push(Row::Section(r.held_heading(s)));
+    rows.extend(r.held_by.iter().map(|&h| Row::HeldBy(h)));
+    rows
 }
 
 #[cfg(test)]

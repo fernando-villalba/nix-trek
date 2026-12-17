@@ -391,6 +391,32 @@ pub fn why_depends(sys: &System, from: &str, to: &str, from_root: bool) -> Shown
     )
 }
 
+/// Every route from a root's target to a path, as `nix-trek why --all`
+/// shows them: the same paths, as Nix draws them.
+pub fn why_depends_all(sys: &System, from: &str, to: &str) -> Shown {
+    let mut parts = flag_part(sys);
+    parts.extend([
+        part("why-depends A B", "the chain of references from A to B"),
+        part("--all", "every route, not only one"),
+        part("A", "the root's target nix-trek's routes start from"),
+    ]);
+    shown(
+        format!(
+            "{} why-depends --all {} {}",
+            nix(sys),
+            quote(from),
+            quote(to)
+        ),
+        None,
+        "Shows every way one path ends up needing the other, as one tree.",
+        parts,
+    )
+    .differs(
+        "Nix draws every route as one tree that repeats where routes meet and stops \
+         there; nix-trek gives the end they share once, then the ways to it.",
+    )
+}
+
 /// The paths one path refers to directly.
 pub fn references(path: &str) -> Shown {
     shown(

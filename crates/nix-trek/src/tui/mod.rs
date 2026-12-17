@@ -967,6 +967,30 @@ mod tests {
         assert!(s.contains("shortest route from a root"), "{s}");
         assert!(s.contains("used directly by"), "{s}");
         render(&mut a, 60, 16);
+        // a: every route, the selection on the route's root, where the
+        // two pages differ; then back to the shortest.
+        press(&mut a, KeyCode::Char('a'));
+        let s = render(&mut a, 130, 40);
+        assert!(s.contains("routes from the root"), "{s}");
+        assert!(s.contains(" hold "), "{s}");
+        assert!(s.contains("⋮ "), "{s}");
+        assert!(s.contains("a shortest route"), "{s}");
+        assert!(matches!(a.selected_row(), Some(app::Row::Step(..))), "{s}");
+        render(&mut a, 60, 16);
+        // w on a holder: its why, with every route too.
+        let held = a
+            .level()
+            .rows
+            .iter()
+            .position(|r| matches!(r, app::Row::HeldBy(_)));
+        a.move_to(held.unwrap());
+        press(&mut a, KeyCode::Char('w'));
+        assert!(a.level().narrow.all);
+        press(&mut a, KeyCode::Esc);
+        press(&mut a, KeyCode::Char('a'));
+        let s = render(&mut a, 130, 40);
+        assert!(s.contains("shortest route from a root"), "{s}");
+        assert!(!s.contains("routes from the root"), "{s}");
 
         // Back to space, into system generations, then d: what the
         // current system needs, and Enter keeps going down.
@@ -1018,7 +1042,11 @@ mod tests {
             color: false,
             truecolor: false,
         };
-        let t = crate::cli::why(&d, &mut e, glibc.unwrap(), &Default::default(), &p, false);
+        let t = crate::cli::why(
+            &trek_core::report::why_doc(&d, &mut e, glibc.unwrap()),
+            &p,
+            false,
+        );
         let at = |w: &str| t.find(w).unwrap_or_else(|| panic!("{w}:\n{t}"));
         assert!(
             at("KEPT ALIVE BY") < at("A RUNNING PROGRAM IS USING IT TOO"),

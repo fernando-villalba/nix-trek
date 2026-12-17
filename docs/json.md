@@ -265,10 +265,11 @@ ones and then the biggest first; the `message` shows the first ten:
   "candidates": ["/nix/store/…-zlib-1.3.1", "/nix/store/…-zlib-1.3.1"]}}
 ```
 
-## `nix-trek why <path|name> --json`
+## `nix-trek why <path|name> [--all] --json`
 
 Why a path is on the system: every root that keeps it, the shortest route
-from one of them, and what uses it directly.
+from one of them, and what uses it directly. With `--all`, every route from
+that root too (`all_routes`): what every route passes through, and what holds that.
 
 ```json
 {
@@ -296,6 +297,44 @@ rest. `kept_by` lists current generations first. `route_from` prefers a current
 generation, then any root except a running program, then a running
 program; the route is the shortest from that kind of root. It follows gc's
 graph, so with `keep-derivations` a route can pass through a `.drv`.
+
+`all_routes` is `null` unless `--all` is given, or when references don't
+lead from the route's root to the path (a recipe kept by gc). With
+`--all`, when there's no more than the shortest route to show,
+`all_routes_note` says why: "it's the only route", or "references don't
+lead here: it's kept through its recipe"; otherwise it is `null`. Like
+`nix why-depends --all`, it follows references only:
+
+```json
+"all_routes": {
+  "count": 10,
+  "count_capped": false,
+  "heading": "all 10 routes from the root pass through system-path",
+  "via": "10 routes, through the 7 paths below",
+  "held_heading": "7 paths hold system-path",
+  "ending": [ {"name": "system-path", "…": "as in shortest_route"}, {"name": "texlive-2025-env"}, {"name": "dvisvgm-3.2.2"} ],
+  "held_by": [
+    {"path": "/nix/store/…-dbus-1", "name": "dbus-1", "size_bytes": 38605,
+     "routes": 3, "routes_words": "3 routes", "within": null, "twin_hash": null, "root": null},
+    {"name": "set-environment", "routes": 2, "…": ""},
+    {"name": "X-Restart-Triggers-polkit", "routes": 1, "…": ""},
+    {"name": "etc", "routes": 1, "…": ""},
+    {"name": "etc-pam-environment", "routes": 1, "…": ""},
+    {"name": "nixos-system-nixos-25.11.19700101.dirty", "routes": 1,
+     "root": "your bench, generation 2 (current profile)", "…": ""},
+    {"name": "unit-accounts-daemon.service", "routes": 1, "…": ""}
+  ]
+},
+"all_routes_note": null
+```
+
+| Field | Meaning |
+|---|---|
+| `count` | how many routes there are from the root (`shortest_route`'s first step) to the path. glibc in a system has billions |
+| `count_capped` | there are at least `count` (2^64-1) routes: more than can be counted |
+| `heading`, `via`, `held_heading` | the words nix-trek shows: the heading, what joins the root to `ending`, and the heading of `held_by` |
+| `ending` | the end every route shares: from where routes stop differing down to the path. Just the path when they have no step in common |
+| `held_by` | the paths that refer to `ending`'s first step on a route, the most routes first: every route comes through one of them, so their `routes` add up to `count` (unless capped). Going further up is `nix-trek why --all` on one's `path`. `routes_words`: "3 routes", or "at least …" when capped. Beside another of the same name, `within` names what holds this one (when that tells them apart), else `twin_hash` is the start of its hash. `root`: whose root it is, when a root points at it |
 
 ## `nix-trek needs <path|name> --json`, `nix-trek closure <path|name> --json`
 
@@ -879,7 +918,10 @@ category, description, frees_alone_bytes, recipes_bytes, closure_bytes),
 after each `kept_by` its `kept_by_also` lines (target, category,
 description: the other roots at its target),
 `shortest_route` and `direct_users` lines (path, name, size_bytes), and
-`garbage_direct_users`. `impact` piped: `path`, `name`, `size_bytes`,
+`garbage_direct_users`; with `--all`, an `all_routes.count` line, an
+`all_routes.count_capped` line, an `all_routes.ending` line each (path,
+name, size_bytes), and an `all_routes.held_by` line each (path, name,
+size_bytes, routes, within, root), and an `all_routes_note` line when there is one. `impact` piped: `path`, `name`, `size_bytes`,
 `closure_bytes`, `closure_paths`, `came_from` (kind, cache) when it isn't
 a recipe, `nix_name`, `what_it_is`, `added`, `biggest_inside` lines (name,
 bytes), `garbage`, `held_by` and `direct_users` lines as `why` has them,

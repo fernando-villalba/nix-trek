@@ -193,6 +193,16 @@ pub fn page_keys(app: &App, width: u16, every: bool) -> Vec<Key> {
         View::NeedsAll(_) => k.always("a", Some("direct only"), "only what it needs directly"),
         View::Build(_, false) => k.always("a", Some("every level"), "all the way down"),
         View::Build(_, true) => k.always("a", Some("direct only"), "only the first level"),
+        View::Why(_) if app.level().narrow.all => k.always(
+            "a",
+            Some("shortest route"),
+            "only the shortest route from a root",
+        ),
+        View::Why(_) => k.always(
+            "a",
+            Some("every route"),
+            "every route from the root: the end they share, and the ways to it",
+        ),
         _ => {}
     }
 

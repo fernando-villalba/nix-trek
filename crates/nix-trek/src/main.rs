@@ -65,6 +65,7 @@ OPTIONS
                     shells left (the folders and your files stay; with
                     --older-than, only links that old)
   --yes             cleanup only: don't ask
+  --all             why only: every route from the root, not only the shortest
   --garbage         paths only: only what nothing keeps (what gc would delete)
   --top <n>         paths only: the n biggest
   --update          find only: get the latest list of nixpkgs first (12 MB)
@@ -144,7 +145,7 @@ enum Cmd {
         garbage: bool,
         top: Option<usize>,
     },
-    Why(String),
+    Why(String, bool),
     /// What something needs: to run, or to build.
     Needs {
         what: String,
@@ -172,7 +173,7 @@ struct Args {
 
 fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
     use lexopt::prelude::*;
-    const OF_ONE_COMMAND: [&str; 12] = [
+    const OF_ONE_COMMAND: [&str; 13] = [
         "watch",
         "build",
         "no-config",
@@ -184,6 +185,7 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
         "cost",
         "no-cost",
         "links",
+        "all",
         "garbage",
     ];
     let mut words: Vec<String> = Vec::new();
@@ -329,7 +331,7 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
             garbage: given("garbage"),
             top: top.take(),
         },
-        "why" => Cmd::Why(what()?),
+        "why" => Cmd::Why(what()?, given("all")),
         "impact" => Cmd::Impact(what()?),
         "needs" => Cmd::Needs {
             what: what()?,
@@ -611,7 +613,7 @@ fn main() -> ExitCode {
             run.print(&doc, || cli::paths(&doc, &run.painter, run.plain));
             ExitCode::SUCCESS
         }),
-        Cmd::Why(q) => why(&run, &q),
+        Cmd::Why(q, all) => why(&run, &q, all),
         Cmd::Impact(q) => impact(&run, &q),
         Cmd::Needs { what, build } => needs(&run, &what, build, false),
         Cmd::Closure { what, build } => needs(&run, &what, build, true),
@@ -1013,15 +1015,16 @@ fn ambiguous(q: &str, paths: &[String]) -> String {
     )
 }
 
-fn why(run: &Run, q: &str) -> Result<ExitCode, ExitCode> {
+fn why(run: &Run, q: &str, all: bool) -> Result<ExitCode, ExitCode> {
     let l = run.load_with_roots()?;
     let (id, r) = resolve(run, &l, q, "why")?;
     let mut e = Explorer::new(&l.snapshot);
     let mut doc = report::why_doc(&l, &mut e, id);
+    if all {
+        doc = doc.with_all_routes(&l);
+    }
     doc.resolution = r;
-    run.print(&doc, || {
-        cli::why(&l, &mut e, id, &doc.resolution, &run.painter, run.plain)
-    });
+    run.print(&doc, || cli::why(&doc, &run.painter, run.plain));
     Ok(ExitCode::SUCCESS)
 }
 

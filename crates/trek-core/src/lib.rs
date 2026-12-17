@@ -34,6 +34,7 @@ pub mod projects;
 pub mod rebuild;
 pub mod report;
 pub mod roots;
+pub mod routes;
 pub mod sharing;
 pub mod store;
 pub mod syntax;
