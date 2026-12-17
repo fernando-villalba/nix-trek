@@ -1754,8 +1754,10 @@ error, never ignored.
 A name (`why glibc`) means what is installed by that name, which may be
 one of a package's outputs (`glibc-2.40-224-bin`). When the package itself
 is in the store too, a line on stderr says which was taken and how to ask
-about the other. Whatever else the name matches is never hidden: stderr
-names it (recipes aside), and the JSON and piped output carry it whole as
+about the other: by its name when that name means it alone, else by its
+store path, so the command it gives always runs. Whatever else the name
+matches is never hidden: stderr names it (recipes aside; two of one name
+told apart by their hash), and the JSON and piped output carry it whole as
 `resolved_from` and `alternatives`, so a script knows it was a guess.
 
 **How `why` picks its route.** The shortest route from *any* root is often

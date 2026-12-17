@@ -329,12 +329,13 @@ pub fn with_a_side_output() -> Loaded {
     build(paths, vec![running], |r| r.link == "/run/current-system")
 }
 
-/// The same, with two libraries of one name left behind as garbage, that
-/// the name `curl` matches too.
+/// The same, with twins left behind as garbage, that the name `curl`
+/// matches too: two of its libraries, and two of curl itself.
 pub fn with_a_side_output_and_twins() -> Loaded {
     let paths = vec![
         path('m', "curl-8.20.0-bin", 1_000, &[]),
         path('2', "curl-8.20.0", 1_000, &[]),
+        path('5', "curl-8.20.0", 1_000, &[]),
         path('3', "curl-8.20.0-lib", 1_000, &[]),
         path('4', "curl-8.20.0-lib", 1_000, &[]),
         path('q', "nixos-system-3", 10_000, &[('m', "curl-8.20.0-bin")]),

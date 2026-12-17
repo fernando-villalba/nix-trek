@@ -1040,13 +1040,19 @@ fn output_note(
     whole: u32,
     again: impl Fn(&str) -> String,
 ) -> String {
-    let (part, whole) = (
-        l.snapshot.display_name(part),
-        l.snapshot.display_name(whole),
-    );
+    let s = &l.snapshot;
+    let name = s.display_name(whole);
+    // Asked again by its name only when that name means it, and nothing
+    // else: a twin's, or a label nix-trek gave it, wouldn't.
+    let ask = match report::resolve(l, name) {
+        Resolved::Found { path, .. } if path == whole => name.to_string(),
+        _ => s.full_path(whole),
+    };
     format!(
-        "nix-trek: `{q}` is {part}, what's installed by that name; for {whole}: nix-trek {}",
-        again(whole)
+        "nix-trek: `{q}` is {}, what's installed by that name; for {}: nix-trek {}",
+        s.display_name(part),
+        trek_core::store::twin_label(name, s.twin_hash(whole)),
+        again(&ask)
     )
 }
 
@@ -1612,6 +1618,24 @@ mod tests {
             "{note}"
         );
         assert!(note.contains("taken as curl-8.20.0-bin;"), "{note}");
+    }
+
+    #[test]
+    fn a_side_output_says_how_to_ask_about_a_package_of_two() {
+        let l = trek_core::fixture::with_a_side_output_and_twins();
+        let Resolved::Found {
+            path,
+            whole: Some(whole),
+            ..
+        } = report::resolve(&l, "curl")
+        else {
+            panic!("curl's package isn't named");
+        };
+        // `curl-8.20.0` names two paths: asked by it, it would fail.
+        let note = output_note(&l, "curl", path, whole, asking("why"));
+        let ask = format!("nix-trek why {}", l.snapshot.full_path(whole));
+        assert!(note.ends_with(&ask), "{note}");
+        assert!(note.contains("for curl-8.20.0  2222…:"), "{note}");
     }
 
     #[test]
