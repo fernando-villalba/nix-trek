@@ -1337,17 +1337,6 @@ pub(crate) fn compare(now: &Look, next: &Look, origins: Option<&Origins>) -> Pre
     let all = || [now, next].into_iter().flat_map(|l| &l.user_packages);
     let others = crate::history::not_manuals(all().map(|p| p.as_str()));
     let users: BTreeSet<String> = all().map(|p| versioned(p, &others).0).collect();
-    let yours = |name: &str| {
-        if users.contains(name) {
-            return Some(true);
-        }
-        // What the update brings isn't in the config as it is now.
-        let o = origins?.by.get(name)?;
-        Some(matches!(
-            o,
-            Origin::Listed { .. } | Origin::Switch { .. } | Origin::Module { .. }
-        ))
-    };
     // Only what the update changes.
     let only_new = |new: &[String], old: &[String]| -> Vec<String> {
         let fresh = new.iter().filter(|w| !old.contains(w));
@@ -1376,19 +1365,26 @@ pub(crate) fn compare(now: &Look, next: &Look, origins: Option<&Origins>) -> Pre
     let names: BTreeSet<&String> = old.keys().chain(new.keys()).collect();
     for name in names {
         let (a, b) = (old.get(name), new.get(name));
-        let yours = yours(name);
-        // Only a hash changed, of something with no version: worth saying
-        // for what your config lists (a wrapper of yours), not for what
-        // NixOS or Home Manager add themselves (nixos-help,
-        // hm-session-vars.sh), which change with nearly every update.
-        let hash_only = a.is_some() && b.is_some() && text(a) == text(b);
-        let asked = origins.and_then(|o| o.by.get(name)).is_some_and(|o| {
+        let origin = origins.and_then(|o| o.by.get(name));
+        // Your config asks for it; `None`: no telling.
+        let asked = origin.map(|o| {
             matches!(
                 o,
                 Origin::Listed { .. } | Origin::Switch { .. } | Origin::Module { .. }
             )
         });
-        if a == b || hash_only && !asked {
+        // What the update brings isn't in the config as it is now.
+        let yours = if users.contains(name) {
+            Some(true)
+        } else {
+            asked
+        };
+        // Only a hash changed, of something with no version: worth saying
+        // for what your config lists (a wrapper of yours), not for what
+        // NixOS or Home Manager add themselves (nixos-help,
+        // hm-session-vars.sh), which change with nearly every update.
+        let hash_only = a.is_some() && b.is_some() && text(a) == text(b);
+        if a == b || hash_only && asked != Some(true) {
             p.same += 1;
             p.yours_same += usize::from(yours == Some(true));
             continue;
@@ -1403,7 +1399,7 @@ pub(crate) fn compare(now: &Look, next: &Look, origins: Option<&Origins>) -> Pre
             old,
             new,
             yours,
-            origin: origins.and_then(|o| o.by.get(name)).cloned(),
+            origin: origin.cloned(),
             ..Change::default()
         });
     }
