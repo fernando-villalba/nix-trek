@@ -457,13 +457,12 @@ pub fn roots(l: &Loaded, p: &Painter, plain: bool) -> String {
     let mut o = String::new();
     if plain {
         for (i, h) in a.holders.iter().enumerate() {
-            let cat = serde_json::to_value(h.category).unwrap();
             let _ = writeln!(
                 o,
                 "{}\t{}\t{}\t{}\t{}\t{}\t{}",
                 h.frees_alone_bytes,
                 h.closure_bytes,
-                cat.as_str().unwrap(),
+                col(&h.category),
                 l.snapshot.full_path(h.target),
                 report::describe_holder(l, i),
                 h.shares_bytes,
@@ -1821,14 +1820,14 @@ pub fn installed(doc: &report::InstalledDoc, p: &Painter, plain: bool) -> String
     let asked = |i: &report::InstalledPackage| i.origin.as_ref().map(|o| o.short());
     if plain {
         for g in &doc.groups {
-            let kind = serde_json::to_value(g.kind).unwrap_or_default();
+            let kind = col(&g.kind);
             for i in &g.packages {
                 // In the JSON's order: name, version, path, bytes,
                 // takes_bytes, origin.
                 let _ = writeln!(
                     o,
                     "{}\t{}\t{}\t{}\t{}\t{}\t{}",
-                    kind.as_str().unwrap_or_default(),
+                    kind,
                     i.name,
                     i.version,
                     i.path.as_deref().unwrap_or_default(),
@@ -2338,13 +2337,12 @@ pub fn why(d: &report::WhyDoc, p: &Painter, plain: bool) -> String {
             field(o, "kept_by", &holder_cols(h));
             // Its links of other kinds, after it, by its target.
             for also in &h.also {
-                let kind = serde_json::to_value(also.category).unwrap();
-                let kind = kind.as_str().unwrap_or_default();
-                field(
-                    o,
-                    "kept_by_also",
-                    &[h.target.as_str(), kind, &also.description],
-                );
+                let cols = [
+                    h.target.clone(),
+                    col(&also.category),
+                    also.description.clone(),
+                ];
+                field(o, "kept_by_also", &cols);
             }
         }
         if let Some(h) = &d.held_directly_by {
