@@ -787,19 +787,22 @@ pub fn copies_row(t: &Theme, c: &Copies, w: usize) -> Line<'static> {
     odd_row(t, &c.what, &why, w)
 }
 
-/// As much as fits, from the start.
-pub(super) fn cut(s: &str, w: usize) -> String {
+/// As much as fits, from the start, and "…" for the rest: never wider
+/// than `w`, so nothing at all where even "…" doesn't fit.
+fn cut(s: &str, w: usize) -> String {
     if s.width() <= w {
         return s.to_string();
     }
-    let mut out = String::new();
-    for c in s.chars() {
-        if out.width() + unicode_width::UnicodeWidthChar::width(c).unwrap_or(0) + 1 > w {
-            break;
-        }
-        out.push(c);
+    if w == 0 {
+        return String::new();
     }
-    format!("{}…", out.trim_end_matches([' ', ',']))
+    let (head, _) = super::help::split_at_width(s, w - 1);
+    // A wide letter that doesn't fit beside "…" isn't kept.
+    let head = match head.width() < w {
+        true => head,
+        false => "",
+    };
+    format!("{}…", head.trim_end_matches([' ', ',']))
 }
 
 /// A setting, in full.
@@ -1236,6 +1239,23 @@ mod tests {
         set(now + Duration::from_secs(7200));
         assert!(p.due(now + Duration::from_secs(2)));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_cut_is_never_wider_than_its_room() {
+        assert_eq!(cut("51.1.0", 10), "51.1.0");
+        assert_eq!(cut("services.nginx", 6), "servi…");
+        assert_eq!(cut("a, b, c", 4), "a…");
+        // No room: nothing, not a "…" past the edge.
+        assert_eq!(cut("51.1.0", 0), "");
+        assert_eq!(cut("51.1.0", 1), "…");
+        assert_eq!(cut("项目项目", 3), "项…");
+        assert_eq!(cut("项目项目", 2), "…");
+        for w in 0..12 {
+            for s in ["networking.hostName", "项目/很长的名字", "a b c d e"] {
+                assert!(cut(s, w).width() <= w, "{s} in {w}: {}", cut(s, w));
+            }
+        }
     }
 
     #[test]
