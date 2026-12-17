@@ -1727,7 +1727,7 @@ nix-trek together                space several roots keep together, grouped by w
 nix-trek paths [--garbage] [--top <n>]
                                  every store path, or the garbage, biggest first, and what keeps it
 nix-trek why <path|name>         every root that keeps it, the shortest route from one, its users
-                                 (--all: every route, as the why page's a)
+                                 (--all: every route, as `a` on the why page shows)
 nix-trek needs <x> [--build]     what it needs directly to run (or build)
 nix-trek closure <x> [--build]   everything it needs, at every level
 nix-trek impact <path|name>      what keeps it, and what removing that frees
@@ -1783,10 +1783,10 @@ maintain, and `jq` turns JSON into all of them.
 - **Raw numbers.** Sizes in bytes, times as Unix seconds. The consumer
   formats them; we don't send `"1.2 GiB"` strings to be parsed back.
 - **The same words as the UI.** `frees_alone_bytes`, `shared_bytes`,
-  `cause: "generation"`. The vocabulary rule (one word per idea) applies to
+  `held_elsewhere`. The vocabulary rule (one word per idea) applies to
   field names too.
-- **Uncertainty is data.** `"confidence": "low"`, `"estimate": true`,
-  `"type": "unknown"`. Never a guess that looks certain.
+- **Uncertainty is data.** `"estimate": true`, `"attribution": "inferred"`,
+  `limits` saying what couldn't be seen. Never a guess that looks certain.
 - **Errors are JSON too** when `--json` is set, with meaningful exit codes
   (0 ok, 1 query failed, 2 usage error).
 - Documented in `docs/json.md`, and public: once a field is there, scripts
@@ -2093,7 +2093,8 @@ How:
 - **No async runtime.** A worker thread and channels. Async would add weight
   and buy nothing here.
 - **Few, lean crates:** `ratatui` + `crossterm`, `rusqlite` (bundled SQLite,
-  so the binary is self-contained), `serde_json` for the fallback. Every new
+  so the binary is self-contained), `serde_json` for the JSON documents and
+  the `nix path-info` fallback, `rnix` to read Nix files. Every new
   dependency has to justify its size.
 
 ---
