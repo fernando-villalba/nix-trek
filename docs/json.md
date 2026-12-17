@@ -839,8 +839,8 @@ nix-trek's own settings, and where each came from.
 
 Without `--json`, output piped to another program is plain: tab-separated,
 raw bytes, one record per line, with the JSON's names and in its order. A
-command that lists one kind of thing (roots, shared, installed, find,
-config, compare, preview) prints a line per thing. The others print a line
+command that lists one kind of thing (roots, together, paths, installed,
+find, config, compare, preview) prints a line per thing. The others print a line
 per field: its JSON name (dotted when nested: `store.bytes`), then its
 value; a list gives a line per entry, named after the list, with that
 entry's fields in order. `null` is an empty column; `true` and `false` are
