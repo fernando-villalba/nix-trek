@@ -766,6 +766,8 @@ struct Old {
     kept_by: Vec<Category>,
 }
 
+/// Both sides go by the name Nix gives a path, not the label nix-trek may
+/// show for it ("nixpkgs-26.05" for a `source`).
 fn replaced(here: &Loaded, fetched: &[String]) -> Old {
     let new: BTreeSet<String> = fetched
         .iter()
@@ -781,7 +783,7 @@ fn replaced(here: &Loaded, fetched: &[String]) -> Old {
         let mask = here.analysis.mask[p as usize] & !running;
         if mask & system == 0
             || s.is_derivation(p)
-            || !new.contains(&unversioned(s.display_name(p)))
+            || !new.contains(&unversioned(name_of(s.base_name(p))))
         {
             continue;
         }
@@ -1066,6 +1068,18 @@ mod tests {
         };
         assert_eq!((old.freed, old.kept), (0, python));
         assert_eq!(old.kept_by, [Category::BuildResults]);
+        // A path shown by a label of nix-trek's is still what Nix calls it.
+        let mut l = crate::fixture::loaded();
+        let s = &l.snapshot;
+        let all = 0..s.len() as u32;
+        let ff: Vec<u32> = all
+            .filter(|&p| s.display_name(p) == "firefox-146.0")
+            .collect();
+        for &p in &ff {
+            l.snapshot.rename(p, "firefox (labelled)");
+        }
+        assert_eq!(replaced(&l, &new("firefox-147.0")).freed, both);
+        assert_eq!(replaced(&l, &new("firefox (labelled)")), Old::default());
         assert_eq!(unversioned("gcc-14.3.0-lib"), unversioned("gcc-16.2.0-lib"));
         assert_ne!(unversioned("gcc-14.3.0-lib"), unversioned("gcc-14.3.0"));
     }
