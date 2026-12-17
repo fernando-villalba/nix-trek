@@ -458,9 +458,11 @@ fn category(d: &Loaded, c: Category, limit: usize) -> Listing {
             st.only_bytes,
         )));
     }
+    let total = all.len();
     let (alone, kept): (Vec<usize>, Vec<usize>) =
         all.into_iter().partition(|&i| !a.holders[i].held_elsewhere);
-    let mut truncated = None;
+    // Each list is cut short on its own; what's left out is of them all.
+    let mut cut = false;
     for (title, list) in [
         ("keep something no other root does", alone),
         ("also kept by other roots: stopping one frees nothing", kept),
@@ -474,10 +476,10 @@ fn category(d: &Loaded, c: Category, limit: usize) -> Listing {
             count(list.len() as u64)
         )));
         let (r, t) = cap(list.into_iter().map(Row::Holder).collect(), limit);
-        truncated = truncated.or(t);
+        cut |= t.is_some();
         rows.extend(r);
     }
-    (rows, truncated)
+    (rows, cut.then_some(total))
 }
 
 fn shared(d: &Loaded, limit: usize) -> Listing {
@@ -865,6 +867,34 @@ mod tests {
         let base = s.base_name(leaf.unwrap()).to_string();
         let (rows, _) = needs_all(&d, &mut None, &base);
         assert_eq!(rows, vec![Row::Note("it needs nothing else".into())]);
+    }
+
+    #[test]
+    fn running_programs_cut_short_say_how_many_there_are_in_all() {
+        // One running program keeps what nothing else does; the fixture's
+        // own shares glibc with the system.
+        let l = trek_core::fixture::loaded();
+        let s = &l.snapshot;
+        let garbage = (0..s.len() as u32).find(|&p| l.analysis.mask[p as usize] == 0);
+        let mut roots = l.roots.clone();
+        let mut alone = roots
+            .iter()
+            .find(|r| r.link == "{censored}")
+            .unwrap()
+            .clone();
+        alone.target = s.full_path(garbage.expect("a garbage path"));
+        roots.push(alone);
+        let d = Loaded::from_parts(l.snapshot, roots, l.system);
+        let c = Category::RunningPrograms;
+        let all = d.analysis.holders.iter().filter(|h| h.is(c)).count();
+        let held = |rows: &[Row]| rows.iter().filter(|r| matches!(r, Row::Holder(_))).count();
+        // Both lists have room: nothing is left out.
+        let (rows, truncated) = category(&d, c, 1);
+        assert_eq!((held(&rows), truncated), (2, None), "{rows:?}");
+        assert_eq!(all, 2);
+        // Both cut short: the total is of both, not of the first alone.
+        let (rows, truncated) = category(&d, c, 0);
+        assert_eq!((held(&rows), truncated), (0, Some(all)), "{rows:?}");
     }
 
     #[test]
