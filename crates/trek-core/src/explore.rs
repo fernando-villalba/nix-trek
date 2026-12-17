@@ -53,17 +53,16 @@ pub struct Why {
     pub direct_users: Vec<u32>,
 }
 
-/// Graph state reused across queries on one snapshot.
+/// Graph state reused across queries on one snapshot. Who refers to each
+/// path is the snapshot's own `preds`, worked out once however many
+/// explorers there are.
 pub struct Explorer {
-    /// Reverse of the run-time references: who refers to each path.
-    pub refs_preds: Csr,
     marks: Marks,
 }
 
 impl Explorer {
     pub fn new(snap: &Snapshot) -> Explorer {
         Explorer {
-            refs_preds: snap.refs.reversed(),
             marks: Marks::new(snap.len()),
         }
     }
@@ -101,7 +100,7 @@ impl Explorer {
         // Dominators of the path's closure, rooted at the path: a
         // dependency `d` with idom(d) == path is needed only through `d`,
         // and so is everything `d` dominates.
-        let dom = dominators_from(&snap.refs, &self.refs_preds, &[path]);
+        let dom = dominators_from(&snap.refs, snap.preds(), &[path]);
         let n = snap.len();
         let mut sub_bytes = vec![0u64; n + 1];
         let mut sub_paths = vec![0u32; n + 1];
@@ -137,7 +136,7 @@ impl Explorer {
                 };
                 let alone =
                     dom.idom[d as usize] == path
-                        && self.refs_preds.succ(d).iter().all(|&q| {
+                        && snap.preds().succ(d).iter().all(|&q| {
                             q == path || dom.idom[q as usize] == NONE || dominated_by_d(q)
                         });
                 Dep {
@@ -196,7 +195,7 @@ impl Explorer {
         // Through what uses it first: a shorter way through recipes (with
         // keep-outputs, what built it) explains it worse. Through gc's own
         // graph only when that finds a better kind of root, or none.
-        let uses = search_up(&self.refs_preds, path, &holder_of, &rank);
+        let uses = search_up(snap.preds(), path, &holder_of, &rank);
         let (best, parent) = match uses.0 {
             Some(u) if u.0 == 0 => uses,
             _ => {
@@ -220,8 +219,8 @@ impl Explorer {
                 route.push(v);
             }
         }
-        let mut direct_users: Vec<u32> = self
-            .refs_preds
+        let mut direct_users: Vec<u32> = snap
+            .preds()
             .succ(path)
             .iter()
             .copied()

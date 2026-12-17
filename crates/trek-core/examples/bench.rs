@@ -197,7 +197,7 @@ fn measure(n: usize, db: &std::path::Path) {
     let deps = e.dependencies(&snap, top);
     let needs = t.elapsed();
     let popular = (0..snap.len() as u32)
-        .max_by_key(|&v| e.refs_preds.succ(v).len())
+        .max_by_key(|&v| snap.preds().succ(v).len())
         .unwrap_or(0);
     let t = Instant::now();
     let w = e.why(&snap, &a, &current, popular);
@@ -251,9 +251,7 @@ fn measure(n: usize, db: &std::path::Path) {
         t.elapsed(),
         projects.len()
     );
-    // Why's "every route", from the biggest root to the most used path:
-    // last, as it keeps the references reversed, which the heap peak above
-    // shouldn't count.
+    // Why's "every route", from the biggest root to the most used path.
     let t = Instant::now();
     let routes = trek_core::routes::all(&l.snapshot, top, popular);
     println!(
