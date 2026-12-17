@@ -15,6 +15,8 @@ building. `CONTRIBUTING.md` has the same rules for people.
 `.claude/skills/` holds this repo's workflows. Use the matching one for its
 task, every time, rather than working from memory:
 
+- `design-a-feature`: a new feature or visible change, from mockup to
+  merge, checked against DESIGN.md's "Design rules".
 - `land-a-change`: committing, pushing, merging, watching CI.
 - `see-the-app`: snapshots and screenshots of the app, at every size and
   colour mode, before showing a visible change.

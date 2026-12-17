@@ -1,0 +1,91 @@
+---
+name: design-a-feature
+description: How to take a new feature or visible change in nix-trek from idea to merged — research, an ASCII mockup checked against DESIGN.md's design rules, the user's approval, a branch, engine first, every face, before/after pictures, a fresh-agent review, then merge. Use this whenever the user asks for a new page, view, panel, visualisation, key or CLI command, asks "how could we show…", wants something redesigned, or says to build something "on a branch" or "get it right" — and before writing any code for a change people will see.
+---
+
+# Designing a feature
+
+Most of the work that went back and forth in this repo was a design
+argued in code: built, shown, rejected, rebuilt. The cheap place to get a
+design right is a mockup in a message; the expensive place is a branch
+the user has to build and run. And the user forgets nothing they've
+already told you, so a mockup that breaks an agreed rule (a hierarchy
+drawn flat, a colour borrowed from another meaning) costs trust as well
+as time.
+
+## 1. Understand the question
+
+What question will the feature answer for the user, in one sentence?
+nix-trek's pages each answer one ("why is this here?", "what would an
+update take?"). If you can't say it, ask before drawing.
+
+Look for prior art: how does Nix answer it today (and what's wrong with
+that), and has another field solved the same shape of problem (memory
+profilers solved "why is this object alive", the same question as "why is
+this path here")? Say what you borrowed.
+
+## 2. Mock it up, against the rules
+
+Draw it in a message as it would look, in a code block, at a realistic
+width, with real names from the dev VM's store (`see-the-app` skill for
+what's there). Then check it against **DESIGN.md's "Design rules"** one by
+one, and say which ones it touches:
+
+- answer first; plain words;
+- hierarchy as a staircase, never flat lines;
+- shape for kind, colour for state, and it still works without colour;
+- nothing blank at any size, words cut at a word;
+- nothing left out that Nix would show;
+- the same in the app, the CLI's text, piped lines and JSON.
+
+Explain it simply first (three sentences), then the mockup, then what it
+fixes. Offer one recommendation, not a menu. **Wait for the user's
+approval before writing code.**
+
+## 3. Build it on a branch
+
+```sh
+git switch -c <feature>   # the user tests it from this checkout
+```
+
+Tell the user the branch's name: they build from this checkout, so don't
+switch branches under them while they're trying it.
+
+Order of work, because the engine decides and the faces lay out:
+
+1. **Engine** (`crates/trek-core`): the data and every decision, with unit
+   tests on small graphs built like real ones (see `routes.rs`' tests).
+2. **Check it against Nix** (`check-against-nix` skill) on the VM's store.
+3. **CLI**: text, piped lines, `--json`, `docs/json.md`.
+4. **App**: rows, keys, help page (`tui/help.rs`), the key bar
+   (`tui/keys.rs`), the inspector where it applies.
+5. **DESIGN.md**: the decision and why, short and in present tense; add a
+   design rule only if it's new and general.
+
+## 4. Show it
+
+- Pictures at every size and colour mode (`see-the-app` skill), before
+  and after.
+- A **fresh-agent review**: give a general-purpose agent the branch's
+  diff (`git diff main...`) and DESIGN.md's design rules, and ask it to
+  find what's wrong (bugs, rules broken, faces left behind, colour modes),
+  without telling it what you think of it. It sees what you've stopped
+  seeing: today's colour bugs were found this way. Fix what it finds, or
+  say why not.
+- Then the user: the pictures, what the review found and what you did,
+  and how to try it (`git switch <feature>`, `nix run .#quick`).
+- **Before they try it, commit the branch** (or at least `git add` new
+  files) and run `nix build --no-link .#quick` yourself. A flake only sees
+  files git knows about: cargo builds the folder and passes, while the
+  user's `nix run` fails on a module it can't find.
+
+## 5. Merge
+
+Only when the user says so: squash the branch into one commit on `main`
+with the whole story, following the `land-a-change` skill (full check,
+CI). Delete the branch.
+
+## When the feature changes how a skill works
+
+If the feature makes a skill out of date (a new snapshot key, a new page
+the demo should show), update the skill in the same branch.
