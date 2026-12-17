@@ -2562,6 +2562,12 @@ pub struct InstalledPackage {
     pub takes_bytes: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub origin: Option<crate::installed::Origin>,
+    /// Every store path counted in `bytes`: `path` and its manuals.
+    pub paths: Vec<String>,
+    /// A wrapper of yours around a package (`vscodium-libsecret`): that
+    /// package's path, whose version `version` is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wraps: Option<String>,
 }
 
 /// `config`: what reading the config gave, if it was read.
@@ -2598,6 +2604,8 @@ pub fn installed_doc(
                         bytes: i.bytes,
                         takes_bytes: i.takes,
                         origin: i.origin,
+                        paths: i.paths.iter().map(|&p| l.snapshot.full_path(p)).collect(),
+                        wraps: i.wraps.map(|p| l.snapshot.full_path(p)),
                     })
                     .collect(),
             })
@@ -2805,5 +2813,57 @@ mod contract {
         for (i, h) in l.analysis.holders.iter().enumerate() {
             assert_eq!(holder_doc(&l, i).recipes_paths, h.recipes);
         }
+    }
+
+    /// A wrapper goes by the version of what it wraps: the document says
+    /// which, as the app does, and every path its size counts.
+    #[test]
+    fn an_installed_wrapper_says_what_it_wraps() {
+        use crate::store::{RawPath, Snapshot};
+        let name = |c: char, n: &str| format!("{}-{n}", c.to_string().repeat(32));
+        let path = |c: char, n: &str, refs: &[(char, &str)]| RawPath {
+            name: name(c, n),
+            nar_size: 1000,
+            registration_time: 1_700_000_000,
+            deriver: None,
+            references: refs.iter().map(|&(c, n)| name(c, n)).collect(),
+            came_from: Default::default(),
+        };
+        let snap = Snapshot::from_raw(
+            vec![
+                path('b', "nixos-system-2", &[('w', "vscodium-libsecret")]),
+                path('w', "vscodium-libsecret", &[('v', "vscodium-1.143")]),
+                path('v', "vscodium-1.143", &[]),
+            ],
+            &[],
+        );
+        let target = format!("/nix/store/{}", name('b', "nixos-system-2"));
+        let roots = ["/nix/var/nix/profiles/system-2-link", "/run/current-system"]
+            .map(|link| {
+                crate::roots::classify(link, target.clone(), &crate::roots::Context::default())
+            })
+            .to_vec();
+        let l = Loaded::from_parts(snap, roots, crate::fixture::system());
+        let v = json(&installed_doc(&l, None));
+        let all: Vec<&serde_json::Value> = v["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|g| g["packages"].as_array().unwrap())
+            .collect();
+        let w = all
+            .iter()
+            .find(|p| p["name"] == "vscodium-libsecret")
+            .unwrap_or_else(|| panic!("{v}"));
+        assert_eq!(w["version"], "1.143", "{w}");
+        assert_eq!(
+            w["wraps"],
+            format!("/nix/store/{}", name('v', "vscodium-1.143"))
+        );
+        assert_eq!(w["paths"], serde_json::json!([w["path"]]), "{w}");
+        // Nothing to say for a package that wraps nothing.
+        let fx = json(&installed_doc(&crate::fixture::loaded(), None));
+        let plain = &fx["groups"][0]["packages"][0];
+        assert!(plain.get("wraps").is_none(), "{plain}");
     }
 }
