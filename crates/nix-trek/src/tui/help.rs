@@ -243,6 +243,9 @@ fn garbage(d: &Loaded) -> Topic {
     )
 }
 
+// `nixpkgs` says the list is offered again "after a week".
+const _: () = assert!(trek_core::nixpkgs::STALE_DAYS == 7);
+
 fn nixpkgs() -> Topic {
     text(
         "What's nixpkgs?",
