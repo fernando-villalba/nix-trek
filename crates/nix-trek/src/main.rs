@@ -513,6 +513,15 @@ impl Run {
     }
 }
 
+/// Whether `--json` was asked for, so that a usage error is JSON too:
+/// as an option, not a word after `--` (`nix-trek why -- --json`).
+fn asked_for_json(args: impl IntoIterator<Item = std::ffi::OsString>) -> bool {
+    args.into_iter()
+        .skip(1)
+        .take_while(|a| a != "--")
+        .any(|a| a == "--json")
+}
+
 fn no_roots(e: &str) -> String {
     format!("could not read GC roots, so nothing can be said about what is kept: {e}")
 }
@@ -521,9 +530,7 @@ fn main() -> ExitCode {
     let args = match parse_args(lexopt::Parser::from_env()) {
         Ok(a) => a,
         Err(e) => {
-            // Usage errors are JSON too when --json was asked for.
-            let json = std::env::args_os().any(|a| a == "--json");
-            return fail(json, "usage", &e, 2);
+            return fail(asked_for_json(std::env::args_os()), "usage", &e, 2);
         }
     };
     if args.cmd != Cmd::Tui {
@@ -1439,6 +1446,16 @@ mod tests {
         // And `why --all`, with every route.
         let note = output_note(&l, "curl", path, whole, why_command(true));
         assert!(note.ends_with("nix-trek why --all curl-8.20.0"), "{note}");
+    }
+
+    #[test]
+    fn a_usage_error_is_json_only_when_json_was_asked_for() {
+        let asked = |line: &str| asked_for_json(line.split_whitespace().map(Into::into));
+        assert!(asked("nix-trek roots extra --json"));
+        assert!(asked("nix-trek --top x --json paths"));
+        assert!(!asked("nix-trek roots extra"));
+        // After `--`, it's a word, not an option.
+        assert!(!asked("nix-trek status -- --json"));
     }
 
     #[test]
