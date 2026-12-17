@@ -407,6 +407,19 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
 
     // The same answers from nix-trek.
     let group = "the same answer from nix-trek";
+    // On a why page showing every route, `w` goes on showing them all: so
+    // does the script.
+    let every_route = matches!(view, View::Why(_)) && app.level().narrow.all;
+    let why = |p: u32, what: &str| match every_route {
+        true => script(
+            format!("why --all {}", s.full_path(p)),
+            &format!("{what}: every root that keeps it, every route from the root, its users."),
+        ),
+        false => script(
+            format!("why {}", s.full_path(p)),
+            &format!("{what}: every root that keeps it, the shortest route, its users."),
+        ),
+    };
     let page_script = match &view {
         View::Home | View::Space | View::Shared | View::Garbage => Some(script(
             "status".into(),
@@ -475,12 +488,7 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
                 "What it needs: each direct dependency with \"only via\" and \"with deps\".",
             )
         }),
-        View::Why(_) => page_path.map(|p| {
-            script(
-                format!("why {}", s.full_path(p)),
-                "Why it's here: every root that keeps it, the shortest route, its users.",
-            )
-        }),
+        View::Why(_) => page_path.map(|p| why(p, "Why it's here")),
         View::Frees(..) => page_path.map(|p| {
             script(
                 format!("impact {}", s.full_path(p)),
@@ -499,14 +507,7 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
         View::Group(..) => Some(together_script()),
     };
     if let Some(p) = sel {
-        add(
-            group,
-            "script",
-            script(
-                format!("why {}", s.full_path(p)),
-                "Why the selection is here: every root that keeps it, the shortest route, its users.",
-            ),
-        );
+        add(group, "script", why(p, "Why the selection is here"));
     }
     if let Some(ps) = page_script {
         add(group, "script", ps);

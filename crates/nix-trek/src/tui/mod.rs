@@ -941,6 +941,39 @@ mod tests {
     }
 
     #[test]
+    fn every_route_gives_the_script_that_shows_every_route() {
+        let mut a = app();
+        press(&mut a, KeyCode::Char('s'));
+        typed(&mut a, "glibc");
+        press(&mut a, KeyCode::Enter);
+        press(&mut a, KeyCode::Char('w'));
+        let scripts = |a: &mut App| {
+            press(a, KeyCode::Char('c'));
+            let menu = a.command.take().expect("the c menu");
+            let why = |c: &String| c.starts_with("nix-trek why");
+            let cmds = menu.items.into_iter().filter_map(|i| i.shown.command);
+            cmds.filter(why).collect::<Vec<String>>()
+        };
+        let shortest = scripts(&mut a);
+        assert!(!shortest.is_empty());
+        assert!(
+            shortest.iter().all(|c| !c.contains("--all")),
+            "{shortest:?}"
+        );
+        // `a`: the page shows every route, and so do the scripts for it
+        // and for the selection, which `w` opens showing them all too.
+        press(&mut a, KeyCode::Char('a'));
+        let every = scripts(&mut a);
+        assert_eq!(every.len(), shortest.len(), "{every:?}");
+        assert!(
+            every
+                .iter()
+                .all(|c| c.starts_with("nix-trek why --all /nix/store/")),
+            "{every:?}"
+        );
+    }
+
+    #[test]
     fn search_then_why_then_needs() {
         let mut a = app();
         // Typing a search: letters go to the query, even q.
