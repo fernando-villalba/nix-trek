@@ -14,11 +14,7 @@ pub struct Lists(HashMap<(u32, String), Vec<u32>>);
 
 impl Lists {
     pub fn of(text: &str) -> Lists {
-        // Where each line starts, to find a line by halving.
-        let starts: Vec<usize> = std::iter::once(0)
-            .chain(text.match_indices('\n').map(|(i, _)| i + 1))
-            .collect();
-        let line_of = |at: usize| starts.partition_point(|&s| s <= at) as u32;
+        let line_of = line_finder(text);
         let root = rnix::Root::parse(text).tree();
         let mut out = HashMap::new();
         for a in root
@@ -52,16 +48,22 @@ impl Lists {
     }
 }
 
+/// The line (from 1) a byte of `text` is on: where each line starts is
+/// found once, and a byte's line by halving.
+fn line_finder(text: &str) -> impl Fn(usize) -> u32 {
+    let starts: Vec<usize> = std::iter::once(0)
+        .chain(text.match_indices('\n').map(|(i, _)| i + 1))
+        .collect();
+    move |at| starts.partition_point(|&s| s <= at) as u32
+}
+
 /// What a module file sets, as written, before Nix has read it: each
 /// setting by its whole name, the line it starts on, and its value's first
 /// line. Only the module's own: not `let` bindings, `imports`, the options
 /// it declares or the module system's own keys; `config = { … }` counts as
 /// the settings in it, and `mkIf`/`mkMerge` are looked through.
 pub fn written(text: &str) -> Vec<(String, u32, String)> {
-    let starts: Vec<usize> = std::iter::once(0)
-        .chain(text.match_indices('\n').map(|(i, _)| i + 1))
-        .collect();
-    let line_of = |at: usize| starts.partition_point(|&s| s <= at) as u32;
+    let line_of = line_finder(text);
     let mut out = Vec::new();
     let root = rnix::Root::parse(text).tree();
     for set in root.expr().map(module_sets).unwrap_or_default() {
@@ -79,33 +81,26 @@ fn module_sets(e: Expr) -> Vec<ast::AttrSet> {
         Expr::LetIn(l) => l.body().map(module_sets).unwrap_or_default(),
         Expr::With(w) => w.body().map(module_sets).unwrap_or_default(),
         Expr::Paren(p) => p.expr().map(module_sets).unwrap_or_default(),
-        Expr::Apply(a) => {
-            let f = a
-                .lambda()
-                .map(|f| f.syntax().text().to_string())
-                .unwrap_or_default();
-            let f = f.split_whitespace().collect::<String>();
-            let name = f.rsplit('.').next().unwrap_or("");
-            match (name, a.argument()) {
-                // `mkIf c { … }` is applied twice: its last argument.
-                (_, Some(arg)) if f.ends_with("mkIf") || is_mk_if(&a) => module_sets(arg),
-                ("mkMerge", Some(Expr::List(l))) => l.items().flat_map(module_sets).collect(),
-                _ => Vec::new(),
+        Expr::Apply(a) => match (a.lambda(), a.argument()) {
+            // `mkIf c { … }` is `mkIf` applied twice: its last argument.
+            (Some(Expr::Apply(f)), Some(arg)) if is_named(f.lambda().as_ref(), "mkIf") => {
+                module_sets(arg)
             }
-        }
+            (f, Some(Expr::List(l))) if is_named(f.as_ref(), "mkMerge") => {
+                l.items().flat_map(module_sets).collect()
+            }
+            _ => Vec::new(),
+        },
         _ => Vec::new(),
     }
 }
 
-/// `mkIf c` applied to its set: the function is itself `mkIf` applied.
-fn is_mk_if(a: &ast::Apply) -> bool {
-    match a.lambda() {
-        Some(Expr::Apply(inner)) => inner
-            .lambda()
-            .map(|f| f.syntax().text().to_string())
-            .is_some_and(|f| f.trim().rsplit('.').next() == Some("mkIf")),
-        _ => false,
-    }
+/// Whether a function is `name`, or `lib.name` or the like.
+fn is_named(f: Option<&Expr>, name: &str) -> bool {
+    f.is_some_and(|f| {
+        let text: String = f.syntax().text().to_string().split_whitespace().collect();
+        text.rsplit('.').next() == Some(name)
+    })
 }
 
 /// The module system's own keys, not settings.
