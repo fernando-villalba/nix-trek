@@ -1180,10 +1180,7 @@ pub fn update(
         }
         Config::Flake { dir, .. } => {
             let at = quote(dir);
-            use std::os::unix::fs::MetadataExt;
-            let mine =
-                std::fs::metadata(dir).is_ok_and(|m| m.uid() == crate::system::effective_uid());
-            let sudo = if mine { "" } else { "sudo " };
+            let (sudo, _) = as_owner(dir);
             if let (true, Some(t), Some(old)) =
                 (moves, target, have.and_then(|h| h.channel.as_ref()))
             {
@@ -1247,11 +1244,8 @@ pub fn setting(
     machine: Option<&str>,
 ) -> Vec<(&'static str, Shown)> {
     use crate::installed::Config;
-    use std::os::unix::fs::MetadataExt;
     let mut out = Vec::new();
-    let mine =
-        std::fs::metadata(&file.path).is_ok_and(|m| m.uid() == crate::system::effective_uid());
-    let sudo = if mine { "" } else { "sudo " };
+    let (sudo, needs_root) = as_owner(&file.path);
     let line = s.line.map(|l| format!("+{l} ")).unwrap_or_default();
     let path = quote(&file.path.to_string_lossy());
     let (editor, which) = editor(std::env::var("EDITOR").ok());
@@ -1269,7 +1263,7 @@ pub fn setting(
     );
     edit.parts.retain(|p| !p.part.is_empty());
     edit.changes = Some("whatever you change in the file");
-    edit.needs_root = !mine;
+    edit.needs_root = needs_root;
     out.push(("edit", edit));
     let name = match &s.home {
         Some(who) => format!("home-manager.users.{}.{}", attr_name(who), s.name),
@@ -1351,6 +1345,17 @@ pub fn setting(
     out
 }
 
+/// What changing `path` takes: nothing more when it's yours, else sudo
+/// (`"sudo "`, and true: it needs root).
+fn as_owner(path: impl AsRef<std::path::Path>) -> (&'static str, bool) {
+    use std::os::unix::fs::MetadataExt;
+    let me = crate::system::effective_uid();
+    match std::fs::metadata(path).is_ok_and(|m| m.uid() == me) {
+        true => ("", false),
+        false => ("sudo ", true),
+    }
+}
+
 /// The editor to open a file with, written out: `${EDITOR:-nano}` isn't
 /// understood by every shell (fish), nor run when EDITOR has arguments
 /// (zsh). EDITOR's own value is left unquoted, as it can have arguments.
@@ -1364,11 +1369,8 @@ fn editor(var: Option<String>) -> (String, &'static str) {
 /// What to do about one of a flake's inputs: each with a label. One pinned
 /// in flake.nix has no update: `nix flake update` leaves it as it is.
 pub fn input(sys: &System, flake: &crate::inputs::Flake, name: &str) -> Vec<(&'static str, Shown)> {
-    use std::os::unix::fs::MetadataExt;
     let dir = quote(&flake.dir.to_string_lossy());
-    let mine =
-        std::fs::metadata(&flake.dir).is_ok_and(|m| m.uid() == crate::system::effective_uid());
-    let sudo = if mine { "" } else { "sudo " };
+    let (sudo, needs_root) = as_owner(&flake.dir);
     let mut update = shown(
         format!(
             "{sudo}{} flake update {} --flake {dir}",
@@ -1381,7 +1383,7 @@ pub fn input(sys: &System, flake: &crate::inputs::Flake, name: &str) -> Vec<(&'s
         flakes_part(sys),
     );
     update.changes = Some("changes your flake.lock");
-    update.needs_root = !mine;
+    update.needs_root = needs_root;
     let pinned = flake.inputs.iter().any(|i| i.name == name && i.pinned);
     let mut all = shown(
         format!(
