@@ -1699,6 +1699,8 @@ impl App {
             Row::Group(_) => self.sharing.is_some(),
             Row::Package(p) => p.path.is_some(),
             Row::Change(_, p) => p.is_some(),
+            // Its path, when it's in the store, is where ⏎ goes.
+            Row::Brought(..) | Row::ElsewhereOne(_) => self.path_of(r).is_some(),
             Row::Bunch(..) | Row::Setting(..) => self.can_fold(),
             Row::Said(_)
             | Row::Fact(..)

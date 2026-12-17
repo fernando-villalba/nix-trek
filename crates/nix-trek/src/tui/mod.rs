@@ -1405,6 +1405,23 @@ mod tests {
     }
 
     #[test]
+    fn enter_isnt_offered_on_what_came_with_a_package_but_isnt_here() {
+        let mut a = app();
+        // What came with a package, and what else changed: neither is in
+        // the store, so ⏎ has nowhere to go.
+        for row in [app::Row::Brought(0, 0), app::Row::ElsewhereOne(0)] {
+            a.stack.last_mut().unwrap().rows = vec![row.clone()];
+            a.move_to(0);
+            assert_eq!(a.selected_row(), Some(&row));
+            assert!(!a.can_open(), "{row:?}");
+            let bar = keys::bar(&a, 160);
+            assert!(!bar.iter().any(|(k, _)| *k == "⏎"), "{row:?}: {bar:?}");
+            press(&mut a, KeyCode::Enter);
+            assert_eq!(a.stack.len(), 1);
+        }
+    }
+
+    #[test]
     fn the_key_bar_shows_only_keys_that_work_here() {
         let mut app = app();
         // A bucket: no why, no frees, no path to copy.
