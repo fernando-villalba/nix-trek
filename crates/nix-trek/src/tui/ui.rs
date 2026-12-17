@@ -16,7 +16,14 @@ use super::rows::{RowCtx, row_line, row_value, view_heading};
 use super::theme::Theme;
 use super::treemap::Highlight;
 
-pub const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+
+/// The spinner's frame at `tick` (the app's `spinner`, counted up as time
+/// passes).
+pub fn spinner(tick: usize) -> &'static str {
+    SPINNER[tick % SPINNER.len()]
+}
+
 /// Below this width the inspector hides unless asked for with `i`.
 pub const INSPECTOR_MIN_WIDTH: u16 = 96;
 
@@ -320,7 +327,7 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
 
     let Some(d) = &app.data else { return };
     // On the right, as much as fits; the first to go comes first.
-    let spinner = SPINNER[app.spinner % SPINNER.len()];
+    let spinner = spinner(app.spinner);
     let when = ago(now().saturating_sub(d.roots_read_at));
     let fresh = if app.loading {
         format!("{spinner} refreshing")
@@ -423,7 +430,7 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
             ]
         } else {
             vec![Line::from(vec![
-                Span::styled(SPINNER[app.spinner % SPINNER.len()], t.accent()),
+                Span::styled(spinner(app.spinner), t.accent()),
                 Span::raw(" reading the store…"),
             ])]
         };

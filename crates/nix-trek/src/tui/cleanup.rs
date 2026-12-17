@@ -21,7 +21,7 @@ use super::app::{App, Facts, GenRow, Link, Msg, Row, View};
 use super::help::{wrap, wrap_exact};
 use super::inspector::CardLine;
 use super::theme::Theme;
-use super::ui::{SPINNER, block};
+use super::ui::{block, spinner};
 use trek_core::projects::Project;
 
 /// The cleanup under way, seen from outside the app: if the terminal goes
@@ -1188,7 +1188,7 @@ fn running(
     if p.steps.len() > 1 {
         out.push(Line::from(""));
         for (i, s) in p.steps.iter().enumerate() {
-            let spin = format!("{} ", SPINNER[tick % SPINNER.len()]);
+            let spin = format!("{} ", spinner(tick));
             let (mark, style) = match i.cmp(&now.step) {
                 std::cmp::Ordering::Less => ("✓ ", t.live()),
                 std::cmp::Ordering::Equal => (spin.as_str(), t.accent()),

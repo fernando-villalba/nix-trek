@@ -1031,7 +1031,7 @@ pub fn look_label(app: &App) -> String {
 
 /// The spinner's frame now.
 fn spinner(app: &App) -> &'static str {
-    super::ui::SPINNER[app.spinner % super::ui::SPINNER.len()]
+    super::ui::spinner(app.spinner)
 }
 
 /// The names' column of the rows of changes, so that what is listed
