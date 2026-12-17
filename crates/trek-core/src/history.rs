@@ -437,6 +437,23 @@ pub fn change(
     new: u32,
     channels: bool,
 ) -> Change {
+    let (old, new) = (
+        Closure::new(snap, marks, old),
+        Closure::new(snap, marks, new),
+    );
+    change_of(snap, names, &old, &new, channels)
+}
+
+/// `change`, from closures already walked: a generation's is in two
+/// changes, the one to it and the one from it.
+pub fn change_of(
+    snap: &Snapshot,
+    names: &PackageNames,
+    old_closure: &Closure,
+    new_closure: &Closure,
+    channels: bool,
+) -> Change {
+    let (old, new) = (old_closure.target, new_closure.target);
     let packages = |t| packages_as(snap, t, channels);
     let (a, b) = (packages(old), packages(new));
     let mut c = Change::default();
@@ -458,7 +475,8 @@ pub fn change(
         for t in [old, new] {
             skip.insert(package(snap.display_name(t)).0);
         }
-        let (under, rebuilt, bytes, _) = closure_changes(snap, marks, names, old, new, &skip);
+        let (under, rebuilt, bytes, _) =
+            changes_between(snap, names, old_closure, new_closure, &skip);
         let (shared, packages, brought) = fold(under, &skip);
         for (name, all) in brought {
             alone
@@ -479,8 +497,11 @@ pub fn change(
         (c.rebuilt, c.rebuilt_bytes) = (rebuilt.len(), bytes);
     }
     let mut seen = vec![0u8; snap.len()];
-    marks.reach(&snap.refs, &[old], |v| seen[v as usize] |= 1);
-    marks.reach(&snap.refs, &[new], |v| seen[v as usize] |= 2);
+    for (bit, c) in [(1, old_closure), (2, new_closure)] {
+        for &v in &c.paths {
+            seen[v as usize] |= bit;
+        }
+    }
     c.gone_paths = seen.iter().filter(|&&s| s == 1).count();
     c.new_paths = seen.iter().filter(|&&s| s == 2).count();
     let mut took: BTreeMap<&str, u64> = BTreeMap::new();
@@ -531,6 +552,22 @@ impl<'s> PackageNames<'s> {
     }
 }
 
+/// Everything a store path needs, walked once: a generation's closure is
+/// in the change to it and the one from it, so `history` keeps it for the
+/// next.
+pub struct Closure {
+    pub target: u32,
+    pub paths: Vec<u32>,
+}
+
+impl Closure {
+    pub fn new(snap: &Snapshot, marks: &mut Marks, target: u32) -> Self {
+        let mut paths = Vec::new();
+        marks.reach(&snap.refs, &[target], |v| paths.push(v));
+        Closure { target, paths }
+    }
+}
+
 /// What differs between everything two store paths need, by package,
 /// leaving out `skip`: the versions that changed, each with the one package
 /// that alone needs it (`inside`), if one does. And how many packages were
@@ -546,21 +583,34 @@ pub fn closure_changes(
     new: u32,
     skip: &BTreeSet<String>,
 ) -> (Vec<Under>, Vec<String>, u64, Vec<crate::update::Change>) {
+    let (old, new) = (
+        Closure::new(snap, marks, old),
+        Closure::new(snap, marks, new),
+    );
+    changes_between(snap, names, &old, &new, skip)
+}
+
+/// `closure_changes`, from closures already walked.
+fn changes_between(
+    snap: &Snapshot,
+    names: &PackageNames,
+    old_closure: &Closure,
+    new_closure: &Closure,
+    skip: &BTreeSet<String>,
+) -> (Vec<Under>, Vec<String>, u64, Vec<crate::update::Change>) {
+    let (old, new) = (old_closure.target, new_closure.target);
     // By name: its versions and its paths, on each side. Borrowed from
     // `names`: a closure has thousands of paths, and the generation next
     // to it almost all the same ones.
     type Side<'n> = BTreeMap<std::borrow::Cow<'n, str>, (BTreeSet<&'n str>, BTreeSet<u32>)>;
     let mut sides: [Side; 2] = Default::default();
-    for (side, t) in [old, new].into_iter().enumerate() {
-        let mut paths = Vec::new();
-        marks.reach(&snap.refs, &[t], |v| paths.push(v));
+    for (side, c) in [old_closure, new_closure].into_iter().enumerate() {
         // What `package_with` does, for every path of the closure.
-        let others: BTreeSet<&str> = paths
-            .iter()
+        let others: BTreeSet<&str> = (c.paths.iter())
             .filter(|&&p| !manual(snap.display_name(p)))
             .map(|&p| names.of(p).0)
             .collect();
-        for p in paths {
+        for &p in &c.paths {
             let (n, version) = names.of(p);
             let name: std::borrow::Cow<str> =
                 match terminfo_manual(snap.display_name(p), n, |o| others.contains(o)) {
@@ -947,6 +997,9 @@ fn listed(l: &Loaded, changes: bool) -> Vec<Profile> {
                 g.current = true;
             }
         }
+        // The one before's closure, walked for the change to it, is the
+        // next change's new side.
+        let mut kept: Option<Closure> = None;
         for i in 0..gens.len() {
             let target = |g: &Generation| l.analysis.holders[g.holder].target;
             let me = target(&gens[i]);
@@ -956,11 +1009,23 @@ fn listed(l: &Loaded, changes: bool) -> Vec<Profile> {
                 .map(|g| g.number);
             if let Some(before) = gens.get(i + 1).map(target).filter(|_| changes) {
                 let channels = is_channels(&l.roots[gens[i].root].kind);
-                let mut c = change(&l.snapshot, &mut marks, &names, before, me, channels);
+                let mut walk = |t| Closure::new(&l.snapshot, &mut marks, t);
+                let now = kept
+                    .take()
+                    .filter(|c| c.target == me)
+                    .unwrap_or_else(|| walk(me));
+                let then = if before == me {
+                    None
+                } else {
+                    Some(walk(before))
+                };
+                let old = then.as_ref().unwrap_or(&now);
+                let mut c = change_of(&l.snapshot, &names, old, &now, channels);
                 if *rank == 0 && before != me {
                     settings(l, &mut c, before, me);
                 }
                 gens[i].change = Some(c);
+                kept = Some(then.unwrap_or(now));
             }
         }
     }
@@ -1061,6 +1126,42 @@ pub fn history_current(l: &Loaded) -> Vec<Installed> {
 
 #[cfg(test)]
 mod tests {
+    /// `history` walks each generation once and keeps it for the change
+    /// from it: what it says is what each change worked out alone says.
+    #[test]
+    fn history_reuses_a_walk_without_changing_a_change() {
+        use crate::fixture::*;
+        let mut pairs = 0;
+        for l in [
+            loaded(),
+            with_old_generation(),
+            with_twins(),
+            with_two_profiles(),
+        ]
+        .into_iter()
+        .chain([with_shared_generations(), with_a_profile_of_its_own()])
+        {
+            let names = PackageNames::new(&l.snapshot);
+            for p in history(&l) {
+                for (now, before) in p.generations.iter().zip(&p.generations[1..]) {
+                    let target = |g: &Generation| l.analysis.holders[g.holder].target;
+                    let channels = is_channels(&l.roots[now.root].kind);
+                    let marks = &mut Marks::new(l.snapshot.len());
+                    let (old, new) = (target(before), target(now));
+                    let alone = change(&l.snapshot, marks, &names, old, new, channels);
+                    let got = now.change.as_ref().unwrap();
+                    let counts = |c: &Change| {
+                        let paths = (c.gone_paths, c.new_paths, c.new_bytes);
+                        (paths, c.rebuilt, c.rebuilt_bytes)
+                    };
+                    assert_eq!(counts(got), counts(&alone), "{} {}", p.name, now.number);
+                    pairs += 1;
+                }
+            }
+        }
+        assert!(pairs >= 3, "{pairs}");
+    }
+
     #[test]
     fn deleted_generations_read_as_ranges() {
         let l = crate::fixture::with_old_generation();
