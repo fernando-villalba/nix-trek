@@ -2477,17 +2477,18 @@ pub fn cleanup_doc(
                 }
             }
             of.into_iter()
-                .map(|i| CleanupProfile {
-                    profile: history[i].name.clone(),
-                    deleted: history[i].deleted(),
-                    remove_by_hand: crate::commands::remove_profile(l, &history[i]),
-                    also: match crate::commands::remove_profile(l, &history[i]) {
-                        Some(_) => history[i]
-                            .current()
-                            .map(|g| also_links(l, g.holder))
-                            .unwrap_or_default(),
-                        None => vec![],
-                    },
+                .map(|i| {
+                    let remove_by_hand = crate::commands::remove_profile(l, &history[i]);
+                    let also = match remove_by_hand {
+                        Some(_) => history[i].current().map(|g| also_links(l, g.holder)),
+                        None => None,
+                    };
+                    CleanupProfile {
+                        profile: history[i].name.clone(),
+                        deleted: history[i].deleted(),
+                        remove_by_hand,
+                        also: also.unwrap_or_default(),
+                    }
                 })
                 .collect()
         },
