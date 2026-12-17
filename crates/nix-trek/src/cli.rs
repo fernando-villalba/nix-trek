@@ -5,6 +5,7 @@
 //! `grep`/`awk`; docs/json.md says what each column is). JSON lives in
 //! `trek_core::report`.
 
+use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use trek_core::commands::{self, Shown};
@@ -171,7 +172,7 @@ fn platform(l: &Loaded) -> String {
 /// Names for a list's rows: one that two rows share gets the start of its
 /// hash, so no two rows read the same.
 fn apart<'a>(rows: impl Iterator<Item = (&'a str, &'a str)> + Clone) -> Vec<String> {
-    let mut seen: std::collections::HashMap<&str, usize> = Default::default();
+    let mut seen: HashMap<&str, usize> = Default::default();
     for (name, _) in rows.clone() {
         *seen.entry(name).or_default() += 1;
     }
@@ -1219,8 +1220,9 @@ fn rebuilt_and_more(
         );
         let _ = writeln!(o, "{}", p.paint(Token::Muted, said));
         // With how each one's size changed, where that's known.
+        let sized = by_name(sized);
         let named: Vec<String> = (names.iter())
-            .map(|n| match sized.iter().find(|z| &z.name == n) {
+            .map(|n| match sized.get(n.as_str()) {
                 Some(z) if z.bytes_before != z.bytes_after => {
                     format!(
                         "{n} {}",
@@ -1257,8 +1259,9 @@ fn plain_brought_rebuilt_more(
             let _ = writeln!(o, "{name}\t{old}\t{new}\tbrought by {by}{}", sizes(b));
         }
     }
+    let sized = by_name(sized);
     for n in names {
-        let size = match sized.iter().find(|z| &z.name == n) {
+        let size = match sized.get(n.as_str()) {
             Some(z) => format!("\t{}\t{}", z.bytes_before, z.bytes_after),
             None => String::new(),
         };
@@ -1268,6 +1271,13 @@ fn plain_brought_rebuilt_more(
         let (old, new) = plain_versions(c);
         let _ = writeln!(o, "{}\t{old}\t{new}\tstore{}", c.name, sizes(c));
     }
+}
+
+/// Each rebuilt package's sizes, by its name: looked up once a name, and
+/// an update can rebuild thousands.
+fn by_name(sized: &[trek_core::update::Sized]) -> HashMap<&str, &trek_core::update::Sized> {
+    // The first of a name, as a search would find.
+    sized.iter().rev().map(|z| (z.name.as_str(), z)).collect()
 }
 
 /// Piped, after a change's kind: what its name takes before and after,
@@ -2705,7 +2715,7 @@ pub fn closure(d: &report::ClosureDoc, p: &Painter, plain: bool) -> String {
     } else if d.dependencies.is_empty() {
         let _ = writeln!(o, "{}", p.paint(Token::Muted, "it needs nothing else"));
     } else {
-        let names: std::collections::HashMap<&str, String> = d
+        let names: HashMap<&str, String> = d
             .dependencies
             .iter()
             .map(|x| x.path.as_str())
@@ -2936,6 +2946,32 @@ mod tests {
                 count(doc.store_total as u64)
             )]
         );
+    }
+
+    #[test]
+    fn rebuilt_packages_say_how_their_size_changed() {
+        let z = |name: &str, bytes_before, bytes_after| trek_core::update::Sized {
+            name: name.into(),
+            bytes_before,
+            bytes_after,
+        };
+        let names = ["curl".to_string(), "zlib".into(), "git".into()];
+        let sized = [z("curl", 100, 300), z("git", 50, 50)];
+        let mut piped = String::new();
+        plain_brought_rebuilt_more(&mut piped, &[], &names, &sized, &[]);
+        assert_eq!(
+            piped,
+            "curl\t\t\trebuilt\t100\t300\nzlib\t\t\trebuilt\ngit\t\t\trebuilt\t50\t50\n"
+        );
+        let p = Painter {
+            color: false,
+            truecolor: false,
+        };
+        let mut text = String::new();
+        rebuilt_and_more(&mut text, &p, 8, (3, 1 << 20, &names), &sized, &[]);
+        let delta = trek_core::format::delta(100, 300);
+        let listed = text.lines().nth(1).unwrap();
+        assert_eq!(listed, format!("  curl {delta}, zlib, git"), "{text}");
     }
 
     #[test]
