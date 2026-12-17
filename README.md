@@ -105,7 +105,7 @@ Every view is also a command:
 | `nix-trek roots` | every GC root, and what it frees alone |
 | `nix-trek together` | space several roots keep together, grouped by which roots |
 | `nix-trek paths` | every store path, biggest first, and what keeps it |
-| `nix-trek why <path or name>` | every root that keeps it, the shortest route, what uses it |
+| `nix-trek why <path or name>` | who asked for it, every root that keeps it, the shortest route, what uses it |
 | `nix-trek needs <path or name>` | what it needs directly, and what only each dependency brings in |
 | `nix-trek closure <path or name>` | everything it needs, at every level |
 | `nix-trek impact <path or name>` | what keeps it alive, and what removing that would free |
