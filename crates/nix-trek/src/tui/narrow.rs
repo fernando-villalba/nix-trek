@@ -423,9 +423,15 @@ impl App {
     }
 }
 
+/// Whether a row of a filtered list is one that matched. Not the link
+/// that searches everywhere, nor a heading over settings: one is kept
+/// over those under it that match, and it matches only when they do.
+pub fn is_match(r: &Row) -> bool {
+    r.selectable() && !matches!(r, Row::Link(Link::SearchFor) | Row::Bunch(..))
+}
+
 fn found(rows: &[Row]) -> String {
-    let hit = |r: &&Row| r.selectable() && **r != Row::Link(Link::SearchFor);
-    let n = rows.iter().filter(hit).count();
+    let n = rows.iter().filter(|r| is_match(r)).count();
     plural(n as u64, "match", "matches")
 }
 

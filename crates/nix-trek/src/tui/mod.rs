@@ -4410,6 +4410,33 @@ mod tests {
     }
 
     #[test]
+    fn a_heading_kept_over_what_matches_isnt_counted_as_a_match() {
+        let mut a = app();
+        a.config = Some(trek_core::installed::Config::File);
+        press(&mut a, KeyCode::Char('5'));
+        // What one setting under a heading is set to has the words; the
+        // heading doesn't, but stays over it.
+        let mut c = config_with_much();
+        let settings = c.files[0].settings.iter_mut();
+        let mut zsh = settings.filter(|s| s.name.starts_with("programs.zsh."));
+        zsh.next().unwrap().value.text = "xyzzy".into();
+        a.on_msg(app::Msg::Settings(Box::new(Ok(c))));
+        press(&mut a, KeyCode::Char('/'));
+        typed(&mut a, "xyzzy");
+        press(&mut a, KeyCode::Enter);
+        let rows = &a.level().rows;
+        assert!(
+            rows.iter().any(|r| matches!(r, app::Row::Bunch(..))),
+            "{rows:?}"
+        );
+        let settings = rows.iter().filter(|r| matches!(r, app::Row::Setting(..)));
+        assert_eq!(settings.count(), 1, "{rows:?}");
+        let s = render(&mut a, 137, 41);
+        let title = s.lines().find(|l| l.contains("/ xyzzy")).unwrap_or(&s);
+        assert!(title.contains("/ xyzzy  1 match "), "{s}");
+    }
+
+    #[test]
     fn a_filter_of_spaces_is_no_filter() {
         let mut a = app();
         press(&mut a, KeyCode::Char('2'));
