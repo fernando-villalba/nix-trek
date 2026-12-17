@@ -3,6 +3,22 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
+
+use crate::children;
+
+/// How long Nix gets to answer a question about its settings: it answers
+/// at once, unless its daemon is wedged, and then the load must not wait
+/// for ever.
+const ASK: Duration = Duration::from_secs(15);
+
+/// Runs a `nix` command and gives what it said: `children::output_within`,
+/// or in tests a Nix that answers as told.
+type Ask<'a> = &'a dyn Fn(&mut Command) -> std::io::Result<std::process::Output>;
+
+fn timed_out(e: &std::io::Error) -> bool {
+    e.kind() == std::io::ErrorKind::TimedOut
+}
 
 use serde::Serialize;
 
@@ -235,9 +251,14 @@ fn boot_differs(a: &Path, b: &Path) -> bool {
 
 impl System {
     pub fn probe() -> System {
-        let said = Command::new("nix").arg("--version").output();
+        let ask = |c: &mut Command| children::output_within(c, ASK);
+        let said = ask(Command::new("nix").arg("--version"));
         let said = said.map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
-        let said = said.unwrap_or_default();
+        let mut notes = Vec::new();
+        let said = said.unwrap_or_else(|e| {
+            notes.push(format!("nix --version {}", children::failed(&e)));
+            String::new()
+        });
         let mut sys = System {
             os: std::env::consts::OS.to_string(),
             nixos: is_nixos(),
@@ -255,12 +276,12 @@ impl System {
             boot: None,
             menu_behind: false,
             store: None,
-            notes: Vec::new(),
+            notes,
         };
         sys.reboot_pending = sys.needs_reboot();
         sys.boot = sys.nixos.then(Boot::detect).flatten();
         sys.menu_behind = sys.nixos && crate::cleanup::menu_shown_behind();
-        sys.read_settings();
+        sys.read_settings(&ask);
         if determinate(&said) {
             // Its flakes and new CLI are no longer experimental, so they
             // aren't in the list `experimental-features`, and always on.
@@ -268,15 +289,27 @@ impl System {
             sys.flakes_enabled = true;
         }
         if sys.gc_runs_in_daemon() {
-            let yours = (sys.keep_derivations, sys.keep_outputs);
-            sys.read_daemon_gc_settings();
-            // A trusted user's own settings go to the daemon with each
-            // request, gc's too. Asked only when it would change anything.
-            if yours != (sys.keep_derivations, sys.keep_outputs) && trusted() {
-                (sys.keep_derivations, sys.keep_outputs) = yours;
-            }
+            sys.read_daemon_side(&ask);
         }
         sys
+    }
+
+    /// The gc settings that count when gc runs in the daemon.
+    fn read_daemon_side(&mut self, ask: Ask) {
+        let yours = (self.keep_derivations, self.keep_outputs);
+        self.read_daemon_gc_settings(ask);
+        // A trusted user's own settings go to the daemon with each
+        // request, gc's too. Asked only when it would change anything.
+        if yours != (self.keep_derivations, self.keep_outputs) {
+            match trusted(ask) {
+                Ok(true) => (self.keep_derivations, self.keep_outputs) = yours,
+                Ok(false) => {}
+                Err(e) => self.notes.push(format!(
+                    "could not ask the daemon whether it trusts you (nix store info {e}); \
+                     using its gc settings"
+                )),
+            }
+        }
     }
 
     /// Looks whether the running system differs from the booted one in a
@@ -310,20 +343,22 @@ impl System {
 
     /// Reads the keep-* settings the way the daemon sees them: without the
     /// user's config files or NIX_CONFIG.
-    fn read_daemon_gc_settings(&mut self) {
-        let out = Command::new("nix")
-            .args([
-                "--extra-experimental-features",
-                "nix-command",
-                "config",
-                "show",
-                "--json",
-            ])
+    fn read_daemon_gc_settings(&mut self, ask: Ask) {
+        let mut c = Command::new("nix");
+        c.args(["--extra-experimental-features", "nix-command"])
+            .args(["config", "show", "--json"])
             .env_remove("NIX_CONFIG")
-            .env("NIX_USER_CONF_FILES", "/dev/null")
-            .output();
-        let json = out.ok().filter(|o| o.status.success()).map(|o| o.stdout);
-        self.take_daemon_gc_settings(json.as_deref());
+            .env("NIX_USER_CONF_FILES", "/dev/null");
+        match ask(&mut c) {
+            Err(e) if timed_out(&e) => self.notes.push(format!(
+                "could not read the daemon's gc settings (nix config show {}); using yours",
+                children::failed(&e)
+            )),
+            out => {
+                let json = out.ok().filter(|o| o.status.success()).map(|o| o.stdout);
+                self.take_daemon_gc_settings(json.as_deref());
+            }
+        }
     }
 
     /// What `nix config show --json` said as the daemon reads it, or
@@ -358,12 +393,10 @@ impl System {
         }
     }
 
-    fn read_settings(&mut self) {
+    fn read_settings(&mut self, ask: Ask) {
         // First without enabling anything ourselves: if the user's config
         // lacks nix-command, this fails, and that is the answer we need.
-        let plain = Command::new("nix")
-            .args(["config", "show", "--json"])
-            .output();
+        let plain = ask(Command::new("nix").args(["config", "show", "--json"]));
         let output = match plain {
             Ok(o) if o.status.success() => Some(o.stdout),
             Ok(o) => {
@@ -380,11 +413,18 @@ impl System {
                     } else {
                         c.args(["show-config", "--json"]);
                     }
-                    c.output()
+                    ask(&mut c)
                         .ok()
                         .filter(|o| o.status.success())
                         .map(|o| o.stdout)
                 })
+            }
+            Err(e) if timed_out(&e) => {
+                self.notes.push(format!(
+                    "could not read Nix settings (nix config show {}); assuming defaults",
+                    children::failed(&e)
+                ));
+                return;
             }
             Err(e) => {
                 self.notes.push(format!("cannot run nix: {e}"));
@@ -455,18 +495,17 @@ pub fn same(a: impl AsRef<Path>, b: impl AsRef<Path>) -> bool {
 }
 
 /// Whether the daemon trusts this user: `nix store info --json` says
-/// `"trusted": 1` (`true` from Nix 2.35 on). Not knowing counts as not.
-fn trusted() -> bool {
-    let out = Command::new("nix")
-        .args(["--extra-experimental-features", "nix-command"])
-        .args(["store", "info", "--json"])
-        .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .output();
-    let Some(json) = out.ok().filter(|o| o.status.success()).map(|o| o.stdout) else {
-        return false;
-    };
-    trusted_in(&json)
+/// `"trusted": 1` (`true` from Nix 2.35 on). An answer that doesn't say
+/// counts as not; no answer in time is an error, in words.
+fn trusted(ask: Ask) -> Result<bool, String> {
+    let mut c = Command::new("nix");
+    c.args(["--extra-experimental-features", "nix-command"])
+        .args(["store", "info", "--json"]);
+    match ask(&mut c) {
+        Ok(o) => Ok(o.status.success() && trusted_in(&o.stdout)),
+        Err(e) if timed_out(&e) => Err(children::failed(&e)),
+        Err(_) => Ok(false),
+    }
 }
 
 fn trusted_in(json: &[u8]) -> bool {
@@ -589,6 +628,60 @@ mod tests {
         );
         sys.take_daemon_gc_settings(None);
         assert_eq!(sys.notes.len(), 2);
+    }
+
+    #[test]
+    fn a_nix_that_doesnt_answer_in_time_is_said_and_not_waited_for_again() {
+        // A wedged daemon: every question times out. Each is asked once
+        // (no fallbacks after a timeout), and each says what wasn't read.
+        let asked = std::cell::Cell::new(0);
+        let wedged = |_: &mut Command| {
+            asked.set(asked.get() + 1);
+            Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "took over 15s",
+            ))
+        };
+        let mut sys = crate::fixture::system();
+        sys.read_settings(&wedged);
+        assert_eq!(asked.get(), 1);
+        assert_eq!(
+            sys.notes,
+            ["could not read Nix settings (nix config show took over 15s); assuming defaults"]
+        );
+        // The daemon's settings, then whether it trusts you: the user's
+        // own differ, so trust would be asked.
+        let mut sys = crate::fixture::system();
+        let daemon = |c: &mut Command| {
+            let store_info = c.get_args().any(|a| a == "store");
+            if store_info {
+                return wedged(c);
+            }
+            let said = br#"{"keep-outputs":{"value":false},"keep-derivations":{"value":true}}"#;
+            let ok = std::process::Command::new("true").output()?;
+            Ok(std::process::Output {
+                stdout: said.to_vec(),
+                ..ok
+            })
+        };
+        sys.keep_outputs = true;
+        sys.read_daemon_side(&daemon);
+        assert_eq!(
+            sys.notes,
+            [
+                "could not ask the daemon whether it trusts you (nix store info took over 15s); \
+              using its gc settings"
+            ]
+        );
+        assert!(!sys.keep_outputs, "the daemon's settings stand");
+        sys.notes.clear();
+        sys.read_daemon_side(&wedged);
+        assert_eq!(
+            sys.notes,
+            [
+                "could not read the daemon's gc settings (nix config show took over 15s); using yours"
+            ]
+        );
     }
 
     #[test]

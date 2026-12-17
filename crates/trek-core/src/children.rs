@@ -6,13 +6,30 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 static RUNNING: Running = Running::new();
 
 /// `Command::output`, for a program that `stop_all` can stop. Nothing is
 /// read from stdin.
 pub fn output(cmd: &mut Command) -> std::io::Result<Output> {
-    RUNNING.output(cmd)
+    RUNNING.output(cmd, None)
+}
+
+/// `output`, for a program that should answer at once: one still running
+/// after `limit` is stopped, and the error is `ErrorKind::TimedOut`.
+pub fn output_within(cmd: &mut Command, limit: Duration) -> std::io::Result<Output> {
+    RUNNING.output(cmd, Some(limit))
+}
+
+/// Says what a program run by `output_within` didn't do, in words:
+/// "took over 15s" or the error.
+pub fn failed(e: &std::io::Error) -> String {
+    match e.kind() {
+        std::io::ErrorKind::TimedOut => e.to_string(),
+        _ => format!("could not run it: {e}"),
+    }
 }
 
 /// Runs a program `stop_all` can stop, handing each line of its stderr to
@@ -92,7 +109,7 @@ impl Running {
         Ok(self.wait(id)?.success())
     }
 
-    fn output(&self, cmd: &mut Command) -> std::io::Result<Output> {
+    fn output(&self, cmd: &mut Command, limit: Option<Duration>) -> std::io::Result<Output> {
         let mut child = cmd
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -103,17 +120,54 @@ impl Running {
             child.stderr.take().expect("piped"),
         );
         let id = self.add(child);
+        let late = AtomicBool::new(false);
+        let (done, finished) = std::sync::mpsc::channel::<()>();
+        std::thread::scope(|s| {
+            if let Some(limit) = limit {
+                let late = &late;
+                s.spawn(move || {
+                    let waited = finished.recv_timeout(limit);
+                    if waited == Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+                        && let Some(c) = self.children.lock().unwrap().running.get_mut(&id)
+                    {
+                        late.store(true, Ordering::Relaxed);
+                        let _ = c.kill();
+                    }
+                });
+            }
+            let o = self.read_out(id, &mut out, &mut err);
+            let _ = done.send(());
+            o
+        })
+        .and_then(|o| match limit {
+            Some(limit) if late.load(Ordering::Relaxed) => Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                format!("took over {limit:?}"),
+            )),
+            _ => Ok(o),
+        })
+    }
+
+    /// Reads all a program says and waits for it to end.
+    fn read_out(
+        &self,
+        id: u64,
+        out: &mut std::process::ChildStdout,
+        err: &mut std::process::ChildStderr,
+    ) -> std::io::Result<Output> {
         // Both at once: a full pipe would block it.
-        let errors = std::thread::spawn(move || {
-            let mut v = Vec::new();
-            let _ = err.read_to_end(&mut v);
-            v
+        let (read, stderr) = std::thread::scope(|s| {
+            let errors = s.spawn(|| {
+                let mut v = Vec::new();
+                let _ = err.read_to_end(&mut v);
+                v
+            });
+            let mut stdout = Vec::new();
+            let read = out.read_to_end(&mut stdout).map(|_| stdout);
+            (read, errors.join().unwrap_or_default())
         });
-        let mut stdout = Vec::new();
-        let read = out.read_to_end(&mut stdout);
-        let stderr = errors.join().unwrap_or_default();
         let status = self.wait(id)?;
-        read?;
+        let stdout = read?;
         Ok(Output {
             status,
             stdout,
@@ -144,10 +198,26 @@ mod tests {
     }
 
     #[test]
+    fn a_program_that_doesnt_answer_in_time_is_stopped_and_says_so() {
+        // A wedged Nix daemon: `nix store info` would wait for ever.
+        let t = std::time::Instant::now();
+        let mut sleep = Command::new("sleep");
+        let e = output_within(sleep.arg("30"), Duration::from_millis(200)).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::TimedOut);
+        assert_eq!(failed(&e), "took over 200ms");
+        assert!(t.elapsed().as_secs() < 10);
+        // One that answers in time is as `output` has it.
+        let mut sh = Command::new("sh");
+        let o = output_within(sh.args(["-c", "echo out; exit 3"]), Duration::from_secs(30));
+        let o = o.unwrap();
+        assert_eq!((o.stdout, o.status.code()), (b"out\n".to_vec(), Some(3)));
+    }
+
+    #[test]
     fn what_is_waited_for_can_be_stopped() {
         static HERE: Running = Running::new();
         let t = std::time::Instant::now();
-        let waiting = std::thread::spawn(|| HERE.output(Command::new("sleep").arg("30")));
+        let waiting = std::thread::spawn(|| HERE.output(Command::new("sleep").arg("30"), None));
         // Until it has started.
         while HERE.children.lock().unwrap().running.is_empty() {
             std::thread::yield_now();
@@ -165,7 +235,7 @@ mod tests {
         static HERE: Running = Running::new();
         HERE.stop_all();
         let t = std::time::Instant::now();
-        let o = HERE.output(Command::new("sleep").arg("30")).unwrap();
+        let o = HERE.output(Command::new("sleep").arg("30"), None).unwrap();
         assert!(!o.status.success());
         let mut sleep = Command::new("sleep");
         assert!(!HERE.each_error_line(sleep.arg("30"), |_| {}).unwrap());
