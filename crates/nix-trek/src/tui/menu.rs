@@ -68,12 +68,9 @@ pub(super) fn profile_of(d: &Loaded, c: Category) -> Option<String> {
         d.roots.iter().filter(|r| r.kind.category() == c).collect();
     let yours = |r: &&trek_core::roots::Root| matches!(&r.kind, RootKind::ProfileGeneration { profile, .. } if profile == "your profile");
     roots.sort_by_key(|r| (!r.current, !yours(r)));
-    roots.iter().find_map(|r| {
-        let stem = r.link.strip_suffix("-link")?;
-        let (profile, n) = stem.rsplit_once('-')?;
-        n.parse::<u32>().ok()?;
-        Some(profile.to_string())
-    })
+    roots
+        .iter()
+        .find_map(|r| trek_core::roots::profile_of(&r.link).map(str::to_string))
 }
 
 /// The path `y` copies, if any.
