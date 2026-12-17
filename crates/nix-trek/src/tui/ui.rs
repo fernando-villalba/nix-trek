@@ -429,10 +429,21 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
                 Line::from("r to retry"),
             ]
         } else {
-            vec![Line::from(vec![
+            let mut msg = vec![Line::from(vec![
                 Span::styled(spinner(app.spinner), t.accent()),
                 Span::raw(" reading the store…"),
-            ])]
+            ])];
+            // Nix slow to answer about its settings (a stuck daemon): say
+            // so, and when it gives up, rather than look frozen.
+            let slow = trek_core::children::waiting(std::time::Duration::from_secs(2));
+            if !slow.is_empty() {
+                msg.push(Line::from(""));
+            }
+            msg.extend(
+                slow.into_iter()
+                    .map(|w| Line::from(Span::styled(w, t.muted()))),
+            );
+            msg
         };
         f.render_widget(Paragraph::new(msg).wrap(Wrap { trim: true }), inner);
         return;

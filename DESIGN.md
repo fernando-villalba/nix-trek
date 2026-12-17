@@ -2189,6 +2189,18 @@ A dedicated VM for development.
 **Never fail silently.** If nix-trek can't see or do something, it says what, why, and
 how to get it.
 
+**Never wait silently** (2026-12-17). A load waits on Nix: its settings
+(`nix --version`, `nix config show`, `nix store info`) and the roots
+(`nix-store --gc --print-roots`, which on a busy Mac took 21 s alone, the
+daemon looking through every process). Once one has taken two seconds,
+the loading screen lists it under "reading the store…", and the CLI says
+it on stderr on a terminal: "waiting for Nix to answer `nix --version`:
+6 s, it gets 15" (`children::waiting_on`, `children::waiting`). The
+settings get 15 s, and once one question goes unanswered the probe asks
+no more (a wedged daemon answers none; asking each in turn added their
+limits up, to about 45 s), and says what it assumed. The roots get no
+limit: slow there isn't stuck.
+
 ### Hidden data is marked, never dropped
 
 Measured on the dev VM (2026-12-09): as a normal user, Nix hides running

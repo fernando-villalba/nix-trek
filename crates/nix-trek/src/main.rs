@@ -377,6 +377,23 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
     Ok(args)
 }
 
+/// Until `done`: each Nix command the load has waited two seconds on is
+/// said on stderr once, with how long it gets.
+fn say_when_waiting(done: &std::sync::atomic::AtomicBool) {
+    use std::sync::atomic::Ordering;
+    let mut said = std::collections::HashSet::new();
+    while !done.load(Ordering::Relaxed) {
+        for w in trek_core::children::waiting(std::time::Duration::from_secs(2)) {
+            // The same command, its seconds aside.
+            let what = w.split(':').next().unwrap_or_default().to_string();
+            if said.insert(what) {
+                eprintln!("nix-trek: {w}");
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
 fn load_options(s: &Settings) -> LoadOptions {
     LoadOptions {
         source: match s.get("source") {
@@ -511,7 +528,17 @@ impl Run {
     /// `load`, for a command that has something to say without it.
     fn try_load(&self) -> Result<Loaded, String> {
         let sudo = if self.sudo { Sudo::Ask } else { Sudo::No };
-        let l = load(&self.opts, sudo)?;
+        let done = std::sync::atomic::AtomicBool::new(false);
+        let l = std::thread::scope(|s| {
+            // Nix slow to answer (a stuck daemon): say so on a terminal,
+            // once, rather than sit silent until it gives up.
+            if std::io::stderr().is_terminal() {
+                s.spawn(|| say_when_waiting(&done));
+            }
+            let l = load(&self.opts, sudo);
+            done.store(true, std::sync::atomic::Ordering::Relaxed);
+            l
+        })?;
         timings(&l);
         Ok(l)
     }

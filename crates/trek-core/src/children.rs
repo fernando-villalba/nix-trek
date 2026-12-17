@@ -23,6 +23,73 @@ pub fn output_within(cmd: &mut Command, limit: Duration) -> std::io::Result<Outp
     RUNNING.output(cmd, Some(limit))
 }
 
+/// What a load is waiting on: a program it ran, since when, and how long
+/// it gets (none: as long as it takes). So a face can say why the load
+/// takes long rather than look frozen.
+/// One wait: its id, the command, since when, and its limit.
+type Wait = (u64, String, std::time::Instant, Option<Duration>);
+static WAITS: Mutex<Vec<Wait>> = Mutex::new(Vec::new());
+static NEXT_WAIT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Kept while `what` runs: `waiting` lists it until this is dropped.
+pub struct Waiting(u64);
+
+/// Says, until the guard is dropped, that a load waits on `what`.
+pub fn waiting_on(what: String, limit: Option<Duration>) -> Waiting {
+    let id = NEXT_WAIT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    if let Ok(mut w) = WAITS.lock() {
+        w.push((id, what, std::time::Instant::now(), limit));
+    }
+    Waiting(id)
+}
+
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        if let Ok(mut w) = WAITS.lock() {
+            w.retain(|e| e.0 != self.0);
+        }
+    }
+}
+
+/// What is being waited on for at least `over`, longest first, in words:
+/// "waiting for Nix to answer `nix config show`: 6 s, it gets 15".
+pub fn waiting(over: Duration) -> Vec<String> {
+    let Ok(w) = WAITS.lock() else {
+        return Vec::new();
+    };
+    let mut long: Vec<_> = w.iter().filter(|e| e.2.elapsed() >= over).collect();
+    long.sort_by_key(|e| e.2);
+    long.iter()
+        .map(|(_, what, since, limit)| {
+            let s = since.elapsed().as_secs();
+            match limit {
+                Some(l) => format!(
+                    "waiting for Nix to answer `{what}`: {s} s, it gets {}",
+                    l.as_secs()
+                ),
+                None => format!("waiting for Nix to answer `{what}`: {s} s"),
+            }
+        })
+        .collect()
+}
+
+/// The command, as typed, without the options nix-trek adds for itself:
+/// `nix config show`, `nix --version`.
+pub fn command_words(c: &Command) -> String {
+    let mut words = vec![c.get_program().to_string_lossy().into_owned()];
+    let mut skip = false;
+    for a in c.get_args().map(|a| a.to_string_lossy().into_owned()) {
+        match (skip, a.as_str()) {
+            (true, _) => skip = false,
+            // Its value follows it.
+            (false, "--extra-experimental-features") => skip = true,
+            (false, "--json") => {}
+            _ => words.push(a),
+        }
+    }
+    words.join(" ")
+}
+
 /// Says what a program run by `output_within` didn't do, in words:
 /// "took over 15s" or the error.
 pub fn failed(e: &std::io::Error) -> String {

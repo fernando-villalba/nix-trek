@@ -20,6 +20,30 @@ fn timed_out(e: &std::io::Error) -> bool {
     e.kind() == std::io::ErrorKind::TimedOut
 }
 
+/// `ask` as the probe runs it: each command within `ASK`, and once one
+/// hasn't answered, no more: a wedged daemon answers none, and waiting for
+/// each in turn would add their limits up.
+fn asking(
+    run: impl Fn(&mut Command) -> std::io::Result<std::process::Output>,
+) -> impl Fn(&mut Command) -> std::io::Result<std::process::Output> {
+    let stuck = std::cell::Cell::new(false);
+    move |c: &mut Command| {
+        if stuck.get() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "not asked: Nix didn't answer the question before",
+            ));
+        }
+        let waiting = children::waiting_on(children::command_words(c), Some(ASK));
+        let r = run(c);
+        drop(waiting);
+        if r.as_ref().is_err_and(timed_out) {
+            stuck.set(true);
+        }
+        r
+    }
+}
+
 use serde::Serialize;
 
 #[derive(Debug, Clone, Serialize)]
@@ -253,7 +277,7 @@ fn boot_differs(a: &Path, b: &Path) -> bool {
 
 impl System {
     pub fn probe() -> System {
-        let ask = |c: &mut Command| children::output_within(c, ASK);
+        let ask = asking(|c: &mut Command| children::output_within(c, ASK));
         let said = ask(Command::new("nix").arg("--version"));
         let said = said.map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
         let mut notes = Vec::new();
@@ -572,6 +596,57 @@ fn optimised(links: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn once_nix_doesnt_answer_the_probe_asks_no_more() {
+        use std::cell::Cell;
+        let calls = Cell::new(0);
+        let ask = asking(|c: &mut Command| {
+            calls.set(calls.get() + 1);
+            // While it runs, a face can say what it waits for.
+            let said = children::waiting(Duration::ZERO);
+            assert!(
+                said.iter()
+                    .any(|w| w.contains(&format!("`{}`", children::command_words(c))))
+            );
+            Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "took over 15s",
+            ))
+        });
+        let mut c = Command::new("nix");
+        c.args([
+            "--extra-experimental-features",
+            "nix-command",
+            "config",
+            "show",
+            "--json",
+        ]);
+        assert!(ask(&mut c).is_err());
+        let said = children::waiting(Duration::ZERO);
+        assert!(!said.iter().any(|w| w.contains("nix config show")));
+        // The next question isn't put to a Nix that didn't answer.
+        let e = ask(&mut Command::new("nix")).unwrap_err();
+        assert!(timed_out(&e));
+        assert_eq!(calls.get(), 1);
+    }
+
+    #[test]
+    fn a_command_is_named_as_typed_without_its_options() {
+        let mut c = Command::new("nix");
+        c.args([
+            "--extra-experimental-features",
+            "nix-command",
+            "store",
+            "info",
+            "--json",
+        ]);
+        assert_eq!(children::command_words(&c), "nix store info");
+        assert_eq!(
+            children::command_words(Command::new("nix").arg("--version")),
+            "nix --version"
+        );
+    }
 
     #[test]
     fn what_you_make_is_yours_and_what_isnt_there_is_not() {

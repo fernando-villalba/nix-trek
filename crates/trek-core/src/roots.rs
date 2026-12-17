@@ -225,7 +225,11 @@ pub fn list_roots(sudo: Sudo) -> Result<Vec<Root>, String> {
     cmd.args(["--gc", "--print-roots"]);
     // sudo may need to ask for a password on the terminal.
     cmd.stdin(std::process::Stdio::inherit());
+    // It can take a while (the daemon looks through every process for
+    // what it uses): a face says so, with no limit, as slow isn't stuck.
+    let waiting = crate::children::waiting_on("nix-store --gc --print-roots".into(), None);
     let out = cmd.output().map_err(|e| cannot_run(&cmd, &e))?;
+    drop(waiting);
     if !out.status.success() {
         // It may quote a link's name, which anyone can choose.
         let said: Vec<String> = String::from_utf8_lossy(&out.stderr)
