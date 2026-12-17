@@ -1231,8 +1231,7 @@ fn compare(run: &Run, profile: Option<&str>, a: u32, b: Option<u32>) -> Result<E
     let history = trek_core::history::generations(&l);
     let Some(p) = find_profile(&history, profile) else {
         let known: Vec<&str> = history.iter().map(|p| p.name.as_str()).collect();
-        let e = format!("no such profile; there is: {}", known.join(", "));
-        return Err(run.fail("not_found", &e));
+        return Err(run.fail("not_found", &no_profile(&known)));
     };
     let b = match b.or(p.current().map(|g| g.number)) {
         Some(b) => b,
@@ -1258,6 +1257,15 @@ fn compare(run: &Run, profile: Option<&str>, a: u32, b: Option<u32>) -> Result<E
     let title = cli::generations_title(&doc);
     run.print(&doc, || cli::compare(&doc, &title, &run.painter, run.plain));
     Ok(ExitCode::SUCCESS)
+}
+
+/// Why there's nothing to compare: the profile named isn't one of those
+/// `known`, or there are none.
+fn no_profile(known: &[&str]) -> String {
+    match known {
+        [] => "no profile has generations here, so there are none to compare".into(),
+        _ => format!("no such profile; there is: {}", known.join(", ")),
+    }
 }
 
 /// `compare <a> <b>`: two store paths, by path or name.
@@ -1620,6 +1628,15 @@ mod tests {
         assert_eq!(not_found_config(false, ""), None);
         let named = not_found_config(false, "~/nixos").expect("said");
         assert_eq!(named, "reading a NixOS config works on NixOS only, for now");
+    }
+
+    #[test]
+    fn compare_says_when_there_are_no_profiles_at_all() {
+        let none = no_profile(&[]);
+        assert!(!none.contains("there is:"), "{none}");
+        assert!(none.contains("no profile has generations"), "{none}");
+        let two = no_profile(&["system", "your profile"]);
+        assert_eq!(two, "no such profile; there is: system, your profile");
     }
 
     #[test]
