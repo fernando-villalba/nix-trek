@@ -88,6 +88,10 @@ impl Theme {
             Style::new().add_modifier(Modifier::DIM)
         }
     }
+    /// Plain text, in its own colour where there is colour.
+    pub fn text(&self) -> Style {
+        self.fg(self.text)
+    }
     pub fn heading(&self) -> Style {
         // Its own colour: in a panel's title it would take the border's.
         self.fg(self.text).add_modifier(Modifier::BOLD)

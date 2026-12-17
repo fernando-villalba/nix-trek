@@ -626,8 +626,13 @@ fn history(t: &Theme, app: &App, w: usize, room: usize) -> Vec<Line<'static>> {
                 Color::Rgb(..) => Style::new().fg(Color::Rgb(245, 246, 250)),
                 _ => Style::new().fg(Color::Indexed(255)),
             };
-            let cell_style =
-                |j: usize| -> Style { ink.bg(if j < filled - fresh { old_bg } else { new_bg }) };
+            // Without colour, the shapes alone.
+            let cell_style = |j: usize| -> Style {
+                match t.color {
+                    true => ink.bg(if j < filled - fresh { old_bg } else { new_bg }),
+                    false => Style::new(),
+                }
+            };
             // The bar, cell by cell, in runs of one style.
             let chars: Vec<char> = text.chars().collect();
             let mut run = String::new();

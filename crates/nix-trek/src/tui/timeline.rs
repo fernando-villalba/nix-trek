@@ -66,7 +66,7 @@ pub fn draw(f: &mut Frame, t: &Theme, area: Rect, steps: &[super::map::Step]) {
             0 => format!("{}, nothing new", bytes(s.total)),
             n => format!("{}  +{} new", bytes(s.total), bytes(n)),
         };
-        put(&ellipsize(&words, words_w), strong(Style::new().fg(t.text)));
+        put(&ellipsize(&words, words_w), strong(t.text()));
     }
 }
 

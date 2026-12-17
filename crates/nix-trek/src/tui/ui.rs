@@ -758,3 +758,63 @@ fn draw_toast(f: &mut Frame, t: &Theme, msg: &str, body: Rect, cursor: Option<u1
     let lines: Vec<Line> = rows.into_iter().map(Line::from).collect();
     f.render_widget(Paragraph::new(lines).block(block(t, Line::from(""))), area);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::app::Tab;
+    use super::*;
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use ratatui::style::Color;
+
+    /// The cells of a frame that carry a colour, as "x,y fg bg".
+    fn coloured(app: &mut App, w: u16, h: u16) -> Vec<String> {
+        let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+        term.draw(|f| draw(f, app)).unwrap();
+        let buf = term.backend().buffer();
+        let mut out = Vec::new();
+        for y in 0..h {
+            for x in 0..w {
+                let c = &buf[(x, y)];
+                if c.fg != Color::Reset || c.bg != Color::Reset {
+                    out.push(format!("{x},{y} {:?} {:?} {:?}", c.symbol(), c.fg, c.bg));
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn without_colour_nothing_is_coloured() {
+        let theme = Theme::new(false, true);
+        let mut app = App::new_with(trek_core::fixture::loaded(), theme);
+        app.rebuild_rows();
+        let press = |app: &mut App, k: KeyCode| {
+            super::super::on_key(app, KeyEvent::new(k, KeyModifiers::NONE))
+        };
+        for tab in Tab::ALL {
+            app.switch_tab(tab);
+            for (w, h) in [(60, 16), (100, 30), (137, 41), (320, 75)] {
+                let c = coloured(&mut app, w, h);
+                assert!(
+                    c.is_empty(),
+                    "{tab:?} at {w}x{h}: {:?}",
+                    &c[..c.len().min(5)]
+                );
+            }
+            // A page further in, too.
+            press(&mut app, KeyCode::Down);
+            press(&mut app, KeyCode::Enter);
+            for (w, h) in [(60, 16), (137, 41)] {
+                let c = coloured(&mut app, w, h);
+                assert!(
+                    c.is_empty(),
+                    "in {tab:?} at {w}x{h}: {:?}",
+                    &c[..c.len().min(5)]
+                );
+            }
+            press(&mut app, KeyCode::Esc);
+        }
+    }
+}
