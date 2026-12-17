@@ -2488,6 +2488,27 @@ pub fn why(d: &report::WhyDoc, p: &Painter, plain: bool) -> String {
         if let Some(h) = &d.route_from {
             field(o, "route_from", &holder_cols(h));
         }
+        // How the text lays them out: its headings, and which are others.
+        for (name, v) in [
+            ("itself_heading", &d.itself_heading),
+            ("no_other_root", &d.no_other_root),
+        ] {
+            if let Some(v) = v {
+                field(o, name, &[v]);
+            }
+        }
+        if !d.others.is_empty() {
+            let others: Vec<String> = d.others.iter().map(|i| i.to_string()).collect();
+            field(o, "others", &[others.join(",")]);
+        }
+        for (name, v) in [
+            ("others_heading", &d.others_heading),
+            ("running_heading", &d.running_heading),
+        ] {
+            if let Some(v) = v {
+                field(o, name, &[v]);
+            }
+        }
         for r in &d.shortest_route {
             field(o, "shortest_route", &path_cols(r));
         }
@@ -2543,56 +2564,27 @@ pub fn why(d: &report::WhyDoc, p: &Painter, plain: bool) -> String {
             p.paint(Token::Garbage, "● garbage:")
         );
     } else {
-        let others: Vec<&report::HolderDoc> = d
-            .kept_by
-            .iter()
-            .filter(|h| {
-                d.held_directly_by
-                    .as_ref()
-                    .is_none_or(|x| x.target != h.target)
-            })
-            .collect();
-        // A running program that uses it comes after the roots that keep
-        // it anyway: quitting the program wouldn't let it go.
-        let running = d
-            .held_directly_by
-            .as_ref()
-            .filter(|h| h.category == Category::RunningPrograms);
-        let direct = d
-            .held_directly_by
-            .as_ref()
-            .filter(|_| running.is_none() || others.is_empty());
-        if let Some(h) = direct {
-            let head = match running {
-                Some(_) => "A RUNNING PROGRAM IS USING IT",
-                None => "IT IS A ROOT ITSELF",
-            };
-            let _ = writeln!(o, "{}", p.paint(Token::Heading, head));
+        // What goes first, the headings: the engine's.
+        let list = |o: &mut String, head: &str, h: &report::HolderDoc| {
+            let _ = writeln!(o, "{}", p.paint(Token::Heading, head.to_uppercase()));
             let _ = writeln!(o, "  {} {}", p.paint(Token::Live, "◆"), h.description);
+        };
+        if let (Some(head), Some(h)) = (&d.itself_heading, &d.held_directly_by) {
+            list(&mut o, head, h);
             let _ = writeln!(o);
         }
-        if others.is_empty() {
-            if direct.is_some() {
-                let _ = writeln!(o, "{}", p.paint(Token::Muted, "no other root needs it"));
-            }
-        } else {
+        if let Some(alone) = &d.no_other_root {
+            let _ = writeln!(o, "{}", p.paint(Token::Muted, alone));
+        }
+        if let Some(head) = &d.others_heading {
             let _ = writeln!(
                 o,
                 "{}  {}",
-                p.paint(
-                    Token::Heading,
-                    format!(
-                        "{} {}",
-                        if direct.is_some() {
-                            "ALSO NEEDED BY"
-                        } else {
-                            "KEPT ALIVE BY"
-                        },
-                        plural(others.len() as u64, "ROOT", "ROOTS")
-                    )
-                ),
-                p.paint(Token::Muted, "directly or through other paths")
+                p.paint(Token::Heading, head.to_uppercase()),
+                p.paint(Token::Muted, report::OTHERS_HOW)
             );
+            let others: Vec<&report::HolderDoc> =
+                d.others.iter().filter_map(|&i| d.kept_by.get(i)).collect();
             // By kind, under the words of a path's "kept by", as the app.
             let groups = report::by_kind(others.iter().map(|h| (h.category, *h)));
             let label = groups.iter().map(|g| g.0.short().len()).max().unwrap_or(0);
@@ -2615,12 +2607,10 @@ pub fn why(d: &report::WhyDoc, p: &Painter, plain: bool) -> String {
                     );
                 }
             }
-            if let (Some(h), None) = (running, direct) {
-                let _ = writeln!(o);
-                let head = "A RUNNING PROGRAM IS USING IT TOO";
-                let _ = writeln!(o, "{}", p.paint(Token::Heading, head));
-                let _ = writeln!(o, "  {} {}", p.paint(Token::Live, "◆"), h.description);
-            }
+        }
+        if let (Some(head), Some(h)) = (&d.running_heading, &d.held_directly_by) {
+            let _ = writeln!(o);
+            list(&mut o, head, h);
         }
         // Each path with its store path after it: what the next command
         // (`nix-trek why --all <path>`) takes, as a name can match several.

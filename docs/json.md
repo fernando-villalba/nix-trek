@@ -292,6 +292,9 @@ that root too (`all_routes`): what every route passes through, and what holds th
   "kept_by": [ { "description": "system, generation 6 (current system)", "…": "a holder, as in roots" } ],
   "held_directly_by": { "description": "zlib-1.3.2 (in use)", "…": "a holder, or null" },
   "route_from": { "description": "system, generation 6 (current system)", "…": "a holder, or null when garbage" },
+  "itself_heading": null, "no_other_root": null,
+  "others": [0], "others_heading": "kept alive by 1 root",
+  "running_heading": "a running program is using it too",
   "shortest_route": [
     {"path": "/nix/store/7ylb…-nixos-system-…", "name": "nixos-system-…", "size_bytes": 16076},
     {"path": "/nix/store/…-systemd-258.7", "name": "systemd-258.7", "size_bytes": 34000000},
@@ -310,6 +313,19 @@ rest. `kept_by` lists current generations first. `route_from` prefers a current
 generation, then any root except a running program, then a running
 program; the route is the shortest from that kind of root. It follows gc's
 graph, so with `keep-derivations` a route can pass through a `.drv`.
+
+How the app and the text lay out what keeps it, decided once for both:
+`itself_heading` is the heading `held_directly_by` goes under first ("it
+is a root itself", or "a running program is using it" when nothing else
+keeps it), `null` when it doesn't go first; `no_other_root` ("no other
+root needs it") is said under it when no other root needs the path.
+`others` are the roots listed after it, as indexes into `kept_by` (all
+but `held_directly_by`), under `others_heading` ("also needed by 3
+roots" after a root itself, else "kept alive by 3 roots"; the text adds
+"directly or through other paths"), `null` when there are none. A
+running program at the path that the others keep anyway goes last,
+under `running_heading` ("a running program is using it too"): quitting
+it wouldn't let the path go.
 
 `who_asked` is who asked for it, when it is one of the installed
 packages' paths (as `installed` gives them) and that's known: `says` in
@@ -966,7 +982,9 @@ and stderr says why (with `--watch` too, with each such reading).
 `nix-trek why` piped: `path`, `name`, `size_bytes`, `garbage`, then
 `kept_by`, `held_directly_by` and `route_from` lines (a root: target,
 category, description, frees_alone_bytes, recipes_bytes, closure_bytes,
-recipes_paths, frees_nothing),
+recipes_paths, frees_nothing), `itself_heading` and `no_other_root`
+when there are, an `others` line (the indexes, comma-separated) when not
+empty, `others_heading` and `running_heading` when there are,
 after each `kept_by` its `kept_by_also` lines (target, category,
 description: the other roots at its target),
 `shortest_route` and `direct_users` lines (path, name, size_bytes), and

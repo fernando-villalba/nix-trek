@@ -836,6 +836,23 @@ pub struct WhyDoc {
     /// The root the route starts from: a current generation when one keeps
     /// the path, a running program only when nothing else does.
     pub route_from: Option<HolderDoc>,
+    /// The heading `held_directly_by` is listed under, first: "it is a
+    /// root itself", or "a running program is using it" when only a
+    /// running program keeps it. `null` when it isn't listed first.
+    pub itself_heading: Option<String>,
+    /// Said under it when no other root needs the path: "no other root
+    /// needs it".
+    pub no_other_root: Option<String>,
+    /// The roots listed under `others_heading`: indexes into `kept_by`,
+    /// in its order (all but the root listed first or last).
+    pub others: Vec<usize>,
+    /// "also needed by 2 roots" (after the root itself) or "kept alive by
+    /// 2 roots"; the faces add `OTHERS_HOW`. `null` when there are none.
+    pub others_heading: Option<String>,
+    /// The heading `held_directly_by` is listed under, last, when it's a
+    /// running program and other roots keep the path anyway: quitting it
+    /// wouldn't let the path go. "a running program is using it too".
+    pub running_heading: Option<String>,
     /// The shortest chain from that root's target to the path, both ends
     /// included. Empty when garbage.
     pub shortest_route: Vec<PathRef>,
@@ -925,6 +942,72 @@ pub fn who_asked(places: &[crate::installed::Place], path: u32) -> Option<WhoAsk
     })
 }
 
+/// How the why page lays out what keeps a path, decided once for every
+/// face: which root goes first, which are the others, and the headings.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WhyLayout {
+    /// The root at the path itself, listed first under `itself`.
+    pub first: Option<usize>,
+    pub itself: Option<&'static str>,
+    /// Said under it when nothing else needs the path.
+    pub alone: Option<&'static str>,
+    /// The other roots (holders), under `others_heading` and `OTHERS_HOW`.
+    pub others: Vec<usize>,
+    pub others_heading: Option<String>,
+    /// A running program at the path, listed after the others under
+    /// `running_heading`: they keep it anyway.
+    pub last: Option<usize>,
+    pub running_heading: Option<&'static str>,
+}
+
+/// What follows `WhyLayout::others_heading`.
+pub const OTHERS_HOW: &str = "directly or through other paths";
+
+/// The why page's layout for `w` (`Explorer::why`).
+pub fn why_layout(l: &Loaded, w: &crate::explore::Why) -> WhyLayout {
+    let mut out = WhyLayout::default();
+    if w.garbage {
+        return out;
+    }
+    // A root's own target is "kept" by that root; say so plainly and list
+    // the *other* roots whose closure contains it.
+    out.others = (w.kept_by.iter().copied())
+        .filter(|&h| Some(h) != w.direct_holder)
+        .collect();
+    // A running program that uses it comes after the roots that keep it
+    // anyway: quitting the program wouldn't let it go.
+    let running = w
+        .direct_holder
+        .filter(|&h| l.analysis.holders[h].category == Category::RunningPrograms);
+    match (w.direct_holder, running) {
+        (Some(h), Some(_)) if !out.others.is_empty() => {
+            out.last = Some(h);
+            out.running_heading = Some("a running program is using it too");
+        }
+        (Some(h), running) => {
+            out.first = Some(h);
+            out.itself = Some(match running {
+                Some(_) => "a running program is using it",
+                None => "it is a root itself",
+            });
+        }
+        (None, _) => {}
+    }
+    if out.others.is_empty() {
+        out.alone = out.first.map(|_| "no other root needs it");
+    } else {
+        out.others_heading = Some(format!(
+            "{} {}",
+            match out.first {
+                Some(_) => "also needed by",
+                None => "kept alive by",
+            },
+            crate::format::plural(out.others.len() as u64, "root", "roots")
+        ));
+    }
+    out
+}
+
 /// `places`: what is installed, to say who asked for it.
 pub fn why_doc(
     l: &Loaded,
@@ -933,6 +1016,7 @@ pub fn why_doc(
     places: &[crate::installed::Place],
 ) -> WhyDoc {
     let w = e.why(&l.snapshot, &l.analysis, &current_holders(l), path);
+    let layout = why_layout(l, &w);
     let full = l.snapshot.full_path(path);
     let mut commands = vec![];
     if let Some(from) = w.depends_from.last().copied().flatten() {
@@ -957,6 +1041,13 @@ pub fn why_doc(
         kept_by: w.kept_by.iter().map(|&h| holder_doc(l, h)).collect(),
         held_directly_by: w.direct_holder.map(|h| holder_doc(l, h)),
         route_from: w.route_holder.map(|h| holder_doc(l, h)),
+        itself_heading: layout.itself.map(String::from),
+        no_other_root: layout.alone.map(String::from),
+        others: (layout.others.iter())
+            .filter_map(|h| w.kept_by.iter().position(|k| k == h))
+            .collect(),
+        others_heading: layout.others_heading,
+        running_heading: layout.running_heading.map(String::from),
         shortest_route: w.route.iter().map(|&v| path_ref(l, v)).collect(),
         direct_users: w.direct_users.iter().map(|&v| path_ref(l, v)).collect(),
         garbage_direct_users: w
@@ -1600,6 +1691,46 @@ pub fn shared_doc(l: &Loaded, s: &crate::sharing::Sharing) -> SharedDoc {
 #[cfg(test)]
 mod shared_tests {
     use super::*;
+
+    #[test]
+    fn the_why_page_is_laid_out_by_the_engine() {
+        let doc = |l: &Loaded, name: &str| {
+            let s = &l.snapshot;
+            let p = (0..s.len() as u32).find(|&v| s.display_name(v) == name);
+            why_doc(l, &mut Explorer::new(s), p.unwrap(), &[])
+        };
+        // Only the generation at it keeps it.
+        let d = doc(&crate::fixture::with_old_generation(), "python3-3.13.12");
+        assert_eq!(d.itself_heading.as_deref(), Some("it is a root itself"));
+        assert_eq!(d.no_other_root.as_deref(), Some("no other root needs it"));
+        assert!(d.others.is_empty() && d.others_heading.is_none());
+        // A result at it, and the generations that need it too.
+        let d = doc(
+            &crate::fixture::with_firefox_kept_by_a_result(),
+            "firefox-146.0",
+        );
+        assert_eq!(d.itself_heading.as_deref(), Some("it is a root itself"));
+        assert_eq!(d.no_other_root, None);
+        let head = d.others_heading.as_deref().unwrap();
+        assert!(head.starts_with("also needed by "), "{head}");
+        let direct = d.held_directly_by.as_ref().unwrap();
+        assert_eq!(d.others.len() + 1, d.kept_by.len());
+        assert!(
+            d.others
+                .iter()
+                .all(|&i| d.kept_by[i].target != direct.target)
+        );
+        // A running program uses it, but the roots keep it anyway: they
+        // come first, the program last.
+        let d = doc(&crate::fixture::loaded(), "glibc-2.40");
+        assert_eq!(d.itself_heading, None);
+        let head = d.others_heading.as_deref().unwrap();
+        assert!(head.starts_with("kept alive by "), "{head}");
+        assert_eq!(
+            d.running_heading.as_deref(),
+            Some("a running program is using it too")
+        );
+    }
 
     #[test]
     fn a_groups_heading_agrees_with_how_many_roots_keep_it() {

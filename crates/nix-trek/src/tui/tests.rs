@@ -389,15 +389,27 @@ fn why_names_the_roots_that_keep_it_before_a_running_program() {
         color: false,
         truecolor: false,
     };
-    let t = crate::cli::why(
-        &trek_core::report::why_doc(&d, &mut e, glibc.unwrap(), &[]),
-        &p,
-        false,
-    );
+    let doc = trek_core::report::why_doc(&d, &mut e, glibc.unwrap(), &[]);
+    let t = crate::cli::why(&doc, &p, false);
     let at = |w: &str| t.find(w).unwrap_or_else(|| panic!("{w}:\n{t}"));
     assert!(
         at("KEPT ALIVE BY") < at("A RUNNING PROGRAM IS USING IT TOO"),
         "{t}"
+    );
+    // The same words in both, from the engine; piped, its fields.
+    let head = doc.others_heading.as_deref().unwrap();
+    assert!(
+        s.contains(head) && t.contains(&head.to_uppercase()),
+        "{head}"
+    );
+    let piped = crate::cli::why(&doc, &p, true);
+    assert!(
+        piped.contains(&format!("\nothers_heading\t{head}\n")),
+        "{piped}"
+    );
+    assert!(
+        piped.contains("\nrunning_heading\ta running program is using it too\n"),
+        "{piped}"
     );
 }
 

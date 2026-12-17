@@ -575,47 +575,24 @@ fn why(
             "● garbage: nothing keeps it; a cleanup would delete it".into(),
         ));
     } else {
-        // A root's own target is "kept" by that root; say so plainly
-        // and list the *other* roots whose closure contains it.
-        let others: Vec<usize> = w
-            .kept_by
-            .iter()
-            .copied()
-            .filter(|&h| Some(h) != w.direct_holder)
-            .collect();
-        // A running program that uses it comes after the roots that keep
-        // it anyway: quitting the program wouldn't let it go.
-        let running = w
-            .direct_holder
-            .filter(|&h| a.holders[h].category == Category::RunningPrograms);
-        let direct = w
-            .direct_holder
-            .filter(|_| running.is_none() || others.is_empty());
-        if let Some(h) = direct {
-            rows.push(Row::Section(match running {
-                Some(_) => "a running program is using it".into(),
-                None => "it is a root itself".into(),
-            }));
+        // What goes first, the headings: the engine's.
+        let lay = trek_core::report::why_layout(d, &w);
+        if let (Some(h), Some(head)) = (lay.first, lay.itself) {
+            rows.push(Row::Section(head.into()));
             rows.push(Row::Holder(h));
             rows.push(Row::Note(String::new()));
         }
-        if others.is_empty() {
-            if direct.is_some() {
-                rows.push(Row::Note("  no other root needs it".into()));
-            }
-        } else {
+        if let Some(alone) = lay.alone {
+            rows.push(Row::Note(format!("  {alone}")));
+        }
+        if let Some(head) = &lay.others_heading {
             rows.push(Row::Section(format!(
-                "{} {}, directly or through other paths",
-                if direct.is_some() {
-                    "also needed by"
-                } else {
-                    "kept alive by"
-                },
-                plural(others.len() as u64, "root", "roots")
+                "{head}, {}",
+                trek_core::report::OTHERS_HOW
             )));
             // By kind, under the words of its "kept by", as the inspector.
             let groups =
-                trek_core::report::by_kind(others.iter().map(|&h| (a.holders[h].category, h)));
+                trek_core::report::by_kind(lay.others.iter().map(|&h| (a.holders[h].category, h)));
             let pad = groups.iter().map(|g| g.0.short().len()).max().unwrap_or(0) + 2;
             for (c, roots) in groups {
                 for (n, holder) in roots.into_iter().enumerate() {
@@ -626,11 +603,11 @@ fn why(
                     }));
                 }
             }
-            if let (Some(h), None) = (running, direct) {
-                rows.push(Row::Note(String::new()));
-                rows.push(Row::Section("a running program is using it too".into()));
-                rows.push(Row::Holder(h));
-            }
+        }
+        if let (Some(h), Some(head)) = (lay.last, lay.running_heading) {
+            rows.push(Row::Note(String::new()));
+            rows.push(Row::Section(head.into()));
+            rows.push(Row::Holder(h));
         }
         // Every route (`a`): the root, the end they share, what holds it.
         let all = (every_route && w.route.len() > 1)

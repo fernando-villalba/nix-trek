@@ -1668,7 +1668,10 @@ When the path is held by a running program and other roots keep it too,
 those roots come first ("kept alive by N roots") and "a running program is
 using it too" after them: quitting the program wouldn't let it go.
 "Kept alive by" always means every root whose closure contains the path,
-not its immediate parents; those are "used directly by".
+not its immediate parents; those are "used directly by". The engine decides
+this layout (`report::why_layout`, and `why --json`'s `itself_heading`,
+`others`, `others_heading`, `running_heading`); the app and the text
+only lay it out.
 
 **Search (`s`)** looks through the whole store by name as you type (every
 word, in any order: `git 2.51`) or by a pasted path or the start of a hash,
