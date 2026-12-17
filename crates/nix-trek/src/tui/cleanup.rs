@@ -837,8 +837,21 @@ pub fn made(created: Option<u64>) -> String {
         .unwrap_or_default()
 }
 
-/// The details of the button: what pressing it would do.
-pub fn card(t: &Theme, p: &Plan, w: usize) -> Vec<CardLine<'static>> {
+/// Which generations ticking would add to a cleanup, in words: "older
+/// generations", or only "generations" when just newer ones may go (after
+/// going back). `None` when none may.
+pub fn tickable(choices: &[Choice]) -> Option<&'static str> {
+    let may = choices.iter().filter(|c| c.may_go());
+    match may.map(|c| c.older).max() {
+        Some(true) => Some("older generations"),
+        Some(false) => Some("generations"),
+        None => None,
+    }
+}
+
+/// The details of the button: what pressing it would do. `tick`: which
+/// generations ticking would add (`tickable`).
+pub fn card(t: &Theme, p: &Plan, tick: Option<&str>, w: usize) -> Vec<CardLine<'static>> {
     let mut out = vec![CardLine::heading(Span::styled("clean up", t.heading()))];
     let mut say = |s: &str| {
         out.push(CardLine::from(""));
@@ -850,7 +863,16 @@ pub fn card(t: &Theme, p: &Plan, w: usize) -> Vec<CardLine<'static>> {
     };
     if p.is_empty() {
         say("Everything in the store is needed by something, so there's nothing to delete.");
-        say("Older generations keep things too. Tick some, and what only they need can go.");
+        // Only when one may go: otherwise there's nothing to tick.
+        if let Some(which) = tick {
+            let who = match which {
+                "older generations" => "Older generations",
+                _ => "Other generations",
+            };
+            say(&format!(
+                "{who} keep things too. Tick some, and what only they need can go."
+            ));
+        }
         return out;
     }
     if p.unfinished {
@@ -875,7 +897,13 @@ pub fn card(t: &Theme, p: &Plan, w: usize) -> Vec<CardLine<'static>> {
         say(cleanup::OPEN_SHELLS);
     }
     if p.generations + p.links == 0 {
-        say("To free more, tick some older generations. You see every command before it runs.");
+        // Only when one may go: otherwise there's nothing to tick.
+        say(&match tick {
+            Some(which) => {
+                format!("To free more, tick some {which}. You see every command before it runs.")
+            }
+            None => "You see every command before it runs.".into(),
+        });
         return out;
     }
     out.push(CardLine::from(""));

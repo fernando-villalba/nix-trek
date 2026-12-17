@@ -5375,3 +5375,26 @@ fn an_inspector_cut_short_leaves_no_blank_row_above_more() {
         }
     }
 }
+
+#[test]
+fn the_cleanup_card_offers_ticking_only_what_may_go() {
+    let a = cleanup_app();
+    let text = |tick| {
+        let mut p = trek_core::cleanup::Plan::default();
+        p.paths = vec![0];
+        p.open_shells_kept = true;
+        let lines = super::cleanup::card(&Theme::new(true, true), &p, tick, 200);
+        let words: Vec<String> = lines.iter().map(|l| l.line.to_string()).collect();
+        words.join("\n")
+    };
+    // Generation 0 is older and may go.
+    let tick = super::cleanup::tickable(&a.choices);
+    assert_eq!(tick, Some("older generations"));
+    assert!(text(tick).contains("To free more, tick some older generations"));
+    // None may: nothing to tick, so it isn't offered.
+    let kept: Vec<_> = a.choices.iter().filter(|c| !c.may_go()).cloned().collect();
+    assert_eq!(super::cleanup::tickable(&kept), None);
+    let none = text(None);
+    assert!(!none.contains("tick"), "{none}");
+    assert!(none.contains("You see every command"), "{none}");
+}

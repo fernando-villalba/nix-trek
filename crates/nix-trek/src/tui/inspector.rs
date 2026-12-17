@@ -138,7 +138,10 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
         }
         Some(Row::Link(Link::CleanNow)) => app
             .planned()
-            .map(|p| super::cleanup::card(&t, p, w))
+            .map(|p| {
+                let tick = super::cleanup::tickable(&app.choices);
+                super::cleanup::card(&t, p, tick, w)
+            })
             .unwrap_or_default(),
         Some(Row::Change(i, _)) => match app.change(*i) {
             Some(c) => super::update::change_card(&t, c, app.compared_labels(), w),
