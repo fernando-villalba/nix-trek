@@ -118,7 +118,7 @@ release, `cleanup --older-than 30d`, `paths --garbage --top 20`, and more.
 ```
 $ nix-trek compare 6 7
 system, from 6 to 7 (current)
-in all: 1.1 GiB → 1.1 GiB (+64.2 KiB)
+size with all it needs: 1.1 GiB → 1.1 GiB (+64.2 KiB)
 packages
   + cowsay-quiet  16.6 KiB
       1 more it needs, 46.9 KiB

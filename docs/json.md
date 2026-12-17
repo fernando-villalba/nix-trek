@@ -481,7 +481,9 @@ it would take.
 | `cost` | unless `--no-cost`; then `null` |
 | `cost_error` | why `cost` is `null` although it was asked for: it couldn't be worked out, or there is nothing to work out (your config wouldn't build, or gives what is running). The preview is still there. Otherwise `null` |
 | `cost.disk_bytes` | the download, unpacked |
-| `cost.after_cleanup_bytes` | about how much of that is left once old generations are deleted and cleaned up; `null` for `--rebuild` |
+| `cost.after_cleanup_bytes` | about how much more the store takes once old generations are deleted and cleaned up: what arrives, less the old versions only system generations kept. Worked out path by path from the new system when its preview is whole; else guessed from package names. What is built here counts as big as the same thing in the running system. `null` for `--rebuild` |
+| `cost.old_kept_bytes` | of the old versions it replaces, what other roots keep too, so they stay after a cleanup: why `after_cleanup_bytes` can be far more than the system grows. 0 for `--rebuild` |
+| `cost.old_kept_by` | which kinds of root those are, as `kept_by` names them |
 | `cost.sources` | what Nix would get from elsewhere than a cache, by name (a program's own download, source code to compile); its size isn't known until it's fetched, so `download_bytes` and `disk_bytes` leave it out |
 | `cost.compile` | what this machine would have to compile, since no cache has it ready-made |
 | `cost.written` | small files NixOS makes for this machine alone |
@@ -545,7 +547,12 @@ the new; `rebuilt_sizes` gives the same for each of `rebuilt_names`
 closures take in all. Names are as nix-trek splits them, which now and
 then groups a path otherwise than diff-closures (`cowsay-quiet` is a
 name of its own here). In an update's preview they're there unless
-`--no-cost`, and what would be built here counts 0 until it is.
+`--no-cost`; what would be built here counts as big as the same thing in
+the running system (its initrd, its kernel modules), or 0 when it has
+none, until it is built. Those it has none for are `unsized_built`, by
+name (an update from a channel builds nixpkgs' own source, 200 MiB and
+more); piped, a line of kind `unsized_built` each. The text says
+"size with all it needs: …, not counting some of what's built here".
 Piped, every change line ends with the two sizes, and a last line of kind
 `closure_bytes` has the totals before and after in the second and third
 columns.
@@ -827,8 +834,10 @@ move (name, when its commit was made before and after, kind `input`),
 what NixOS would newly warn about
 (`warning`) and why it wouldn't build (`problem`), each with its text
 first, a line of kind `other` when something would change that nix-trek
-can't name, and (unless `--no-cost`) the lines of kind `cost` (`download_bytes`
-and `disk_bytes`, the number in the third column) and the packages it
+can't name, and (unless `--no-cost`) the lines of kind `cost` (`download_bytes`,
+`disk_bytes`, `after_cleanup_bytes` when known, and `old_kept_bytes` with
+`old_kept_by` in the second column, comma-separated, when other roots keep
+old versions; the number in the third column) and the packages it
 would `compile` and the `source` it would fetch, by name. stderr says what it
 comes to (nothing would change, it wouldn't build, or something it can't
 name), names the files Git doesn't know and, as the screen does, says

@@ -820,6 +820,32 @@ definition of `environment.systemPackages`, the file it is in.
   is "same versions as now". Projects "can be built again", not "easily":
   a whole system build isn't quick. A project with one link is named by
   the link (`~/update-unstable`), not its folder (`~`).
+- **What an update takes for good, worked out path by path**
+  (2026-12-17). The unstable preview in the VM said "after cleanup: about
+  1.3 GiB more than now" over "in all: 1.1 GiB → 1.1 GiB (-43.2 MiB)",
+  which read as a contradiction. Two things were wrong. "In all" was the
+  system's size, not the store's growth, and what this machine builds
+  (its initrd, kernel modules, /etc) counted 0. And "after cleanup" was
+  the download unpacked, less old versions matched by name that only
+  system generations keep: it counted what is only needed for the
+  update, which a cleanup deletes, and said nothing of the 834 MiB of old
+  versions that bench, `~/trek-roots` and dev shells keep. Now, when the
+  preview has the new system whole (`cost::whole`), it is worked out
+  path by path: the new system's paths not here yet, less the running
+  system's it drops that only system generations keep; those other roots
+  keep stay, and an "old versions" line says how much and which kinds
+  keep them ("834 MiB stay (profiles, builds, dev shells)";
+  `old_kept_bytes`, `old_kept_by`). What is built here counts as big as
+  the same thing in the running system. The size line is "size with all
+  it needs" (a fact row in the app, with a card saying it isn't the
+  growth); what is built here with nothing like it running has no size
+  until it's built, so the line says "not counting some of what's built
+  here" (`unsized_built`: mostly small files NixOS writes, so no count,
+  which would alarm; but from a channel, nixpkgs' own source, 226 MiB).
+  Measured against the store, building that unstable system in the VM:
+  it grows by 954 MiB after a cleanup; the old way said 1.3 GiB, this
+  says 824 MiB; the system grows 129 MiB, which said −43 MiB and now
+  says −8 MiB, not counting that source.
 - **A profile it won't empty says how to remove it** (2026-12-17). The
   cleanup's card said "the current generation can't be deleted" of any
   profile, read as "impossible", though a profile of your own (`bench`,

@@ -21,6 +21,13 @@ pub struct Cost {
     /// About how much of that is still there once the old generations are
     /// deleted, and what it replaces with them. `None`: no telling.
     pub after_cleanup_bytes: Option<u64>,
+    /// Of the old versions it replaces, what roots other than system
+    /// generations keep too (a profile, a `result`), so deleting old
+    /// generations doesn't free them: why `after_cleanup_bytes` can be far
+    /// more than the system grows.
+    pub old_kept_bytes: u64,
+    /// Which kinds of root those are.
+    pub old_kept_by: Vec<Category>,
     pub downloads: usize,
     /// What Nix would get from elsewhere than a cache, by name: a
     /// program's own download, source code. Its size is known only once
@@ -50,6 +57,16 @@ pub struct Cost {
 }
 
 impl Cost {
+    /// "profiles, builds and dev shells": what keeps the old versions too.
+    pub fn old_kept_words(&self) -> String {
+        let words: Vec<&str> = self.old_kept_by.iter().map(|c| c.short()).collect();
+        match words.as_slice() {
+            [] => String::new(),
+            [one] => one.to_string(),
+            [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+        }
+    }
+
     /// Whether there is room for it, as far as is known.
     pub fn fits(&self) -> bool {
         self.free_bytes.is_none_or(|f| f > self.disk_bytes)
@@ -124,6 +141,7 @@ pub fn cost(
         return Err(e);
     }
     let plan = parse(&said);
+    let old = replaced(here, &plan.fetched);
     let recipe = |d: &String| std::fs::read_to_string(d).unwrap_or_default();
     let mut c = Cost {
         download_bytes: plan.download,
@@ -131,7 +149,15 @@ pub fn cost(
         downloads: plan.fetched.len(),
         // Your own edits add things far more than they replace them.
         after_cleanup_bytes: (target.kind != Kind::Rebuild)
-            .then(|| plan.unpacked.saturating_sub(replaced(here, &plan.fetched))),
+            .then(|| plan.unpacked.saturating_sub(old.freed)),
+        old_kept_bytes: match target.kind {
+            Kind::Rebuild => 0,
+            _ => old.kept,
+        },
+        old_kept_by: match target.kind {
+            Kind::Rebuild => vec![],
+            _ => old.kept_by.clone(),
+        },
         free_bytes: free("/nix/store"),
         ..Cost::default()
     };
@@ -144,7 +170,14 @@ pub fn cost(
         }
     }
     (c.dependencies, c.rebuilt_names) = arriving(here, &plan);
-    c.whole = preview.and_then(|p| whole(here, &plan, p));
+    let made_whole = preview.and_then(|p| whole(here, &plan, p));
+    // The new system known whole: what stays, path by path.
+    if let (Some((_, exact)), true) = (&made_whole, target.kind != Kind::Rebuild) {
+        c.after_cleanup_bytes = Some(exact.added.saturating_sub(exact.freed));
+        c.old_kept_bytes = exact.kept;
+        c.old_kept_by = exact.kept_by.clone();
+    }
+    c.whole = made_whole.map(|(p, _)| p);
     c.rebuilt = c.rebuilt_names.len();
     for v in [&mut c.compile, &mut c.sources] {
         v.sort();
@@ -163,7 +196,7 @@ fn whole(
     here: &Loaded,
     plan: &Plan,
     preview: &crate::update::Preview,
-) -> Option<crate::update::Preview> {
+) -> Option<(crate::update::Preview, Old)> {
     use crate::store::{RawPath, Snapshot};
     use std::collections::{BTreeMap, VecDeque};
     let s = &here.snapshot;
@@ -219,6 +252,16 @@ fn whole(
         });
     };
     local(running, &mut raw, &mut seen);
+    // What is built here has no size until it is: as big as the same thing
+    // in the running system (its initrd, its kernel modules, its /etc).
+    let mut like: BTreeMap<String, u64> = BTreeMap::new();
+    crate::graph::Marks::new(s.len()).reach(&s.refs, &[running], |v| {
+        let size = s.nar_size[v as usize];
+        let e = like.entry(unversioned(s.display_name(v))).or_default();
+        *e = (*e).max(size);
+    });
+    let guess = |b: &str| like.get(&unversioned(name_of(b))).copied();
+    let mut no_size: Vec<String> = Vec::new();
     let mut queue = VecDeque::from([top.clone()]);
     while let Some(b) = queue.pop_front() {
         if seen.contains(&b) {
@@ -230,7 +273,13 @@ fn whole(
         }
         let (size, refs) = match (fetched.get(&b), built.get(&b)) {
             (Some(f), _) => f.clone(),
-            (None, Some(r)) => (0, r.clone()),
+            (None, Some(r)) => {
+                let size = guess(&b);
+                if size.is_none() {
+                    no_size.push(printable(name_of(&b)));
+                }
+                (size.unwrap_or(0), r.clone())
+            }
             (None, None) => (0, vec![]),
         };
         seen.insert(b.clone());
@@ -248,7 +297,55 @@ fn whole(
     let (old, new) = (mini.lookup(s.base_name(running))?, mini.lookup(&top)?);
     let mut p = preview.clone();
     crate::compare::dependencies(&mini, old, new, &mut p);
-    Some(p)
+    no_size.sort();
+    p.unsized_built = no_size;
+    Some((p, stays(here, &mini, old, new)))
+}
+
+/// What the store gains for good: the new system's paths not here yet,
+/// less the running system's it drops that only system generations keep.
+/// Those it drops that other roots keep stay (checked in the VM against
+/// the store itself: 946 MiB said, 939 MiB so).
+fn stays(here: &Loaded, mini: &crate::store::Snapshot, old: u32, new: u32) -> Old {
+    let s = &here.snapshot;
+    let system = Category::SystemGenerations.bit();
+    let running = Category::RunningPrograms.bit();
+    let mut marks = crate::graph::Marks::new(mini.len());
+    let mut in_new = vec![false; mini.len()];
+    marks.reach(&mini.refs, &[new], |v| in_new[v as usize] = true);
+    let mut out = Old::default();
+    let mut others = 0;
+    for v in 0..mini.len() as u32 {
+        if in_new[v as usize] && s.lookup(mini.base_name(v)).is_none() {
+            out.added += mini.nar_size[v as usize];
+        }
+    }
+    marks.reach(&mini.refs, &[old], |v| {
+        if in_new[v as usize] {
+            return;
+        }
+        let Some(p) = s.lookup(mini.base_name(v)) else {
+            return;
+        };
+        let mask = here.analysis.mask[p as usize] & !running;
+        let size = s.nar_size[p as usize];
+        match mask & !system {
+            0 => out.freed += size,
+            more => {
+                out.kept += size;
+                others |= more;
+            }
+        }
+    });
+    out.kept_by = kinds(others);
+    out
+}
+
+fn kinds(mask: u8) -> Vec<Category> {
+    Category::ALL
+        .into_iter()
+        .filter(|c| mask & c.bit() != 0)
+        .collect()
 }
 
 /// A recipe's outputs (name, path), and the store paths it names, but for
@@ -621,9 +718,21 @@ fn what_kind(recipe: &str) -> Work {
     }
 }
 
-/// What the new versions stand in for: the same things, in other versions,
-/// that only system generations keep.
-fn replaced(here: &Loaded, fetched: &[String]) -> u64 {
+/// The old versions the new ones stand in for: the same things, in other
+/// versions, that system generations keep.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Old {
+    /// What arrives that isn't here yet (only when the new system is known
+    /// whole).
+    added: u64,
+    /// What only system generations keep: freed once the old ones go.
+    freed: u64,
+    /// What other roots keep too, which stays.
+    kept: u64,
+    kept_by: Vec<Category>,
+}
+
+fn replaced(here: &Loaded, fetched: &[String]) -> Old {
     let new: BTreeSet<String> = fetched
         .iter()
         .map(|p| unversioned(name_of(base(p))))
@@ -631,12 +740,28 @@ fn replaced(here: &Loaded, fetched: &[String]) -> u64 {
     let system = Category::SystemGenerations.bit();
     let running = Category::RunningPrograms.bit();
     let s = &here.snapshot;
-    (0..s.len() as u32)
+    let mut old = Old::default();
+    let mut others = 0;
+    for p in 0..s.len() as u32 {
         // Programs exit; at the latest when it restarts.
-        .filter(|&p| here.analysis.mask[p as usize] & !running == system)
-        .filter(|&p| !s.is_derivation(p) && new.contains(&unversioned(s.display_name(p))))
-        .map(|p| s.nar_size[p as usize])
-        .sum()
+        let mask = here.analysis.mask[p as usize] & !running;
+        if mask & system == 0
+            || s.is_derivation(p)
+            || !new.contains(&unversioned(s.display_name(p)))
+        {
+            continue;
+        }
+        let size = s.nar_size[p as usize];
+        match mask == system {
+            true => old.freed += size,
+            false => {
+                old.kept += size;
+                others |= mask & !system;
+            }
+        }
+    }
+    old.kept_by = kinds(others);
+    old
 }
 
 /// `gcc-14.3.0-lib` → `gcc--lib`: which part of which package.
@@ -780,6 +905,60 @@ mod tests {
     }
 
     #[test]
+    fn what_stays_is_worked_out_path_by_path() {
+        use crate::store::{RawPath, Snapshot};
+        let raw = |c: char, n: &str, size, refs: &[(char, &str)]| RawPath {
+            came_from: Default::default(),
+            name: format!("{}-{n}", c.to_string().repeat(32)),
+            nar_size: size,
+            registration_time: 0,
+            deriver: None,
+            references: refs
+                .iter()
+                .map(|&(c, n)| format!("{}-{n}", c.to_string().repeat(32)))
+                .collect(),
+        };
+        // The fixture runs nixos-system-2 (glibc, firefox 146); the new one
+        // keeps glibc and brings firefox 147.
+        let l = crate::fixture::loaded();
+        let mini = Snapshot::from_raw(
+            vec![
+                raw(
+                    'b',
+                    "nixos-system-2",
+                    10_000,
+                    &[('g', "glibc-2.40"), ('n', "firefox-146.0")],
+                ),
+                raw('n', "firefox-146.0", 260_000_000, &[('g', "glibc-2.40")]),
+                raw('g', "glibc-2.40", 30_000_000, &[]),
+                raw(
+                    'z',
+                    "nixos-system-3",
+                    10_000,
+                    &[('g', "glibc-2.40"), ('y', "firefox-147.0")],
+                ),
+                raw('y', "firefox-147.0", 270_000_000, &[('g', "glibc-2.40")]),
+            ],
+            &[],
+        );
+        let at = |n: &str| {
+            (0..mini.len() as u32)
+                .find(|&v| mini.display_name(v) == n)
+                .unwrap()
+        };
+        let out = stays(&l, &mini, at("nixos-system-2"), at("nixos-system-3"));
+        // Arrives: the new system and firefox 147; glibc is here already.
+        assert_eq!(out.added, 270_010_000);
+        // The old system and firefox 146 only system generations keep.
+        assert_eq!((out.freed, out.kept), (260_010_000, 0));
+        // Unless a `result` keeps firefox 146 too: then it stays.
+        let l = crate::fixture::with_firefox_kept_by_a_result();
+        let out = stays(&l, &mini, at("nixos-system-2"), at("nixos-system-3"));
+        assert_eq!((out.freed, out.kept), (10_000, 260_000_000));
+        assert_eq!(out.kept_by, [Category::BuildResults]);
+    }
+
+    #[test]
     fn new_versions_stand_in_for_old_ones() {
         let l = crate::fixture::loaded();
         let size = |n: &str| {
@@ -793,8 +972,18 @@ mod tests {
         // Both old ones, in two system generations.
         let both = size("firefox-146.0") + size("firefox-145.0");
         assert!(both > 0);
-        assert_eq!(replaced(&l, &new("firefox-147.0")), both);
-        assert_eq!(replaced(&l, &new("firefox-147.0-man")), 0);
+        assert_eq!(replaced(&l, &new("firefox-147.0")).freed, both);
+        assert_eq!(replaced(&l, &new("firefox-147.0-man")), Old::default());
+        // An old version a `result` keeps too stays.
+        let l = crate::fixture::with_old_generation_and_a_result();
+        let old = replaced(&l, &new("python3-3.14.0"));
+        let python = {
+            let s = &l.snapshot;
+            let p = (0..s.len() as u32).find(|&p| s.display_name(p) == "python3-3.13.12");
+            s.nar_size[p.unwrap() as usize]
+        };
+        assert_eq!((old.freed, old.kept), (0, python));
+        assert_eq!(old.kept_by, [Category::BuildResults]);
         assert_eq!(unversioned("gcc-14.3.0-lib"), unversioned("gcc-16.2.0-lib"));
         assert_ne!(unversioned("gcc-14.3.0-lib"), unversioned("gcc-14.3.0"));
     }

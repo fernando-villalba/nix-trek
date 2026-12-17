@@ -769,6 +769,18 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
             if let Some(c) = &doc.cost {
                 let _ = writeln!(o, "download_bytes\t\t{}\tcost", c.download_bytes);
                 let _ = writeln!(o, "disk_bytes\t\t{}\tcost", c.disk_bytes);
+                if let Some(a) = c.after_cleanup_bytes {
+                    let _ = writeln!(o, "after_cleanup_bytes\t\t{a}\tcost");
+                }
+                if c.old_kept_bytes > 0 {
+                    let by: Vec<String> = c.old_kept_by.iter().map(col).collect();
+                    let _ = writeln!(
+                        o,
+                        "old_kept_bytes\t{}\t{}\tcost",
+                        by.join(","),
+                        c.old_kept_bytes
+                    );
+                }
                 for n in &c.compile {
                     let _ = writeln!(o, "{n}\t\t\tcompile");
                 }
@@ -792,6 +804,9 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
             );
             let (b, a) = (preview.closure_bytes_before, preview.closure_bytes_after);
             plain_closure(&mut o, b, a);
+            for n in &preview.unsized_built {
+                let _ = writeln!(o, "{}\t\t\tunsized_built", one_line(n));
+            }
         }
         return o;
     }
@@ -858,6 +873,14 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
             after.unwrap_or_default(),
             free.unwrap_or_default()
         );
+        if c.old_kept_bytes > 0 && c.after_cleanup_bytes.is_some_and(|a| a < c.disk_bytes) {
+            let s = format!(
+                "{} of the old versions stay: {} keep them too",
+                bytes(c.old_kept_bytes),
+                c.old_kept_words()
+            );
+            let _ = writeln!(o, "{}", p.paint(Token::Muted, s));
+        }
         if !c.sources.is_empty() {
             let n = plural(c.sources.len() as u64, "file", "files");
             let s = format!(
@@ -905,8 +928,9 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
             );
         }
     }
-    let (b, a) = (preview.closure_bytes_before, preview.closure_bytes_after);
-    closure_total(&mut o, p, b, a);
+    if let Some(s) = preview.closure_words() {
+        let _ = writeln!(o, "{}", p.paint(Token::Muted, s));
+    }
     let w = preview.changes.iter().map(|c| c.name.width()).max();
     let w = w.unwrap_or(0).min(32);
     for (yours, title) in [

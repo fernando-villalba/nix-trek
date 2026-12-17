@@ -1888,7 +1888,7 @@ mod tests {
         assert!(a.update.check.is_some());
         answer(
             &mut a,
-            update::Answer::Preview(name, Ok(trek_core::update::Preview::default())),
+            update::Answer::preview(name, Ok(trek_core::update::Preview::default())),
         );
         assert!(!a.update.busy() && a.update.check.is_none());
         // Back on the page, it offers to look, as if for the first time.
@@ -1906,7 +1906,7 @@ mod tests {
         // What arrives while you look stays on screen.
         answer(
             &mut a,
-            update::Answer::Preview(name, Ok(trek_core::update::Preview::default())),
+            update::Answer::preview(name, Ok(trek_core::update::Preview::default())),
         );
         assert!(a.update.check.is_some() && a.update.target().is_some());
         // Opened again, the page looks for updates again.
@@ -2028,7 +2028,7 @@ mod tests {
             warnings: vec!["'services.foo' has been renamed".into()],
             ..Preview::default()
         };
-        let done = update::Answer::Preview("nixos-25.11".into(), Ok(p));
+        let done = update::Answer::preview("nixos-25.11".into(), Ok(p));
         answer(&mut a, done);
         // Its card says it can be undone.
         let targets = a.update.targets();
@@ -2111,7 +2111,7 @@ mod tests {
         });
         assert!(said.clone().any(|s| s.ends_with("git add new.nix")));
         assert!(said.clone().any(|s| s.ends_with("git add 'my host.nix'")));
-        answer(&mut a, update::Answer::Preview("rebuild".into(), Ok(p)));
+        answer(&mut a, update::Answer::preview("rebuild".into(), Ok(p)));
         let s = render(&mut a, 137, 41);
         for want in [
             "new.nix: Git doesn't know this file",
@@ -2143,6 +2143,8 @@ mod tests {
             disk_bytes: 3 << 30,
             downloads: 2,
             after_cleanup_bytes: Some(1 << 29),
+            old_kept_bytes: 3 << 20,
+            old_kept_by: vec![trek_core::roots::Category::BuildResults],
             sources: vec!["VSCode_1.106.2_linux-x64.tar.gz".into()],
             compile: vec!["cuda-12".into()],
             written: 9,
@@ -2170,13 +2172,14 @@ mod tests {
         let asked = a.update.cost_asked();
         answer(
             &mut a,
-            update::Answer::Cost("rebuild".into(), asked, Ok(c.clone())),
+            update::Answer::cost("rebuild".into(), asked, Ok(c.clone())),
         );
         let s = render(&mut a, 137, 41);
         for want in [
             "download       5.0 MiB and 1 file from elsewhere",
             "disk space     3.0 GiB at first",
             "after cleanup  about 512 MiB more than now",
+            "old versions   3.0 MiB stay (builds)",
             "free now       1.0 GiB",
             "to compile     1 package",
             "▲ There isn't room for it",
@@ -2198,7 +2201,7 @@ mod tests {
             }),
             ..Preview::default()
         };
-        answer(&mut a, update::Answer::Preview("rebuild".into(), Ok(p)));
+        answer(&mut a, update::Answer::preview("rebuild".into(), Ok(p)));
         let s = render(&mut a, 137, 41);
         assert!(s.contains("nothing to rebuild"), "{s}");
     }
@@ -2301,7 +2304,7 @@ mod tests {
         press(&mut a, KeyCode::Enter);
         answer(
             &mut a,
-            update::Answer::Preview("rebuild".into(), Ok(p.clone())),
+            update::Answer::preview("rebuild".into(), Ok(p.clone())),
         );
         // Worked out unasked, once the changes are listed.
         assert!(a.update.busy());
@@ -2309,14 +2312,14 @@ mod tests {
         // Edited, and read again while the cost is worked out.
         press(&mut a, KeyCode::Home);
         press(&mut a, KeyCode::Enter);
-        answer(&mut a, update::Answer::Preview("rebuild".into(), Ok(p)));
+        answer(&mut a, update::Answer::preview("rebuild".into(), Ok(p)));
         let old = trek_core::cost::Cost {
             compile: vec!["cuda-12".into()],
             ..Default::default()
         };
         answer(
             &mut a,
-            update::Answer::Cost("rebuild".into(), asked, Ok(old)),
+            update::Answer::cost("rebuild".into(), asked, Ok(old)),
         );
         let s = render(&mut a, 137, 41);
         assert!(!s.contains("cuda-12"), "{s}");
@@ -2414,7 +2417,7 @@ mod tests {
         press(&mut a, KeyCode::Enter);
         answer(
             &mut a,
-            update::Answer::Preview("your flake updated".into(), Ok(p)),
+            update::Answer::preview("your flake updated".into(), Ok(p)),
         );
         let s = render(&mut a, 137, 41);
         for want in [
@@ -2465,7 +2468,7 @@ mod tests {
         let broken = rebuild(None, &["my assertion"]);
         answer(
             &mut a,
-            update::Answer::Preview("rebuild".into(), Ok(broken)),
+            update::Answer::preview("rebuild".into(), Ok(broken)),
         );
         let s = render(&mut a, 80, 24);
         assert!(s.contains("your config edits   ▲ wouldn't build ↓"), "{s}");
@@ -2483,7 +2486,7 @@ mod tests {
         press(&mut a, KeyCode::Home);
         press(&mut a, KeyCode::Enter);
         let err = Err("undefined variable 'foo'".to_string());
-        answer(&mut a, update::Answer::Preview("rebuild".into(), err));
+        answer(&mut a, update::Answer::preview("rebuild".into(), err));
         let s = render(&mut a, 80, 24);
         assert!(
             s.contains("your config edits   ▲ couldn't read it ↓"),
@@ -2493,7 +2496,7 @@ mod tests {
         press(&mut a, KeyCode::Home);
         press(&mut a, KeyCode::Enter);
         let group = rebuild(Some(false), &[]);
-        answer(&mut a, update::Answer::Preview("rebuild".into(), Ok(group)));
+        answer(&mut a, update::Answer::preview("rebuild".into(), Ok(group)));
         let s = render(&mut a, 60, 16);
         assert!(s.contains("something changes ↓"), "{s}");
         // Its card says so in a sentence, not as nothing at all.

@@ -194,9 +194,22 @@ impl Update {
 
 pub enum Answer {
     /// The target, by name, and which question it answers.
-    Cost(String, u64, Result<Cost, String>),
+    /// Boxed, as is a preview: much bigger than a check.
+    Cost(String, u64, Box<Result<Cost, String>>),
     Check(Result<Check, String>),
-    Preview(String, Result<Preview, String>),
+    Preview(String, Box<Result<Preview, String>>),
+}
+
+impl Answer {
+    /// A target's preview, boxed.
+    pub fn preview(name: String, r: Result<Preview, String>) -> Answer {
+        Answer::Preview(name, Box::new(r))
+    }
+
+    /// What a target costs, boxed.
+    pub fn cost(name: String, asked: u64, r: Result<Cost, String>) -> Answer {
+        Answer::Cost(name, asked, Box::new(r))
+    }
 }
 
 impl App {
@@ -292,7 +305,7 @@ impl App {
         self.update.progress = Some(progress.clone());
         std::thread::spawn(move || {
             let r = update::preview_with(&config, &check, &target, &progress);
-            let _ = tx.send(Msg::Update(round, Box::new(Answer::Preview(name, r))));
+            let _ = tx.send(Msg::Update(round, Box::new(Answer::preview(name, r))));
         });
     }
 
@@ -347,7 +360,7 @@ impl App {
                 &here,
                 preview.as_ref(),
             );
-            let _ = tx.send(Msg::Update(round, Box::new(Answer::Cost(name, asked, r))));
+            let _ = tx.send(Msg::Update(round, Box::new(Answer::cost(name, asked, r))));
         });
     }
 
@@ -370,13 +383,13 @@ impl App {
                     return;
                 }
                 self.update.costing = None;
-                self.update.costs.push((name, c));
+                self.update.costs.push((name, *c));
             }
             Answer::Preview(name, p) => {
                 // What it costs may be something else now.
                 self.update.costs.retain(|c| c.0 != name);
                 self.update.reading = None;
-                self.update.read.push((name, p));
+                self.update.read.push((name, *p));
             }
         }
         if self.update.shown.is_some() {
@@ -515,6 +528,21 @@ fn costs(u: &Update, p: &Preview) -> Vec<Row> {
                         _ => format!("about {} more than now", bytes(a)),
                     },
                 );
+                // Why that can be far more than the system grows.
+                if c.old_kept_bytes > 0 {
+                    fact(
+                        "old versions",
+                        format!(
+                            "{} stay ({})",
+                            bytes(c.old_kept_bytes),
+                            c.old_kept_by
+                                .iter()
+                                .map(|k| k.short())
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        ),
+                    );
+                }
             }
             // Only when it's getting tight.
             if let Some(f) = c.free_bytes.filter(|f| *f < c.disk_bytes * 2) {
@@ -564,8 +592,17 @@ pub fn fact_card(t: &Theme, label: &str, value: &str, w: usize) -> Vec<CardLine<
             "Anything you have already isn't counted, and what you could clean up now makes no difference to it.",
         ],
         "after cleanup" => &[
-            "About how much of that would be left once you delete your old generations and clean up (x). The old versions go then, and you can't go back to them any more.",
-            "It's a guess from the names of packages, and often less: some of what is downloaded is only needed for the update itself.",
+            "About how much more the store would take once you delete your old generations and clean up (x): what arrives, less the old versions that go then. You can't go back to them any more.",
+            "What is only needed for the update itself goes too. What this machine builds has no size until it's built, so it's guessed from the same thing in your system now.",
+        ],
+        "old versions" => &[
+            "Old versions the update replaces that other roots keep too: a profile, a build's link, a dev shell. Deleting old generations doesn't free them, so the store grows by more than the system does.",
+            "The space page shows what keeps them; removing those roots frees them.",
+        ],
+        "size" => &[
+            "What the system takes with everything it needs, now and after the update, as `nix store diff-closures` adds it up.",
+            "Not how much the store grows: the old versions stay until a cleanup, and longer while other roots keep them. \"after cleanup\" says how much.",
+            "What this machine would build has no size until it's built: it counts as big as the same thing in your system now, or isn't counted when there's nothing like it (an update from a channel builds nixpkgs' own source, 200 MiB and more).",
         ],
         "free now" => &["Room left on the disk your store is on."],
         _ => &[
@@ -765,9 +802,21 @@ pub fn changes_and(
     if rebuild.is_some_and(|r| r.applied == Some(true)) {
         return rows;
     }
-    // What the closures take in all, as diff-closures would sum it.
-    if let Some(s) = p.closure_words() {
-        rows.push(Row::Note(s));
+    // What the system takes with all it needs, as diff-closures would
+    // sum it: a fact of its own, not to be read as what the store gains.
+    // Between two generations that are both here, a line says it.
+    match past {
+        true => rows.extend(p.closure_words().map(Row::Note)),
+        false => {
+            let resized = p.closure_bytes_before.zip(p.closure_bytes_after);
+            if let Some((b, a)) = resized {
+                rows.push(Row::Fact("size", trek_core::format::resized(b, a)));
+                // Under the number, where a narrow window keeps it whole.
+                if let Some(s) = p.size_leaves_out() {
+                    rows.push(Row::Note(format!("{:15}{s}", "")));
+                }
+            }
+        }
     }
     // Your packages first, then everything else; each in order of name.
     let n = p.changes.len();

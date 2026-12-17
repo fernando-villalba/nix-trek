@@ -113,6 +113,11 @@ pub fn with_two_profiles() -> Loaded {
     ])
 }
 
+/// The running system's firefox (146) also kept by a `result`.
+pub fn with_firefox_kept_by_a_result() -> Loaded {
+    with_roots(vec![root("/home/alice/ff/result", 'n', "firefox-146.0")])
+}
+
 /// A profile of yours besides your default one, `bench`, at two
 /// generations; the one in use (gcc) is also kept by a `result`.
 pub fn with_a_profile_of_its_own() -> Loaded {

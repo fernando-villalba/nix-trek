@@ -267,15 +267,23 @@ pub struct Preview {
     pub closure_bytes_after: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub closure_delta_bytes: Option<i64>,
+    /// What would be built here with nothing like it in the running system,
+    /// by name: its size is known only once it's built, so
+    /// `closure_bytes_after` counts it 0 (an update from a channel builds
+    /// nixpkgs' own source, 200 MiB and more).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unsized_built: Vec<String>,
     /// For a flake updated: the inputs that would move, by name.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub inputs: Vec<Moved>,
 }
 
-/// "in all: 2.1 GiB → 2.2 GiB (+84 MiB)", when both are known.
+/// "size with all it needs: 2.1 GiB → 2.2 GiB (+84 MiB)", when both are
+/// known: what the system takes, not how much the store grows ("in all"
+/// read as that, beside an update's "after cleanup").
 pub fn closure_words(before: Option<u64>, after: Option<u64>) -> Option<String> {
     Some(format!(
-        "in all: {}",
+        "size with all it needs: {}",
         crate::format::resized(before?, after?)
     ))
 }
@@ -401,10 +409,26 @@ impl Preview {
         self.rebuilt_sizes.iter().find(|s| s.name == name)
     }
 
-    /// "in all: 2.1 GiB → 2.2 GiB (+84 MiB)": what the closures take, where
+    /// "size with all it needs: 2.1 GiB → 2.2 GiB (+84 MiB)": what the closures take, where
     /// both are known.
     pub fn closure_words(&self) -> Option<String> {
-        closure_words(self.closure_bytes_before, self.closure_bytes_after)
+        Some(format!("size with all it needs: {}", self.size_value()?))
+    }
+
+    /// "2.1 GiB → 2.2 GiB (+84 MiB)", and what it leaves out: what would be
+    /// built here, whose size isn't known yet.
+    pub fn size_value(&self) -> Option<String> {
+        let resized = crate::format::resized(self.closure_bytes_before?, self.closure_bytes_after?);
+        Some(match self.size_leaves_out() {
+            None => resized,
+            Some(s) => format!("{resized}, {s}"),
+        })
+    }
+
+    /// What the size leaves out, when it does. Mostly small files NixOS
+    /// writes, so no count: it would alarm.
+    pub fn size_leaves_out(&self) -> Option<&'static str> {
+        (!self.unsized_built.is_empty()).then_some("not counting some of what's built here")
     }
 
     /// How to say that the config wouldn't build, as a heading over
@@ -1487,6 +1511,27 @@ pub(crate) fn days_from(s: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_size_says_it_is_not_the_growth_and_what_it_leaves_out() {
+        let mut p = Preview {
+            closure_bytes_before: Some(2 << 30),
+            closure_bytes_after: Some(2 << 30),
+            ..Preview::default()
+        };
+        let s = p.closure_words().unwrap();
+        assert!(
+            s.starts_with("size with all it needs: 2.0 GiB → 2.0 GiB"),
+            "{s}"
+        );
+        assert!(!s.contains("not counting"), "{s}");
+        p.unsized_built = vec!["nixos-27.05pre1143173.0e38b80e8995".into()];
+        let s = p.size_value().unwrap();
+        assert!(
+            s.ends_with(", not counting some of what's built here"),
+            "{s}"
+        );
+    }
 
     #[test]
     fn a_package_whose_insides_changed_says_through_what() {
