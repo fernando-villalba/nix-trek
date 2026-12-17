@@ -908,7 +908,7 @@ definition of `environment.systemPackages`, the file it is in.
   says "nix-trek won't delete the generation in use: that removes the
   whole profile. If nothing uses it any more, c shows how", and `c`, the
   CLI's cleanup text and the JSON (`profiles[].remove_by_hand`) give the
-  command: Nix's own `nix-env -p … --delete-generations old`, then `rm`
+  command: Nix's own `nix profile wipe-history --profile …`, then `rm`
   of the profile's link and its current generation's, each named, never
   a glob (`bench-*-link` would take what you may want to keep). Nix has
   no command that removes a profile. Other roots at the same path are

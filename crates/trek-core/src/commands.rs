@@ -1578,9 +1578,11 @@ pub fn remove_profile(l: &crate::load::Loaded, profile: &crate::history::Profile
         return None;
     }
     let p = quote(&profile.path);
+    let sys = &l.system;
     let mut command = String::new();
     if profile.generations.len() > 1 {
-        command.push_str(&format!("nix-env -p {p} --delete-generations old && "));
+        let nix = nix_flakes(sys);
+        command.push_str(&format!("{nix} profile wipe-history --profile {p} && "));
     }
     command.push_str(&format!("rm {p} {}", quote(&root.link)));
     let mut what = "Removes the whole profile: first every generation but the one in use, with \
@@ -1597,13 +1599,12 @@ pub fn remove_profile(l: &crate::load::Loaded, profile: &crate::history::Profile
         "the profile's link and its generation's; never a folder",
     )];
     if profile.generations.len() > 1 {
-        parts.insert(
-            0,
-            part(
-                "--delete-generations old",
-                "every generation but the one in use",
-            ),
-        );
+        let mut first = flakes_part(sys);
+        first.push(part(
+            "profile wipe-history",
+            "deletes every generation but the one in use",
+        ));
+        parts.splice(0..0, first);
     }
     Some(Shown {
         changes: Some("removes this profile and everything installed in it"),
@@ -2578,7 +2579,7 @@ mod tests {
         assert_eq!(
             s.command.as_deref(),
             Some(
-                format!("nix-env -p {at}/bench --delete-generations old && rm {at}/bench {at}/bench-2-link")
+                format!("nix profile wipe-history --profile {at}/bench && rm {at}/bench {at}/bench-2-link")
                     .as_str()
             )
         );
@@ -2590,6 +2591,18 @@ mod tests {
         // Never your default profile, nor the system.
         assert!(remove_profile(&l, named("/profile")).is_none());
         assert!(remove_profile(&l, named("/system")).is_none());
+        let mut off = crate::fixture::with_a_profile_of_its_own();
+        off.system.flakes_enabled = false;
+        let c = remove_profile(&off, named("/bench"))
+            .unwrap()
+            .command
+            .unwrap();
+        assert!(
+            c.starts_with(
+                "nix --extra-experimental-features 'nix-command flakes' profile wipe-history"
+            ),
+            "{c}"
+        );
     }
 
     #[test]
