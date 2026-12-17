@@ -6,10 +6,11 @@ result-*
 # macOS
 .DS_Store
 
-# Claude Code's per-person files (CLAUDE.md and shared settings stay)
-.claude/settings.local.json
-.claude/worktrees/
-.claude/*.lock
+# Claude Code's folder: only the project's skills are shared. Everything
+# else in it (settings, worktrees, locks, whatever a later version adds)
+# stays on this machine.
+.claude/*
+!.claude/skills/
 /.shots-tmp/
 /.frames/
 /.demo-work/
