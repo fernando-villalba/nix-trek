@@ -1805,6 +1805,27 @@ pub fn installed(doc: &report::InstalledDoc, p: &Painter, plain: bool) -> String
                 );
             }
         }
+        // What the config brings, then what the groups hide.
+        let c = &doc.config_cost;
+        for a in &c.asks {
+            let _ = writeln!(
+                o,
+                "config_cost\t{}\t{}\t{}\t{}",
+                a.file,
+                a.setting.as_deref().unwrap_or_default(),
+                a.bytes,
+                a.packages.join(",")
+            );
+        }
+        if !c.asks.is_empty() {
+            let _ = writeln!(o, "nixos_cost\t\t\t{}\t{}", c.nixos_bytes, c.nixos_packages);
+        }
+        for n in &doc.worth_knowing.versions {
+            let _ = writeln!(o, "several_versions\t{n}");
+        }
+        for n in &doc.worth_knowing.places {
+            let _ = writeln!(o, "several_places\t{n}");
+        }
         return o;
     }
     let all = || doc.groups.iter().flat_map(|g| &g.packages);
@@ -1847,6 +1868,74 @@ pub fn installed(doc: &report::InstalledDoc, p: &Painter, plain: bool) -> String
     }
     if doc.groups.is_empty() {
         let _ = writeln!(o, "nothing is installed: no profile or system was found");
+    }
+    // What your config brings onto the disk, by what asks for it.
+    let c = &doc.config_cost;
+    if !c.asks.is_empty() {
+        let files = c.by_file();
+        let nixos = "NixOS by itself";
+        let w = files
+            .iter()
+            .flat_map(|f| {
+                let settings = f.settings.iter().filter_map(|a| a.setting.as_ref());
+                std::iter::once(f.file.width()).chain(settings.map(|s| s.width() + 2))
+            })
+            .chain([nixos.width()])
+            .max()
+            .unwrap_or(0)
+            .min(40);
+        let _ = writeln!(
+            o,
+            "\n{}",
+            p.paint(Token::Heading, "what your config brings")
+        );
+        let count = |n: usize| plural(n as u64, "package", "packages");
+        for f in &files {
+            let listed: usize = c
+                .asks
+                .iter()
+                .filter(|a| a.file == f.file)
+                .map(|a| a.packages.len())
+                .sum();
+            let _ = writeln!(
+                o,
+                "  {}  {}  {}",
+                pad(&ellipsize(f.file, w), w),
+                rpad(&bytes(f.bytes), 9),
+                p.paint(Token::Muted, count(listed))
+            );
+            for a in &f.settings {
+                let name = format!("  {}", a.setting.as_deref().unwrap_or_default());
+                let _ = writeln!(
+                    o,
+                    "  {}  {}  {}",
+                    pad(&ellipsize(&name, w), w),
+                    rpad(&bytes(a.bytes), 9),
+                    p.paint(Token::Muted, count(a.packages.len()))
+                );
+            }
+        }
+        let _ = writeln!(
+            o,
+            "  {}  {}  {}",
+            p.paint(Token::Muted, pad(nixos, w)),
+            rpad(&bytes(c.nixos_bytes), 9),
+            p.paint(Token::Muted, count(c.nixos_packages))
+        );
+    }
+    let k = &doc.worth_knowing;
+    for (names, what) in [
+        (&k.versions, "in more than one version"),
+        (&k.places, "installed in more than one place"),
+    ] {
+        if !names.is_empty() {
+            let _ = writeln!(
+                o,
+                "{} {what}: {}",
+                p.paint(Token::Muted, names.len().to_string()),
+                names.join(", ")
+            );
+        }
     }
     o
 }
@@ -2841,6 +2930,36 @@ mod tests {
         assert!(s.contains("takes up"), "{s}");
         let line = s.lines().find(|l| l.contains(&name)).unwrap();
         assert!(line.contains(&takes), "{line}");
+        // What the config brings, and what the groups hide: as on home.
+        doc.config_cost.asks = vec![trek_core::installed::Asks {
+            file: "configuration.nix".into(),
+            setting: Some("documentation.man.enable".into()),
+            packages: vec!["man-db".into()],
+            bytes: 13 << 20,
+        }];
+        doc.config_cost.nixos_bytes = 300 << 20;
+        doc.worth_knowing.versions = vec!["fuse".into()];
+        let s = installed(&doc, &p, false);
+        assert!(s.contains("what your config brings"), "{s}");
+        let line = s
+            .lines()
+            .find(|l| l.contains("documentation.man.enable"))
+            .unwrap();
+        assert!(
+            line.contains("13.0 MiB") && line.contains("1 package"),
+            "{line}"
+        );
+        assert!(s.contains("NixOS by itself"), "{s}");
+        assert!(s.contains("1 in more than one version: fuse"), "{s}");
+        let piped = installed(&doc, &p, true);
+        assert!(
+            piped.contains(
+                "config_cost\tconfiguration.nix\tdocumentation.man.enable\t13631488\tman-db"
+            ),
+            "{piped}"
+        );
+        assert!(piped.contains("nixos_cost\t\t\t314572800\t0"), "{piped}");
+        assert!(piped.contains("several_versions\tfuse"), "{piped}");
     }
 
     #[test]

@@ -167,6 +167,20 @@ impl App {
     /// On the config page: reads it, at once.
     pub(super) fn want_settings(&mut self) {
         let free = self.config.is_some();
+        // Home's config panel counts the settings of what an earlier run
+        // read: a file, no Nix. It never starts a reading itself.
+        if self.tab == Tab::Home {
+            let c = &self.yours;
+            if c.read.is_none()
+                && c.tried.is_none()
+                && !self.offline
+                && let Some((k, at)) = self.config.as_ref().and_then(trek_core::config::kept)
+            {
+                self.yours.read = Some(Arc::new(k));
+                self.yours.kept_at = Some(at);
+            }
+            return;
+        }
         if self.tab != Tab::Config {
             return;
         }

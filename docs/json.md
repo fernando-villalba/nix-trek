@@ -388,6 +388,10 @@ has Nix evaluate your config (a few seconds, nothing is built);
 | `packages[].bytes` | all its own paths, manuals included; not what it needs |
 | `packages[].takes_bytes` | with what only it needs: what the system would be rid of without it |
 | `origin.kind` | `listed` (`file`), `switch` (`option`, `file`: it may have turned on the module by way of another), `profile` (`what`), `module` (`file`) or `nixos` (`module`); absent when not known |
+| `config_cost.asks[]` | what your config brings onto the disk, by what asks for it: `file`, `setting` (`null` for what the file lists, else the option that switches packages on), the `packages` and their `bytes` with what only they need (each package's `takes_bytes`, added up). Biggest file first, its list before its settings. Empty when the config wasn't read |
+| `config_cost.nixos_bytes`, `nixos_packages` | what NixOS adds by itself, the same way, to measure the rest by |
+| `worth_knowing.versions` | packages installed in more than one version, by name |
+| `worth_knowing.places` | packages in more than one place of your own (your config, your profiles, a user's packages); what NixOS brings anyway doesn't count |
 
 Use `kind`, not `title`: titles may be reworded.
 
@@ -813,7 +817,11 @@ what it frees alone, its recipes (`recipes_bytes`).
 `nix-trek installed` piped: group kind, then the package's fields in the
 JSON's order: name, version, path, bytes (its own paths), takes_bytes
 (with what only it needs: what the app and the text show under "takes
-up"), and where it comes from.
+up"), and where it comes from. Then a `config_cost` line for each of
+`config_cost.asks` (file, setting or empty, bytes, packages by comma), a
+`nixos_cost` line (bytes and package count in the fourth and fifth
+columns), and a `several_versions` or `several_places` line for each name
+in `worth_knowing`.
 
 `nix-trek find` piped: `store`, name, path; or `nixpkgs`, name to install
 it by, version, the command that matched, description.

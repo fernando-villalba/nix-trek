@@ -2428,6 +2428,12 @@ pub struct InstalledDoc {
     pub generated_at: u64,
     pub config: ConfigRead,
     pub groups: Vec<InstalledGroup>,
+    /// What your config brings onto the disk, by the file or setting that
+    /// asks for it, against what NixOS adds by itself.
+    pub config_cost: crate::installed::ConfigCost,
+    /// What the groups hide: packages in more than one version, and those
+    /// in more than one place of your own.
+    pub worth_knowing: crate::installed::Notable,
 }
 
 /// Whether the system config was read, to say who asked for what.
@@ -2473,7 +2479,10 @@ pub fn installed_doc(
     config: Option<&Result<crate::installed::Origins, String>>,
 ) -> InstalledDoc {
     let origins = config.and_then(|c| c.as_ref().ok());
+    let places = crate::installed::places(l, origins);
     InstalledDoc {
+        config_cost: crate::installed::config_cost(&places),
+        worth_knowing: crate::installed::notable(&places),
         schema: SCHEMA,
         nix_trek_version: VERSION,
         generated_at: now(),
@@ -2483,7 +2492,7 @@ pub fn installed_doc(
             error: config.and_then(|c| c.as_ref().err()).cloned(),
             switches_error: origins.and_then(|o| o.no_switches.clone()),
         },
-        groups: crate::installed::places(l, origins)
+        groups: places
             .into_iter()
             .map(|p| InstalledGroup {
                 kind: p.kind,
@@ -2623,7 +2632,12 @@ mod contract {
         has(&v, &["changes", "identical", "new", "old", "profile"]);
 
         let v = json(&installed_doc(&l, None));
-        has(&v, &["config", "groups"]);
+        has(&v, &["config", "config_cost", "groups", "worth_knowing"]);
+        has(
+            &v["config_cost"],
+            &["asks", "nixos_bytes", "nixos_packages"],
+        );
+        has(&v["worth_knowing"], &["places", "versions"]);
         has(&v["groups"][0], &["kind", "packages", "title"]);
 
         let v = json(&PreviewDoc::new(

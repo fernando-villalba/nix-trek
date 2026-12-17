@@ -392,7 +392,10 @@ had its map on top and every other page at the bottom, panes resized to
 their rows, and Enter on home jumped to another tab; it felt jarring. So:
 
 - Going in and out changes what the panes say, never where they are. A
-  test walks through the pages and checks the edges.
+  test walks through the pages and checks the edges. Home's map alone
+  is as tall as installed and config leave it (2026-12-17): the column
+  split stays, the map's foot doesn't, since home is a picture to look at
+  and blank space under fixed panels looked worse than a map that grows.
 - Enter or → goes in, Esc or ← comes back, in the same tab, to the row you
   left. Only `1`–`5` and Tab change tabs; Esc never does.
 - Under 96 columns the map is above the list, on every page, and `i` swaps
@@ -478,7 +481,8 @@ lines, read like a wall of text, and pushed the generations down. Now:
   (`Snapshot::twin_hash`, worked out once); in the CLI's lists, by the
   list.
 - **Home's installed panel lists the biggest first:** when only some fit,
-  the first of the alphabet was the least worth naming.
+  the first of the alphabet was the least worth naming. (Superseded
+  2026-12-17: it counts, see "Home: a panel a tab".)
 - **`impact` says what its number is:** removing the roots frees all they
   keep, so when that's more than the path, it says the path's own size
   too, and the 2.8 GiB isn't booked against chromium's 1.7 GiB.
@@ -619,7 +623,7 @@ Each page answers a question a newcomer would ask out loud:
 
 | Page | Question | State |
 |---|---|---|
-| **Home** | how is my system doing? | built: the map, every generation with what it changed, and its "status" in plain sentences. An aggregate, not a menu of the other pages |
+| **Home** | how is my system doing? | built: its "status" in plain sentences, and a panel for each tab: generations as bars, the map, biggest paths, installed as counts, what the config brings. An aggregate, not a menu of the other pages |
 | **Installed** | what do I have, and did I ask for it? | built: your system config, your profile, what came with NixOS, other users (see below) |
 | **Generations** | what can I go back to, and what changed? | built: each generation says what it changed from the one before, in packages; `d` compares any two |
 | **Space** | what's taking up room, and what can go? | built: the breakdown, with cleaning up, the roots and the sharing map one step in |
@@ -2560,6 +2564,46 @@ the screens.
 
 The test of it all: each confusion in section 2 should be answerable from a
 single screen.
+
+### Home: a panel a tab (2026-12-17)
+
+Home listed every generation of every profile and every installed
+package's name: busy, and more of it the more you had. Now each tab has a
+panel that is a picture of it, and the pages are for working with them.
+
+- **Only status can be selected.** It's what you act on; the panels are
+  to look at, and their keys (shown in their titles) open the pages. On
+  the smallest screen, the last status line brings the rest into view.
+- **Generations as the generations page's bars,** a line each: as long as
+  what it needs in all, what the one before didn't have in purple, the
+  rest in the blue of the one in use (green said "kept", which these
+  bars aren't). What changed is written on the bar in white, cut where
+  the bar is short (after it when too short for any). Every other bar a
+  shade deeper, so neighbours stay apart (an underline in the
+  background's colour made a gap, but some terminals can't colour one);
+  a blank line between profiles. As many as fit, newest first, a profile
+  at a time in turn; no "3 shows all", the title says 3. The text-beside
+  version and a sparkline of sizes were tried: the first gave the words
+  too little room, the second was flat (generations hardly differ in
+  size) and read as noise.
+- **Installed as counts:** a bar per place, how many packages, and what
+  the lists hide (`installed::notable`): "1 in more than one version:
+  fuse", "1 installed in more than one place: man-db" (your own places
+  only; counting what NixOS brings anyway said 63).
+- **Config: what it brings onto the disk** (`installed::config_cost`):
+  a bar per file (what it lists) and per setting that switches packages
+  on, each package's "takes up" added up, against "NixOS by itself".
+  Under it "53 settings · 6 already the default · 1 seems to do nothing",
+  from the reading an earlier run kept (a file, no Nix: home never starts
+  one; with none kept, no line).
+- **Nothing blank, at any size.** Wide, the panels that grow share the
+  height: status, generations (all, if they fit) and biggest paths in
+  the rest on the left; the map on the right, with installed and config
+  under it as tall as they are (config, then installed, give way so the
+  map keeps half). Narrow, installed and config go under the generations
+  when they fit.
+- The CLI's `installed` says the same: "what your config brings", the
+  two facts, and in JSON `config_cost` and `worth_knowing`.
 
 ### Counts name what they count (2026-12-13)
 

@@ -56,7 +56,7 @@ pub fn draw(f: &mut Frame, t: &Theme, area: Rect, steps: &[super::map::Step]) {
             x += text.width() as u16;
         };
         put(&label, strong(if s.here { t.accent() } else { t.muted() }));
-        put(&"▇".repeat(old), Style::new().fg(t.live));
+        put(&"▇".repeat(old), Style::new().fg(t.current));
         put(&"▇".repeat(new), Style::new().fg(t.accent));
         put(&" ".repeat(bar_w - all + 1), Style::new());
         let words = match s.new {
@@ -77,7 +77,7 @@ pub fn with_legend(
     let title = Line::from(title);
     let legend = Line::from(vec![
         Span::raw(" "),
-        Span::styled("▇ ", Style::new().fg(t.live)),
+        Span::styled("▇ ", Style::new().fg(t.current)),
         Span::styled("in the one before  ", t.muted()),
         Span::styled("▇ ", Style::new().fg(t.accent)),
         Span::styled("new ", t.muted()),

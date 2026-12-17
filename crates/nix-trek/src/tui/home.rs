@@ -3,7 +3,7 @@
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Modifier, Style};
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use std::collections::BTreeSet;
@@ -14,10 +14,10 @@ use trek_core::load::{Loaded, now};
 use trek_core::rebuild::PieceKind;
 use unicode_width::UnicodeWidthStr;
 
-use super::app::{App, GenRow, Row};
+use super::app::{App, Row};
 use super::help::wrap;
 use super::inspector::CardLine;
-use super::rows::{place_note, state_style};
+use super::rows::state_style;
 use super::theme::Theme;
 use super::treemap::{self, Highlight};
 use super::ui::{block, panes};
@@ -28,17 +28,22 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
     let t = app.theme;
     // Home has no inspector: `i` on another page doesn't change it.
     let p = panes(area, None, true);
-    if let Some(map) = p.map {
-        map_panel(f, &t, app, &d, map);
-    }
+    // Wide, the panels that grow share the height and those that don't sit
+    // under the map: on the left status, generations (all, if they fit)
+    // and biggest paths in the rest; on the right the map, and under it
+    // installed and config, as tall as they are. No blank is left over.
+    let wide = p.map.zip(p.about).filter(|(m, a)| m.x == a.x);
 
     let (list, w) = (p.list, p.list.width as usize - 4);
     let know = knowing(&t, app, &d, w, list.height >= 16);
-    let hist = history(&t, app, w, 1);
-    let spaced = history(&t, app, w, 2);
+    let profiles = app
+        .history
+        .iter()
+        .filter(|p| !p.generations.is_empty())
+        .count();
     let room = list.height as usize;
-    let mut installed = false;
     let places = app.places.clone();
+    let cost = trek_core::installed::config_cost(&places);
     // Where the cursor is among a panel's items, if it's in that panel.
     let level = app.level();
     let at = |items: fn(&Row) -> bool| {
@@ -47,42 +52,126 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
         let on = level.rows.get(level.selected).is_some_and(items);
         on.then(|| (upto.filter(|r| items(r)).count(), all))
     };
-    let (every, gens) = (at(Row::selectable), at(|r| matches!(r, Row::Gen(_))));
+    let every = at(Row::selectable);
     let insights = at(|r| matches!(r, Row::Insight(_)));
     let items = level.rows.iter().filter(|r| r.selectable()).count();
+    let least = (2 * profiles).saturating_sub(1);
     let shown;
-    if know.0.len() + hist.0.len() + 4 > room {
+    // Narrow: installed and config go under the generations, when they fit.
+    let mut under = false;
+    if know.0.len() + least + 4 > room {
         // Not enough room for both: one after the other, scrolling.
+        let hist = history(&t, app, w, least);
         let (mut lines, mut sel) = know;
         lines.push(Line::from(""));
-        sel = sel.or(hist.1.map(|(a, b)| (a + lines.len(), b + lines.len())));
-        lines.extend(hist.0);
+        lines.extend(hist);
+        // Nothing below the status can be selected: on its last line, the
+        // rest comes into view, as far as that line stays in it.
+        let last = every.is_some_and(|(n, of)| n == of);
+        if let (true, Some((a, _))) = (last, sel) {
+            let end = lines.len() - 1;
+            sel = Some((a, end.min(a + room.saturating_sub(3))));
+        }
         shown = (room.saturating_sub(2), lines.len());
         words(f, &t, list, ("home", ""), (lines, sel), every);
-    } else {
-        // Two lines a generation if there's room to breathe.
-        let hist = if know.0.len() + spaced.0.len() + 4 <= room {
-            spaced
-        } else {
-            hist
+    } else if wide.is_some() {
+        let kh = know.0.len() + 2;
+        let left = room - kh;
+        // The generations as far as they go, biggest paths what's left
+        // when that's enough for a few.
+        const BIG: usize = 8;
+        let all = history(&t, app, w, usize::MAX).len();
+        let hist_room = match left.saturating_sub(BIG + 2) {
+            n if n >= least + 2 => all.min(n - 2),
+            _ => left - 2,
         };
-        let kh = know.0.len() as u16 + 2;
-        let [k, g] = Layout::vertical([Constraint::Length(kh), Constraint::Fill(1)]).areas(list);
-        shown = (room.saturating_sub(4), know.0.len() + hist.0.len());
+        let hist = history(&t, app, w, hist_room);
+        shown = (room.saturating_sub(4), know.0.len() + hist.len());
+        let [k, g, b] = Layout::vertical([
+            Constraint::Length(kh as u16),
+            Constraint::Length(hist.len() as u16 + 2),
+            Constraint::Fill(1),
+        ])
+        .areas(list);
         words(f, &t, k, ("status", ""), know, insights);
-        let hh = hist.0.len() as u16 + 2;
-        installed = g.height >= hh + 8;
-        if installed {
-            let [g, i] = Layout::vertical([Constraint::Length(hh), Constraint::Fill(1)]).areas(g);
-            words(f, &t, g, ("generations", "3"), hist, gens);
-            installed_panel(f, &t, &places, i);
+        words(f, &t, g, ("generations", "3"), (hist, None), None);
+        if b.height as usize >= BIG / 2 + 2 {
+            let all = biggest_paths(app.store_map(), &d);
+            biggest_panel(f, &t, &d, "biggest paths", &all, b);
+        }
+    } else {
+        let kh = know.0.len() + 2;
+        let left = room - kh;
+        let inst = installed_lines(&t, &places, w, usize::MAX).len() + 2;
+        let config = config_lines(&t, &cost, app.yours.read.as_deref(), w);
+        let ch = if config.is_empty() {
+            0
         } else {
-            words(f, &t, g, ("generations", "3"), hist, gens);
+            config.len() + 2
+        };
+        under = left >= least + 2 + inst;
+        let with_config = under && ch > 0 && left >= least + 2 + inst + ch;
+        let hist_room = left - 2 - if under { inst } else { 0 } - if with_config { ch } else { 0 };
+        let hist = history(&t, app, w, hist_room);
+        shown = (room.saturating_sub(4), know.0.len() + hist.len());
+        let [k, g, i, c] = Layout::vertical([
+            Constraint::Length(kh as u16),
+            Constraint::Length(hist.len() as u16 + 2),
+            Constraint::Fill(1),
+            Constraint::Length(if with_config { ch as u16 } else { 0 }),
+        ])
+        .areas(list);
+        words(f, &t, k, ("status", ""), know, insights);
+        words(f, &t, g, ("generations", "3"), (hist, None), None);
+        if under {
+            installed_panel(f, &t, &places, i);
+        }
+        if with_config {
+            config_panel(f, &t, config, c);
         }
     }
     // A page is as many items as the lines on screen hold, as they're drawn.
     app.page = (shown.0 * items / shown.1.max(1)).max(1);
 
+    if let Some((map, about)) = wide {
+        // The right column: the map, then installed and config as tall as
+        // they are, as long as the map keeps a good share.
+        let right = Rect {
+            height: about.y + about.height - map.y,
+            ..map
+        };
+        let rw = (right.width as usize).saturating_sub(4);
+        let inst = installed_lines(&t, &places, rw, usize::MAX).len() as u16 + 2;
+        let config = config_lines(&t, &cost, app.yours.read.as_deref(), rw);
+        let ch = if config.is_empty() {
+            0
+        } else {
+            config.len() as u16 + 2
+        };
+        let keep = right.height / 2;
+        let (inst, ch) = match () {
+            _ if inst + ch + keep <= right.height => (inst, ch),
+            _ if inst + keep <= right.height => (inst, 0),
+            _ => (0, 0),
+        };
+        let [m, i, c] = Layout::vertical([
+            Constraint::Fill(1),
+            Constraint::Length(inst),
+            Constraint::Length(ch),
+        ])
+        .areas(right);
+        map_panel(f, &t, app, &d, m);
+        if inst > 0 {
+            installed_panel(f, &t, &places, i);
+        }
+        if ch > 0 {
+            config_panel(f, &t, config, c);
+        }
+        return;
+    }
+    if let Some(map) = p.map {
+        map_panel(f, &t, app, &d, map);
+    }
     let (Some(about), Some(_)) = (p.about, p.map) else {
         return;
     };
@@ -90,7 +179,7 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
         let all = biggest_paths(app.store_map(), &d);
         biggest_panel(f, &t, &d, "biggest paths", &all, area);
     };
-    if installed {
+    if under {
         big(f, about);
     } else if about.width >= 100 {
         let [a, b] = Layout::horizontal([Constraint::Fill(1), Constraint::Fill(1)]).areas(about);
@@ -99,6 +188,14 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
     } else {
         installed_panel(f, &t, &places, about);
     }
+}
+
+/// The config panel, its lines in `area`.
+fn config_panel(f: &mut Frame, t: &Theme, lines: Vec<Line<'static>>, area: Rect) {
+    let b = block(t, title_line(t, "config", "5"));
+    let inner = b.inner(area);
+    f.render_widget(b, area);
+    f.render_widget(Paragraph::new(lines), inner);
 }
 
 /// The whole store's biggest paths, biggest first.
@@ -136,7 +233,13 @@ fn words(
         skip += 1;
     }
     let more = lines.len() > skip + room;
-    let mut b = block(t, title_line(t, title.0, title.1));
+    // The generations' bars are the timeline's: its colours, explained.
+    let mut b = match title.0 {
+        "generations" => {
+            super::timeline::with_legend(t, title_line(t, title.0, title.1).spans, area.width)
+        }
+        _ => block(t, title_line(t, title.0, title.1)),
+    };
     if more || skip > 0 {
         // As on every list: where the cursor is, of how many.
         let down = if more { "↓ " } else { "" };
@@ -347,14 +450,14 @@ fn glance(t: &Theme, app: &App, d: &Loaded, w: usize) -> Vec<Line<'static>> {
 }
 
 /// What a row says of a generation that changed nothing it can name: "same
-/// as 3", "the oldest one", "no change", "settings only". `None` when it
+/// as 3", "oldest", "no change", "settings only". `None` when it
 /// names what changed.
 pub fn quiet_words(g: &Generation) -> Option<String> {
     if let Some(n) = g.same_as {
         return Some(format!("same as {n}"));
     }
     let Some(c) = &g.change else {
-        return Some("the oldest one".into());
+        return Some("oldest".into());
     };
     if c.packages_changed() || !c.pieces.is_empty() || !c.under.is_empty() {
         return None;
@@ -420,80 +523,162 @@ pub fn change_words(
     out
 }
 
-fn history(t: &Theme, app: &App, w: usize, rows: usize) -> Words {
+/// A line a profile: its newest generation's number, then a bar as on the
+/// generations page (as long as what it needs in all, what the one before
+/// didn't have in the accent) with what it changed written on it, then
+/// when. With `room` lines to fill, the older ones under it too, newest
+/// first, a profile at a time in turn: as many as fit.
+fn history(t: &Theme, app: &App, w: usize, room: usize) -> Vec<Line<'static>> {
     let mine = trek_core::installed::your_names(&app.places);
-    let selected = app.selected_row();
     let mut lines = Vec::new();
-    let mut sel = None;
-    for (p, profile) in app.history.iter().enumerate() {
-        if p > 0 {
-            lines.push(Line::from(""));
+    let names = app.history.iter().map(|p| p.name.width());
+    let name_w = names.max().unwrap_or(0).min(16).min(w / 4);
+    let d = app.data.as_ref();
+    let total = |g: &Generation| d.map_or(0, |d| d.analysis.holders[g.holder].closure_bytes);
+    // How many of each: one, then one more each in turn while there's room.
+    let mut shown: Vec<usize> = app
+        .history
+        .iter()
+        .map(|p| p.generations.len().min(1))
+        .collect();
+    // A blank line between profiles.
+    let gaps = shown.iter().filter(|&&n| n > 0).count().saturating_sub(1);
+    let mut left = room.saturating_sub(shown.iter().sum::<usize>() + gaps);
+    while left > 0 {
+        let mut more = false;
+        for (p, profile) in app.history.iter().enumerate() {
+            if left > 0 && shown[p] < profile.generations.len() {
+                shown[p] += 1;
+                left -= 1;
+                more = true;
+            }
         }
-        let older = match profile.older() {
-            0 => String::new(),
-            n => format!("{} to go back to", plural(n as u64, "version", "versions")),
-        };
-        let free = app.groups.together(p);
-        let older = match free.is_empty() {
-            true => older,
-            false => format!("{older} · {free}"),
-        };
-        lines.push(section(t, &profile.name, &older, w));
-        let last = profile.generations.len() - 1;
-        for (i, g) in profile.generations.iter().enumerate() {
-            let on = selected
-                == Some(&Row::Gen(GenRow {
-                    profile: p,
-                    index: i,
-                    holder: g.holder,
-                }));
-            let when = match g.created {
-                Some(c) if w >= 36 => ago(now().saturating_sub(c)),
-                _ => String::new(),
-            };
-            let (dot, style) = if g.current {
-                ("◉", t.current())
-            } else {
-                ("◉", t.muted())
-            };
-            let mut line = vec![
-                Span::styled(format!("{dot} "), style),
-                Span::styled(
-                    format!("{:<4}", g.number),
-                    if g.current { t.current() } else { t.heading() },
-                ),
-            ];
-            let room = w.saturating_sub(6 + when.width() + 1);
-            let state = match () {
-                _ if g.starts_next => "  starts next",
-                _ if g.running && !g.current => "  running",
-                _ if g.booted && !g.current && room >= 30 => "  booted here",
-                _ if g.booted && !g.current => "  booted",
-                _ => "",
-            };
-            // The state always shows: the changes get what's left.
-            let mut change = change_words(t, g, room.saturating_sub(state.width()), mine.as_ref());
-            if !state.is_empty() {
-                change.push(Span::styled(state, t.muted()));
-            }
-            let used: usize = change.iter().map(|s| s.content.width()).sum();
-            line.extend(change);
-            line.push(Span::raw(" ".repeat((room + 1).saturating_sub(used))));
-            line.push(Span::styled(when, t.muted()));
-            let at = lines.len();
-            let line = Line::from(line);
-            lines.push(if on { t.select(line) } else { line });
-            // Not what removing it frees: that's next to nothing for each
-            // of several that share, and a lot for all of them.
-            if rows > 1 && i < last {
-                lines.push(Line::from(Span::styled("│", t.border())));
-            }
-            if on {
-                sel = Some((at, lines.len() - 1));
-            }
+        if !more {
+            break;
         }
     }
-    (lines, sel)
+    // The date only where the bar keeps room for words.
+    let head = name_w + 2 + 4;
+    let dated = w.saturating_sub(head + 14) >= 30;
+    let when_w = if dated { 13 } else { 0 };
+    let bar_w = w.saturating_sub(head + when_w);
+    for (p, profile) in app.history.iter().enumerate() {
+        if !lines.is_empty() && shown[p] > 0 {
+            lines.push(Line::from(""));
+        }
+        let max = profile
+            .generations
+            .iter()
+            .map(total)
+            .max()
+            .unwrap_or(0)
+            .max(1);
+        for (i, g) in profile.generations.iter().take(shown[p]).enumerate() {
+            let all = total(g);
+            let new = g.change.as_ref().map_or(all, |c| c.new_bytes).min(all);
+            let cells = |b: u64| ((b as f64 / max as f64) * bar_w as f64).round() as usize;
+            let filled = cells(all).clamp(1, bar_w.max(1));
+            let fresh = cells(new).min(filled);
+            let name = match i {
+                0 => ellipsize(&profile.name, name_w),
+                _ => String::new(),
+            };
+            let head_line = Line::from(vec![
+                Span::styled(format!("{name:<name_w$}  "), t.accent()),
+                Span::styled(
+                    format!("{:<4}", g.number),
+                    if g.current { t.current() } else { t.muted() },
+                ),
+            ]);
+            let mut line = head_line.spans;
+            let state = match () {
+                _ if g.starts_next => "  starts next",
+                _ if g.current => "",
+                _ if g.running => "  running",
+                _ if g.booted => "  booted",
+                _ if i == 0 => "  not in use",
+                _ => "",
+            };
+            // Words on the bar, a cell in from each end; on one too short
+            // for any, after it.
+            let inside = filled >= 9;
+            let room = match inside {
+                true => filled - 2,
+                false => bar_w.saturating_sub(filled + 1),
+            };
+            let words = change_words(t, g, room.saturating_sub(state.width()), mine.as_ref());
+            let mut text: String = words.iter().map(|s| s.content.as_ref()).collect();
+            text.push_str(state);
+            let text = ellipsize(&text, room);
+            // Deep shades, so white words read on them; every other row a
+            // little deeper still, so bars on rows next to each other
+            // stay apart.
+            // Every other row a deeper shade, so bars on rows next to each
+            // other stay apart.
+            let deep = if i % 2 == 0 { 0.38 } else { 0.70 };
+            let (old_bg, new_bg) = (sunk(t.current, deep), sunk(t.accent, deep));
+            let ink = match t.live {
+                Color::Rgb(..) => Style::new().fg(Color::Rgb(245, 246, 250)),
+                _ => Style::new().fg(t.on_accent),
+            };
+            let cell_style = |j: usize| -> Style {
+                match t.color {
+                    true => ink.bg(if j < filled - fresh { old_bg } else { new_bg }),
+                    false => Style::new().add_modifier(Modifier::REVERSED),
+                }
+            };
+            // The bar, cell by cell, in runs of one style.
+            let chars: Vec<char> = text.chars().collect();
+            let mut run = String::new();
+            let mut run_style = None;
+            for j in 0..filled {
+                let c = match inside {
+                    true if j >= 1 && j - 1 < chars.len() => chars[j - 1],
+                    _ => ' ',
+                };
+                let style = cell_style(j);
+                if run_style.is_some_and(|s| s != style) {
+                    line.push(Span::styled(std::mem::take(&mut run), run_style.unwrap()));
+                }
+                run_style = Some(style);
+                run.push(c);
+            }
+            if let Some(s) = run_style {
+                line.push(Span::styled(run, s));
+            }
+            let mut wrote = filled;
+            if !inside {
+                line.push(Span::raw(" "));
+                line.extend(words);
+                if !state.is_empty() {
+                    line.push(Span::styled(state, t.muted()));
+                }
+                wrote = filled + 1 + text.width();
+            }
+            if dated {
+                let when = g
+                    .created
+                    .map(|c| ago(now().saturating_sub(c)))
+                    .unwrap_or_default();
+                line.push(Span::raw(" ".repeat(bar_w.saturating_sub(wrote))));
+                line.push(Span::styled(format!("{when:>when_w$}"), t.muted()));
+            }
+            lines.push(Line::from(line));
+        }
+    }
+    lines
+}
+
+/// A colour taken toward the panels' own background by `k` (0 to 1), in
+/// a terminal with true colour; elsewhere as it is.
+fn sunk(c: Color, k: f64) -> Color {
+    match c {
+        Color::Rgb(r, g, b) => {
+            let m = |x: u8, y: u8| (x as f64 * (1.0 - k) + y as f64 * k) as u8;
+            Color::Rgb(m(r, 42), m(g, 46), m(b, 55))
+        }
+        c => c,
+    }
 }
 
 /// A divider that names what's under it: "your profile  5 packages ────".
@@ -519,82 +704,175 @@ pub fn section_room(name: &str, w: usize) -> usize {
     w.saturating_sub(name.width() + 3)
 }
 
-/// What is installed: yours, the system's, then everyone else's, in as
-/// many columns as fit. Each gets a fair share of the rows; what a short
-/// one leaves goes to the next. Biggest first, so what fits is what matters.
+/// What is installed, by where it came from: how many packages each place
+/// has, as a bar, then what the lists hide (several versions, several
+/// places). Page 2 lists them.
 fn installed_panel(f: &mut Frame, t: &Theme, places: &[Place], area: Rect) {
-    const INDENT: usize = 2;
     let b = block(t, title_line(t, "installed", "2"));
     let inner = b.inner(area);
     f.render_widget(b, area);
-    let w = (inner.width as usize).saturating_sub(INDENT);
-    let cols = (w / 26).max(1);
-    let cw = w / cols;
+    let lines = installed_lines(t, places, inner.width as usize, inner.height as usize);
+    f.render_widget(Paragraph::new(lines), inner);
+}
+
+/// The installed panel's lines, `w` wide, at most `room` of them.
+fn installed_lines(t: &Theme, places: &[Place], w: usize, room: usize) -> Vec<Line<'static>> {
     let mut lines: Vec<Line> = Vec::new();
-    let room = inner.height as usize;
-    let n = places.len();
-    let all_rows: Vec<usize> = places
+    let name_w = places
         .iter()
-        .map(|p| p.items.len().div_ceil(cols))
-        .collect();
-    for (i, place) in places.iter().enumerate() {
-        let items = place.biggest_first();
-        // A gap, the heading, and a row, with a line to spare for the
-        // ones that don't fit.
-        let left = room.saturating_sub(lines.len());
-        let last = i + 1 == n;
-        if left < 2 + usize::from(i > 0) + usize::from(!last) {
-            let more = plural((n - i) as u64, "more group", "more groups");
-            lines.push(Line::from(Span::styled(format!("… {more}"), t.muted())));
-            break;
-        }
-        if i > 0 {
-            lines.push(Line::from(""));
-        }
-        lines.push(section(
-            t,
-            &place.title,
-            &place_note(place),
-            inner.width as usize,
-        ));
-        let left = room.saturating_sub(lines.len());
-        // What the later ones don't need, or an equal share if that's more.
-        let later: usize = all_rows[i + 1..].iter().map(|r| r + 2).sum();
-        let share = left.saturating_sub(later).max(left / (n - i)).max(1);
-        let rows = items.len().div_ceil(cols).min(share);
-        for r in 0..rows {
-            let mut line = vec![Span::raw(" ".repeat(INDENT))];
-            for c in 0..cols {
-                // Down, then across, like a directory listing.
-                let Some(item) = items.get(c * rows + r) else {
-                    break;
+        .map(|p| p.title.width())
+        .max()
+        .unwrap_or(0)
+        .min(w / 3);
+    let most = places
+        .iter()
+        .map(|p| p.items.len())
+        .max()
+        .unwrap_or(0)
+        .max(1);
+    let count_w = count(most as u64).width();
+    let bar_w = w.saturating_sub(name_w + 2 + count_w + 2);
+    for p in places {
+        let n = p.items.len();
+        let mut line = vec![
+            Span::styled(
+                format!("{:<name_w$}  ", ellipsize(&p.title, name_w)),
+                t.accent(),
+            ),
+            Span::raw(format!("{:>count_w$}  ", count(n as u64))),
+        ];
+        // At least a sliver, so one package isn't nothing.
+        let share = (n as f64 / most as f64).max(if n > 0 {
+            0.5 / bar_w.max(1) as f64
+        } else {
+            0.0
+        });
+        line.extend(bar(t, &[(share, t.current())], bar_w));
+        lines.push(Line::from(line));
+    }
+    let known = trek_core::installed::notable(places);
+    let facts = [
+        (known.versions, "in more than one version"),
+        (known.places, "installed in more than one place"),
+    ];
+    let facts: Vec<_> = facts.into_iter().filter(|(v, _)| !v.is_empty()).collect();
+    if !facts.is_empty() && lines.len() + 1 + facts.len() <= room {
+        lines.push(Line::from(""));
+        for (names, what) in facts {
+            let lead = format!("{} {what}: ", names.len());
+            let left = w.saturating_sub(lead.width());
+            let mut said = String::new();
+            for (i, n) in names.iter().enumerate() {
+                let more = names.len() - i;
+                let next = if said.is_empty() {
+                    n.clone()
+                } else {
+                    format!("{said}, {n}")
                 };
-                let hidden = items.len() > rows * cols;
-                if hidden && r + 1 == rows && c + 1 == cols {
-                    let rest = items.len() - rows * cols + 1;
-                    line.push(Span::styled(format!("… {rest} more"), t.muted()));
-                    break;
-                }
-                let name = ellipsize(&item.name, cw - 2);
-                let version = item.version.clone();
-                let room = cw.saturating_sub(name.width() + 3);
-                let version = if version.width() <= room {
-                    version
+                let tail = if more > 1 {
+                    format!(", +{} more", more - 1)
                 } else {
                     String::new()
                 };
-                let pad = cw.saturating_sub(name.width() + 1 + version.width());
-                line.push(Span::raw(format!("{name} ")));
-                line.push(Span::styled(version, t.muted()));
-                line.push(Span::raw(" ".repeat(pad)));
+                if next.width() + tail.width() > left {
+                    said = match said.is_empty() {
+                        // One name, cut, rather than none.
+                        true => ellipsize(&next, left.saturating_sub(tail.width()).max(4)) + &tail,
+                        false => format!("{said}, +{more} more"),
+                    };
+                    break;
+                }
+                said = next;
             }
-            lines.push(Line::from(line));
+            lines.push(Line::from(vec![
+                Span::styled(lead, t.muted()),
+                Span::raw(said),
+            ]));
         }
     }
-    if lines.is_empty() {
-        lines.push(Line::from(Span::styled("no profiles found", t.muted())));
+    if places.is_empty() {
+        lines = vec![Line::from(Span::styled("no profiles found", t.muted()))];
     }
-    f.render_widget(Paragraph::new(lines), inner);
+    lines
+}
+
+/// The config panel's lines, `w` wide: what each file lists and each
+/// setting switches on brings onto the disk, a bar each, against what NixOS
+/// adds by itself; then, when the config has been read whole, how many of
+/// its settings are already the default or worth a look. Nothing when no
+/// config is known.
+fn config_lines(
+    t: &Theme,
+    cost: &trek_core::installed::ConfigCost,
+    read: Option<&trek_core::config::YourConfig>,
+    w: usize,
+) -> Vec<Line<'static>> {
+    if cost.asks.is_empty() {
+        return vec![];
+    }
+    // A file each, with what it brings in all, and its settings under it.
+    let files = cost.by_file();
+    let names = files.iter().flat_map(|f| {
+        let settings = f.settings.iter().filter_map(|a| a.setting.as_ref());
+        std::iter::once(f.file.width()).chain(settings.map(|s| s.width() + 2))
+    });
+    let nixos = "NixOS by itself";
+    let label_w = names.chain([nixos.width()]).max().unwrap_or(0).min(w / 2);
+    let most = files
+        .iter()
+        .map(|f| f.bytes)
+        .chain([cost.nixos_bytes])
+        .max()
+        .unwrap_or(1)
+        .max(1);
+    let size_w = 9;
+    let bar_w = w.saturating_sub(label_w + 2 + size_w + 1);
+    let row = |name: String, b: u64, style: Style| {
+        let share = (b as f64 / most as f64).max(if b > 0 {
+            0.5 / bar_w.max(1) as f64
+        } else {
+            0.0
+        });
+        let mut v = vec![Span::styled(
+            format!("{:<label_w$}  ", ellipsize(&name, label_w)),
+            style,
+        )];
+        v.extend(bar(t, &[(share, t.current())], bar_w));
+        v.push(Span::raw(format!(" {:>size_w$}", bytes(b))));
+        Line::from(v)
+    };
+    let mut lines: Vec<Line> = Vec::new();
+    for f in &files {
+        lines.push(row(f.file.to_string(), f.bytes, t.accent()));
+        for a in &f.settings {
+            let name = format!("  {}", a.setting.as_deref().unwrap_or_default());
+            lines.push(row(name, a.bytes, t.heading()));
+        }
+    }
+    lines.push(row(nixos.into(), cost.nixos_bytes, t.muted()));
+    if let Some(c) = read {
+        let all = c.files.iter().flat_map(|f| &f.settings);
+        let (n, default, look) = all.fold((0, 0, 0), |(n, d, l), s| {
+            (
+                n + 1,
+                d + usize::from(s.as_normal),
+                l + usize::from(s.idle.is_some()),
+            )
+        });
+        let mut said = vec![plural(n as u64, "setting", "settings")];
+        if default > 0 {
+            said.push(format!("{default} already the default"));
+        }
+        if look > 0 {
+            said.push(format!(
+                "{look} {} to do nothing",
+                if look == 1 { "seems" } else { "seem" }
+            ));
+        }
+        lines.push(Line::from(""));
+        lines.push(Line::from(Span::styled(said.join(" · "), t.muted())));
+    }
+    lines
 }
 
 /// A thin bar `w` wide: parts in their styles, then the empty track.

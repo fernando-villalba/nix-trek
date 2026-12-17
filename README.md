@@ -68,7 +68,7 @@ Close those before a cleanup; nix-trek says so on macOS.
 
 | Page | What it answers |
 |---|---|
-| `1` home | how the machine is doing: each generation and what it changed, and what's worth a look |
+| `1` home | how the machine is doing: what's worth a look, then a picture of each page: generations and what each brought, the store, what's installed, what your config brings |
 | `2` installed | what's installed, and who asked for each (on NixOS: you, or NixOS by itself) |
 | `3` generations | the versions you can go back to, and what the next one would change |
 | `4` space | where the disk went, and what could go |

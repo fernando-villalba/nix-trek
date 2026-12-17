@@ -1046,7 +1046,7 @@ mod tests {
         // Room the size column doesn't use is the words'; what still
         // doesn't fit is cut where a word ends.
         assert!(s.contains("current  ~ firefox"), "{s}");
-        assert!(s.contains("booted  the oldest"), "{s}");
+        assert!(s.contains("booted  oldest"), "{s}");
         press(&mut a, KeyCode::Char('4'));
         let s = render(&mut a, 100, 30);
         let list: Vec<&str> = s.lines().map(|l| l.split("││").next().unwrap()).collect();
@@ -1497,11 +1497,12 @@ mod tests {
             let share = full * 100 / buf.content.len();
             assert!(share >= 40, "{w}x{h} is only {share}% full:\n{s}");
         }
-        // ↓ reaches the generations at any size, and ⏎ opens them.
+        // Only the status lines are selected; on the last, the generations
+        // are in view at any size.
         press(&mut a, KeyCode::End);
-        assert!(matches!(a.selected_row(), Some(app::Row::Gen(_))));
+        assert!(matches!(a.selected_row(), Some(app::Row::Insight(_))));
         for (w, h) in [(60, 16), (80, 24), (137, 41), (320, 75)] {
-            assert!(render(&mut a, w, h).contains("the oldest one"));
+            assert!(render(&mut a, w, h).contains("oldest"));
         }
         // Enter on a status line shows more of it, in this tab, and
         // one esc is back where it was.
@@ -1522,6 +1523,12 @@ mod tests {
     #[test]
     fn home_scrolled_says_where_the_cursor_is() {
         let mut a = app();
+        // Profiles enough that home scrolls even at 60x16.
+        for _ in 0..6 {
+            let p = a.history[0].clone();
+            a.history.push(p);
+        }
+        press(&mut a, KeyCode::Char('2'));
         press(&mut a, KeyCode::Char('1'));
         let items = a.level().rows.iter().filter(|r| r.selectable()).count();
         // Scrolled to the end, it says there's more above.
@@ -1578,16 +1585,6 @@ mod tests {
             assert_eq!(render(&mut a, 60, 16), narrow);
         }
         assert!(before.contains("biggest paths"), "{before}");
-    }
-
-    #[test]
-    fn page_down_on_home_moves_by_what_home_shows() {
-        let mut a = app();
-        press(&mut a, KeyCode::Char('1'));
-        render(&mut a, 60, 16);
-        press(&mut a, KeyCode::PageDown);
-        let last = a.level().rows.len() - 1;
-        assert!((1..last).contains(&a.level().selected), "{}", a.page);
     }
 
     #[test]
@@ -2775,9 +2772,10 @@ mod tests {
     #[test]
     fn the_generation_booted_is_marked_at_every_size() {
         let mut a = app();
-        for page in ['3', '1'] {
+        // Home has a line a profile, its newest generation; its status
+        // says which booted.
+        for page in ['3'] {
             press(&mut a, KeyCode::Char(page));
-            // Home at 60x16 scrolls: the generations are below.
             for (w, h) in [
                 (60, 24),
                 (80, 24),
@@ -5099,7 +5097,7 @@ mod tests {
     fn the_panes_stay_put_from_page_to_page() {
         for (w, h) in [(80, 24), (97, 30), (137, 41), (320, 75)] {
             let mut a = app();
-            let mut seen = None;
+            let (mut split, mut bottom) = (None, None);
             // Home, then a page from each tab, and deeper.
             for keys in ["1", "\n", "2", "\n", "3", "\n", "a", "4", "\n", "\n", "w"] {
                 for c in keys.chars() {
@@ -5114,9 +5112,14 @@ mod tests {
                 let s = render(&mut a, w, h);
                 let edge: Vec<char> = s.lines().nth(1).unwrap().chars().collect();
                 let across = edge.iter().position(|&c| c == '╮');
-                let down = s.lines().position(|l| l.ends_with('╯'));
-                let now = (across, down);
-                assert_eq!(*seen.get_or_insert(now), now, "after {keys:?}:\n{s}");
+                assert_eq!(*split.get_or_insert(across), across, "after {keys:?}:\n{s}");
+                // Home's map is as tall as installed and config leave it:
+                // the panels that grow share the height there. Elsewhere
+                // it stays where it was.
+                if a.tab != app::Tab::Home {
+                    let down = s.lines().position(|l| l.ends_with('╯'));
+                    assert_eq!(*bottom.get_or_insert(down), down, "after {keys:?}:\n{s}");
+                }
             }
         }
     }

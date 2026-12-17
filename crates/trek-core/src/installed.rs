@@ -1193,6 +1193,150 @@ impl Place {
     }
 }
 
+/// What one part of your config asks for: the packages a file lists, or
+/// those a setting in it switches on, and what they take with what only
+/// they need.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Asks {
+    pub file: String,
+    /// The setting, when it's one; `None` for what the file lists.
+    pub setting: Option<String>,
+    pub packages: Vec<String>,
+    pub bytes: u64,
+}
+
+/// What your config brings onto the disk, by where it asks for it: each
+/// file's list, and each setting that adds packages, biggest first within
+/// a file and files by what they bring in all. And what NixOS adds by
+/// itself, to measure them by.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct ConfigCost {
+    pub asks: Vec<Asks>,
+    pub nixos_bytes: u64,
+    pub nixos_packages: usize,
+}
+
+/// One file of a config, as `ConfigCost::by_file` gives it: what it brings
+/// in all (what it lists and what its settings switch on), and the
+/// settings, biggest first.
+pub struct FileCost<'a> {
+    pub file: &'a str,
+    pub bytes: u64,
+    pub settings: Vec<&'a Asks>,
+}
+
+impl ConfigCost {
+    /// By file, in `asks`' order: each file once, its settings under it,
+    /// so a setting is never read as another file's.
+    pub fn by_file(&self) -> Vec<FileCost<'_>> {
+        let mut out: Vec<FileCost> = Vec::new();
+        for a in &self.asks {
+            let at = match out.iter().position(|f| f.file == a.file) {
+                Some(i) => i,
+                None => {
+                    out.push(FileCost {
+                        file: &a.file,
+                        bytes: 0,
+                        settings: vec![],
+                    });
+                    out.len() - 1
+                }
+            };
+            out[at].bytes += a.bytes;
+            if a.setting.is_some() {
+                out[at].settings.push(a);
+            }
+        }
+        out
+    }
+}
+
+pub fn config_cost(places: &[Place]) -> ConfigCost {
+    let mut out = ConfigCost::default();
+    let mut by: BTreeMap<(String, Option<String>), Asks> = BTreeMap::new();
+    let system = places.iter().filter(|p| {
+        matches!(
+            p.kind,
+            Kind::Config | Kind::Modules | Kind::Nixos | Kind::User
+        )
+    });
+    for i in system.flat_map(|p| &p.items) {
+        let (file, setting) = match &i.origin {
+            Some(Origin::Listed { file } | Origin::Module { file }) => (file.clone(), None),
+            Some(Origin::Switch { option, file }) => (file.clone(), Some(option.clone())),
+            Some(Origin::Nixos { .. }) => {
+                out.nixos_bytes += i.takes;
+                out.nixos_packages += 1;
+                continue;
+            }
+            _ => continue,
+        };
+        let a = by.entry((file.clone(), setting.clone())).or_insert(Asks {
+            file,
+            setting,
+            packages: vec![],
+            bytes: 0,
+        });
+        a.packages.push(i.name.clone());
+        a.bytes += i.takes;
+    }
+    let mut files: BTreeMap<String, u64> = BTreeMap::new();
+    for a in by.values() {
+        *files.entry(a.file.clone()).or_default() += a.bytes;
+    }
+    out.asks = by.into_values().collect();
+    out.asks.sort_by(|a, b| {
+        (
+            std::cmp::Reverse(files[&a.file]),
+            &a.file,
+            a.setting.is_some(),
+            std::cmp::Reverse(a.bytes),
+        )
+            .cmp(&(
+                std::cmp::Reverse(files[&b.file]),
+                &b.file,
+                b.setting.is_some(),
+                std::cmp::Reverse(b.bytes),
+            ))
+    });
+    out
+}
+
+/// What the installed lists hide, worth a line: packages in more than one
+/// version, and those you installed in more than one place of your own
+/// (your config, your profiles: what NixOS brings anyway doesn't count).
+/// Each by name, in the order the places list them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Notable {
+    pub versions: Vec<String>,
+    pub places: Vec<String>,
+}
+
+pub fn notable(places: &[Place]) -> Notable {
+    let mut out = Notable::default();
+    let installed = places.iter().filter(|p| p.kind != Kind::NotApplied);
+    let mine = |p: &&Place| matches!(p.kind, Kind::Config | Kind::Yours | Kind::User);
+    let mut seen: BTreeMap<&str, usize> = BTreeMap::new();
+    for p in installed.clone() {
+        for i in &p.items {
+            if mine(&p) {
+                *seen.entry(i.name.as_str()).or_default() += 1;
+            }
+            if i.version.contains(", ") && !out.versions.contains(&i.name) {
+                out.versions.push(i.name.clone());
+            }
+        }
+    }
+    for p in installed.filter(mine) {
+        for i in &p.items {
+            if seen[i.name.as_str()] > 1 && !out.places.contains(&i.name) {
+                out.places.push(i.name.clone());
+            }
+        }
+    }
+    out
+}
+
 /// What `history_current` calls the running system.
 const SYSTEM: &str = "the system";
 
@@ -1526,6 +1670,100 @@ pub fn your_names(places: &[Place]) -> Option<std::collections::BTreeSet<String>
 
 #[cfg(test)]
 mod tests {
+    fn item(name: &str, version: &str, takes: u64, origin: Option<Origin>) -> Item {
+        Item {
+            name: name.into(),
+            version: version.into(),
+            path: None,
+            paths: vec![],
+            bytes: takes,
+            takes,
+            origin,
+            wraps: None,
+        }
+    }
+
+    fn a_place(kind: Kind, items: Vec<Item>) -> Place {
+        Place {
+            kind,
+            title: String::new(),
+            note: None,
+            items,
+        }
+    }
+
+    #[test]
+    fn what_a_config_brings_is_told_by_the_file_or_setting_that_asks() {
+        let listed = |f: &str| Some(Origin::Listed { file: f.into() });
+        let switch = |o: &str| {
+            Some(Origin::Switch {
+                option: o.into(),
+                file: "configuration.nix".into(),
+            })
+        };
+        let nixos = Some(Origin::Nixos {
+            module: BASICS.into(),
+        });
+        let places = [
+            a_place(
+                Kind::Config,
+                vec![
+                    item("git", "2.51", 90, listed("configuration.nix")),
+                    item("jq", "1.8", 10, listed("configuration.nix")),
+                    item("man-db", "2.13", 12, switch("documentation.man.enable")),
+                    item("htop", "3.4", 5, listed("extra.nix")),
+                ],
+            ),
+            a_place(Kind::Nixos, vec![item("bash", "5.3", 300, nixos)]),
+            // A profile's own: not the config's.
+            a_place(Kind::Yours, vec![item("ripgrep", "15", 7, None)]),
+        ];
+        let c = config_cost(&places);
+        let said: Vec<(&str, Option<&str>, u64)> = c
+            .asks
+            .iter()
+            .map(|a| (a.file.as_str(), a.setting.as_deref(), a.bytes))
+            .collect();
+        // The biggest file first, its list before its settings.
+        assert_eq!(
+            said,
+            [
+                ("configuration.nix", None, 100),
+                ("configuration.nix", Some("documentation.man.enable"), 12),
+                ("extra.nix", None, 5),
+            ]
+        );
+        assert_eq!(c.asks[0].packages, ["git", "jq"]);
+        // By file: each once, with what it brings in all, its settings
+        // under it.
+        let files: Vec<(&str, u64, usize)> = c
+            .by_file()
+            .iter()
+            .map(|f| (f.file, f.bytes, f.settings.len()))
+            .collect();
+        assert_eq!(files, [("configuration.nix", 112, 1), ("extra.nix", 5, 0)]);
+        assert_eq!((c.nixos_bytes, c.nixos_packages), (300, 1));
+    }
+
+    #[test]
+    fn worth_knowing_is_two_versions_or_two_places_of_your_own() {
+        let places = [
+            a_place(Kind::Config, vec![item("man-db", "2.13", 1, None)]),
+            a_place(
+                Kind::Yours,
+                vec![
+                    item("man-db", "2.13", 1, None),
+                    item("fuse", "2.9.9, 3.17.4", 1, None),
+                ],
+            ),
+            // In NixOS's too, but that one doesn't count.
+            a_place(Kind::Nixos, vec![item("fuse", "3.17.4", 1, None)]),
+        ];
+        let n = notable(&places);
+        assert_eq!(n.versions, ["fuse"]);
+        assert_eq!(n.places, ["man-db"]);
+    }
+
     use super::*;
 
     #[test]

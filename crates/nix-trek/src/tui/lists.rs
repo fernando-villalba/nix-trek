@@ -237,13 +237,11 @@ fn other_inputs(facts: &Facts) -> Vec<String> {
 }
 
 fn home(facts: &Facts) -> Listing {
-    let Facts {
-        history, insights, ..
-    } = *facts;
-    let mut rows: Vec<Row> = (0..insights.len()).map(Row::Insight).collect();
-    for profile in 0..history.len() {
-        rows.extend(gen_rows(history, profile));
-    }
+    let Facts { insights, .. } = *facts;
+    // Only what status says can be selected: it's what you act on. The
+    // generations and what's installed are there to look at; their pages
+    // (3, 2) are for working with them.
+    let rows: Vec<Row> = (0..insights.len()).map(Row::Insight).collect();
     (rows, None)
 }
 
