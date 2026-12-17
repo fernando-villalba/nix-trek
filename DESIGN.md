@@ -1015,6 +1015,10 @@ definition of `environment.systemPackages`, the file it is in.
 - **`nix-trek cleanup` asks on the terminal**; `--yes` doesn't ask. With
   nobody to ask (a script, cron, `echo y |`) it deletes nothing and says so
   on stderr, or it would seem to have worked. Read in a pager, it's a look.
+  It exits 1 when a step fails (a link `rm` can't remove, `nix-env` or
+  Nix's gc failing, the boot menu) or is stopped, saying what was done
+  before; 0 when it ran to the end, had nothing to do, or deleted nothing
+  because nobody said yes.
 - **Profiles are told apart by path**, never by name: "your profile" can be
   both `~/.local/state/nix/profiles/profile` and an older one under
   `/nix/var/nix/profiles/per-user`.

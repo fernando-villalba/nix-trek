@@ -140,7 +140,9 @@ contract, described in [docs/json.md](docs/json.md): sizes in bytes, times
 in Unix seconds, the same words as the screen, and an explicit `limits`
 list when nix-trek couldn't see something (hidden roots, a missing
 database) rather than a confident wrong answer. Errors are JSON too, with
-exit code 1 for "couldn't answer" and 2 for a usage error.
+exit code 1 for "couldn't answer" and 2 for a usage error. `nix-trek
+cleanup --yes` exits 1 when any of its steps fails or is stopped, and 0
+when it finished or there was nothing to clean.
 
 ```sh
 nix-trek status --json | jq '.store.garbage_bytes'

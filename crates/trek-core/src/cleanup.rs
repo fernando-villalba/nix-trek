@@ -1433,6 +1433,40 @@ mod tests {
     }
 
     #[test]
+    fn a_link_rm_cannot_remove_fails_the_cleanup() {
+        use std::os::unix::fs::PermissionsExt;
+        let Some(dir) = crate::fixture::owned_scratch("rm-fails") else {
+            return;
+        };
+        let link = dir.join("result");
+        std::os::unix::fs::symlink("/nix/store/abc-x", &link).unwrap();
+        // A folder of yours that you can't write in: rm can't take the link.
+        let mode = |m: u32| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(m));
+        mode(0o555).unwrap();
+        let plan = Plan {
+            steps: vec![Step {
+                kind: StepKind::RemoveLinks,
+                what: String::new(),
+                argv: vec!["rm".into(), link.to_string_lossy().into_owned()],
+                sudo: false,
+                by_path: false,
+            }],
+            ..Plan::default()
+        };
+        let r = Job::default().run(&plan, Sudo::No);
+        let still = std::fs::symlink_metadata(&link).is_ok();
+        mode(0o755).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        // Root can write anywhere: nothing to show there.
+        if !still {
+            return;
+        }
+        let f = r.unwrap_err();
+        assert_eq!((f.step, f.stopped), (0, false));
+        assert!(!f.message.is_empty());
+    }
+
+    #[test]
     fn what_is_in_use_or_booted_may_not_go() {
         let l = loaded();
         let h = history(&l);
