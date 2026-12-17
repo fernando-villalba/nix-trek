@@ -44,7 +44,7 @@ impl Project {
         };
         let shell = (self.shells > 0).then(|| "dev shell links".to_string());
         let all: Vec<String> = builds.into_iter().chain(shell).collect();
-        all.join(" and ")
+        crate::format::and_list(&all)
     }
 
     /// The build links by their names in its folder: `result`,

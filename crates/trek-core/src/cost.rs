@@ -59,12 +59,8 @@ pub struct Cost {
 impl Cost {
     /// "profiles, builds and dev shells": what keeps the old versions too.
     pub fn old_kept_words(&self) -> String {
-        let words: Vec<&str> = self.old_kept_by.iter().map(|c| c.short()).collect();
-        match words.as_slice() {
-            [] => String::new(),
-            [one] => one.to_string(),
-            [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
-        }
+        let words: Vec<String> = self.old_kept_by.iter().map(|c| c.short().into()).collect();
+        crate::format::and_list(&words)
     }
 
     /// Whether there is room for it, as far as is known.
