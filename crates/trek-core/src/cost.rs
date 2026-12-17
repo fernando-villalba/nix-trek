@@ -349,15 +349,8 @@ fn stays(here: &Loaded, mini: &crate::store::Snapshot, old: u32, new: u32) -> Ol
             }
         }
     });
-    out.kept_by = kinds(others);
+    out.kept_by = Category::from_bits(others).collect();
     out
-}
-
-fn kinds(mask: u8) -> Vec<Category> {
-    Category::ALL
-        .into_iter()
-        .filter(|c| mask & c.bit() != 0)
-        .collect()
 }
 
 /// A recipe's outputs (name, path), and the store paths it names, but for
@@ -775,7 +768,7 @@ fn replaced(here: &Loaded, fetched: &[String]) -> Old {
             }
         }
     }
-    old.kept_by = kinds(others);
+    old.kept_by = Category::from_bits(others).collect();
     old
 }
 
