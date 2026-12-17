@@ -281,7 +281,13 @@ impl Value {
                         None => first,
                     }
                 };
-                self.items.iter().map(one).collect::<Vec<_>>().join(", ")
+                let shown = self.items.iter().map(one).collect::<Vec<_>>().join(", ");
+                // Nix sends the first so many: the rest are said, not dropped.
+                let all = self.text.parse::<usize>().unwrap_or(0);
+                match all.checked_sub(self.items.len()).filter(|&n| n > 0) {
+                    Some(n) => format!("{shown} … +{n} more"),
+                    None => shown,
+                }
             }
             _ => {
                 let mut lines = self.text.trim().lines();
@@ -1262,6 +1268,8 @@ mod tests {
         // On one line, and nothing a terminal would act on.
         assert_eq!(v("list", "2", &["a\nb", "\u{1b}[31mred"]), "a …, ?[31mred");
         assert_eq!(v("list", "0", &[]), "none");
+        // Of a long list Nix sends the first ones: the others are counted.
+        assert_eq!(v("list", "62", &["a", "b"]), "a, b … +60 more");
         assert_eq!(v("null", "null", &[]), "nothing");
     }
 
