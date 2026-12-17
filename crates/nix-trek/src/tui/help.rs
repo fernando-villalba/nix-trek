@@ -700,7 +700,11 @@ fn all_keys(t: &Theme, nixos: bool) -> Topic {
         pages,
         ("w", "why this is here"),
         ("f", "what removing this root would free"),
-        ("a", "switch between direct and all needs"),
+        (
+            "a",
+            "switch between direct and all needs; on why, the shortest route or every \
+             one; on Clean up, tick every older generation, or none",
+        ),
         (
             "d",
             "compare: d on a generation or a store path, then d on another, on any page \
@@ -715,7 +719,10 @@ fn all_keys(t: &Theme, nixos: bool) -> Topic {
         ("s", "search your store, and all of nixpkgs"),
         ("u", "get the latest list of nixpkgs, from search"),
         ("c", "the Nix commands for here"),
-        ("y", "copy the selected store path"),
+        (
+            "y",
+            "copy the selected store path, or the name of the package or setting",
+        ),
         ("i", "show or hide the inspector"),
         ("m", "show or hide the map"),
         ("shift ↑↓  J K", "scroll the inspector, when it has more"),
@@ -1098,6 +1105,24 @@ mod tests {
         for k in "w f a d x b / o s c y i r q u e ? space".split(' ') {
             assert!(has(k), "{k}: {keys:?}");
         }
+    }
+
+    #[test]
+    fn all_keys_says_what_a_and_y_do_on_every_page() {
+        let t = all_keys(&Theme::new(false, false), true);
+        let said = |k: &str| -> String {
+            let line = t.body.iter().find_map(|b| match b {
+                Body::Line(l) if l.spans[0].content.trim() == k => Some(l.to_string()),
+                _ => None,
+            });
+            line.unwrap_or_default()
+        };
+        // `a` ticks on the cleanup page and changes the route on why.
+        let a = said("a");
+        assert!(a.contains("older generation") && a.contains("route"), "{a}");
+        // `y` copies a setting's or a package's name where there's no path.
+        let y = said("y");
+        assert!(y.contains("setting") && y.contains("package"), "{y}");
     }
 
     #[test]
