@@ -118,25 +118,38 @@ pub fn ellipsize(s: &str, max: usize) -> String {
     }
     let keep = max - 1;
     let (head, tail) = (keep.div_ceil(2), keep / 2);
-    let w = |c: &char| c.width().unwrap_or(0);
-    // As many as fit in each end: a wide letter that doesn't leaves a space.
-    let fit = |chars: &mut dyn Iterator<Item = char>, room: usize| {
-        let mut used = 0;
-        let taken: Vec<char> = chars
-            .take_while(|c| {
-                used += w(c);
-                used <= room
-            })
-            .collect();
-        (taken.iter().map(w).sum::<usize>(), taken)
+    let (start, end) = match s.bytes().all(|b| (b' '..=b'~').contains(&b)) {
+        // Store names: a column a byte.
+        true => (head, s.len() - tail),
+        false => {
+            // Measured as the whole is, not letter by letter: an emoji and
+            // its presentation selector, or a tab, isn't the sum of its
+            // letters. Never cut inside one: a mark stays with its letter,
+            // a joined emoji whole.
+            let cut = |i: usize| {
+                let (before, after) = (s[..i].chars().next_back(), s[i..].chars().next());
+                !before.is_some_and(|c| c == '\u{200D}')
+                    && !after.is_some_and(|c| c.width() == Some(0))
+            };
+            let at = s.char_indices().map(|(i, _)| i).chain([s.len()]);
+            let start = at
+                .clone()
+                .take_while(|&i| s[..i].width() <= head)
+                .filter(|&i| cut(i))
+                .last()
+                .unwrap_or(0);
+            let end = at
+                .rev()
+                .take_while(|&i| s[i..].width() <= tail)
+                .filter(|&i| cut(i))
+                .last()
+                .unwrap_or(s.len());
+            (start, end.max(start))
+        }
     };
-    let (hw, head_chars) = fit(&mut s.chars(), head);
-    let (tw, mut tail_chars) = fit(&mut s.chars().rev(), tail);
-    tail_chars.reverse();
-    let mut out: String = head_chars.into_iter().collect();
-    out.push('…');
-    out.extend(tail_chars);
-    out.push_str(&" ".repeat(keep - hw - tw));
+    // A wide letter that doesn't fit leaves a space.
+    let mut out = format!("{}…{}", &s[..start], &s[end..]);
+    out.push_str(&" ".repeat(max.saturating_sub(out.width())));
     out
 }
 
@@ -235,12 +248,23 @@ mod tests {
             "a日b本c語d",
             "ü".repeat(30).as_str(),
             "x",
+            // Wider, or narrower, than their letters add up to.
+            "☺\u{FE0F}".repeat(8).as_str(),
+            "👨\u{200D}👩\u{200D}👧-family-photos",
+            "e\u{301}".repeat(20).as_str(),
+            "a\tb\tcdefghijklmnop",
         ] {
             for max in 0..16 {
                 let e = ellipsize(name, max);
                 assert!(e.width() <= max, "{name} {max}: {e}");
                 if name.width() > max && max > 1 {
                     assert!(e.width() == max && e.contains('…'), "{name} {max}: {e:?}");
+                }
+                // Nothing is cut in two: no mark or joiner left on its own.
+                assert!(!e.contains("…\u{FE0F}") && !e.contains("…\u{301}"), "{e:?}");
+                assert!(!e.contains("\u{200D}…"), "{e:?}");
+                for cut in [cut_words(name, max), brief(name, max), dotted(name, max)] {
+                    assert!(cut.width() <= max, "{name} {max}: {cut:?}");
                 }
             }
         }
