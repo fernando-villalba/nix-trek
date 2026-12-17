@@ -138,6 +138,17 @@ fn parse_value(v: &str) -> Result<String, String> {
     Ok(v[..end].trim().to_string())
 }
 
+/// A setting's environment variable, unless it's unset or empty. One
+/// that isn't text is refused, not passed over for the file or default.
+fn from_env(key: &str) -> Result<Option<String>, String> {
+    let name = env_name(key);
+    match std::env::var(&name) {
+        Ok(v) => Ok(Some(v).filter(|v| !v.is_empty())),
+        Err(std::env::VarError::NotPresent) => Ok(None),
+        Err(std::env::VarError::NotUnicode(_)) => Err(format!("{name} isn't UTF-8 text")),
+    }
+}
+
 impl Settings {
     /// Resolves every setting. `flags` holds values given on the command line.
     pub fn resolve(flags: &HashMap<&'static str, String>) -> Result<Settings, String> {
@@ -157,10 +168,7 @@ impl Settings {
                     value: v.clone(),
                     origin: Origin::Flag,
                 }
-            } else if let Some(v) = std::env::var(env_name(s.key))
-                .ok()
-                .filter(|v| !v.is_empty())
-            {
+            } else if let Some(v) = from_env(s.key)? {
                 Value {
                     value: v,
                     origin: Origin::Environment,
