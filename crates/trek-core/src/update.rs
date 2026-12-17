@@ -798,6 +798,10 @@ pub fn source(config: &Config) -> Result<Source, String> {
                 _ => version.unwrap_or_default().trim().to_string(),
             };
             let (channel, short) = from_version(&version);
+            // The version never says `-small`: the channel list does,
+            // where it can be read.
+            let listed = channel_lists().iter().find_map(|t| followed(t));
+            let channel = with_listed(channel, listed);
             Ok(Source {
                 revision: at(".git-revision").and_then(|r| hex(&r)).or(short),
                 channel,
@@ -828,6 +832,59 @@ pub fn source(config: &Config) -> Result<Source, String> {
                 .and_then(|v| from_version(v.trim()).1);
             from_lock(&text, running.as_deref())
         }
+    }
+}
+
+/// What `nix-channel --add` wrote, root's first (the system's nixpkgs is
+/// root's `nixos`), then your own: each that can be read. Root's is only
+/// readable as root; read as anyone else, the version alone says.
+fn channel_lists() -> Vec<String> {
+    let home = std::env::var("HOME").ok().filter(|h| !h.is_empty());
+    let state = std::env::var("XDG_STATE_HOME")
+        .ok()
+        .filter(|h| !h.is_empty());
+    let mut files = vec![
+        "/root/.nix-channels".to_string(),
+        "/root/.local/state/nix/channels".to_string(),
+    ];
+    files.extend(home.iter().map(|h| format!("{h}/.nix-channels")));
+    files.extend(state.map(|s| format!("{s}/nix/channels")));
+    files.extend(
+        home.iter()
+            .map(|h| format!("{h}/.local/state/nix/channels")),
+    );
+    files
+        .iter()
+        .filter_map(|f| std::fs::read_to_string(f).ok())
+        .collect()
+}
+
+/// The channel a list (`<url> <name>` a line) follows for nixpkgs: the
+/// one named `nixos`, else `nixpkgs`. `.../channels/nixos-25.11-small` →
+/// "nixos-25.11-small".
+fn followed(list: &str) -> Option<String> {
+    let entries: Vec<(&str, &str)> = list
+        .lines()
+        .filter_map(|l| {
+            let mut w = l.split_whitespace();
+            Some((w.next()?, w.next()?))
+        })
+        .collect();
+    let url = ["nixos", "nixpkgs"]
+        .iter()
+        .find_map(|n| entries.iter().find(|(_, name)| name == n))?
+        .0;
+    let last = url.trim_end_matches('/').rsplit('/').next()?;
+    is_channel(last).then(|| last.to_string())
+}
+
+/// The channel the version says, made exact by the one the list follows
+/// when that is the same one, or its `-small`.
+fn with_listed(version: Option<String>, listed: Option<String>) -> Option<String> {
+    match (version, listed) {
+        (Some(v), Some(l)) if l.strip_suffix("-small").unwrap_or(&l) == v => Some(l),
+        (None, l) => l,
+        (v, _) => v,
     }
 }
 
@@ -1598,6 +1655,44 @@ pub(crate) fn days_from(s: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_small_channel_is_known_from_the_channel_list() {
+        // `nixos-version` says 25.11 on nixos-25.11 and -small alike.
+        let list = "https://nixos.org/channels/nixos-25.11-small nixos\n\
+                    https://github.com/nix-community/home-manager/archive/master.tar.gz home-manager\n";
+        assert_eq!(followed(list).as_deref(), Some("nixos-25.11-small"));
+        let listed = followed(list);
+        assert_eq!(
+            with_listed(Some("nixos-25.11".into()), listed.clone()).as_deref(),
+            Some("nixos-25.11-small")
+        );
+        let unstable = followed("https://channels.nixos.org/nixos-unstable-small/ nixos\n");
+        assert_eq!(
+            with_listed(Some("nixos-unstable".into()), unstable).as_deref(),
+            Some("nixos-unstable-small")
+        );
+        // A list that says something else than what is there: the
+        // nixpkgs a rebuild would use wins, as without a list.
+        assert_eq!(
+            with_listed(Some("nixos-26.05".into()), listed).as_deref(),
+            Some("nixos-26.05")
+        );
+        assert_eq!(
+            with_listed(Some("nixos-25.11".into()), None).as_deref(),
+            Some("nixos-25.11")
+        );
+        // Only a channel's name is taken, of the entry for nixpkgs.
+        assert_eq!(followed("https://example.org/x;rm nixos\n"), None);
+        assert_eq!(
+            followed("https://nixos.org/channels/nixos-25.11 other\n"),
+            None
+        );
+        assert_eq!(
+            followed("https://nixos.org/channels/nixpkgs-unstable nixpkgs\n").as_deref(),
+            Some("nixpkgs-unstable")
+        );
+    }
 
     #[test]
     fn a_channel_that_cant_be_asked_takes_nothing_else_with_it() {
