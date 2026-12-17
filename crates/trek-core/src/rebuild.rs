@@ -15,7 +15,7 @@ use crate::history::{is_package_name, package};
 use crate::installed::{Config, Origin, Origins};
 use crate::roots::printable;
 use crate::store::{base_name_of, name_of};
-use crate::update::{Check, Look, Preview, Target, compare, look};
+use crate::update::{Check, Look, Preview, Target, compare, hashed_name, look};
 
 /// What a rebuild would change besides packages.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -316,19 +316,14 @@ fn linked(path: &str, links: &[String]) -> bool {
         .any(|l| p.join(l.trim_start_matches('/')).exists())
 }
 
-/// Store paths, or names, as names; only those of packages.
+/// Store paths, or names, as names; only those of packages. One without a
+/// version is told apart by its hash, as `preview.nix` does.
 fn package_names(paths: &[String]) -> Vec<String> {
-    let names = paths.iter().map(|p| match p.starts_with("/nix/store/") {
-        true => (name_of(base_name_of(p)), base_name_of(p).get(..8)),
-        false => (p.as_str(), None),
-    });
-    // One without a version, such as a wrapper made with symlinkJoin, is
-    // told apart by its hash, as `preview.nix` does.
-    names
-        .filter(|(n, _)| is_package_name(n))
-        .map(|(n, hash)| match hash {
-            Some(h) if crate::history::package(n).1.is_empty() => format!("{n}#{h}"),
-            _ => n.to_string(),
+    paths
+        .iter()
+        .filter_map(|p| match crate::store::in_store(p) {
+            Some(base) => is_package_name(name_of(base)).then(|| hashed_name(base)),
+            None => is_package_name(p).then(|| p.clone()),
         })
         .collect()
 }

@@ -1339,15 +1339,40 @@ fn one_line(s: &str) -> String {
     printable(&s.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
-/// A package's name and version, as `preview.nix` and the running
-/// system give them. One without a version carries its store path's hash
-/// after a `#` instead, kept as its "version" so that a change inside it
-/// is one; it is never shown. `others`: as `history::package_with`.
+// A package without a version, such as a wrapper made with symlinkJoin,
+// is told apart by the start of its store path's hash after a `#`:
+// "chromium-libsecret#1a2b3c4d". `preview.nix` names packages that way,
+// and so does `hashed_name` for the running system; `versioned` takes the
+// name apart again. The hash is kept as its "version", so that a change
+// inside it is one; it is never shown.
+
+/// How much of the hash: `preview.nix`'s `substring 11 8`.
+const HASH_KEPT: usize = 8;
+
+/// A store path's package name, from its base name, as `preview.nix` puts
+/// it: "git-2.51.2", or "chromium-libsecret#1a2b3c4d" without a version.
+pub(crate) fn hashed_name(base: &str) -> String {
+    let name = crate::store::name_of(base);
+    match base.get(..HASH_KEPT) {
+        Some(h) if package(name).1.is_empty() => format!("{name}#{h}"),
+        _ => name.to_string(),
+    }
+}
+
+/// A package's name and version, as `preview.nix` and the running system
+/// give them: a hash after a `#` is its version. `others`: as
+/// `history::package_with`.
 fn versioned(p: &str, others: &BTreeSet<String>) -> (String, String) {
     match p.split_once('#') {
         Some((name, hash)) => (package(name).0, format!("#{hash}")),
         None => crate::history::package_with(p, others),
     }
+}
+
+/// Whether a version from `versioned` is one to show: not empty, nor a
+/// hash.
+fn shown(version: &str) -> bool {
+    !version.is_empty() && !version.starts_with('#')
 }
 
 pub(crate) fn compare(now: &Look, next: &Look, origins: Option<&Origins>) -> Preview {
@@ -1364,11 +1389,7 @@ pub(crate) fn compare(now: &Look, next: &Look, origins: Option<&Origins>) -> Pre
     let (old, new) = (by_name(now), by_name(next));
     let text = |v: Option<&BTreeSet<String>>| {
         v.map(|v| {
-            let known: Vec<&str> = v
-                .iter()
-                .map(|s| s.as_str())
-                .filter(|s| !s.is_empty() && !s.starts_with('#'))
-                .collect();
+            let known: Vec<&str> = v.iter().map(|s| s.as_str()).filter(|s| shown(s)).collect();
             known.join(", ")
         })
     };
@@ -1537,6 +1558,22 @@ pub(crate) fn days_from(s: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_with_its_hash_comes_apart_again() {
+        let none = BTreeSet::new();
+        let base = format!("{}-chromium-libsecret", "1a2b3c4d".repeat(4));
+        assert_eq!(hashed_name(&base), "chromium-libsecret#1a2b3c4d");
+        let (name, version) = versioned(&hashed_name(&base), &none);
+        assert_eq!(
+            (name.as_str(), version.as_str()),
+            ("chromium-libsecret", "#1a2b3c4d")
+        );
+        assert!(!shown(&version));
+        let git = format!("{}-git-2.51.2", "1a2b3c4d".repeat(4));
+        assert_eq!(hashed_name(&git), "git-2.51.2");
+        assert!(shown(&versioned(&hashed_name(&git), &none).1));
+    }
 
     #[test]
     fn the_size_says_it_is_not_the_growth_and_what_it_leaves_out() {
