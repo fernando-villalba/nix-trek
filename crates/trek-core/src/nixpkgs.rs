@@ -572,15 +572,11 @@ impl Fetch {
         let old = old.as_deref().and_then(|o| o.split_once('\n'));
         let old = old.filter(|(head, _)| head.split('\t').next() == Some(MAGIC));
         let old_commands = old.is_some_and(|(head, _)| head.split('\t').nth(3) == Some("commands"));
-        let old_stamp = old.and_then(|(head, _)| head.split('\t').nth(4));
-        // Its packages still are, though GitHub didn't say about commands.
-        let packages_same = old_stamp.is_some_and(|s| s.starts_with(&format!("{} ", there.when)));
         let unasked = index_there.as_ref().err();
         if let Some((head, rest)) = old
-            && head.split('\t').nth(1) == Some(&channel)
-            && (old_stamp == Some(latest.as_str()) || unasked.is_some() && packages_same)
+            && up_to_date(head, &channel, &latest, &there.when, unasked.is_some())
         {
-            let stamp = old_stamp.unwrap_or_default();
+            let stamp = head.split('\t').nth(4).unwrap_or_default();
             let text = format!("{}\n{rest}", head_line(&channel, old_commands, stamp));
             let mut l = save(&file, text)?;
             l.note = unasked.map(|e| commands_note(e, old_commands));
@@ -639,6 +635,20 @@ impl Fetch {
         }
         made
     }
+}
+
+/// Whether the list here (`head`, its first line) is the latest there
+/// is: of the same channel, stamped with when the server made what it has
+/// now (`latest`). Or, when GitHub didn't say about commands
+/// (`index_unasked`), its packages (`made`) still are. A server that
+/// doesn't say when it made the packages can't vouch for any list.
+fn up_to_date(head: &str, channel: &str, latest: &str, made: &str, index_unasked: bool) -> bool {
+    let field = |n: usize| head.split('\t').nth(n);
+    let stamp = field(4);
+    let packages_same = stamp.is_some_and(|s| s.starts_with(&format!("{made} ")));
+    !made.is_empty()
+        && field(1) == Some(channel)
+        && (stamp == Some(latest) || index_unasked && packages_same)
 }
 
 /// What to say when the commands couldn't be had, and whether the last
@@ -1152,6 +1162,27 @@ mod tests {
 
     fn names(q: &str) -> Vec<String> {
         found(q).into_iter().map(|f| f.0).collect()
+    }
+
+    #[test]
+    fn a_list_is_got_again_unless_the_server_vouches_for_it() {
+        let when = "Tue, 16 Dec 2026 10:00:00 GMT";
+        let latest = format!("{when} Mon, 15 Dec 2026 09:00:00 GMT");
+        let head = head_line("nixos-25.11", true, &latest);
+        let fresh = |channel: &str, latest: &str, made: &str, unasked: bool| {
+            up_to_date(&head, channel, latest, made, unasked)
+        };
+        assert!(fresh("nixos-25.11", &latest, when, false));
+        // Newer commands, or another channel.
+        assert!(!fresh("nixos-25.11", &format!("{when} later"), when, false));
+        assert!(!fresh("nixos-unstable", &latest, when, false));
+        // GitHub didn't answer: the same packages will do.
+        assert!(fresh("nixos-25.11", &format!("{when} "), when, true));
+        assert!(!fresh("nixos-25.11", "later ", "later", true));
+        // A server that says nothing of when it made the list.
+        let head = head_line("nixos-25.11", true, " ");
+        assert!(!up_to_date(&head, "nixos-25.11", " ", "", false));
+        assert!(!up_to_date(&head, "nixos-25.11", " ", "", true));
     }
 
     #[test]
