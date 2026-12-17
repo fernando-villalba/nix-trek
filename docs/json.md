@@ -93,6 +93,10 @@ add up to `store.bytes`.
 | `breakdown[].category` | `system_generations`, `profile_generations`, `channels`, `build_results`, `dev_shells`, `running_programs`, `other` |
 | `breakdown[].freed_by` | what lets that space go, in words: "the programs stopping: a reboot does it" for `running_programs`, "a cleanup" for `garbage`, "every kind of root that keeps it going" for `shared` |
 | `system_generation` | NixOS only: generation numbers of `/run/current-system` and `/run/booted-system`, and `profile`: the one the system profile points to, which NixOS starts at the next restart (not `current` after `nixos-rebuild boot`; `null` when the profile can't be read). `release`: the running NixOS release, "NixOS 25.11", from the system's name (`null` if the name doesn't say). `switched_since_boot`: they differ (true after any `nixos-rebuild switch`). `reboot_pending`: their kernel, initrd, kernel modules or kernel parameters differ, so only a reboot applies the change |
+| `system.nix_command_enabled` | your Nix settings allow the `nix` command; when `false`, every `nix …` command nix-trek shows carries `--extra-experimental-features` |
+| `system.keep_derivations`, `keep_outputs` | gc's settings, as the Nix daemon sees them (see `store.garbage_*`) |
+| `system.current_system`, `booted_system` | the store paths `/run/current-system` and `/run/booted-system` point to (NixOS; nix-darwin has the first); `null` when there is none |
+| `system.is_root` | nix-trek runs as root |
 | `system.flakes_enabled` | your Nix settings allow flakes (always so on Determinate Nix, where they aren't experimental); without, `nixpkgs#hello` is refused, so the commands shown use other forms |
 | `system.reboot_pending` | part of the running system only applies after a reboot (as `system_generation.reboot_pending`) |
 | `system.notes` | what nix-trek couldn't read of Nix's settings, in words (left out when empty); each is a `settings_unread` limit too |
