@@ -161,7 +161,8 @@ pub(super) fn view_heading<'a>(
                 t,
                 &format!(
                     "SHARED BY {}",
-                    ellipsize(&who, w.saturating_sub(24).clamp(12, 56))
+                    // Cut after a whole root, never through one.
+                    trek_core::format::cut_list(&who, " + ", w.saturating_sub(24).clamp(12, 56))
                 ),
                 &[("size", 9)],
                 w,

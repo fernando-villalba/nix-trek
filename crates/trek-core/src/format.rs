@@ -248,9 +248,53 @@ pub fn and_list(parts: &[String]) -> String {
     }
 }
 
+/// "a + b + 3 more": a list joined by `sep` in `max` columns, cut after a
+/// whole item, never through one. When not even one item fits beside
+/// what's left out, the first loses its middle ("pyth…12 + 3 more"); only
+/// when that leaves it under 4 columns does the whole lose its middle.
+pub fn cut_list(parts: &[String], sep: &str, max: usize) -> String {
+    use unicode_width::UnicodeWidthStr;
+    let all = parts.join(sep);
+    if all.width() <= max {
+        return all;
+    }
+    let more = |n: usize| format!("{sep}{n} more");
+    let mut shown = 0;
+    for k in (1..parts.len()).rev() {
+        if parts[..k].join(sep).width() + more(parts.len() - k).width() <= max {
+            shown = k;
+            break;
+        }
+    }
+    if shown > 0 {
+        return parts[..shown].join(sep) + &more(parts.len() - shown);
+    }
+    let tail = more(parts.len().saturating_sub(1));
+    match max.checked_sub(tail.width()) {
+        Some(room) if room >= 4 && parts.len() > 1 => ellipsize(&parts[0], room) + &tail,
+        _ => ellipsize(&all, max),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_list_is_cut_after_a_whole_item() {
+        let parts: Vec<String> = ["root's profile 1–4", "your profile 2", "running programs"]
+            .map(String::from)
+            .into();
+        let all = "root's profile 1–4 + your profile 2 + running programs";
+        assert_eq!(cut_list(&parts, " + ", 60), all);
+        assert_eq!(
+            cut_list(&parts, " + ", 45),
+            "root's profile 1–4 + your profile 2 + 1 more"
+        );
+        assert_eq!(cut_list(&parts, " + ", 30), "root's profile 1–4 + 2 more");
+        // Not even one whole: the first loses its middle, the count stays.
+        assert_eq!(cut_list(&parts, " + ", 20), "root'…e 1–4 + 2 more");
+    }
 
     #[test]
     fn prose_is_cut_at_a_word() {

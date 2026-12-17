@@ -736,6 +736,56 @@ fn a_group_opens_to_its_roots_and_paths() {
 }
 
 #[test]
+fn a_groups_heading_cuts_its_roots_at_a_whole_one() {
+    let mut app = app();
+    to_roots(&mut app);
+    while !matches!(app.selected_row(), Some(app::Row::Group(_))) {
+        let before = app.level().selected;
+        press(&mut app, KeyCode::Down);
+        assert_ne!(before, app.level().selected, "no group row");
+    }
+    press(&mut app, KeyCode::Enter);
+    let wide = render(&mut app, 320, 40);
+    let line = |s: &str| {
+        let l = s.lines().find(|l| l.contains("SHARED BY")).unwrap();
+        let at = l.find("SHARED BY ").unwrap() + "SHARED BY ".len();
+        l[at..].split("  ").next().unwrap().trim().to_string()
+    };
+    // Its items, whole, and how many there are in all.
+    let parse = |cut: &str| -> (Vec<String>, usize) {
+        let items: Vec<String> = cut.split(" + ").map(String::from).collect();
+        match items.last().and_then(|m| m.strip_suffix(" more")) {
+            Some(n) => {
+                let n: usize = n.parse().expect(cut);
+                (items[..items.len() - 1].to_vec(), items.len() - 1 + n)
+            }
+            None => (items.clone(), items.len()),
+        }
+    };
+    let (_, total) = parse(&line(&wide));
+    assert!(total > 2, "{wide}");
+    let seen: Vec<(u16, String, Vec<String>, usize)> = [60, 70, 80, 100, 137, 200, 320]
+        .into_iter()
+        .map(|w| {
+            let cut = line(&render(&mut app, w, 24));
+            let (shown, n) = parse(&cut);
+            (w, cut, shown, n)
+        })
+        .collect();
+    let all = seen.iter().map(|s| &s.2).max_by_key(|s| s.len()).unwrap();
+    let mut cut_once = false;
+    for (w, cut, shown, n) in &seen {
+        assert_eq!(*n, total, "{w}: {cut}");
+        assert!(
+            !shown.is_empty() && all.starts_with(shown),
+            "{w}: {cut} {all:?}"
+        );
+        cut_once |= shown.len() < total;
+    }
+    assert!(cut_once, "{all:?}");
+}
+
+#[test]
 fn enter_isnt_offered_on_what_came_with_a_package_but_isnt_here() {
     let mut a = app();
     // What came with a package, and what else changed: neither is in

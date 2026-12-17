@@ -121,8 +121,9 @@ fn group_roots_at(d: &Loaded, t: u32) -> Vec<usize> {
         .collect()
 }
 
-/// Who keeps the group a `View::Group` names, from the names alone.
-pub(super) fn find_group_label(d: &Loaded, names: &[String], running: bool) -> String {
+/// Who keeps the group a `View::Group` names, from the names alone, an
+/// item each: "system 1–6", "running programs".
+pub(super) fn find_group_label(d: &Loaded, names: &[String], running: bool) -> Vec<String> {
     let mut hs: Vec<usize> = names
         .iter()
         .filter_map(|b| d.snapshot.lookup(b))
@@ -130,12 +131,9 @@ pub(super) fn find_group_label(d: &Loaded, names: &[String], running: bool) -> S
         .collect();
     hs.sort_unstable();
     hs.dedup();
-    let mut s = trek_core::report::describe_set(d, &hs);
+    let mut s = trek_core::report::describe_set_parts(d, &hs);
     if running {
-        if !s.is_empty() {
-            s.push_str(" + ");
-        }
-        s.push_str("running programs");
+        s.push("running programs".into());
     }
     s
 }

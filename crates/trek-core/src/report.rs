@@ -1372,7 +1372,12 @@ pub fn singular(c: Category) -> &'static str {
 /// A set of holders in a few words: "system 1–6 + your profile 5 + dev
 /// shell + 2 build results". Short, so lists cut late and differently.
 pub fn describe_set(l: &Loaded, holders: &[usize]) -> String {
-    set_parts(l, holders, true).join(" + ")
+    describe_set_parts(l, holders).join(" + ")
+}
+
+/// `describe_set`'s items, for a list that may be cut at a whole one.
+pub fn describe_set_parts(l: &Loaded, holders: &[usize]) -> Vec<String> {
+    set_parts(l, holders, true)
 }
 
 /// With `numbers`, which generations ("system 1–6"); without, only whose
