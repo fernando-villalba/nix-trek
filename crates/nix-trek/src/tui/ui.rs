@@ -728,20 +728,25 @@ fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
     f.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
+/// A toast's message in rows `room` wide, three at most: past that, the
+/// third ends at a word, with "…".
+fn toast_rows(msg: &str, room: usize) -> Vec<String> {
+    const MOST: usize = 3;
+    let mut rows = super::help::wrap(msg, room);
+    if rows.len() > MOST {
+        // With the next row after it, it can't fit: cut_words cuts it.
+        let more = format!("{} {}", rows[MOST - 1], rows[MOST]);
+        rows.truncate(MOST);
+        rows[MOST - 1] = cut_words(&more, room);
+    }
+    rows
+}
+
 /// A short message, near the bottom, but never over the selected row
 /// (`cursor`). One too long for a line goes on to the next, up to three.
 fn draw_toast(f: &mut Frame, t: &Theme, msg: &str, body: Rect, cursor: Option<u16>) {
-    const MOST: usize = 3;
     let room = body.width.saturating_sub(8) as usize;
-    let mut rows = super::help::wrap(msg, room);
-    if rows.len() > MOST {
-        rows.truncate(MOST);
-        let last = &mut rows[MOST - 1];
-        *last = format!(
-            "{}…",
-            super::help::split_at_width(last, room.saturating_sub(1)).0
-        );
-    }
+    let rows = toast_rows(msg, room);
     let wide = rows.iter().map(|r| r.width()).max().unwrap_or(0) as u16;
     let (w, h) = (wide + 4, rows.len() as u16 + 2);
     let mut area = Rect {
@@ -786,6 +791,15 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn a_long_toast_ends_at_a_word() {
+        // Rows that fill the line, so the "…" has no room to spare.
+        let msg = "aaaaa bbbbb cccc ddd ".repeat(4);
+        let rows = toast_rows(&msg, 20);
+        assert_eq!(rows.len(), 3, "{rows:?}");
+        assert_eq!(rows[2], "aaaaa bbbbb cccc…");
     }
 
     #[test]
