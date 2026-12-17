@@ -370,6 +370,15 @@ fn names(full: &str) -> Vec<String> {
     v
 }
 
+/// A name in a box `w` wide: whole, or losing its middle as names do
+/// ("python3…numpy"); none if that would leave too little to read.
+fn in_box(name: &str, w: usize) -> Option<String> {
+    match name.width() <= w {
+        true => Some(name.to_string()),
+        false => (w >= 6).then(|| ellipsize(name, w)),
+    }
+}
+
 /// Whether a box has room for its size and enough of its name: all of it,
 /// or eight letters. (All of it would hide a big thing with a long name
 /// and leave a smaller one with a short name.)
@@ -767,11 +776,7 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
         } else {
             p.name(width)
         };
-        let name: String = if name.width() <= width {
-            name.to_string()
-        } else if width >= 6 {
-            name.chars().take(width - 1).chain(['…']).collect()
-        } else {
+        let Some(name) = in_box(name, width) else {
             continue;
         };
         let one = format!("{name} {}", p.size);
@@ -893,6 +898,19 @@ mod tests {
         assert_eq!(n, 4);
         let used: f64 = boxes.iter().map(|b| b.w * b.h).sum();
         assert!((used - area.w * area.h).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_name_too_long_for_its_box_loses_its_middle() {
+        assert_eq!(in_box("firefox", 8).as_deref(), Some("firefox"));
+        assert_eq!(
+            in_box("python3.13-numpy", 12).as_deref(),
+            Some("python…numpy")
+        );
+        // Wide letters count as two, and never run past the box.
+        let cut = in_box("日本語のなまえ", 8).unwrap();
+        assert!(cut.width() <= 8, "{cut}");
+        assert_eq!(in_box("python3.13-numpy", 5), None);
     }
 
     #[test]
