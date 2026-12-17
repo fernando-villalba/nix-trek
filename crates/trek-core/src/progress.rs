@@ -59,6 +59,32 @@ impl Progress {
 pub const NIXPKGS_DOWNLOAD: &str = "43 MiB";
 const NIXPKGS_BYTES: u64 = 43 << 20;
 
+/// What looking at a target may fetch, before it's looked at: for its row
+/// ("looking downloads ~43 MiB"), then in full. A flake's update fetches
+/// every input that moved, of sizes nothing says beforehand; a rebuild
+/// only what your edits need.
+pub fn before_looking(kind: crate::update::Kind) -> Option<(String, String)> {
+    use crate::update::Kind;
+    match kind {
+        Kind::Rebuild => None,
+        Kind::Flake => Some((
+            "looking downloads the newer inputs".into(),
+            "Has Nix lock every input of your flake at its newest, as nix flake update \
+             would, and download each that moved, unless it's here already: how much that is \
+             isn't known until then. Then Nix reads your config against them. It can take a \
+             minute."
+                .into(),
+        )),
+        _ => Some((
+            format!("looking downloads ~{NIXPKGS_DOWNLOAD}"),
+            format!(
+                "Downloads that nixpkgs, about {NIXPKGS_DOWNLOAD}, unless it's here already. \
+                 Then Nix reads your config against it. It can take a minute."
+            ),
+        )),
+    }
+}
+
 /// How reading a preview's target is going, in words, longest first (the
 /// app takes what fits; the CLI the first): a bar while it downloads,
 /// measured against what the server says it will send (or, when it
@@ -79,6 +105,11 @@ pub fn notes(progress: Option<&Progress>, kind: crate::update::Kind) -> Vec<Stri
                     done as f64 / t.max(1) as f64,
                     format!("{} of {}", bytes(done), bytes(t)),
                 ),
+                // Every input of a flake: no telling what it all comes to.
+                None if kind == Kind::Flake => {
+                    let done = bytes(done);
+                    return vec![format!("downloading your inputs  {done}"), done];
+                }
                 // Past what it was thought to be: only how much so far.
                 None if done >= NIXPKGS_BYTES => (0.95, bytes(done)),
                 None => (
@@ -299,6 +330,9 @@ mod tests {
             said[0].contains("██░░░░░░░░  10.0 MiB of about 43"),
             "{said:?}"
         );
+        // A flake's inputs: what nixpkgs is says nothing of them all.
+        let said = notes(Some(&p), Kind::Flake);
+        assert_eq!(said, ["downloading your inputs  10.0 MiB", "10.0 MiB"]);
         p.set(Phase::Reading);
         assert_eq!(
             notes(Some(&p), Kind::Latest)[0],
@@ -307,6 +341,25 @@ mod tests {
         assert_eq!(notes(None, Kind::Rebuild)[0], "reading your config…");
         assert_eq!(bar(0.0, 4), "░░░░");
         assert_eq!(bar(1.5, 4), "████");
+    }
+
+    #[test]
+    fn what_looking_fetches_is_said_by_kind() {
+        use crate::update::Kind;
+        let row = |k| before_looking(k).map(|(row, _)| row);
+        assert_eq!(
+            row(Kind::Latest).as_deref(),
+            Some("looking downloads ~43 MiB")
+        );
+        assert_eq!(row(Kind::Unstable), row(Kind::Release));
+        // A flake update fetches every input, not only nixpkgs.
+        assert_eq!(
+            row(Kind::Flake).as_deref(),
+            Some("looking downloads the newer inputs")
+        );
+        let (_, full) = before_looking(Kind::Flake).unwrap();
+        assert!(!full.contains("MiB"), "{full}");
+        assert_eq!(row(Kind::Rebuild), None);
     }
 
     #[test]

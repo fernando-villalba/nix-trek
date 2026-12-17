@@ -2406,7 +2406,10 @@ An update is **your next generation**, so that's where it is: the row
   it would replace, as it is now" (856 MiB); "disk space" is what arrives
   (1.4 GiB at first); "after cleanup" is "about 656 MiB more than now".
   Its row says "looking downloads ~43 MiB": nixpkgs, not the update,
-  and MiB like every other size. Once the cost is worked out, the row, the
+  and MiB like every other size. A flake's update fetches every input
+  that moved, which nothing sizes beforehand, so its row says "looking
+  downloads the newer inputs", and its download counts up without an
+  "of about" (2026-12-17). Once the cost is worked out, the row, the
   card and the list count the same whole preview (`UpdateState::best`);
   it said "48 changes" beside a list of 115.
 - **It doesn't update.** `c` has the commands, for channels or a flake.

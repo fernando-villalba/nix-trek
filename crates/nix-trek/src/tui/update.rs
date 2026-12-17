@@ -977,15 +977,14 @@ pub fn target_row(app: &App, i: usize, w: usize) -> Line<'static> {
                 Some(Err(_)) => ("→", t.muted(), vec![("try again".into(), "")]),
                 // Enter goes straight to it: the row says what it may fetch,
                 // where the details aren't in sight.
-                None if target.kind != Kind::Rebuild => (
+                None => (
                     "→",
                     t.muted(),
-                    vec![(
-                        format!("looking downloads ~{}", progress::NIXPKGS_DOWNLOAD),
-                        "",
-                    )],
+                    progress::before_looking(target.kind)
+                        .map(|(row, _)| (row, ""))
+                        .into_iter()
+                        .collect(),
                 ),
-                None => ("→", t.muted(), vec![]),
             }
         };
     let what_w = what.width();
@@ -1429,14 +1428,17 @@ pub fn target_card(app: &App, i: usize, w: usize) -> Vec<CardLine<'static>> {
         ));
         return out;
     }
-    out.extend(paras(
-        t,
-        &[
-            &format!("Downloads that nixpkgs, about {}, unless it's here already. Then Nix reads your config against it. It can take a minute.", progress::NIXPKGS_DOWNLOAD),
-            "Nothing is built or installed, and none of your files are changed. It leaves a copy of nixpkgs in the store, about 200 MiB, which the next cleanup takes.",
-        ],
-        w,
-    ));
+    let fetches = progress::before_looking(target.kind).map(|(_, full)| full);
+    let leaves = match target.kind {
+        Kind::Flake => {
+            "Nothing is built or installed, and none of your files are changed. It leaves copies of the inputs it downloads in the store, which the next cleanup takes."
+        }
+        _ => {
+            "Nothing is built or installed, and none of your files are changed. It leaves a copy of nixpkgs in the store, about 200 MiB, which the next cleanup takes."
+        }
+    };
+    let all: Vec<&str> = fetches.as_deref().into_iter().chain([leaves]).collect();
+    out.extend(paras(t, &all, w));
     out
 }
 

@@ -1941,6 +1941,20 @@ fn a_preview_that_downloads_says_so_on_its_row() {
 }
 
 #[test]
+fn a_flake_updates_row_doesnt_size_it_as_nixpkgs() {
+    use trek_core::update::Check;
+    let mut a = next_app();
+    answer(&mut a, update::Answer::Check(Ok(Check::sample_flake())));
+    let s = render(&mut a, 80, 24);
+    let row = s
+        .lines()
+        .find(|l| l.contains("every input updated"))
+        .expect(&s);
+    assert!(row.contains("looking downloads the newer inputs"), "{s}");
+    assert!(!row.contains("MiB"), "{row}");
+}
+
+#[test]
 fn a_previews_answer_is_on_its_row_in_a_small_window() {
     use trek_core::rebuild::Rebuild;
     use trek_core::update::Preview;
