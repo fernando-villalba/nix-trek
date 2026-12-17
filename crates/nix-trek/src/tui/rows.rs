@@ -354,13 +354,7 @@ pub(super) fn columns_tagged<'a>(
         if rest > 0 && (name || rest >= 12) {
             let cut = match name {
                 true => ellipsize(&s.content, rest),
-                // The gap before it stays: it is no part of the words.
-                false => {
-                    let words = s.content.trim_start();
-                    let gap = &s.content[..s.content.len() - words.len()];
-                    let room = rest.saturating_sub(gap.width());
-                    format!("{gap}{}", trek_core::format::cut_words(words, room))
-                }
+                false => trek_core::format::cut_words(&s.content, rest),
             };
             // Cut at a word, it can come out shorter than its room.
             used += cut.width();

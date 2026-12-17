@@ -156,25 +156,36 @@ pub fn ellipsize(s: &str, max: usize) -> String {
 /// Shortens prose to `max` columns at a word: "installed packages,
 /// without…", not "installed packages,…thout dependencies". Where that
 /// would leave less than half, a word is too long to lose (a store name):
-/// cut in the middle, as `ellipsize` does.
+/// cut in the middle, as `ellipsize` does. Spaces it starts with stay (they
+/// set it apart from what's before it); a sentence's own stop goes before
+/// the "…": "compile…", not "compile.…".
 pub fn cut_words(s: &str, max: usize) -> String {
     use unicode_width::UnicodeWidthStr;
     if s.width() <= max {
         return s.to_string();
     }
-    // Up to the last word that leaves room for the "…".
-    let t = s.trim_start_matches(' ');
-    let end = t
-        .match_indices(' ')
-        .map(|(i, _)| i)
-        .chain([t.len()])
-        .take_while(|&i| t[..i].width() < max)
-        .last()
-        .unwrap_or(0);
-    let out = t[..end].trim_end_matches([',', ':', ';', ' ', '·']);
-    match !out.is_empty() && out.width() * 2 >= max {
-        true => format!("{out}…"),
-        false => ellipsize(s, max),
+    let body = s.trim_start_matches(' ');
+    let lead = &s[..s.len() - body.len()];
+    let room = match max.checked_sub(lead.width()) {
+        Some(room) if !body.is_empty() => room,
+        _ => return ellipsize(s, max),
+    };
+    // Up to the last word that leaves room for the "…". Widths add up as
+    // it goes: a long text costs no more than reading it once.
+    let mut end = 0;
+    let mut used = 0;
+    for (i, word) in body.split(' ').enumerate() {
+        let gap = usize::from(i > 0);
+        used += gap + word.width();
+        if used >= room {
+            break;
+        }
+        end += gap + word.len();
+    }
+    let out = body[..end].trim_end_matches([',', ':', ';', '.', ' ', '·']);
+    match !out.is_empty() && out.width() * 2 >= room {
+        true => format!("{lead}{out}…"),
+        false => format!("{lead}{}", ellipsize(body, room)),
     }
 }
 
@@ -226,6 +237,14 @@ mod tests {
         // Never wider than asked, even with no room at all.
         for max in 0..4 {
             assert!(cut_words(s, max).width() <= max, "{max}");
+        }
+        // The spaces that set it apart stay; a sentence's stop goes.
+        let note = "  what it would download and compile. Then more";
+        assert_eq!(cut_words(note, 20), "  what it would…");
+        assert_eq!(cut_words(note, 42), "  what it would download and compile…");
+        for max in 0..8 {
+            assert!(cut_words(note, max).width() <= max, "{max}");
+            assert!(cut_words("   ", max).width() <= max, "{max}");
         }
     }
 
