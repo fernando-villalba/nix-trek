@@ -33,8 +33,8 @@ jobs:
       - uses: cachix/install-nix-action@v31
         with:
           github_access_token: ${{ secrets.GITHUB_TOKEN }}
-      # The flake for every platform, fmt, clippy -D warnings, unit and
-      # render tests: the same as a contributor runs before a commit.
+      # The flake for every platform, fmt, clippy -D warnings, shellcheck,
+      # unit and render tests: the same as a contributor runs before a commit.
       - run: scripts/check.sh --quick
       # The package as Nix builds it, with its tests, in the sandbox.
       - run: nix build --print-build-logs .#default

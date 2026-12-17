@@ -51,7 +51,7 @@ of work, so the next session starts from it.
   `~/.cache/nix-trek/target` (unless `CARGO_TARGET_DIR` is set), so a VM
   sharing the repo doesn't fight the host's `target/`.
 - `scripts/check.sh` runs everything: the flake, fmt, clippy `-D warnings`,
-  unit and render tests, the sandboxed package build, and the live-store
+  shellcheck on `scripts/`, unit and render tests, the sandboxed package build, and the live-store
   tests (nix-trek's garbage set must equal `nix-store --gc --print-dead`),
   here and in the VM if there is one. `--quick` leaves out the slow ones;
   `--here` leaves out the VM. Run it before committing.
