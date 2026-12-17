@@ -1,0 +1,98 @@
+---
+name: see-the-app
+description: How to look at nix-trek's screens without a terminal — text snapshots and colour PNGs at any size, of any page, from the dev VM's realistic store or this machine's — and how to judge them before showing anyone. Use this whenever you change anything visible in the app (layout, colours, wording, a panel, a list's order), when you need to check what a page shows, when the user sends a screenshot and you need to reproduce it, or before claiming a UI change works.
+---
+
+# Seeing the app
+
+The app can print its frames as text, which is how its render tests work
+and how to review a change you can't watch in a terminal. A layout bug is
+only found by looking: tests check words, not whether a panel is half
+empty or a colour is unreadable. So look at every visible change, at every
+size, in colour, **before** showing it to the user. Several times a change
+has gone to the user that a single look would have caught (bars that
+merged, stripes too faint to see, dead space on a tall screen).
+
+## The quick way: scripts/shots.sh
+
+```sh
+scripts/shots.sh "<keys>" <out-dir>                    # dev VM, five sizes
+scripts/shots.sh --sizes "137x41 80x24" "3,down" <dir>  # chosen sizes
+scripts/shots.sh --here "" <dir>                       # this machine's store
+```
+
+It builds the working tree, presses the keys, and writes
+`<keys>-<size>.txt` and (on a Mac) `<keys>-<size>.png` for each size. Use
+the dev VM by default: its store has generations, garbage, build results
+and a NixOS config to show; a Mac's store is nearly empty and has no
+config.
+
+Sizes to check a layout change at: **60x16, 80x24, 100x30, 137x41,
+320x75** (the default). Add a tall one (200x80) when the change is about
+filling space.
+
+**Colour changes: all three terminals.** `--colors 256` draws as a
+terminal without true colour does (shades computed from RGB fall back to
+the plain colour there), and `--colors none` as with `NO_COLOR` (bold and
+reverse only, so two parts that differ only by colour become one). People
+use all three; a change that only works in true colour isn't done.
+
+**Before and after.** For a visible change, take the same shots of the
+code before it, so the user (and you) can compare: a worktree at `HEAD`
+(`git worktree add /tmp/before HEAD`, then `scripts/shots.sh` from there),
+or `git stash` the change if nothing else is in the tree.
+
+## Keys
+
+`NIX_TREK_KEYS` is a comma-separated list, pressed in turn: `1`–`5` (the
+tabs), `down`, `up`, `enter`, `esc`, `tab`, `home`, `end`, `pagedown`,
+`pageup`, `space`, any single character (`w`, `x`, `c`, `?`, `o`, `/`), and:
+
+- `wait`: until the update page's work is done (up to ten minutes);
+- `print`: print the frame now (`shots.sh` adds one at the end).
+
+Each key waits for the config or a search to finish reading first. Nothing
+is ever run in a snapshot: a cleanup confirmed there is only drawn.
+
+## By hand
+
+```sh
+NIX_TREK_SNAPSHOT=137x41 NIX_TREK_KEYS="2,down,print" nix-trek
+NIX_TREK_SNAPSHOT_COLOR=1 … | python3 scripts/shot.py out.png   # Mac only
+# =256: as a 256-colour terminal; with NO_COLOR=1: as without colour
+scripts/vm.sh --no-shell bash -c 'NIX_TREK_SNAPSHOT=… ~/.cache/nix-trek/target/release/nix-trek'
+```
+
+Build first in the VM with `scripts/vm.sh cargo build --release -q`. In the
+VM, the binary is under `~/.cache/nix-trek/target`, not `target/`.
+
+## Looking at a PNG
+
+Read it with the Read tool and `limit: 1`, which gets past the size limit
+on large outputs. Then actually judge it:
+
+- **Space:** is any panel half empty on a big screen, or cut on a small
+  one? Nothing should be blank at any size.
+- **Words:** cut through the middle of a word? Ellipsized where there's
+  room? Saying the same thing twice?
+- **Colour:** shape says what kind a thing is, colour says its state
+  (green kept, yellow shared, red garbage, blue current, purple the accent
+  and new). Is a new colour borrowing a meaning? Is text readable on its
+  background (white on deep shades, dark on bright ones)? Does every
+  colour go through the theme (`t.*`), so `NO_COLOR` turns it off? Does
+  anything rely on colour alone, with no shape or word to tell it apart
+  without colour?
+- **The selection:** does the selected row stand out at a glance?
+- **Consistency:** does it match the same thing on another page?
+
+If the user sent a screenshot, reproduce it at their size first, then
+compare after the change.
+
+## Gotchas
+
+- The VM can't write to the Mac's temp or scratch folders: write under the
+  repo (it's shared) and move the files out, as `shots.sh` does.
+- `timeout` doesn't exist on the Mac.
+- The Mac's and the VM's numbers differ: say which you looked at.
+- Large text output floods the context: write snapshots to files and read
+  only the lines you need (`sed -n`, `cut -c`).

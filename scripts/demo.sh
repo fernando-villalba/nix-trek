@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Records the README's demo from docs/demo.tape: docs/demo.gif, and an MP4
-# too if you name where it goes (with music, it lasts as long as the song).
+# Records the README's demo from docs/demo/demo.tape: docs/demo/demo.gif,
+# and an MP4 too if you name where it goes. The MP4 has the demo's song,
+# docs/demo/velocity-and-grace.mp3 (--music picks another), and lasts as
+# long as it.
 # Run it in the dev VM, which has generations, garbage and build results to
 # show:
 #
@@ -17,7 +19,7 @@ if [ "${1:-}" = --cut-only ]; then
   cut_only=1
   shift
 fi
-music=""
+music="$PWD/docs/demo/velocity-and-grace.mp3"
 if [ "${1:-}" = --music ]; then
   music=$(realpath "$2")
   shift 2
@@ -56,20 +58,20 @@ set -g status-format[0] "#{@mark}"
 set -g @mark ""
 EOF
 
-  "$python" scripts/demo.py tape docs/demo.tape "$work"
+  "$python" scripts/demo.py tape docs/demo/demo.tape "$work"
   COLORTERM=truecolor FONTCONFIG_FILE="$work/fonts.conf" PATH="$bin:$PATH" \
     nix shell nixpkgs#vhs nixpkgs#chromium nixpkgs#tmux -c vhs "$work/demo.tape"
 else
   # Camera, caption and key lines can change; the keys pressed can't.
-  "$python" scripts/demo.py tape docs/demo.tape "$work"
+  "$python" scripts/demo.py tape docs/demo/demo.tape "$work"
 fi
 
 DEMO_FONTS=$(echo $fonts | tr ' ' ':') nix shell nixpkgs#ffmpeg -c \
-  "$python" scripts/demo.py cut "$work" "$work/demo.mp4" ${music:+--music "$music"} --gif docs/demo.gif
+  "$python" scripts/demo.py cut "$work" "$work/demo.mp4" ${music:+--music "$music"} --gif docs/demo/demo.gif
 if [ -n "$mp4" ]; then
   cp "$work/demo.mp4" "$mp4"
 fi
 if [ -z "${DEMO_KEEP:-}" ]; then
   rm -rf "$work"
 fi
-ls -l docs/demo.gif ${mp4:+"$mp4"}
+ls -l docs/demo/demo.gif ${mp4:+"$mp4"}

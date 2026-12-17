@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Pictures of the app, without a terminal: one per size, as text and (on a
+# Mac) as a colour PNG, from a build of the working tree.
+#
+#   scripts/shots.sh [--here] [--sizes "137x41 80x24"] [--colors 256] <keys> <out-dir>
+#
+# <keys> is NIX_TREK_KEYS ("print" is added at the end): "3,down,enter",
+# or "" for home. By default it runs in the dev VM, whose store has
+# generations, garbage and build results to show; --here uses this
+# machine's store. Sizes default to the five a layout change is checked at.
+# --colors picks the terminal: truecolor (the default), 256, or none
+# (NO_COLOR); a colour change is checked in all three.
+#
+#   scripts/shots.sh "2,wait" /tmp/installed
+#   → /tmp/installed/2,wait-137x41.txt, …-137x41.png, …
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+here=""
+colors=truecolor
+sizes="60x16 80x24 100x30 137x41 320x75"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --here) here=1; shift ;;
+    --sizes) sizes="$2"; shift 2 ;;
+    --colors) colors="$2"; shift 2 ;;
+    *) break ;;
+  esac
+done
+[ $# -eq 2 ] || { sed -n '2,15p' "$0" >&2; exit 2; }
+keys="$1"
+out="$2"
+mkdir -p "$out"
+keys="${keys:+$keys,}print"
+name="${1:-home}"
+name="${name//\//_}"
+case "$colors" in
+  truecolor) env="NIX_TREK_SNAPSHOT_COLOR=1" ;;
+  256) env="NIX_TREK_SNAPSHOT_COLOR=256" ;;
+  none) env="NIX_TREK_SNAPSHOT_COLOR=1 NO_COLOR=1"; name="$name-nocolor" ;;
+  *) echo "--colors: truecolor, 256 or none" >&2; exit 2 ;;
+esac
+[ "$colors" = 256 ] && name="$name-256"
+
+# The VM sees the repo, not the Mac's other folders: it writes here first.
+tmp=".shots-tmp"
+rm -rf "$tmp" && mkdir -p "$tmp"
+if [ -n "$here" ]; then
+  nix develop --quiet --command cargo build --release --quiet
+  bin="${CARGO_TARGET_DIR:-$PWD/target}/release/nix-trek"
+  for s in $sizes; do
+    NIX_TREK_SNAPSHOT="$s" NIX_TREK_KEYS="$keys" "$bin" > "$tmp/$s.txt"
+    env $env NIX_TREK_SNAPSHOT="$s" NIX_TREK_KEYS="$keys" "$bin" > "$tmp/$s.ansi"
+  done
+else
+  scripts/vm.sh cargo build --release --quiet
+  scripts/vm.sh --no-shell bash -c '
+    bin="${CARGO_TARGET_DIR:-$HOME/.cache/nix-trek/target}/release/nix-trek"
+    for s in '"$sizes"'; do
+      NIX_TREK_SNAPSHOT="$s" NIX_TREK_KEYS="'"$keys"'" "$bin" > '"$tmp"'/$s.txt
+      env '"$env"' NIX_TREK_SNAPSHOT="$s" NIX_TREK_KEYS="'"$keys"'" "$bin" > '"$tmp"'/$s.ansi
+    done'
+fi
+
+for s in $sizes; do
+  mv "$tmp/$s.txt" "$out/$name-$s.txt"
+  # A picture needs a Mac (scripts/shot.py uses Quick Look); elsewhere the
+  # text is the picture.
+  if [ "$(uname -s)" = Darwin ]; then
+    python3 scripts/shot.py "$out/$name-$s.png" < "$tmp/$s.ansi"
+  fi
+done
+rm -rf "$tmp"
+ls "$out" | grep -F "$name-"

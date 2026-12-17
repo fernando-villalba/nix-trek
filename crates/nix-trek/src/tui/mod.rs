@@ -563,9 +563,14 @@ pub fn snapshot(
         w.parse().map_err(|_| "bad width")?,
         h.parse().map_err(|_| "bad height")?,
     );
-    // `NIX_TREK_SNAPSHOT_COLOR=1`: with colours, as escape codes.
-    let color = std::env::var_os("NIX_TREK_SNAPSHOT_COLOR").is_some();
-    let mut app = App::new(opts, Theme::new(color, color), false, flake);
+    // `NIX_TREK_SNAPSHOT_COLOR=1`: with colours, as escape codes; `=256`, as
+    // a terminal without true colour draws them. With NO_COLOR set, as the
+    // app draws without colour (bold, reverse), as it would in a terminal.
+    let asked = std::env::var("NIX_TREK_SNAPSHOT_COLOR").ok();
+    let no_color = std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty());
+    let color = asked.is_some() && !no_color;
+    let truecolor = color && asked.as_deref() != Some("256");
+    let mut app = App::new(opts, Theme::new(color, truecolor), false, flake);
     // Pictures only, whatever keys it's given.
     app.pretend = true;
     // Wait for the background load, then for the sharing map that follows.

@@ -1,0 +1,138 @@
+---
+name: land-a-change
+description: How to take a change to nix-trek from edited code to pushed, green commit — every face covered (engine, app, CLI text, piped output, JSON, docs), tests that really test the change, scripts/check.sh, the commit format, whether it goes straight to main or on a branch for the user to see first, and watching CI. Use this whenever you're about to commit, push, merge or "ship" anything in this repo, when you've finished a fix or feature and are wrapping up, when the user says "push it", "merge it" or "go ahead", or when you're unsure whether a change is ready.
+---
+
+# Landing a change in nix-trek
+
+nix-trek has two faces, the app and the CLI, over one engine, and people
+script against its JSON. A change is done when every face says the same
+thing, a test would catch it breaking, every check passes, and CI agrees.
+Most slips here come from stopping one step short: a face left behind, a
+test that passed for the wrong reason, a check whose failure was hidden by
+a pipe. The steps below exist because each of those has happened.
+
+## 1. Cover every face
+
+A change to what nix-trek *says* (a number, a word, what counts) lands in
+all of these, in the same commit. Layout, keys and colours are the app's
+alone.
+
+| Face | Where |
+|---|---|
+| engine: what counts and what it means | `crates/trek-core/src/` (computed here, never in `tui/` or `cli.rs`) |
+| app | `crates/nix-trek/src/tui/` |
+| CLI text | `crates/nix-trek/src/cli.rs` (the non-`plain` branch) |
+| piped output | `cli.rs`, the `plain` branch: tab-separated lines |
+| `--json` | `crates/trek-core/src/report.rs`; add fields freely, renaming or removing one means bumping `schema` |
+| the JSON contract | `docs/json.md`: every field and piped line kind |
+| why it is so | `DESIGN.md`, same commit, when a decision changes |
+| what people read first | `README.md`, the help pages (`tui/help.rs`), the demo (see the `record-demo` skill) when what they show changed |
+
+Search before writing a helper: one for names, sizes, versions or
+generations probably exists (`rg`). If both faces need a value, it belongs
+in `trek-core`.
+
+## 2. Tests that test the change
+
+- Every fix or feature gets a test that **fails without it**. Check this
+  once: take the fix out (`git diff file > /tmp/p; git checkout file`),
+  run the one test, see it fail, put the fix back (`git apply /tmp/p`). A
+  test whose fixture already happened to be in the right order or size
+  passes either way and proves nothing.
+- Engine logic: a unit test in the module. JSON: the contract test in
+  `report.rs` (`has(&v, &[...])`). CLI: `cli.rs` tests, text and piped. App:
+  render tests in `tui/mod.rs` (`render(&mut a, w, h)`).
+- Numbers that claim to match Nix: check them against Nix itself (the
+  `check-against-nix` skill), not only against a fixture.
+- Layout changes: look at them (the `see-the-app` skill) at 60x16, 80x24,
+  100x30, 137x41 and 320x75, and in colour.
+
+## 3. Checks
+
+While working: `nix develop -c cargo fmt`, then
+`nix develop -c cargo clippy -q --all-targets -- -D warnings` and
+`nix develop -c cargo test -q`.
+
+Before every commit, the full run, with its exit status read on its own:
+
+```sh
+scripts/check.sh > /tmp/check.txt 2>&1; echo "exit $?"; tail -3 /tmp/check.txt
+```
+
+Never judge it by grepping its output for "FAILED": a compile error in a
+test prints no such word, and a pipe hides the exit status. It takes a few
+minutes (it runs the live-store tests here and in the dev VM), so run it in
+the background, and **don't edit files while it runs**: it builds the
+working tree as it goes.
+
+The live-store tests compare nix-trek's garbage with
+`nix-store --gc --print-dead` on a store other things are using; a
+mismatch of one `-source` path while Nix is busy is a race, not a bug:
+rerun that test alone, then the whole check.
+
+## 4. Main, or a branch first
+
+- **Small, invisible or clearly asked-for changes** go straight to `main`.
+- **Big or visible ones** (a new layout, a new page, changed wording across
+  the app) go on a local branch. Show the user (screenshots from the
+  `see-the-app` skill), and push nothing until they approve. Then squash it
+  into `main` as one commit with the whole story.
+- The user builds from this checkout. When they're trying a branch, tell
+  them which, and don't switch branches under them: they will build the
+  wrong thing. Use a separate worktree for other work meanwhile.
+
+## 5. The commit
+
+Commit only this change's files. Look at `git status` first: other work
+may already be staged or lying in the tree (a moved folder, a script being
+written), and a plain `git commit` sweeps staged work in under the wrong
+message. Name the paths: `git add <paths>` then `git commit`, or
+`git commit -- <paths>`. Never `git add -A` on a shared tree.
+
+Subject `Area: imperative summary`, at most 60 characters, no full stop
+(`Installed: open biggest first; names as people read them`). After a blank
+line: what was wrong (as the user saw it), why, what changed, and how it was
+tested, with the sizes and pages looked at. Write it for someone reading
+`git log` in a year.
+
+**No attribution of any kind**: no `Co-Authored-By`, `Signed-off-by`,
+"Generated with…" or similar, in commits or files.
+
+## 6. Push and watch CI
+
+Push to `origin main`, then wait for **that commit's** run, by its hash. A
+watcher that waits for "the latest run" never ends once another push lands:
+
+```sh
+sha=$(git rev-parse --short HEAD)
+until gh run list -L 5 --json headSha,status -q ".[]|select(.headSha|startswith(\"$sha\"))|.status" | grep -q completed; do sleep 30; done
+id=$(gh run list -L 5 --json headSha,databaseId -q ".[]|select(.headSha|startswith(\"$sha\"))|.databaseId" | head -1)
+gh run view "$id" --json jobs -q '.jobs[]|"\(.name) \(.conclusion)"'
+```
+
+Run it in the background and wait for its notification, rather than
+polling. CI runs `check (ubuntu-latest)`, `check (macos-latest)` and
+`live-store`. A macOS job that is "cancelled" with "not acquired by Runner"
+in its annotations (`gh api repos/<repo>/check-runs/<job>/annotations`) is
+GitHub having no Mac free, not a failure of the code; say so, and offer to
+rerun it rather than doing it unasked.
+
+## 7. Tell the user
+
+Lead with what changed for them, then what was checked (and what wasn't),
+the commit hashes, and CI's result. If something failed or was skipped,
+say so plainly.
+
+## Rules that never bend
+
+- nix-trek never writes to the Nix store or its database; a cleanup may
+  only `rm` links into the store that the user ticked.
+- The speed budgets in DESIGN.md are requirements; never trade speed for
+  a smaller binary.
+- On anyone's own machine (the user's Mac, their laptop): only read. No
+  cleanup, gc, deleting or switching generations, rebuilds, sudo or
+  editing Nix settings, unless asked in so many words. The dev VM
+  (`scripts/vm.sh`) is where anything goes.
+- Stop only the background programs you started; the user runs nix-trek
+  themselves too, so don't wait on `pgrep nix-trek`.

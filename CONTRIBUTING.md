@@ -53,7 +53,9 @@ the dev shell. It's written for [OrbStack](https://orbstack.dev) on a Mac,
 with a NixOS machine called `nix-trek` (`VM=name` picks another), which
 sees the Mac's files under `/mnt/mac`. `scripts/check.sh` runs the NixOS-only
 live tests there when it finds one. `scripts/seed.sh`, run inside the VM,
-gives a fresh store some history: generations, `result` links, garbage.
+gives a fresh store some history: generations, `result` links, garbage. After a
+test that builds things there, `scripts/sweep.sh <since>` deletes only the
+garbage registered since then, so the seeded history stays.
 
 Without a Mac, any NixOS VM or container with the repo mounted does the
 same job: run `nix develop -c cargo test --release -- --ignored` in it for
@@ -75,8 +77,15 @@ a snapshot: a cleanup confirmed there is only drawn.
 `NIX_TREK_TIMINGS=1` prints how long each phase took.
 
 On a Mac, `NIX_TREK_SNAPSHOT_COLOR=1` and `scripts/shot.py out.png` turn
-the last frame into a picture. Check a layout change at 60x16, 80x24,
-100x30, 137x41 and 320x75.
+the last frame into a picture (`=256` draws as a terminal without true
+colour; with `NO_COLOR=1`, as one without colour). `scripts/shots.sh`
+does all of it, in the dev VM by default, at the five sizes a layout
+change is checked at (60x16, 80x24, 100x30, 137x41 and 320x75):
+
+```sh
+scripts/shots.sh "3,down" /tmp/shots              # text and PNGs, each size
+scripts/shots.sh --colors none "" /tmp/shots      # also 256, truecolor
+```
 
 ## Speed
 
@@ -95,19 +104,23 @@ pick what it reads) and update the README's numbers when they move.
 
 ## The README's demo
 
-`docs/demo.gif` is recorded with [VHS](https://github.com/charmbracelet/vhs)
-from the script in `docs/demo.tape`, then `scripts/demo.py` edits it: the
+`docs/demo/demo.gif` is recorded with [VHS](https://github.com/charmbracelet/vhs)
+from the script in `docs/demo/demo.tape`, then `scripts/demo.py` edits it: the
 tape's `Caption`, `Camera`, `Key` and `Fast` lines become captions, camera
 moves, key badges and fast-forwards, between a title and an end card. The
 camera shows the whole terminal whenever a key changes the screen, and
 only then moves in on what it shows. After a change to what it
 shows, record it again in the VM, which has generations, garbage and build
-results to show (name a file to get a 1080p MP4 too; with `--music`, the
-MP4 lasts exactly as long as the song):
+results to show (name a file to get a 1080p MP4 too, set to the demo's
+song, `docs/demo/velocity-and-grace.mp3`, and exactly as long; `--music`
+picks another):
 
 ```sh
 scripts/vm.sh scripts/demo.sh [--music song.mp3] [demo.mp4]
 ```
+
+The recording, with the title and end cards, has to fit the song: if
+`demo.sh` says it's too long, shorten the tape's `Sleep`s.
 
 To try other camera moves or captions without recording again, run it
 once with `DEMO_KEEP=1`, edit only those lines, then
@@ -169,7 +182,9 @@ Tests: check.sh --quick; compare 3 → 7 at 60x16 in the VM.
 
 ## AI agents
 
-`CLAUDE.md` holds these rules for coding agents, plus one more: an agent
+`CLAUDE.md` holds these rules for coding agents, and `.claude/skills/` the
+workflows above as skills (landing a change, seeing the app, checking
+numbers against Nix, recording the demo), plus one more rule: an agent
 works only on a dev VM or with read-only commands, and never runs a
 cleanup, gc, sudo or a rebuild on somebody's own machine unless asked to
 in so many words.

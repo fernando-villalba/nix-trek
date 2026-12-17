@@ -1,4 +1,4 @@
-"""Turns docs/demo.tape into the README's demo. scripts/demo.sh runs it.
+"""Turns docs/demo/demo.tape into the README's demo. scripts/demo.sh runs it.
 
   demo.py tape  <tape> <work>   write <work>/demo.tape for VHS, and
                                 <work>/moments.json: what each mark does

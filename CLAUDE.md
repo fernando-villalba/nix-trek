@@ -10,6 +10,22 @@ building. `CONTRIBUTING.md` has the same rules for people.
   same commit when a decision changes.
 - `docs/json.md`: the JSON contract.
 
+## Skills: how the repeated work is done
+
+`.claude/skills/` holds this repo's workflows. Use the matching one for its
+task, every time, rather than working from memory:
+
+- `land-a-change`: committing, pushing, merging, watching CI.
+- `see-the-app`: snapshots and screenshots of the app, at every size and
+  colour mode, before showing a visible change.
+- `check-against-nix`: proving a number with Nix's own commands, safely.
+- `record-demo`: the README's GIF, the video with its song, the social
+  preview.
+
+Improve them as you go: when a skill led you wrong, left something out, or
+a better way turned up, fix the skill (and its scripts) in the same piece
+of work, so the next session starts from it.
+
 ## Where to run things
 
 - **A dev VM**, if you have one: anything goes. Build, test, gc, delete
@@ -37,8 +53,9 @@ building. `CONTRIBUTING.md` has the same rules for people.
   tests (nix-trek's garbage set must equal `nix-store --gc --print-dead`),
   here and in the VM if there is one. `--quick` leaves out the slow ones;
   `--here` leaves out the VM. Run it before committing.
-- See the app without a terminal: `NIX_TREK_SNAPSHOT=120x40
-  NIX_TREK_KEYS="down,enter,print" nix-trek` prints frames as text
+- See the app without a terminal (the `see-the-app` skill):
+  `NIX_TREK_SNAPSHOT=120x40 NIX_TREK_KEYS="down,enter,print" nix-trek`
+  prints frames as text
   (`wait`: until the update page's work is done).
   `NIX_TREK_TIMINGS=1` prints phase timings. Add `NIX_TREK_SNAPSHOT_COLOR=1`
   (`y` on the cleanup question only draws it there: nothing is deleted)

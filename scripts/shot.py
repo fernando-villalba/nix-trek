@@ -26,7 +26,7 @@ def main(out):
     lines = frames[-1].split("\n")
     body, width = [], 0
     for y, line in enumerate(lines):
-        x, fg, bg, bold, ul = 0, FG, None, False, False
+        x, fg, bg, bold, ul, rev = 0, FG, None, False, False, False
         for m in re.finditer(r"\x1b\[([0-9;]*)m|([^\x1b])", line):
             if m.group(1) is not None:
                 c = [int(n or 0) for n in m.group(1).split(";")]
@@ -34,11 +34,13 @@ def main(out):
                 while i < len(c):
                     n = c[i]
                     if n == 0:
-                        fg, bg, bold, ul = FG, None, False, False
+                        fg, bg, bold, ul, rev = FG, None, False, False, False
                     elif n == 1:
                         bold = True
                     elif n == 4:
                         ul = True
+                    elif n == 7:
+                        rev = True
                     elif n in (38, 48):
                         if c[i + 1] == 2:
                             col = "#%02x%02x%02x" % tuple(c[i + 2 : i + 5]); i += 4
@@ -50,6 +52,11 @@ def main(out):
                 continue
             ch = m.group(2)
             X, Y = x * CW, y * CH
+            # Reverse video: the ink is the background and the other way
+            # round, as a terminal draws it.
+            saved = (fg, bg)
+            if rev:
+                fg, bg = (bg or BG), fg
             def rect(x0, y0, w, h, col):
                 body.append(f'<rect x="{x0:.2f}" y="{y0:.2f}" width="{w+.15:.2f}" height="{h+.15:.2f}" fill="{col}"/>')
             if bg: rect(X, Y, CW, CH, bg)
@@ -65,6 +72,7 @@ def main(out):
                 w = ' font-weight="bold"' if bold else ""
                 body.append(f'<text x="{X:.2f}" y="{Y+12.6:.2f}" fill="{fg}"{w}>{html.escape(ch)}</text>')
             if ul: rect(X, Y + 14.5, CW, 1, fg)
+            fg, bg = saved
             x += 1
         width = max(width, x)
     W, H = width * CW, len(lines) * CH
