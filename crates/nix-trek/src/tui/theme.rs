@@ -138,21 +138,11 @@ mod tests {
     use ratatui::text::{Line, Span};
 
     #[test]
-    fn the_text_and_the_app_warn_in_one_colour_of_its_own() {
-        use crate::style::{Painter, Token};
+    fn warn_has_a_colour_of_its_own() {
+        // The CLI's painter takes its colours from here (see style.rs).
         for truecolor in [true, false] {
             let t = Theme::new(true, truecolor);
             assert!(t.warn != t.shared && t.warn != t.garbage);
-            let p = Painter {
-                color: true,
-                truecolor,
-            };
-            let code = match t.warn {
-                Color::Rgb(r, g, b) => format!("38;2;{r};{g};{b}m"),
-                Color::Indexed(i) => format!("38;5;{i}m"),
-                c => panic!("{c:?}"),
-            };
-            assert!(p.paint(Token::Warn, "x").contains(&code), "{truecolor}");
         }
     }
 

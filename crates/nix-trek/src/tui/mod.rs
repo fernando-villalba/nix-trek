@@ -16,7 +16,7 @@ mod menu;
 mod narrow;
 mod rows;
 mod source;
-mod theme;
+pub(crate) mod theme;
 mod timeline;
 mod treemap;
 mod ui;

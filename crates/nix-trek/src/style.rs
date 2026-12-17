@@ -1,5 +1,8 @@
 //! Colour for the text CLI: semantic tokens, never decoration. The same
-//! tokens as the TUI's theme.
+//! tokens, and the same colours, as the TUI's theme.
+
+use crate::tui::theme::Theme;
+use ratatui::style::Color;
 
 #[derive(Debug, Clone, Copy)]
 pub enum Token {
@@ -40,21 +43,80 @@ impl Painter {
         if !self.color {
             return s.to_string();
         }
-        let code = match (t, self.truecolor) {
-            (Token::Heading, _) => "1",
-            (Token::Live, true) => "38;2;122;200;160",
-            (Token::Shared, true) => "38;2;230;180;90",
-            (Token::Garbage, true) => "38;2;220;110;110",
-            (Token::Current, true) => "38;2;120;170;255",
-            (Token::Warn, true) => "38;2;255;150;70",
-            (Token::Muted, true) => "38;2;125;130;145",
-            (Token::Live, false) => "38;5;115",
-            (Token::Shared, false) => "38;5;179",
-            (Token::Garbage, false) => "38;5;167",
-            (Token::Current, false) => "38;5;111",
-            (Token::Warn, false) => "38;5;208",
-            (Token::Muted, false) => "38;5;245",
+        // The app's own colours, so the two faces can't drift apart.
+        let theme = Theme::new(true, self.truecolor);
+        let color = match t {
+            Token::Heading => return format!("\x1b[1m{s}\x1b[0m"),
+            Token::Live => theme.live,
+            Token::Shared => theme.shared,
+            Token::Garbage => theme.garbage,
+            Token::Current => theme.current,
+            Token::Warn => theme.warn,
+            Token::Muted => theme.muted,
+        };
+        let code = match color {
+            Color::Rgb(r, g, b) => format!("38;2;{r};{g};{b}"),
+            Color::Indexed(i) => format!("38;5;{i}"),
+            c => unreachable!("the theme only makes RGB and indexed colours: {c:?}"),
         };
         format!("\x1b[{code}m{s}\x1b[0m")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The CLI's colours are the app's: these are the exact bytes the text
+    /// has always printed, so taking them from the theme changes nothing.
+    #[test]
+    fn the_text_paints_the_same_bytes_as_ever() {
+        let want = [
+            (Token::Heading, "\x1b[1mx\x1b[0m", "\x1b[1mx\x1b[0m"),
+            (
+                Token::Live,
+                "\x1b[38;2;122;200;160mx\x1b[0m",
+                "\x1b[38;5;115mx\x1b[0m",
+            ),
+            (
+                Token::Shared,
+                "\x1b[38;2;230;180;90mx\x1b[0m",
+                "\x1b[38;5;179mx\x1b[0m",
+            ),
+            (
+                Token::Garbage,
+                "\x1b[38;2;220;110;110mx\x1b[0m",
+                "\x1b[38;5;167mx\x1b[0m",
+            ),
+            (
+                Token::Current,
+                "\x1b[38;2;120;170;255mx\x1b[0m",
+                "\x1b[38;5;111mx\x1b[0m",
+            ),
+            (
+                Token::Warn,
+                "\x1b[38;2;255;150;70mx\x1b[0m",
+                "\x1b[38;5;208mx\x1b[0m",
+            ),
+            (
+                Token::Muted,
+                "\x1b[38;2;125;130;145mx\x1b[0m",
+                "\x1b[38;5;245mx\x1b[0m",
+            ),
+        ];
+        for (t, rgb, indexed) in want {
+            for (truecolor, bytes) in [(true, rgb), (false, indexed)] {
+                let p = Painter {
+                    color: true,
+                    truecolor,
+                };
+                assert_eq!(p.paint(t, "x"), bytes, "{t:?} {truecolor}");
+            }
+            let plain = Painter {
+                color: false,
+                truecolor: true,
+            };
+            assert_eq!(plain.paint(t, "x"), "x");
+        }
     }
 }
