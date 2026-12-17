@@ -204,7 +204,7 @@ fn whole(
     let base = |p: &str| p.trim_start_matches("/nix/store/").to_string();
     // What would be built: each output, and what its recipe names.
     let mut built: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    let mut top = None;
+    let mut systems = Vec::new();
     for drv in &plan.built {
         let Some(r) = recipe(&std::fs::read_to_string(drv).unwrap_or_default()) else {
             continue;
@@ -219,14 +219,11 @@ fn whole(
             built.insert(base(out), refs);
         }
         if name_of(base(drv).as_str()).starts_with("nixos-system-") {
-            top = r
-                .outputs
-                .iter()
-                .find(|(o, _)| o == "out")
-                .map(|(_, p)| base(p));
+            let out = r.outputs.iter().find(|(o, _)| o == "out");
+            systems.extend(out.map(|(_, p)| base(p)));
         }
     }
-    let top = top?;
+    let top = new_system(&systems, &built)?;
     let fetched = cached(&plan.fetched);
     let mut raw: Vec<RawPath> = Vec::new();
     let mut seen: BTreeSet<String> = BTreeSet::new();
@@ -300,6 +297,21 @@ fn whole(
     no_size.sort();
     p.unsized_built = no_size;
     Some((p, stays(here, &mini, old, new)))
+}
+
+/// Of the systems that would be built, the new system: a specialisation is
+/// one too, named like it, inside the system that boots. So it's the one no
+/// other built thing names.
+fn new_system(
+    systems: &[String],
+    built: &std::collections::BTreeMap<String, Vec<String>>,
+) -> Option<String> {
+    let inside = |s: &&String| built.values().any(|refs| refs.contains(*s));
+    systems
+        .iter()
+        .find(|s| !inside(s))
+        .or(systems.last())
+        .cloned()
 }
 
 /// What the store gains for good: the new system's paths not here yet,
@@ -877,6 +889,22 @@ mod tests {
                  is ready-made there"
             )
         );
+    }
+
+    #[test]
+    fn the_new_system_is_not_one_of_its_specialisations() {
+        let spec = "s".repeat(32) + "-nixos-system-pc-26.11";
+        let main = "m".repeat(32) + "-nixos-system-pc-26.11";
+        let built = std::collections::BTreeMap::from([
+            (spec.clone(), vec![]),
+            (main.clone(), vec![spec.clone()]),
+        ]);
+        // Whichever order Nix lists them in.
+        for systems in [[&spec, &main], [&main, &spec]] {
+            let systems = systems.map(|s| s.clone());
+            assert_eq!(new_system(&systems, &built).as_ref(), Some(&main));
+        }
+        assert_eq!(new_system(&[], &built), None);
     }
 
     #[test]
