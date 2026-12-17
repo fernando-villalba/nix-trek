@@ -89,19 +89,29 @@ pub fn config_file() -> Option<PathBuf> {
 }
 
 /// Parses the small subset of TOML we need: `key = value` lines, the value
-/// in double quotes, single quotes or none, and `#` comments.
+/// in double quotes, single quotes or none, and `#` comments. Each key is a
+/// setting, given once (as TOML has it): the first wrong line is named.
 pub fn parse_file(text: &str) -> Result<HashMap<String, String>, String> {
     let mut out = HashMap::new();
     for (n, line) in text.lines().enumerate() {
+        let at = |e: String| format!("line {}: {e}", n + 1);
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
         let Some((k, v)) = line.split_once('=') else {
-            return Err(format!("line {}: expected `key = value`", n + 1));
+            return Err(at("expected `key = value`".into()));
         };
-        let value = parse_value(v.trim()).map_err(|e| format!("line {}: {e}", n + 1))?;
-        out.insert(k.trim().to_string(), value);
+        let key = k.trim();
+        if !SETTINGS.iter().any(|s| s.key == key) {
+            let known: Vec<&str> = SETTINGS.iter().map(|s| s.key).collect();
+            let e = format!("unknown setting `{key}` (known: {})", known.join(", "));
+            return Err(at(e));
+        }
+        let value = parse_value(v.trim()).map_err(at)?;
+        if out.insert(key.to_string(), value).is_some() {
+            return Err(at(format!("`{key}` is set twice")));
+        }
     }
     Ok(out)
 }
@@ -140,20 +150,6 @@ impl Settings {
             }
             None => HashMap::new(),
         };
-        if let Some(unknown) = from_file
-            .keys()
-            .find(|k| !SETTINGS.iter().any(|s| s.key == k.as_str()))
-        {
-            return Err(format!(
-                "{}: unknown setting `{unknown}` (known: {})",
-                file.as_ref().unwrap().display(),
-                SETTINGS
-                    .iter()
-                    .map(|s| s.key)
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ));
-        }
         let mut values = HashMap::new();
         for s in SETTINGS {
             let v = if let Some(v) = flags.get(s.key) {
@@ -234,6 +230,18 @@ mod tests {
         let e = parse_file("\ncolor = \"never\" junk").unwrap_err();
         assert_eq!(e, "line 2: unexpected `junk` after the closing quote");
         assert!(parse_file("color = 'never").is_err());
+    }
+
+    #[test]
+    fn the_first_unknown_or_repeated_key_is_named_by_its_line() {
+        // Two unknown keys: always the first, whatever a map's order.
+        let e = parse_file("color = never\ncolour = never\nsauce = nix\n").unwrap_err();
+        assert_eq!(
+            e,
+            "line 2: unknown setting `colour` (known: color, source, db, flake)"
+        );
+        let e = parse_file("flake = /a\n# later\nflake = /b\n").unwrap_err();
+        assert_eq!(e, "line 3: `flake` is set twice");
     }
 
     #[test]
