@@ -27,14 +27,10 @@ pub(super) fn shown_for(app: &App) -> Option<Shown> {
         Some(Row::Bucket(Bucket::Only(c))) => {
             commands::category(&d.system, *c, profile_of(d, *c).as_deref())
         }
-        Some(
-            Row::Holder(i)
-            | Row::ByKind(crate::tui::app::KindRow { holder: i, .. })
-            | Row::Gen(GenRow { holder: i, .. }),
-        ) => commands::closure(
-            &d.system,
-            &d.snapshot.full_path(d.analysis.holders[*i].target),
-        ),
+        Some(r) if r.holder().is_some() => {
+            let t = d.analysis.holders[r.holder()?].target;
+            commands::closure(&d.system, &d.snapshot.full_path(t))
+        }
         Some(Row::Dep(dep)) => commands::closure(&d.system, &d.snapshot.full_path(dep.path)),
         Some(Row::Step(p, root, Some(from), _)) => commands::why_depends(
             &d.system,
@@ -83,12 +79,11 @@ pub(super) fn profile_of(d: &Loaded, c: Category) -> Option<String> {
 /// The path `y` copies, if any.
 pub(super) fn path_to_copy(app: &App) -> Option<String> {
     let d = app.data.as_ref()?;
-    match app.selected_row()? {
-        Row::Holder(i)
-        | Row::ByKind(crate::tui::app::KindRow { holder: i, .. })
-        | Row::Gen(GenRow { holder: i, .. }) => {
-            Some(d.snapshot.full_path(d.analysis.holders[*i].target))
-        }
+    let row = app.selected_row()?;
+    if let Some(h) = row.holder() {
+        return Some(d.snapshot.full_path(d.analysis.holders[h].target));
+    }
+    match row {
         Row::Setting(..) | Row::Idle(..) => Some(app.setting()?.1.name.clone()),
         Row::Item(_, _, k) => app.setting()?.1.value.items.get(*k).cloned(),
         Row::Bunch(f, first) => {
@@ -272,11 +267,7 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
         Some(Row::Bucket(Bucket::Only(c))) => Some(c.label().to_string()),
         Some(Row::Bucket(Bucket::Shared)) => Some("shared paths".into()),
         Some(Row::Bucket(Bucket::Garbage)) => Some("garbage".into()),
-        Some(
-            Row::Holder(h)
-            | Row::ByKind(crate::tui::app::KindRow { holder: h, .. })
-            | Row::Gen(GenRow { holder: h, .. }),
-        ) => Some(report::describe_holder(d, *h)),
+        Some(r) if r.holder().is_some() => r.holder().map(|h| report::describe_holder(d, h)),
         Some(Row::Group(g)) => app
             .sharing
             .as_ref()

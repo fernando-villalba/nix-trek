@@ -408,6 +408,17 @@ impl Row {
         )
     }
 
+    /// The root a row is, if it is one: a holder, a root under the word
+    /// of its kind, or a generation. Index into `analysis.holders`.
+    pub fn holder(&self) -> Option<usize> {
+        match self {
+            Row::Holder(h)
+            | Row::ByKind(KindRow { holder: h, .. })
+            | Row::Gen(GenRow { holder: h, .. }) => Some(*h),
+            _ => None,
+        }
+    }
+
     /// The store path a row stands for, if it is one.
     pub fn path(&self) -> Option<u32> {
         match self {
@@ -1328,7 +1339,7 @@ impl App {
                 let g = self.history.get(g.profile)?.generations.get(g.index)?;
                 d.roots.get(g.root)?.link.clone()
             }
-            Row::Holder(h) | Row::ByKind(crate::tui::app::KindRow { holder: h, .. }) => {
+            Row::Holder(h) | Row::ByKind(KindRow { holder: h, .. }) => {
                 let t = d.analysis.holders.get(*h)?.target;
                 d.snapshot.base_name(t).to_string()
             }
@@ -1525,11 +1536,8 @@ impl App {
             // Enter always goes *down*: what the selection needs, for a
             // root as for a path. What a root frees is `f`; why is `w`.
             Row::Holder(h)
-            | Row::ByKind(crate::tui::app::KindRow { holder: h, .. })
-            | Row::Gen(GenRow { holder: h, .. }) => {
-                let t = d.analysis.holders[h].target;
-                down(d, t)
-            }
+            | Row::ByKind(KindRow { holder: h, .. })
+            | Row::Gen(GenRow { holder: h, .. }) => down(d, d.analysis.holders[h].target),
             Row::Dep(dep) => down(d, dep.path),
             Row::Path(p) | Row::Step(p, ..) | Row::Recipe(p, _) => down(d, p),
             Row::Ending(p, _) => down(d, p),
@@ -1610,10 +1618,10 @@ impl App {
                 .snapshot
                 .lookup(self.change(*i)?.brought.get(*j)?.path.as_deref()?),
             Row::ElsewhereOne(j) => d.snapshot.lookup(self.elsewhere(*j)?.path.as_deref()?),
-            Row::Holder(h)
-            | Row::ByKind(crate::tui::app::KindRow { holder: h, .. })
-            | Row::Gen(GenRow { holder: h, .. }) => Some(d.analysis.holders[*h].target),
-            r => r.path(),
+            r => match r.holder() {
+                Some(h) => Some(d.analysis.holders[h].target),
+                None => r.path(),
+            },
         }
     }
 
@@ -1684,12 +1692,8 @@ impl App {
     /// The root a row stands for, if any: a path's, the one it is named by.
     pub fn frees_target_of(&self, row: &Row) -> Option<usize> {
         let d = self.data.as_ref()?;
-        match row {
-            Row::Holder(h)
-            | Row::ByKind(crate::tui::app::KindRow { holder: h, .. })
-            | Row::Gen(GenRow { holder: h, .. }) => Some(*h),
-            r => r.path().and_then(|p| trek_core::report::root_at(d, p)),
-        }
+        row.holder()
+            .or_else(|| row.path().and_then(|p| trek_core::report::root_at(d, p)))
     }
 
     /// What the keys can do with the selection, for the key bar: it shows
