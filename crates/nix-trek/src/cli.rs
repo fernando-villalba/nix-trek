@@ -797,12 +797,11 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
                 for n in &c.sources {
                     let _ = writeln!(o, "{n}\t\t\tsource");
                 }
-                // Made whole, the preview's own lines say these.
-                if c.whole.is_none() {
-                    for c in &c.dependencies {
-                        let (old, new) = plain_versions(c);
-                        let _ = writeln!(o, "{}\t{old}\t{new}\tdependency", c.name);
-                    }
+                // Made whole, the preview's own lines say these; and
+                // those it names already, it says once.
+                for (_, c) in c.beyond(preview) {
+                    let (old, new) = plain_versions(c);
+                    let _ = writeln!(o, "{}\t{old}\t{new}\tdependency", c.name);
                 }
             }
             plain_brought_rebuilt_more(
@@ -906,14 +905,8 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
             let s = format!("▲ {n} would be compiled here: no cache has it ready-made");
             let _ = writeln!(o, "{}", p.paint(Token::Warn, s));
         }
-        let said: std::collections::BTreeSet<&str> =
-            preview.changes.iter().map(|c| c.name.as_str()).collect();
         // Made whole, the preview lists these itself, under its packages.
-        let more: Vec<_> = c
-            .dependencies
-            .iter()
-            .filter(|u| c.whole.is_none() && !said.contains(u.name.as_str()))
-            .collect();
+        let more: Vec<_> = c.beyond(preview).into_iter().map(|(_, u)| u).collect();
         if !more.is_empty() {
             let w = more
                 .iter()
@@ -3347,6 +3340,47 @@ mod tests {
             ..Default::default()
         };
         report::PreviewDoc::new(check, Some("rebuild".into()), Some(preview), None)
+    }
+
+    /// What the cost finds beyond the preview, piped as on the screen:
+    /// once, not again when the preview names it already.
+    #[test]
+    fn piped_a_change_the_cost_finds_too_is_said_once() {
+        use trek_core::update::Change;
+        let change = |name: &str| Change {
+            name: name.into(),
+            old: Some("1".into()),
+            new: Some("2".into()),
+            ..Change::default()
+        };
+        let p = trek_core::update::Preview {
+            changes: vec![change("nss")],
+            ..Default::default()
+        };
+        let cost = trek_core::cost::Cost {
+            dependencies: vec![change("nss"), change("nspr")],
+            ..Default::default()
+        };
+        let check = trek_core::update::Check::sample();
+        let doc = report::PreviewDoc::new(
+            check,
+            Some("nixos-unstable".into()),
+            Some(p),
+            Some(Ok(cost)),
+        );
+        let p = Painter {
+            color: false,
+            truecolor: false,
+        };
+        let piped = preview(&doc, &p, true);
+        let lines = |s: &str, name: &str| s.lines().filter(|l| l.starts_with(name)).count();
+        assert_eq!(lines(&piped, "nss\t"), 1, "{piped}");
+        assert_eq!(lines(&piped, "nspr\t"), 1, "{piped}");
+        let text = preview(&doc, &p, false);
+        let said = text
+            .lines()
+            .filter(|l| l.trim_start().starts_with("~ nss "));
+        assert_eq!(said.count(), 1, "{text}");
     }
 
     #[test]

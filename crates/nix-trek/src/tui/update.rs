@@ -140,12 +140,7 @@ impl Update {
         let Some((_, Ok(c))) = self.costs.iter().find(|c| c.0 == name) else {
             return 0;
         };
-        if c.whole.is_some() {
-            return 0;
-        }
-        let said: BTreeSet<&str> = p.changes.iter().map(|c| c.name.as_str()).collect();
-        let more = c.dependencies.iter();
-        more.filter(|d| !said.contains(d.name.as_str())).count()
+        c.beyond(p).len()
     }
 
     /// The preview as Nix first read it, before the cost was worked out.
@@ -840,13 +835,8 @@ pub fn changes_and(
     }
     // Your packages first, then everything else; each in order of name.
     let n = p.changes.len();
-    let said: BTreeSet<&str> = p.changes.iter().map(|c| c.name.as_str()).collect();
-    let all = p.changes.iter().enumerate().chain(
-        more.iter()
-            .enumerate()
-            .map(|(j, c)| (n + j, c))
-            .filter(|(_, c)| !said.contains(c.name.as_str())),
-    );
+    let more = trek_core::cost::beyond(&p.changes, more);
+    let all = (p.changes.iter().enumerate()).chain(more.into_iter().map(|(j, c)| (n + j, c)));
     let is_yours = |c: &Change| update::is_yours(&p.changes, c, mine.as_ref());
     let known = mine.is_some() || p.changes.iter().any(|c| c.yours.is_some());
     let (mut yours, mut rest): (Vec<_>, Vec<_>) = all.partition(|(_, c)| is_yours(c));

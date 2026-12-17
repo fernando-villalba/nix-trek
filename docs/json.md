@@ -888,7 +888,10 @@ says why: you have the latest, there is no newer release). Then a line
 each: package, version now, version after, `yours`,
 `nixos` or `dependency` (empty when that isn't known), followed by `via
 <package>` when its versions are what changed inside it; a package without a
-version says `added` or `removed` instead. As `compare` has them, then:
+version says `added` or `removed` instead. What working out the cost
+found would change beyond the preview (when it couldn't make it whole)
+comes as `dependency` lines after them, leaving out names already said,
+as the screen does. As `compare` has them, then:
 `brought by <package>`, `rebuilt` and `store` lines, so that (with the cost
 worked out, as it is unless `--no-cost`) every line `nix store
 diff-closures` would print for the update is a line here. Then services and files as `compare` has

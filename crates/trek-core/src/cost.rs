@@ -71,6 +71,32 @@ impl Cost {
     pub fn fits(&self) -> bool {
         self.free_bytes.is_none_or(|f| f > self.disk_bytes)
     }
+
+    /// What it found would change beyond the preview `p`, when it couldn't
+    /// make it whole (made whole, the preview lists them itself): each with
+    /// its place in `dependencies`.
+    pub fn beyond<'a>(
+        &'a self,
+        p: &crate::update::Preview,
+    ) -> Vec<(usize, &'a crate::update::Change)> {
+        match self.whole {
+            Some(_) => Vec::new(),
+            None => beyond(&p.changes, &self.dependencies),
+        }
+    }
+}
+
+/// Of `more`, what `said` doesn't name already, each with its place in
+/// `more`: what to list after a preview's own changes.
+pub fn beyond<'a>(
+    said: &[crate::update::Change],
+    more: &'a [crate::update::Change],
+) -> Vec<(usize, &'a crate::update::Change)> {
+    let names: BTreeSet<&str> = said.iter().map(|c| c.name.as_str()).collect();
+    more.iter()
+        .enumerate()
+        .filter(|(_, c)| !names.contains(c.name.as_str()))
+        .collect()
 }
 
 /// The command that asks: `machine` is which of a flake's.
@@ -1059,6 +1085,34 @@ mod tests {
         let l = crate::fixture::loaded();
         let e = cost(&flake, &check, &check.targets[0], None, &l, None).unwrap_err();
         assert!(e.contains("preview it again"), "{e}");
+    }
+
+    /// What the cost found beyond the preview, without what the preview
+    /// says already; nothing once it made the preview whole.
+    #[test]
+    fn what_the_cost_finds_beyond_the_preview() {
+        use crate::update::{Change, Preview};
+        let change = |name: &str| Change {
+            name: name.into(),
+            ..Change::default()
+        };
+        let p = Preview {
+            changes: vec![change("firefox"), change("nss")],
+            ..Preview::default()
+        };
+        let mut c = Cost {
+            dependencies: vec![change("nss"), change("nspr"), change("icu")],
+            ..Cost::default()
+        };
+        let names = |c: &Cost| -> Vec<(usize, String)> {
+            c.beyond(&p)
+                .into_iter()
+                .map(|(i, d)| (i, d.name.clone()))
+                .collect()
+        };
+        assert_eq!(names(&c), [(1, "nspr".into()), (2, "icu".into())]);
+        c.whole = Some(Preview::default());
+        assert!(names(&c).is_empty());
     }
 
     #[test]
