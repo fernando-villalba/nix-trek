@@ -256,11 +256,21 @@ pub fn not_manuals<'a>(names: impl Iterator<Item = &'a str>) -> BTreeSet<String>
 /// `ghostty-1.3.1-terminfo` is "ghostty terminfo" too, not the terminal.
 pub fn package_with(name: &str, others: &BTreeSet<String>) -> (String, String) {
     let (n, v) = package(name);
-    let with = format!("{n} terminfo");
-    if manual(name) && !others.contains(&n) && others.contains(&with) {
-        return (with, v);
+    match terminfo_manual(name, &n, |o| others.contains(o)) {
+        Some(with) => (with, v),
+        None => (n, v),
     }
-    (n, v)
+}
+
+/// The terminal description whose manual the path `name` (of the package
+/// `n`) is, when the description is all of that package there is:
+/// `has` says which packages, manuals aside, there are.
+fn terminfo_manual(name: &str, n: &str, has: impl Fn(&str) -> bool) -> Option<String> {
+    if !manual(name) || has(n) {
+        return None;
+    }
+    let with = format!("{n} terminfo");
+    has(&with).then_some(with)
 }
 
 /// `jq-1.8.1-bin` → `("jq", "1.8.1")`. A package split over several outputs
@@ -552,14 +562,11 @@ pub fn closure_changes(
             .collect();
         for p in paths {
             let (n, version) = names.of(p);
-            let terminfo = || format!("{n} terminfo");
-            let name: std::borrow::Cow<str> = match manual(snap.display_name(p))
-                && !others.contains(n)
-                && others.contains(terminfo().as_str())
-            {
-                true => terminfo().into(),
-                false => n.into(),
-            };
+            let name: std::borrow::Cow<str> =
+                match terminfo_manual(snap.display_name(p), n, |o| others.contains(o)) {
+                    Some(with) => with.into(),
+                    None => n.into(),
+                };
             if !skip.contains(name.as_ref()) {
                 let e = sides[side].entry(name).or_default();
                 e.0.insert(version);
