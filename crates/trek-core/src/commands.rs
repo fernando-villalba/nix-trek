@@ -1025,19 +1025,10 @@ pub fn update(
     const REBUILD: &str = "rebuilds your system, as a new generation";
     let mut out = Vec::new();
     if target.is_some_and(|t| t.kind == crate::update::Kind::Rebuild) {
-        let dry = change(
-            rebuild("dry-build", Some(config), machine),
-            "Lists what a rebuild would build and download. It doesn't say what that changes.",
-            "leaves recipes in the store, as garbage",
-        );
-        out.push((LOOK, "preview", dry));
-        let switch = change(
-            format!("sudo {}", rebuild("switch", Some(config), machine)),
-            "Rebuilds your system with your edits.",
-            REBUILD,
-        );
-        out.push(("to do it", "rebuild", switch));
-        return out;
+        // The preview compared with the specialisation running: the switch
+        // stays in it, as without the flag it starts the base system.
+        let special = crate::installed::running_specialisation();
+        return rebuild_now(config, machine, special.as_deref());
     }
     let channel = target
         .map(|t| t.name.as_str())
@@ -1238,6 +1229,40 @@ pub fn update(
         }
     }
     out
+}
+
+/// Seeing what a rebuild would do, and doing it. `special`: the
+/// specialisation running now, which the rebuild preview compares with.
+fn rebuild_now(
+    config: &crate::installed::Config,
+    machine: Option<&str>,
+    special: Option<&str>,
+) -> Vec<(&'static str, &'static str, Shown)> {
+    let dry = change(
+        rebuild("dry-build", Some(config), machine),
+        "Lists what a rebuild would build and download. It doesn't say what that changes.",
+        "leaves recipes in the store, as garbage",
+    );
+    let mut command = format!("sudo {}", rebuild("switch", Some(config), machine));
+    let mut parts = vec![];
+    if let Some(name) = special {
+        let flag = format!("--specialisation {}", quote(name));
+        command = format!("{command} {flag}");
+        parts.push(part(
+            &flag,
+            "stays in the specialisation running now, which the preview compared with; \
+             without it, the system switches to its base",
+        ));
+    }
+    let switch = Shown {
+        parts,
+        ..change(
+            command,
+            "Rebuilds your system with your edits.",
+            "rebuilds your system, as a new generation",
+        )
+    };
+    vec![("to look", "preview", dry), ("to do it", "rebuild", switch)]
 }
 
 /// What to do about a setting of your config: each with a label.
@@ -1696,6 +1721,32 @@ pub fn also_points(others: &[crate::report::AlsoLink]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rebuild_in_a_specialisation_stays_in_it() {
+        let flake = crate::installed::Config::Flake {
+            dir: "/etc/nixos".into(),
+            name: "pc".into(),
+            exact: false,
+        };
+        let switch = |special| {
+            let all = rebuild_now(&flake, None, special);
+            all.into_iter().find(|s| s.1 == "rebuild").unwrap().2
+        };
+        let s = switch(Some("gaming"));
+        assert_eq!(
+            s.command.as_deref(),
+            Some("sudo nixos-rebuild switch --flake '/etc/nixos#pc' --specialisation gaming")
+        );
+        assert_eq!(s.parts[0].part, "--specialisation gaming");
+        assert!(s.needs_root);
+        let s = switch(None);
+        assert_eq!(
+            s.command.as_deref(),
+            Some("sudo nixos-rebuild switch --flake '/etc/nixos#pc'")
+        );
+        assert!(s.parts.is_empty());
+    }
 
     #[test]
     fn way_kinds_are_the_four_documented() {

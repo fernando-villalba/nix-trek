@@ -721,8 +721,9 @@ definition of `environment.systemPackages`, the file it is in.
   too (2026-12-17): it reads `specialisation.<name>.configuration`, as
   NixOS builds that specialisation's system, so it says when the config
   is what is running rather than listing all the specialisation adds as
-  going. An update compares the config with itself, so it reads the
-  base.
+  going, and the switch command it shows carries `--specialisation
+  <name>`, so it applies what was previewed rather than the base. An
+  update compares the config with itself, so it reads the base.
 - **It proves itself.** The evaluation also gives the `system-path`; when
   that is the running one, and each user has all the packages the config
   lists for them, the answer is about exactly this system. Only then is
