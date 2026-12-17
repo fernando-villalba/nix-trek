@@ -32,8 +32,6 @@ pub struct Holder {
     pub roots: Vec<usize>,
     /// Its links' kind: they are all of one.
     pub category: Category,
-    /// Its kind, as a `Category::bit`.
-    pub kinds: u8,
     /// What deleting every link in `roots` would let gc delete.
     pub frees_alone_bytes: u64,
     pub frees_alone_paths: u32,
@@ -146,7 +144,6 @@ pub fn analyse(snap: &Snapshot, roots: &[Root], sys: &System) -> Analysis {
         .map(|((target, category), links)| Holder {
             target,
             category,
-            kinds: category.bit(),
             roots: links,
             frees_alone_bytes: 0,
             frees_alone_paths: 0,
@@ -353,16 +350,16 @@ pub fn analyse(snap: &Snapshot, roots: &[Root], sys: &System) -> Analysis {
 
 impl Analysis {
     /// The other kinds of root that keep a holder's target too. Empty when
-    /// only roots of its own kinds keep it.
+    /// only roots of its own kind keep it.
     pub fn also_kept_by(&self, h: &Holder) -> Vec<Category> {
-        Category::from_bits(self.mask[h.target as usize] & !h.kinds).collect()
+        Category::from_bits(self.mask[h.target as usize] & !h.category.bit()).collect()
     }
 }
 
 impl Holder {
-    /// Whether one of its links is of this kind.
+    /// Whether its links are of this kind.
     pub fn is(&self, c: Category) -> bool {
-        self.kinds & c.bit() != 0
+        self.category == c
     }
 }
 
@@ -735,7 +732,7 @@ mod tests {
         assert!(kinds.contains(&Category::ProfileGenerations));
         assert!(kinds.contains(&Category::BuildResults));
         for h in at {
-            assert!(h.is(h.category) && h.kinds.count_ones() == 1);
+            assert!(h.is(h.category));
             assert!(h.held_elsewhere);
             assert_eq!((h.frees_alone_bytes, h.frees_alone_paths), (0, 0));
             assert_eq!(h.shares_bytes, h.closure_bytes);
