@@ -411,16 +411,25 @@ impl App {
         true
     }
 
-    /// `o`: the list in its next order.
+    /// `o`: the list in its next order, the cursor on the row it was on.
     pub fn next_order(&mut self) {
         let all = orders(&self.level().view);
         if all.is_empty() {
             return self.toast("this list has only one order".into());
         }
+        let on = self.selected_row().and_then(|r| self.row_name(r));
         if let Some(l) = self.stack.last_mut() {
             l.narrow.order = (l.narrow.order + 1) % all.len();
         }
         self.relist();
+        let rows = &self.level().rows;
+        let at = on.and_then(|on| {
+            rows.iter()
+                .position(|r| self.row_name(r) == Some(on.clone()))
+        });
+        if let Some(at) = at {
+            self.move_to(at);
+        }
         let now = all[self.level().narrow.order];
         self.toast(format!("sorted by {}", now.name()));
     }

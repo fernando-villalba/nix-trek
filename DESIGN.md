@@ -1100,6 +1100,7 @@ for those words, where every setting is. Esc clears it.
   they free, size with deps or name; what a path needs by what only it
   brings in, size with deps or name; other lists of paths by size or name. Not
   Generations (by date) or Config (as written): their order means something.
+  The cursor stays on the row it was on, wherever the new order puts it.
 - A list cut short at 500 rows is filtered and sorted whole.
 - No categories ("browsers"): Nix has none to go by.
 - The line being typed takes the place of the column titles; once it's typed

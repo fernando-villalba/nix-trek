@@ -3931,6 +3931,23 @@ fn lists_sort_another_way() {
 }
 
 #[test]
+fn sorting_keeps_the_cursor_on_its_row() {
+    let mut a = app();
+    press(&mut a, KeyCode::Char('3'));
+    press(&mut a, KeyCode::Enter);
+    press(&mut a, KeyCode::Char('a'));
+    // Not the first row: that is where a new order starts.
+    press(&mut a, KeyCode::End);
+    let was = a.selected_path();
+    let at = a.level().selected;
+    assert!(was.is_some());
+    press(&mut a, KeyCode::Char('o'));
+    assert_eq!(a.selected_path(), was);
+    press(&mut a, KeyCode::Char('o'));
+    assert_eq!((a.selected_path(), a.level().selected), (was, at));
+}
+
+#[test]
 fn what_a_path_needs_sorts_by_its_columns() {
     let mut a = app();
     press(&mut a, KeyCode::Char('3'));
