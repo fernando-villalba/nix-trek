@@ -114,23 +114,23 @@ impl Watcher {
     pub fn fingerprint(&self) -> Fingerprint {
         let mut roots = stat_all(&self.roots);
         roots.extend(auto_root_targets());
-        let profiles: Vec<PathBuf> = self.profiles.iter().cloned().collect();
         Fingerprint {
             store: stat_all(&self.paths),
             roots,
-            profiles: profiles.iter().cloned().zip(stat_all(&profiles)).collect(),
+            profiles: self.profiles.iter().map(|p| (p.clone(), stat(p))).collect(),
         }
     }
 }
 
+/// A path itself, not what it links to: a profile switch replaces the
+/// link, which gives it a new modification time.
+fn stat(p: &Path) -> Stat {
+    let m = std::fs::symlink_metadata(p).ok()?;
+    Some((m.modified().ok()?, m.len()))
+}
+
 fn stat_all(paths: &[PathBuf]) -> Vec<Stat> {
-    let stat = |p: &PathBuf| {
-        // symlink_metadata: a profile switch replaces the link itself,
-        // which gives it a new modification time.
-        let m = std::fs::symlink_metadata(p).ok()?;
-        Some((m.modified().ok()?, m.len()))
-    };
-    paths.iter().map(stat).collect()
+    paths.iter().map(|p| stat(p)).collect()
 }
 
 /// `nix build -o result` registers an indirect root in
@@ -152,10 +152,8 @@ fn auto_root_targets() -> Vec<Stat> {
 fn targets_in(targets: &[PathBuf]) -> Vec<Stat> {
     let mut out: Vec<Stat> = targets
         .iter()
-        .filter_map(|t| {
-            let m = std::fs::symlink_metadata(t).ok()?;
-            Some(Some((m.modified().ok()?, m.len())))
-        })
+        .map(|t| stat(t))
+        .filter(Option::is_some)
         .collect();
     out.sort();
     out
