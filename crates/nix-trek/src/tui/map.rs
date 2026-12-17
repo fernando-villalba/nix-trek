@@ -64,8 +64,11 @@ impl App {
         let mut key = format!("{} {view:?} {:?}", self.data_seq, sel.filter(|_| follows));
         let mut plan = Vec::new();
         if view == View::Next {
-            key.push_str(&format!(" {:?}", self.update.shown_key()));
-            key.push_str(&super::update::changing(self).len().to_string());
+            // What `changing` is worked out from, not what it works out:
+            // that walks the running system, every frame. The cost's
+            // dependencies come later, and light up more.
+            let deps = (self.update.cost()).map(|c| c.as_ref().map(|c| c.dependencies.len()).ok());
+            key.push_str(&format!(" {:?} {deps:?}", self.update.shown_key()));
         }
         if view == View::Cleanup {
             key.push_str(&format!(" {:?}", self.ticked));
@@ -89,6 +92,10 @@ impl App {
                 all().filter(|&p| f(a.mask[p as usize])).collect()
             };
             let mut of = None;
+            let changing = match view {
+                View::Next => super::update::changing(self),
+                _ => vec![],
+            };
             let (title, groups) = match &view {
                 View::Home | View::Config => return None,
                 View::Installed => {
@@ -171,10 +178,9 @@ impl App {
                     };
                     one(what.into(), here)
                 }
-                View::Next if !super::update::changing(self).is_empty() => one(
-                    "what it would replace, as it is now".into(),
-                    super::update::changing(self),
-                ),
+                View::Next if !changing.is_empty() => {
+                    one("what it would replace, as it is now".into(), changing)
+                }
                 View::Compare(..) | View::Diff(..) => {
                     let (o, n) = self.compared_paths(&view)?;
                     let old = closure(o);

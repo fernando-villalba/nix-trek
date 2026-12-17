@@ -1553,6 +1553,36 @@ mod tests {
         assert!(card.contains("would change    1 package"), "{card}");
     }
 
+    /// The map's key leaves out what `changing` finds (a walk of the
+    /// running system): the cost coming in must still light it up.
+    #[test]
+    fn the_map_lights_what_a_cost_found_would_change() {
+        let mut a = App::new_with(trek_core::fixture::loaded(), Theme::new(false, false));
+        a.config = Some(trek_core::installed::Config::File);
+        a.open_next();
+        let round = a.update.round;
+        a.preview_update(0);
+        a.on_update(
+            round,
+            Answer::preview("rebuild".into(), Ok(Preview::default())),
+        );
+        let title = |a: &mut App| a.page_map().map(|m| m.title.clone());
+        assert_eq!(title(&mut a).as_deref(), Some("your Nix store"));
+        let cost = Cost {
+            dependencies: vec![Change {
+                old: Some("2.40".into()),
+                new: Some("2.41".into()),
+                dependency: true,
+                ..change("glibc")
+            }],
+            ..Cost::default()
+        };
+        let asked = a.update.cost_asked();
+        a.on_update(round, Answer::cost("rebuild".into(), asked, Ok(cost)));
+        let lit = title(&mut a);
+        assert_eq!(lit.as_deref(), Some("what it would replace, as it is now"));
+    }
+
     #[test]
     fn reading_your_config_again_lets_go_of_what_it_was_made_whole_with() {
         let mut a = App::new_with(trek_core::fixture::loaded(), Theme::new(false, false));
