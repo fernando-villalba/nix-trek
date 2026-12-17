@@ -33,6 +33,8 @@ pub struct Highlight<'a> {
     pub path: Option<u32>,
     /// These paths; the rest fade.
     pub set: Option<&'a [bool]>,
+    /// The package `set` stands for, by name, and its paths.
+    pub parts: Option<(&'a str, &'a [u32])>,
     /// These have been deleted: holes.
     pub gone: Option<&'a [bool]>,
 }
@@ -528,6 +530,20 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
             boxes.push(inner);
         } else if n < g.top.len() {
             let within = hi.path.filter(|p| g.top[n..].contains(p));
+            // A package of several paths, none with a box of its own: its
+            // parts here are named together, as one path would be.
+            let among: Vec<u32> = match hi.parts {
+                Some((_, parts))
+                    if within.is_none() && !parts.iter().any(|p| g.top[..n].contains(p)) =>
+                {
+                    parts
+                        .iter()
+                        .copied()
+                        .filter(|p| g.top[n..].contains(p))
+                        .collect()
+                }
+                _ => vec![],
+            };
             let gone = |&p: &u32| hi.gone.is_some_and(|g| g[p as usize]);
             let rest = || g.top[n..].iter().filter(|p| !gone(p));
             let (mut left, mut left_bytes): (usize, u64) = match hi.gone {
@@ -535,15 +551,29 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
                 None => (g.paths - n, g.bytes - named),
             };
             // The one highlighted is named on its own: not among the rest.
-            if let Some(p) = within {
+            for &p in within.iter().chain(&among) {
                 left = left.saturating_sub(1);
                 left_bytes = left_bytes.saturating_sub(size(p));
             }
+            let named_here = |p: &u32| Some(*p) == within || among.contains(p);
             // A single one left is named, not counted.
             let only = match left {
-                1 => rest().find(|&&p| Some(p) != within).copied(),
+                1 => rest().find(|p| !named_here(p)).copied(),
                 _ => None,
             };
+            let tag = match (within, hi.parts) {
+                (Some(p), _) => Some(format!(
+                    "⌕ {}  {}",
+                    trek_core::report::called(d, p),
+                    bytes(size(p))
+                )),
+                (None, Some((name, _))) if !among.is_empty() => {
+                    let b: u64 = among.iter().map(|&p| size(p)).sum();
+                    Some(format!("⌕ {name}  {}", bytes(b)))
+                }
+                _ => None,
+            };
+            let within = within.or(among.first().copied());
             strips.push(Strip {
                 x0,
                 x1,
@@ -575,8 +605,7 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
                         ]
                     }
                 },
-                within: within
-                    .map(|p| format!("⌕ {}  {}", trek_core::report::called(d, p), bytes(size(p)))),
+                within: tag,
                 faded: hi
                     .set
                     .is_some_and(|set| !g.top[n..].iter().any(|&p| set[p as usize])),
@@ -910,6 +939,7 @@ mod tests {
         let t = Theme::new(true, true);
         let mut term = Terminal::new(TestBackend::new(56, 6)).unwrap();
         let hi = Highlight {
+            parts: None,
             path: None,
             set: None,
             gone: None,
@@ -1079,6 +1109,36 @@ mod tests {
         assert_to_scale(&rows, &groups, [1_000_000, 0]);
         let map: String = rows.iter().map(|r| r.concat()).collect();
         assert!(map.contains("busy-300"), "{map}");
+    }
+
+    #[test]
+    fn a_package_of_several_small_paths_is_named_on_the_strip() {
+        use ratatui::Terminal;
+        use ratatui::backend::TestBackend;
+        // Two of garbage's 1 MB paths, too small for boxes: one package
+        // (bind, as host and man), named as one path would be.
+        let (d, groups) = two_sides((40_000_000, 200, 1_000_000), (30_000_000, 0, 0));
+        let s = &d.snapshot;
+        let busy = |i: usize| {
+            let name = format!("-busy-{i}");
+            (0..s.len() as u32)
+                .find(|&p| s.base_name(p).ends_with(&name))
+                .unwrap()
+        };
+        let parts = [busy(150), busy(151)];
+        let t = Theme::new(false, false);
+        let mut term = Terminal::new(TestBackend::new(100, 20)).unwrap();
+        let hi = Highlight {
+            parts: Some(("bind 9.20.23", &parts)),
+            ..Highlight::default()
+        };
+        term.draw(|f| draw(f, &t, &d, f.area(), &groups, hi))
+            .unwrap();
+        let buf = term.backend().buffer();
+        let text: String = buf.content.iter().map(|c| c.symbol()).collect();
+        assert!(text.contains("⌕ bind 9.20.23  1.9 MiB"), "{text}");
+        // Not among the rest any more.
+        assert!(text.contains("+ 198 more"), "{text}");
     }
 
     #[test]

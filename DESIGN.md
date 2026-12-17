@@ -536,7 +536,11 @@ up everything they keep, shared or not. A box with no room for its size and a re
 of it, or eight letters) is not drawn: one line at the bottom, always in the same place, counts
 what's left out and its size ("+ 524 smaller · 244 MiB"), and shows the
 selected thing when it is one of those, counted apart from the rest
-("⌕ zlib 144 KiB  + 3 more · 1.2 MiB"; with nothing else, nothing more).
+("⌕ zlib 144 KiB  + 3 more · 1.2 MiB"; with nothing else, nothing more). A package of several
+paths (bind as host and man) is named the same way when none of its parts
+has a box: "⌕ bind 9.20.23  263 KiB", its parts here together, by the
+name its row has (2026-12-17; only one path was found before, so bind lit
+nothing and said nothing).
 A single one left out is named, not counted ("zlib-1.3.2 144 KiB"). (A grey box drawn to scale was
 tried: a huge empty slab on big sets, an unlabelled sliver on small
 ones.) So boxes are to scale with each other, and the line says what they

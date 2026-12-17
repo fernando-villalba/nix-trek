@@ -221,6 +221,7 @@ fn draw_map(f: &mut Frame, app: &mut App, area: Rect) {
     let hi = Highlight {
         path: m.path,
         set: m.set.as_deref(),
+        parts: m.parts.as_ref().map(|(n, p)| (n.as_str(), p.as_slice())),
         gone: gone.as_deref(),
     };
     super::treemap::draw(f, &t, &d, inner, &m.groups, hi);

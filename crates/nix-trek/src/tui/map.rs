@@ -20,6 +20,9 @@ pub struct PageMap {
     pub set: Option<Vec<bool>>,
     /// Or one path.
     pub path: Option<u32>,
+    /// Or a package of several paths, by name, lit in `set`: named on the
+    /// strip when none has a box of its own, as one path would be.
+    pub parts: Option<(String, Vec<u32>)>,
     /// Or as a profile's generations, oldest first: how it grew.
     pub timeline: Option<Vec<Step>>,
 }
@@ -227,6 +230,7 @@ impl App {
                 set_key: None,
                 set: None,
                 path: None,
+                parts: None,
                 timeline,
             });
         }
@@ -332,7 +336,17 @@ impl App {
             }),
             _ => None,
         });
+        let called = match &row {
+            Some(Row::Package(r)) => self
+                .places
+                .get(r.place)
+                .and_then(|p| p.items.get(r.index))
+                .map(|i| format!("{} {}", i.name, i.version).trim_end().to_string()),
+            Some(Row::Change(i, _)) => self.change(*i).map(|c| c.name.clone()),
+            _ => None,
+        };
         let m = self.page_map.as_mut()?;
+        m.parts = called.zip(parts.clone());
         m.path = match (&view, sel) {
             _ if follows || parts.is_some() => None,
             (View::Space | View::AllRoots | View::Category(_) | View::Cleanup, _) => None,
