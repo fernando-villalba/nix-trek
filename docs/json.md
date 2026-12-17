@@ -18,7 +18,9 @@ the header alone: `{"schema": 1, "nix_trek_version": "0.1.0",
 - **Uncertainty is data.** `"estimate": true`, `"attribution": "inferred"`,
   `limits` explaining what nix-trek could not see.
 - **Errors are JSON too** when `--json` is set, usage errors included:
-  `{"schema": 1, "error": {"kind": "not_found", "message": "…"}}`. Kinds:
+  `{"schema": 1, "error": {"kind": "not_found", "message": "…"}}`, in that
+  order: `schema` first, and in `error`, `kind` and `message` before any
+  fields a kind adds (such as `ambiguous`'s `candidates`). Kinds:
   `usage`, `load`, `roots_unavailable`, `not_found`, `ambiguous`,
   `no_recipe`, `no_config`, `config`, `check` and `preview` (looking for an update),
   `download`, `other_store` (`cleanup` of a database that isn't the one of the
