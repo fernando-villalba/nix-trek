@@ -6,7 +6,6 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 static RUNNING: Running = Running::new();
 
@@ -28,16 +27,44 @@ pub fn stop_all() {
 }
 
 struct Running {
-    children: Mutex<BTreeMap<u64, Child>>,
-    next: AtomicU64,
+    children: Mutex<Children>,
+}
+
+struct Children {
+    running: BTreeMap<u64, Child>,
+    next: u64,
+    /// `stop_all` has been: what starts from now on is stopped at once, as
+    /// nobody will wait for it.
+    stopped: bool,
 }
 
 impl Running {
     const fn new() -> Running {
         Running {
-            children: Mutex::new(BTreeMap::new()),
-            next: AtomicU64::new(0),
+            children: Mutex::new(Children {
+                running: BTreeMap::new(),
+                next: 0,
+                stopped: false,
+            }),
         }
+    }
+
+    /// Keeps track of a program just started, so `stop_all` can stop it.
+    fn add(&self, mut child: Child) -> u64 {
+        let mut c = self.children.lock().unwrap();
+        let id = c.next;
+        c.next += 1;
+        if c.stopped {
+            let _ = child.kill();
+        }
+        c.running.insert(id, child);
+        id
+    }
+
+    /// The program `add` returned `id` for, done with: waited for.
+    fn wait(&self, id: u64) -> std::io::Result<std::process::ExitStatus> {
+        let child = self.children.lock().unwrap().running.remove(&id);
+        child.expect("only taken here").wait()
     }
 
     fn each_error_line(
@@ -53,8 +80,7 @@ impl Running {
             .stderr(Stdio::piped())
             .spawn()?;
         let err = child.stderr.take().expect("piped");
-        let id = self.next.fetch_add(1, Ordering::Relaxed);
-        self.children.lock().unwrap().insert(id, child);
+        let id = self.add(child);
         // Bytes that aren't UTF-8 (a file's name) don't end it: a pipe
         // left unread would stop the program.
         let mut err = std::io::BufReader::new(err);
@@ -63,8 +89,7 @@ impl Running {
             line(l.trim_end_matches(['\n', '\r']));
             buf.clear();
         }
-        let child = self.children.lock().unwrap().remove(&id);
-        Ok(child.expect("only taken here").wait()?.success())
+        Ok(self.wait(id)?.success())
     }
 
     fn output(&self, cmd: &mut Command) -> std::io::Result<Output> {
@@ -77,8 +102,7 @@ impl Running {
             child.stdout.take().expect("piped"),
             child.stderr.take().expect("piped"),
         );
-        let id = self.next.fetch_add(1, Ordering::Relaxed);
-        self.children.lock().unwrap().insert(id, child);
+        let id = self.add(child);
         // Both at once: a full pipe would block it.
         let errors = std::thread::spawn(move || {
             let mut v = Vec::new();
@@ -88,8 +112,7 @@ impl Running {
         let mut stdout = Vec::new();
         let read = out.read_to_end(&mut stdout);
         let stderr = errors.join().unwrap_or_default();
-        let child = self.children.lock().unwrap().remove(&id);
-        let status = child.expect("only taken here").wait()?;
+        let status = self.wait(id)?;
         read?;
         Ok(Output {
             status,
@@ -99,8 +122,10 @@ impl Running {
     }
 
     fn stop_all(&self) {
-        for c in self.children.lock().unwrap().values_mut() {
-            let _ = c.kill();
+        let mut c = self.children.lock().unwrap();
+        c.stopped = true;
+        for child in c.running.values_mut() {
+            let _ = child.kill();
         }
     }
 }
@@ -124,12 +149,26 @@ mod tests {
         let t = std::time::Instant::now();
         let waiting = std::thread::spawn(|| HERE.output(Command::new("sleep").arg("30")));
         // Until it has started.
-        while HERE.children.lock().unwrap().is_empty() {
+        while HERE.children.lock().unwrap().running.is_empty() {
             std::thread::yield_now();
         }
         HERE.stop_all();
         let o = waiting.join().unwrap().unwrap();
         assert!(!o.status.success());
+        assert!(t.elapsed().as_secs() < 10);
+    }
+
+    #[test]
+    fn what_starts_once_all_were_stopped_is_stopped_too() {
+        // Quitting stops them all while a page's thread is about to start
+        // one: nobody would wait for it, nor stop it.
+        static HERE: Running = Running::new();
+        HERE.stop_all();
+        let t = std::time::Instant::now();
+        let o = HERE.output(Command::new("sleep").arg("30")).unwrap();
+        assert!(!o.status.success());
+        let mut sleep = Command::new("sleep");
+        assert!(!HERE.each_error_line(sleep.arg("30"), |_| {}).unwrap());
         assert!(t.elapsed().as_secs() < 10);
     }
 }
