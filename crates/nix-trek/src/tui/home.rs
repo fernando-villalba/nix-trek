@@ -931,6 +931,23 @@ pub fn label(full: &str) -> String {
     }
 }
 
+/// A name in `w` columns, after it the start of its hash when another path
+/// has the same name. The hash stays whole and the name gives way, losing
+/// what's in brackets first: "nix-trek  rywb…", not "nix-trek …)  rywb…",
+/// as the hash is what tells the two apart.
+fn with_hash(name: &str, hash: Option<&str>, w: usize) -> String {
+    match hash {
+        Some(h) => {
+            let tag = format!("  {h}…");
+            match w.checked_sub(tag.width()).filter(|&n| n >= 4) {
+                Some(n) => format!("{}{tag}", trek_core::format::brief(name, n)),
+                None => ellipsize(&format!("{name}{tag}"), w),
+            }
+        }
+        None => trek_core::format::brief(name, w),
+    }
+}
+
 /// The first of `ids` (biggest first), with bars, in as many columns as fit.
 pub fn biggest_panel(f: &mut Frame, t: &Theme, d: &Loaded, title: &str, ids: &[u32], area: Rect) {
     let b = block(t, title_line(t, title, ""));
@@ -957,11 +974,7 @@ pub fn biggest_panel(f: &mut Frame, t: &Theme, d: &Loaded, title: &str, ids: &[u
             .map(|&p| {
                 let size = s.nar_size[p as usize];
                 let style = state_style(t, d.analysis.mask[p as usize]);
-                let label = match s.twin_hash(p) {
-                    Some(h) => format!("{}  {h}…", label(s.display_name(p))),
-                    None => label(s.display_name(p)),
-                };
-                let label = ellipsize(&label, name_w);
+                let label = with_hash(&label(s.display_name(p)), s.twin_hash(p), name_w);
                 let mut v = vec![Span::raw(format!("{label:<name_w$} "))];
                 v.extend(bar(t, &[(size as f64 / max, style)], bar_w));
                 v.push(Span::raw(format!(" {:>9}", bytes(size))));
@@ -1320,6 +1333,25 @@ mod tests {
             "{:?}",
             card(&g, 14)
         );
+    }
+
+    #[test]
+    fn a_twin_keeps_its_hash_and_its_name_gives_way() {
+        let name = "nix-trek (source)";
+        assert_eq!(
+            with_hash(name, Some("rywb"), 40),
+            "nix-trek (source)  rywb…"
+        );
+        // What's in brackets goes first, never the hash.
+        assert_eq!(with_hash(name, Some("rywb"), 18), "nix-trek  rywb…");
+        assert_eq!(with_hash(name, None, 12), "nix-trek");
+        for w in 4..30 {
+            let s = with_hash(name, Some("rywb"), w);
+            assert!(s.width() <= w, "{s}");
+            if w >= 11 {
+                assert!(s.ends_with("  rywb…"), "{s}");
+            }
+        }
     }
 
     #[test]
