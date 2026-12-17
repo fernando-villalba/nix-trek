@@ -578,7 +578,8 @@ pub fn closure_changes(
     let owned = [std::cell::OnceCell::new(), std::cell::OnceCell::new()];
     let owner = |side: usize, p: u32| {
         let t = [old, new][side];
-        owned[side].get_or_init(|| owners(snap, t)).get(&p).copied()
+        let o = owned[side].get_or_init(|| owners(snap, t))[p as usize];
+        (o != crate::graph::NONE).then_some(o)
     };
     let (mut out, mut rebuilt, mut bytes, mut bare) = (Vec::new(), Vec::new(), 0, Vec::new());
     let size = |v: Option<&Entry>| -> u64 {
@@ -731,34 +732,35 @@ pub fn parts(snap: &Snapshot, target: u32, name: &str) -> Vec<u32> {
         .collect();
     let owners = owners(snap, target);
     let mut out: Vec<u32> = tops.iter().copied().collect();
-    out.extend(
-        owners
-            .iter()
-            .filter(|(_, o)| tops.contains(o))
-            .map(|(&p, _)| p),
-    );
+    out.extend((0..snap.len() as u32).filter(|&p| tops.contains(&owners[p as usize])));
     out
 }
 
 /// Of everything `target` needs, by path: the one of its packages that
-/// alone needs it, when only one does. Nix's references say so exactly:
-/// that package dominates it.
-fn owners(snap: &Snapshot, target: u32) -> std::collections::HashMap<u32, u32> {
+/// alone needs it, when only one does (`NONE` when none does). Nix's
+/// references say so exactly: that package dominates it.
+fn owners(snap: &Snapshot, target: u32) -> Vec<u32> {
     use crate::graph::{NONE, dominators_from};
-    let tops: BTreeSet<u32> = package_paths(snap, target).into_iter().collect();
-    let d = dominators_from(&snap.refs, snap.preds(), &[target]);
-    let mut out = std::collections::HashMap::new();
-    for &v in d.rpo.iter().skip(1) {
-        let mut at = d.idom[v as usize];
-        while at != NONE && (at as usize) < snap.len() && at != target {
-            if tops.contains(&at) {
-                out.insert(v, at);
-                break;
-            }
-            at = d.idom[at as usize];
-        }
+    let n = snap.len();
+    let mut top = vec![false; n];
+    for p in package_paths(snap, target) {
+        top[p as usize] = true;
     }
-    out
+    let d = dominators_from(&snap.refs, snap.preds(), &[target]);
+    // A path's dominator comes before it, its owner worked out already:
+    // the dominator itself, if it's a package, or else the dominator's.
+    let mut owner = vec![NONE; n];
+    for &v in d.rpo.iter().skip(1) {
+        let at = d.idom[v as usize];
+        if at == NONE || at as usize >= n || at == target {
+            continue;
+        }
+        owner[v as usize] = match top[at as usize] {
+            true => at,
+            false => owner[at as usize],
+        };
+    }
+    owner
 }
 
 /// What else changed from one system to the next: its kernel and people's
@@ -1359,6 +1361,50 @@ mod tests {
         assert_eq!(c.added, ["firefox"]);
         let updated: Vec<&str> = c.updated.iter().map(|(n, _, _)| n.as_str()).collect();
         assert_eq!(updated, ["git", "kernel"]);
+    }
+
+    #[test]
+    fn a_packages_parts_are_it_and_what_only_it_needs() {
+        let name = |c: char, n: &str| format!("{}-{n}", c.to_string().repeat(32));
+        let raw = |c: char, n: &str, refs: &[(char, &str)]| RawPath {
+            came_from: Default::default(),
+            name: name(c, n),
+            nar_size: 100,
+            registration_time: 0,
+            deriver: None,
+            references: refs.iter().map(|(c, n)| name(*c, n)).collect(),
+        };
+        let snap = Snapshot::from_raw(
+            vec![
+                raw('p', "profile", &[('g', "git-2.51"), ('c', "curl-8.20")]),
+                raw(
+                    'g',
+                    "git-2.51",
+                    &[('t', "gettext-0.22"), ('o', "openssl-3.6")],
+                ),
+                raw('c', "curl-8.20", &[('o', "openssl-3.6")]),
+                raw('t', "gettext-0.22", &[('i', "libiconv-1.18")]),
+                raw('i', "libiconv-1.18", &[]),
+                raw('o', "openssl-3.6", &[]),
+            ],
+            &[],
+        );
+        let id = |c: char, n: &str| snap.lookup(&name(c, n)).unwrap();
+        let profile = id('p', "profile");
+        let names = |name: &str| -> Vec<&str> {
+            let all = parts(&snap, profile, name);
+            all.iter().map(|&p| snap.display_name(p)).collect()
+        };
+        // Its own path, then what only it needs at any depth, by path:
+        // never what another needs too.
+        let mut git = [id('t', "gettext-0.22"), id('i', "libiconv-1.18")];
+        git.sort_unstable();
+        let git: Vec<&str> = std::iter::once("git-2.51")
+            .chain(git.iter().map(|&p| snap.display_name(p)))
+            .collect();
+        assert_eq!(names("git"), git);
+        assert_eq!(names("curl"), ["curl-8.20"]);
+        assert!(names("openssl").is_empty());
     }
 
     #[test]
