@@ -629,9 +629,12 @@ fn intro(home: bool) -> String {
 /// The keys' column.
 const KEY_WIDTH: usize = 11;
 
+/// A key, then what it does: in the keys' column, or, for a key as wide
+/// as that, two spaces after it.
 fn key_line(t: &Theme, k: &str, v: &str) -> Line<'static> {
+    let pad = KEY_WIDTH.saturating_sub(k.width()).max(2);
     Line::from(vec![
-        Span::styled(format!("{k:<KEY_WIDTH$}"), t.accent()),
+        Span::styled(format!("{k}{}", " ".repeat(pad)), t.accent()),
         Span::raw(v.to_string()),
     ])
 }
@@ -907,11 +910,11 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
     let wrap_line = super::inspector::wrap_line;
     // Moving, help and quitting go without saying (and are under "All keys").
     let said = |k: &&super::keys::Key| !matches!(k.key, "↑↓" | "?" | "q");
-    lines.extend(
-        keys.iter()
-            .filter(said)
-            .flat_map(|k| wrap_line(key_line(&t, k.key, &k.help), inner, KEY_WIDTH)),
-    );
+    lines.extend(keys.iter().filter(said).flat_map(|k| {
+        let l = key_line(&t, k.key, &k.help);
+        let indent = l.spans[0].content.width();
+        wrap_line(l, inner, indent)
+    }));
     h.spans.clear();
     for (i, topic) in topics.into_iter().enumerate() {
         // Each heading over its topics, where there are any.
@@ -1127,6 +1130,26 @@ mod tests {
         // `y` copies a setting's or a package's name where there's no path.
         let y = said("y");
         assert!(y.contains("setting") && y.contains("package"), "{y}");
+    }
+
+    #[test]
+    fn a_wide_key_is_kept_apart_from_what_it_does() {
+        let t = Theme::new(false, false);
+        for nixos in [true, false] {
+            for b in all_keys(&t, nixos).body {
+                let Body::Line(l) = b else { continue };
+                let key = l.spans[0].content.to_string();
+                assert!(key.ends_with("  "), "{l}");
+                assert!(key.width() >= KEY_WIDTH, "{l}");
+            }
+        }
+        // Short ones keep the column.
+        assert_eq!(
+            key_line(&t, "w", "why").to_string(),
+            format!("{:11}why", "w")
+        );
+        let l = key_line(&t, "shift ↑↓  J K", "scroll").to_string();
+        assert_eq!(l, "shift ↑↓  J K  scroll");
     }
 
     #[test]
