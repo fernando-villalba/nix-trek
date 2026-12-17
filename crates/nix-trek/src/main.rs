@@ -472,8 +472,10 @@ impl Run {
         }
     }
 
+    /// Exit code 2 for a usage error, 1 for any other (docs/json.md).
     fn fail(&self, kind: &str, message: &str) -> ExitCode {
-        fail(self.json, kind, message, 1)
+        let code = if kind == "usage" { 2 } else { 1 };
+        fail(self.json, kind, message, code)
     }
 
     /// What it's doing, while it takes a while: one line on a terminal's
@@ -1281,15 +1283,18 @@ fn no_profile(known: &[&str]) -> String {
 
 /// `compare <a> <b>`: two store paths, by path or name.
 fn compare_paths(run: &Run, a: &str, b: &str) -> Result<ExitCode, ExitCode> {
-    let l = run.load()?;
+    compare_loaded(run, &run.load()?, a, b)
+}
+
+fn compare_loaded(run: &Run, l: &Loaded, a: &str, b: &str) -> Result<ExitCode, ExitCode> {
     let a_given = a;
-    let (a, _) = resolve(run, &l, a, compare_again(b, true))?;
-    let (b, _) = resolve(run, &l, b, compare_again(a_given, false))?;
+    let (a, _) = resolve(run, l, a, compare_again(b, true))?;
+    let (b, _) = resolve(run, l, b, compare_again(a_given, false))?;
     if a == b {
         let e = format!("both are {}: name two", l.snapshot.full_path(a));
         return Err(run.fail("usage", &e));
     }
-    let doc = report::compare_paths_doc(&l, a, b);
+    let doc = report::compare_paths_doc(l, a, b);
     let (old, new) = trek_core::compare::in_order(&l.snapshot, a, b);
     let title = trek_core::compare::title(&l.snapshot, old, new);
     run.print(&doc, || cli::compare(&doc, &title, &run.painter, run.plain));
@@ -1552,6 +1557,25 @@ mod tests {
         assert!(!asked("nix-trek roots extra"));
         // After `--`, it's a word, not an option.
         assert!(!asked("nix-trek status -- --json"));
+    }
+
+    #[test]
+    fn naming_one_path_twice_is_a_usage_error() {
+        let l = trek_core::fixture::loaded();
+        let run = Run {
+            json: false,
+            sudo: false,
+            settings: Settings::defaults(),
+            painter: Painter {
+                color: false,
+                truecolor: false,
+            },
+            plain: true,
+            opts: LoadOptions::default(),
+        };
+        let path = l.snapshot.full_path(0);
+        let code = compare_loaded(&run, &l, &path, &path).unwrap_err();
+        assert_eq!(code, ExitCode::from(2));
     }
 
     #[test]

@@ -198,6 +198,23 @@ impl Settings {
         Ok(Settings { values, file })
     }
 
+    /// Every setting at its default, for tests: no flags, environment or
+    /// file.
+    #[cfg(test)]
+    pub fn defaults() -> Settings {
+        let values = SETTINGS
+            .iter()
+            .map(|s| {
+                let value = Value {
+                    value: s.default.to_string(),
+                    origin: Origin::Default,
+                };
+                (s.key, value)
+            })
+            .collect();
+        Settings { values, file: None }
+    }
+
     pub fn get(&self, key: &str) -> &str {
         &self.values[key].value
     }
