@@ -15,16 +15,20 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 cut_only=""
-if [ "${1:-}" = --cut-only ]; then
-  cut_only=1
-  shift
-fi
 music="$PWD/docs/demo/velocity-and-grace.mp3"
-if [ "${1:-}" = --music ]; then
-  music=$(realpath "$2")
-  shift 2
-fi
-mp4="${1:-}"
+mp4=""
+usage() { echo "usage: $0 [--cut-only] [--music song.mp3] [demo.mp4]" >&2; exit 2; }
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --cut-only) cut_only=1; shift ;;
+    --music) [ $# -ge 2 ] || usage; music="$2"; shift 2 ;;
+    -*) usage ;;
+    *) [ -z "$mp4" ] || usage; mp4="$1"; shift ;;
+  esac
+done
+# Found now, not after minutes of recording.
+[ -f "$music" ] || { echo "$0: no song at $music" >&2; exit 2; }
+music=$(realpath "$music")
 work=/tmp/nixtrekdemo
 
 # JetBrains Mono, DejaVu for the symbols it doesn't have (⇄), Inter for
