@@ -10,6 +10,15 @@
 #   scripts/check.sh --quick    # here, without the slow live-store tests
 set -euo pipefail
 cd "$(dirname "$0")/.."
+quick="" here=""
+for a in "$@"; do
+  case "$a" in
+    --quick) quick=1 ;;
+    --here) here=1 ;;
+    # A misspelt flag would run everything, in the VM too.
+    *) sed -n '8,10p' "$0" >&2; exit 2 ;;
+  esac
+done
 
 step() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 
@@ -21,7 +30,7 @@ step "lints"
 nix develop --quiet --command cargo clippy --quiet --all-targets -- -D warnings
 step "tests"
 nix develop --quiet --command cargo test --quiet
-if [ "${1:-}" = "--quick" ]; then
+if [ -n "$quick" ]; then
   step "all quick checks passed"
   exit
 fi
@@ -31,7 +40,7 @@ step "live store: answers match Nix's own commands"
 nix develop --quiet --command cargo test --quiet --release -p trek-core --test live_store -- --ignored
 nix develop --quiet --command cargo test --quiet --release -p nix-trek --test live_cli -- --ignored
 
-if [ "${1:-}" = "--here" ] || ! command -v orb >/dev/null; then
+if [ -n "$here" ] || ! command -v orb >/dev/null; then
   step "no VM: skipped its checks"
 else
   step "tests (VM, NixOS)"

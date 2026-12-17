@@ -16,6 +16,8 @@ set -euo pipefail
   echo "refusing: this is $(hostname), not the nix-trek dev VM (set SEED_HOST to override)" >&2; exit 1; }
 [ $# -ge 1 ] || { sed -n '2,10p' "$0" >&2; exit 2; }
 since="$1"
+# It goes into the query below, and picks what --delete deletes.
+[[ $since =~ ^[0-9]+$ ]] || { echo "<since>: Unix seconds, as date +%s prints" >&2; exit 2; }
 
 # Registration times from Nix's database, read-only (not "immutable": the
 # newest paths are still in its write-ahead log).
