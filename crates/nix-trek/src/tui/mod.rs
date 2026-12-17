@@ -533,7 +533,8 @@ fn on_key(app: &mut App, k: KeyEvent) {
         }
         KeyCode::Char('c') => match menu::command_menu(app) {
             Some(m) => app.command = Some(m),
-            None => app.toast("still reading the store".into()),
+            None if app.data.is_none() => app.toast("still reading the store".into()),
+            None => app.toast("no Nix command for what's here".into()),
         },
         KeyCode::Char('y') => match menu::path_to_copy(app) {
             Some(p) => {
@@ -1222,6 +1223,25 @@ mod tests {
         render(&mut a, 60, 16);
         press(&mut a, KeyCode::Char('c'));
         render(&mut a, 60, 16);
+    }
+
+    #[test]
+    fn c_with_no_command_doesnt_say_the_store_is_being_read() {
+        // A search with nothing typed yet, and no list of nixpkgs: nothing
+        // on it has a command.
+        let mut a = app();
+        press(&mut a, KeyCode::Char('s'));
+        press(&mut a, KeyCode::Enter);
+        assert_eq!(a.selected_row(), None);
+        press(&mut a, KeyCode::Char('c'));
+        assert!(a.command.is_none());
+        let said = a.toast.as_ref().map(|(s, _)| s.as_str());
+        assert_eq!(said, Some("no Nix command for what's here"));
+        // Before the store is read, that's why.
+        a.data = None;
+        press(&mut a, KeyCode::Char('c'));
+        let said = a.toast.as_ref().map(|(s, _)| s.as_str());
+        assert_eq!(said, Some("still reading the store"));
     }
 
     #[test]
