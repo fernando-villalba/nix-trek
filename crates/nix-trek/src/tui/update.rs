@@ -1165,7 +1165,11 @@ pub fn brings_row(t: &Theme, c: &Change, open: bool, w: usize) -> Line<'static> 
 
 /// "▸ 13 more store changes": the rest of what diff-closures lists.
 pub fn elsewhere_row(t: &Theme, p: &Preview, open: bool, w: usize) -> Line<'static> {
-    let said = format!("{} more store changes, without versions", p.more.len());
+    let n = p.more.len() as u64;
+    let said = format!(
+        "{}, without versions",
+        plural(n, "more store change", "more store changes")
+    );
     Line::from(vec![
         Span::styled(if open { "  ▾ " } else { "  ▸ " }, t.accent()),
         Span::raw(trek_core::format::cut_words(&said, w.saturating_sub(4))),
@@ -1615,6 +1619,34 @@ mod tests {
         a.preview_update(0);
         assert!(a.update.preview().is_none());
         assert_eq!(a.update.shown_key().1, 0);
+    }
+
+    #[test]
+    fn one_more_store_change_is_one() {
+        let mut p = Preview::default();
+        let t = Theme::new(false, false);
+        let change = |name: &str| Change {
+            name: name.into(),
+            old: None,
+            new: None,
+            yours: None,
+            origin: None,
+            dependency: false,
+            inside: None,
+            brought: vec![],
+            bytes: None,
+            via: None,
+            was_there: false,
+            bytes_before: None,
+            bytes_after: None,
+            path: None,
+        };
+        p.more = vec![change("etc")];
+        let s = elsewhere_row(&t, &p, false, 80).to_string();
+        assert_eq!(s.trim(), "▸ 1 more store change, without versions");
+        p.more.push(change("unit-dbus"));
+        let s = elsewhere_row(&t, &p, false, 80).to_string();
+        assert_eq!(s.trim(), "▸ 2 more store changes, without versions");
     }
 
     #[test]
