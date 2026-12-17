@@ -486,7 +486,7 @@ pub fn change_words(
 ) -> Vec<Span<'static>> {
     // Words: shortened at their end, never through a word's middle.
     if let Some(s) = quiet_words(g) {
-        return vec![Span::styled(super::find::cut(&s, w), t.muted())];
+        return vec![Span::styled(trek_core::format::cut_words(&s, w), t.muted())];
     }
     let Some(c) = &g.change else {
         return vec![];
@@ -507,16 +507,11 @@ pub fn change_words(
             // Shortened at its end, never through the middle of a word.
             if i == 0 && total > 1 {
                 let s = format!("{total} changes");
-                out.push(Span::styled(super::find::cut(&s, w), style));
+                out.push(Span::styled(trek_core::format::cut_words(&s, w), style));
             } else if i == 0 {
-                let cut = super::find::cut(&s, w);
-                // Only its mark left ("+…"): "1 change" says more.
-                let bare = cut.trim_end_matches('…').trim().chars().count() <= 1;
-                let cut = if bare && w >= 8 {
-                    "1 change".into()
-                } else {
-                    cut
-                };
+                // Never only its mark ("+…"): a name too long loses its
+                // middle instead.
+                let cut = trek_core::format::cut_words(&s, w);
                 out.push(Span::styled(cut, style));
             } else {
                 out.push(Span::styled(more, t.muted()));

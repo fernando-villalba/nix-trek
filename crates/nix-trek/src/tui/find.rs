@@ -310,7 +310,7 @@ pub fn row(t: &Theme, l: &Packages, i: usize, why: &Why, here: bool, w: usize) -
             _ => (p.about.to_string(), t.muted()),
         };
         // To the last whole word: the rest is in the details.
-        let s = cut(&s, said);
+        let s = trek_core::format::cut_words(&s, said);
         left += gap + s.width();
         spans.push(Span::raw(" ".repeat(gap)));
         spans.push(Span::styled(s, style));
@@ -320,15 +320,6 @@ pub fn row(t: &Theme, l: &Packages, i: usize, why: &Why, here: bool, w: usize) -
     spans.push(Span::raw(" ".repeat(w.saturating_sub(used))));
     spans.push(Span::styled(tag, tag_style));
     Line::from(spans)
-}
-
-/// The start of a sentence, ending in "…" if there was more.
-pub fn cut(s: &str, w: usize) -> String {
-    if s.width() <= w {
-        return s.to_string();
-    }
-    let first = wrap(s, w.saturating_sub(1)).into_iter().next();
-    format!("{}…", first.unwrap_or_default())
 }
 
 /// The details of a package.

@@ -765,7 +765,7 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, at: usize) -> Line<'a> {
         },
         Row::Said(s) => Line::from(vec![
             Span::styled("  ▲ ", t.warn()),
-            Span::raw(super::find::cut(s, w.saturating_sub(4))),
+            Span::raw(trek_core::format::cut_words(s, w.saturating_sub(4))),
         ]),
         Row::Link(Link::Next) => super::update::next_row(t, w),
         Row::Link(Link::Preview(i)) => super::update::target_row(cx.app, *i, w),
@@ -798,7 +798,7 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, at: usize) -> Line<'a> {
         Row::Link(link) => link_row(cx, link),
         // An error can be long: it ends at a word, not at the edge.
         Row::Note(n) => Line::from(Span::styled(
-            format!("  {}", super::find::cut(n, w.saturating_sub(2))),
+            format!("  {}", trek_core::format::cut_words(n, w.saturating_sub(2))),
             t.muted(),
         )),
         Row::Rebuilt(n) => {
@@ -861,7 +861,7 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, at: usize) -> Line<'a> {
         Row::Section(sec) => Line::from(Span::styled(
             format!(
                 "  {}",
-                super::find::cut(&heading_matches(cx, at, sec), w.saturating_sub(2))
+                trek_core::format::cut_words(&heading_matches(cx, at, sec), w.saturating_sub(2))
             ),
             if matches!(view, View::Space) && sec != super::lists::WHO_KEEPS {
                 t.muted()
@@ -927,7 +927,7 @@ fn group_row<'a>(cx: &RowCtx<'a>, g: &u32) -> Line<'a> {
     let full = report::describe_group(d, sh, g);
     let who = match full.width() <= room {
         true => full,
-        false => super::find::cut(&report::describe_group_brief(d, sh, g), room),
+        false => trek_core::format::cut_words(&report::describe_group_brief(d, sh, g), room),
     };
     let style = state_style(t, d.analysis.mask[gr.biggest as usize]);
     columns_bar(
@@ -1222,7 +1222,7 @@ fn link_row<'a>(cx: &RowCtx<'a>, link: &Link) -> Line<'a> {
     };
     // A sentence: shortened at its end, not through a word's middle.
     let right = if w < 58 { n.width() } else { 16 };
-    let name = super::find::cut(name, w.saturating_sub(right + 3 + 4));
+    let name = trek_core::format::cut_words(name, w.saturating_sub(right + 3 + 4));
     columns(
         vec![Span::raw(format!("  → {name}"))],
         vec![(Span::styled(n.clone(), t.muted()), right)],

@@ -170,23 +170,48 @@ pub fn cut_words(s: &str, max: usize) -> String {
         Some(room) if !body.is_empty() => room,
         _ => return ellipsize(s, max),
     };
-    // Up to the last word that leaves room for the "…". Widths add up as
-    // it goes: a long text costs no more than reading it once.
-    let mut end = 0;
-    let mut used = 0;
-    for (i, word) in body.split(' ').enumerate() {
-        let gap = usize::from(i > 0);
-        used += gap + word.width();
-        if used >= room {
-            break;
-        }
-        end += gap + word.len();
-    }
-    let out = body[..end].trim_end_matches([',', ':', ';', '.', ' ', '·']);
+    let out = &body[..fits(body, room, ' ', false)];
+    let out = out.trim_end_matches([',', ':', ';', '.', ' ', '·']);
     match !out.is_empty() && out.width() * 2 >= room {
         true => format!("{lead}{out}…"),
         false => format!("{lead}{}", ellipsize(body, room)),
     }
+}
+
+/// The start of a dotted name in `max` columns, cut after a dot:
+/// "systemd-oomd.…", for an option's path with its last part beside it.
+/// Where that would leave less than half, its middle goes, as `ellipsize`.
+pub fn dotted_start(s: &str, max: usize) -> String {
+    use unicode_width::UnicodeWidthStr;
+    if s.width() <= max {
+        return s.to_string();
+    }
+    let out = &s[..fits(s, max, '.', true)];
+    match !out.is_empty() && out.width() * 2 >= max {
+        true => format!("{out}…"),
+        false => ellipsize(s, max),
+    }
+}
+
+/// Where `s` ends after the last whole word (split at `sep`, which it keeps
+/// or not) that leaves a column of `room` for a "…". Widths add up as it
+/// goes: a long text costs no more than reading it once.
+fn fits(s: &str, room: usize, sep: char, with_sep: bool) -> usize {
+    use unicode_width::UnicodeWidthStr;
+    let (mut start, mut used, mut end) = (0, 0, 0);
+    for piece in s.split_inclusive(sep) {
+        let word = match with_sep {
+            true => piece,
+            false => piece.strip_suffix(sep).unwrap_or(piece),
+        };
+        if used + word.width() >= room {
+            break;
+        }
+        end = start + word.len();
+        used += piece.width();
+        start += piece.len();
+    }
+    end
 }
 
 /// A dotted name, an option's, in `max` columns. Its first parts go: the
@@ -245,6 +270,30 @@ mod tests {
         for max in 0..8 {
             assert!(cut_words(note, max).width() <= max, "{max}");
             assert!(cut_words("   ", max).width() <= max, "{max}");
+        }
+        // A version or an option's path, one word: its middle goes.
+        assert_eq!(
+            cut_words("services.nginx.virtualHosts.", 12),
+            "servic…osts."
+        );
+        assert_eq!(cut_words("51.1.0", 10), "51.1.0");
+        for max in 0..12 {
+            for s in ["networking.hostName", "项目/很长的名字", "a b c d e"] {
+                assert!(cut_words(s, max).width() <= max, "{s} in {max}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_options_path_is_cut_after_a_dot() {
+        use unicode_width::UnicodeWidthStr;
+        let p = "systemd-oomd.serviceConfig.";
+        assert_eq!(dotted_start(p, 40), p);
+        assert_eq!(dotted_start(p, 20), "systemd-oomd.…");
+        // Less than half left: its middle goes instead.
+        assert_eq!(dotted_start(p, 8), ellipsize(p, 8));
+        for max in 0..30 {
+            assert!(dotted_start(p, max).width() <= max, "{max}");
         }
     }
 
