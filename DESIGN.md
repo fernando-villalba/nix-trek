@@ -1151,7 +1151,9 @@ can look for it.
   have stays.
 - **Staying fresh**: the search says how old its list is: in the heading,
   or, once it offers a newer one, beside that row, where it fits at any
-  size. After a week it offers a newer one; `u` gets it any time. The server is asked when its
+  size. After a week it offers a newer one; `u` gets it any time, and
+  the first one too, with the progress on that row as if it had been
+  chosen (one download at a time). The server is asked when its
   lists changed first, so nothing is downloaded twice. Never by itself.
   When GitHub can't be reached for the commands, the last list's are
   kept (and it says so, above the row that tries again), rather than

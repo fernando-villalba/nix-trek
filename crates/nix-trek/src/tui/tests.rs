@@ -1316,6 +1316,28 @@ fn search_shows_both_and_says_what_you_have() {
 }
 
 #[test]
+fn u_without_a_list_gets_one() {
+    let mut a = search_for("ripgrep");
+    a.list = find::List::Missing;
+    a.pretend = false;
+    a.rebuild_rows();
+    press(&mut a, KeyCode::Char('u'));
+    // It starts, where the row that offers it would have.
+    assert_eq!(a.toast, None);
+    let started = a.fetching.clone().expect("u starts the download");
+    let s = render(&mut a, 137, 41);
+    assert!(s.contains("→ downloading the list… 0%"), "{s}");
+    assert!(!s.contains("search nixpkgs too"), "{s}");
+    // Again, or the row, while it runs: still the one download.
+    press(&mut a, KeyCode::Char('u'));
+    let said = a.toast.as_ref().map(|(s, _)| s.as_str());
+    assert_eq!(said, Some("already getting the list of nixpkgs"));
+    a.get_list();
+    let now = a.fetching.as_ref().unwrap();
+    assert!(std::sync::Arc::ptr_eq(&started, now));
+}
+
+#[test]
 fn without_a_list_search_offers_one() {
     let mut a = search_for("ripgrep");
     a.list = find::List::Missing;

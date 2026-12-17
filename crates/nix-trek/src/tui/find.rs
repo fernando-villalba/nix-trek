@@ -59,7 +59,8 @@ impl App {
         });
     }
 
-    /// Downloads the list, or a newer one.
+    /// Downloads the list, or a newer one: from the row that offers it and
+    /// from `u`. One at a time.
     pub fn get_list(&mut self) {
         // Nothing is downloaded for a picture.
         if self.fetching.is_some() || self.pretend {
@@ -70,11 +71,15 @@ impl App {
         let f = Arc::new(Fetch::default());
         self.fetching = Some(f.clone());
         self.list_error = None;
+        self.rebuild_rows();
+        // Tests see it start; nothing is asked of the network.
+        if self.offline {
+            return;
+        }
         let tx = self.tx.clone();
         std::thread::spawn(move || {
             let _ = tx.send(Msg::List(f.run(nixos, root).map(Box::new)));
         });
-        self.rebuild_rows();
     }
 
     pub fn got_list(&mut self, r: Result<Box<Packages>, String>) {
@@ -525,24 +530,21 @@ pub fn ways_panel(f: &mut Frame, app: &App, area: Rect) {
     f.render_widget(Paragraph::new(out), inner);
 }
 
-/// Whether this page has something to update.
+/// Whether `u` can get a list here: the first one, or a newer one.
 pub fn can_update(app: &App) -> bool {
     matches!(app.level().view, View::Search(_))
-        && app.packages().is_some()
+        && matches!(app.list, List::Missing | List::Ready(_))
         && app.fetching.is_none()
 }
 
-/// Why `u` has nothing to update here: where it works instead.
+/// Why `u` gets nothing here: where it works instead.
 pub fn why_no_update(app: &App) -> &'static str {
     match () {
         _ if !matches!(app.level().view, View::Search(_)) => {
             "u gets the latest list of nixpkgs, on a search: s"
         }
         _ if app.fetching.is_some() => "already getting the list of nixpkgs",
-        _ => match app.list {
-            List::Unknown | List::Reading => "still reading the list of nixpkgs",
-            _ => "no list of nixpkgs yet: ⏎ on \"search nixpkgs too\" gets one",
-        },
+        _ => "still reading the list of nixpkgs",
     }
 }
 

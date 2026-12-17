@@ -252,9 +252,14 @@ pub fn page_keys(app: &App, width: u16, every: bool) -> Vec<Key> {
         app.found().is_some() || app.setting().is_some(),
         |_| matches!(view, View::Config | View::Search(_)),
     );
+    // Without a list, `u` gets the first one.
+    let list = match app.packages() {
+        Some(_) => "update list",
+        None => "get list",
+    };
     k.add(
         "u",
-        Some("update list"),
+        Some(list),
         "get the latest list of nixpkgs",
         super::find::can_update(app),
         |_| false,

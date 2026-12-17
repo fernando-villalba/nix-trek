@@ -254,8 +254,8 @@ fn nixpkgs() -> Topic {
              a recipe that says how to build it. Most are built already, so installing is \
              only a download."
                 .into(),
-            "To search it, nix-trek downloads a list of what's in it, once you say so. After \
-             a week it offers a newer one; u gets it sooner."
+            "To search it, nix-trek downloads a list of what's in it, once you say so: u on \
+             a search. After a week it offers a newer one; u gets it sooner."
                 .into(),
         ],
     )
