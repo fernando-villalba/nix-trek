@@ -2268,9 +2268,7 @@ pub fn impact(l: &Loaded, id: u32, d: &report::ImpactDoc, p: &Painter, plain: bo
     if !d.direct_users.is_empty() || garbage > 0 {
         let note = (garbage > 0).then(|| format!("{garbage} of them garbage, not listed"));
         users_heading(&mut o, p, d.direct_users.len() + garbage, note);
-        listed(&mut o, &d.direct_users, |u| {
-            user_line(p, &d.direct_users, u, false)
-        });
+        user_lines(&mut o, p, &d.direct_users, d.direct_users.len());
     }
     let _ = writeln!(o);
     for c in &d.commands {
@@ -2296,22 +2294,25 @@ fn users_heading(o: &mut String, p: &Painter, n: usize, note: Option<String>) {
     }
 }
 
-/// One direct user, its store path after it: what a next `nix-trek why`
+/// The direct users, a line each, those from `garbage_from` on marked
+/// garbage; each with its store path after it: what a next `nix-trek why`
 /// takes, and what tells apart several of one name.
-fn user_line(p: &Painter, all: &[report::PathRef], u: &report::PathRef, garbage: bool) -> String {
-    let wide = all
+fn user_lines(o: &mut String, p: &Painter, users: &[report::PathRef], garbage_from: usize) {
+    // Once for all of them: a path like glibc has thousands.
+    let wide = users
         .iter()
-        .map(|o| o.name.chars().count().min(70))
+        .map(|u| u.name.chars().count().min(70))
         .max()
         .unwrap_or(0);
-    let name = ellipsize(&u.name, 70);
-    let which = p.paint(Token::Muted, format!("  {}", u.path));
-    let dot = if garbage {
-        p.paint(Token::Garbage, "●")
-    } else {
-        "●".to_string()
-    };
-    format!("  {dot} {name:<wide$}{which}")
+    for (i, u) in users.iter().enumerate() {
+        let name = ellipsize(&u.name, 70);
+        let which = p.paint(Token::Muted, format!("  {}", u.path));
+        let dot = match i >= garbage_from {
+            true => p.paint(Token::Garbage, "●"),
+            false => "●".to_string(),
+        };
+        let _ = writeln!(o, "  {dot} {name:<wide$}{which}");
+    }
 }
 
 /// Every line: a script, or an agent, reads all of it, as the app shows
@@ -2568,11 +2569,7 @@ pub fn why(d: &report::WhyDoc, p: &Painter, plain: bool) -> String {
             n => Some(format!("the last {n} are garbage")),
         };
         users_heading(&mut o, p, d.direct_users.len(), note);
-        let mut i = 0;
-        listed(&mut o, &d.direct_users, |u| {
-            i += 1;
-            user_line(p, &d.direct_users, u, i > live)
-        });
+        user_lines(&mut o, p, &d.direct_users, live);
     }
     let _ = writeln!(o);
     for c in &d.commands {
