@@ -302,6 +302,23 @@ impl Value {
         self.items.iter().map(one).collect::<Vec<_>>().join(", ")
     }
 
+    /// Of a list, how many Nix didn't send. 0 for anything else.
+    pub fn left_out(&self) -> usize {
+        match self.kind.as_str() {
+            "list" => self.unsent(),
+            _ => 0,
+        }
+    }
+
+    /// On one line, as `short`, but a list is only its things, by ", ",
+    /// without what's left out said: for a column a script splits.
+    pub fn listed(&self) -> String {
+        match self.kind.as_str() {
+            "list" if !self.items.is_empty() => self.items_line(),
+            _ => self.short(),
+        }
+    }
+
     /// On one line.
     pub fn short(&self) -> String {
         match self.kind.as_str() {
@@ -1295,6 +1312,26 @@ mod tests {
         assert_eq!(v("list", "0", &[]), "none");
         // Of a long list Nix sends the first ones: the others are counted.
         assert_eq!(v("list", "62", &["a", "b"]), "a, b … +60 more");
+        // For a script: only the things, and how many are left out apart.
+        let cut = Value {
+            kind: "list".into(),
+            text: "62".into(),
+            items: vec!["a".into(), "b".into()],
+            lines: None,
+        };
+        assert_eq!((cut.listed(), cut.left_out()), ("a, b".into(), 60));
+        let all = Value {
+            text: "2".into(),
+            ..cut.clone()
+        };
+        assert_eq!((all.listed(), all.left_out()), ("a, b".into(), 0));
+        let text = Value {
+            kind: "string".into(),
+            text: "one\ntwo".into(),
+            items: vec![],
+            lines: None,
+        };
+        assert_eq!((text.listed(), text.left_out()), (text.short(), 0));
         assert_eq!(v("null", "null", &[]), "nothing");
     }
 

@@ -1432,7 +1432,9 @@ pub fn config(doc: &report::ConfigDoc, p: &Painter, plain: bool) -> String {
             for s in &f.settings {
                 let line = s.line.map(|l| l.to_string()).unwrap_or_default();
                 let idle = s.idle.as_ref().map(|i| i.short()).unwrap_or_default();
-                let (name, value) = (&s.name, s.value.short());
+                // A plain list, by ", ": what's left out is said on stderr
+                // (config_cut), not in it.
+                let (name, value) = (&s.name, s.value.listed());
                 let _ = writeln!(o, "{}\t{line}\t{name}\t{value}\t{idle}", f.name);
             }
             continue;
@@ -1481,6 +1483,28 @@ pub fn config_notes(c: &trek_core::config::YourConfig) -> (Option<String>, Vec<S
         .iter()
         .map(|m| format!("not shown: {}", m.describe()));
     (problem, missing.collect())
+}
+
+/// Piped, on stderr: each list setting Nix sent only the first of, as
+/// the value column lists only those. On a terminal the value says it.
+pub fn config_cut(c: &trek_core::config::YourConfig) -> Vec<String> {
+    let settings = c
+        .files
+        .iter()
+        .flat_map(|f| f.settings.iter().map(move |s| (f, s)));
+    settings
+        .filter(|(_, s)| s.value.left_out() > 0)
+        .map(|(f, s)| {
+            let (listed, left) = (s.value.items.len(), s.value.left_out());
+            format!(
+                "{} in {}: the first {} of {} listed",
+                s.name,
+                f.name,
+                count(listed as u64),
+                count((listed + left) as u64)
+            )
+        })
+        .collect()
 }
 
 /// What a cleanup would do; `older_than` and `links` are what
@@ -2928,6 +2952,37 @@ mod tests {
         // Piped, a line each is a setting: main.rs says these on stderr.
         let piped = config(&doc, &p, true);
         assert!(!piped.contains("can't be read"), "{piped}");
+    }
+
+    /// A long list piped is a plain list, split on ", "; that it's cut
+    /// short is said on stderr. On a terminal the value says it.
+    #[test]
+    fn a_long_list_piped_is_only_its_things() {
+        let mut yours = trek_core::config::sample();
+        let s = (yours.files[0].settings.iter_mut())
+            .find(|s| s.name == "users.users.me.extraGroups")
+            .unwrap();
+        s.value.text = "62".into();
+        let doc = report::ConfigDoc {
+            schema: 1,
+            nix_trek_version: "0",
+            generated_at: 0,
+            config: yours,
+            flake: None,
+        };
+        let p = Painter {
+            color: false,
+            truecolor: false,
+        };
+        let piped = config(&doc, &p, true);
+        let line = piped.lines().find(|l| l.contains("extraGroups")).unwrap();
+        assert_eq!(line.split('\t').nth(3), Some("wheel, audio"), "{line}");
+        assert_eq!(
+            config_cut(&doc.config),
+            ["users.users.me.extraGroups in configuration.nix: the first 2 of 62 listed"]
+        );
+        let text = config(&doc, &p, false);
+        assert!(text.contains("wheel, audio … +60 more"), "{text}");
     }
 
     #[test]

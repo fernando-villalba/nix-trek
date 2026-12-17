@@ -917,7 +917,10 @@ name), names the files Git doesn't know and, as the screen does, says
 whether your release gets no more updates and which newer one is out.
 
 `nix-trek config` piped: file, line, setting, its value, and why it seems
-to do nothing (empty when it doesn't).
+to do nothing (empty when it doesn't). A list's value is its things
+joined by ", ", and nothing else: of a long list Nix sends only the
+first so many, and stderr says, for each list cut short, how many of how
+many are listed (the screen says "… +40 more" in the value).
 
 `nix-trek compare` piped (two generations, or two paths): name, before, after, then its kind: `package`,
 `package via <package>` (the versions are of what changed inside it),

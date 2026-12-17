@@ -687,7 +687,8 @@ fn your_config(run: &Run) -> ExitCode {
             run.print(&doc, || cli::config(&doc, &run.painter, run.plain));
             if run.plain && !run.json {
                 let (problem, missing) = cli::config_notes(&doc.config);
-                for n in problem.into_iter().chain(missing) {
+                let cut = cli::config_cut(&doc.config);
+                for n in problem.into_iter().chain(missing).chain(cut) {
                     eprintln!("nix-trek: {n}");
                 }
             }
