@@ -575,11 +575,13 @@ fn costs(u: &Update, p: &Preview) -> Vec<Row> {
     rows
 }
 
-/// "download      325 MiB"
+/// "download      325 MiB". The value is a few words ("5.0 MiB and 1
+/// file from elsewhere"), so a narrow row cuts it at a word; the card
+/// has it whole.
 pub fn fact_row(t: &Theme, label: &str, value: &str, w: usize) -> Line<'static> {
     Line::from(vec![
         Span::styled(format!("  {label:<15}"), t.muted()),
-        Span::raw(ellipsize(value, w.saturating_sub(17))),
+        Span::raw(trek_core::format::cut_words(value, w.saturating_sub(17))),
     ])
 }
 
@@ -1619,6 +1621,17 @@ mod tests {
         a.preview_update(0);
         assert!(a.update.preview().is_none());
         assert_eq!(a.update.shown_key().1, 0);
+    }
+
+    #[test]
+    fn a_fact_is_cut_at_a_word() {
+        let t = Theme::new(false, false);
+        let value = "5.0 MiB and 1 file from elsewhere";
+        let row = fact_row(&t, "download", value, 46).to_string();
+        assert_eq!(row, "  download       5.0 MiB and 1 file from…");
+        assert!(row.width() <= 46);
+        let row = fact_row(&t, "download", value, 80).to_string();
+        assert!(row.ends_with(value), "{row}");
     }
 
     #[test]
