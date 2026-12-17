@@ -2230,6 +2230,15 @@ A small **limits** note in the status bar when anything is degraded, with
 details one key away: hidden data, slow mode (unknown DB schema),
 `nix-command` disabled, offline, update checks switched off.
 
+One limit has no note, because nothing tells nix-trek it applies:
+**temporary roots**. A Nix command that is running (an evaluation, a
+build, a copy) holds what it uses as a temporary root, and gc keeps it;
+those roots are the daemon's, and a normal user can't read them. So
+nix-trek's garbage is exactly `nix-store --gc --print-dead`'s only while
+no other Nix command runs; during one, paths it holds count as garbage
+here and as kept there. They are gone when it ends, and a cleanup's
+`nix store gc` asks Nix, so it never deletes them.
+
 ---
 
 ## 15. Update preview (built 2026-12-11)
@@ -2455,7 +2464,7 @@ the screens.
 |---|---|
 | store snapshot from the database, with `nix path-info` fallback (three JSON shapes) | ✓ tested: both backends agree path for path |
 | GC roots with kind, attribution, read time; hidden roots marked | ✓ |
-| garbage / only / shared breakdown that adds up | ✓ tested: garbage set equals `nix-store --gc --print-dead` on Mac and NixOS |
+| garbage / only / shared breakdown that adds up | ✓ tested: garbage set equals `nix-store --gc --print-dead` on Mac and NixOS, while no other Nix command runs (section 14) |
 | frees alone per holder (dominators), impact per path | ✓ tested against brute force |
 | `status`, `roots`, `impact`, `config`; text, plain, `--json`, `status --watch` | ✓ |
 | settings from flags, `NIX_TREK_*`, config file | ✓ |

@@ -77,9 +77,11 @@ the background, and **don't edit files while it runs**: it builds the
 working tree as it goes.
 
 The live-store tests compare nix-trek's garbage with
-`nix-store --gc --print-dead` on a store other things are using; a
-mismatch of one `-source` path while Nix is busy is a race, not a bug:
-rerun that test alone, then the whole check.
+`nix-store --gc --print-dead` on a store other things are using. They
+agree only while no other Nix command runs: a running evaluation or build
+holds temporary roots that gc keeps and nix-trek can't read. A mismatch
+of one `-source` path while Nix is busy is that, not a bug: rerun that
+test alone, then the whole check.
 
 ## 4. Main, or a branch first
 

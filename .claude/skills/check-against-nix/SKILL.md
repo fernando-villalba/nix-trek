@@ -89,7 +89,11 @@ back. Take what you made away with `sweep.sh`, nothing else.
 ## Things that look like bugs and aren't
 
 - `--print-dead`'s count moves while any Nix command runs: commands hold
-  what they use as temporary roots. Compare sets taken at quiet moments.
+  what they use as temporary roots, which gc keeps but nix-trek can't see
+  (they're the daemon's; a normal user can't read them), so nix-trek
+  counts those paths as garbage. Its garbage equals `--print-dead` only
+  while no other Nix command runs: an evaluation in another terminal, a
+  build, `nix develop` starting. Compare sets taken at quiet moments.
 - gc's "freed" figure can be below the sum of NAR sizes: the store
   hard-links identical files, and Nix reports disk space.
 - A live test that differs by one `-source` path while the machine builds

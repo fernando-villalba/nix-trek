@@ -38,7 +38,8 @@ scripts and the tests. The full run
 adds the sandboxed `nix build` and the live-store tests, which compare
 nix-trek's answers with Nix's own on your machine's real store: for
 example, nix-trek's garbage must be exactly what `nix-store --gc
---print-dead` lists. The live tests it runs on your machine only read. The
+--print-dead` lists (while no other Nix command runs: the temporary roots
+a running one holds can't be read by a normal user). The live tests it runs on your machine only read. The
 NixOS-only ones, which read a config and can add to the store, run only
 in a VM (below). CI runs `--quick` and the `nix build` on Linux and macOS,
 and the live-store tests on Linux. When GitHub has no Mac free, the macOS
