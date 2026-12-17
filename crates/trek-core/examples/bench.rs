@@ -50,8 +50,53 @@ fn name(n: usize, i: usize) -> String {
             k % 12 + 1,
             k % 28 + 1
         ),
-        None => format!("/nix/store/{i:032}-pkg-{i}"),
+        None => format!("/nix/store/{i:032}-{}", package(n, i)),
     }
+}
+
+/// A package's store name, as a real store's look: each package in a few
+/// outputs (`-dev`, `-man`), and in two versions, an older and a newer;
+/// one in ten with no version at all (a unit file, a wrapper). Were every
+/// path a package of its own, naming them would look free.
+fn package(n: usize, i: usize) -> String {
+    const WORDS: [&str; 20] = [
+        "glibc",
+        "gcc",
+        "python3.12-requests",
+        "perl5.40.0-URI",
+        "gtk+3",
+        "libxml2",
+        "openssl",
+        "systemd",
+        "bash",
+        "coreutils",
+        "util-linux",
+        "libX11",
+        "mesa",
+        "nodejs",
+        "rustc",
+        "ghostty",
+        "zlib",
+        "curl",
+        "unit-foo.service",
+        "wrapper",
+    ];
+    const OUTPUTS: [&str; 3] = ["", "-dev", "-man"];
+    // Three outputs a package, each package twice: n / 6 packages.
+    let slot = i / OUTPUTS.len();
+    let packages = (n / 6).max(1);
+    let family = slot % packages;
+    let word = WORDS[family % WORDS.len()];
+    let name = match family / WORDS.len() {
+        0 => word.to_string(),
+        k => format!("{word}-x{k}"),
+    };
+    if word == "unit-foo.service" || word == "wrapper" {
+        return name;
+    }
+    let version = slot / packages;
+    let output = OUTPUTS[i % OUTPUTS.len()];
+    format!("{name}-1.{version}.{}{output}", family % 7)
 }
 
 /// Which system generation path `i` is, counting from 0, if it is one.

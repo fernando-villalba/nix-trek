@@ -2080,7 +2080,9 @@ Fast and lean from the first commit. These are budgets, measured, not
 hopes. Measured 2026-12-10, and again 2026-12-17 where a figure says so,
 on a synthetic 100,000-path, 900,000-reference store built with Nix's
 schema (`cargo run --release -p trek-core --example bench -- 100000`), and
-on the real Mac and VM stores. The 2026-12-17 figures are from a Mac busy
+on the real Mac and VM stores. Its store names are like a real store's
+(packages in outputs and versions), as naming paths costs what it does only
+when they are. The 2026-12-17 figures are from a Mac busy
 with other builds (load 10 to 16), so a quiet one does at least as well:
 
 | Budget | Target | Measured |
