@@ -249,9 +249,11 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
         switches.retain(|s| *s != switch);
         switches.len() < before
     };
+    // A blank word names nothing, and would be searched for as nothing.
     let mut what = || {
         words
             .next()
+            .filter(|w| !w.trim().is_empty())
             .ok_or_else(|| format!("which one? Give a store path or a name: nix-trek {name} hello"))
     };
     args.cmd = match name.as_str() {
@@ -264,6 +266,7 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
         },
         "find" => {
             let query = words.by_ref().collect::<Vec<_>>().join(" ");
+            let query = query.trim().to_string();
             let update = given("update");
             if query.is_empty() && !update {
                 return Err("find needs something to look for: nix-trek find pg_isready".into());
@@ -297,8 +300,10 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
         "compare" => {
             let mut all: Vec<String> = words.by_ref().collect();
             let number = |s: &String| s.parse::<u32>().ok();
-            // Two of anything else: store paths, or names.
-            let paths = matches!(&all[..], [a, b] if number(a).is_none() && number(b).is_none());
+            // Two of anything else: store paths, or names (a blank word
+            // names nothing).
+            let named = |s: &String| number(s).is_none() && !s.trim().is_empty();
+            let paths = matches!(&all[..], [a, b] if named(a) && named(b));
             let profile =
                 (!paths && all.first().is_some_and(|w| number(w).is_none())).then(|| all.remove(0));
             match (
@@ -1860,6 +1865,12 @@ mod tests {
             err("needs")
         );
         assert!(err("find").contains("something to look for"));
+        // Blank words are nothing to look for either.
+        let blank = |c: &str| parse_args(lexopt::Parser::from_args([c, " "])).unwrap_err();
+        assert!(blank("find").contains("something to look for"));
+        assert!(blank("why").contains("which one?"));
+        let blank_b = parse_args(lexopt::Parser::from_args(["compare", "git", ""]));
+        assert!(blank_b.unwrap_err().contains("one or two generations"));
         assert!(err("roots extra").contains("unexpected argument"));
         assert!(err("frobnicate").contains("unknown command"));
         assert!(err("instaled").contains("one of status, installed, find,"));
