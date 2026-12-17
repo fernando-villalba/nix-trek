@@ -197,7 +197,8 @@ impl Shown {
     }
 }
 
-/// The store's total size.
+/// The store's total size. printf, not print: mawk prints a sum this big
+/// as 4.47751e+10.
 pub fn store_total(sys: &System) -> Shown {
     let mut parts = flag_part(sys);
     parts.extend([
@@ -207,7 +208,7 @@ pub fn store_total(sys: &System) -> Shown {
     ]);
     shown(
         format!(
-            "{} path-info --all -s | awk '{{s+=$2}} END {{print s}}'",
+            "{} path-info --all -s | awk '{{s+=$2}} END {{printf \"%.0f\\n\", s}}'",
             nix(sys)
         ),
         Some(NOTE_PIPELINE),
@@ -1781,6 +1782,16 @@ mod tests {
             store: None,
             notes: vec![],
         }
+    }
+
+    #[test]
+    fn the_store_total_prints_whole_bytes() {
+        // `print s` gives 4.47751e+10 with mawk.
+        let c = store_total(&sys(true)).command.unwrap();
+        assert_eq!(
+            c,
+            r#"nix path-info --all -s | awk '{s+=$2} END {printf "%.0f\n", s}'"#
+        );
     }
 
     #[test]
