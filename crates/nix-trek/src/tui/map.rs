@@ -447,7 +447,7 @@ impl App {
                 }
                 Row::Group(g) => (
                     "the biggest paths here".to_string(),
-                    self.sharing.as_ref()?.paths(s, *g as usize),
+                    self.sharing.as_ref()?.biggest(s, *g as usize, SHOWN),
                 ),
                 _ => {
                     let p = self.selected_path()?;
@@ -462,12 +462,15 @@ impl App {
                 }
             };
             paths.sort_unstable_by_key(|&p| (std::cmp::Reverse(s.nar_size[p as usize]), p));
-            paths.truncate(200);
+            paths.truncate(SHOWN);
             self.peek = Some(Peek { key, title, paths });
         }
         self.peek.as_ref()
     }
 }
+
+/// How many paths opening the selection shows.
+const SHOWN: usize = 200;
 
 /// `n` paths, only `paths` among them lit.
 fn lit(n: usize, paths: &[u32]) -> Vec<bool> {
