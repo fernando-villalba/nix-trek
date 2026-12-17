@@ -2,6 +2,7 @@
 //! on the rows a page has made, whatever the page.
 
 use ratatui::text::{Line, Span};
+use trek_core::commands;
 use trek_core::format::{ellipsize, plural};
 use trek_core::load::Loaded;
 use trek_core::report;
@@ -141,17 +142,7 @@ pub(super) fn narrow(
 /// Where NixOS lists every setting, searched for these words. Each word is
 /// escaped: a `+`, `&` or `#` in one would otherwise change the query.
 pub fn options_url(words: &[&str]) -> String {
-    let escape = |w: &&str| {
-        w.bytes()
-            .map(|b| match b {
-                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
-                    (b as char).to_string()
-                }
-                b => format!("%{b:02X}"),
-            })
-            .collect::<String>()
-    };
-    let words: Vec<String> = words.iter().map(escape).collect();
+    let words: Vec<String> = words.iter().map(|w| commands::url_escape(w)).collect();
     format!("https://search.nixos.org/options?query={}", words.join("+"))
 }
 

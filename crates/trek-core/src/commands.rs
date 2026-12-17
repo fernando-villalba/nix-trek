@@ -157,6 +157,20 @@ pub fn quote(path: &str) -> String {
     out
 }
 
+/// `word` as part of an address's query: every byte but letters, digits
+/// and `-._~` written as `%XX`, so a `+`, `&`, `#`, `<` or quote in it
+/// can't change or end the query.
+pub fn url_escape(word: &str) -> String {
+    word.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                (b as char).to_string()
+            }
+            b => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
 fn shown(command: String, note: Option<&'static str>, what: &str, parts: Vec<Part>) -> Shown {
     Shown {
         command: Some(command),
@@ -1360,11 +1374,14 @@ pub fn setting(
     if let Some(o) = &s.option {
         let (url, whose) = match &s.home {
             None => (
-                format!("https://search.nixos.org/options?query={o}"),
+                format!("https://search.nixos.org/options?query={}", url_escape(o)),
                 "Opens what NixOS says about it, with examples, in your browser.",
             ),
             Some(_) => (
-                format!("https://home-manager-options.extranix.com/?query={o}"),
+                format!(
+                    "https://home-manager-options.extranix.com/?query={}",
+                    url_escape(o)
+                ),
                 "Opens what Home Manager says about it, with examples, in your browser.",
             ),
         };
@@ -1866,6 +1883,30 @@ mod tests {
             rebuild("boot", Some(&flake), Some("box")),
             "nixos-rebuild boot --flake '/home/me/cfg#box'"
         );
+    }
+
+    #[test]
+    fn the_docs_address_escapes_the_option_name() {
+        let mut file = crate::config::File::default();
+        file.path = "/nowhere/x.nix".into();
+        let name = "users.users.<name>.\"x\"";
+        let mut s = crate::config::Setting {
+            name: name.into(),
+            option: Some(name.into()),
+            ..Default::default()
+        };
+        let docs = |s: &crate::config::Setting| {
+            let all = setting(&sys(true), &crate::installed::Config::File, &file, s, None);
+            let (_, d) = all.into_iter().find(|(l, _)| *l == "docs").unwrap();
+            d.command.unwrap()
+        };
+        assert_eq!(
+            docs(&s),
+            "xdg-open 'https://search.nixos.org/options?query=users.users.%3Cname%3E.%22x%22'"
+        );
+        s.home = Some("me".into());
+        assert!(docs(&s).ends_with("/?query=users.users.%3Cname%3E.%22x%22'"));
+        assert_eq!(url_escape("c++ a&b #x"), "c%2B%2B%20a%26b%20%23x");
     }
 
     #[test]
