@@ -87,15 +87,14 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
         };
         let hist = history(&t, app, w, hist_room);
         shown = (room.saturating_sub(4), know.0.len() + hist.len());
-        let [k, g, b] = Layout::vertical([
-            Constraint::Length(kh as u16),
-            Constraint::Length(hist.len() as u16 + 2),
-            Constraint::Fill(1),
-        ])
-        .areas(list);
+        // Too little left for the biggest paths: the generations reach the
+        // bottom instead of a blank under them.
+        let big = left.saturating_sub(hist.len() + 2) >= BIG / 2 + 2;
+        let [gh, bh] = grow_unless(big, hist.len() + 2);
+        let [k, g, b] = Layout::vertical([Constraint::Length(kh as u16), gh, bh]).areas(list);
         words(f, &t, k, ("status", ""), know, insights);
         words(f, &t, g, ("generations", "3"), (hist, None), None);
-        if b.height as usize >= BIG / 2 + 2 {
+        if big {
             let all = biggest_paths(app.store_map(), &d);
             biggest_panel(f, &t, &d, "biggest paths", &all, b);
         }
@@ -114,10 +113,13 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
         let hist_room = left - 2 - if under { inst } else { 0 } - if with_config { ch } else { 0 };
         let hist = history(&t, app, w, hist_room);
         shown = (room.saturating_sub(4), know.0.len() + hist.len());
+        // With nothing under them, the generations reach the bottom
+        // instead of a blank under them.
+        let [gh, ih] = grow_unless(under, hist.len() + 2);
         let [k, g, i, c] = Layout::vertical([
             Constraint::Length(kh as u16),
-            Constraint::Length(hist.len() as u16 + 2),
-            Constraint::Fill(1),
+            gh,
+            ih,
             Constraint::Length(if with_config { ch as u16 } else { 0 }),
         ])
         .areas(list);
@@ -187,6 +189,15 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
         big(f, b);
     } else {
         installed_panel(f, &t, &places, about);
+    }
+}
+
+/// A panel `h` tall and the room under it for another; when there is
+/// none (`!other`), the panel takes that room too.
+fn grow_unless(other: bool, h: usize) -> [Constraint; 2] {
+    match other {
+        true => [Constraint::Length(h as u16), Constraint::Fill(1)],
+        false => [Constraint::Fill(1), Constraint::Length(0)],
     }
 }
 
@@ -1387,5 +1398,41 @@ mod tests {
         assert_eq!(label("bind-9.20.23-host"), "bind 9.20.23-host");
         assert_eq!(label("git-2.51.2"), "git 2.51.2");
         assert_eq!(label("nix-info"), "nix-info");
+    }
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::super::app::Tab;
+    use super::*;
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+
+    #[test]
+    fn home_leaves_no_row_blank() {
+        let mut app = App::new_with(trek_core::fixture::loaded(), Theme::new(true, true));
+        // A machine with one generation: nothing more to fill the room with.
+        app.history.truncate(1);
+        app.history[0].generations.truncate(1);
+        app.rebuild_rows();
+        app.switch_tab(Tab::Home);
+        // And one thing to say about it.
+        app.insights.truncate(1);
+        for (w, h) in [
+            (60, 16),
+            (80, 24),
+            (100, 30),
+            (137, 41),
+            (200, 50),
+            (320, 75),
+        ] {
+            let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+            term.draw(|f| super::super::ui::draw(f, &mut app)).unwrap();
+            let buf = term.backend().buffer();
+            for y in 0..h {
+                let row: String = (0..w).map(|x| buf[(x, y)].symbol()).collect();
+                assert!(!row.trim().is_empty(), "row {y} blank at {w}x{h}");
+            }
+        }
     }
 }
