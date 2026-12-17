@@ -428,6 +428,19 @@ pub fn frees(l: &Loaded, links: &HashSet<&str>) -> u64 {
 
 /// `frees`, with marks to reuse: what is live now and no root left keeps.
 fn frees_with(l: &Loaded, links: &HashSet<&str>, marks: &mut Marks) -> u64 {
+    let goes = |r: &usize| links.contains(l.roots[*r].link.as_str());
+    let mut gone = l
+        .analysis
+        .holders
+        .iter()
+        .filter(|h| h.roots.iter().all(goes));
+    match (gone.next(), gone.next()) {
+        (None, _) => return 0,
+        // One root alone: the analysis has worked that out already (what
+        // it dominates, or nothing when another root keeps it).
+        (Some(h), None) => return h.frees_alone_bytes,
+        _ => {}
+    }
     let mut kept = 0;
     marks.reach(&l.analysis.gc, &keepers(l, links), |v| {
         kept += l.snapshot.nar_size[v as usize];
@@ -1665,6 +1678,36 @@ mod tests {
         };
         assert_eq!(access(&per_user("zed"), &ctx, false), Access::Theirs);
         assert_eq!(access(&per_user("root"), &ctx, false), Access::Sudo);
+    }
+
+    #[test]
+    fn what_links_free_is_what_no_root_left_keeps() {
+        // Against a walk from every root left, for every one link and
+        // every two, on fixtures with shared, twin and specialised
+        // generations, and results.
+        for l in [
+            crate::fixture::loaded(),
+            crate::fixture::with_old_generation_and_a_result(),
+            crate::fixture::with_twins(),
+            crate::fixture::with_two_profiles(),
+            crate::fixture::with_shared_generations(),
+            crate::fixture::with_a_specialisation(),
+        ] {
+            let links: Vec<&str> = l.roots.iter().map(|r| r.link.as_str()).collect();
+            let walked = |these: &HashSet<&str>| {
+                let mut kept = 0;
+                Marks::new(l.snapshot.len()).reach(&l.analysis.gc, &keepers(&l, these), |v| {
+                    kept += l.snapshot.nar_size[v as usize]
+                });
+                l.analysis.live_bytes - kept
+            };
+            for (i, a) in links.iter().enumerate() {
+                for b in &links[i..] {
+                    let these = HashSet::from([*a, *b]);
+                    assert_eq!(frees(&l, &these), walked(&these), "{these:?}");
+                }
+            }
+        }
     }
 
     #[test]
