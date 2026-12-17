@@ -159,10 +159,10 @@ pub(super) fn page_shown(
             None => commands::roots_of(&path(b)?),
         },
         View::Needs(b) => commands::references(&path(b)?),
-        View::NeedsAll(b) => commands::requisites(&path(b)?),
+        View::NeedsAll(b) => commands::requisites(&d.system, &path(b)?),
         View::Build(b, all) => {
             let drv = trek_core::build::recipe(s, s.lookup(b)?)?;
-            commands::build_inputs(&s.full_path(drv), *all)
+            commands::build_inputs(&d.system, &s.full_path(drv), *all)
         }
         View::Search(q) if !q.trim().is_empty() => commands::search(&d.system, q),
         View::Search(_) => return None,
@@ -293,7 +293,7 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
                 );
             }
             add(&group, "needs", commands::references(&full));
-            add(&group, "all", commands::requisites(&full));
+            add(&group, "all", commands::requisites(sys, &full));
             add(&group, "size", commands::closure(sys, &full));
             add(&group, "roots", commands::roots_of(&full));
             add(&group, "check", commands::verify(sys, &full));
@@ -301,7 +301,7 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
                 add(
                     &group,
                     "build",
-                    commands::build_inputs(&s.full_path(drv), true),
+                    commands::build_inputs(sys, &s.full_path(drv), true),
                 );
             }
         }

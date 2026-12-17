@@ -470,54 +470,71 @@ pub fn references(path: &str) -> Shown {
 }
 
 /// A path and everything it needs, at any depth.
-pub fn requisites(path: &str) -> Shown {
+pub fn requisites(sys: &System, path: &str) -> Shown {
+    let mut parts = flag_part(sys);
+    parts.extend([
+        part("path-info", "show information about store paths"),
+        part(
+            "-r",
+            "and of everything they need, all the way down (--recursive)",
+        ),
+    ]);
     shown(
-        format!("nix-store -qR {}", quote(path)),
+        format!("{} path-info -r {}", nix(sys), quote(path)),
         None,
         "Lists this path and everything it needs, at every level down: its closure.",
-        vec![
-            part("-q", "query the store (short for --query)"),
-            part("-R", "follow references all the way down (--requisites)"),
-        ],
+        parts,
     )
-    .differs(
-        "Nix prints paths only; nix-trek adds sizes, biggest first. The newer `nix path-info \
-         -r` prints the same list.",
-    )
+    .differs("Nix prints paths only; nix-trek adds sizes, biggest first.")
 }
 
+/// Before Nix 2.15, the new CLI took a recipe (`.drv`) for what it builds.
+const NOTE_DRV: &str =
+    "old CLI: before Nix 2.15, `nix path-info` takes a recipe for what it builds";
+
 /// What a recipe (`.drv`) uses: directly, or at every level.
-pub fn build_inputs(drv: &str, all: bool) -> Shown {
-    let (command, note, what, p) = if all {
+pub fn build_inputs(sys: &System, drv: &str, all: bool) -> Shown {
+    let new = version(sys).is_none_or(|v| v >= (2, 15));
+    let (command, note, what, mut parts) = if all && new {
+        let mut parts = flag_part(sys);
+        parts.push(part(
+            "path-info -r",
+            "the path and everything it needs, all the way down",
+        ));
+        (
+            format!("{} path-info -r {}", nix(sys), quote(drv)),
+            None,
+            ALL_INPUTS,
+            parts,
+        )
+    } else if all {
         (
             format!("nix-store -qR {}", quote(drv)),
-            None,
-            "Lists every recipe and file this build could need, all the way down to the first \
-             compiler.",
-            part("-qR", "query, following references all the way down"),
+            Some(NOTE_DRV),
+            ALL_INPUTS,
+            vec![part("-qR", "query, following references all the way down")],
         )
     } else {
         (
             format!("nix-store --query --references {}", quote(drv)),
             Some(NOTE_OLD_ONLY),
             "Lists the recipes and files this build uses directly.",
-            part("--query --references", "the paths the recipe mentions"),
+            vec![part(
+                "--query --references",
+                "the paths the recipe mentions",
+            )],
         )
     };
-    shown(
-        command,
-        note,
-        what,
-        vec![
-            p,
-            part(
-                ".drv",
-                "the recipe: asking about the package itself gives what it needs to run",
-            ),
-        ],
-    )
-    .differs("Nix prints paths only; nix-trek says which results are already on this machine.")
+    parts.push(part(
+        ".drv",
+        "the recipe: asking about the package itself gives what it needs to run",
+    ));
+    shown(command, note, what, parts)
+        .differs("Nix prints paths only; nix-trek says which results are already on this machine.")
 }
+
+const ALL_INPUTS: &str = "Lists every recipe and file this build could need, all the way down to \
+                          the first compiler.";
 
 /// The recipe itself, readable.
 pub fn show_recipe(sys: &System, drv: &str) -> Shown {
@@ -1871,6 +1888,33 @@ mod tests {
             store: None,
             notes: vec![],
         }
+    }
+
+    #[test]
+    fn a_closure_is_listed_with_the_new_cli() {
+        let (p, d) = ("/nix/store/a-x", "/nix/store/b-x.drv");
+        let mut s = sys(true);
+        let c = |sh: Shown| (sh.command.unwrap(), sh.note);
+        assert_eq!(
+            c(requisites(&s, p)),
+            ("nix path-info -r /nix/store/a-x".into(), None)
+        );
+        assert_eq!(
+            c(build_inputs(&s, d, true)),
+            ("nix path-info -r /nix/store/b-x.drv".into(), None)
+        );
+        // Before 2.15, a .drv given to the new CLI meant what it builds.
+        s.nix_version = Some("2.13.6".into());
+        assert_eq!(
+            c(build_inputs(&s, d, true)),
+            ("nix-store -qR /nix/store/b-x.drv".into(), Some(NOTE_DRV))
+        );
+        s.nix_command_enabled = false;
+        assert!(
+            c(requisites(&s, p))
+                .0
+                .starts_with("nix --extra-experimental-features")
+        );
     }
 
     #[test]

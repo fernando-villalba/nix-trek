@@ -1081,7 +1081,7 @@ pub fn closure_doc(l: &Loaded, e: &mut Explorer, path: u32, all: bool) -> Closur
         }),
         commands: vec![
             if all {
-                commands::requisites(&full)
+                commands::requisites(&l.system, &full)
             } else {
                 commands::references(&full)
             },
@@ -1129,7 +1129,7 @@ pub fn build_doc(l: &Loaded, e: &mut Explorer, path: u32, all: bool) -> Option<B
     let full = s.full_path(path);
     let recipe = s.full_path(drv);
     let mut commands = vec![
-        commands::build_inputs(&recipe, all),
+        commands::build_inputs(&l.system, &recipe, all),
         commands::show_recipe(&l.system, &recipe),
     ];
     if drv != path {

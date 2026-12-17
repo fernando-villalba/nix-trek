@@ -381,7 +381,7 @@ of them is kept, so it may come back `ambiguous` where it otherwise
 wouldn't.
 
 `needs` prints the document above. `closure` adds a `closure` list (and
-its first command is `nix-store -qR`): the path itself and everything it
+its first command is `nix path-info -r`): the path itself and everything it
 needs at any depth, biggest first, each as `{"path", "name",
 "size_bytes"}`. Piped as text, `closure` prints `closure`, size and path
 lines in place of the `dep` lines.

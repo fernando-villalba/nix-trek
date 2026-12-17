@@ -849,7 +849,7 @@ fn a_switches_between_direct_and_all_needs() {
     assert!(bar(&render(&mut app, 160, 40)).contains("a direct only"));
     press(&mut app, KeyCode::Char('c'));
     let menu = render(&mut app, 160, 50);
-    assert!(menu.contains("nix-store -qR"), "{menu}");
+    assert!(menu.contains("nix path-info -r"), "{menu}");
     assert!(menu.contains("nix-trek closure"), "{menu}");
     press(&mut app, KeyCode::Esc);
     // Narrow still shows both modes.

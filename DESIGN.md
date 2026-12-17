@@ -2525,7 +2525,7 @@ the screens.
   the trail. `nix-trek closure` prints it (`nix-trek needs` prints
   the direct level: in Nix a closure is always everything, at every
   level, so the two have separate names) and `c` offers
-  `nix-store -qR`. This is what a path needs to *run*.
+  `nix path-info -r`. This is what a path needs to *run*.
   The page's help explains the two side by side, with an example.
 - `b` on a root or a path opens what it takes to *build* it: the recipes
   and plain files its own recipe (`.drv`) uses, and how much of what they
