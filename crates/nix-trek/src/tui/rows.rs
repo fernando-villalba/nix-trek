@@ -21,7 +21,7 @@ pub(super) fn heading_cols<'a>(
     cols: &[(&str, usize)],
     w: usize,
 ) -> Line<'a> {
-    let right: usize = cols.iter().map(|(_, cw)| cw + 2).sum();
+    let right: usize = cols_width(cols);
     let mut s = format!("  {}", left);
     let pad = w.saturating_sub(s.width() + right);
     s.push_str(&" ".repeat(pad));
@@ -30,6 +30,20 @@ pub(super) fn heading_cols<'a>(
         s.push_str(&format!("{c:>cw$}"));
     }
     Line::from(Span::styled(s, t.muted()))
+}
+
+/// How wide columns are, each with the gap of two before it.
+fn cols_width<T>(cols: &[(T, usize)]) -> usize {
+    cols.iter().map(|(_, cw)| cw + 2).sum()
+}
+
+/// Right-aligned columns, each `cw` wide after a gap of two.
+fn push_columns<'a>(spans: &mut Vec<Span<'a>>, cols: Vec<(Span<'a>, usize)>) {
+    for (s, cw) in cols {
+        let c = ellipsize(&s.content, cw);
+        spans.push(Span::raw("  "));
+        spans.push(Span::styled(format!("{c:>cw$}"), s.style));
+    }
 }
 
 /// Whether a root's size with all it needs fits beside its name.
@@ -234,7 +248,7 @@ pub(super) fn needs_heading<'a>(
     );
     // "NEEDS" goes before a number does.
     let tight = w < "  NEEDS    · ".width() + direct.width() + all.width() + 22;
-    let right: usize = cols.iter().map(|(_, cw)| cw + 2).sum();
+    let right: usize = cols_width(cols);
     let fixed = "  BUILDING  NEEDS    · ".width() + direct.width() + all.width() + right;
     let room = w.saturating_sub(fixed).clamp(8, 36);
     let name = super::lists::subject(d, base);
@@ -289,7 +303,7 @@ pub(super) fn columns_tagged<'a>(
     right: Vec<(Span<'a>, usize)>,
     w: usize,
 ) -> Line<'a> {
-    let right_w: usize = right.iter().map(|(_, cw)| cw + 2).sum();
+    let right_w: usize = cols_width(&right);
     let avail = w.saturating_sub(right_w + 1);
     let tag = tag.filter(|s| s.content.width() + NAME_BESIDE_A_TAG <= avail);
     let tag_w = tag.as_ref().map_or(0, |s| s.content.width());
@@ -357,11 +371,7 @@ pub(super) fn columns_tagged<'a>(
     spans.extend(tag);
     used += tag_w;
     spans.push(Span::raw(" ".repeat(avail.saturating_sub(used) + 1)));
-    for (s, cw) in right {
-        let c = ellipsize(&s.content, cw);
-        spans.push(Span::raw("  "));
-        spans.push(Span::styled(format!("{c:>cw$}"), s.style));
-    }
+    push_columns(&mut spans, right);
     Line::from(spans)
 }
 
@@ -551,7 +561,7 @@ fn bar_split(right_w: usize, w: usize) -> Option<(usize, usize)> {
 /// How wide the text left of the numbers can be in a `columns_bar` row:
 /// all there is when no bar is drawn.
 fn bar_name_room(right: &[(Span, usize)], w: usize) -> usize {
-    let right_w: usize = right.iter().map(|(_, cw)| cw + 2).sum();
+    let right_w: usize = cols_width(right);
     match bar_split(right_w, w) {
         Some((name_w, _)) => name_w - 1,
         None => w.saturating_sub(right_w + 1),
@@ -568,17 +578,14 @@ pub(super) fn columns_bar_tagged<'a>(
     right: Vec<(Span<'a>, usize)>,
     w: usize,
 ) -> Line<'a> {
-    let right_w: usize = right.iter().map(|(_, cw)| cw + 2).sum();
+    let right_w: usize = cols_width(&right);
     let Some((name_w, bar_w)) = bar_split(right_w, w) else {
         return columns_tagged(left, tag, right, w);
     };
     let mut spans = columns_tagged(left, tag, vec![], name_w).spans;
     spans.extend(super::home::bar(t, parts, bar_w));
     spans.push(Span::raw(" "));
-    for (s, cw) in right {
-        let c = ellipsize(&s.content, cw);
-        spans.push(Span::styled(format!("  {c:>cw$}"), s.style));
-    }
+    push_columns(&mut spans, right);
     Line::from(spans)
 }
 
@@ -633,7 +640,7 @@ fn clean_row<'a>(cx: &RowCtx<'a>, g: &GenRow) -> Line<'a> {
         let when = super::cleanup::made(it.created);
         right.insert(0, (Span::styled(when, t.muted()), 14));
     }
-    let used: usize = right.iter().map(|(_, cw)| cw + 2).sum::<usize>() + 12 + indent.len();
+    let used: usize = cols_width(&right) + 12 + indent.len();
     // Not what changed in it, which beside a tick reads as what goes: what
     // deleting it would lose, that no generation left keeps.
     match c.kept {
@@ -877,7 +884,7 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, at: usize) -> Line<'a> {
 }
 
 fn sharing_heading<'a>(cx: &RowCtx<'a>) -> Line<'a> {
-    let RowCtx { t, d: _, w, .. } = *cx;
+    let RowCtx { t, w, .. } = *cx;
     // A heading with its own columns: the groups below line up under
     // "paths" and "size", not under the roots' columns.
     let mut spans = vec![Span::styled("  kept together, by which roots", t.heading())];
@@ -988,7 +995,7 @@ fn package_row<'a>(cx: &RowCtx<'a>, r: &PkgRow) -> Line<'a> {
     }
     let mut left = vec![Span::styled("  ● ", style), Span::raw(i.name.clone())];
     // All of the version, or none: "2.…224" tells nobody anything.
-    let taken: usize = right.iter().map(|(_, cw)| cw + 2).sum::<usize>() + 5;
+    let taken: usize = cols_width(&right) + 5;
     if taken + i.name.width() + 1 + i.version.width() <= w {
         left.push(Span::styled(format!(" {}", i.version), t.muted()));
     }
@@ -1088,7 +1095,7 @@ fn generation_row<'a>(cx: &RowCtx<'a>, g: &GenRow) -> Line<'a> {
     if let Some((s, cw)) = right.first_mut() {
         *cw = s.content.width().min(*cw);
     }
-    let used: usize = right.iter().map(|(_, cw)| cw + 2).sum::<usize>() + 16;
+    let used: usize = cols_width(&right) + 16;
     let mut left = vec![
         Span::styled(format!("  {dot} "), style),
         Span::styled(
@@ -1461,7 +1468,6 @@ fn held_by_row<'a>(cx: &RowCtx<'a>, h: &trek_core::routes::HeldBy) -> Line<'a> {
             Span::raw(d.snapshot.display_name(p).to_string()),
         ],
     };
-    // Another of the same name here: what holds this one tells them apart.
     // Another of the same name here: what holds this one tells them apart,
     // or, when that can't, the start of the hash.
     let mut left = left;
