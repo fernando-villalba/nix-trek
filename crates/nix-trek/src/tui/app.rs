@@ -984,24 +984,12 @@ impl App {
                     }
                     Err(e) => self.asked = Asked::Failed(e),
                 }
-                // The packages are in another order now: stay on the same
-                // one, unless the cursor hasn't moved yet.
-                let l = self.level();
-                let first = snap(&l.rows, 0, 1);
-                let on = (l.selected != first)
-                    .then(|| self.selected_path())
-                    .flatten();
-                let installed = l.view == View::Installed;
+                // The packages are in another order now: every page of
+                // the trail stays on the same one, unless its cursor
+                // hasn't moved yet.
+                self.name_moved_selections();
                 self.rebuild_rows();
-                if installed {
-                    let l = self.level_mut();
-                    let at = l
-                        .rows
-                        .iter()
-                        .position(|r| on.is_some() && r.path() == on)
-                        .unwrap_or(0);
-                    l.selected = snap(&l.rows, at, 1);
-                }
+                self.select_named();
             }
             Msg::Loaded(seq, r) => {
                 self.loading = false;

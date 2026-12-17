@@ -5264,6 +5264,41 @@ mod tests {
     }
 
     #[test]
+    fn the_config_read_under_another_page_leaves_installed_on_its_package() {
+        use trek_core::installed::{Config, Origin, Origins};
+        let mut a = app();
+        a.config = Some(Config::File);
+        press(&mut a, KeyCode::Char('2'));
+        assert_eq!(a.asked, app::Asked::Reading);
+        // On the last package, then down to what it needs while the
+        // config is read.
+        let rows = &a.level().rows;
+        let last = rows.iter().rposition(|r| match r {
+            app::Row::Package(p) => p.path.is_some(),
+            _ => false,
+        });
+        a.move_to(last.expect("an installed package"));
+        let Some(app::Row::Package(p)) = a.selected_row().cloned() else {
+            unreachable!()
+        };
+        let name = a.places[p.place].items[p.index].name.clone();
+        let was = a.selected_path();
+        press(&mut a, KeyCode::Enter);
+        assert_eq!(a.stack.len(), 2);
+        // Read: it was asked for, so it goes first, under a heading.
+        let origin = Origin::Listed {
+            file: "configuration.nix".into(),
+        };
+        a.on_msg(app::Msg::Config(Ok(Origins {
+            system_path: "other".into(),
+            by: [(name, origin)].into_iter().collect(),
+            ..Default::default()
+        })));
+        press(&mut a, KeyCode::Esc);
+        assert_eq!(a.selected_path(), was, "{:?}", a.level().rows);
+    }
+
+    #[test]
     fn installed_splits_once_the_config_is_read() {
         use trek_core::installed::{Config, Origin, Origins};
         let mut a = app();
