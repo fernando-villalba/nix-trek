@@ -358,15 +358,22 @@ struct Recipe {
 /// Reads a `.drv`: `Derive([("out","/nix/store/…","",""),…],[…],[…],
 /// "system","builder",[args],[("key","value"),…])`.
 fn recipe(text: &str) -> Option<Recipe> {
-    // Every string, in order; and where each list starts and ends.
+    // Every string, in order; and where each top-level list starts and
+    // ends: outputs, inputs, sources, args, env. (An empty one is told
+    // apart by its depth, not by what it holds.)
     let mut strings: Vec<String> = Vec::new();
-    let mut lists: Vec<(usize, usize)> = Vec::new();
+    let mut tops: Vec<(usize, usize)> = Vec::new();
     let mut open: Vec<usize> = Vec::new();
     let mut chars = text.strip_prefix("Derive(")?.chars();
     while let Some(c) = chars.next() {
         match c {
             '[' => open.push(strings.len()),
-            ']' => lists.push((open.pop()?, strings.len())),
+            ']' => {
+                let start = open.pop()?;
+                if open.is_empty() {
+                    tops.push((start, strings.len()));
+                }
+            }
             '"' => {
                 let mut s = String::new();
                 while let Some(c) = chars.next() {
@@ -386,15 +393,6 @@ fn recipe(text: &str) -> Option<Recipe> {
             _ => {}
         }
     }
-    // Top-level lists close in order: outputs, inputs, sources, args, env.
-    let tops: Vec<(usize, usize)> = {
-        let mut t: Vec<(usize, usize)> = Vec::new();
-        for &(a, b) in &lists {
-            t.retain(|&(x, y)| !(a <= x && y <= b));
-            t.push((a, b));
-        }
-        t
-    };
     let (outs, env) = (tops.first()?, tops.last()?);
     // Sources it's made from (a manual's pages, a build script) are read
     // while building, rarely kept.
@@ -863,6 +861,27 @@ mod tests {
         let hiccup = "warning: error: unable to download 'https://cache.nixos.org/nix-cache-info': \
                       timeout; retrying in 305 ms\nthis path will be fetched (1 MiB download):\n";
         assert_eq!(unasked(hiccup), None);
+    }
+
+    #[test]
+    fn a_recipe_without_input_recipes_still_leaves_its_sources_out() {
+        let p = |c: &str, n: &str| format!("/nix/store/{}-{n}", c.repeat(32));
+        let (out, src, glibc) = (p("o", "hello"), p("s", "hello.tar.gz"), p("g", "glibc"));
+        let builder = p("b", "builder.sh");
+        // No input recipes (`[]`) before the sources.
+        let drv = format!(
+            r#"Derive([("out","{out}","","")],[],["{src}"],"x86_64-linux","/bin/sh",["-e","{builder}"],[("out","{out}"),("src","{src}"),("buildInputs","{glibc}")])"#
+        );
+        let r = recipe(&drv).unwrap();
+        assert_eq!(r.outputs, [("out".to_string(), out.clone())]);
+        assert_eq!(r.names, BTreeSet::from([out.clone(), glibc.clone()]));
+        // And with input recipes, but no sources.
+        let drv = format!(
+            r#"Derive([("out","{out}","","")],[("{}",["out"])],[],"x86_64-linux","/bin/sh",[],[("out","{out}"),("buildInputs","{glibc}")])"#,
+            p("d", "glibc.drv")
+        );
+        let r = recipe(&drv).unwrap();
+        assert_eq!(r.names, BTreeSet::from([out, glibc]));
     }
 
     #[test]
