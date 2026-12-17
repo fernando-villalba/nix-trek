@@ -251,6 +251,16 @@ fn measure(n: usize, db: &std::path::Path) {
         t.elapsed(),
         projects.len()
     );
+    // Why's "every route", from the biggest root to the most used path:
+    // last, as it keeps the references reversed, which the heap peak above
+    // shouldn't count.
+    let t = Instant::now();
+    let routes = trek_core::routes::all(&l.snapshot, top, popular);
+    println!(
+        "every route from the biggest root to the most used path {:?} ({} routes)",
+        t.elapsed(),
+        routes.map_or("no".into(), |r| r.count_words())
+    );
     println!(
         "peak memory: {} (heap peak {:.1} MiB)",
         peak_rss(),
