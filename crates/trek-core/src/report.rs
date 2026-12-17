@@ -344,6 +344,9 @@ pub struct HolderDoc {
     /// was built from, which gc keeps with it (and, with keep-outputs,
     /// what they were built from). Why it can free more than its closure.
     pub recipes_bytes: u64,
+    /// How many of `frees_alone_paths` are those recipes (`.drv` files):
+    /// the rest is what it uses.
+    pub recipes_paths: u32,
     pub closure_bytes: u64,
     pub closure_paths: u32,
     /// Of `closure_bytes`, what other roots keep too, so removing this one
@@ -382,6 +385,7 @@ pub fn holder_doc(l: &Loaded, i: usize) -> HolderDoc {
         frees_alone_bytes: h.frees_alone_bytes,
         frees_alone_paths: h.frees_alone_paths,
         recipes_bytes: h.recipes_bytes,
+        recipes_paths: h.recipes,
         closure_bytes: h.closure_bytes,
         closure_paths: h.closure_paths,
         with_others_bytes: h.shares_bytes,
@@ -2787,5 +2791,19 @@ mod contract {
         // A root alone at its path has no other.
         let l = crate::fixture::loaded();
         assert!((0..l.analysis.holders.len()).all(|i| also_links(&l, i).is_empty()));
+    }
+
+    /// What a root frees alone counts its recipes; the document says how
+    /// many, as the app does ("36 paths, 1,601 recipes").
+    #[test]
+    fn a_root_says_how_many_of_what_it_frees_are_recipes() {
+        let l = crate::fixture::with_a_recipe();
+        let v = json(&roots_doc(&l));
+        let holders = v["holders"].as_array().unwrap();
+        let h = holders.iter().find(|h| h["name"] == "hello-2.12").unwrap();
+        assert_eq!(h["recipes_paths"], 1, "{h}");
+        for (i, h) in l.analysis.holders.iter().enumerate() {
+            assert_eq!(holder_doc(&l, i).recipes_paths, h.recipes);
+        }
     }
 }
