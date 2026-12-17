@@ -1146,28 +1146,48 @@ pub fn preview_with(
         progress.set(Phase::Reading);
         return crate::rebuild::preview(config, target);
     }
-    std::thread::scope(|s| {
-        // Which packages you ask for. Without knowing, it's still a preview.
-        let origins = s.spawn(|| crate::installed::read_config(config).ok());
-        let now = s.spawn(|| look(config, check, None));
-        fetch_first(config, target, progress)?;
-        progress.set(Phase::Reading);
-        let next = look(config, check, Some(target));
-        let now = now
-            .join()
-            .expect("the thread that reads the config panicked")
-            .map_err(|e| format!("Nix can't read your config as it is now: {e}"))?;
-        let next = next.map_err(|e| match is_fetching(&e) {
-            true => format!("couldn't get that nixpkgs: {e}"),
-            false => format!("your config doesn't work with it yet: {e}"),
-        })?;
-        let origins = origins.join().ok().flatten();
-        let mut p = compare(&now, &next, origins.as_ref());
-        if let (Kind::Flake, Config::Flake { dir, .. }) = (target.kind, config) {
-            p.inputs = inputs_moved(dir);
-        }
-        Ok(p)
-    })
+    let (c, k) = (config.clone(), check.clone());
+    let read = config.clone();
+    let (now, next, origins) = both_read(
+        move || look(&c, &k, None),
+        move || crate::installed::read_config(&read).ok(),
+        || fetch_first(config, target, progress),
+        || {
+            progress.set(Phase::Reading);
+            look(config, check, Some(target))
+        },
+    )?;
+    let mut p = compare(&now, &next, origins.as_ref());
+    if let (Kind::Flake, Config::Flake { dir, .. }) = (target.kind, config) {
+        p.inputs = inputs_moved(dir);
+    }
+    Ok(p)
+}
+
+/// The config as it is now (`now`) and which packages it asks for
+/// (`origins`), read while the target is fetched (`fetch`) and read
+/// (`next`). If fetching fails, that is said at once: the reads going on
+/// aren't waited for (up to a minute), and their answers go unused.
+fn both_read(
+    now: impl FnOnce() -> Result<Look, String> + Send + 'static,
+    origins: impl FnOnce() -> Option<Origins> + Send + 'static,
+    fetch: impl FnOnce() -> Result<(), String>,
+    next: impl FnOnce() -> Result<Look, String>,
+) -> Result<(Look, Look, Option<Origins>), String> {
+    // Which packages you ask for. Without knowing, it's still a preview.
+    let origins = std::thread::spawn(origins);
+    let now = std::thread::spawn(now);
+    fetch()?;
+    let next = next();
+    let now = now
+        .join()
+        .expect("the thread that reads the config panicked")
+        .map_err(|e| format!("Nix can't read your config as it is now: {e}"))?;
+    let next = next.map_err(|e| match is_fetching(&e) {
+        true => format!("couldn't get that nixpkgs: {e}"),
+        false => format!("your config doesn't work with it yet: {e}"),
+    })?;
+    Ok((now, next, origins.join().ok().flatten()))
 }
 
 /// Downloads the nixpkgs to preview before Nix reads your config against
@@ -1655,6 +1675,28 @@ pub(crate) fn days_from(s: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_flake_update_is_said_without_waiting_for_the_rest() {
+        // The config as it is now takes a while to read; the update fails
+        // at once. Its error comes then, not after the read.
+        let t = std::time::Instant::now();
+        let slow = || {
+            std::thread::sleep(std::time::Duration::from_secs(20));
+            Ok(Look::default())
+        };
+        let r = both_read(
+            slow,
+            || None,
+            || Err("couldn't update your flake's inputs: offline".into()),
+            || unreachable!("nothing to read once fetching failed"),
+        );
+        assert_eq!(
+            r.err().as_deref(),
+            Some("couldn't update your flake's inputs: offline")
+        );
+        assert!(t.elapsed().as_secs() < 10, "{:?}", t.elapsed());
+    }
 
     #[test]
     fn a_small_channel_is_known_from_the_channel_list() {
