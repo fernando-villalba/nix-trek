@@ -138,12 +138,11 @@ fn part(p: &str, meaning: &'static str) -> Part {
 /// `path` as one word for a shell: sh, bash, zsh and fish alike. Within
 /// single quotes fish takes `\\` and `\'` as escapes and the others don't,
 /// so a quote or a backslash is put between double quotes, which all of
-/// them read the same way.
+/// them read the same way. Nothing is still a word, `''`; and zsh reads a
+/// word that starts with `=` as a program's path.
 pub fn quote(path: &str) -> String {
-    if path
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || "/._-+=:@".contains(c))
-    {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "/._-+=:@".contains(c);
+    if !path.is_empty() && !path.starts_with('=') && path.chars().all(plain) {
         return path.to_string();
     }
     let mut out = String::from("'");
@@ -2113,6 +2112,22 @@ mod tests {
                 .output()
                 .unwrap();
             assert_eq!(String::from_utf8_lossy(&out.stdout), p);
+        }
+        // Still a word when there's nothing to it, or it starts with `=`.
+        assert_eq!(quote(""), "''");
+        assert_eq!(quote("=sh"), "'=sh'");
+        assert_eq!(quote("a=b"), "a=b");
+        let words = |shell: &str, p: &str| {
+            let out = std::process::Command::new(shell)
+                .args(["-c", &format!("printf '<%s>' {} x", quote(p))])
+                .output()
+                .ok()?;
+            Some(String::from_utf8_lossy(&out.stdout).into_owned())
+        };
+        assert_eq!(words("sh", "").unwrap(), "<><x>");
+        // zsh, where there is one.
+        if let Some(said) = words("zsh", "=sh") {
+            assert_eq!(said, "<=sh><x>");
         }
     }
 
