@@ -132,8 +132,8 @@ pub fn page_keys(app: &App, width: u16, every: bool) -> Vec<Key> {
         "b",
         Some("build needs"),
         "what building it takes",
-        app.can_build() && !cleanup,
-        |a| !cleanup && any_row(a, |a, r| a.builds(r)),
+        app.can_build(),
+        |a| any_row(a, |a, r| a.builds(r)),
     );
     // d on one, then d on another, on any page.
     k.add(

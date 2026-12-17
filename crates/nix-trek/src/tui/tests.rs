@@ -5134,3 +5134,37 @@ fn the_map_follows_direct_and_all_and_labels_the_small() {
     let s = render(&mut a, 137, 41);
     assert!(s.contains("⌕ nixos-system-2"), "{s}");
 }
+
+#[test]
+fn b_is_among_the_cleanup_pages_keys_where_it_works() {
+    // A generation made from a recipe that is still here.
+    let cleanup = |d: trek_core::load::Loaded| {
+        let mut a = App::new_with(d, Theme::new(true, true));
+        a.rebuild_rows();
+        press(&mut a, KeyCode::Char('x'));
+        assert_eq!(a.level().view, app::View::Cleanup);
+        a
+    };
+    let a = cleanup(trek_core::fixture::with_a_profile_of_its_own());
+    let generation = |r: &app::Row| matches!(r, app::Row::Gen(_));
+    let at = a.level().rows.iter().position(generation).unwrap();
+    let p = a.path_of(&a.level().rows[at]).unwrap();
+    let base = a.data.as_ref().unwrap().snapshot.base_name(p).to_string();
+    let mut d = trek_core::fixture::with_a_profile_of_its_own();
+    let s = &mut d.snapshot;
+    let p = s.lookup(&base).unwrap();
+    // Any other path stands for its recipe here.
+    s.deriver[p as usize] = (p + 1) % s.deriver.len() as u32;
+    let mut a = cleanup(d);
+    a.move_to(at);
+    assert!(a.can_build());
+    // For the bar (it goes when the bar is full), and in help.
+    let b = |every| {
+        keys::page_keys(&a, 320, every)
+            .iter()
+            .any(|k| k.key == "b" && k.now)
+    };
+    assert!(b(false) && b(true));
+    press(&mut a, KeyCode::Char('b'));
+    assert!(matches!(a.level().view, app::View::Build(..)));
+}
