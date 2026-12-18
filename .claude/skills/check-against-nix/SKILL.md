@@ -23,13 +23,23 @@ truth was 954 MiB, a size line that said −43 MiB where the system grew
 - **Fetching is writing.** `nix-shell -p x`, `nix run nixpkgs#x` or `nix
   shell` for a tool you lack puts it, and what it needs, in the store:
   on the Mac that is a write (one `nix-shell -p sqlite --run true` added
-  20 paths). Use what the system has (`/usr/bin/sqlite3`, with
-  `file:…?mode=ro&immutable=1` for Nix's database) or the dev shell the
+  20 paths). Use what the system has (`/usr/bin/sqlite3 -readonly` for
+  Nix's database; never `immutable`, which misses the newest
+  registrations, kept in its WAL) or the dev shell the
   repo already has.
 - **Evaluating is reading.** `nix-instantiate --eval --strict --json f.nix`
   of an expression that imports nothing writes nothing: the way to prove
   a helper that copies Nix's rules (version order, quoting a string)
   against Nix itself, on thousands of random cases at once (below).
+- **From a git worktree** (`.claude/worktrees/…`), `scripts/vm.sh` can't
+  start the dev shell: the worktree's `.git` names a Mac path the VM
+  doesn't have. Use the main checkout's flake for the shell and a target
+  folder of your own, so other lanes don't overwrite your binary:
+  `cd /mnt/mac<worktree> && CARGO_TARGET_DIR=~/.cache/nix-trek/target-<lane>
+  nix develop /mnt/mac<main checkout> -c cargo build --release`.
+- **Text with colour without a terminal:** pipe it (`--color always |
+  cat`), never run a command under `script`: `cleanup` on a terminal asks,
+  and a pipe makes it only show.
 
 ## Ground truths
 
@@ -67,20 +77,44 @@ past 2^31 as a word, not a number.
 
 To check what removing a root (a generation, a `result` link) frees,
 don't delete it: deletions can't be undone, and Nix never reuses a
-generation number. Hide the root from gc instead, ask, and put it back:
+generation number. Hide the root from gc instead, ask, and put it back.
+
+**Hide the `gcroots/auto` entry first, never only the link.** Most roots
+are indirect: `/nix/var/nix/gcroots/auto/<hash>` points at the link
+(`~/result`, `~/.local/state/nix/profiles/profile-7-link`, and even
+`/nix/var/nix/profiles/system-3-link`). When gc's root search (any
+`--print-dead`, `--print-roots`, `nix-store -q --roots`) finds an auto
+entry whose link is missing, the daemon *deletes the entry*. Move a
+result link or a user profile's generation link away and run
+`--print-dead`, and putting the link back no longer makes it a root:
+its whole closure has become garbage (2026-12-18, this happened to
+`~/update-unstable`; `nix-store --add-root <link> --realise <path>` and
+`touch -h -d` on the link's old date put it back). So:
 
 ```sh
-nix-store --gc --print-dead | sort > /tmp/before    # twice, until it's stable
-mkdir -p /tmp/held
-mv /nix/var/nix/profiles/system-3-link /tmp/held/   # out of gc's sight (sudo for the system's)
-nix-store --gc --print-dead | sort > /tmp/after
-mv /tmp/held/system-3-link /nix/var/nix/profiles/   # back, same date and owner
-comm -13 /tmp/before /tmp/after                     # exactly what it frees alone
+ls -la /nix/var/nix/gcroots/auto | grep <link name>   # its auto entry(s)
+stable() { local p q; p=$(nix-store --gc --print-dead | sort)
+  while q=$(nix-store --gc --print-dead | sort); [ "$p" != "$q" ]; do p=$q; done
+  printf '%s\n' "$p"; }                               # until it's stable
+stable > /tmp/before
+sudo mkdir -p /root/held
+sudo mv /nix/var/nix/gcroots/auto/<hash> /root/held/  # the auto entry first
+sudo mv /nix/var/nix/profiles/system-3-link /root/held/   # and a link in a
+                                                      # gcroots folder, if it is one
+stable > /tmp/after
+sudo mv /root/held/system-3-link /nix/var/nix/profiles/   # back, same date and owner
+sudo mv /root/held/<hash> /nix/var/nix/gcroots/auto/
+comm -13 /tmp/before /tmp/after                       # exactly what it frees alone
 ```
 
 Sum the result with `nix path-info -s` and compare it, path for path, with
-nix-trek's `frees alone`. Then check the generation list and the link are
-as they were. Do several at once to check "together" figures.
+nix-trek's `frees alone`. Then check the generation list, the link and its
+auto entry are as they were. Do several at once to check "together" figures.
+
+`--print-dead` also lists stray files that aren't store paths (stale
+`*.lock` files of builds that never finished, 0 bytes): leave them out by
+checking they aren't valid (`nix path-info` refuses them), not by name:
+`grep -v '\.lock$'` also drops real paths such as `…-Cargo.lock`.
 
 ## Measuring an estimate by doing it (VM)
 
