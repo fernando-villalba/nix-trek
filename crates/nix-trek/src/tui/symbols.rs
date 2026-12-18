@@ -331,7 +331,12 @@ fn the_legends_colours_stay_apart_in_256_colours() {
 /// The legend's shapes are DESIGN.md's table of kinds, in its order.
 #[test]
 fn the_legends_shapes_are_design_mds() {
-    let design = include_str!("../../../../DESIGN.md");
+    // Read when the tests run: the sandboxed package build has only the
+    // crates, not the docs (flake.nix), and skips this there.
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../DESIGN.md");
+    let Ok(design) = std::fs::read_to_string(path) else {
+        return;
+    };
     let table = design
         .split("| glyph | kind | example |")
         .nth(1)
