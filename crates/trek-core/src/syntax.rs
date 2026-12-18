@@ -541,4 +541,65 @@ mod tests {
         assert!(!d(22).leaves.contains_key("cfg.port"));
         assert_ne!(d(22).rest, d(23).rest);
     }
+
+    /// Configs made up and damaged, of every shape Nix code has: each
+    /// reading gives what it finds, never a panic.
+    #[test]
+    fn fuzzed_configs_read_safely() {
+        let good = r#"{ config, lib, pkgs, ... }:
+let cfg = config.x; in {
+  imports = [ ./hw.nix /etc/nixos/a.nix ];
+  config = lib.mkIf cfg.on (lib.mkMerge [ { services."a b".enable = true; } ]);
+  environment.systemPackages = with pkgs; [ git (python3.withPackages (p: [ p.x ])) ];
+  users.users."alice".extraGroups = [ "wheel" ];
+  description = "a ${x} b";
+  nixosConfigurations.box = nixpkgs.lib.nixosSystem { modules = [ ./c.nix ]; };
+  networking.hostName = ''
+    many
+  '';
+}"#;
+        let pieces = [
+            "{",
+            "}",
+            "(",
+            ")",
+            "[",
+            "]",
+            ";",
+            "=",
+            ".",
+            "\"",
+            "''",
+            "${",
+            "with pkgs;",
+            "let",
+            "in",
+            "rec",
+            "inherit",
+            "mkIf",
+            "mkMerge",
+            "config",
+            "imports",
+            "#",
+            "/*",
+            "*/",
+            ":",
+        ];
+        let mut rng = crate::fuzz::Rng::new(51);
+        let folder = std::path::Path::new("/nonexistent/trek");
+        for _ in 0..3_000 {
+            let text = match rng.below(3) {
+                0 => rng.text(&pieces, 40),
+                _ => rng.mutate(good, &pieces),
+            };
+            let _ = super::written(&text);
+            let shape = super::shape(&text);
+            assert!(shape.rest.len() <= text.len(), "{text:?}");
+            let lists = super::Lists::of(&text);
+            let _ = lists.lines(1, "systemPackages", 2);
+            let _ = super::string_at(&text, "description");
+            let _ = super::imports_of(&text, folder);
+            let _ = super::machine_modules(&text, None, folder);
+        }
+    }
 }

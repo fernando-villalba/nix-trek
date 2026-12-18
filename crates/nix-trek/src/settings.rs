@@ -342,4 +342,29 @@ mod tests {
             .unwrap();
         assert!(e.contains("(from environment)"), "{e}");
     }
+
+    /// Config files made up and damaged: settings or an error naming the
+    /// line, never a panic.
+    #[test]
+    fn fuzzed_files_read_safely() {
+        let good =
+            "# mine\ncolor = \"never\"\nsource = 'database' # c\ndb = /tmp/a#b\nflake = \"\"\n";
+        let pieces = [
+            "=", "\"", "'", "#", " ", "\n", "color", "db", "flake", "source", "never",
+        ];
+        let mut rng = trek_core::fuzz::Rng::new(91);
+        for _ in 0..50_000 {
+            let text = match rng.below(2) {
+                0 => rng.text(&pieces, 20),
+                _ => rng.mutate(good, &pieces),
+            };
+            match parse_file(&text) {
+                Ok(f) => {
+                    let none = |_: &str| Ok(None);
+                    let _ = Settings::from_sources(&HashMap::new(), none, None, &f);
+                }
+                Err(e) => assert!(e.starts_with("line "), "{text:?}: {e}"),
+            }
+        }
+    }
 }

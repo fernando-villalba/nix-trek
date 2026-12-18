@@ -2607,4 +2607,36 @@ mod tests {
         assert!(v.iter().all(|p| p.kind != Kind::Config));
         assert!(v.windows(2).all(|w| w[0].kind <= w[1].kind));
     }
+
+    /// Profile manifests made up and damaged (Nix's two shapes): what each
+    /// package was installed as, or nothing, and it prints as text.
+    #[test]
+    fn fuzzed_manifests_read_safely() {
+        let good = r#"{"version": 3, "elements": {"jq": {"active": true,
+            "attrPath": "legacyPackages.x86_64-linux.jq", "originalUrl": "flake:nixpkgs",
+            "storePaths": ["/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-jq-1.8.1-bin"]}}}"#;
+        let old = r#"{"version": 2, "elements": [{"attrPath": "packages.x.y", "originalUrl": "github:a/b",
+            "storePaths": ["/nix/store/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-y-2"]}]}"#;
+        let pieces = [
+            "{",
+            "}",
+            "[",
+            "]",
+            "\"",
+            ":",
+            ",",
+            "legacyPackages.",
+            "flake:",
+            "#",
+            "null",
+        ];
+        let mut rng = crate::fuzz::Rng::new(92);
+        for _ in 0..20_000 {
+            let from = if rng.one_in(2) { good } else { old };
+            let text = rng.mutate(from, &pieces);
+            for what in parse_manifest(&text).into_values() {
+                assert!(crate::fuzz::safe_to_print(&what), "{text:?}: {what:?}");
+            }
+        }
+    }
 }
