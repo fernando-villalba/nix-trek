@@ -1923,6 +1923,26 @@ colours shown as plain swatches so they don't suggest a shape.
 
 Plain Unicode only.
 
+The other marks say what happened or what to do, not what a thing is
+(2026-12-18: the table above was all the app had written down, and the
+help explains only those):
+
+| mark | means | colour | where |
+|---|---|---|---|
+| `+` `−` `~` | added, removed, changed (a version up or down, or rebuilt) | green, red, blue | what changed in a generation, compare, the update page; the CLI's `compare` and `preview` |
+| `•` | came with an update but was on disk already: not new, only now yours | green | the update page, `preview` |
+| `✓` | all is well | green | home's status lines, "that's the latest", "nothing to change" |
+| `→` | a way to a closer look; between two versions, became; on home, a status line that only informs | plain or purple; blue on home | Space's links, "show them all", the update page's targets, `2.51 → 2.53` |
+| `▸` `▾` | a heading that opens, closed and open; `▸` also points at the one selected | purple | Config, the update page, help; the timeline's generation, a menu's choice, the groups the selected root keeps |
+| `⇄` | marked to compare (`d`) | purple | the marked row, the header |
+| `⋮` | the steps of a route not drawn | grey | why, every route |
+| `└` | a step of a route, under what needs it | grey | why |
+| `▇` `▒` | a generation's bar: in the one before, new (`▒` only without colour) | blue, purple | home's generations, the timeline, both legends |
+| `━` `─` | a bar of size, and its track | what it measures: a state, the one in use, or purple | lists, home, cleanup's progress |
+| `⌕` | the path the map is lighting up | | the map |
+| `›` | where you are: the trail of pages | grey | a page's title |
+| `⏎` `↑` `↓` `←` `→` | keys | purple | key bars, help |
+
 ### Colour: semantic tokens, not hex codes
 
 | token | meaning |
