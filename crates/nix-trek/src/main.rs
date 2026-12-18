@@ -1565,9 +1565,18 @@ fn preview(run: &Run, kind: Kind, cost: bool) -> ExitCode {
 }
 
 fn compare(run: &Run, profile: Option<&str>, a: u32, b: Option<u32>) -> Result<ExitCode, ExitCode> {
+    compare_generations(run, &run.load_with_roots()?, profile, a, b)
+}
+
+fn compare_generations(
+    run: &Run,
+    l: &Loaded,
+    profile: Option<&str>,
+    a: u32,
+    b: Option<u32>,
+) -> Result<ExitCode, ExitCode> {
     use trek_core::compare::{Pair, find_profile};
-    let l = run.load_with_roots()?;
-    let history = trek_core::history::generations(&l);
+    let history = trek_core::history::generations(l);
     let Some(p) = find_profile(&history, profile) else {
         let known: Vec<&str> = history.iter().map(|p| p.name.as_str()).collect();
         return Err(run.fail("not_found", &no_profile(&known)));
@@ -1576,8 +1585,9 @@ fn compare(run: &Run, profile: Option<&str>, a: u32, b: Option<u32>) -> Result<E
         Some(b) => b,
         None => return Err(run.fail("not_found", "say which two: it isn't known which is in use")),
     };
+    // Found, but one: what was asked is wrong, as "both are X" is.
     if let Some(e) = trek_core::compare::not_two(p, a, b) {
-        return Err(run.fail("not_found", &e));
+        return Err(run.fail("usage", &e));
     }
     let Some(pair) = Pair::new(p, a, b) else {
         let all: Vec<String> = p.generations.iter().map(|g| g.number.to_string()).collect();
@@ -1595,7 +1605,7 @@ fn compare(run: &Run, profile: Option<&str>, a: u32, b: Option<u32>) -> Result<E
         );
         return Err(run.fail("not_found", &e));
     };
-    let doc = report::compare_doc(&l, &pair);
+    let doc = report::compare_doc(l, &pair);
     let title = cli::generations_title(&doc);
     run.print(&doc, || cli::compare(&doc, &title, &run.painter, run.plain));
     Ok(ExitCode::SUCCESS)
@@ -2017,6 +2027,12 @@ mod tests {
         };
         let path = l.snapshot.full_path(0);
         let code = compare_loaded(&run, &l, &path, &path).unwrap_err();
+        assert_eq!(code, ExitCode::from(2));
+        // One generation twice is too: it was found, so not not_found.
+        let history = trek_core::history::generations(&l);
+        let p = trek_core::compare::find_profile(&history, None).unwrap();
+        let n = p.generations[0].number;
+        let code = compare_generations(&run, &l, None, n, Some(n)).unwrap_err();
         assert_eq!(code, ExitCode::from(2));
     }
 

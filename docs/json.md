@@ -37,7 +37,7 @@ the header alone: `{"schema": 1, "nix_trek_version": "0.1.0",
 |---|---|
 | 0 | answered; for `cleanup`, also: it ran to the end, there was nothing to clean, or it deleted nothing because you said no or there was nobody to ask (without `--yes`; stderr says so) |
 | 1 | could not answer: an error of any kind but `usage`; also `status` without the GC roots (it still prints), and a cleanup that didn't finish: a step failed (a link it couldn't remove, generations Nix couldn't delete, the boot menu, the garbage collection) or you stopped it; stderr says what was done before that |
-| 2 | usage error: an unknown command or option (its `message` names the closest one when one is a letter or two off: "did you mean `installed`?"), a bad flag or setting, a blank word given as a path, name or search (`why ""`, `find " "`), a config file line it can't take (an unknown key, a key set twice, or a value the setting doesn't take: the file and the line are named), or a `NIX_TREK_*` variable that isn't UTF-8 text |
+| 2 | usage error: an unknown command or option (its `message` names the closest one when one is a letter or two off: "did you mean `installed`?"), a bad flag or setting, a blank word given as a path, name or search (`why ""`, `find " "`), one thing twice to `compare` (a generation, or two names of one path), a config file line it can't take (an unknown key, a key set twice, or a value the setting doesn't take: the file and the line are named), or a `NIX_TREK_*` variable that isn't UTF-8 text |
 
 ## `nix-trek status --json`
 
