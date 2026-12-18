@@ -261,7 +261,7 @@ fn parse_df(said: &str, dir: &str) -> Option<u64> {
     let words: Vec<&str> = said.lines().nth(1)?.split_whitespace().collect();
     // Somewhere else is what it's a folder of.
     (words.get(5) == Some(&dir)).then_some(())?;
-    Some(words.get(3)?.parse::<u64>().ok()? * 1024)
+    words.get(3)?.parse::<u64>().ok()?.checked_mul(1024)
 }
 
 /// Whether two systems differ in what only booting applies: the kernel,
@@ -890,5 +890,70 @@ mod tests {
                 format!("{}-initrd-linux-7.1.2-initrd.tmp", h('d')),
             ]
         );
+    }
+
+    /// df saying more kilobytes than bytes can count is no answer, not an
+    /// overflow.
+    #[test]
+    fn a_partition_too_big_to_count_is_no_answer() {
+        let said = "Filesystem 1024-blocks Used Available Capacity Mounted\n\
+                    /dev/x 1 1 18446744073709551615 1% /boot\n";
+        assert_eq!(parse_df(said, "/boot"), None);
+        let said = said.replace("18446744073709551615", "3");
+        assert_eq!(parse_df(&said, "/boot"), Some(3072));
+    }
+
+    /// What Nix and the system say, made up and damaged: read without a
+    /// panic.
+    #[test]
+    fn fuzzed_answers_read_safely() {
+        use crate::fuzz::Rng;
+        let mut rng = Rng::new(71);
+        let config = r#"{"keep-outputs": {"value": true}, "experimental-features": {"value": ["flakes"]},
+            "store": {"value": "local?root=/x&state=/y"}}"#;
+        let json = [
+            "{",
+            "}",
+            "[",
+            "]",
+            ":",
+            ",",
+            "\"",
+            "\"value\"",
+            "true",
+            "1",
+            "\"trusted\"",
+        ];
+        let store = [
+            "local", "daemon", "auto", "unix://", "?", "&", "=", "root", "state", "real", "/",
+        ];
+        let df = [
+            "Filesystem",
+            " ",
+            "\n",
+            "/boot",
+            "1%",
+            "18446744073709551615",
+        ];
+        let boot = [
+            "-bzImage",
+            "-initrd",
+            ".tmp",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "/nix/store/",
+            "/",
+        ];
+        for _ in 0..20_000 {
+            let said = rng.text(&["nix", "(Determinate Nix", "2.31.5", "\n", " "], 6);
+            let _ = (version_of(&said), determinate(&said));
+            let _ = trusted_in(rng.mutate(r#"{"trusted": 1}"#, &json).as_bytes());
+            let mut sys = crate::fixture::system();
+            sys.take_daemon_gc_settings(Some(rng.mutate(config, &json).as_bytes()));
+            let _ = store_db(Some(&rng.text(&store, 8)));
+            let _ = parse_df(&rng.text(&df, 12), "/boot");
+            let files: Vec<String> = (0..3).map(|_| rng.text(&boot, 4)).collect();
+            let used: Vec<String> = (0..3).map(|_| rng.text(&boot, 4)).collect();
+            let _ = unused_of(&files, &used);
+        }
     }
 }
