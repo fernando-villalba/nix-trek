@@ -1932,7 +1932,7 @@ Plain Unicode only.
 | `garbage` | a cleanup would delete it |
 | `current` | the generation its profile points to now. Every profile has one, so the label says whose: "(current system)", "(current profile)", "(current channels)". A system the profile points to that isn't running (after `nixos-rebuild boot`) is "starts next", and the one running instead "running" |
 | `warn` | needs your attention, with `▲`: orange, apart from shared's amber and garbage's red |
-| `accent` | what you can act on: links, keys, the box the cursor is on |
+| `accent` | what you can act on: links, keys, the box the cursor is on; and what's new: the part of a generation's bar the one before didn't have, `◌` next. Purple; the help's legend has it (2026-12-18: it listed every other colour a shape is drawn in, not this one) |
 | `muted` | commands, hints, units; on the selected row a lighter grey |
 
 One dark palette, in truecolor or 256 colours (themes are for later). With

@@ -683,6 +683,11 @@ fn symbols(t: &Theme) -> Topic {
             swatch(t.current(), "current: the generation in use now", None),
             swatch(t.warn(), "a warning", None),
             swatch(
+                t.accent(),
+                "new: not there yet, or not in the one before; and keys and links",
+                None,
+            ),
+            swatch(
                 t.muted(),
                 "not in use, not here, or a root that frees nothing by itself",
                 None,
@@ -1173,6 +1178,34 @@ mod tests {
             lines.iter().any(|l| l.starts_with(&shape)),
             "{shape}: {lines:?}"
         );
+    }
+
+    /// Every colour a shape is drawn in, on any page, is one the legend
+    /// explains: "the colour says how it's doing, on any shape".
+    #[test]
+    fn the_legend_explains_every_colour_a_shape_is_drawn_in() {
+        let t = Theme::new(true, true);
+        let swatches: Vec<ratatui::style::Color> = symbols(&t)
+            .body
+            .iter()
+            .filter_map(|b| match b {
+                Body::Line(l) if l.spans[0].content.starts_with("██") => l.spans[0].style.fg,
+                _ => None,
+            })
+            .collect();
+        let mut drawn: Vec<(char, ratatui::style::Color)> = Vec::new();
+        for m in super::super::symbols::every_page() {
+            if !drawn.contains(&(m.glyph, m.fg)) {
+                drawn.push((m.glyph, m.fg));
+            }
+        }
+        // The walk reaches every shape.
+        for g in "◆●○◉◌■".chars() {
+            assert!(drawn.iter().any(|d| d.0 == g), "{g}: {drawn:?}");
+        }
+        for (g, c) in drawn {
+            assert!(swatches.contains(&c), "{g} in {c:?}, not in {swatches:?}");
+        }
     }
 
     #[test]

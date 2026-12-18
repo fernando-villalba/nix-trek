@@ -188,3 +188,84 @@ fn a_generations_card_draws_it_as_its_row_does() {
         "{colours:?}"
     );
 }
+
+/// The fixtures the walk goes through: generations, profiles, results,
+/// running programs, garbage, shared paths, recipes.
+fn fixtures() -> Vec<fn() -> trek_core::load::Loaded> {
+    use trek_core::fixture as f;
+    vec![
+        f::loaded,
+        f::with_a_profile_of_its_own,
+        f::with_old_generation_and_a_result,
+        f::with_shared_generations,
+        f::after_boot,
+        f::rolled_back,
+        f::with_a_recipe,
+    ]
+}
+
+/// Every mark on every page the walk reaches: each tab with the cursor on
+/// each of its rows, and one step into each; the lists of roots, shared
+/// paths, garbage and cleanup; each path's why (shortest and every
+/// route), needs and all it needs; with the config's `next` above the
+/// generations. Help and its legend aside: they draw shapes plain.
+pub(super) fn every_page() -> Vec<Mark> {
+    let mut out = Vec::new();
+    let mut look = |a: &mut App| out.extend(marks(a, 120, 30));
+    for (n, fixture) in fixtures().into_iter().enumerate() {
+        let d = fixture();
+        let mut a = app_with(fixture());
+        a.config = Some(trek_core::installed::Config::File);
+        // A package your config asks for that isn't installed yet.
+        let mut wanted = a.places[0].items[0].clone();
+        (wanted.path, wanted.paths) = (None, vec![]);
+        std::sync::Arc::make_mut(&mut a.places)[0]
+            .items
+            .push(wanted);
+        for tab in Tab::ALL {
+            a.switch_tab(tab);
+            a.stack.truncate(1);
+            for i in (0..a.level().rows.len()).take(10) {
+                a.stack.truncate(1);
+                a.move_to(i);
+                look(&mut a);
+                press(&mut a, KeyCode::Enter);
+                if a.stack.len() > 1 {
+                    for j in (0..a.level().rows.len()).take(2) {
+                        a.move_to(j);
+                        look(&mut a);
+                    }
+                }
+            }
+        }
+        let mut views = vec![View::AllRoots, View::Shared, View::Garbage, View::Cleanup];
+        // Each path's pages, in the first two: the others add no kind.
+        let paths = if n < 2 { d.snapshot.len() as u32 } else { 0 };
+        for p in 0..paths {
+            let base = d.snapshot.base_name(p).to_string();
+            views.push(View::Why(base.clone()));
+            views.push(View::Needs(base.clone()));
+            views.push(View::NeedsAll(base));
+        }
+        let mut a = app_with(fixture());
+        for v in views {
+            a.stack.truncate(1);
+            let why = matches!(v, View::Why(_));
+            a.push(v);
+            for every_route in [false, true] {
+                if every_route && !why {
+                    break;
+                }
+                if every_route {
+                    press(&mut a, KeyCode::Char('a'));
+                }
+                // The cursor colours one row: two places will do.
+                for j in [0, a.level().rows.len() / 2] {
+                    a.move_to(j);
+                    look(&mut a);
+                }
+            }
+        }
+    }
+    out
+}
