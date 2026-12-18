@@ -3960,4 +3960,113 @@ mod tests {
             assert!(safe_to_print(&s), "{what}: {s:?}");
         }
     }
+
+    /// Random stores (cycles, paths that refer to themselves, twins, odd
+    /// names, recipes) held by random roots of every kind: every command's
+    /// text, on a terminal and piped, is made without a panic.
+    #[test]
+    fn fuzzed_stores_are_described_safely() {
+        use trek_core::fuzz::{Rng, safe_to_print};
+        use trek_core::store::{RawPath, Snapshot};
+        let names = [
+            "nixos-system-1",
+            "hello-2.12",
+            "hello-2.12",
+            "glibc-2.40",
+            "x.drv",
+            "source",
+            "home-manager-generation",
+            "system-path",
+            "user-environment",
+            "a-1-man",
+            "",
+            "nixos-system-x-25.11",
+            "python3.13-numpy-2.5",
+            "home-manager-path",
+        ];
+        let links = [
+            "/nix/var/nix/profiles/system-{}-link",
+            "/run/current-system",
+            "/run/booted-system",
+            "{censored}",
+            "/proc/1/exe",
+            "/home/alice/r/result",
+            "/home/alice/.local/state/nix/profiles/profile-{}-link",
+            "/nix/var/nix/profiles/per-user/bob/channels-{}-link",
+            "/home/alice/.direnv/flake-profile-{}-link",
+            "/home/alice/.local/state/home-manager/gcroots/current-home",
+            "/tmp/x",
+        ];
+        let p = Painter {
+            color: false,
+            truecolor: false,
+        };
+        let mut rng = Rng::new(121);
+        for _ in 0..100 {
+            let n = 1 + rng.below(12);
+            let base = |i: usize| format!("{:0>32}", i);
+            let raw: Vec<RawPath> = (0..n)
+                .map(|i| RawPath {
+                    name: format!("{}-{}", base(i), rng.pick(&names)),
+                    nar_size: rng.u64() % 1_000_000,
+                    registration_time: (rng.u64() % 2_000_000_000) as i64,
+                    deriver: rng
+                        .one_in(3)
+                        .then(|| format!("{}-x.drv", base(rng.below(n)))),
+                    references: (0..rng.below(4))
+                        .map(|_| format!("{}-r", base(rng.below(n))))
+                        .collect(),
+                    came_from: Default::default(),
+                })
+                .collect();
+            let snap = Snapshot::from_raw(raw, &[]);
+            let mut said = String::new();
+            for _ in 0..rng.below(8) {
+                let link = rng.pick(&links).replace("{}", &rng.below(5).to_string());
+                said += &format!("{link} -> /nix/store/{}-x\n", base(rng.below(n)));
+            }
+            let ctx = trek_core::roots::Context {
+                home: Some("/home/alice".into()),
+                ..Default::default()
+            };
+            let held = trek_core::roots::parse_roots(&said, &ctx);
+            let mut system = trek_core::fixture::system();
+            system.current_system = Some(format!("/nix/store/{}-x", base(rng.below(n))));
+            let mut l = Loaded::from_parts(snap, held, system);
+            l.ctx = ctx;
+            let mut out: Vec<String> = Vec::new();
+            for plain in [false, true] {
+                out.push(status(&l, &p, plain));
+                out.push(roots(&l, &p, plain));
+                let sh = trek_core::sharing::sharing(&l.snapshot, &l.analysis);
+                out.push(together(&l, &sh, &p, plain));
+                let doc = report::paths_doc(&l, rng.one_in(2), Some(rng.below(5)));
+                out.push(paths(&doc, &p, plain));
+                let (_, doc) = report::cleanup_doc(&l, Some(rng.below(3) as u64), rng.one_in(2));
+                out.push(cleanup(&doc, Some(0), true, &p, plain));
+                let mut e = trek_core::explore::Explorer::new(&l.snapshot);
+                for id in 0..l.snapshot.len() as u32 {
+                    let doc = report::why_doc(&l, &mut e, id, &[]).with_all_routes(&l);
+                    out.push(why(&doc, &p, plain));
+                    out.push(impact(&l, id, &report::impact_doc(&l, id), &p, plain));
+                    out.push(closure(
+                        &report::closure_doc(&l, &mut e, id, true),
+                        &p,
+                        plain,
+                    ));
+                    if let Some(doc) = report::build_doc(&l, &mut e, id, rng.one_in(2)) {
+                        out.push(build(&doc, &p, plain));
+                    }
+                    let other = rng.below(n) as u32;
+                    out.push(compare(
+                        &report::compare_paths_doc(&l, id, other),
+                        "t",
+                        &p,
+                        plain,
+                    ));
+                }
+            }
+            assert!(out.iter().all(|o| safe_to_print(o)));
+        }
+    }
 }
