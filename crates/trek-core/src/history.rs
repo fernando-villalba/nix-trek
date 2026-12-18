@@ -669,6 +669,14 @@ pub struct PackageNames {
 
 impl PackageNames {
     pub fn new(snap: &Snapshot) -> Self {
+        Self::among(snap, 0..snap.len() as u32)
+    }
+
+    /// Only `paths` named, each once however often it comes: what two
+    /// closures need. Naming the whole store took 13 ms of `compare`'s
+    /// 106 on a store of 43,852 paths, for two closures of a few
+    /// thousand. Asking about any other path is a bug.
+    pub fn among(snap: &Snapshot, paths: impl Iterator<Item = u32>) -> Self {
         use crate::graph::NONE;
         use std::collections::HashMap;
         let n = snap.len();
@@ -683,13 +691,16 @@ impl PackageNames {
             known[k].insert(s, i);
             i
         };
-        let (mut name, mut version) = (Vec::with_capacity(n), Vec::with_capacity(n));
+        let (mut name, mut version) = (vec![NONE; n], vec![NONE; n]);
         let mut manuals = vec![0u64; n.div_ceil(64)];
-        for p in 0..n as u32 {
+        for p in paths {
+            if name[p as usize] != NONE {
+                continue;
+            }
             let display = snap.display_name(p);
             let (pn, pv) = package(display);
-            name.push(number(0, pn));
-            version.push(number(1, pv));
+            name[p as usize] = number(0, pn);
+            version[p as usize] = number(1, pv);
             if manual(display) {
                 manuals[p as usize / 64] |= 1 << (p % 64);
             }
@@ -703,7 +714,9 @@ impl PackageNames {
         for (r, &i) in order.iter().enumerate() {
             renumber[i as usize] = r as u32;
         }
-        name.iter_mut().for_each(|n| *n = renumber[*n as usize]);
+        name.iter_mut()
+            .filter(|n| **n != NONE)
+            .for_each(|n| *n = renumber[*n as usize]);
         let mut numbers = std::mem::take(&mut known[0]);
         numbers
             .values_mut()
@@ -713,15 +726,15 @@ impl PackageNames {
             .map(|&i| std::mem::take(&mut names[i as usize]))
             .collect();
         let mut at = vec![0u32; count + 1];
-        for &i in &name {
+        for &i in name.iter().filter(|&&i| i != NONE) {
             at[i as usize + 1] += 1;
         }
         for i in 0..count {
             at[i + 1] += at[i];
         }
         let mut next = at.clone();
-        let mut paths = vec![0; n];
-        for (p, &i) in name.iter().enumerate() {
+        let mut paths = vec![0; at[count] as usize];
+        for (p, &i) in name.iter().enumerate().filter(|(_, i)| **i != NONE) {
             paths[next[i as usize] as usize] = p as u32;
             next[i as usize] += 1;
         }
@@ -977,10 +990,12 @@ impl Owners {
 /// what has no version on either side (a unit file, a wrapper, a script):
 /// each that came or went, or whose size changed by more than 8 KiB, as
 /// `nix store diff-closures` lists them.
-pub fn closure_changes(
+///
+/// Only what the two closures have is named: naming the whole store
+/// costs more than the comparing.
+pub fn pair_changes(
     snap: &Snapshot,
     marks: &mut Marks,
-    names: &PackageNames,
     old: u32,
     new: u32,
     skip: &BTreeSet<String>,
@@ -989,10 +1004,11 @@ pub fn closure_changes(
         Closure::new(snap, marks, old),
         Closure::new(snap, marks, new),
     );
-    changes_between(snap, names, &old, &new, skip)
+    let names = PackageNames::among(snap, old.paths.iter().chain(&new.paths).copied());
+    changes_between(snap, &names, &old, &new, skip)
 }
 
-/// `closure_changes`, from closures already walked. The two are compared
+/// `pair_changes`, from closures already walked. The two are compared
 /// first, and only the packages of paths on one side alone are named: a
 /// package none of whose paths differ is the same on both sides, but for
 /// a manual, named after a terminal description when its program isn't
@@ -2525,6 +2541,9 @@ mod tests {
                     let fast = changes_between(&snap, &names, a, b, &skip);
                     let slow = slow::changes_between(&snap, &names, a, b, &skip);
                     assert_eq!(fast, slow, "seed {seed}");
+                    // As compare names them: the two closures alone.
+                    let pair = pair_changes(&snap, &mut marks, a.target, b.target, &skip);
+                    assert_eq!(pair, fast, "seed {seed}");
                 }
                 said += fast.under.len() + fast.updated.len() + fast.rebuilt;
             }

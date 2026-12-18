@@ -150,14 +150,7 @@ pub(crate) fn dependencies(s: &crate::store::Snapshot, old: u32, new: u32, p: &m
         skip.insert("linux".into());
     }
     let mut marks = crate::graph::Marks::new(s.len());
-    let (all, rebuilt, bytes, bare) = crate::history::closure_changes(
-        s,
-        &mut marks,
-        &crate::history::PackageNames::new(s),
-        old,
-        new,
-        &skip,
-    );
+    let (all, rebuilt, bytes, bare) = crate::history::pair_changes(s, &mut marks, old, new, &skip);
     let (shared, packages, brought) = crate::history::fold(all, &skip);
     (p.rebuilt, p.rebuilt_bytes) = (rebuilt.len(), bytes);
     p.rebuilt_names = rebuilt;
