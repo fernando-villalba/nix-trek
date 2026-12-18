@@ -341,6 +341,30 @@ fn each_shape_keeps_to_its_meanings_colours() {
     }
 }
 
+/// A map's legend shows its colours as plain swatches, as help's do: `■`
+/// is the shape of a group of paths, so "■ kept" read as one.
+#[test]
+fn a_maps_legend_draws_its_colours_as_swatches() {
+    for tab in [Tab::Home, Tab::Space] {
+        let mut a = app_with(trek_core::fixture::loaded());
+        a.switch_tab(tab);
+        let mut term = Terminal::new(TestBackend::new(137, 41)).unwrap();
+        term.draw(|f| ui::draw(f, &mut a)).unwrap();
+        let text: String = term
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|c| c.symbol())
+            .collect();
+        assert!(
+            text.contains("█ kept  █ shared  █ garbage"),
+            "{tab:?}\n{text}"
+        );
+        assert!(!text.contains("■ kept"), "{tab:?}\n{text}");
+    }
+}
+
 /// Each colour of the legend its own, so none can be read as another: in a
 /// terminal of 256 colours too, where each is the palette's nearest.
 #[test]

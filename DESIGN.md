@@ -1972,7 +1972,9 @@ database or the nix command) and `db` (where the database is).
 **Shape says what a row is; colour says its state.** Never one colour
 tied to one shape: a yellow `●` is a shared path, a yellow `■` a shared
 group. The help splits the legend in two, symbols and colours, with
-colours shown as plain swatches so they don't suggest a shape. Both
+colours shown as plain swatches so they don't suggest a shape; the
+map's legend does the same, `█ kept  █ shared  █ garbage` (until
+2026-12-18 it drew `■`, the shape of a group of paths). Help's two
 halves are these two tables, in their order, and tests hold them
 together (`tui/symbols.rs`): the shapes below are the legend's, and every
 page of the fixtures draws each shape only in the colours its meaning

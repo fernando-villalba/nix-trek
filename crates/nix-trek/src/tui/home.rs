@@ -275,12 +275,13 @@ fn title_line(t: &Theme, title: &str, key: &str) -> Line<'static> {
     Line::from(v)
 }
 
-/// "■ kept  ■ shared  ■ garbage"; without colour, the fills the map
-/// draws them with: "▓ kept  ▒ shared  ░ garbage".
+/// "█ kept  █ shared  █ garbage": plain swatches, as help's are, since
+/// `■` is the shape of a group of paths; without colour, the fills the
+/// map draws them with: "▓ kept  ▒ shared  ░ garbage".
 fn legend(t: &Theme) -> Line<'static> {
     use super::treemap::State;
     let key = |s: Style, state: State| match t.color {
-        true => Span::styled("■ ", s),
+        true => Span::styled("█ ", s),
         false => Span::raw(format!("{} ", state.fill())),
     };
     let mut v = vec![Span::raw(" ")];
