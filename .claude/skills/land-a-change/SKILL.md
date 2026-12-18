@@ -26,7 +26,7 @@ alone.
 | piped output | `cli.rs`, the `plain` branch: tab-separated lines |
 | `--json` | `crates/trek-core/src/report.rs`; add fields freely, renaming or removing one means bumping `schema` |
 | the JSON contract | `docs/json.md`: every field and piped line kind |
-| why it is so | `DESIGN.md`, same commit, when a decision changes |
+| why it is so | `DESIGN.md`, same commit, written over what it replaces (no dates) |
 | what people read first | `README.md`, the help pages (`tui/help.rs`), the demo (see the `record-demo` skill) when what they show changed |
 
 Search before writing a helper: one for names, sizes, versions or

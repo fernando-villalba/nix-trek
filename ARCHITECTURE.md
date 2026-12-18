@@ -170,7 +170,7 @@ code, no layout. Must not write to the store.
 
 **Where decisions live.**
 - `DESIGN.md`: the product, the meaning of every size (section 3), the
-  design rules, budgets, and a dated decision log. Updated in the same
-  commit as the change.
+  design rules, budgets and the decisions, as they are now (git keeps
+  the history). Written over in the same commit as the change.
 - `docs/json.md`: the JSON contract, field by field.
 - `CLAUDE.md` and `.claude/skills/`: the workflows agents follow.

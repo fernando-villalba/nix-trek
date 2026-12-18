@@ -73,8 +73,10 @@ Order of work, because the engine decides and the faces lay out:
 3. **CLI**: text, piped lines, `--json`, `docs/json.md`.
 4. **App**: rows, keys, help page (`tui/help.rs`), the key bar
    (`tui/keys.rs`), the inspector where it applies.
-5. **DESIGN.md**: the decision and why, short and in present tense; add a
-   design rule only if it's new and general.
+5. **DESIGN.md**: the decision and why, short and in present tense,
+   written over what it replaces (no dates, no "until …"; a rejected
+   design as one clause of why); add a design rule only if it's new and
+   general.
 
 ## 4. Show it
 

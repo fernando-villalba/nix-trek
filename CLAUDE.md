@@ -6,8 +6,11 @@ building. `CONTRIBUTING.md` has the same rules for people.
 
 ## Files
 
-- `DESIGN.md`: the product, and why it is the way it is. Change it in the
-  same commit when a decision changes.
+- `DESIGN.md`: the product as it is now, and why. When a decision
+  changes, overwrite what it says, in the same commit: no dates, no "was
+  X until …", no progress notes (git keeps the history); a rejected
+  alternative stays only as one clause of why, so nobody proposes it
+  again.
 - `docs/json.md`: the JSON contract.
 - `ARCHITECTURE.md`: the ideas the code rests on and where each part
   lives. Read it before changing the engine; change it when one of

@@ -169,7 +169,8 @@ The rules that keep it that way:
   `switch-to-configuration boot` for the boot menu). Outside the store, a
   cleanup may only `rm` links into it that the user ticked.
 - **The performance budgets in DESIGN.md (section 11) are requirements.**
-- **Update DESIGN.md in the same commit** when a decision changes.
+- **Update DESIGN.md in the same commit** when a decision changes: say
+  how it is now, over what it was (git keeps the history).
 
 ## Commits
 
