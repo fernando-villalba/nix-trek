@@ -94,5 +94,8 @@ of work, so the next session starts from it.
   `switch-to-configuration boot` for the boot menu). Outside the store, a
   cleanup may also `rm` links into it that you ticked; nothing else.
 - Performance budgets in `DESIGN.md` are requirements, not goals.
+- If the right fix is blocked (a rule, a permission, a decision that is
+  the user's), stop and say what's blocked and why; never ship a
+  workaround in its place. Otherwise finish the whole job unasked.
 - Commit messages: `Area: imperative summary` (60 characters at most), a
   blank line, then what was wrong, why, what changed and how it was tested.
