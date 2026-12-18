@@ -688,7 +688,7 @@ pub fn roots_doc(l: &Loaded) -> RootsDoc {
             .map(|&i| l.roots[i].clone())
             .collect(),
         limits: limits(l),
-        commands: vec![commands::roots()],
+        commands: roots_commands(),
     }
 }
 
@@ -1754,8 +1754,18 @@ pub fn shared_doc(l: &Loaded, s: &crate::sharing::Sharing) -> SharedDoc {
         kept_together_paths: s.shared_paths,
         groups: (0..s.groups.len()).map(|g| group_doc(l, s, g)).collect(),
         limits: limits(l),
-        commands: vec![commands::shared_groups()],
+        commands: together_commands(),
     }
+}
+
+/// The Nix commands `roots` shows, in its JSON and its text alike.
+pub fn roots_commands() -> Vec<Shown> {
+    vec![commands::roots()]
+}
+
+/// The Nix commands `together` shows, in its JSON and its text alike.
+pub fn together_commands() -> Vec<Shown> {
+    vec![commands::shared_groups()]
 }
 
 #[cfg(test)]

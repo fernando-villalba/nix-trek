@@ -24,7 +24,6 @@ use app::Tab;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 
-
 #[test]
 fn what_a_package_brought_is_a_row_that_opens_to_list_them() {
     use app::Row;
@@ -5810,7 +5809,7 @@ mod odd_stores {
         let mut l = profile(&[1, 2]);
         l.system.is_root = true;
         let frames = walk("root", l);
-        assert!(frames.iter().any(|s| s.contains("root")));
+        assert!(frames.iter().any(|s| s.contains("running as root")));
     }
 }
 
@@ -5885,64 +5884,4 @@ fn a_snapshot_without_colour_keeps_bold_and_reverse() {
     let t = Theme::new(false, false);
     assert_eq!(escape(t.selected()), "\x1b[0;7m");
     assert_eq!(escape(t.muted()), "\x1b[0;2m");
-}
-
-/// Shape says what a thing is, colour its state (DESIGN.md's rule 4): on
-/// the why page, with every route or the shortest, each root's ◆ is
-/// painted as the list of roots paints it (`holder_style`). Until
-/// 2026-12-18 a root where every route meets was always green, the
-/// current generation too.
-#[test]
-fn why_pages_paint_every_root_mark_as_its_state() {
-    let mut a = app();
-    let d = a.data.clone().unwrap();
-    let t = Theme::new(true, true);
-    let mut want: Vec<(String, Option<ratatui::style::Color>)> = (0..d.analysis.holders.len())
-        .map(|i| {
-            let st = rows::holder_style(&t, &d, &d.analysis.holders[i]);
-            (trek_core::report::describe_holder(&d, i), st.fg)
-        })
-        .collect();
-    want.sort_by_key(|w| std::cmp::Reverse(w.0.len()));
-    let current = t.current().fg;
-    let mut seen_current = false;
-    for v in 0..d.snapshot.len() as u32 {
-        if d.analysis.mask[v as usize] == 0 {
-            continue;
-        }
-        for all in [false, true] {
-            a.push(app::View::Why(d.snapshot.base_name(v).to_string()));
-            if all {
-                press(&mut a, KeyCode::Char('a'));
-            }
-            let (w, h) = (130u16, 60u16);
-            let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
-            term.draw(|f| ui::draw(f, &mut a)).unwrap();
-            let buf = term.backend().buffer().clone();
-            for y in 0..h {
-                let line: String = (0..w).map(|x| buf[(x, y)].symbol().to_string()).collect();
-                let Some(at) = (0..w).find(|&x| buf[(x, y)].symbol() == "◆") else {
-                    continue;
-                };
-                let after = line.split_once("◆ ").unwrap().1;
-                let Some((desc, fg)) = want.iter().find(|(d, _)| after.starts_with(d.as_str()))
-                else {
-                    continue;
-                };
-                // The selected row is drawn reversed: its colours say
-                // where the cursor is, not the root's state.
-                if buf[(at, y)]
-                    .modifier
-                    .contains(ratatui::style::Modifier::REVERSED)
-                    || buf[(at, y)].bg != ratatui::style::Color::Reset
-                {
-                    continue;
-                }
-                assert_eq!(buf[(at, y)].fg, fg.unwrap(), "{desc}: {line}");
-                seen_current |= Some(buf[(at, y)].fg) == current;
-            }
-            a.back();
-        }
-    }
-    assert!(seen_current, "no current root was drawn");
 }

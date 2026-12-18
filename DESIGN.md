@@ -1916,11 +1916,12 @@ tied to one shape: a yellow `●` is a shared path, a yellow `■` a shared
 group. The help splits the legend in two, symbols and colours, with
 colours shown as plain swatches so they don't suggest a shape. Both
 halves are these two tables, in their order, and tests hold them
-together (`tui/tests/symbols.rs`): every page, each row selected in turn,
-draws only these shapes, in these colours (`▲` always in `warn`); one
-thing is drawn the same on every page; each kind of row starts with its
-shape; the CLI's text keeps to them too. Help's legend had no `accent`
-until those tests (2026-12-18).
+together (`tui/symbols.rs`): the shapes below are the legend's, and every
+page of the fixtures draws each shape only in the colours its meaning
+allows (`▲` always in `warn`), the legend's colours apart in 256
+colours too; the CLI's colour tests (in `cli.rs`) hold each `◆`, `●`
+and `■` in the text to the engine's state for it. Help's legend had no
+`accent` until those tests (2026-12-18).
 
 | glyph | kind | example |
 |---|---|---|
@@ -2337,7 +2338,8 @@ hang it, or put an escape on the terminal:
   around become `?`): a store path's name as the snapshot is made (Nix
   allows none in a real one), a root's target too, a package's commands,
   and the words an error quotes (`as_text` in main.rs, line by line).
-  Piped output stays raw bytes, as promised.
+  So does piped output and JSON, for those: what nix-trek reads them
+  from (a crafted `--db`, a root's target) is cleaned as it is read.
 - **No work that grows with the square of its input.** A source's
   flake.nix is read as Nix only in its first 4 KB (rnix takes seconds
   over some 64 KB and runs out of stack on thousands of `[`); copies of

@@ -327,3 +327,21 @@ fn the_legends_colours_stay_apart_in_256_colours() {
         assert_eq!(distinct.len(), colours.len(), "truecolor: {truecolor}");
     }
 }
+
+/// The legend's shapes are DESIGN.md's table of kinds, in its order.
+#[test]
+fn the_legends_shapes_are_design_mds() {
+    let design = include_str!("../../../../DESIGN.md");
+    let table = design
+        .split("| glyph | kind | example |")
+        .nth(1)
+        .expect("DESIGN.md's table of kinds");
+    let glyphs: Vec<String> = table
+        .lines()
+        .skip(2)
+        .take_while(|l| l.starts_with('|'))
+        .filter_map(|l| l.split('`').nth(1).map(str::to_string))
+        .collect();
+    let legend: Vec<String> = help::SHAPES.iter().map(|(s, _)| s.to_string()).collect();
+    assert_eq!(glyphs, legend);
+}

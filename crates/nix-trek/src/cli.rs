@@ -704,7 +704,9 @@ pub fn roots(l: &Loaded, p: &Painter, plain: bool) -> String {
     }
     let _ = writeln!(o);
     let _ = writeln!(o, "{}", p.paint(Token::Muted, "frees alone: what a cleanup could delete if that root's links were removed. Shared space is credited to no single root."));
-    let _ = writeln!(o, "{}", shown(p, &commands::roots()));
+    for c in report::roots_commands() {
+        let _ = writeln!(o, "{}", shown(p, &c));
+    }
     o
 }
 
@@ -2279,7 +2281,9 @@ pub fn together(l: &Loaded, sh: &Sharing, p: &Painter, plain: bool) -> String {
              as status counts shared."
         )
     );
-    let _ = writeln!(o, "{}", shown(p, &commands::shared_groups()));
+    for c in report::together_commands() {
+        let _ = writeln!(o, "{}", shown(p, &c));
+    }
     o
 }
 
@@ -3349,58 +3353,6 @@ mod tests {
         assert_eq!(m.matches('█').count(), 10, "{m}");
         assert!(m.starts_with(&painted.paint(Token::Live, "████")), "{m}");
     }
-
-    /// A root is painted in its state's colour on every line that names
-    /// it, as the app draws it: never green for the current generation or
-    /// for one that frees nothing alone.
-    #[test]
-    fn a_root_has_one_colour_on_every_line_that_names_it() {
-        let l = trek_core::fixture::loaded();
-        let p = Painter {
-            color: true,
-            truecolor: true,
-        };
-        let mut e = trek_core::explore::Explorer::new(&l.snapshot);
-        let (mut seen, mut painted) = (0, vec![]);
-        for v in 0..l.snapshot.len() as u32 {
-            let doc = report::why_doc(&l, &mut e, v, &[]).with_all_routes(&l);
-            let texts = [
-                why(&doc, &p, false),
-                impact(&l, v, &report::impact_doc(&l, v), &p, false),
-            ];
-            for h in &doc.kept_by {
-                let want = format!("{} {}", p.paint(holder_doc_token(h), "◆"), h.description);
-                for t in &texts {
-                    for line in t.lines() {
-                        let named = format!("◆\x1b[0m {}", h.description);
-                        let Some(at) = line.find(&named) else {
-                            continue;
-                        };
-                        let end = &line[at + named.len()..];
-                        // Not a longer name that starts the same.
-                        if end.starts_with(|c: char| c.is_alphanumeric()) {
-                            continue;
-                        }
-                        assert!(line.contains(&want), "{:?}\n{line:?}", h.description);
-                        seen += 1;
-                        painted.push(match holder_doc_token(h) {
-                            Token::Current => "current",
-                            Token::Muted => "muted",
-                            _ => "live",
-                        });
-                    }
-                }
-            }
-        }
-        // The fixture's current generation, and roots that free nothing
-        // alone, are named on most of them.
-        assert!(seen > 20, "{seen}");
-        assert!(
-            painted.contains(&"current") && painted.contains(&"muted"),
-            "{painted:?}"
-        );
-    }
-
     #[test]
     fn every_route_says_what_holds_it_with_paths_to_follow() {
         let l = trek_core::fixture::loaded();
@@ -4413,6 +4365,22 @@ mod tests {
                 .find(|t| unpainted(t).contains(&format!("■ {}", b.label)))
                 .unwrap_or_else(|| panic!("{}: {text}", b.label));
             assert!(line.contains(&p.paint(tok, "■")), "want {tok:?}: {line:?}");
+        }
+    }
+
+    /// `roots` says in its text the Nix commands its JSON carries.
+    #[test]
+    fn roots_text_shows_the_commands_its_json_has() {
+        let l = trek_core::fixture::loaded();
+        let p = Painter {
+            color: false,
+            truecolor: false,
+        };
+        let text = roots(&l, &p, false);
+        let doc = report::roots_doc(&l);
+        assert!(!doc.commands.is_empty());
+        for c in doc.commands.iter().filter_map(|c| c.command.as_deref()) {
+            assert!(text.contains(c), "{c} not in: {text}");
         }
     }
 }

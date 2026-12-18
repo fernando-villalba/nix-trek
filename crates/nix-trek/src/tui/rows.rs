@@ -1581,7 +1581,6 @@ pub(super) fn path_name<'a>(t: &Theme, d: &Loaded, p: u32) -> Vec<Span<'a>> {
     v
 }
 
-/// The colour for a path's state: garbage, shared between kinds, or kept by one.
 /// A note, muted; a mark it starts with keeps its meaning's colour, as
 /// the same mark has everywhere else: `▲` a warning, `✓` all is well, and
 /// the garbage path's `●` its state.
@@ -1603,6 +1602,7 @@ fn note_line<'a>(t: &Theme, n: &str, w: usize) -> Line<'a> {
     }
 }
 
+/// The colour for a path's state: garbage, shared between kinds, or kept by one.
 pub(super) fn state_style(t: &Theme, mask: u8) -> Style {
     if mask == 0 {
         t.garbage()

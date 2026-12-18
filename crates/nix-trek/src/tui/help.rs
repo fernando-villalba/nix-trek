@@ -640,8 +640,9 @@ fn key_line(t: &Theme, k: &str, v: &str) -> Line<'static> {
     ])
 }
 
-/// The shapes and what each is: DESIGN.md's, section 9 (a test holds the
-/// two together), and the only ones a page may draw for a kind of thing.
+/// The shapes and what each is: DESIGN.md's, section 9 (a test in
+/// tui/symbols.rs holds the two together), and the only ones a page may
+/// draw for a kind of thing.
 pub(super) const SHAPES: [(&str, &str); 7] = [
     ("◆", "a root: something that keeps paths alive"),
     ("●", "a store path"),
@@ -652,8 +653,8 @@ pub(super) const SHAPES: [(&str, &str); 7] = [
     ("▲", "something that needs your attention"),
 ];
 
-/// The colours, by DESIGN.md's token for each (section 9; a test holds
-/// the two together), and what each says. Without colour, the map's fill
+/// The colours, by DESIGN.md's token for each (section 9), and what each
+/// says. Without colour, the map's fill
 /// for the three it has one for.
 pub(super) fn colours(t: &Theme) -> [(&'static str, Color, &'static str, Option<State>); 7] {
     [
