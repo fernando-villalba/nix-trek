@@ -47,7 +47,7 @@ echo "store: $(ls /nix/store | wc -l) paths · $(echo "$roots" | wc -l) roots ·
 echo "$("$trek" --version) · $(uname -sm) · $(nproc 2>/dev/null || sysctl -n hw.ncpu) cores"
 
 # One line: the mean of `runs` runs after a warm-up, and peak memory
-# (hyperfine 2 measures it; older ones gave only the time).
+# (hyperfine 1.19 and later give it, as memory_usage_byte per run).
 run() {
     local label=$1 runs=$2
     shift 2
@@ -55,7 +55,7 @@ run() {
         --export-json "$out" "$(printf '%q ' "$@")" >/dev/null 2>&1
     "$jq" -r --arg l "$label" '.results[0] |
         (.summary.time_wall_clock.mean // .mean) as $s |
-        .summary.memory_peak_resident.max as $b |
+        (.summary.memory_peak_resident.max // (.memory_usage_byte // [] | max)) as $b |
         "  \($l + (" " * 52) | .[0:52]) \($s * 1000 | round) ms" +
         (if $b then "   \($b / 1048576 | round) MiB" else "" end)' "$out"
 }
