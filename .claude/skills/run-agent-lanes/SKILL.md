@@ -149,17 +149,20 @@ in that they may want back, and ideas no lane built, each in a sentence
 or two they can answer without reading code. Keep the rest (cross-file
 notes, skipped items) for the next wave.
 
-Clean up after, everything left over, not only this run's ("only this
-run's" left 16 branches, 3 worktrees and 2 stashes from earlier runs for a
-week):
+Clean up after: every agent leftover, not only this run's (leaving
+"those not from this run" kept 16 branches, 3 worktrees and 2 stashes for
+a week). But only agents' leftovers, and only what's provably on main:
 
-```sh
-git worktree list; git branch; git stash list
-git cherry main <branch> | grep -c '^+'   # 0: all of it is on main
-```
+- **Candidates**: worktrees under `.claude/worktrees/`, `worktree-agent-*`
+  branches, and branches a run's plan named. Anything else (the user's
+  branches, worktrees elsewhere) is listed to the user, never deleted.
+- **A worktree**: `git -C <it> status --porcelain` must be empty, or it
+  holds unsaved work: report it. Locked means in use: remove it
+  (`git worktree remove -f -f`) only when the agent that made it has
+  finished.
+- **A branch**: delete when `git cherry main <branch> | grep -c '^+'` is
+  0 (all of it is on main) and no worktree has it checked out.
+- **A stash**: drop when `git stash show -p stash@{n} | git apply -R
+  --check` passes on main (main has the change); else report it.
 
-Remove every worktree (`git worktree remove -f -f`; a locked one needs
-both), delete every branch and stash whose work is on main, then
-`git worktree prune`. One that holds work main lacks isn't deleted: say
-what it is (a line) to the user. Done means `git worktree list` and
-`git branch` show main alone.
+Then `git worktree prune`. Done means nothing left but what you reported.
