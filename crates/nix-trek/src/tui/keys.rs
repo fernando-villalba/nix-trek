@@ -328,15 +328,15 @@ pub fn page_keys(app: &App, width: u16, every: bool) -> Vec<Key> {
 
 /// The bar's keys: those that work now, as many as fit in `width`. The
 /// least important go first; help and quit stay. A wide key that went can
-/// make room for a narrower one that went before it.
+/// make room for a narrower one that went before it. There's no cap but
+/// the width: the bar promises every key that works on the row (README),
+/// so at 320 columns none is left out.
 pub fn bar(app: &App, width: u16) -> Vec<(&'static str, &'static str)> {
     let all: Vec<(&str, &str)> = page_keys(app, width, false)
         .into_iter()
         .filter(|k| k.now)
         .filter_map(|k| Some((k.key, k.bar?)))
         .collect();
-    // Only so many, or none of them gets read: `?` has the rest.
-    const MOST: usize = 10;
     use unicode_width::UnicodeWidthStr;
     let wide = |ks: &[(&str, &str)]| {
         ks.iter()
@@ -344,23 +344,24 @@ pub fn bar(app: &App, width: u16) -> Vec<(&'static str, &'static str)> {
             .sum::<usize>()
             + 1
     };
-    let fits = |ks: &[(&str, &str)]| ks.len() <= MOST && wide(ks) <= width as usize;
+    let fits = |ks: &[(&str, &str)]| wide(ks) <= width as usize;
     let mut keys = all.clone();
     let mut dropped = Vec::new();
-    // `d` matters most comparing generations, and once something is
-    // marked; on another page, comparing two paths is the first to make
-    // room.
+    // Showing and hiding panels go first: what's on screen says they're
+    // there. `d` matters most comparing generations, and once something
+    // is marked; on another page, comparing two paths makes room before
+    // sorting and search.
     let marked = app.is_picking();
     let generations = app.level().view == View::Generations;
-    let first = (!generations && !marked).then_some("d");
+    let early = !generations && !marked;
     let order = [
-        "y", "b", "u", "o", "m", "s", "i", "w", "c", "/", "f", "a", "d",
+        "y", "b", "u", "m", "i", "d", "o", "s", "w", "c", "/", "f", "a", "d",
     ];
-    for drop in first
-        .into_iter()
-        .chain(order)
-        .filter(|&k| !(marked && k == "d"))
-    {
+    for (i, drop) in order.into_iter().enumerate() {
+        // `d` is in the list twice: early, or last.
+        if drop == "d" && (i < 6) != early {
+            continue;
+        }
         if fits(&keys) {
             break;
         }

@@ -1227,6 +1227,12 @@ key, and what nix-trek can't see come last.
   or a generation") and those the bar had no room for. Reviewers found
   keys that worked but neither the bar nor help named (`m` at 100x30, `f`
   on installed).
+- **Only the width cuts the bar** (2026-12-18). A cap of ten keys hid `s`
+  on generations, and `d` and `o` on installed (and `s` once something
+  was marked), even at 320 columns. Now the widest bar has every key that
+  works on the row (a test holds it to that); narrower, `i` and `m` go
+  first (the panels on screen say they're there), then `d` off
+  generations, sorting, search, why, the commands, the filter.
 
 The sections below are the original sketches, kept for the parts still to
 come.

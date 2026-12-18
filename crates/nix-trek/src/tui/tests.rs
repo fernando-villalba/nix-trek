@@ -818,6 +818,44 @@ fn enter_isnt_offered_on_what_came_with_a_package_but_isnt_here() {
     }
 }
 
+/// The README: "the key bar shows only the keys that work on the selected
+/// row", so at the widest size it shows every one of them. `s` used to
+/// go on generations, and on installed `d` and `o` (and `s` once
+/// something was marked), to a cap of ten keys.
+#[test]
+fn the_widest_key_bar_shows_every_key_that_works() {
+    let check = |a: &App, what: &str| {
+        let bar = keys::bar(a, 320);
+        for k in keys::page_keys(a, 320, false) {
+            if k.now && k.bar.is_some() {
+                assert!(
+                    bar.iter().any(|(b, _)| *b == k.key),
+                    "{what}: {} {bar:?}",
+                    k.key
+                );
+            }
+        }
+        assert!(bar.iter().any(|(b, _)| *b == "s"), "{what}: {bar:?}");
+    };
+    for tab in Tab::ALL {
+        let mut a = app();
+        a.switch_tab(tab);
+        a.move_to(0);
+        check(&a, &format!("{tab:?}"));
+        press(&mut a, KeyCode::Down);
+        check(&a, &format!("{tab:?}, second row"));
+        if a.d_does().is_some() {
+            press(&mut a, KeyCode::Char('d'));
+            check(&a, &format!("{tab:?}, marked"));
+        }
+    }
+    // Narrow, search outlasts the panels' show and hide.
+    let mut a = app();
+    a.switch_tab(Tab::Installed);
+    let bar = keys::bar(&a, 100);
+    assert!(bar.iter().any(|(b, _)| *b == "s"), "{bar:?}");
+}
+
 #[test]
 fn the_key_bar_shows_only_keys_that_work_here() {
     let mut app = app();
@@ -892,7 +930,11 @@ fn the_key_bar_leaves_out_keys_that_would_stay_on_the_page() {
     let mut a = app();
     let narrow = render(&mut a, 60, 16);
     let said = narrow.lines().rev().find(|l| l.contains("move")).unwrap();
-    assert!(said.contains("i inspector"), "{said}");
+    // `s` goes before `c`, then comes back when `c` is gone.
+    assert!(
+        said.contains("s search") && !said.contains("c nix"),
+        "{said}"
+    );
     let mut a = cleanup_app();
     a.move_to(kept.unwrap());
     // No older generations: no a.
