@@ -221,6 +221,7 @@ argument can be a store path, a path inside one, a symlink into the store
   "frees_if_holders_removed_paths": 2582,
   "running_system": "uses",
   "estimate": true,
+  "estimate_note": "an estimate of what a cleanup frees: removing it from your NixOS config and rebuilding can differ",
   "commands": [
     {"command": "nix-store --query --roots /nix/store/f5gq…",
      "note": "old CLI: the new `nix` command has no equivalent",
@@ -262,7 +263,9 @@ while that system runs.
 `frees_if_holders_removed_*` is **GC impact only**: what gc could delete
 from the store as it is now. Removing a package from your configuration and
 rebuilding can differ, because something else in the new system may still
-use it. That's why `estimate` is `true`.
+use it. That's why `estimate` is `true`. `estimate_note` says so as the text
+does, worded for the machine: "your NixOS config", "your nix-darwin config",
+or, with neither, "your profile".
 
 Asked about by name, `impact`, `why`, `needs` and `closure` (and their
 `--build`) take the one meant (what's installed by that name, else the

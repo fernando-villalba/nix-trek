@@ -1050,23 +1050,27 @@ pub fn ways(
     };
     const LIST: &str = "the packages you have asked for. If your config has this list already, \
                         put only the name in it: Nix refuses a second one in the same file";
-    if sys.nixos || sys.os == "macos" {
-        let (group, what) = match sys.nixos {
-            true => (
-                "in your NixOS config, for everyone",
-                match rebuild {
-                    Some(r) => format!("Put this in your config, then: {r}"),
-                    None => "Put this in your config, then rebuild.".into(),
-                },
+    // Only where there's a system config: a Mac without nix-darwin has none.
+    use crate::system::Machine;
+    let machine = sys.machine();
+    let system = match machine {
+        Machine::NixOs => Some((
+            "in your NixOS config, for everyone",
+            match rebuild {
+                Some(r) => format!("Put this in your config, then: {r}"),
+                None => "Put this in your config, then rebuild.".into(),
+            },
+        )),
+        Machine::NixDarwin => Some((
+            "in your nix-darwin config, for everyone",
+            format!(
+                "Put this in your nix-darwin config, then: {}",
+                sudo(sys, "darwin-rebuild switch")
             ),
-            false => (
-                "in your nix-darwin config, if you use that",
-                format!(
-                    "Put this in your nix-darwin config, then: {}",
-                    sudo(sys, "darwin-rebuild switch")
-                ),
-            ),
-        };
+        )),
+        Machine::Other => None,
+    };
+    if let Some((group, what)) = system {
         config(group, "environment.systemPackages", &what, LIST);
     }
     // Home Manager can be a part of the system's config, and then it's
@@ -1079,7 +1083,7 @@ pub fn ways(
         (true, None) => "Put this in your Home Manager config, then: home-manager switch. If \
                          Home Manager is part of your NixOS config, rebuild instead."
             .into(),
-        (false, _) if sys.os == "macos" => format!(
+        (false, _) if machine == Machine::NixDarwin => format!(
             "Put this in your Home Manager config, then: home-manager switch. If Home Manager \
              is part of your nix-darwin config: {}",
             sudo(sys, "darwin-rebuild switch")
@@ -2506,6 +2510,24 @@ mod tests {
                 "home.packages = [ pkgs.ripgrep ];",
             ]
         );
+        // A system config only where there is one: a Mac without
+        // nix-darwin has none, so it isn't offered there.
+        let mut mac = s.clone();
+        (mac.os, mac.nixos, mac.current_system) =
+            ("macos".into(), false, Some("/nix/store/x".into()));
+        let groups = |s: &System| -> Vec<String> {
+            ways(s, &get("ripgrep"), None, None)
+                .into_iter()
+                .map(|w| w.group.to_string())
+                .collect()
+        };
+        assert!(groups(&mac).contains(&"in your nix-darwin config, for everyone".to_string()));
+        mac.current_system = None;
+        let plain = groups(&mac);
+        assert!(!plain.iter().any(|g| g.contains("nix-darwin")), "{plain:?}");
+        let home = ways(&mac, &get("ripgrep"), None, None);
+        let home = &home.last().unwrap().shown.what;
+        assert!(!home.contains("nix-darwin"), "{home}");
         // Home Manager in the NixOS config is applied by its rebuild.
         let home = ways(&s, &get("ripgrep"), None, Some("sudo nixos-rebuild switch"));
         let home = &home.last().unwrap().shown.what;

@@ -566,6 +566,50 @@ pub(crate) fn effective_uid() -> u32 {
     unsafe { libc::geteuid() }
 }
 
+/// What kind of Nix machine this is, for the words that differ by it:
+/// whose config, and what rebuilds it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Machine {
+    NixOs,
+    /// A Mac whose system nix-darwin builds: it links /run/current-system.
+    NixDarwin,
+    /// Nix on another system: profiles, no system config.
+    Other,
+}
+
+impl Machine {
+    pub fn of(nixos: bool, os: &str, current_system: bool) -> Machine {
+        match (nixos, os, current_system) {
+            (true, ..) => Machine::NixOs,
+            (false, "macos", true) => Machine::NixDarwin,
+            _ => Machine::Other,
+        }
+    }
+
+    /// This one, from two files: for words wanted before anything is read
+    /// (`--help`).
+    pub fn here() -> Machine {
+        let current = Path::new("/run/current-system").exists();
+        Machine::of(is_nixos(), std::env::consts::OS, current)
+    }
+
+    /// "your NixOS config", "your nix-darwin config"; `None` where the
+    /// system has no config of its own.
+    pub fn config(self) -> Option<&'static str> {
+        match self {
+            Machine::NixOs => Some("your NixOS config"),
+            Machine::NixDarwin => Some("your nix-darwin config"),
+            Machine::Other => None,
+        }
+    }
+}
+
+impl System {
+    pub fn machine(&self) -> Machine {
+        Machine::of(self.nixos, &self.os, self.current_system.is_some())
+    }
+}
+
 /// Whether this machine runs NixOS: it marks itself with `/etc/NIXOS`.
 pub fn is_nixos() -> bool {
     Path::new("/etc/NIXOS").exists()
@@ -596,6 +640,16 @@ fn optimised(links: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_machine_is_nixos_nix_darwin_or_neither() {
+        assert_eq!(Machine::of(true, "linux", true), Machine::NixOs);
+        assert_eq!(Machine::of(false, "macos", true), Machine::NixDarwin);
+        assert_eq!(Machine::of(false, "macos", false), Machine::Other);
+        assert_eq!(Machine::of(false, "linux", false), Machine::Other);
+        assert_eq!(Machine::Other.config(), None);
+        assert_eq!(Machine::NixDarwin.config(), Some("your nix-darwin config"));
+    }
 
     #[test]
     fn once_nix_doesnt_answer_the_probe_asks_no_more() {

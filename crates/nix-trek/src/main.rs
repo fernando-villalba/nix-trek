@@ -85,6 +85,25 @@ Output is coloured on a terminal and plain when piped: tab-separated, raw bytes,
 nix-trek only reads, except for `cleanup` (and `x` in the app), which shows the Nix commands
 it will run and asks first. It never writes to the store or its database itself.";
 
+/// `HELP`, worded for the machine: it is written for NixOS, and elsewhere
+/// there's no NixOS config for `installed` to read, and `config` says
+/// it's NixOS's alone, as `preview` does.
+fn help(m: trek_core::system::Machine) -> String {
+    use trek_core::system::Machine;
+    match m {
+        Machine::NixOs => HELP.to_string(),
+        Machine::NixDarwin | Machine::Other => HELP
+            .replace(
+                ", and who asked for it (reads your NixOS config)",
+                ", and who asked for it",
+            )
+            .replace(
+                "what each file of your NixOS config sets",
+                "what each file of a NixOS config sets (NixOS)",
+            ),
+    }
+}
+
 /// The commands, as `HELP` lists them.
 const COMMANDS: [&str; 15] = [
     "status",
@@ -689,7 +708,7 @@ fn main() -> ExitCode {
     // Neither needs a setting, so a bad one mustn't hide them.
     match args.cmd {
         Cmd::Help => {
-            say(&format!("{HELP}\n"));
+            say(&format!("{}\n", help(trek_core::system::Machine::here())));
             return ExitCode::SUCCESS;
         }
         Cmd::Version => {
@@ -1706,6 +1725,25 @@ mod tests {
     #[test]
     fn the_help_names_the_schema_there_is() {
         assert!(HELP.contains(&format!("(schema {})", report::SCHEMA)));
+    }
+
+    /// Off NixOS, the help doesn't say a NixOS config is read, or that
+    /// you have one.
+    #[test]
+    fn the_help_is_worded_for_the_machine() {
+        use trek_core::system::Machine;
+        assert_eq!(help(Machine::NixOs), HELP);
+        for m in [Machine::NixDarwin, Machine::Other] {
+            let h = help(m);
+            assert!(!h.contains("your NixOS config sets"), "{h}");
+            assert!(!h.contains("(reads your NixOS config)"), "{h}");
+            let installed = h
+                .lines()
+                .find(|l| l.starts_with("  nix-trek installed"))
+                .unwrap();
+            assert!(installed.ends_with("who asked for it"), "{installed}");
+            assert_eq!(h.lines().count(), HELP.lines().count());
+        }
     }
 
     #[test]

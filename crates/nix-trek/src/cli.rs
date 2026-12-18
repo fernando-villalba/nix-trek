@@ -2449,7 +2449,7 @@ pub fn impact(l: &Loaded, id: u32, d: &report::ImpactDoc, p: &Painter, plain: bo
                     )
                 );
             }
-            let _ = writeln!(o, "{}", p.paint(Token::Muted, "an estimate of what a cleanup frees: removing it from your configuration and rebuilding can differ"));
+            let _ = writeln!(o, "{}", p.paint(Token::Muted, &d.estimate_note));
         }
     }
     if !d.direct_users.is_empty() {

@@ -746,7 +746,20 @@ pub struct ImpactDoc {
     /// configuration and rebuilding can differ: something else in the new
     /// system may still use it.
     pub estimate: bool,
+    /// What the estimate can't promise, in words for this machine
+    /// (`estimate_note`).
+    pub estimate_note: String,
     pub commands: Vec<Shown>,
+}
+
+/// Under what a cleanup would free, what it can't promise, worded for the
+/// machine: a system config where there is one, else the profile.
+pub fn estimate_note(m: crate::system::Machine) -> String {
+    let undo = match m.config() {
+        Some(config) => format!("removing it from {config} and rebuilding"),
+        None => "removing it from your profile".into(),
+    };
+    format!("an estimate of what a cleanup frees: {undo} can differ")
 }
 
 /// How a path got here.
@@ -800,6 +813,7 @@ pub fn impact_doc(l: &Loaded, path: u32) -> ImpactDoc {
         frees_if_holders_removed_paths: i.frees_paths,
         running_system: in_use_now(l, path, &i.held_by),
         estimate: true,
+        estimate_note: estimate_note(l.system.machine()),
         commands: vec![
             commands::roots_of(&full),
             commands::referrers(&full),
@@ -1810,6 +1824,29 @@ pub fn together_commands() -> Vec<Shown> {
 #[cfg(test)]
 mod shared_tests {
     use super::*;
+
+    /// Impact's caveat names the machine's own config, or the profile
+    /// where there's none: no NixOS words on a plain Mac.
+    #[test]
+    fn the_estimate_is_worded_for_the_machine() {
+        use crate::system::Machine;
+        let note = estimate_note(Machine::NixOs);
+        assert!(note.ends_with("removing it from your NixOS config and rebuilding can differ"));
+        let note = estimate_note(Machine::NixDarwin);
+        assert!(
+            note.contains("your nix-darwin config and rebuilding"),
+            "{note}"
+        );
+        let note = estimate_note(Machine::Other);
+        assert!(
+            note.ends_with("removing it from your profile can differ"),
+            "{note}"
+        );
+        let mut l = crate::fixture::loaded();
+        (l.system.nixos, l.system.os, l.system.current_system) = (false, "macos".into(), None);
+        let id = l.snapshot.lookup(&l.snapshot.full_path(0)).unwrap();
+        assert_eq!(impact_doc(&l, id).estimate_note, note);
+    }
 
     #[test]
     fn the_why_page_is_laid_out_by_the_engine() {

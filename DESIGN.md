@@ -2146,6 +2146,14 @@ work from day one for everything that isn't NixOS-specific.
 
 A view never shows an empty NixOS-only panel on a Mac. It just isn't there.
 
+Words follow the machine too (2026-12-18). The engine knows which it is
+(`system::Machine`: NixOS, nix-darwin, which links /run/current-system on
+a Mac, or neither) and words for it: `impact`'s caveat says "removing it
+from your NixOS config", "your nix-darwin config" or, with neither, "your
+profile"; the ways to install offer a system config only where there is
+one; `--help` says `installed` reads a NixOS config, and `config` is
+yours, only on NixOS.
+
 On a Mac Nix finds what's in use with lsof: open files, not a process's
 environment, so what an open `nix shell` or `nix develop` only has on its
 PATH is garbage to it. The cleanup page and question, the help and the
