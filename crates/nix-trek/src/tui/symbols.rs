@@ -190,6 +190,30 @@ fn a_generations_card_draws_it_as_its_row_does() {
     );
 }
 
+/// A generation is a `◉` wherever a page names it, among the roots, on a
+/// why or an impact as on its own page; every other root a `◆`. Until
+/// 2026-12-18 it was a `◆` everywhere but its page.
+#[test]
+fn a_generation_is_drawn_as_one_on_every_page() {
+    let t = Theme::new(true, true);
+    let all = every_page();
+    let named = |m: &&Mark| m.words.contains(", generation ");
+    let gens: Vec<&Mark> = all.iter().filter(named).collect();
+    for m in &gens {
+        assert_eq!(m.glyph, '◉', "{m:?}");
+    }
+    // Reached off its page too, where it is green as a kept root is.
+    assert!(gens.iter().any(|m| m.fg == t.live), "{gens:?}");
+    let others = ["build result ", "dev shell ", "Nix cache "];
+    let roots: Vec<&Mark> = (all.iter())
+        .filter(|m| others.iter().any(|o| m.words.starts_with(o)))
+        .collect();
+    assert!(!roots.is_empty());
+    for m in roots {
+        assert_eq!(m.glyph, '◆', "{m:?}");
+    }
+}
+
 /// The fixtures the walk goes through: generations, profiles, results,
 /// running programs, garbage, shared paths, recipes.
 fn fixtures() -> Vec<fn() -> trek_core::load::Loaded> {
@@ -272,19 +296,20 @@ pub(super) fn every_page() -> Vec<Mark> {
 }
 
 /// Each shape in only the colours its meaning allows (DESIGN.md's
-/// "Visual language"): a root is kept, current, or frees nothing alone; a
-/// store path and a group of paths are kept, shared or garbage; a package
-/// that isn't here, and a generation not in use, are grey; next is new;
-/// a warning is a warning. On every page the walk reaches.
+/// "Visual language"): a root is kept or frees nothing alone, and a
+/// generation (a root too) also current, or on its own page grey when not
+/// in use; a store path and a group of paths are kept, shared or garbage;
+/// a package that isn't here is grey; next is new; a warning is a warning.
+/// On every page the walk reaches.
 #[test]
 fn each_shape_keeps_to_its_meanings_colours() {
     let t = Theme::new(true, true);
     let allowed = |g: char| -> Vec<Color> {
         match g {
-            '◆' => vec![t.live, t.current, t.muted],
+            '◆' => vec![t.live, t.muted],
             '●' | '■' => vec![t.live, t.shared, t.garbage],
             '○' => vec![t.muted],
-            '◉' => vec![t.current, t.muted],
+            '◉' => vec![t.live, t.current, t.muted],
             '◌' => vec![t.accent],
             '▲' => vec![t.warn],
             _ => vec![],
@@ -298,14 +323,14 @@ fn each_shape_keeps_to_its_meanings_colours() {
         }
     }
     // The walk reaches most of what's allowed: kept, shared and garbage
-    // paths; current, kept and idle roots; both kinds of generation.
+    // paths; kept and idle roots; current, kept and idle generations.
     for want in [
         ('●', t.live),
         ('●', t.shared),
         ('●', t.garbage),
         ('◆', t.live),
-        ('◆', t.current),
         ('◆', t.muted),
+        ('◉', t.live),
         ('◉', t.current),
         ('◉', t.muted),
         ('■', t.shared),

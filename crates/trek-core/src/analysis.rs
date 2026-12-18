@@ -380,6 +380,11 @@ impl Holder {
     pub fn is(&self, c: Category) -> bool {
         self.category == c
     }
+
+    /// The shape it is drawn with: a generation's `◉` or a root's `◆`.
+    pub fn shape(&self, roots: &[Root]) -> crate::roots::Shape {
+        crate::roots::Shape::of(self.roots.iter().map(|&r| &roots[r]))
+    }
 }
 
 /// What keeps one store path alive, and what removing those holders frees.

@@ -401,6 +401,18 @@ pub(super) fn kept_by(mask: u8, cw: usize) -> String {
     all
 }
 
+/// A root's mark, as the engine shapes it: `◉` for a generation, `◆` for
+/// any other root; in its `holder_style`.
+pub(super) fn holder_mark(t: &Theme, d: &Loaded, h: &Holder) -> (&'static str, Style) {
+    (h.shape(&d.roots).mark(), holder_style(t, d, h))
+}
+
+/// A root's mark in a list, indented: "  ◉ " or "  ◆ ".
+fn mark_span(t: &Theme, d: &Loaded, h: &Holder) -> Span<'static> {
+    let (mark, style) = holder_mark(t, d, h);
+    Span::styled(format!("  {mark} "), style)
+}
+
 pub(super) fn holder_style(t: &Theme, d: &Loaded, h: &Holder) -> Style {
     if h.roots.iter().any(|&r| d.roots[r].current) {
         t.current()
@@ -1321,14 +1333,14 @@ fn bucket_row<'a>(cx: &RowCtx<'a>, b: &Bucket) -> Line<'a> {
 /// A why page's root under its kind's word, as the inspector lists them.
 fn kind_row<'a>(cx: &RowCtx<'a>, k: &crate::tui::app::KindRow) -> Line<'a> {
     let RowCtx { t, d, w, .. } = *cx;
-    let style = holder_style(t, d, &d.analysis.holders[k.holder]);
+    let (mark, style) = holder_mark(t, d, &d.analysis.holders[k.holder]);
     let word = k.word.map_or("", |c| c.short());
-    // "  ", the word, "◆ ", and what columns() keeps free.
+    // "  ", the word, its mark and a space, and what columns() keeps free.
     let room = w.saturating_sub(k.pad + 5);
     let desc = root_words(&report::describe_holder(d, k.holder), room);
     let left = vec![
         Span::styled(format!("  {word:<pad$}", pad = k.pad), t.muted()),
-        Span::styled("◆ ", style),
+        Span::styled(format!("{mark} "), style),
         Span::raw(desc),
     ];
     columns(left, vec![], w)
@@ -1376,7 +1388,7 @@ fn holder_row<'a>(cx: &RowCtx<'a>, i: &usize) -> Line<'a> {
     };
     let room = room.saturating_sub(4);
     let desc = root_words(&report::describe_holder(d, *i), room);
-    let left = vec![Span::styled("  ◆ ", style), Span::raw(desc)];
+    let left = vec![mark_span(t, d, h), Span::raw(desc)];
     if matches!(view, View::Why(_)) {
         return columns(left, right, w);
     }
@@ -1450,9 +1462,9 @@ fn step_row<'a>(cx: &RowCtx<'a>, p: &u32, from: &u32, depth: usize) -> Line<'a> 
     let s = &d.snapshot;
     let holder = (p == from).then(|| report::root_at(d, *p)).flatten();
     let left = match holder {
-        // "  ◆ ", and the size's column with what columns() keeps free.
+        // The mark's "  ◆ ", and the size's column with what columns() keeps free.
         Some(i) => vec![
-            Span::styled("  ◆ ", holder_style(t, d, &a.holders[i])),
+            mark_span(t, d, &a.holders[i]),
             Span::raw(root_words(
                 &report::describe_holder(d, i),
                 w.saturating_sub(4 + 9 + 2 + 1),
@@ -1500,7 +1512,7 @@ fn held_by_row<'a>(cx: &RowCtx<'a>, h: &trek_core::routes::HeldBy) -> Line<'a> {
     let width = n.chars().count().max(10);
     let left = match report::root_at(d, p) {
         Some(i) => vec![
-            Span::styled("  ◆ ", holder_style(t, d, &d.analysis.holders[i])),
+            mark_span(t, d, &d.analysis.holders[i]),
             Span::raw(root_words(
                 &report::describe_holder(d, i),
                 w.saturating_sub(4 + width + 2 + 1),

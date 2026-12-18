@@ -440,6 +440,13 @@ pub struct RootsDoc {
     pub commands: Vec<Shown>,
 }
 
+impl HolderDoc {
+    /// The shape it is drawn with: a generation's `◉` or a root's `◆`.
+    pub fn shape(&self) -> crate::roots::Shape {
+        crate::roots::Shape::of(&self.links)
+    }
+}
+
 pub fn holder_doc(l: &Loaded, i: usize) -> HolderDoc {
     let h = &l.analysis.holders[i];
     let links: Vec<Root> = h.roots.iter().map(|&r| l.roots[r].clone()).collect();

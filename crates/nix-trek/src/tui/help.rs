@@ -651,7 +651,7 @@ pub(super) const SHAPES: [(&str, &str); 7] = [
     ("◆", "a root: something that keeps paths alive"),
     ("●", "a store path"),
     ("○", "a package that isn't in your store"),
-    ("◉", "a generation"),
+    ("◉", "a generation: a root a profile keeps"),
     ("◌", "a generation that isn't there yet: next"),
     ("■", "a group of paths"),
     ("▲", "something that needs your attention"),

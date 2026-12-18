@@ -13,7 +13,7 @@ use trek_core::format::{ago, bytes, count, cut_words, ellipsize, plural};
 use trek_core::load::Loaded;
 use trek_core::rebuild::{Piece, PieceKind, What};
 use trek_core::report::{self, Limit, Warning};
-use trek_core::roots::Category;
+use trek_core::roots::{Category, Shape};
 use trek_core::sharing::Sharing;
 use trek_core::update::{Kind, Outcome};
 use unicode_width::UnicodeWidthStr;
@@ -672,7 +672,7 @@ pub fn roots(l: &Loaded, p: &Painter, plain: bool) -> String {
                 rpad(&bytes(h.frees_alone_bytes), 11),
                 rpad(&bytes(h.closure_bytes), 9),
                 rpad(&bytes(h.shares_bytes), 11),
-                p.paint(tok, "◆"),
+                p.paint(tok, h.shape(&l.roots).mark()),
                 desc,
                 recipes,
                 note
@@ -2408,7 +2408,7 @@ pub fn impact(l: &Loaded, id: u32, d: &report::ImpactDoc, p: &Painter, plain: bo
             let _ = writeln!(
                 o,
                 "  {} {}",
-                p.paint(holder_doc_token(h), "◆"),
+                p.paint(holder_doc_token(h), h.shape().mark()),
                 h.description
             );
         }
@@ -2483,8 +2483,8 @@ fn users_heading(o: &mut String, p: &Painter, n: usize, note: Option<String>) {
     }
 }
 
-/// A root's `◆`, in the app's colours (its `holder_style`): blue for the
-/// current generation, grey for one that frees nothing alone as another
+/// A root's mark (`◉` for a generation, `◆` for any other root), in the
+/// app's colours (its `holder_style`): blue for the current generation, grey for one that frees nothing alone as another
 /// root keeps it too, green for the rest. The same root, the same colour,
 /// on every line and in every command.
 fn holder_token(current: bool, held_elsewhere: bool) -> Token {
@@ -2645,7 +2645,7 @@ pub fn why(d: &report::WhyDoc, p: &Painter, plain: bool) -> String {
             let _ = writeln!(
                 o,
                 "  {} {}",
-                p.paint(holder_doc_token(h), "◆"),
+                p.paint(holder_doc_token(h), h.shape().mark()),
                 h.description
             );
         };
@@ -2675,7 +2675,7 @@ pub fn why(d: &report::WhyDoc, p: &Painter, plain: bool) -> String {
                         o,
                         "  {}  {} {}",
                         p.paint(Token::Muted, format!("{word:<label$}")),
-                        p.paint(holder_doc_token(h), "◆"),
+                        p.paint(holder_doc_token(h), h.shape().mark()),
                         h.description,
                     );
                 }
@@ -2693,7 +2693,7 @@ pub fn why(d: &report::WhyDoc, p: &Painter, plain: bool) -> String {
                 let _ = writeln!(
                     o,
                     "  {} {}{}",
-                    p.paint(holder_doc_token(h), "◆"),
+                    p.paint(holder_doc_token(h), h.shape().mark()),
                     h.description,
                     at(r)
                 );
@@ -2742,7 +2742,8 @@ pub fn why(d: &report::WhyDoc, p: &Painter, plain: bool) -> String {
                     let mark = match &h.root {
                         Some(r) => {
                             let doc = d.kept_by.iter().find(|k| &k.description == r);
-                            p.paint(doc.map_or(Token::Live, holder_doc_token), "◆")
+                            let mark = doc.map_or(Shape::Root, |h| h.shape()).mark();
+                            p.paint(doc.map_or(Token::Live, holder_doc_token), mark)
                         }
                         None => p.paint(state_token(&h.kept_by), "●"),
                     };
@@ -3443,7 +3444,8 @@ mod tests {
         assert!(t.contains(&a.held_heading.to_uppercase()), "{t}");
         // The root is named, as the shortest route names it.
         let from = doc.route_from.as_ref().unwrap();
-        assert!(t.contains(&format!("◆ {}", from.description)), "{t}");
+        let mark = from.shape().mark();
+        assert!(t.contains(&format!("{mark} {}", from.description)), "{t}");
         assert!(t.contains(&format!("⋮ {}", a.via)), "{t}");
         // Each holder's line ends with its store path, to go up a step.
         for h in &a.held_by {
@@ -4329,11 +4331,13 @@ mod tests {
     }
 
     /// Shape says what a thing is, colour its state (DESIGN.md's rule 4):
-    /// every root's ◆ the text prints, on every page that lists roots, is
-    /// painted as the engine says that root is (the current generation
-    /// blue, one that frees nothing alone dim, the rest green), as the
-    /// app's `holder_style` paints it. Until 2026-12-18 the route's root,
-    /// the root a path is itself and impact's list were always green.
+    /// every root the text prints, on every page that lists roots, is a
+    /// `◉` when it is a generation and a `◆` when not, as the engine
+    /// shapes it, painted as the engine says that root is (the current
+    /// generation blue, one that frees nothing alone dim, the rest green),
+    /// as the app's `holder_style` paints it. Until 2026-12-18 the route's
+    /// root, the root a path is itself and impact's list were always
+    /// green, and a generation was a `◆` here but a `◉` on its page.
     #[test]
     fn every_root_mark_is_painted_as_its_state() {
         let l = trek_core::fixture::loaded();
@@ -4344,7 +4348,7 @@ mod tests {
         let a = &l.analysis;
         // Each root's words and its colour, from the engine; longest
         // first, so "generation 1" doesn't match "generation 12".
-        let mut want: Vec<(String, Token)> = (0..a.holders.len())
+        let mut want: Vec<(String, Token, &str)> = (0..a.holders.len())
             .map(|i| {
                 let h = &a.holders[i];
                 let tok = match (
@@ -4355,24 +4359,28 @@ mod tests {
                     (false, true) => Token::Muted,
                     (false, false) => Token::Live,
                 };
-                (report::describe_holder(&l, i), tok)
+                let mark = h.shape(&l.roots).mark();
+                (report::describe_holder(&l, i), tok, mark)
             })
             .collect();
         want.sort_by_key(|w| std::cmp::Reverse(w.0.len()));
         let mut seen = std::collections::HashSet::new();
         let mut check = |text: &str| {
-            for line in text.lines().filter(|l| l.contains('◆')) {
+            for line in text.lines().filter(|l| l.contains('◆') || l.contains('◉')) {
                 let plain = unpainted(line);
-                let after = plain.split_once("◆ ").unwrap().1;
-                let (desc, tok) = want
+                let (_, after) = (plain.split_once("◆ "))
+                    .or_else(|| plain.split_once("◉ "))
+                    .unwrap();
+                let (desc, tok, mark) = want
                     .iter()
-                    .find(|(d, _)| after.starts_with(d.as_str()))
+                    .find(|(d, ..)| after.starts_with(d.as_str()))
                     .unwrap_or_else(|| panic!("no root is {after:?}"));
                 assert!(
-                    line.contains(&p.paint(*tok, "◆")),
-                    "{desc}: want {tok:?} in {line:?}"
+                    line.contains(&p.paint(*tok, *mark)),
+                    "{desc}: want {mark} in {tok:?} in {line:?}"
                 );
                 seen.insert(format!("{tok:?}"));
+                seen.insert(mark.to_string());
             }
         };
         check(&roots(&l, &p, false));
@@ -4386,8 +4394,8 @@ mod tests {
             check(&why(&report::why_doc(&l, &mut e, v, &[]), &p, false));
             check(&impact(&l, v, &report::impact_doc(&l, v), &p, false));
         }
-        // The fixture has all three, so each was checked.
-        for t in ["Current", "Muted", "Live"] {
+        // The fixture has all three, and both shapes, so each was checked.
+        for t in ["Current", "Muted", "Live", "◆", "◉"] {
             assert!(seen.contains(t), "no {t} root in the fixture");
         }
     }

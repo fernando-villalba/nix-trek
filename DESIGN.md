@@ -168,8 +168,8 @@ yellow here).
 
 ```
  ROOT                               ▓ alone ░ shared  frees alone  with deps
- ◆ system, generation 6 (current)   ▓░░░░░░░              8.5 MiB    1.1 GiB
- ◆ your profile, generation 6       ▓                     1.7 MiB   74.7 MiB
+ ◉ system, generation 6 (current)   ▓░░░░░░░              8.5 MiB    1.1 GiB
+ ◉ your profile, generation 6       ▓                     1.7 MiB   74.7 MiB
 
  kept together, by which roots   ❯ kept with the selected root  paths  size
  ❯ ■ system 1–4, 6 + running programs (80 paths)               134    351 MiB
@@ -558,7 +558,7 @@ lines, read like a wall of text, and pushed the generations down. Now:
   path's roots are listed by kind under the column's own words, in the
   inspector, the why page and `nix-trek why`:
   ```
-  profiles  ◆ your bench, generation 2 (current profile)
+  profiles  ◉ your bench, generation 2 (current profile)
   builds    ◆ build result ~/trek-roots/huge-system
   running   ◆ vhs-0.10.0 (in use)
   ```
@@ -1606,13 +1606,13 @@ page rather than an Inspector tab:
 ```
  WHY IS zlib-1.3.2 HERE
    kept alive by 31 roots
-   ◆ system, generation 6 (current)                        frees 8.6 MiB
+   ◉ system, generation 6 (current)                        frees 8.6 MiB
    ◆ dev shell ~/seed/projects/webapp/.direnv/…           frees 45.2 MiB
      … every one of the 31, listed
      a root points at it directly: zlib-1.3.2 (in use)
 
    shortest route from a root
-   ◆ system, generation 6 (current)                             15.7 KiB
+   ◉ system, generation 6 (current)                             15.7 KiB
      └ systemd-258.7                                             69.4 MiB
        └ zlib-1.3.2                                               144 KiB
 
@@ -1637,7 +1637,7 @@ instead, as a staircase from the root it counts from (the shortest
 route's; a page with many roots must say which):
 
     all 10 routes from the root pass through system-path
-    ◆ your bench, generation 2 (current profile)
+    ◉ your bench, generation 2 (current profile)
       ⋮ 10 routes, through the 7 paths below
       └ system-path
         └ texlive-2025-env
@@ -1949,19 +1949,28 @@ halves are these two tables, in their order, and tests hold them
 together (`tui/symbols.rs`): the shapes below are the legend's, and every
 page of the fixtures draws each shape only in the colours its meaning
 allows (`▲` always in `warn`), the legend's colours apart in 256
-colours too; the CLI's colour tests (in `cli.rs`) hold each `◆`, `●`
+colours too; the CLI's colour tests (in `cli.rs`) hold each `◆`, `◉`, `●`
 and `■` in the text to the engine's state for it. Help's legend had no
 `accent` until those tests (2026-12-18).
 
 | glyph | kind | example |
 |---|---|---|
-| `◆` | GC root | `profile-7-link`, `./result` |
+| `◆` | GC root, any but a generation | `./result`, a dev shell, a running program |
 | `●` | store path (later: package) | `hello-2.12.3` |
 | `○` | package that isn't in the store | search results; on Installed, one your config asks for that the next rebuild installs |
-| `◉` | generation | `◉ 6 current` |
+| `◉` | generation (a root a profile keeps) | `◉ 6 current`, `◉ system, generation 6` |
 | `◌` | a generation that isn't there yet | `next`, above the generations |
 | `■` | group of paths | the overview's rows |
 | `▲` | something that needs your attention | `▲ wouldn't build`, a warning in the text |
+
+A generation is a root too, but it is drawn as what it is: `◉` wherever
+it is named, on its page, among the roots, on a why or an impact, and in
+the CLI's text; `◆` is every other root. The engine says which
+(`roots::Shape`, from a root's links), and both faces draw its mark.
+Colour stays the root's state: blue in use, green kept, grey when it
+frees nothing alone (on the generations page, grey when not in use).
+Until 2026-12-18 a generation was a `◆` everywhere but its own page, so
+one thing had two shapes.
 
 Plain Unicode only.
 
@@ -1988,7 +1997,7 @@ legend explains the ones you meet most, after the shapes and colours:
 | `›` | where you are: the trail of pages | grey | a page's title |
 | `⏎` `↑` `↓` `←` `→` | keys | purple | key bars, help |
 
-The CLI's text paints the same marks the same way: a root's `◆` as the
+The CLI's text paints the same marks the same way: a root's `◆` or `◉` as the
 app's list of roots does (current blue, frees nothing alone dim, the
 rest green), a path's `●` and the words saying what keeps it by its
 state. Tests render every page of the fixture in both faces and check
@@ -2669,8 +2678,8 @@ the screens.
   root" heading instead of starting every row with "only".
 - `c` opens the command dialog (section 6) in place of the command strip;
   category rows get their closest real command (rule 6).
-- The help legend explains every colour of `◆`: a root, the current
-  generation, and a root that frees nothing alone.
+- The help legend explains every colour of a root's mark: a root, the
+  current generation, and a root that frees nothing alone.
 - `nix-trek why`, `nix-trek needs` and `nix-trek closure` (section 8),
   with `--json`.
 - The inspector says where a path **came from**: the cache that signed it,

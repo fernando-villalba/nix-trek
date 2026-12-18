@@ -117,7 +117,52 @@ impl Category {
     }
 }
 
+/// The shape a root is drawn with, on every face (DESIGN.md's "Visual
+/// language": the shape is what a thing is). A generation is a root too,
+/// one a profile keeps, but it is drawn as the generation it is: `◉`
+/// wherever it is named, on its page or among the roots. Every other root
+/// (a build result, a dev shell, a running program, any other link) is a
+/// `◆`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shape {
+    Generation,
+    Root,
+}
+
+impl Shape {
+    /// The shape of the links of one root: a generation's when any of them
+    /// is a generation link (`/run/current-system` goes with its
+    /// generation's).
+    pub fn of<'a>(links: impl IntoIterator<Item = &'a Root>) -> Shape {
+        match links.into_iter().any(|r| r.kind.is_generation()) {
+            true => Shape::Generation,
+            false => Shape::Root,
+        }
+    }
+
+    /// Its mark, as the app and the CLI's text draw it.
+    pub fn mark(self) -> &'static str {
+        match self {
+            Shape::Generation => "◉",
+            Shape::Root => "◆",
+        }
+    }
+}
+
 impl RootKind {
+    /// A generation's link: `system-6-link`, a profile's, a channels
+    /// profile's, Home Manager's. `/run/current-system` and the like point
+    /// at one but aren't one.
+    pub fn is_generation(&self) -> bool {
+        matches!(
+            self,
+            RootKind::SystemGeneration { .. }
+                | RootKind::ProfileGeneration { .. }
+                | RootKind::ChannelsGeneration { .. }
+                | RootKind::HomeManagerGeneration { .. }
+        )
+    }
+
     pub fn category(&self) -> Category {
         match self {
             RootKind::SystemGeneration { .. }
@@ -639,6 +684,29 @@ impl Root {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A generation is drawn as one wherever it is named; every other root
+    /// as a root. A system generation's holder carries its
+    /// `/run/current-system` too: still a generation.
+    #[test]
+    fn a_generation_is_shaped_as_one_and_any_other_root_as_a_root() {
+        let l = crate::fixture::with_old_generation_and_a_result();
+        let mut seen = vec![];
+        for h in &l.analysis.holders {
+            let shape = h.shape(&l.roots);
+            let want = match h.category {
+                Category::BuildResults | Category::DevShells | Category::RunningPrograms => {
+                    Shape::Root
+                }
+                _ if h.roots.iter().any(|&r| l.roots[r].kind.is_generation()) => Shape::Generation,
+                _ => Shape::Root,
+            };
+            assert_eq!(shape, want, "{:?}", h.roots);
+            seen.push(shape);
+        }
+        assert!(seen.contains(&Shape::Generation) && seen.contains(&Shape::Root));
+        assert_eq!((Shape::Generation.mark(), Shape::Root.mark()), ("◉", "◆"));
+    }
 
     #[test]
     fn a_missing_sudo_is_named_not_what_it_would_run() {

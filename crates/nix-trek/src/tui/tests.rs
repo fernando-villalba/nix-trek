@@ -241,13 +241,14 @@ fn a_route_reads_as_a_staircase() {
             .position(|l| l.contains("shortest route from a root"));
         let route: Vec<&str> = lines[at.expect(&s) + 1..]
             .iter()
-            .take_while(|l| l.contains('◆') || l.contains('└'))
+            .take_while(|l| l.contains('◉') || l.contains('◆') || l.contains('└'))
             .copied()
             .collect();
         assert!(route.len() >= 2, "{s}");
-        assert!(route[0].contains('◆'), "{s}");
+        // Glibc's route starts at a generation: drawn as one.
+        assert!(route[0].contains('◉'), "{s}");
         // Each step sits further in than the one that needs it.
-        let col = |l: &str| l.chars().position(|c| c == '└' || c == '◆').unwrap();
+        let col = |l: &str| l.chars().position(|c| "└◉◆".contains(c)).unwrap();
         for pair in route.windows(2) {
             assert!(col(pair[1]) > col(pair[0]), "{s}");
         }
@@ -5915,8 +5916,10 @@ fn a_roots_words_are_cut_at_a_word_on_why() {
     press(&mut a, KeyCode::Char('w'));
     for w in (60..=140).step_by(4) {
         let s = render(&mut a, w, 40);
-        for l in s.lines().filter(|l| l.contains("◆ system")) {
-            let at = l.find("◆ ").unwrap() + "◆ ".len();
+        let lines: Vec<&str> = s.lines().filter(|l| l.contains("◉ system")).collect();
+        assert!(!lines.is_empty(), "{s}");
+        for l in lines {
+            let at = l.find("◉ ").unwrap() + "◉ ".len();
             let words = l[at..].split("  ").next().unwrap();
             let words = words.split('│').next().unwrap();
             assert!(

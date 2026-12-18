@@ -16,7 +16,7 @@ use super::app::{App, Bucket, GenRow, Link, Row, View};
 use super::theme::Theme;
 use trek_core::installed::Config;
 
-use super::rows::{holder_style, state_style};
+use super::rows::{holder_mark, state_style};
 use super::ui::block;
 
 /// Inspector labels: values start this many columns in, under the
@@ -928,7 +928,10 @@ pub(super) fn group_card<'a>(
     const SHOWN: usize = 8;
     for &h in hs.iter().take(SHOWN) {
         out.push(CardLine::from(vec![
-            Span::styled("◆ ", holder_style(t, d, &d.analysis.holders[h])),
+            {
+                let (mark, style) = holder_mark(t, d, &d.analysis.holders[h]);
+                Span::styled(format!("{mark} "), style)
+            },
             Span::raw(ellipsize(
                 &report::describe_holder(d, h),
                 w.saturating_sub(2),
@@ -1152,7 +1155,10 @@ pub(super) fn holder_card<'a>(
     let desc = report::describe_holder(d, i);
     let name = d.snapshot.display_name(h.target);
     let mut out = vec![CardLine::heading(vec![
-        Span::styled("◆ ", holder_style(t, d, h)),
+        {
+            let (mark, style) = holder_mark(t, d, h);
+            Span::styled(format!("{mark} "), style)
+        },
         Span::styled(desc.clone(), t.heading()),
     ])];
     if !desc.contains(name) {
@@ -1500,12 +1506,12 @@ pub(super) fn path_card<'a>(
                 break 'kinds;
             }
             shown += 1;
-            let hs = holder_style(t, d, &d.analysis.holders[h]);
+            let (mark, hs) = holder_mark(t, d, &d.analysis.holders[h]);
             let word = if n == 0 { c.short() } else { "" };
             let room = w.saturating_sub(label + 2);
             out.push(CardLine::from(vec![
                 Span::styled(format!("{word:<label$}"), t.muted()),
-                Span::styled("◆ ", hs),
+                Span::styled(format!("{mark} "), hs),
                 Span::raw(ellipsize(&report::describe_holder(d, h), room)),
             ]));
         }
