@@ -524,7 +524,9 @@ pub fn status(l: &Loaded, p: &Painter, plain: bool) -> String {
                         (false, false) => "",
                     }
                 );
-                let _ = writeln!(o, "  {}", shown(p, &commands::garbage()));
+                for c in &st.commands {
+                    let _ = writeln!(o, "  {}", shown(p, c));
+                }
             }
             Warning::RebootPending { .. } => {
                 let _ = writeln!(

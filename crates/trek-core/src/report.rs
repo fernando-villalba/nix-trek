@@ -211,6 +211,9 @@ pub struct Status {
     pub roots: RootCounts,
     pub warnings: Vec<Warning>,
     pub limits: Vec<Limit>,
+    /// Nix's own commands that check these numbers, as the text prints
+    /// them: what gc would delete, when there is garbage.
+    pub commands: Vec<Shown>,
 }
 
 /// What the machine runs, as people say it: "NixOS 25.11", "macOS".
@@ -325,6 +328,13 @@ pub fn status(l: &Loaded) -> Status {
             hidden: l.hidden_roots(),
             unresolved: a.unresolved_roots.len(),
         },
+        commands: match warnings
+            .iter()
+            .any(|w| matches!(w, Warning::GcAvailable { .. }))
+        {
+            true => vec![commands::garbage()],
+            false => vec![],
+        },
         warnings,
         limits: limits(l),
         system: l.system.clone(),
@@ -426,6 +436,8 @@ pub struct RootsDoc {
     /// Roots whose target is not a valid store path.
     pub unresolved: Vec<Root>,
     pub limits: Vec<Limit>,
+    /// Nix's own command that lists the roots, as the text prints it.
+    pub commands: Vec<Shown>,
 }
 
 pub fn holder_doc(l: &Loaded, i: usize) -> HolderDoc {
@@ -676,6 +688,7 @@ pub fn roots_doc(l: &Loaded) -> RootsDoc {
             .map(|&i| l.roots[i].clone())
             .collect(),
         limits: limits(l),
+        commands: vec![commands::roots()],
     }
 }
 
@@ -1688,6 +1701,8 @@ pub struct SharedDoc {
     /// Biggest first.
     pub groups: Vec<GroupDoc>,
     pub limits: Vec<Limit>,
+    /// Nix's own command that checks a group, as the text prints it.
+    pub commands: Vec<Shown>,
 }
 
 pub fn group_doc(l: &Loaded, sh: &crate::sharing::Sharing, i: usize) -> GroupDoc {
@@ -1739,6 +1754,7 @@ pub fn shared_doc(l: &Loaded, s: &crate::sharing::Sharing) -> SharedDoc {
         kept_together_paths: s.shared_paths,
         groups: (0..s.groups.len()).map(|g| group_doc(l, s, g)).collect(),
         limits: limits(l),
+        commands: vec![commands::shared_groups()],
     }
 }
 

@@ -84,7 +84,8 @@ add up to `store.bytes`.
   "limits": [
     {"kind": "hidden_roots", "count": 118,
      "fix": "--sudo names them (only Nix's list of roots is read with sudo)"}
-  ]
+  ],
+  "commands": [ {"command": "nix-store --gc --print-dead", "…": "as in impact"} ]
 }
 ```
 
@@ -111,6 +112,7 @@ add up to `store.bytes`.
 | `provenance.roots_elevated` | Nix's list of roots was read with sudo (`--sudo`), so running programs are named where Nix allows it |
 | `warnings[].kind` | `roots_unavailable` (the store's size is right; every kept/garbage number is not), `gc_available`, `reboot_pending` |
 | `limits[].kind` | `hidden_roots`, `slow_mode` (database unusable, read through `nix`), `nix_command_disabled`, `hard_links` (sizes overstate disk use), `no_derivation_outputs`, `settings_unread` |
+| `commands` | Nix's own commands that check these numbers, as the text prints them (each as in `impact`): with garbage, `nix-store --gc --print-dead`; empty without |
 
 **Sizes are Nix's own** (`narSize`): the size of each path's contents. In
 an optimised store (`auto-optimise-store`, `nix store optimise` or NixOS's
@@ -171,7 +173,8 @@ frees).
     }
   ],
   "unresolved": [],
-  "limits": []
+  "limits": [],
+  "commands": [ {"command": "nix-store --gc --print-roots", "…": "as in impact"} ]
 }
 ```
 
@@ -841,7 +844,8 @@ The sharing map: space several roots keep together, grouped by exactly which roo
                            "description": "systemd-258.7 (in use)"}],
      "shared_by_kinds": true}
   ],
-  "limits": []
+  "limits": [],
+  "commands": [ {"command": null, "note": "no Nix command answers this; nix-trek works it out from the reference graph", "…": "as in impact"} ]
 }
 ```
 
