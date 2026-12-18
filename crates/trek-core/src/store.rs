@@ -649,6 +649,50 @@ fn folder_of(path: &str) -> &str {
     path.rsplit_once('/').map_or(path, |(dir, _)| dir)
 }
 
+/// Nix's ids of its paths, to ours. Nix counts them up from 1, and a list
+/// by id is quickest; an id far past how many paths there are (a database
+/// someone made, negative ids) is kept aside rather than making the list
+/// that long.
+struct Ids {
+    dense: Vec<u32>,
+    sparse: HashMap<i64, u32>,
+    limit: usize,
+}
+
+impl Ids {
+    fn new(paths: usize) -> Ids {
+        Ids {
+            dense: Vec::new(),
+            sparse: HashMap::new(),
+            // Ids that deleted paths had are never used again: room for
+            // a store that has come and gone many times over.
+            limit: paths.saturating_mul(64).saturating_add(1 << 20),
+        }
+    }
+
+    fn insert(&mut self, id: i64, index: u32) {
+        match usize::try_from(id) {
+            Ok(i) if i < self.limit => {
+                if i >= self.dense.len() {
+                    self.dense.resize(i + 1, NONE);
+                }
+                self.dense[i] = index;
+            }
+            _ => {
+                self.sparse.insert(id, index);
+            }
+        }
+    }
+
+    fn get(&self, id: i64) -> Option<u32> {
+        let found = match usize::try_from(id) {
+            Ok(i) if i < self.dense.len() => Some(self.dense[i]),
+            _ => self.sparse.get(&id).copied(),
+        };
+        found.filter(|&i| i != NONE)
+    }
+}
+
 fn read_database(conn: &rusqlite::Connection) -> Result<Snapshot, ReadError> {
     // One short transaction: a consistent view, released straight away so the
     // write-ahead log can be checkpointed.
@@ -660,7 +704,7 @@ fn read_database(conn: &rusqlite::Connection) -> Result<Snapshot, ReadError> {
     // Derivers are resolved after every path is known: only their hashes
     // are kept meanwhile, not the full strings.
     let mut deriver_hash: Vec<Option<[u8; 32]>> = Vec::with_capacity(cap);
-    let mut id_to_index: Vec<u32> = Vec::new();
+    let mut id_to_index = Ids::new(cap);
     {
         let mut stmt = tx.prepare(
             "SELECT id, path, narSize, registrationTime, deriver, ultimate, sigs, ca
@@ -668,7 +712,7 @@ fn read_database(conn: &rusqlite::Connection) -> Result<Snapshot, ReadError> {
         )?;
         let mut rows = stmt.query([])?;
         while let Some(row) = rows.next()? {
-            let id = row.get::<_, i64>(0)? as usize;
+            let id: i64 = row.get(0)?;
             let path = row.get_ref(1)?.as_str()?;
             if outside_the_store(path) {
                 return Err(ReadError::Elsewhere(path.to_string()));
@@ -686,10 +730,7 @@ fn read_database(conn: &rusqlite::Connection) -> Result<Snapshot, ReadError> {
                 reg.unwrap_or(0),
                 came_from,
             );
-            if id >= id_to_index.len() {
-                id_to_index.resize(id + 1, NONE);
-            }
-            id_to_index[id] = index;
+            id_to_index.insert(id, index);
             deriver_hash.push(deriver.and_then(|d| hash_of(base_name_of(d))));
         }
     }
@@ -701,7 +742,7 @@ fn read_database(conn: &rusqlite::Connection) -> Result<Snapshot, ReadError> {
     {
         let mut stmt = tx.prepare("SELECT referrer, reference FROM Refs")?;
         let mut rows = stmt.query([])?;
-        let idx = |id: i64| id_to_index.get(id as usize).copied().filter(|&i| i != NONE);
+        let idx = |id: i64| id_to_index.get(id);
         let mut edges: Vec<(u32, u32)> = Vec::new();
         while let Some(row) = rows.next()? {
             if let (Some(a), Some(b)) = (idx(row.get(0)?), idx(row.get(1)?)) {
@@ -716,10 +757,7 @@ fn read_database(conn: &rusqlite::Connection) -> Result<Snapshot, ReadError> {
         while let Some(row) = rows.next()? {
             let drv: i64 = row.get(0)?;
             let out = row.get_ref(1)?.as_str()?;
-            if let (Some(&d), Some(o)) = (
-                id_to_index.get(drv as usize).filter(|&&i| i != NONE),
-                s.lookup(out),
-            ) {
+            if let (Some(d), Some(o)) = (id_to_index.get(drv), s.lookup(out)) {
                 s.drv_outputs.push((d, o));
             }
         }
@@ -1365,5 +1403,147 @@ mod tests {
         );
         assert_eq!(s.lookup(&format!("/nix/store/{A}/bin/hello")), Some(0));
         assert_eq!(s.lookup("/nix/store/short"), None);
+    }
+
+    /// Names cut every way, as anything that takes a path from outside
+    /// does: none of it panics, however short or odd the name.
+    #[test]
+    fn fuzzed_names_are_cut_safely() {
+        let mut rng = crate::fuzz::Rng::new(11);
+        let pieces = [
+            "/nix/store/",
+            A,
+            "/",
+            "-",
+            ".drv",
+            "-source",
+            "cache.nixos.org-1:",
+        ];
+        for _ in 0..50_000 {
+            let s = rng.text(&pieces, 8);
+            let base = base_name_of(&s);
+            let _ = (in_store(&s), name_of(base), hash_start(base), pasted(&s));
+            let _ = (
+                hash_like(&s),
+                signer(&s),
+                is_derivation(&s),
+                outside_the_store(&s),
+            );
+            let _ = (folder_of(&s), uri_escape(&s));
+        }
+    }
+
+    /// Ids Nix would never give (negative, or a trillion for two paths)
+    /// are still ids: the paths and what refers to what are read, and
+    /// no list a trillion long is made for them.
+    #[test]
+    fn ids_far_apart_are_read() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch(&format!(
+            "CREATE TABLE ValidPaths (id, path, hash, registrationTime, deriver,
+               narSize, ultimate, sigs, ca);
+             CREATE TABLE Refs (referrer, reference);
+             CREATE TABLE DerivationOutputs (drv, id, path);
+             INSERT INTO ValidPaths VALUES
+               (-1, '/nix/store/{A}', '', 0, NULL, 1, 0, NULL, NULL),
+               (1000000000000, '/nix/store/{B}', '', 0, NULL, 2, 0, NULL, NULL);
+             INSERT INTO Refs VALUES (-1, 1000000000000);"
+        ))
+        .unwrap();
+        let s = read_database(&conn).unwrap();
+        assert_eq!(s.len(), 2);
+        assert_eq!(s.refs.succ(0), [1]);
+    }
+
+    /// A database with odd rows, as `--db` may be given: ids anywhere,
+    /// NULLs, numbers at their limits, paths that aren't. An error or a
+    /// snapshot, never a panic, nor memory for ids that aren't there.
+    #[test]
+    fn fuzzed_databases_read_safely() {
+        let mut rng = crate::fuzz::Rng::new(13);
+        let ids = [
+            "1",
+            "2",
+            "3",
+            "0",
+            "-1",
+            "-9223372036854775808",
+            "9223372036854775807",
+            "4294967296",
+            "1000000000000",
+            "NULL",
+            "'x'",
+            "2.5",
+        ];
+        let paths = [
+            format!("'/nix/store/{A}'"),
+            format!("'/nix/store/{B}'"),
+            "'/nix/store/'".into(),
+            "'/nix/store/x'".into(),
+            "'relative'".into(),
+            "''".into(),
+            "NULL".into(),
+            "X'FF00'".into(),
+            "7".into(),
+            format!("'/nix/store/{A}/bin/x'"),
+            format!("'{A}.drv'"),
+        ];
+        let numbers = [
+            "NULL",
+            "0",
+            "-1",
+            "9223372036854775807",
+            "-9223372036854775808",
+            "'z'",
+            "1.5",
+            "1",
+        ];
+        let sizes = ["NULL", "0", "-1", "'z'", "1.5", "1", "1000"];
+        for _ in 0..300 {
+            let conn = rusqlite::Connection::open_in_memory().unwrap();
+            conn.execute_batch(
+                "CREATE TABLE ValidPaths (id, path, hash, registrationTime, deriver,
+                   narSize, ultimate, sigs, ca);
+                 CREATE TABLE Refs (referrer, reference);
+                 CREATE TABLE DerivationOutputs (drv, id, path);",
+            )
+            .unwrap();
+            let mut sql = String::new();
+            for _ in 0..rng.below(8) {
+                sql += &format!(
+                    "INSERT INTO ValidPaths VALUES ({}, {}, '', {}, {}, {}, {}, {}, {});\n",
+                    rng.pick(&ids),
+                    rng.pick(&paths),
+                    rng.pick(&numbers),
+                    rng.pick(&paths),
+                    rng.pick(&sizes),
+                    rng.pick(&numbers),
+                    rng.pick(&["NULL", "''", "'k-1:x'", "':'", "'-1:'", "3"]),
+                    rng.pick(&["NULL", "''", "'fixed:x'", "4"]),
+                );
+            }
+            for _ in 0..rng.below(8) {
+                sql += &format!(
+                    "INSERT INTO Refs VALUES ({}, {});\n",
+                    rng.pick(&ids),
+                    rng.pick(&ids)
+                );
+            }
+            for _ in 0..rng.below(4) {
+                sql += &format!(
+                    "INSERT INTO DerivationOutputs VALUES ({}, 'out', {});\n",
+                    rng.pick(&ids),
+                    rng.pick(&paths)
+                );
+            }
+            conn.execute_batch(&sql).unwrap();
+            if let Ok(s) = read_database(&conn) {
+                let _ = s.total_bytes();
+                for v in 0..s.len() as u32 {
+                    let _ = (s.display_name(v), s.twin_tag(v), s.came_from(v).describe());
+                    let _ = s.refs.succ(v);
+                }
+            }
+        }
     }
 }
