@@ -161,15 +161,18 @@ Lead with what changed for them, then what was checked (and what wasn't),
 the commit hashes, and CI's result. If something failed or was skipped,
 say so plainly.
 
+Say a thing is so only once you've run something that shows it: a test,
+the command, the app, Nix's own answer. A claim you've only read in code,
+or an agent reported, is "unproven" until then, and you say so: agents'
+findings have been overstated before (see run-agent-lanes, "How far each
+finding got").
+
 ## Rules that never bend
 
-- nix-trek never writes to the Nix store or its database; a cleanup may
-  only `rm` links into the store that the user ticked.
-- The speed budgets in DESIGN.md are requirements; never trade speed for
-  a smaller binary.
-- On anyone's own machine (the user's Mac, their laptop): only read. No
-  cleanup, gc, deleting or switching generations, rebuilds, sudo or
-  editing Nix settings, unless asked in so many words. The dev VM
-  (`scripts/vm.sh`) is where anything goes.
+CLAUDE.md's "Rules" and "Where to run things" (always loaded: the tool
+never writes to the store; anyone's own machine is read-only; budgets
+are requirements). Two more:
+
+- Never trade speed for a smaller binary.
 - Stop only the background programs you started; the user runs nix-trek
   themselves too, so don't wait on `pgrep nix-trek`.

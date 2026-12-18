@@ -57,15 +57,10 @@ of work, so the next session starts from it.
   tests (nix-trek's garbage set must equal `nix-store --gc --print-dead`),
   here and in the VM if there is one. `--quick` leaves out the slow ones;
   `--here` leaves out the VM. Run it before committing.
-- See the app without a terminal (the `see-the-app` skill):
+- See the app without a terminal:
   `NIX_TREK_SNAPSHOT=120x40 NIX_TREK_KEYS="down,enter,print" nix-trek`
-  prints frames as text
-  (`wait`: until the update page's work is done).
-  `NIX_TREK_TIMINGS=1` prints phase timings (in a snapshot, each key's and
-  frame's too). Add `NIX_TREK_SNAPSHOT_COLOR=1`
-  (`y` on the cleanup question only draws it there: nothing is deleted)
-  and pipe to `scripts/shot.py out.png` to see it in colour; look at any
-  layout change at 60x16, 80x24, 100x30, 137x41 and 320x75.
+  prints frames as text; keys, colour PNGs and the sizes to check are in
+  the `see-the-app` skill. `NIX_TREK_TIMINGS=1` prints phase timings.
 - Benchmark: `cargo run --release -p trek-core --example bench -- 100000`.
 - Layout: `crates/trek-core` (engine: store, roots, analysis, JSON
   documents in `report.rs`) and `crates/nix-trek` (CLI text, settings,

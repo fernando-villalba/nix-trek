@@ -40,6 +40,18 @@ one, and say which ones it touches:
 - read-only until a key says otherwise, and every command shown first;
 - within the speed budgets (DESIGN.md section 11).
 
+**Then a fresh reader, before the user sees it.** Give a fresh agent only
+the drawing and DESIGN.md's design rules, not your reasoning, and ask:
+(a) what does this screen tell you, in one sentence? (b) what does it do
+with the worst real inputs: a name that matches many paths, nothing
+found, the biggest closure, 60x16? Redraw if it gets (a) wrong or hedges,
+or (b) finds a case the drawing doesn't handle. why --all's "as above"
+and lettered steps, and a CLI form that broke on a name matching eight
+paths, reached the user and were rejected; this catches that kind. It
+won't catch taste: that's still the user's. If two drawings have been
+rejected, the question in step 1 is wrong, not the drawing: restate it
+before drawing a third.
+
 Explain it simply first (three sentences), then the mockup, then what it
 fixes. Offer one recommendation, not a menu. **Wait for the user's
 approval before writing code.**

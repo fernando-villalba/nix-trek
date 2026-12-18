@@ -63,6 +63,11 @@ workflows for a full one). The parts that mattered:
   cherry-pickable alone.
 - A **schema** for the result: branch, worktree, commits, proposals,
   cross_file, docs_needed (or skipped).
+- **How far each finding got**, in its result: *asserted* (said so),
+  *pointed* (a `file:line`), *ran* (a test or command shows it), or
+  *reproduced* (in the app, or against Nix's own answer). Agents have
+  reported things as fact that weren't; anything below *ran* is a lead to
+  check, not a finding to act on or pass to the user.
 
 Lanes are conservative: many "proposals" are really bugs (a call with no
 timeout, an unquoted `#` in a command, versions sorted as text). Read them
@@ -75,7 +80,7 @@ After a wave, give **one fresh agent** the range (`git log A..main`) and
 ask it to flag, not fix: wrong fixes, untested ones, visible changes that
 aren't fixes, JSON or piped changes, faces disagreeing, risky code, bad
 commit messages, and (after hand-merges) whether both sides' intent
-survived. Read-only. Its flags become a handful of follow-up commits; in
+survived, each flag with how far it got (as above). Read-only. Its flags become a handful of follow-up commits; in
 three waves none needed a revert. Never revert a whole batch for one bad
 commit: fix that one.
 
