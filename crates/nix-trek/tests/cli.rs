@@ -38,6 +38,25 @@ fn a_bad_setting_doesnt_hide_help_or_the_version() {
     assert!(String::from_utf8_lossy(&status.stderr).contains("color = `purple`"));
 }
 
+/// What anyone typed or set is quoted in an error as text: an escape in
+/// it doesn't reach the terminal.
+#[test]
+fn an_escape_typed_is_not_said_back() {
+    let evil = "\u{1b}]0;pwned\u{7}\u{1b}[2J\u{9b}31m";
+    for (args, env) in [
+        (vec![evil], vec![]),
+        (vec!["status", evil], vec![]),
+        (vec!["status"], vec![("NIX_TREK_COLOR", evil)]),
+        (vec!["status"], vec![("NIX_TREK_SOURCE", evil)]),
+    ] {
+        let o = nix_trek(&args, &env);
+        assert_eq!(o.status.code(), Some(2), "{o:?}");
+        let said = String::from_utf8_lossy(&o.stderr);
+        assert!(said.contains("]0;pwned"), "{said:?}");
+        assert!(!said.contains(['\u{1b}', '\u{7}', '\u{9b}']), "{said:?}");
+    }
+}
+
 /// A full disk: Linux's /dev/full (macOS has nothing like it).
 #[cfg(target_os = "linux")]
 #[test]

@@ -545,9 +545,20 @@ fn fail_with(
         };
         print_json(&doc, false);
     } else {
-        eprintln!("nix-trek: {message}");
+        eprintln!("nix-trek: {}", as_text(message));
     }
     ExitCode::from(code)
+}
+
+/// A message as text, line by line: it can quote what anyone typed or
+/// wrote (an argument, a setting, a name), and an escape in that would
+/// reach the terminal.
+fn as_text(message: &str) -> String {
+    let lines: Vec<String> = message
+        .split('\n')
+        .map(trek_core::roots::printable)
+        .collect();
+    lines.join("\n")
 }
 
 /// An error as JSON: `schema` first, as in every document.
