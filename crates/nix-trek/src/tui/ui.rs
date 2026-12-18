@@ -234,6 +234,12 @@ fn draw_map(f: &mut Frame, app: &mut App, area: Rect) {
     super::treemap::draw(f, &t, &d, inner, &m.groups, hi);
 }
 
+/// "more below: shift ↓ or J": what a panel cut short says, and the keys
+/// that show the rest. One wording wherever text goes on below.
+pub fn more_below(keys: &str) -> String {
+    format!("more below: {keys}")
+}
+
 pub fn block<'a>(t: &Theme, title: Line<'a>) -> Block<'a> {
     Block::bordered()
         .border_type(BorderType::Rounded)

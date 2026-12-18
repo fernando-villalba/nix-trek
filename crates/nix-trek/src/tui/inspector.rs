@@ -683,7 +683,8 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
             |(l, _)| l.width() == 0,
         );
         // On the frame, as the lists say so.
-        let more = Line::from(Span::styled(" ↓ more: shift ↓ or J ", t.muted())).right_aligned();
+        let more = format!(" {} ", super::ui::more_below("shift ↓ or J"));
+        let more = Line::from(Span::styled(more, t.muted())).right_aligned();
         let bottom = Rect {
             x: area.x + 1,
             y: area.bottom().saturating_sub(1),

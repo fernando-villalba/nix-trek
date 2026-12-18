@@ -1034,7 +1034,13 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
         Span::styled("⏎", t.accent()),
         Span::styled(" read  ", t.muted()),
         Span::styled("esc", t.accent()),
-        Span::styled(if more { " close   ↓ more" } else { " close" }, t.muted()),
+        Span::styled(
+            match more {
+                true => format!(" close   {}", super::ui::more_below("↓")),
+                false => " close".into(),
+            },
+            t.muted(),
+        ),
     ]));
     let popup = Rect {
         x: area.x + (area.width - w) / 2,

@@ -2759,9 +2759,9 @@ fn an_inspector_cut_short_says_there_is_more() {
     press(&mut a, KeyCode::Char('3'));
     press(&mut a, KeyCode::Down);
     let s = render(&mut a, 100, 20);
-    assert!(s.contains("↓ more"), "{s}");
+    assert!(s.contains("more below: shift ↓ or J"), "{s}");
     let tall = render(&mut a, 100, 60);
-    assert!(!tall.contains("↓ more"), "{tall}");
+    assert!(!tall.contains("more below"), "{tall}");
     // What is read first is whether it can go.
     let s = render(&mut a, 100, 18);
     assert!(s.contains("you boot another."), "{s}");
@@ -5415,7 +5415,7 @@ fn an_inspector_cut_short_leaves_no_blank_row_above_more() {
                 let lines: Vec<Vec<char>> = s.lines().map(|l| l.chars().collect()).collect();
                 let Some(at) = lines.iter().position(|l| {
                     let l: String = l.iter().collect();
-                    l.contains("↓ more: shift ↓ or J")
+                    l.contains("more below: shift ↓ or J")
                 }) else {
                     continue;
                 };
@@ -5989,4 +5989,32 @@ fn a_command_in_the_list_is_cut_between_its_words() {
     );
     let s = menu::cut_command("nix path-info -Sh /nix/store/zl6b…-user-environment", 30);
     assert_eq!(s, "nix path-info -Sh …");
+}
+
+#[test]
+fn help_names_every_page_and_says_more_as_the_inspector_does() {
+    let a = app();
+    let pages = |a: &App| {
+        let keys = keys::page_keys(a, 137, true);
+        keys.into_iter().find(|k| k.key.ends_with(" tab")).unwrap()
+    };
+    // NixOS has a config page; elsewhere there are four, and no "…".
+    let k = pages(&a);
+    assert_eq!(k.key, "1-5 tab");
+    assert_eq!(
+        k.help,
+        "the pages: home, installed, generations, space and config"
+    );
+    let mut l = trek_core::fixture::loaded();
+    l.system.nixos = false;
+    let mut a = App::new_with(l, Theme::new(true, true));
+    a.rebuild_rows();
+    let k = pages(&a);
+    assert_eq!(k.key, "1-4 tab");
+    assert_eq!(k.help, "the pages: home, installed, generations and space");
+    // Help cut short says it as the inspector does: "more below".
+    press(&mut a, KeyCode::Char('?'));
+    let s = render(&mut a, 60, 16);
+    assert!(s.contains("more below: ↓"), "{s}");
+    assert!(!s.contains("↓ more"), "{s}");
 }

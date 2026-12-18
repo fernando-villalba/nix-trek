@@ -2,7 +2,7 @@
 //! the selected row, in a word or two; help lists every one the page has,
 //! saying what it does there. One list, so the two never disagree.
 
-use super::app::{App, Link, Row, View};
+use super::app::{App, Link, Row, Tab, View};
 use super::ui::INSPECTOR_MIN_WIDTH;
 
 /// A key and what it does on this page.
@@ -301,14 +301,19 @@ pub fn page_keys(app: &App, width: u16, every: bool) -> Vec<Key> {
             "scroll the details (shift ↑↓ too), when there's more",
         );
     }
-    let pages = match nixos {
-        true => "1-5 tab",
-        false => "1-4 tab",
+    // Every page by name: config only where there is one.
+    let (pages, shown) = match nixos {
+        true => ("1-5 tab", 5),
+        false => ("1-4 tab", 4),
     };
+    let names: Vec<String> = Tab::ALL[..shown]
+        .iter()
+        .map(|t| t.name().to_string())
+        .collect();
     k.always(
         pages,
         None,
-        "the pages: home, installed, generations, space…",
+        format!("the pages: {}", trek_core::format::and_list(&names)),
     );
     let again = match &view {
         View::Installed if nixos => "read your config again",
