@@ -455,7 +455,7 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
                     return Err(
                         "compare takes one or two generations (nix-trek compare 3 5, or \
                          nix-trek compare profile 3 5 for your own profile), or two store \
-                         paths or names (nix-trek compare ./result /run/current-system)"
+                         paths or names (nix-trek compare ./result firefox)"
                             .into(),
                     );
                 }
@@ -2352,6 +2352,8 @@ mod tests {
         let err = |line: &str| parse(line).unwrap_err();
         for bad in ["compare", "compare profile", "compare 1 2 3", "compare 1 x"] {
             assert!(err(bad).contains("one or two generations"), "{bad}");
+            // Its example works on any machine: a Mac has no /run/current-system.
+            assert!(!err(bad).contains("/run/"), "{bad}");
         }
         assert!(err("preview --release --unstable").contains("preview one thing"));
         assert!(err("status --yes").contains("--yes doesn't go with `status`"));
