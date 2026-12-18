@@ -20,12 +20,14 @@ pub fn systems(dir: &str) -> String {
     format!("{dir}#nixosConfigurations")
 }
 
-/// Text as a Nix string, to put in an expression.
+/// Text as a Nix string, to put in an expression. Nix reads a carriage
+/// return in a string as a line break, so it is written as an escape.
 pub fn string(s: &str) -> String {
     let s = s
         .replace('\\', "\\\\")
         .replace('"', "\\\"")
-        .replace("${", "\\${");
+        .replace("${", "\\${")
+        .replace('\r', "\\r");
     format!("\"{s}\"")
 }
 
@@ -410,6 +412,9 @@ mod tests {
     fn text_becomes_a_nix_string() {
         assert_eq!(string("my.pc"), "\"my.pc\"");
         assert_eq!(string("a\"b${c}\\"), "\"a\\\"b\\${c}\\\\\"");
+        // Nix reads "a<CR>b" and "a<CR><LF>b" as "a<LF>b": checked against
+        // Nix 2.35 with thousands of random strings, only those differed.
+        assert_eq!(string("a\rb\r\n"), "\"a\\rb\\r\n\"");
     }
 
     #[test]
