@@ -131,15 +131,22 @@ pub fn ellipsize(s: &str, max: usize) -> String {
                 !before.is_some_and(|c| c == '\u{200D}')
                     && !after.is_some_and(|c| c.width() == Some(0))
             };
+            // Each end is measured afresh at every letter, so only so many
+            // are looked at: more letters than eight a column are marks
+            // that show nothing (a name of thousands of zero-width spaces
+            // took seconds a line), and the cut is made within those.
+            let looked_at = max.saturating_mul(8).saturating_add(64);
             let at = s.char_indices().map(|(i, _)| i).chain([s.len()]);
             let start = at
                 .clone()
+                .take(looked_at)
                 .take_while(|&i| s[..i].width() <= head)
                 .filter(|&i| cut(i))
                 .last()
                 .unwrap_or(0);
             let end = at
                 .rev()
+                .take(looked_at)
                 .take_while(|&i| s[i..].width() <= tail)
                 .filter(|&i| cut(i))
                 .last()
@@ -222,12 +229,23 @@ pub fn dotted(s: &str, max: usize) -> String {
     if s.width() <= max {
         return s.to_string();
     }
-    // What follows each dot, the longest that fits.
-    match s
-        .match_indices('.')
-        .map(|(i, _)| &s[i + 1..])
-        .find(|rest| rest.width() < max)
-    {
+    // What follows each dot, the longest that fits: measured from the end,
+    // a part at a time (a dot joins nothing to its neighbours), so a name
+    // of thousands of parts is read once.
+    let mut rest = None;
+    let mut wide = 0;
+    let mut from = s.len();
+    for (i, _) in s.rmatch_indices('.') {
+        wide += s[i + 1..from].width();
+        if wide >= max {
+            break;
+        }
+        rest = Some(&s[i + 1..]);
+        // The dot, before the part to its left.
+        wide += 1;
+        from = i;
+    }
+    match rest {
         Some(rest) => format!("…{rest}"),
         None => ellipsize(s, max),
     }
@@ -259,11 +277,18 @@ pub fn cut_list(parts: &[String], sep: &str, max: usize) -> String {
         return all;
     }
     let more = |n: usize| format!("{sep}{n} more");
+    // The most that fit, measured a part at a time: joining the first k
+    // for every k was as slow as their number squared (a group of
+    // thousands of roots, each frame).
     let mut shown = 0;
-    for k in (1..parts.len()).rev() {
-        if parts[..k].join(sep).width() + more(parts.len() - k).width() <= max {
-            shown = k;
+    let mut wide = 0;
+    for k in 1..parts.len() {
+        wide += parts[k - 1].width() + if k > 1 { sep.width() } else { 0 };
+        if wide > max {
             break;
+        }
+        if wide + more(parts.len() - k).width() <= max {
+            shown = k;
         }
     }
     if shown > 0 {
@@ -433,5 +458,60 @@ mod tests {
             and_list_verb(&v(&["a", "b", "c"]), "points", "point"),
             "a, b and c point"
         );
+    }
+
+    /// Names of thousands of marks that show nothing, of parts or of
+    /// roots are cut to their room in no more time than their length
+    /// takes (each took seconds, measured afresh a letter or a part at a
+    /// time).
+    #[test]
+    fn long_names_are_cut_at_once() {
+        let names = [
+            "\u{200b}".repeat(40_000) + "abc",
+            "abc".to_string() + &"\u{200b}".repeat(40_000),
+            "a.".repeat(40_000),
+            "a\u{301}".repeat(40_000),
+        ];
+        for s in &names {
+            crate::fuzz::within(2, "a long name", || {
+                let parts: Vec<String> = s.split('.').map(String::from).collect();
+                (ellipsize(s, 20), dotted(s, 20), cut_list(&parts, " + ", 20))
+            });
+        }
+        assert_eq!(dotted("a.bb.ccc", 7), "…bb.ccc");
+        let roots: Vec<String> = (0..40_000).map(|i| format!("root {i}")).collect();
+        let cut = crate::fuzz::within(2, "many roots", || cut_list(&roots, " + ", 30));
+        assert_eq!(cut, "root 0 + root 1 + 39998 more");
+    }
+
+    /// Whatever the text, what's cut to a room fits in it.
+    #[test]
+    fn fuzzed_text_is_cut_to_fit() {
+        use unicode_width::UnicodeWidthStr;
+        let mut rng = crate::fuzz::Rng::new(81);
+        let pieces = [
+            "a", "bb", ".", " ", "世", "\u{301}", "\u{200b}", "\u{200d}", "😀", "\u{fe0f}", "x.y",
+        ];
+        for _ in 0..50_000 {
+            let t = rng.text(&pieces, 16);
+            let max = rng.below(30);
+            for (what, cut) in [
+                ("ellipsize", ellipsize(&t, max)),
+                ("dotted", dotted(&t, max)),
+                ("dotted_start", dotted_start(&t, max)),
+                ("cut_words", cut_words(&t, max)),
+                ("brief", brief(&t, max)),
+            ] {
+                assert!(cut.width() <= max.max(1), "{what}({t:?}, {max}) = {cut:?}");
+            }
+            let parts: Vec<String> = t.split('.').map(String::from).collect();
+            let _ = cut_list(&parts, " + ", max);
+            let _ = (
+                bytes(rng.u64()),
+                count(rng.u64()),
+                age(rng.u64()),
+                delta(rng.u64(), rng.u64()),
+            );
+        }
     }
 }
