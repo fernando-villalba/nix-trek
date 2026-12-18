@@ -101,3 +101,29 @@ fn one_path_kept_by_50000_roots() {
     let took = every_doc(&l, l.snapshot.lookup(&g).unwrap());
     assert!(took < Duration::from_secs(20), "{took:?}");
 }
+
+/// Made-up homes live under /homes, never /home: on a Mac /home is an
+/// automount, and the app looks at a root's link on disk, so every test
+/// path under it waits on the automounter (it made the tests 4× slower).
+#[test]
+fn made_up_homes_are_not_under_home() {
+    let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut found = Vec::new();
+    let mut dirs = vec![crates];
+    while let Some(dir) = dirs.pop() {
+        for e in std::fs::read_dir(&dir).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                dirs.push(p);
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                let text = std::fs::read_to_string(&p).unwrap();
+                found.extend(
+                    (text.lines().enumerate())
+                        .filter(|(_, l)| l.contains(concat!("/ho", "me/")))
+                        .map(|(i, _)| format!("{}:{}", p.display(), i + 1)),
+                );
+            }
+        }
+    }
+    assert!(found.is_empty(), "use /homes/ instead: {found:#?}");
+}
