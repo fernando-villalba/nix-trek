@@ -5529,3 +5529,228 @@ fn random_stores_are_drawn_safely() {
         }
     }
 }
+
+/// Stores and machines nobody would make on purpose, every page of each
+/// walked and drawn at the sizes the design names: none may panic.
+mod odd_stores {
+    use super::*;
+    use trek_core::load::Loaded;
+    use trek_core::roots::{Context, Root, classify};
+    use trek_core::store::{RawPath, Snapshot};
+
+    const B32: &[u8] = b"0123456789abcdfghijklmnpqrsvwxyz";
+
+    /// A base name with a hash made from `n`.
+    pub(super) fn base(n: u64, name: &str) -> String {
+        let mut h = [b'0'; 32];
+        let mut n = n;
+        for c in h.iter_mut().rev() {
+            *c = B32[(n % 32) as usize];
+            n /= 32;
+        }
+        match name {
+            "" => String::from_utf8(h.to_vec()).unwrap(),
+            _ => format!("{}-{name}", String::from_utf8(h.to_vec()).unwrap()),
+        }
+    }
+
+    pub(super) fn path(base: &str, size: u64, refs: &[&str]) -> RawPath {
+        RawPath {
+            came_from: Default::default(),
+            name: base.into(),
+            nar_size: size,
+            registration_time: 1_700_000_000,
+            deriver: None,
+            references: refs.iter().map(|r| r.to_string()).collect(),
+        }
+    }
+
+    pub(super) fn root(link: &str, target: &str) -> Root {
+        let target = match target.starts_with('/') {
+            true => target.to_string(),
+            false => format!("/nix/store/{target}"),
+        };
+        classify(link, target, &Context::default())
+    }
+
+    pub(super) fn store(paths: Vec<RawPath>, roots: Vec<Root>) -> Loaded {
+        let mut system = trek_core::fixture::system();
+        system.nixos = false;
+        system.os = "macos".into();
+        system.current_system = None;
+        system.booted_system = None;
+        Loaded::from_parts(Snapshot::from_raw(paths, &[]), roots, system)
+    }
+
+    /// A profile of `numbers`' generations, the last current, each its
+    /// own user-environment.
+    pub(super) fn profile(numbers: &[u32]) -> Loaded {
+        let mut paths = vec![path(&base(1, "glibc-2.40"), 30_000_000, &[])];
+        let mut roots = vec![];
+        for &n in numbers {
+            let env = base(1000 + n as u64, "user-environment");
+            let app = base(5000 + n as u64, &format!("app-{n}"));
+            paths.push(path(&app, 1_000 + n as u64, &[&base(1, "glibc-2.40")]));
+            paths.push(path(&env, 500, &[&app]));
+            let mut r = root(
+                &format!("/home/alice/.local/state/nix/profiles/profile-{n}-link"),
+                &env,
+            );
+            r.current = Some(&n) == numbers.last();
+            roots.push(r);
+        }
+        store(paths, roots)
+    }
+
+    /// Every tab, a walk into each, its question, menu and help, at the
+    /// smallest, usual and biggest sizes.
+    pub(super) fn walk(name: &str, l: Loaded) -> Vec<String> {
+        let mut a = App::new_with(l, Theme::new(true, true));
+        a.rebuild_rows();
+        let mut frames = vec![];
+        let sizes = [(60, 16), (80, 24), (137, 41), (320, 75)];
+        let keys = [
+            KeyCode::Down,
+            KeyCode::Enter,
+            KeyCode::Enter,
+            KeyCode::Char('i'),
+            KeyCode::End,
+            KeyCode::Enter,
+            KeyCode::Char('o'),
+            KeyCode::Char('/'),
+            KeyCode::Char('a'),
+            KeyCode::Esc,
+            KeyCode::Char('c'),
+            KeyCode::Esc,
+            KeyCode::Char('?'),
+            KeyCode::Esc,
+            KeyCode::Esc,
+            KeyCode::Esc,
+        ];
+        for tab in Tab::ALL {
+            a.switch_tab(tab);
+            for &(w, h) in &sizes {
+                frames.push(render(&mut a, w, h));
+            }
+            for k in keys {
+                press(&mut a, k);
+                let s = render(&mut a, 100, 30);
+                assert!(!s.trim().is_empty(), "{name}: blank after {k:?}");
+                frames.push(s);
+            }
+            a.cleaning = None;
+            a.command = None;
+            a.help = None;
+        }
+        frames
+    }
+
+    #[test]
+    fn an_empty_store_draws_every_page() {
+        walk("empty", store(vec![], vec![]));
+    }
+
+    #[test]
+    fn a_store_with_no_roots_draws_every_page() {
+        let g = base(1, "glibc-2.40");
+        walk(
+            "no roots",
+            store(
+                vec![path(&g, 1000, &[]), path(&base(2, "hello-2.12"), 10, &[&g])],
+                vec![],
+            ),
+        );
+    }
+
+    #[test]
+    fn one_root_and_a_path_that_needs_itself() {
+        let me = base(1, "loop-1.0");
+        let l = store(
+            vec![path(&me, 1000, &[&me])],
+            vec![root("/home/alice/src/loop/result", &me)],
+        );
+        assert_eq!(l.analysis.garbage_bytes, 0);
+        walk("one root", l);
+    }
+
+    #[test]
+    fn odd_names_draw_every_page() {
+        let names = [
+            base(10, "hello world-2.12"),
+            base(11, "héllo-ünïcode-日本語-1.0"),
+            base(12, &"very-long-name-".repeat(14)),
+            base(13, &base(99, "")),
+            base(14, "noversion"),
+            base(15, ""),
+            base(16, "-"),
+            base(17, "emoji-🦀-0.1"),
+            base(19, "1.0"),
+            "short".into(),
+        ];
+        let paths: Vec<RawPath> = names
+            .iter()
+            .enumerate()
+            .map(|(i, n)| {
+                let next = &names[(i + 1) % names.len()];
+                path(n, 1000 * (i as u64 + 1), &[next.as_str()])
+            })
+            .collect();
+        let roots = vec![root("/home/alice/r e s u l t", &names[1])];
+        walk("odd names", store(paths, roots));
+    }
+
+    #[test]
+    fn profiles_of_one_and_of_five_hundred_generations_with_gaps() {
+        walk("one generation", profile(&[1]));
+        walk("gaps", profile(&[1, 2, 7, 40, 41, 1000]));
+        let many: Vec<u32> = (1..=500).collect();
+        walk("500 generations", profile(&many));
+    }
+
+    #[test]
+    fn roots_that_lead_nowhere_draw_every_page() {
+        let g = base(1, "glibc-2.40");
+        let roots = vec![
+            // Its path is gone from the store.
+            root("/home/alice/src/old/result", &base(9, "gone-1.0")),
+            // Outside the store altogether.
+            root("/home/alice/.cache/odd", "/opt/elsewhere/thing"),
+            root("{censored}", &base(8, "building-1.0")),
+        ];
+        walk("dangling", store(vec![path(&g, 1000, &[])], roots));
+    }
+
+    #[test]
+    fn a_huge_fan_in_and_a_deep_chain_draw_every_page() {
+        let g = base(1, "glibc-2.40");
+        let mut paths = vec![path(&g, 30_000_000, &[])];
+        let users: Vec<String> = (0..50_000)
+            .map(|i| base(10 + i, &format!("user{i}-1.0")))
+            .collect();
+        paths.extend(users.iter().map(|u| path(u, 100, &[&g])));
+        let top = base(9, "everything");
+        let refs: Vec<&str> = users.iter().map(String::as_str).collect();
+        paths.push(path(&top, 100, &refs));
+        // A chain 20,000 deep, under one root.
+        let chain: Vec<String> = (0..20_000)
+            .map(|i| base(100_000 + i, &format!("lib{i}-1.{i}")))
+            .collect();
+        for (i, c) in chain.iter().enumerate() {
+            let next: Vec<&str> = chain.get(i + 1).map(String::as_str).into_iter().collect();
+            paths.push(path(c, 10, &next));
+        }
+        let roots = vec![
+            root("/home/alice/src/big/result", &top),
+            root("/home/alice/src/deep/result", &chain[0]),
+        ];
+        walk("huge", store(paths, roots));
+    }
+
+    #[test]
+    fn running_as_root_draws_every_page() {
+        let mut l = profile(&[1, 2]);
+        l.system.is_root = true;
+        let frames = walk("root", l);
+        assert!(frames.iter().any(|s| s.contains("root")));
+    }
+}
