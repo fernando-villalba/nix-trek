@@ -571,8 +571,7 @@ pub fn snapshot(
     // app draws without colour (bold, reverse), as it would in a terminal.
     let asked = std::env::var("NIX_TREK_SNAPSHOT_COLOR").ok();
     let no_color = std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty());
-    let color = asked.is_some() && !no_color;
-    let truecolor = color && asked.as_deref() != Some("256");
+    let (escapes, color, truecolor) = snapshot_modes(asked.as_deref(), no_color);
     // `NIX_TREK_TIMINGS=1`: how long the reading took to arrive and be
     // taken in, and each key and the frame after it, on stderr.
     let timings = std::env::var_os("NIX_TREK_TIMINGS").is_some();
@@ -614,7 +613,7 @@ pub fn snapshot(
         for y in 0..buf.area.height {
             let mut line = String::new();
             for x in 0..buf.area.width {
-                if color {
+                if escapes {
                     line.push_str(&escape(buf[(x, y)].style()));
                 }
                 line.push_str(buf[(x, y)].symbol());
@@ -682,6 +681,17 @@ pub fn snapshot(
         frame(&mut app, &mut out)?;
     }
     Ok(out)
+}
+
+/// What a snapshot draws, from `NIX_TREK_SNAPSHOT_COLOR` and whether
+/// NO_COLOR is set: whether it writes escape codes, whether they carry
+/// colours, and whether those are true colour. With NO_COLOR, the codes
+/// carry bold, dim and reverse alone, as a terminal shows the app then:
+/// the selection reversed, not lost.
+fn snapshot_modes(asked: Option<&str>, no_color: bool) -> (bool, bool, bool) {
+    let escapes = asked.is_some();
+    let color = escapes && !no_color;
+    (escapes, color, color && asked != Some("256"))
 }
 
 /// A cell's style as a terminal escape code.

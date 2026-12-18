@@ -5871,3 +5871,19 @@ fn the_timeline_says_what_walking_every_closure_says() {
     }
     assert!(seen > 6, "{seen} steps checked");
 }
+
+
+/// A snapshot with NO_COLOR draws what a terminal shows then: no colours,
+/// but bold, dim and the reversed selection, which is all that tells the
+/// selected row apart. It used to write no codes at all.
+#[test]
+fn a_snapshot_without_colour_keeps_bold_and_reverse() {
+    assert_eq!(snapshot_modes(Some("1"), true), (true, false, false));
+    assert_eq!(snapshot_modes(Some("1"), false), (true, true, true));
+    assert_eq!(snapshot_modes(Some("256"), false), (true, true, false));
+    assert_eq!(snapshot_modes(Some("256"), true), (true, false, false));
+    assert_eq!(snapshot_modes(None, false), (false, false, false));
+    let t = Theme::new(false, false);
+    assert_eq!(escape(t.selected()), "\x1b[0;7m");
+    assert_eq!(escape(t.muted()), "\x1b[0;2m");
+}
