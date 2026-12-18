@@ -1038,7 +1038,8 @@ definition of `environment.systemPackages`, the file it is in.
   and every folder a flake was read from "source", so the map was a wall
   of boxes of that name. At load, each one is named by what's at its top
   (`store::what_folder_is`), as "nix-trek (source)": its flake.nix's
-  description, up to a colon; else the name in its Cargo.toml,
+  description, up to a colon (read from its first 4 KB: see "What anyone
+  made is read with care", section 14); else the name in its Cargo.toml,
   pyproject.toml or package.json; else its first few entries. nixpkgs
   keeps its own name (`nixpkgs-25.11`). A directory listing and a small
   file each: the store still loads in milliseconds. The inspector of any
@@ -1286,8 +1287,8 @@ config; it never edits one (`c` has the command).
 - **A flake's inputs** come from `flake.lock` alone, so they're there at
   once, without asking or Nix. Worth a look: a NixOS release past its end (a
   month and a year in its name say when), a nixpkgs over 60 days old, and
-  several versions of one thing, with the `follows` line that would leave
-  one. It says that `follows` isn't always better. Several of your own
+  several versions of one thing (looked for down to 64 inputs deep), with
+  the `follows` line that would leave one. It says that `follows` isn't always better. Several of your own
   inputs alone (nixpkgs beside nixpkgs-unstable) are a choice, not a worry;
   the card names each of yours by its input.
 - **When it can't be read**, Nix's last error says why, with the file and
@@ -2266,6 +2267,33 @@ Your choice; it works. nix-trek doesn't refuse, but:
 - it writes no cache or config files while root (so nothing in your home
   folder ends up owned by root);
 - destructive actions still ask for confirmation, as always.
+
+### What anyone made is read with care (2026-12-18)
+
+Much of what nix-trek reads is somebody else's: a link's name (any user
+can make a root), a project's flake.nix in the store, a flake.lock's
+inputs of inputs, the list of nixpkgs and nix-index's file off the
+internet, a database given with `--db`. None of it may crash nix-trek,
+hang it, or put an escape on the terminal:
+
+- **Shown as text.** Every name from outside goes through
+  `roots::printable` (control characters and the marks that turn text
+  around become `?`): a store path's name as the snapshot is made (Nix
+  allows none in a real one), a root's target too, a package's commands,
+  and the words an error quotes (`as_text` in main.rs, line by line).
+  Piped output stays raw bytes, as promised.
+- **No work that grows with the square of its input.** A source's
+  flake.nix is read as Nix only in its first 4 KB (rnix takes seconds
+  over some 64 KB and runs out of stack on thousands of `[`); copies of
+  an input are looked for 64 inputs deep; option descriptions, names cut
+  to their room and lists of roots are measured once.
+- **Numbers at their limits are damage.** A path's size is at most
+  256 TiB, and small enough that all of them add up; a release's year
+  has two digits; ids far past the number of paths go in a map.
+
+`crate::fuzz` holds a seeded xorshift generator and helpers; each parser
+of outside input has a randomized test of thousands of made-up and
+damaged inputs that keeps the ones that once failed.
 
 ### Limits, in one place
 
