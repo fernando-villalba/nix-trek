@@ -2273,7 +2273,9 @@ once a minute.
 
 Your choice; it works. nix-trek doesn't refuse, but:
 
-- the status bar says **running as root**, all the time;
+- the status bar says **running as root**, all the time, and so does
+  the first line of `nix-trek status` (`system.is_root` in its JSON and
+  piped lines);
 - it writes no cache or config files while root (so nothing in your home
   folder ends up owned by root). The one folder a preview needs (for a
   flake's updated lock file, and the Git setting that lets Nix read a

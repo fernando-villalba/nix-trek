@@ -241,7 +241,13 @@ fn platform(l: &Loaded) -> String {
         Some(trek_core::store::Source::NixCommand) => "read with the nix command (slow mode)",
         None => "",
     };
-    format!("{os} · {nix} · {source}")
+    // As the app's header says it, all the time: "your" profile is root's,
+    // and nothing is kept for next time.
+    let root = match l.system.is_root {
+        true => " · running as root",
+        false => "",
+    };
+    format!("{os} · {nix} · {source}{root}")
 }
 
 /// Names for a list's rows: one that two rows share gets the start of its
@@ -2891,6 +2897,22 @@ pub fn closure(d: &report::ClosureDoc, p: &Painter, plain: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn status_says_it_runs_as_root_as_the_app_does() {
+        let p = Painter {
+            color: false,
+            truecolor: false,
+        };
+        let mut l = trek_core::fixture::loaded();
+        assert!(!status(&l, &p, false).contains("running as root"));
+        l.system.is_root = true;
+        let s = status(&l, &p, false);
+        assert!(
+            s.lines().next().unwrap().ends_with("· running as root"),
+            "{s}"
+        );
+    }
 
     #[test]
     fn cleanup_suggests_only_what_would_take_more() {
