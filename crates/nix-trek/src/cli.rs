@@ -3310,7 +3310,7 @@ mod tests {
             );
             states.insert(state);
         }
-        // Kept and garbage both, so the words were tested apart.
+        // Kept and garbage both, so the words are tested apart.
         assert!(states.len() > 1 && states.contains("garbage"), "{text}");
     }
 
@@ -3432,7 +3432,7 @@ mod tests {
 
     /// The meter says kept, shared and garbage as the app's store bar does:
     /// solid in colour, and without colour in the app's fills, where ▓ is
-    /// kept (not shared, as it once was here).
+    /// kept, not shared.
     #[test]
     fn the_meter_fills_as_the_app_does() {
         let plain = Painter {
@@ -4265,8 +4265,8 @@ mod tests {
     /// As the root's ◆, a path's ● and the words saying what keeps it
     /// are painted as the engine's state for it, as the app paints them
     /// (`state_style`): kept by one kind of root green, by several yellow,
-    /// garbage red. Until 2026-12-18 the text left a kept user uncoloured
-    /// and `paths` dimmed what keeps each path.
+    /// garbage red: a kept user is coloured too, and `paths` doesn't dim
+    /// what keeps each path.
     #[test]
     fn every_path_is_painted_as_its_state() {
         let l = trek_core::fixture::loaded();
@@ -4358,9 +4358,8 @@ mod tests {
     /// `◉` when it is a generation and a `◆` when not, as the engine
     /// shapes it, painted as the engine says that root is (the current
     /// generation blue, one that frees nothing alone dim, the rest green),
-    /// as the app's `holder_style` paints it. Until 2026-12-18 the route's
-    /// root, the root a path is itself and impact's list were always
-    /// green, and a generation was a `◆` here but a `◉` on its page.
+    /// as the app's `holder_style` paints it: the route's root, the root a
+    /// path is itself and impact's list too, not green whatever they are.
     #[test]
     fn every_root_mark_is_painted_as_its_state() {
         let l = trek_core::fixture::loaded();
@@ -4417,7 +4416,7 @@ mod tests {
             check(&why(&report::why_doc(&l, &mut e, v, &[]), &p, false));
             check(&impact(&l, v, &report::impact_doc(&l, v), &p, false));
         }
-        // The fixture has all three, and both shapes, so each was checked.
+        // The fixture has all three, and both shapes, so each is checked.
         for t in ["Current", "Muted", "Live", "◆", "◉"] {
             assert!(seen.contains(t), "no {t} root in the fixture");
         }

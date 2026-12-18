@@ -473,7 +473,8 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
             }
         }
         "roots" => Cmd::Roots,
-        // `shared` was its first name; `status` calls something else shared.
+        // `shared` is an alias, for scripts that use it; `together` is the
+        // name because `status` calls something else shared.
         "together" | "shared" => Cmd::Together,
         "paths" => Cmd::Paths {
             garbage: given("garbage"),
