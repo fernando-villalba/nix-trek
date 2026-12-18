@@ -43,6 +43,9 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
         .count();
     let room = list.height as usize;
     let places = app.places.clone();
+    // Your own profile, when ~/.nix-profile points nowhere: said here as
+    // on the installed and generations pages.
+    let missing = trek_core::installed::no_profile(&d).is_some();
     let cost = trek_core::installed::config_cost(&places);
     // Where the cursor is among a panel's items, if it's in that panel.
     let level = app.level();
@@ -101,7 +104,7 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
     } else {
         let kh = know.0.len() + 2;
         let left = room - kh;
-        let inst = installed_lines(&t, &places, w, usize::MAX).len() + 2;
+        let inst = installed_lines(&t, &places, missing, w, usize::MAX).len() + 2;
         let config = config_lines(&t, &cost, app.yours.read.as_deref(), w);
         let ch = if config.is_empty() {
             0
@@ -126,7 +129,7 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
         words(f, &t, k, ("status", ""), know, insights);
         words(f, &t, g, ("generations", "3"), (hist, None), None);
         if under {
-            installed_panel(f, &t, &places, i);
+            installed_panel(f, &t, &places, missing, i);
         }
         if with_config {
             config_panel(f, &t, config, c);
@@ -143,7 +146,7 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
             ..map
         };
         let rw = (right.width as usize).saturating_sub(4);
-        let inst = installed_lines(&t, &places, rw, usize::MAX).len() as u16 + 2;
+        let inst = installed_lines(&t, &places, missing, rw, usize::MAX).len() as u16 + 2;
         let config = config_lines(&t, &cost, app.yours.read.as_deref(), rw);
         let ch = if config.is_empty() {
             0
@@ -164,7 +167,7 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
         .areas(right);
         map_panel(f, &t, app, &d, m);
         if inst > 0 {
-            installed_panel(f, &t, &places, i);
+            installed_panel(f, &t, &places, missing, i);
         }
         if ch > 0 {
             config_panel(f, &t, config, c);
@@ -185,10 +188,10 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
         big(f, about);
     } else if about.width >= 100 {
         let [a, b] = Layout::horizontal([Constraint::Fill(1), Constraint::Fill(1)]).areas(about);
-        installed_panel(f, &t, &places, a);
+        installed_panel(f, &t, &places, missing, a);
         big(f, b);
     } else {
-        installed_panel(f, &t, &places, about);
+        installed_panel(f, &t, &places, missing, about);
     }
 }
 
@@ -759,16 +762,30 @@ pub fn section_room(name: &str, w: usize) -> usize {
 /// What is installed, by where it came from: how many packages each place
 /// has, as a bar, then what the lists hide (several versions, several
 /// places). Page 2 lists them.
-fn installed_panel(f: &mut Frame, t: &Theme, places: &[Place], area: Rect) {
+fn installed_panel(f: &mut Frame, t: &Theme, places: &[Place], missing: bool, area: Rect) {
     let b = block(t, title_line(t, "installed", "2"));
     let inner = b.inner(area);
     f.render_widget(b, area);
-    let lines = installed_lines(t, places, inner.width as usize, inner.height as usize);
+    let lines = installed_lines(
+        t,
+        places,
+        missing,
+        inner.width as usize,
+        inner.height as usize,
+    );
     f.render_widget(Paragraph::new(lines), inner);
 }
 
-/// The installed panel's lines, `w` wide, at most `room` of them.
-fn installed_lines(t: &Theme, places: &[Place], w: usize, room: usize) -> Vec<Line<'static>> {
+/// The installed panel's lines, `w` wide, at most `room` of them; with
+/// `missing`, a last place saying your own profile isn't there yet.
+fn installed_lines(
+    t: &Theme,
+    places: &[Place],
+    missing: bool,
+    w: usize,
+    room: usize,
+) -> Vec<Line<'static>> {
+    use trek_core::installed::NoProfile;
     let mut lines: Vec<Line> = Vec::new();
     let most = places
         .iter()
@@ -790,6 +807,7 @@ fn installed_lines(t: &Theme, places: &[Place], w: usize, room: usize) -> Vec<Li
     let name_w = places
         .iter()
         .map(|p| p.title.width())
+        .chain(missing.then(|| NoProfile::TITLE.width()))
         .max()
         .unwrap_or(0)
         .min(room_w);
@@ -812,6 +830,15 @@ fn installed_lines(t: &Theme, places: &[Place], w: usize, room: usize) -> Vec<Li
         // A count, no state: grey, as blue means current.
         line.extend(bar(t, &[(share, t.muted())], bar_w));
         lines.push(Line::from(line));
+    }
+    if missing {
+        lines.push(Line::from(vec![
+            Span::styled(
+                format!("{:<name_w$}  ", ellipsize(NoProfile::TITLE, name_w)),
+                t.accent(),
+            ),
+            Span::styled(NoProfile::NOTE, t.muted()),
+        ]));
     }
     let known = trek_core::installed::notable(places);
     let facts = [
@@ -1376,7 +1403,7 @@ mod tests {
             items: vec![],
         };
         let places = [place("your system config"), place("came with NixOS")];
-        let lines = installed_lines(&t, &places, 46, 10);
+        let lines = installed_lines(&t, &places, false, 46, 10);
         assert!(lines[0].to_string().starts_with("your system config  "));
         let mut app = App::new_with(trek_core::fixture::loaded(), t);
         app.rebuild_rows();
@@ -1390,7 +1417,7 @@ mod tests {
         );
         // A long name still gives way, at its middle.
         let places = [place("a name much too long for any panel this narrow")];
-        let line = installed_lines(&t, &places, 46, 10)[0].to_string();
+        let line = installed_lines(&t, &places, false, 46, 10)[0].to_string();
         assert!(line.contains('…'), "{line}");
     }
 
@@ -1412,7 +1439,7 @@ mod tests {
             nixos_packages: 3,
         };
         let lines = [
-            installed_lines(&t, &app.places, 60, 10),
+            installed_lines(&t, &app.places, false, 60, 10),
             config_lines(&t, &cost, None, 60),
         ];
         let bars: Vec<_> = lines
@@ -1452,7 +1479,7 @@ mod tests {
         let t = Theme::new(false, false);
         let mut app = App::new_with(trek_core::fixture::loaded(), t);
         app.rebuild_rows();
-        let lines = installed_lines(&t, &app.places, 60, 10);
+        let lines = installed_lines(&t, &app.places, false, 60, 10);
         let first = lines[0].to_string();
         let n = app.places[0].items.len();
         let said = plural(n as u64, "package", "packages");

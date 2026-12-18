@@ -838,6 +838,23 @@ fn your_missing_profile_is_said_where_profiles_are_listed() {
             "{tab:?}: {s}"
         );
     }
+    // And home's installed panel, which was left out (a lane that owned
+    // home.rs was meant to add it, and didn't).
+    let mut l =
+        trek_core::fixture::with_root_at("/nix/var/nix/profiles/per-user/root/profile-1-link");
+    l.ctx.home = Some("/home/bob".into());
+    l.ctx.nix_profile_nowhere = Some("/home/bob/.local/state/nix/profiles/profile".into());
+    let mut a = App::new_with(l, Theme::new(true, true));
+    a.rebuild_rows();
+    a.switch_tab(Tab::Home);
+    // Where home has room for the installed panel (80x24 has none).
+    for (w, h) in [(137, 41), (200, 60)] {
+        let s = render(&mut a, w, h);
+        assert!(
+            s.contains("your profile") && s.contains("none yet"),
+            "home {w}x{h}: {s}"
+        );
+    }
 }
 
 /// The README: "the key bar shows only the keys that work on the selected
