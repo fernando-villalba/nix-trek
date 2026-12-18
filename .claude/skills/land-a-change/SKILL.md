@@ -148,7 +148,9 @@ gh run view "$id" --json jobs -q '.jobs[]|"\(.name) \(.conclusion)"'
 ```
 
 Run it in the background and wait for its notification, rather than
-polling. CI runs `check` (Linux) and `live-store` on every push, so a red
+polling. A commit that never gets a run (pushed over, or CI skipped it)
+leaves this loop waiting forever: if no run shows up within a few
+minutes, stop the watcher. CI runs `check` (Linux) and `live-store` on every push, so a red
 run means broken code. macOS has its own workflow (`macos.yml`), daily and
 by hand: GitHub often has no Mac free, and a job that never got a runner
 ("not acquired by Runner" in its annotations) turns a whole run red, which
@@ -164,6 +166,12 @@ about ten minutes: slow, not stuck. The sandboxed `nix build` step always
 builds from scratch; that cache can't help it.
 
 ## 7. Tell the user
+
+First, leave nothing running. The task list misses shells it thinks have
+ended, so look at the processes: `ps -eo pid,etime,command | grep
+claude/shell-snapshots`, and in the VM `scripts/vm.sh --no-shell ps -eo
+pid,args` (your own command shows up too). Stop what is yours. Five wait loops once ran for four days
+unseen.
 
 Lead with what changed for them, then what was checked (and what wasn't),
 the commit hashes, and CI's result. If something failed or was skipped,
@@ -184,3 +192,7 @@ are requirements). Two more:
 - Never trade speed for a smaller binary.
 - Stop only the background programs you started; the user runs nix-trek
   themselves too, so don't wait on `pgrep nix-trek`.
+- Never wait with `until ! pgrep -f "<text>"`: `-f` matches the waiting
+  shell's own command line, so it never ends. Run the slow thing itself in
+  the background and take its notification, or wait on a PID (`while kill
+  -0 $pid`).
