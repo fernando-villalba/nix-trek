@@ -365,7 +365,7 @@ pub fn closure(sys: &System, path: &str) -> Shown {
     )
     .differs(
         "This is the \"with deps\" size. nix-trek also shows the part nothing else needs: \
-         \"frees alone\" for a root, \"only via\" for a dependency.",
+         \"frees alone\" for a root, what it \"adds\" for a dependency.",
     )
 }
 
@@ -482,8 +482,8 @@ pub fn references(path: &str) -> Shown {
         )],
     )
     .differs(
-        "Nix prints paths only. nix-trek adds each one's size with everything it needs, and \
-         what only it brings in.",
+        "Nix prints paths only. nix-trek gives each one's size with everything it needs, and \
+         what it adds: the part only it brings.",
     )
 }
 

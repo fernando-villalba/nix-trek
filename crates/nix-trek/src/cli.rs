@@ -2967,7 +2967,7 @@ pub fn closure(d: &report::ClosureDoc, p: &Painter, plain: bool) -> String {
                 format!(
                     "  {}  {:>10}  {:>10}",
                     pad(&format!("{} DIRECT DEPENDENCIES", d.dependencies.len()), w),
-                    "only via",
+                    "adds",
                     "with deps"
                 )
             )
@@ -2976,16 +2976,12 @@ pub fn closure(d: &report::ClosureDoc, p: &Painter, plain: bool) -> String {
             format!(
                 "  {}  {:>10}  {}",
                 pad(&ellipsize(&names[x.path.as_str()], w), w),
-                if x.only_via_bytes > 0 {
-                    bytes(x.only_via_bytes)
-                } else {
-                    "—".into()
-                },
+                bytes(x.only_via_bytes),
                 p.paint(Token::Muted, format!("{:>10}", bytes(x.closure_bytes)))
             )
         });
         let _ = writeln!(o);
-        let _ = writeln!(o, "{}", p.paint(Token::Muted, "only via: what it would stop needing without this dependency; — means another dependency brings it in too"));
+        let _ = writeln!(o, "{}", p.paint(Token::Muted, "adds: what only this dependency brings, as nothing else on the list leads there; 0 B: the others bring all of it too"));
         let _ = writeln!(
             o,
             "{}",

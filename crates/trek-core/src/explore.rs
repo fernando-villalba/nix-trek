@@ -85,7 +85,7 @@ impl Explorer {
         all
     }
 
-    /// The direct dependencies of `path`, biggest "only via" first.
+    /// The direct dependencies of `path`, biggest "adds" (`only_via_bytes`) first.
     pub fn dependencies(&mut self, snap: &Snapshot, path: u32) -> Vec<Dep> {
         let direct: Vec<u32> = snap
             .refs

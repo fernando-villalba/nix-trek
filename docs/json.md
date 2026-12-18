@@ -412,8 +412,8 @@ What a path needs: its closure size and each direct dependency.
 }
 ```
 
-`only_via_*` is what the path would stop needing without that
-dependency: the part of its closure reached only through it. It is 0 when
+`only_via_*` is what the app and the text call "adds": what the path
+would stop needing without that dependency: the part of its closure reached only through it. It is 0 when
 another dependency brings it in too. The answer depends only on the store,
 not on GC roots, so both commands work even when roots can't be read.
 Then a bare name that several store paths share can't be settled by which

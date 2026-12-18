@@ -473,7 +473,7 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
         View::Needs(_) => page_path.map(|p| {
             script(
                 format!("needs {}", s.full_path(p)),
-                "What it needs: each direct dependency with \"only via\" and \"with deps\".",
+                "What it needs: each direct dependency with what it \"adds\" and its size \"with deps\".",
             )
         }),
         View::Why(_) => page_path.map(|p| why(p, "Why it's here")),

@@ -254,7 +254,7 @@ pub(super) fn needs_heading<'a>(
     } else if whole {
         &[("size", 9)]
     } else {
-        &[("only via", 9), ("with deps", 9)]
+        &[("adds", 9), ("with deps", 9)]
     };
     let (direct, all) = (
         format!("direct {}", count(direct as u64)),
@@ -1639,7 +1639,7 @@ fn dep_row<'a>(cx: &RowCtx<'a>, dep: &Dep) -> Line<'a> {
     let only = if dep.only_via_bytes > 0 {
         Span::raw(bytes(dep.only_via_bytes))
     } else {
-        Span::styled("—", t.muted())
+        Span::styled(bytes(0), t.muted())
     };
     let rest = dep.closure_bytes.saturating_sub(dep.only_via_bytes);
     // What a garbage path needs can be kept or not: the word says which.

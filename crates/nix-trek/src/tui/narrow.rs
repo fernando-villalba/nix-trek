@@ -76,7 +76,7 @@ impl Order {
             Order::From => "where it comes from",
             Order::FreesAlone => "what it frees alone",
             Order::WithDeps => "size with deps",
-            Order::OnlyVia => "what only it brings in",
+            Order::OnlyVia => "what it adds",
         }
     }
 }
@@ -87,7 +87,7 @@ pub fn orders(view: &View) -> &'static [Order] {
         // Biggest first: what's worth knowing about is what takes room.
         View::Installed => &[Order::Size, Order::Name, Order::From],
         View::AllRoots | View::Category(_) => &[Order::FreesAlone, Order::WithDeps, Order::Name],
-        // As its columns: "only via", then "with deps".
+        // As its columns: "adds", then "with deps".
         View::Needs(_) => &[Order::OnlyVia, Order::WithDeps, Order::Name],
         View::Garbage | View::Shared | View::Frees(..) | View::NeedsAll(_) => {
             &[Order::Size, Order::Name]

@@ -587,7 +587,7 @@ its state. Good for "what dominates", poor for exact comparison, so the
 boxes carry sizes and the lists keep the ranking. On a needs or build
 page it follows direct / all; *direct* draws each thing at its own size,
 since "with deps" sizes overlap (3.5 GiB of boxes for a 1.1 GiB system)
-and "only via" leaves half of them out. The whole store's two sides are
+and "adds" leaves half of them out. The whole store's two sides are
 headed as the CLI's status says them: "garbage 31.4 GiB" and "kept 1.7
 GiB (126 MiB shared)", the shared part in its colour, so the kept side
 doesn't read as the space list's "kept by one kind of root" (until
@@ -1239,9 +1239,10 @@ result and "show them all 7" over a blank list, 2026-12-18, broke
 - Copies of nixpkgs in the store are named `nixpkgs-25.11` rather than
   Nix's `source` or `nixos-25.11…`; the inspector gives the real name.
 
-**Help (`?`)** starts with what nix-trek is, that looking deletes nothing
-(only a cleanup you confirm does, and it never switches your system), and
-where to start. Then the page: what it shows and every key it has, then
+**Help (`?`)** starts with one line: what nix-trek is, and that `x`
+cleans up (2026-12-18: it also said looking deletes nothing, that it never
+switches your system, and to start on home; the user found it too long.
+Help is short, high-impact wording, not prose). Then the page: what it shows and every key it has, then
 questions a newcomer would have ("What's a root?"), closed until opened.
 Answers use this machine's own numbers ("You have 118"). A page whose
 words need a question answers it: where details count recipes ("frees
@@ -1413,7 +1414,7 @@ config; it never edits one (`c` has the command).
 
 A path's needs were drawn for a while as an icicle (each dependency as
 wide as what only it brings in). Taken out: the list beside it already
-says the same in its "only via" column, a Nix closure is mostly shared so
+says the same in its "adds" column, a Nix closure is mostly shared so
 the tree was one level and a grey "+28 smaller", and its slivers said less
 than the treemap's named boxes. The needs page keeps the treemap.
 
@@ -1646,7 +1647,7 @@ closures:
 ```
 
 **Built so far (browsing down):** Enter on any root or path opens *what it
-needs*: its direct dependencies, each with "only via" (what only that
+needs*: its direct dependencies, each with what it "adds" (what only that
 dependency brings in) and "with deps". Enter on a dependency goes one
 level further down; the trail records the way. The full tree, the package
 card and BUILD vs RUN are still to come.
@@ -1873,8 +1874,10 @@ from any root except a running program, else from a running program, and
 is the shortest from that kind of root. A root that points at the path
 itself is reported as "held directly by", not as a one-step route.
 
-**"Only via" for a dependency.** For a path P and its direct dependency
-D: the part of P's closure reached only through D, which is what P would
+**What a dependency "adds".** (Called "only via" until 2026-12-18; the
+user couldn't read it, nor the "—" it showed for nothing: it now reads
+"adds", and 0 B; JSON keeps `only_via_bytes`.) For a path P and its
+direct dependency D: the part of P's closure reached only through D, which is what P would
 stop needing without D. Computed from the dominator tree of P's closure:
 D counts when it hangs directly under P and every other way into D comes
 from below D (a cycle). Checked against brute force (drop the edge,
@@ -2882,7 +2885,7 @@ the screens.
   a line across; bold text alone disappeared among the packages.
 - The key bar shows only the keys that work on the selected row: no `w`
   or `y` on a bucket or a group, no `f` on a path no root points at.
-- In the app: the why view (`w`), what-it-needs (Enter) with "only via"
+- In the app: the why view (`w`), what-it-needs (Enter) with "adds"
   sizes, and search over the whole store (section 7, Store). Measured
   on a 100k-path store: needs 10 ms, why 5 ms, search 4 ms.
 

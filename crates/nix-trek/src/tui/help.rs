@@ -567,12 +567,10 @@ fn closure() -> Topic {
 
 fn only_via() -> Topic {
     text(
-        "What do \"only via\" and \"with deps\" mean?",
+        "What do \"adds\" and \"with deps\" mean?",
         vec![
-            "\"With deps\" is a dependency's size with everything it needs. \"Only via\" \
-             is how much of that nothing else here brings in; — means it would all be \
-             needed anyway."
-                .into(),
+            "With deps: its size with everything it needs.".into(),
+            "Adds: the part only it brings. 0 B: the others bring all of it too.".into(),
         ],
     )
 }
@@ -617,16 +615,8 @@ fn kept_or_used() -> Topic {
 
 /// What nix-trek is, what it will and won't do, and where to start: the
 /// top of help. `home`: help was opened on home, where the start is.
-fn intro(home: bool) -> String {
-    let start = match home {
-        true => "Start with the ▲ lines below: what's worth a look.",
-        false => "Start on home (1): its ▲ lines are what's worth a look.",
-    };
-    format!(
-        "nix-trek shows what Nix keeps on this machine, why, and what could go. Looking \
-         deletes nothing: only a cleanup you confirm (x) does, and it never switches your \
-         system. {start}"
-    )
+fn intro() -> String {
+    "What Nix keeps on this machine, why, and what could go. x cleans up.".into()
 }
 
 /// The legend's column of shapes and marks: the widest, "+ − ~", and a
@@ -962,10 +952,7 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
     let (title, about) = page(&view, nixos);
     // What nix-trek is, and that looking changes nothing: first, on every
     // page, for whoever opened help to find out.
-    let mut lines: Vec<Line> = wrap(&intro(view == View::Home), inner)
-        .into_iter()
-        .map(Line::from)
-        .collect();
+    let mut lines: Vec<Line> = wrap(&intro(), inner).into_iter().map(Line::from).collect();
     lines.push(Line::from(""));
     lines.push(Line::from(Span::styled(
         format!("this page: {title}"),

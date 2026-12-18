@@ -347,7 +347,7 @@ fn search_then_why_then_needs() {
     press(&mut a, KeyCode::Enter);
     let s = render(&mut a, 130, 32);
     assert!(s.contains("NEEDS"), "{s}");
-    assert!(s.contains("only via"), "{s}");
+    assert!(s.contains("adds") && !s.contains("only via"), "{s}");
     assert!(s.contains("firefox-146.0"), "{s}");
     press(&mut a, KeyCode::Enter);
     let s = render(&mut a, 130, 32);
@@ -4175,7 +4175,7 @@ fn what_a_path_needs_sorts_by_its_columns() {
     );
     press(&mut a, KeyCode::Char('o'));
     press(&mut a, KeyCode::Char('o'));
-    assert_eq!(toast(&a), "sorted by what only it brings in");
+    assert_eq!(toast(&a), "sorted by what it adds");
 }
 
 #[test]
@@ -5230,7 +5230,7 @@ fn help_follows_the_page_and_explains_on_request() {
         render(&mut a, 70, 18);
     }
     // Back at the top: what nix-trek is, then this page.
-    assert!(render(&mut a, 70, 18).contains("nix-trek shows what Nix keeps"));
+    assert!(render(&mut a, 70, 18).contains("What Nix keeps on this machine"));
     press(&mut a, KeyCode::Esc);
     assert!(a.help.is_none());
     // Another page, another help.
@@ -5248,8 +5248,7 @@ fn help_lists_every_key_the_page_has() {
     press(&mut a, KeyCode::Char('1'));
     press(&mut a, KeyCode::Char('?'));
     let s = render(&mut a, 100, 45);
-    assert!(s.contains("Looking deletes nothing"), "{s}");
-    assert!(s.contains("Start with the ▲ lines"), "{s}");
+    assert!(s.contains("x cleans up"), "{s}");
     assert!(s.contains("1-5 tab"), "{s}");
     press(&mut a, KeyCode::Esc);
     // Generations: every key the bar can show there, even those the
