@@ -258,11 +258,17 @@ impl App {
     }
 
     /// What the two compared are called, older first: "3" and "5" (the
-    /// generations), or "the older" and "the newer" (two paths).
+    /// generations), or as the engine calls two paths: "the older" and
+    /// "the newer" for two of one package, else their names.
     pub fn compared_labels(&self) -> Option<(String, String)> {
-        match &self.level().view {
+        let view = &self.level().view;
+        match view {
             View::Compare(_, old, new) => Some((old.to_string(), new.to_string())),
-            View::Diff(..) => Some(("the older".into(), "the newer".into())),
+            View::Diff(..) => {
+                let (old, new) = self.compared_paths(view)?;
+                let s = &self.data.as_ref()?.snapshot;
+                Some(trek_core::compare::sides(s, old, new))
+            }
             _ => None,
         }
     }
@@ -361,7 +367,10 @@ fn paths_card(app: &App) -> Option<Vec<CardLine<'static>>> {
         )),
         CardLine::from(""),
     ];
-    for (label, p) in [("older", old), ("newer", new)] {
+    // "older" and "newer", or each one's name when neither is older.
+    let (o, n) = trek_core::compare::sides(s, old, new);
+    for (label, p) in [(o, old), (n, new)] {
+        let label = label.strip_prefix("the ").unwrap_or(&label);
         let when = s.registration_time[p as usize];
         let came = match when > 0 {
             true => format!("added {}", ago(now().saturating_sub(when as u64))),
@@ -434,6 +443,44 @@ mod tests {
         let line = s.lines().find(|l| l.starts_with("differ"));
         let line = line.unwrap_or_default();
         assert!(line.ends_with(&plural(n, "package", "packages")), "{s}");
+    }
+
+    /// Two paths that aren't versions of one package: neither is older,
+    /// so the card and the change card call them by name, as the engine
+    /// does; two versions of one are the older and the newer.
+    #[test]
+    fn two_different_paths_go_by_their_names() {
+        let l = trek_core::fixture::loaded();
+        let mut a = App::new_with(l, Theme::new(false, false));
+        a.rebuild_rows();
+        let d = a.data.clone().unwrap();
+        let s = &d.snapshot;
+        let id = |n: &str| {
+            (0..s.len() as u32)
+                .find(|&p| s.display_name(p) == n)
+                .unwrap()
+        };
+        let diff = |o: &str, n: &str| View::Diff(s.full_path(id(o)), s.full_path(id(n)));
+        let card_text = |a: &App| {
+            let lines = card(a).unwrap();
+            let s: Vec<String> = lines.iter().map(|l| l.line.to_string()).collect();
+            s.join("\n")
+        };
+        let view = diff("nixos-system-1", "firefox-145.0");
+        a.work_out(&view);
+        a.push(view);
+        let names = ("nixos-system".to_string(), "firefox".to_string());
+        assert_eq!(a.compared_labels(), Some(names));
+        let text = card_text(&a);
+        assert!(!text.contains("older") && !text.contains("newer"), "{text}");
+        assert!(text.lines().any(|l| l.starts_with("firefox ")), "{text}");
+        let view = diff("firefox-145.0", "firefox-146.0");
+        a.work_out(&view);
+        a.push(view);
+        let older = ("the older".to_string(), "the newer".to_string());
+        assert_eq!(a.compared_labels(), Some(older));
+        let text = card_text(&a);
+        assert!(text.lines().any(|l| l.starts_with("older ")), "{text}");
     }
 
     #[test]

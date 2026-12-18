@@ -45,6 +45,33 @@ impl<'a> Pair<'a> {
     }
 }
 
+/// Why `a` and `b` aren't two generations to compare: they're one, and
+/// either the profile has only that one or the other wasn't named.
+/// `None` when they are two, or it isn't one of the profile's.
+pub fn not_two(profile: &Profile, a: u32, b: u32) -> Option<String> {
+    if a != b || !profile.generations.iter().any(|g| g.number == a) {
+        return None;
+    }
+    let name = &profile.name;
+    Some(match profile.generations.len() {
+        0 | 1 => {
+            format!("{name} has only one generation, {a}: there's nothing to compare it with yet")
+        }
+        _ => {
+            let others: Vec<String> = profile
+                .generations
+                .iter()
+                .filter(|g| g.number != a)
+                .map(|g| g.number.to_string())
+                .collect();
+            format!(
+                "that's generation {a} twice: name another of {name}'s ({})",
+                others.join(", ")
+            )
+        }
+    })
+}
+
 /// What differs between any two store paths, `old` first: what each
 /// needs, by package, and for two systems their services, files and
 /// kernels. What `nix store diff-closures` compares.
@@ -88,6 +115,27 @@ pub fn title(s: &crate::store::Snapshot, old: u32, new: u32) -> String {
         _ if on == nn && !ov.is_empty() && !nv.is_empty() => format!("{on} {ov} → {nv}"),
         _ => format!("{o} → {n}"),
     }
+}
+
+/// What the two sides of a comparison of two paths are called, `old`
+/// first. Two of one package (two versions, or twins) are "the older" and
+/// "the newer"; two different things are neither, so they go by their
+/// names: "nix" and "nss-cacert".
+pub fn sides(s: &crate::store::Snapshot, old: u32, new: u32) -> (String, String) {
+    let name = |p: u32| crate::history::package(s.display_name(p)).0;
+    let (o, n) = (name(old), name(new));
+    match o == n {
+        true => ("the older".into(), "the newer".into()),
+        false => (o, n),
+    }
+}
+
+/// What a comparison of two paths is headed, `old` first: "what differs,
+/// from the older to the newer", or "what differs, from nix to
+/// nss-cacert" when neither is a version of the other.
+pub fn heading(s: &crate::store::Snapshot, old: u32, new: u32) -> String {
+    let (o, n) = sides(s, old, new);
+    format!("what differs, from {o} to {n}")
 }
 
 /// Everything else that changed, at any depth: what the packages are made
@@ -340,6 +388,30 @@ mod tests {
         assert!(Pair::new(system, 1, 99).is_none());
     }
 
+    /// `compare 1` where 1 is all there is, or the one in use: said so,
+    /// not "from 1 to 1: exactly the same".
+    #[test]
+    fn one_generation_is_not_two() {
+        let l = crate::fixture::loaded();
+        let h = crate::history::history(&l);
+        let system = find_profile(&h, None).unwrap();
+        assert_eq!(not_two(system, 1, 2), None);
+        // Not one of its generations: Pair::new says which it has.
+        assert_eq!(not_two(system, 99, 99), None);
+        let twice = not_two(system, 2, 2).unwrap();
+        assert_eq!(
+            twice,
+            "that's generation 2 twice: name another of system's (1)"
+        );
+        let mut alone = system.clone();
+        alone.generations.retain(|g| g.number == 2);
+        let only = not_two(&alone, 2, 2).unwrap();
+        assert_eq!(
+            only,
+            "system has only one generation, 2: there's nothing to compare it with yet"
+        );
+    }
+
     #[test]
     fn sizes_are_what_diff_closures_sums() {
         let l = crate::fixture::loaded();
@@ -399,6 +471,17 @@ mod tests {
         assert_eq!(title(s, a, o), "nixos-system-1 → firefox-145.0");
         let p = paths(&l, o, n);
         assert!(p.closure_bytes_before.is_some() && p.more.iter().any(|c| c.name == "firefox"));
+        // Two of one package are older and newer; two others, by name.
+        let older = ("the older".to_string(), "the newer".to_string());
+        assert_eq!(sides(s, o, n), older);
+        assert_eq!(
+            heading(s, o, n),
+            "what differs, from the older to the newer"
+        );
+        assert_eq!(
+            heading(s, a, o),
+            "what differs, from nixos-system to firefox"
+        );
         // Older first; at one time, as given.
         assert_eq!(in_order(s, n, o), (o, n).min((n, o)));
     }

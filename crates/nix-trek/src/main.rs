@@ -1444,6 +1444,9 @@ fn compare(run: &Run, profile: Option<&str>, a: u32, b: Option<u32>) -> Result<E
         Some(b) => b,
         None => return Err(run.fail("not_found", "say which two: it isn't known which is in use")),
     };
+    if let Some(e) = trek_core::compare::not_two(p, a, b) {
+        return Err(run.fail("not_found", &e));
+    }
     let Some(pair) = Pair::new(p, a, b) else {
         let all: Vec<String> = p.generations.iter().map(|g| g.number.to_string()).collect();
         let here = |n: u32| p.generations.iter().any(|g| g.number == n);

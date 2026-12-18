@@ -1413,7 +1413,11 @@ forgotten, its row has ⇄ where it's listed, and the bar's `d` says
 "compare" or "forget it" (never left out while something is marked).
 
 The page puts the older first (as it came into the store), its title
-"firefox 145.0 → 146.0", or the two hashes for two of one name. Its rows
+"firefox 145.0 → 146.0", or the two hashes for two of one name. Only two
+of one package are "the older" and "the newer"; two different things
+(nix and nss-cacert) go by their names, "what differs, from nix to
+nss-cacert", since neither is older than the other (2026-12-18; the
+engine's `compare::sides` and `compare::heading`). Its rows
 are those of two generations; the card says when each came, its size and
 what both take with all they need. Two paths that need the same things
 say so ("only their own files differ"), plainly, not as a warning, and
@@ -1423,6 +1427,9 @@ and `nix-trek compare`.
 The CLI: `nix-trek compare <a> <b>`, two paths or names (resolved as for
 `why`; numbers stay generations). Its JSON is compare's, with `old` and
 `new` as paths (`path`, `name`, `added`, `size_bytes`) and no `profile`.
+A generation compared with itself (`compare 1` where 1 is the only one, or
+the one in use) isn't drawn as "from 1 to 1: exactly the same": it says
+the profile has only that one, or to name another and which there are.
 On the bar, `d` is the first to go where it compares paths, unless
 something is marked: generations are where it matters most.
 
