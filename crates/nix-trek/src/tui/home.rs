@@ -6,7 +6,7 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use trek_core::format::{ago, bytes, count, ellipsize, plural};
 use trek_core::history::{Change, Generation, package};
 use trek_core::insights::Level;
@@ -970,8 +970,8 @@ pub fn label(full: &str) -> String {
     }
 }
 
-/// A name in `w` columns, after it the start of its hash when another path
-/// has the same name. The hash stays whole and the name gives way, losing
+/// A name in `w` columns, after it the start of its hash when another row
+/// of its panel has the same name. The hash stays whole and the name gives way, losing
 /// what's in brackets first: "nix-trek  rywb…", not "nix-trek …)  rywb…",
 /// as the hash is what tells the two apart.
 pub(super) fn with_hash(name: &str, hash: Option<&str>, w: usize) -> String {
@@ -1004,6 +1004,14 @@ pub fn biggest_panel(f: &mut Frame, t: &Theme, d: &Loaded, title: &str, ids: &[u
     let areas = Layout::horizontal(vec![Constraint::Fill(1); cols])
         .spacing(3)
         .split(inner);
+    // Lookalikes on the panel get the start of their hash; a name shown
+    // once, its name alone, whatever else in the store has it.
+    let shown = &ids[..ids.len().min(rows * cols)];
+    let hashes: HashMap<u32, &str> = shown
+        .iter()
+        .zip(s.twin_hashes_among(shown))
+        .filter_map(|(&p, h)| Some((p, h?)))
+        .collect();
     for (ids, at) in ids.chunks(rows).zip(areas.iter()) {
         let w = at.width as usize;
         let name_w = (w * 2 / 5).clamp(12, 34);
@@ -1014,7 +1022,7 @@ pub fn biggest_panel(f: &mut Frame, t: &Theme, d: &Loaded, title: &str, ids: &[u
                 let size = s.nar_size[p as usize];
                 let m = d.analysis.mask[p as usize];
                 let style = state_style(t, m);
-                let label = with_hash(&label(s.display_name(p)), s.twin_hash(p), name_w);
+                let label = with_hash(&label(s.display_name(p)), hashes.get(&p).copied(), name_w);
                 let mut v = vec![Span::raw(format!("{label:<name_w$} "))];
                 let mut b = bar(t, &[(size as f64 / max, style)], bar_w);
                 // Without colour, the map's fill for its state: garbage

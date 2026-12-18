@@ -344,6 +344,20 @@ pub fn with_a_side_output_and_twins() -> Loaded {
     build(paths, vec![running], |r| r.link == "/run/current-system")
 }
 
+/// The same, with a system that needs a perl module whose twin is
+/// garbage: a name once in the system's list, twice in the store, and too
+/// long for a narrow inspector to give its store path one line.
+pub fn with_a_twin_in_use() -> Loaded {
+    let perl = "perl5.40.0-libwww-perl-6.72";
+    let paths = vec![
+        path('2', perl, 1_000, &[]),
+        path('5', perl, 1_000, &[]),
+        path('q', "nixos-system-3", 10_000, &[('2', perl)]),
+    ];
+    let running = root("/run/current-system", 'q', "nixos-system-3");
+    build(paths, vec![running], |r| r.link == "/run/current-system")
+}
+
 /// The same, with the recipes of packages that aren't here, left behind as
 /// garbage: one with a name too long for its column.
 pub fn with_a_lone_recipe() -> Loaded {

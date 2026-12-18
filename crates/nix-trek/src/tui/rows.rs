@@ -1523,20 +1523,15 @@ fn held_by_row<'a>(cx: &RowCtx<'a>, h: &trek_core::routes::HeldBy) -> Line<'a> {
             Span::raw(d.snapshot.display_name(p).to_string()),
         ],
     };
-    // Another of the same name here: what holds this one tells them apart,
-    // or, when that can't, the start of the hash.
+    // Another of the same name here: what holds this one tells them apart.
+    // When that can't, the name stands alone, as in every list: the
+    // inspector's full path tells them apart.
     let mut left = left;
-    let s = &d.snapshot;
-    match (h.within, h.twin) {
-        (Some(u), _) => left.push(Span::styled(
-            format!("  in {}", s.display_name(u)),
+    if let Some(u) = h.within {
+        left.push(Span::styled(
+            format!("  in {}", d.snapshot.display_name(u)),
             t.muted(),
-        )),
-        (None, true) => left.push(Span::styled(
-            trek_core::store::hash_tag(trek_core::store::hash_start(s.base_name(p))),
-            t.muted(),
-        )),
-        _ => {}
+        ));
     }
     columns(left, vec![(Span::styled(n, t.muted()), width)], w)
 }
@@ -1629,7 +1624,6 @@ fn recipe_row<'a>(cx: &RowCtx<'a>, p: &u32, result: &Option<u64>) -> Line<'a> {
             Span::styled("  ● ", style),
             Span::raw(name.trim_end_matches(".drv").to_string()),
             Span::styled(".drv", t.muted()),
-            Span::styled(s.twin_tag(*p).unwrap_or_default(), t.muted()),
         ],
         &[(cx.frac(Bar::Recipe, result.unwrap_or(0)), style)],
         vec![(size, 9)],
@@ -1674,11 +1668,9 @@ fn dep_row<'a>(cx: &RowCtx<'a>, dep: &Dep) -> Line<'a> {
 /// generation 5".
 pub(super) fn path_name<'a>(t: &Theme, d: &Loaded, p: u32) -> Vec<Span<'a>> {
     let name = d.snapshot.display_name(p);
+    // Its name alone, though another path have it: the inspector's full
+    // path tells the two apart, and a hash after a name said nothing.
     let mut v = vec![Span::raw(name.to_string())];
-    // Two of the same name: the start of the hash tells them apart.
-    if let Some(tag) = d.snapshot.twin_tag(p) {
-        v.push(Span::styled(tag, t.muted()));
-    }
     if let Some(i) = report::root_at(d, p) {
         // A running program's root is named after the path itself.
         let whose = report::describe_holder(d, i);

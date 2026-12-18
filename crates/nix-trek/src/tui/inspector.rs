@@ -647,6 +647,15 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
             None => vec![],
         },
     };
+    // Under its name, the full store path of the path the card is about,
+    // whatever the card: what tells two of one name apart, so the lists
+    // don't have to.
+    let mut lines = lines;
+    if let Some(p) = row.as_ref().and_then(|r| app.path_of(r))
+        && lines.first().is_some_and(|l| l.heading)
+    {
+        lines.insert(1, full_path(&t, d, p));
+    }
     let lines = lines.into_iter().flat_map(|l| {
         let rows = wrap_line(l.line, w, l.hang);
         rows.into_iter().map(move |r| (r, l.heading))
@@ -770,6 +779,12 @@ pub(super) fn wrap_line<'a>(line: Line<'a>, w: usize, indent: usize) -> Vec<Line
         l.alignment = alignment;
     }
     out
+}
+
+/// A store path whole, muted: `/nix/store/<hash>-<name>`. It wraps when
+/// narrow, as a word longer than a row does; cut, it would say nothing.
+pub(super) fn full_path<'a>(t: &Theme, d: &Loaded, p: u32) -> CardLine<'a> {
+    para(t, &d.snapshot.full_path(p))
 }
 
 pub(super) fn para<'a>(t: &Theme, s: &str) -> CardLine<'a> {
@@ -964,13 +979,14 @@ pub(super) fn push_biggest<'a>(
     out.push(CardLine::heading(Span::styled("biggest", t.heading())));
     let s = &d.snapshot;
     let shown = &paths[..paths.len().min(5)];
-    // Lookalikes get the start of their hash, as home's list does.
-    for &p in shown {
+    // Two of one name here get the start of their hash, as home's panel
+    // does; a name shown once, its name alone.
+    for (&p, hash) in shown.iter().zip(s.twin_hashes_among(shown)) {
         out.push(CardLine::from(vec![
             Span::styled(format!("{:>9} ", bytes(s.nar_size[p as usize])), t.muted()),
             Span::raw(super::home::with_hash(
                 s.display_name(p),
-                s.twin_hash(p),
+                hash,
                 w.saturating_sub(11),
             )),
         ]));
@@ -1161,7 +1177,7 @@ pub(super) fn holder_card<'a>(
 ) -> Vec<CardLine<'a>> {
     let h = &d.analysis.holders[i];
     let desc = report::describe_holder(d, i);
-    let name = d.snapshot.display_name(h.target);
+    // Under it, the inspector puts the full path of what it points at.
     let mut out = vec![CardLine::heading(vec![
         {
             let (mark, style) = holder_mark(t, d, h);
@@ -1169,9 +1185,6 @@ pub(super) fn holder_card<'a>(
         },
         Span::styled(desc.clone(), t.heading()),
     ])];
-    if !desc.contains(name) {
-        out.push(CardLine::from(Span::styled(ellipsize(name, w), t.muted())));
-    }
     // Whether it can go comes first: on a short pane it's what is read.
     out.push(CardLine::from(verdict(d, i)));
     // Nix keeps what it was made from too, unless told not to.

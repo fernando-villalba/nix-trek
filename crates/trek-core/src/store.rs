@@ -147,6 +147,18 @@ pub fn twin_label(name: &str, hash: Option<&str>) -> String {
     }
 }
 
+/// Which of a set of rows share their name with another row of the same
+/// set: those need the start of their hash to be told apart, the rest
+/// don't. Twins are a set's, not the store's: a name shown once needs
+/// nothing after it, however many paths elsewhere have it.
+pub fn shared_names<S: AsRef<str>>(names: &[S]) -> Vec<bool> {
+    let mut seen: HashMap<&str, usize> = HashMap::with_capacity(names.len());
+    for n in names {
+        *seen.entry(n.as_ref()).or_default() += 1;
+    }
+    names.iter().map(|n| seen[n.as_ref()] > 1).collect()
+}
+
 /// How a path got here, as far as Nix wrote down.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum CameFrom {
@@ -316,6 +328,20 @@ impl Snapshot {
     /// `twin_hash` as it follows a name: "  1a2b…".
     pub fn twin_tag(&self, id: u32) -> Option<String> {
         self.twin_hash(id).map(hash_tag)
+    }
+
+    /// For a panel's rows, the start of each one's hash where another of
+    /// `ids` has its name (`shared_names`): a twin elsewhere in the store
+    /// doesn't count, as nothing on the panel could be mistaken for it.
+    pub fn twin_hashes_among(&self, ids: &[u32]) -> Vec<Option<&str>> {
+        let names: Vec<&str> = ids.iter().map(|&p| self.display_name(p)).collect();
+        ids.iter()
+            .zip(shared_names(&names))
+            .map(|(&p, twin)| {
+                twin.then(|| hash_start(self.base_name(p)))
+                    .filter(|h| !h.is_empty())
+            })
+            .collect()
     }
 
     /// Whether `display_name` isn't what Nix calls it.
@@ -1144,6 +1170,13 @@ mod tests {
         assert_eq!(s.twin_tag(a).as_deref(), Some("  aaaa…"));
         assert_eq!(twin_label("vscodium", s.twin_hash(a)), "vscodium  aaaa…");
         assert_eq!(twin_label("vscodium", s.twin_hash(c)), "vscodium");
+        // In a panel, only another row of it makes a twin.
+        assert_eq!(s.twin_hashes_among(&[a, c]), [None, None]);
+        assert_eq!(
+            s.twin_hashes_among(&[a, b, c]),
+            [Some("aaaa"), Some("bbbb"), None]
+        );
+        assert_eq!(shared_names(&["x", "y", "x"]), [true, false, true]);
         // A new name settles it again.
         s.rename(b, "vscodium (yours)");
         assert_eq!(s.twin_hash(a), None);

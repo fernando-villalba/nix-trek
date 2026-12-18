@@ -6278,3 +6278,91 @@ fn the_first_generation_says_everything_in_it_is_new() {
     });
     assert!(found);
 }
+
+/// The system's needs, on the twin in use: a perl module once in the list,
+/// though a garbage twin of it is in the store.
+fn on_a_twin_in_use() -> (App, String) {
+    let l = trek_core::fixture::with_a_twin_in_use();
+    let s = &l.snapshot;
+    let sys = (0..s.len() as u32)
+        .find(|&v| s.display_name(v) == "nixos-system-3")
+        .unwrap();
+    let curl = format!("/nix/store/{}-perl5.40.0-libwww-perl-6.72", "2".repeat(32));
+    let system = s.base_name(sys).to_string();
+    let mut a = App::new_with(l, Theme::new(true, true));
+    a.rebuild_rows();
+    a.push(app::View::Needs(system));
+    let at = a.level().rows.iter().position(|r| {
+        r.path()
+            .is_some_and(|p| a.data.as_ref().unwrap().snapshot.full_path(p) == curl)
+    });
+    a.move_to(at.unwrap());
+    (a, curl)
+}
+
+#[test]
+fn a_name_with_a_twin_elsewhere_stands_alone_in_a_list() {
+    let (mut a, _) = on_a_twin_in_use();
+    let out = render(&mut a, 137, 41);
+    let row = out
+        .lines()
+        .find(|l| l.contains("● perl5.40.0-libwww-perl-6.72"))
+        .expect(&out);
+    // The list's part of the line: no "2222…" after the name.
+    let list = row.split('│').nth(1).unwrap_or(row);
+    assert!(!list.contains("2222"), "{row}");
+}
+
+#[test]
+fn the_inspector_shows_the_full_path_whole() {
+    // The rightmost pane's text, its rows run together: a wrapped path
+    // reads whole again.
+    let pane = |out: &str| -> String {
+        out.lines()
+            .filter_map(|l| {
+                let l = l.trim_end().strip_suffix('│')?;
+                Some(l[l.rfind('│')? + '│'.len_utf8()..].trim().to_string())
+            })
+            .collect()
+    };
+    let (mut a, path) = on_a_twin_in_use();
+    for (w, h) in [(137, 41), (60, 16)] {
+        render(&mut a, w, h);
+        // Narrow, `i` shows it in the map's place.
+        if w < 96 {
+            press(&mut a, KeyCode::Char('i'));
+        }
+        let out = render(&mut a, w, h);
+        assert!(pane(&out).contains(&path), "{w}x{h}:\n{out}");
+        // Too long for a row at either width: wrapped, never cut.
+        assert!(!out.contains(&path), "{w}x{h}:\n{out}");
+        assert!(
+            !out.lines()
+                .any(|l| l.contains("/nix/store/") && l.contains('…'))
+        );
+    }
+}
+
+#[test]
+fn a_panel_gives_hashes_only_to_its_own_twins() {
+    let l = trek_core::fixture::with_a_side_output_and_twins();
+    let s = &l.snapshot;
+    let id = |c: char| s.lookup(&c.to_string().repeat(32)).unwrap();
+    let t = Theme::new(true, true);
+    let text = |paths: &[u32]| {
+        let mut out = vec![];
+        inspector::push_biggest(&t, &l, &mut out, paths, 80);
+        out.iter()
+            .map(|c| c.line.to_string() + "\n")
+            .collect::<String>()
+    };
+    // Two curl-8.20.0 on the panel: each says the start of its hash.
+    let both = text(&[id('2'), id('5')]);
+    assert!(both.contains("curl-8.20.0  2222…"), "{both}");
+    assert!(both.contains("curl-8.20.0  5555…"), "{both}");
+    // One, beside another name: its name alone, though its twin is in the
+    // store.
+    let one = text(&[id('2'), id('3')]);
+    assert!(one.contains("curl-8.20.0\n"), "{one}");
+    assert!(!one.contains('…'), "{one}");
+}

@@ -295,15 +295,13 @@ fn platform(l: &Loaded) -> String {
 /// Names for a list's rows: one that two rows share gets the start of its
 /// hash, so no two rows read the same.
 fn apart<'a>(rows: impl Iterator<Item = (&'a str, &'a str)> + Clone) -> Vec<String> {
-    let mut seen: HashMap<&str, usize> = Default::default();
-    for (name, _) in rows.clone() {
-        *seen.entry(name).or_default() += 1;
-    }
-    rows.map(|(name, path)| {
-        let hash = trek_core::store::in_store(path).map(trek_core::store::hash_start);
-        trek_core::store::twin_label(name, hash.filter(|h| seen[name] > 1 && !h.is_empty()))
-    })
-    .collect()
+    let names: Vec<&str> = rows.clone().map(|(name, _)| name).collect();
+    rows.zip(trek_core::store::shared_names(&names))
+        .map(|((name, path), twin)| {
+            let hash = trek_core::store::in_store(path).map(trek_core::store::hash_start);
+            trek_core::store::twin_label(name, hash.filter(|h| twin && !h.is_empty()))
+        })
+        .collect()
 }
 
 pub fn status(l: &Loaded, p: &Painter, plain: bool) -> String {

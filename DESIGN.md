@@ -517,9 +517,19 @@ lines, read like a wall of text, and pushed the generations down. Now:
   where the middle was the part that told it apart.
 - **No two rows read the same.** Two paths of one name (a rebuild, a
   `.drv` built twice) carry the start of their hash, "vscodium 1.143
-  1a2b…", as Nix's own paths do: in the app, by the whole store
-  (`Snapshot::twin_hash`, worked out once); in the CLI's lists, by the
-  list.
+  1a2b…", as Nix's own paths do, when both are in one list: twins are
+  the list's, not the store's (`store::shared_names`). Changed
+  2026-12-18: the app gave a hash to any name another path in the store
+  had, so "curl-8.20.0  kjb8…" stood alone in a list with nothing to
+  tell it from, a string that explained nothing. Now the app's
+  selectable lists give no hashes at all: names stand alone, and the
+  inspector's full store path tells lookalikes apart. Panels you can't
+  select in (home's and a list's "biggest paths", the inspector's
+  "biggest") give one only to two rows of the panel that share a name
+  (`Snapshot::twin_hashes_among`); the CLI's lists, as before, by the
+  list. The CLI's notes about a name that matched more than one path
+  still tell them apart by the whole store, as it's the store's paths
+  the name matched.
 - **The installed page opens biggest first** (2026-12-17), as its "takes
   up" column says what's worth knowing; `o` then sorts by name and by
   where it comes from. Names sort as people read them: `R` among the r's,
@@ -612,7 +622,7 @@ one question).
 | ① Header | the pages, and the headline: how big, how much garbage | one line; the headline is left out on home, which says it better; what doesn't fit goes, least important first; unreadable roots and running as root always show: in a narrow window the name and the other pages' names go first, then the error, then the words ("▲ numbers wrong", "▲ root") |
 | ② Trek trail | where you are and how you got here | Esc walks back one step |
 | ③ Main list | the view's rows | every number labelled; bundles named "biggest + N paths" |
-| ④ Inspector | full card for the selection | same card layout everywhere; hidden under 96 columns, `i` shows it; a root's card says first whether it can go; cut short, its frame says "more below: shift ↓ or J" (help, cut short, says "more below: ↓": one wording) (it never ends on a bare heading or gap: the gap nearest the cut goes and the next line comes in), and shift ↑↓ (PgUp/PgDn) or J/K scroll it while ↑↓ keep moving the list (some terminals keep shift PgUp/PgDn, and the Linux console shift ↑↓, for themselves); only while it's on screen; another row starts at its top (a trial, 2026-12-12: kept if it doesn't get in the way) |
+| ④ Inspector | full card for the selection | same card layout everywhere; a card about a store path (a path, a package's main path, a root's target, a change that has one) has its full `/nix/store/<hash>-<name>` under its heading, muted and whole, wrapped when narrow and never cut: it tells two of one name apart, so the lists don't have to (2026-12-18); hidden under 96 columns, `i` shows it; a root's card says first whether it can go; cut short, its frame says "more below: shift ↓ or J" (help, cut short, says "more below: ↓": one wording) (it never ends on a bare heading or gap: the gap nearest the cut goes and the next line comes in), and shift ↑↓ (PgUp/PgDn) or J/K scroll it while ↑↓ keep moving the list (some terminals keep shift PgUp/PgDn, and the Linux console shift ↑↓, for themselves); only while it's on screen; another row starts at its top (a trial, 2026-12-12: kept if it doesn't get in the way) |
 | ⑤ Keys | the keys valid *here*: only those that work on the selected row (no `w` on a bucket, no `f` on a path no root points at) | sheds the least important keys when narrow; help and quit stay |
 
 **The command menu (`c`).** Instead of a strip that shows one command cut
@@ -1072,8 +1082,8 @@ offered a 30 days that would take nothing).
 - **Lookalikes in a short list** (2026-12-18). The inspector's
   "biggest" (cleanup's garbage, the shared space, a group) listed "9.7
   GiB nix-trek (source)" three times with nothing to tell them apart. It
-  now gives a name that another path shares the start of its hash, as
-  home's list does, and when one is a "(source)", a line under the list
+  now gives a name that another row of it shares the start of its hash,
+  as home's panel does, and when one is a "(source)", a line under the list
   says what that is (`store::source_note`); so does the CLI's `paths`.
 - **A package's parts, listed** (2026-12-13). nixpkgs splits many
   packages into outputs, one store path each from one build: sqlite is
@@ -1424,7 +1434,7 @@ it was added and what fills a folder; `installed` says what each group is;
 `--no-cost`, so it lists all an update changes, as compare does, the two
 sharing their printing. Only `find` stays short: ranked results, as in the
 app. Its store lines tell twins apart by the start of their hashes, as
-every list does, and say each one's state in words ("garbage", or the
+the CLI's lists do, and say each one's state in words ("garbage", or the
 kinds of root that keep it), with `kept_by` in its JSON and piped lines
 (2026-12-18: `find jq` printed "405 KiB  jq-1.8.2" three times). CLAUDE.md now says the engine decides and the faces lay out.
 
@@ -1482,9 +1492,9 @@ On the bar, `d` is the first to go where it compares paths, unless
 something is marked: generations are where it matters most.
 
 Along the way: a profile is found by the name it's listed by less "your "
-(`compare bench 1 2` for "your bench"); a name's short ending (its
-hash, `.drv`) stays whole when a row is tight, and the name gives way, so
-twins in search read apart.
+(`compare bench 1 2` for "your bench"); a name's short ending (`.drv`,
+or a panel's hash) stays whole when a row is tight, and the name gives
+way.
 
 ### Deleted generations (2026-12-14)
 
@@ -1701,8 +1711,9 @@ why page of the shortest route they are `nix-trek why <path>`. `--all`
 with nothing more to show says why ("it's the only route", or kept
 through its recipe). No hashes beside names in the app: each path is there once, and
 `w` follows the exact one. Two holders of one name say what holds each
-("in system-units"); only when that can't tell them apart, the start of
-the hash. The CLI prints each row's full store path
+("in system-units"); when that can't tell them apart, the name stands
+alone and the inspector's full path tells them apart (the CLI and the
+JSON's `twin_hash` keep the start of the hash). The CLI prints each row's full store path
 after it (the route, the shared end, what holds it, its direct users):
 going up is `nix-trek why --all <path>`, and a name alone can match
 several paths, which it refuses (`dbus-1` matches 8). A terminal has the
