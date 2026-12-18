@@ -1135,4 +1135,43 @@ mod tests {
         assert!(c(None).fits() && c(Some(11)).fits() && !c(Some(9)).fits());
         assert!(free("/").is_some_and(|f| f > 0));
     }
+
+    /// What `nix build --dry-run` says, made up and damaged: a plan or
+    /// none, never a panic, and why it can't be believed prints as text.
+    #[test]
+    fn fuzzed_dry_runs_read_safely() {
+        let good = "these 2 derivations will be built:\n  /nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-x.drv\n\
+                    this path will be fetched (1.50 MiB download, 0.50 GiB unpacked):\n  /nix/store/b-y\n\
+                    warning: unable to download 'https://c.org/nix-cache-info': timeout\n";
+        let pieces = [
+            "  ",
+            "\n",
+            "(",
+            ",",
+            "will be built",
+            "will be fetched",
+            " MiB",
+            " download",
+            "1e400",
+            "NaN",
+            "-5",
+            "inf",
+            "'",
+            "/nix-cache-info",
+            "warning: unable to download '",
+        ];
+        let mut rng = crate::fuzz::Rng::new(101);
+        for _ in 0..20_000 {
+            let said = rng.mutate(good, &pieces);
+            let _ = parse(&said);
+            if let Some(why) = unasked(&said) {
+                assert!(crate::fuzz::safe_to_print(&why), "{said:?}: {why:?}");
+            }
+            let _ = bytes(&rng.text(&["1", ".5", "e9", " ", "MiB", "TiB", "-", "NaN"], 4));
+            let _ = setting(
+                &rng.text(&["substituters", " = ", "\n", "x"], 6),
+                "substituters",
+            );
+        }
+    }
 }

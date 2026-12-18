@@ -2390,4 +2390,30 @@ mod lost_tests {
         assert_eq!(lost_words_with(&[], 1), "1 old setting goes");
         assert_eq!(lost_words_with(&[], 0), "nothing lost");
     }
+
+    /// GRUB's menus made up and damaged: which specialisation it starts,
+    /// or no telling, never a panic.
+    #[test]
+    fn fuzzed_boot_menus_read_safely() {
+        let good = "set default=\"${next_entry}\"\nset default=0\nmenuentry \"NixOS\" {\n  linux /k init=/nix/store/s/specialisation/a/init loglevel=4\n}\n";
+        let pieces = [
+            "set default=",
+            "0",
+            "\"",
+            "init=",
+            "/init",
+            " ",
+            "\n",
+            "next_entry",
+            "/nix/store/s",
+        ];
+        let specs = [("a".to_string(), "/nix/store/s/specialisation/a".to_string())];
+        let mut rng = crate::fuzz::Rng::new(111);
+        for _ in 0..20_000 {
+            let menu = rng.mutate(good, &pieces);
+            let _ = default_specialisation(Some(&menu), &specs);
+            let _ = specialisation_of(&menu);
+            let _ = said_line(menu.as_bytes());
+        }
+    }
 }
