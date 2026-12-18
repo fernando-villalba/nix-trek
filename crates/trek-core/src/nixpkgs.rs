@@ -1001,7 +1001,10 @@ fn line(attr: &str, e: &Entry, commands: Option<&Vec<String>>, platform: &str) -
         .into_iter()
         .flatten()
         .map(|c| c.as_str())
-        .filter(|c| *c != main && !c.contains(|c: char| c.is_whitespace() || c.is_control()))
+        // Off the internet too: one with a space, an escape or a mark that
+        // turns text around in it is no command anyone types.
+        .filter(|c| *c != main && !c.contains(char::is_whitespace))
+        .filter(|c| crate::roots::printable(c) == *c)
         .collect();
     let mut flags = String::new();
     let is = |v: &serde_json::Value| v.as_bool() == Some(true);
@@ -1472,5 +1475,136 @@ mod tests {
         l.checked = now() - 8 * 86_400;
         assert!(l.stale());
         assert!(Packages::new("something else\n".into()).is_none());
+    }
+
+    /// A list on disk, made up and damaged, searched for anything: no
+    /// panic, and what a search finds is in the list.
+    #[test]
+    fn fuzzed_lists_search_safely() {
+        use crate::fuzz::Rng;
+        let good = list().text;
+        let pieces = [
+            "\t",
+            "\n",
+            "python3",
+            "Packages.",
+            "postgresql",
+            "3.13",
+            "u",
+            "p",
+        ];
+        let queries = [
+            "",
+            "pg",
+            "python3Packages.requests",
+            "ripgrep-15.1.0",
+            "3.1",
+            "É",
+            "a b",
+        ];
+        let mut rng = Rng::new(41);
+        for _ in 0..3_000 {
+            let text = match rng.below(3) {
+                0 => rng.text(&pieces, 40),
+                _ => rng.mutate(&good, &pieces),
+            };
+            let Some(l) = Packages::new(text) else {
+                continue;
+            };
+            for _ in 0..3 {
+                let q = match rng.below(2) {
+                    0 => rng.pick(&queries).to_string(),
+                    _ => rng.text(&pieces, 4),
+                };
+                let (hits, total) = l.search(&q, rng.below(5));
+                assert!(hits.len() <= total, "{q:?}");
+                for h in hits {
+                    let p = l.get(h.index);
+                    let _ = (p.warnings(), p.commands().count(), attr_parts(p.attr));
+                }
+            }
+        }
+    }
+
+    /// A command whose name turns the text after it around is left out,
+    /// as one with an escape in it is.
+    #[test]
+    fn a_command_that_turns_text_around_is_left_out() {
+        let e: Entry = serde_json::from_value(serde_json::json!({"pname": "x"})).unwrap();
+        let commands = vec!["ok".to_string(), "a\u{2066}b".into(), "c\u{1b}d".into()];
+        let l = line("x", &e, Some(&commands), "x");
+        assert_eq!(Package::parse(&l).commands().collect::<Vec<_>>(), ["ok"]);
+    }
+
+    /// What the internet says of a package becomes one line of seven
+    /// fields, whatever is in it, and prints as text.
+    #[test]
+    fn fuzzed_packages_become_one_safe_line() {
+        use crate::fuzz::{Rng, safe_to_print};
+        let mut rng = Rng::new(42);
+        for _ in 0..20_000 {
+            let mut t = || rng.text(&["\t", "\n", " ", "x"], 6);
+            let json = serde_json::json!({"pname": t(), "version": t(), "meta": {
+                "description": t(), "mainProgram": t(), "platforms": [t()]}});
+            let e: Entry = serde_json::from_value(json).unwrap();
+            let commands = vec![t(), t()];
+            let l = line(&t(), &e, Some(&commands), "x");
+            assert_eq!(l.split('\t').count(), 7, "{l:?}");
+            assert!(!l.contains('\n') && safe_to_print(&l), "{l:?}");
+        }
+    }
+
+    /// nix-index's file, made up and damaged: commands or nothing, and in
+    /// no more time than its size takes.
+    #[test]
+    fn fuzzed_indexes_unfold_safely() {
+        use crate::fuzz::Rng;
+        let mut good: Vec<u8> = Vec::new();
+        for (what, diff, tail) in [
+            ("10x", &[0u8][..], "/bin/psql"),
+            ("11x", &[6], "g_isready"),
+            (
+                "p",
+                &[0x80, 0xff, 0xfb],
+                r#"{"origin":{"attr":"postgresql","toplevel":true}}"#,
+            ),
+        ] {
+            good.extend(what.as_bytes());
+            good.push(0);
+            good.extend(diff);
+            good.extend(tail.as_bytes());
+            good.push(b'\n');
+        }
+        let mut rng = Rng::new(43);
+        for _ in 0..20_000 {
+            let mut d = good.clone();
+            for _ in 0..1 + rng.below(4) {
+                let at = rng.below(d.len() + 1);
+                match rng.below(3) {
+                    0 if at < d.len() => d[at] = rng.u64() as u8,
+                    1 => d.insert(at, rng.u64() as u8),
+                    _ => d.truncate(at),
+                }
+            }
+            let _ = entries(&d);
+        }
+        // Each entry adds to the path before it, and each package's entry
+        // is read from it: a path that only grows.
+        let mut d: Vec<u8> = Vec::new();
+        for _ in 0..20_000 {
+            d.extend(b"p\0\x00");
+            d.extend(&[b'a'; 64]);
+            d.push(b'\n');
+        }
+        crate::fuzz::within(2, "a path that grows", || entries(&d));
+    }
+
+    #[test]
+    fn fuzzed_headers_read_safely() {
+        let mut rng = crate::fuzz::Rng::new(44);
+        let good = "HTTP/2 302\r\ncontent-length: 5\r\n\r\nHTTP/2 200\r\nContent-Length: 42\r\nlast-modified: Wed\r\n";
+        for _ in 0..20_000 {
+            let _ = headers(&rng.mutate(good, &["HTTP/", ":", "\r\n", "200", "content-length"]));
+        }
     }
 }
