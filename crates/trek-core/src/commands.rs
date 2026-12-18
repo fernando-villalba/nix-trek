@@ -312,7 +312,7 @@ pub fn verify(sys: &System, path: &str) -> Shown {
 pub fn garbage() -> Shown {
     shown(
         "nix-store --gc --print-dead".into(),
-        Some("old CLI: `nix store gc --dry-run` only prints a count"),
+        Some("old CLI: `nix store gc --dry-run` prints nothing"),
         "Lists every path garbage collection would delete. Prints paths, not sizes.",
         vec![
             part("--gc", "garbage collection"),
@@ -1861,6 +1861,16 @@ mod tests {
             Some("sudo nixos-rebuild switch --flake '/etc/nixos#pc'")
         );
         assert!(s.parts.is_empty());
+    }
+
+    /// Measured on Nix 2.31: `nix store gc --dry-run` prints no paths and
+    /// no count (only "finding garbage collector roots..." on stderr), so
+    /// the note mustn't promise one.
+    #[test]
+    fn the_garbage_note_says_what_the_new_cli_prints() {
+        let note = garbage().note.unwrap();
+        assert!(!note.contains("count"), "{note}");
+        assert!(note.ends_with("prints nothing"), "{note}");
     }
 
     #[test]
