@@ -125,6 +125,19 @@ pub fn hash_tag(hash: &str) -> String {
     format!("  {hash}…")
 }
 
+/// What "(source)" after a name means: Nix calls such a folder `source`,
+/// and nix-trek names it by what's in it ("nix-trek (source)").
+pub const SOURCE_MEANS: &str = "a folder Nix copied into the store to build from: a flake you built or ran, or one of its inputs";
+
+/// A line to put under a list of names when one of them is a "(source)":
+/// what that means, said once.
+pub fn source_note<'a>(names: impl IntoIterator<Item = &'a str>) -> Option<String> {
+    names
+        .into_iter()
+        .any(|n| n.ends_with(" (source)"))
+        .then(|| format!("(source): {SOURCE_MEANS}"))
+}
+
 /// A name, with the start of its hash after it when it has a twin:
 /// "nix-trek (source)  1a2b…".
 pub fn twin_label(name: &str, hash: Option<&str>) -> String {
@@ -876,7 +889,7 @@ impl Snapshot {
         if self.renamed(p) {
             Some(match self.display_name(p).starts_with("nixpkgs") {
                 true => "the recipes for every package",
-                false => "a folder's files, copied in",
+                false => SOURCE_MEANS,
             })
         } else if self.is_derivation(p) {
             Some("a recipe, not the program")
@@ -1087,6 +1100,14 @@ mod source_tests {
 
 #[cfg(test)]
 mod tests {
+    /// "(source)" is said once under a list that has one.
+    #[test]
+    fn a_source_is_explained_once() {
+        let n = source_note(["nix-trek (source)", "jq-1.7", "app (source)"]).unwrap();
+        assert!(n.starts_with("(source): a folder Nix copied"), "{n}");
+        assert_eq!(source_note(["jq-1.7", "source"]), None);
+    }
+
     use super::*;
 
     #[test]

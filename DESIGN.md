@@ -1059,7 +1059,14 @@ offered a 30 days that would take nothing).
   mistake shows as `target/ 9.9 GiB`). A built package doesn't: its
   `lib/` and `bin/` say little, and its name says what it is. Its "what
   it is" says "the recipes for every package" only for nixpkgs; other
-  renamed folders are "a folder's files, copied in".
+  renamed folders are "a folder Nix copied into the store to build from:
+  a flake you built or ran, or one of its inputs".
+- **Lookalikes in a short list** (2026-12-18). The inspector's
+  "biggest" (cleanup's garbage, the shared space, a group) listed "9.7
+  GiB nix-trek (source)" three times with nothing to tell them apart. It
+  now gives a name that another path shares the start of its hash, as
+  home's list does, and when one is a "(source)", a line under the list
+  says what that is (`store::source_note`); so does the CLI's `paths`.
 - **A package's parts, listed** (2026-12-13). nixpkgs splits many
   packages into outputs, one store path each from one build: sqlite is
   `-bin` (its commands), `-doc`, `-man`, and its library. "All its parts:

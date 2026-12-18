@@ -964,7 +964,7 @@ pub fn label(full: &str) -> String {
 /// has the same name. The hash stays whole and the name gives way, losing
 /// what's in brackets first: "nix-trek  rywb…", not "nix-trek …)  rywb…",
 /// as the hash is what tells the two apart.
-fn with_hash(name: &str, hash: Option<&str>, w: usize) -> String {
+pub(super) fn with_hash(name: &str, hash: Option<&str>, w: usize) -> String {
     match hash {
         Some(h) => {
             let tag = trek_core::store::hash_tag(h);

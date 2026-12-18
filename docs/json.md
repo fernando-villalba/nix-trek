@@ -248,7 +248,9 @@ how it got here says nothing.
 `nix_name` is the name Nix gives it when nix-trek shows a better one in
 `name` (`null` otherwise). `what_it_is` says what it is when its name
 doesn't: `a recipe, not the program`, `the recipes for every package`,
-`a folder's files, copied in`. `added` is when it came into the store.
+`a folder Nix copied into the store to build from: a flake you built or
+ran, or one of its inputs` (2026-12-18; before, `a folder's files, copied
+in`). `added` is when it came into the store.
 `biggest_inside`, for files put in the store as they were (a project's
 code, a download), is what fills them: `[name, bytes]`, biggest first,
 five at most.

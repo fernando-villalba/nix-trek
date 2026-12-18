@@ -962,14 +962,22 @@ pub(super) fn push_biggest<'a>(
     }
     out.push(CardLine::from(""));
     out.push(CardLine::heading(Span::styled("biggest", t.heading())));
-    for &p in paths.iter().take(5) {
+    let s = &d.snapshot;
+    let shown = &paths[..paths.len().min(5)];
+    // Lookalikes get the start of their hash, as home's list does.
+    for &p in shown {
         out.push(CardLine::from(vec![
-            Span::styled(
-                format!("{:>9} ", bytes(d.snapshot.nar_size[p as usize])),
-                t.muted(),
-            ),
-            Span::raw(ellipsize(d.snapshot.display_name(p), w.saturating_sub(11))),
+            Span::styled(format!("{:>9} ", bytes(s.nar_size[p as usize])), t.muted()),
+            Span::raw(super::home::with_hash(
+                s.display_name(p),
+                s.twin_hash(p),
+                w.saturating_sub(11),
+            )),
         ]));
+    }
+    let names = shown.iter().map(|&p| s.display_name(p));
+    if let Some(n) = trek_core::store::source_note(names) {
+        out.push(para(t, &n));
     }
 }
 

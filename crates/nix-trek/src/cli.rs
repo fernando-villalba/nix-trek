@@ -2220,6 +2220,10 @@ pub fn paths(doc: &report::PathsDoc, p: &Painter, plain: bool) -> String {
             pad(&ellipsize(name, w), w)
         );
     }
+    let said = doc.paths.iter().map(|x| x.name.as_str());
+    if let Some(n) = trek_core::store::source_note(said) {
+        let _ = writeln!(o, "{}", p.paint(Token::Muted, n));
+    }
     if doc.paths.len() < doc.total_paths {
         let s = format!(
             "the {} biggest of {}; without --top, all of them",

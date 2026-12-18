@@ -986,6 +986,37 @@ fn a_switches_between_direct_and_all_needs() {
     assert_eq!(app.stack.len(), depth - 1);
 }
 
+/// The inspector's "biggest" listed "9.7 GiB nix-trek (source)" three
+/// times: lookalikes now carry the start of their hash, as home's do.
+#[test]
+fn the_biggest_garbage_tells_lookalikes_apart() {
+    use trek_core::store::{RawPath, Snapshot};
+    let raw = |c: char, size: u64| RawPath {
+        came_from: Default::default(),
+        name: format!("{}-moo-1", c.to_string().repeat(32)),
+        nar_size: size,
+        registration_time: 0,
+        deriver: None,
+        references: vec![],
+    };
+    let snap = Snapshot::from_raw(vec![raw('a', 4096), raw('b', 2048)], &[]);
+    let d = trek_core::load::Loaded::from_parts(snap, vec![], trek_core::fixture::system());
+    let mut a = App::new_with(d, Theme::new(true, true));
+    a.rebuild_rows();
+    a.switch_tab(Tab::Space);
+    let at = a
+        .level()
+        .rows
+        .iter()
+        .position(|r| *r == app::Row::Bucket(app::Bucket::Garbage));
+    a.move_to(at.unwrap());
+    let s = render(&mut a, 160, 40);
+    assert!(
+        s.contains("moo-1  aaaa…") && s.contains("moo-1  bbbb…"),
+        "{s}"
+    );
+}
+
 #[test]
 fn b_opens_what_building_takes() {
     use trek_core::store::{RawPath, Snapshot};
