@@ -162,6 +162,24 @@ fn holder_cols(h: &report::HolderDoc) -> Vec<String> {
     ]
 }
 
+/// A path's colour for its state, as the app's `state_style`: garbage,
+/// kept by several kinds of root (shared), or by one.
+fn state_token(kept_by: &[Category]) -> Token {
+    match kept_by.len() {
+        0 => Token::Garbage,
+        1 => Token::Live,
+        _ => Token::Shared,
+    }
+}
+
+/// A user's line, piped: as a path's, then the kinds of root that keep it.
+fn user_cols(u: &report::UserRef) -> Vec<String> {
+    let mut cols = path_cols(&u.path);
+    let kinds: Vec<String> = u.kept_by.iter().map(col).collect();
+    cols.push(kinds.join(","));
+    cols
+}
+
 /// A path's line, piped: path, name, size.
 fn path_cols(r: &report::PathRef) -> Vec<String> {
     vec![r.path.clone(), r.name.clone(), r.size_bytes.to_string()]
@@ -2142,11 +2160,12 @@ pub fn paths(doc: &report::PathsDoc, p: &Painter, plain: bool) -> String {
     let w = names.iter().map(|n| n.width()).max().unwrap_or(0);
     let w = w.min(48);
     for (x, name) in doc.paths.iter().zip(&names) {
+        // In its state's colour, as the app's column of what keeps it.
         let by = match x.garbage {
             true => p.paint(Token::Garbage, "garbage"),
             false => {
                 let labels: Vec<&str> = x.kept_by.iter().map(|c| c.label()).collect();
-                p.paint(Token::Muted, labels.join(", "))
+                p.paint(state_token(&x.kept_by), labels.join(", "))
             }
         };
         let _ = writeln!(
@@ -2275,7 +2294,7 @@ pub fn impact(l: &Loaded, id: u32, d: &report::ImpactDoc, p: &Painter, plain: bo
             field(o, "held_by", &holder_cols(h));
         }
         for u in &d.direct_users {
-            field(o, "direct_users", &path_cols(u));
+            field(o, "direct_users", &user_cols(u));
         }
         let n = d.garbage_direct_users.to_string();
         field(o, "garbage_direct_users", &[n]);
@@ -2402,7 +2421,7 @@ pub fn impact(l: &Loaded, id: u32, d: &report::ImpactDoc, p: &Painter, plain: bo
     if !d.direct_users.is_empty() || garbage > 0 {
         let note = (garbage > 0).then(|| format!("{garbage} of them garbage, not listed"));
         users_heading(&mut o, p, d.direct_users.len() + garbage, note);
-        user_lines(&mut o, p, &d.direct_users, d.direct_users.len());
+        user_lines(&mut o, p, &d.direct_users);
     }
     let _ = writeln!(o);
     for c in &d.commands {
@@ -2444,23 +2463,20 @@ fn holder_doc_token(h: &report::HolderDoc) -> Token {
     holder_token(h.links.iter().any(|r| r.current), h.held_elsewhere)
 }
 
-/// The direct users, a line each, those from `garbage_from` on marked
-/// garbage; each with its store path after it: what a next `nix-trek why`
-/// takes, and what tells apart several of one name.
-fn user_lines(o: &mut String, p: &Painter, users: &[report::PathRef], garbage_from: usize) {
+/// The direct users, a line each, its ● coloured as its state, as the app
+/// colours it; each with its store path after it: what a next `nix-trek
+/// why` takes, and what tells apart several of one name.
+fn user_lines(o: &mut String, p: &Painter, users: &[report::UserRef]) {
     // Once for all of them: a path like glibc has thousands.
     let wide = users
         .iter()
-        .map(|u| u.name.chars().count().min(70))
+        .map(|u| u.path.name.chars().count().min(70))
         .max()
         .unwrap_or(0);
-    for (i, u) in users.iter().enumerate() {
-        let name = ellipsize(&u.name, 70);
-        let which = p.paint(Token::Muted, format!("  {}", u.path));
-        let dot = match i >= garbage_from {
-            true => p.paint(Token::Garbage, "●"),
-            false => "●".to_string(),
-        };
+    for u in users {
+        let name = ellipsize(&u.path.name, 70);
+        let which = p.paint(Token::Muted, format!("  {}", u.path.path));
+        let dot = p.paint(state_token(&u.kept_by), "●");
         let _ = writeln!(o, "  {dot} {name:<wide$}{which}");
     }
 }
@@ -2506,7 +2522,7 @@ pub fn why(d: &report::WhyDoc, p: &Painter, plain: bool) -> String {
             field(o, "shortest_route", &path_cols(r));
         }
         for u in &d.direct_users {
-            field(o, "direct_users", &path_cols(u));
+            field(o, "direct_users", &user_cols(u));
         }
         let n = d.garbage_direct_users.to_string();
         field(o, "garbage_direct_users", &[n]);
@@ -2716,7 +2732,6 @@ pub fn why(d: &report::WhyDoc, p: &Painter, plain: bool) -> String {
     if !d.direct_users.is_empty() {
         // Garbage ones come last.
         let garbage = d.garbage_direct_users as usize;
-        let live = d.direct_users.len() - garbage;
         let note = match garbage {
             0 => None,
             n if n == d.direct_users.len() => Some("all of them garbage".to_string()),
@@ -2724,7 +2739,7 @@ pub fn why(d: &report::WhyDoc, p: &Painter, plain: bool) -> String {
             n => Some(format!("the last {n} are garbage")),
         };
         users_heading(&mut o, p, d.direct_users.len(), note);
-        user_lines(&mut o, p, &d.direct_users, live);
+        user_lines(&mut o, p, &d.direct_users);
     }
     let _ = writeln!(o);
     for c in &d.commands {
@@ -4164,6 +4179,161 @@ mod tests {
                 }
             }
             assert!(out.iter().all(|o| safe_to_print(o)));
+        }
+    }
+
+    /// As the root's ◆, a path's ● and the words saying what keeps it
+    /// are painted as the engine's state for it, as the app paints them
+    /// (`state_style`): kept by one kind of root green, by several yellow,
+    /// garbage red. Until 2026-12-18 the text left a kept user uncoloured
+    /// and `paths` dimmed what keeps each path.
+    #[test]
+    fn every_path_is_painted_as_its_state() {
+        let l = trek_core::fixture::loaded();
+        let p = Painter {
+            color: true,
+            truecolor: true,
+        };
+        let state = |path: &str| {
+            let v = l.snapshot.lookup(path).unwrap();
+            match l.analysis.mask[v as usize].count_ones() {
+                0 => Token::Garbage,
+                1 => Token::Live,
+                _ => Token::Shared,
+            }
+        };
+        let mut seen = std::collections::HashSet::new();
+        let mut check_users = |text: &str| {
+            let mut users = false;
+            for line in text.lines() {
+                let plain = unpainted(line);
+                if plain.starts_with("USED DIRECTLY BY") {
+                    users = true;
+                    continue;
+                }
+                if !users || !plain.starts_with("  ● ") {
+                    users = false;
+                    continue;
+                }
+                let path = plain.rsplit("  ").next().unwrap();
+                let tok = state(path);
+                assert!(
+                    line.contains(&p.paint(tok, "●")),
+                    "{path}: want {tok:?} in {line:?}"
+                );
+                seen.insert(format!("{tok:?}"));
+            }
+        };
+        let mut e = trek_core::explore::Explorer::new(&l.snapshot);
+        for v in 0..l.snapshot.len() as u32 {
+            check_users(&why(&report::why_doc(&l, &mut e, v, &[]), &p, false));
+            check_users(&impact(&l, v, &report::impact_doc(&l, v), &p, false));
+        }
+        for t in ["Garbage", "Live"] {
+            assert!(seen.contains(t), "no {t} user in the fixture");
+        }
+        let mut seen = std::collections::HashSet::new();
+        // `paths`: a line per path, after the heading, in the doc's order.
+        let doc = report::paths_doc(&l, false, None);
+        let text = paths(&doc, &p, false);
+        for (x, line) in doc.paths.iter().zip(text.lines().skip(1)) {
+            let tok = state(&x.path);
+            let words = match tok {
+                Token::Garbage => "garbage".to_string(),
+                _ => x
+                    .kept_by
+                    .iter()
+                    .map(|c| c.label())
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            };
+            assert!(line.contains(&p.paint(tok, &words)), "{}: {line:?}", x.path);
+            seen.insert(format!("{tok:?}"));
+        }
+        for t in ["Garbage", "Live", "Shared"] {
+            assert!(seen.contains(t), "no {t} path in the fixture");
+        }
+    }
+
+    /// The text without its colours.
+    fn unpainted(s: &str) -> String {
+        let mut out = String::new();
+        let mut it = s.chars();
+        while let Some(c) = it.next() {
+            if c == '\x1b' {
+                for c in it.by_ref() {
+                    if c == 'm' {
+                        break;
+                    }
+                }
+            } else {
+                out.push(c);
+            }
+        }
+        out
+    }
+
+    /// Shape says what a thing is, colour its state (DESIGN.md's rule 4):
+    /// every root's ◆ the text prints, on every page that lists roots, is
+    /// painted as the engine says that root is (the current generation
+    /// blue, one that frees nothing alone dim, the rest green), as the
+    /// app's `holder_style` paints it. Until 2026-12-18 the route's root,
+    /// the root a path is itself and impact's list were always green.
+    #[test]
+    fn every_root_mark_is_painted_as_its_state() {
+        let l = trek_core::fixture::loaded();
+        let p = Painter {
+            color: true,
+            truecolor: true,
+        };
+        let a = &l.analysis;
+        // Each root's words and its colour, from the engine; longest
+        // first, so "generation 1" doesn't match "generation 12".
+        let mut want: Vec<(String, Token)> = (0..a.holders.len())
+            .map(|i| {
+                let h = &a.holders[i];
+                let tok = match (
+                    h.roots.iter().any(|&r| l.roots[r].current),
+                    h.held_elsewhere,
+                ) {
+                    (true, _) => Token::Current,
+                    (false, true) => Token::Muted,
+                    (false, false) => Token::Live,
+                };
+                (report::describe_holder(&l, i), tok)
+            })
+            .collect();
+        want.sort_by_key(|w| std::cmp::Reverse(w.0.len()));
+        let mut seen = std::collections::HashSet::new();
+        let mut check = |text: &str| {
+            for line in text.lines().filter(|l| l.contains('◆')) {
+                let plain = unpainted(line);
+                let after = plain.split_once("◆ ").unwrap().1;
+                let (desc, tok) = want
+                    .iter()
+                    .find(|(d, _)| after.starts_with(d.as_str()))
+                    .unwrap_or_else(|| panic!("no root is {after:?}"));
+                assert!(
+                    line.contains(&p.paint(*tok, "◆")),
+                    "{desc}: want {tok:?} in {line:?}"
+                );
+                seen.insert(format!("{tok:?}"));
+            }
+        };
+        check(&roots(&l, &p, false));
+        let mut e = trek_core::explore::Explorer::new(&l.snapshot);
+        for v in 0..l.snapshot.len() as u32 {
+            check(&why(
+                &report::why_doc(&l, &mut e, v, &[]).with_all_routes(&l),
+                &p,
+                false,
+            ));
+            check(&why(&report::why_doc(&l, &mut e, v, &[]), &p, false));
+            check(&impact(&l, v, &report::impact_doc(&l, v), &p, false));
+        }
+        // The fixture has all three, so each was checked.
+        for t in ["Current", "Muted", "Live"] {
+            assert!(seen.contains(t), "no {t} root in the fixture");
         }
     }
 }

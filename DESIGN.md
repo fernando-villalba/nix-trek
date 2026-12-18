@@ -1943,6 +1943,13 @@ help explains only those):
 | `›` | where you are: the trail of pages | grey | a page's title |
 | `⏎` `↑` `↓` `←` `→` | keys | purple | key bars, help |
 
+The CLI's text paints the same marks the same way: a root's `◆` as the
+app's list of roots does (current blue, frees nothing alone dim, the
+rest green), a path's `●` and the words saying what keeps it by its
+state. Tests render every page of the fixture in both faces and check
+each mark's colour against the engine's state for that thing
+(2026-12-18: the route's root and a kept user had drifted).
+
 ### Colour: semantic tokens, not hex codes
 
 | token | meaning |

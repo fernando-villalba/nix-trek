@@ -719,7 +719,7 @@ pub struct ImpactDoc {
     /// The roots keeping it alive.
     pub held_by: Vec<HolderDoc>,
     /// Live paths that refer to it directly.
-    pub direct_users: Vec<PathRef>,
+    pub direct_users: Vec<UserRef>,
     /// Garbage paths that refer to it directly: counted, not listed.
     pub garbage_direct_users: u64,
     /// What gc could delete if every root in `held_by` were removed.
@@ -780,7 +780,7 @@ pub fn impact_doc(l: &Loaded, path: u32) -> ImpactDoc {
         }),
         garbage: i.garbage,
         held_by: i.held_by.iter().map(|&h| holder_doc(l, h)).collect(),
-        direct_users: i.direct_users.iter().map(|&u| path_ref(l, u)).collect(),
+        direct_users: i.direct_users.iter().map(|&u| user_ref(l, u)).collect(),
         garbage_direct_users: i.garbage_users as u64,
         frees_if_holders_removed_bytes: i.frees_bytes,
         frees_if_holders_removed_paths: i.frees_paths,
@@ -886,7 +886,7 @@ pub struct WhyDoc {
     /// included. Empty when garbage.
     pub shortest_route: Vec<PathRef>,
     /// Paths that refer to it directly, live ones first.
-    pub direct_users: Vec<PathRef>,
+    pub direct_users: Vec<UserRef>,
     /// How many of `direct_users`, the last ones, are garbage.
     pub garbage_direct_users: u64,
     /// Every route from `route_from`'s target, with `--all`; else, and
@@ -934,6 +934,24 @@ pub struct DepDoc {
     /// brings it in.
     pub only_via_bytes: u64,
     pub only_via_paths: u32,
+}
+
+/// A path that refers to another, and what keeps it: its state, which the
+/// app colours its ● by (green one kind of root, yellow several, red
+/// garbage), and the text too.
+#[derive(Debug, Serialize)]
+pub struct UserRef {
+    #[serde(flatten)]
+    pub path: PathRef,
+    /// The kinds of root that keep it; empty for garbage.
+    pub kept_by: Vec<Category>,
+}
+
+fn user_ref(l: &Loaded, v: u32) -> UserRef {
+    UserRef {
+        path: path_ref(l, v),
+        kept_by: Category::from_bits(l.analysis.mask[v as usize]).collect(),
+    }
 }
 
 fn path_ref(l: &Loaded, v: u32) -> PathRef {
@@ -1085,7 +1103,7 @@ pub fn why_doc(
         others_heading: layout.others_heading,
         running_heading: layout.running_heading.map(String::from),
         shortest_route: w.route.iter().map(|&v| path_ref(l, v)).collect(),
-        direct_users: w.direct_users.iter().map(|&v| path_ref(l, v)).collect(),
+        direct_users: w.direct_users.iter().map(|&v| user_ref(l, v)).collect(),
         garbage_direct_users: w
             .direct_users
             .iter()

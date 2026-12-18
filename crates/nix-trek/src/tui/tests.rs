@@ -5813,7 +5813,6 @@ mod odd_stores {
     }
 }
 
-
 /// The generations page's timeline takes its numbers from the engine
 /// (each closure's size, and what each change brought): the same as
 /// walking every generation's closure, which it did on each move of the
@@ -5872,7 +5871,6 @@ fn the_timeline_says_what_walking_every_closure_says() {
     assert!(seen > 6, "{seen} steps checked");
 }
 
-
 /// A snapshot with NO_COLOR draws what a terminal shows then: no colours,
 /// but bold, dim and the reversed selection, which is all that tells the
 /// selected row apart. It used to write no codes at all.
@@ -5887,7 +5885,6 @@ fn a_snapshot_without_colour_keeps_bold_and_reverse() {
     assert_eq!(escape(t.selected()), "\x1b[0;7m");
     assert_eq!(escape(t.muted()), "\x1b[0;2m");
 }
-
 
 /// Shape says what a thing is, colour its state (DESIGN.md's rule 4): on
 /// the why page, with every route or the shortest, each root's ◆ is

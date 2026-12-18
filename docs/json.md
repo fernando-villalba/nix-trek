@@ -212,7 +212,7 @@ argument can be a store path, a path inside one, a symlink into the store
   "nix_name": null, "what_it_is": null, "added": 1796000000, "biggest_inside": [],
   "garbage": false,
   "held_by": [ { "description": "system, generation 3 (current system)", "…": "a holder, as in roots" } ],
-  "direct_users": [ {"path": "/nix/store/…-git-2.51.2", "name": "git-2.51.2", "size_bytes": 56540160} ],
+  "direct_users": [ {"path": "/nix/store/…-git-2.51.2", "name": "git-2.51.2", "size_bytes": 56540160, "kept_by": ["system_generations"]} ],
   "garbage_direct_users": 3,
   "frees_if_holders_removed_bytes": 910201376,
   "frees_if_holders_removed_paths": 2582,
@@ -302,7 +302,7 @@ that root too (`all_routes`): what every route passes through, and what holds th
     {"path": "/nix/store/…-systemd-258.7", "name": "systemd-258.7", "size_bytes": 34000000},
     {"path": "/nix/store/5zq1…-zlib-1.3.2", "name": "zlib-1.3.2", "size_bytes": 147080}
   ],
-  "direct_users": [ {"path": "/nix/store/…-python3-3.13.12", "name": "python3-3.13.12", "size_bytes": 120000000} ],
+  "direct_users": [ {"path": "/nix/store/…-python3-3.13.12", "name": "python3-3.13.12", "size_bytes": 120000000, "kept_by": ["system_generations", "profile_generations"]} ],
   "garbage_direct_users": 0,
   "commands": [ {"command": "nix why-depends /nix/store/7ylb… /nix/store/5zq1…", "…": "as in impact"} ]
 }
@@ -311,7 +311,9 @@ that root too (`all_routes`): what every route passes through, and what holds th
 `direct_users` lists every path that refers to this one, kept ones first;
 the last `garbage_direct_users` of them are garbage. In `impact`,
 `direct_users` lists only kept ones and `garbage_direct_users` counts the
-rest. `kept_by` lists current generations first. `route_from` prefers a current
+rest. Each user's `kept_by` is the kinds of root that keep it, as in
+`paths` (empty for garbage): its state, which the app and the text colour
+its ● by. `kept_by` lists current generations first. `route_from` prefers a current
 generation, then any root except a running program, then a running
 program; the route is the shortest from that kind of root. It follows gc's
 graph, so with `keep-derivations` a route can pass through a `.drv`.
@@ -991,7 +993,8 @@ category, description, frees_alone_bytes, recipes_bytes, closure_bytes,
 recipes_paths, frees_nothing),
 after each `kept_by` its `kept_by_also` lines (target, category,
 description: the other roots at its target),
-`shortest_route` and `direct_users` lines (path, name, size_bytes), and
+`shortest_route` lines (path, name, size_bytes), `direct_users` lines
+(path, name, size_bytes, kept_by: the kinds, comma-separated), and
 `garbage_direct_users`; with `--all`, an `all_routes_note` line when
 there is one, an `all_routes.count` line, an
 `all_routes.count_capped` line, an `all_routes.ending` line each (path,
