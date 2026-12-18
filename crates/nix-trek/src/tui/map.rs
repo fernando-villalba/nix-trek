@@ -203,24 +203,21 @@ impl App {
                 View::Generations | View::Why(_) | View::Search(_) => needs(sel?),
             };
             // On the generations page, the selected generation's profile
-            // over time: each one's size, and what was new in it.
+            // over time: each one's size, and what was new in it. Both are
+            // the engine's: what its closure takes, and what its change
+            // from the one before brought (the oldest has none: all new).
             let timeline = match (&view, &row) {
                 (View::Generations, Some(Row::Gen(g))) => self.history.get(g.profile).map(|p| {
-                    let mut prev: std::collections::HashSet<u32> = Default::default();
-                    let mut steps = Vec::new();
-                    for each in p.generations.iter().rev() {
-                        let t = a.holders[each.holder].target;
-                        let now: std::collections::HashSet<u32> = closure(t).into_iter().collect();
-                        let size = |p: &u32| s.nar_size[*p as usize];
-                        steps.push(Step {
+                    let steps = p.generations.iter().rev().map(|each| {
+                        let total = a.holders[each.holder].closure_bytes;
+                        Step {
                             number: each.number,
-                            total: now.iter().map(size).sum(),
-                            new: now.difference(&prev).map(size).sum(),
+                            total,
+                            new: each.change.as_ref().map_or(total, |c| c.new_bytes),
                             here: each.holder == g.holder,
-                        });
-                        prev = now;
-                    }
-                    steps
+                        }
+                    });
+                    steps.collect()
                 }),
                 _ => None,
             };

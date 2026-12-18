@@ -5812,3 +5812,62 @@ mod odd_stores {
         assert!(frames.iter().any(|s| s.contains("root")));
     }
 }
+
+
+/// The generations page's timeline takes its numbers from the engine
+/// (each closure's size, and what each change brought): the same as
+/// walking every generation's closure, which it did on each move of the
+/// cursor, and which is kept here as its oracle.
+#[test]
+fn the_timeline_says_what_walking_every_closure_says() {
+    use std::collections::HashSet;
+    use trek_core::fixture;
+    let mut seen = 0;
+    for data in [
+        fixture::loaded(),
+        fixture::with_old_generation(),
+        fixture::with_old_generation_and_a_result(),
+        fixture::with_two_profiles(),
+        fixture::with_shared_generations(),
+        fixture::with_a_specialisation(),
+    ] {
+        let mut a = App::new_with(data, Theme::new(true, true));
+        a.switch_tab(Tab::Generations);
+        let rows = a.level().rows.clone();
+        for (at, row) in rows.iter().enumerate() {
+            let app::Row::Gen(g) = row else { continue };
+            a.move_to(at);
+            let d = a.data.clone().unwrap();
+            let (s, an) = (&d.snapshot, &d.analysis);
+            let closure = |t: u32| -> HashSet<u32> {
+                let mut all = HashSet::new();
+                trek_core::graph::Marks::new(s.len()).reach(&s.refs, &[t], |v| {
+                    all.insert(v);
+                });
+                all
+            };
+            let mut prev = HashSet::new();
+            let mut want = Vec::new();
+            for each in a.history[g.profile].generations.iter().rev() {
+                let now = closure(an.holders[each.holder].target);
+                let size = |p: &u32| s.nar_size[*p as usize];
+                want.push((
+                    each.number,
+                    now.iter().map(size).sum::<u64>(),
+                    now.difference(&prev).map(size).sum::<u64>(),
+                    each.holder == g.holder,
+                ));
+                prev = now;
+            }
+            let m = a.page_map().expect("a map");
+            let steps = m.timeline.as_ref().expect("a timeline");
+            let got: Vec<_> = steps
+                .iter()
+                .map(|s| (s.number, s.total, s.new, s.here))
+                .collect();
+            assert_eq!(got, want);
+            seen += got.len();
+        }
+    }
+    assert!(seen > 6, "{seen} steps checked");
+}
