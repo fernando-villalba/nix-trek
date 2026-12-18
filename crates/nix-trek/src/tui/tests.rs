@@ -5651,6 +5651,23 @@ mod odd_stores {
     }
 
     #[test]
+    fn home_says_there_are_no_generations_rather_than_a_blank_panel() {
+        let g = base(1, "glibc-2.40");
+        let roots = vec![root("/home/alice/src/x/result", &g)];
+        let mut a = App::new_with(
+            store(vec![path(&g, 1000, &[])], roots),
+            Theme::new(true, true),
+        );
+        a.rebuild_rows();
+        a.switch_tab(Tab::Home);
+        for (w, h) in [(80, 24), (137, 41), (320, 75)] {
+            let s = render(&mut a, w, h);
+            assert!(s.contains("generations"), "{s}");
+            assert!(s.contains("no generations found"), "{w}x{h}:\n{s}");
+        }
+    }
+
+    #[test]
     fn a_store_with_no_roots_draws_every_page() {
         let g = base(1, "glibc-2.40");
         walk(

@@ -678,6 +678,11 @@ fn history(t: &Theme, app: &App, w: usize, room: usize) -> Vec<Line<'static>> {
             lines.push(Line::from(line));
         }
     }
+    // No profile has any: said, as the generations page says it, rather
+    // than an empty panel.
+    if lines.is_empty() && d.is_some() && room > 0 {
+        lines.push(Line::from(Span::styled("no generations found", t.muted())));
+    }
     lines
 }
 
