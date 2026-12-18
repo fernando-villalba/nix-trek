@@ -215,7 +215,12 @@ argument can be a store path, a path inside one, a symlink into the store
   "nix_name": null, "what_it_is": null, "added": 1796000000, "biggest_inside": [],
   "garbage": false,
   "held_by": [ { "description": "system, generation 3 (current system)", "…": "a holder, as in roots" } ],
-  "direct_users": [ {"path": "/nix/store/…-git-2.51.2", "name": "git-2.51.2", "size_bytes": 56540160, "kept_by": ["system_generations"]} ],
+  "direct_users": [
+    {"path": "/nix/store/…-git-2.51.2", "name": "git-2.51.2", "size_bytes": 56540160, "kept_by": ["system_generations"]},
+    {"path": "/nix/store/…-git-2.50.1", "name": "git-2.50.1", "size_bytes": 55836672, "kept_by": []},
+    {"path": "/nix/store/…-python3-3.13.12-env", "name": "python3-3.13.12-env", "size_bytes": 1048576, "kept_by": []},
+    {"path": "/nix/store/…-meson-1.9.1", "name": "meson-1.9.1", "size_bytes": 12582912, "kept_by": []}
+  ],
   "garbage_direct_users": 3,
   "frees_if_holders_removed_bytes": 910201376,
   "frees_if_holders_removed_paths": 2582,
@@ -253,6 +258,10 @@ Each entry in `commands` is what the TUI's `c` dialog shows: `command`
 (the pieces worth explaining), `differs` (where its answer differs from
 nix-trek's, or null), `changes` (what running it changes besides printing,
 or null when it only reads) and `needs_root`.
+
+`direct_users` lists every path that refers to this one, kept ones first,
+as in `why`: it includes garbage users, last; `garbage_direct_users`
+counts them (before 2026-12-18 it counted users that weren't listed).
 
 `running_system` is how the system running now keeps it: `uses` (it's
 part of it), `made_from` (something in it was made from this: a recipe, or
