@@ -137,6 +137,9 @@ VHS runs a real terminal, where `y` would delete.
 
 ## How the code is laid out
 
+[ARCHITECTURE.md](ARCHITECTURE.md) has the ideas the code rests on and a
+map of every module; in short:
+
 | Path | What |
 |---|---|
 | `crates/trek-core` | the engine: store graph, roots, analysis, JSON documents (`report.rs`) |

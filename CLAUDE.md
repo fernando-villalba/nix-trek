@@ -9,6 +9,9 @@ building. `CONTRIBUTING.md` has the same rules for people.
 - `DESIGN.md`: the product, and why it is the way it is. Change it in the
   same commit when a decision changes.
 - `docs/json.md`: the JSON contract.
+- `ARCHITECTURE.md`: the ideas the code rests on and where each part
+  lives. Read it before changing the engine; change it when one of
+  those ideas changes.
 
 ## Skills: how the repeated work is done
 
@@ -62,9 +65,9 @@ of work, so the next session starts from it.
   prints frames as text; keys, colour PNGs and the sizes to check are in
   the `see-the-app` skill. `NIX_TREK_TIMINGS=1` prints phase timings.
 - Benchmark: `cargo run --release -p trek-core --example bench -- 100000`.
-- Layout: `crates/trek-core` (engine: store, roots, analysis, JSON
-  documents in `report.rs`) and `crates/nix-trek` (CLI text, settings,
-  TUI in `tui/`). Every number the TUI shows must come from trek-core.
+- Layout: `crates/trek-core` (the engine) and `crates/nix-trek` (CLI and
+  TUI); `ARCHITECTURE.md` maps both. Every number the TUI shows must come
+  from trek-core.
 - JSON is a public contract (`docs/json.md`): add fields freely, but
   renaming or removing one means bumping `schema`.
 
