@@ -627,6 +627,10 @@ fn intro(home: bool) -> String {
     )
 }
 
+/// The legend's column of shapes and marks: the widest, "+ − ~", and a
+/// space.
+const MARK_WIDTH: usize = 6;
+
 /// The keys' column.
 const KEY_WIDTH: usize = 11;
 
@@ -651,6 +655,22 @@ pub(super) const SHAPES: [(&str, &str); 7] = [
     ("◌", "a generation that isn't there yet: next"),
     ("■", "a group of paths"),
     ("▲", "something that needs your attention"),
+];
+
+/// The other marks and what each says: from DESIGN.md's table of marks
+/// (a test in tui/symbols.rs holds them to it).
+pub(super) const MARKS: [(&str, &str); 8] = [
+    ("+ − ~", "added, removed, changed"),
+    ("•", "came with an update, but was on disk already"),
+    ("✓", "all is well"),
+    ("⇄", "marked to compare (d)"),
+    ("▸ ▾", "a heading that opens: closed, open"),
+    ("❯", "the one selected, or what it keeps"),
+    ("⋮", "steps of a route not drawn"),
+    (
+        "▇ ▚",
+        "a generation's bar: in the one before, new (▚ without colour)",
+    ),
 ];
 
 /// The colours, by DESIGN.md's token for each (section 9), and what each
@@ -699,9 +719,11 @@ pub(super) fn colours(t: &Theme) -> [(&'static str, Color, &'static str, Option<
 }
 
 fn symbols(t: &Theme) -> Topic {
+    // Marks as wide as "+ − ~" line up their words with the shapes'.
     let shape = |s: &str, v: &str| {
+        let pad = " ".repeat(MARK_WIDTH.saturating_sub(s.width()).max(1));
         Body::Line(Line::from(vec![
-            Span::styled(format!("{s}   "), t.heading()),
+            Span::styled(format!("{s}{pad}"), t.heading()),
             Span::raw(v.to_string()),
         ]))
     };
@@ -709,9 +731,9 @@ fn symbols(t: &Theme) -> Topic {
     // for the colours that have none.
     let swatch = |c: Color, v: &str, fill: Option<State>| {
         let key = match (t.color, fill) {
-            (true, _) => Span::styled("██  ", Style::new().fg(c)),
-            (false, Some(f)) => Span::raw(format!("{0}{0}  ", f.fill())),
-            (false, None) => Span::raw("    "),
+            (true, _) => Span::styled(format!("{:MARK_WIDTH$}", "██"), Style::new().fg(c)),
+            (false, Some(f)) => Span::raw(format!("{:MARK_WIDTH$}", f.fill().repeat(2))),
+            (false, None) => Span::raw(" ".repeat(MARK_WIDTH)),
         };
         Body::Line(Line::from(vec![key, Span::raw(v.to_string())]))
     };
@@ -721,6 +743,8 @@ fn symbols(t: &Theme) -> Topic {
         "The colour says how it's doing, on any shape:".into(),
     ));
     body.extend(colours(t).into_iter().map(|(_, c, v, f)| swatch(c, v, f)));
+    body.push(Body::Text("And the other marks:".into()));
+    body.extend(MARKS.iter().map(|(s, v)| shape(s, v)));
     Topic {
         title: "Symbols and colours".into(),
         body,
@@ -1256,7 +1280,12 @@ mod tests {
                 _ => None,
             })
             .collect();
-        for want in ["▓▓  kept", "▒▒  shared", "░░  garbage", "    current"] {
+        for want in [
+            "▓▓    kept",
+            "▒▒    shared",
+            "░░    garbage",
+            "      current",
+        ] {
             assert!(
                 lines.iter().any(|l| l.starts_with(want)),
                 "{want}: {lines:?}"

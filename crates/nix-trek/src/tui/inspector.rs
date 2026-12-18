@@ -526,7 +526,7 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
                             &t,
                             "in groups",
                             format!(
-                                "{} (marked ▸ in the list)",
+                                "{} (marked ❯ in the list)",
                                 plural(n as u64, "group", "groups")
                             ),
                         ),

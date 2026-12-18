@@ -41,7 +41,7 @@ pub fn draw(f: &mut Frame, t: &Theme, area: Rect, steps: &[super::map::Step]) {
         let all = ((s.total as f64 / max as f64) * bar_w as f64).round() as usize;
         let new = (((s.new as f64 / max as f64) * bar_w as f64).round() as usize).min(all);
         let old = all - new;
-        let mark = if s.here { "▸" } else { " " };
+        let mark = if s.here { "❯" } else { " " };
         let label = format!("{mark} {:>n$}  ", s.number, n = label_w - 4);
         let strong = |st: Style| {
             if s.here {
@@ -96,6 +96,6 @@ pub fn parts(t: &Theme) -> ((&'static str, Style), (&'static str, Style)) {
             ("▇", Style::new().fg(t.current)),
             ("▇", Style::new().fg(t.accent)),
         ),
-        false => (("▇", Style::new()), ("▒", Style::new())),
+        false => (("▇", Style::new()), ("▚", Style::new())),
     }
 }

@@ -27,6 +27,11 @@ pub enum Token {
 /// CLI's meter alike.
 pub const FILLS: [&str; 3] = ["▓", "▒", "░"];
 
+/// Without colour, the new part of a generation's bar: a hatch none of
+/// `FILLS` is, so `▒` says only "shared" (it said "new" here too until
+/// 2026-12-18).
+pub const NEW_FILL: char = '▚';
+
 #[derive(Debug, Clone, Copy)]
 pub struct Painter {
     pub color: bool,

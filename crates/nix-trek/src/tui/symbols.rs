@@ -350,3 +350,32 @@ fn the_legends_shapes_are_design_mds() {
     let legend: Vec<String> = help::SHAPES.iter().map(|(s, _)| s.to_string()).collect();
     assert_eq!(glyphs, legend);
 }
+
+/// Every mark the legend explains is in DESIGN.md's table of marks, as
+/// the legend says it.
+#[test]
+fn the_legends_marks_are_design_mds() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../DESIGN.md");
+    let Ok(design) = std::fs::read_to_string(path) else {
+        return;
+    };
+    let table = design
+        .split("| mark | means | colour | where |")
+        .nth(1)
+        .expect("DESIGN.md's table of marks");
+    let rows: Vec<&str> = table
+        .lines()
+        .skip(2)
+        .take_while(|l| l.starts_with('|'))
+        .collect();
+    for (marks, _) in help::MARKS {
+        for m in marks.split(' ') {
+            let listed = rows.iter().any(|r| {
+                r.split('|')
+                    .nth(1)
+                    .is_some_and(|c| c.contains(&format!("`{m}`")))
+            });
+            assert!(listed, "{m} isn't in DESIGN.md's table of marks");
+        }
+    }
+}

@@ -442,10 +442,13 @@ fn generation_bars_keep_their_two_parts_without_colour() {
             press(&mut a, KeyCode::Down);
         }
         let s = render(&mut a, 137, 41);
-        assert!(s.contains('▇') && s.contains('▒'), "{page}:\n{s}");
+        assert!(
+            s.contains('▇') && s.contains(crate::style::NEW_FILL),
+            "{page}:\n{s}"
+        );
         // The legend, where it fits beside the title (home's does).
         if page == '1' {
-            assert!(s.contains("▒ new"), "{s}");
+            assert!(s.contains("▚ new"), "{s}");
         }
     }
 }
@@ -668,8 +671,8 @@ fn roots_tab_ends_with_the_sharing_map() {
     // Too narrow for which generations: whose.
     assert!(wide.contains("system + alice's profile"), "{wide}");
     // The cursor on a root marks the groups it shares in.
-    assert!(out.contains("▸ kept with the selected root"), "{out}");
-    assert!(out.contains("▸ ■"), "{out}");
+    assert!(out.contains("❯ kept with the selected root"), "{out}");
+    assert!(out.contains("❯ ■"), "{out}");
 }
 
 #[test]
@@ -680,7 +683,7 @@ fn a_groups_roots_say_what_their_number_is() {
     for w in [60, 80, 100, 137] {
         let s = render(&mut app, w, 40);
         assert!(
-            !s.contains("▸ kept with the ") || s.contains("selected root"),
+            !s.contains("❯ kept with the ") || s.contains("selected root"),
             "{s}"
         );
     }
@@ -2476,7 +2479,7 @@ fn the_command_menu_says_what_it_leaves_out() {
     let rule = lines.iter().position(|l| l.contains("more ─")).expect(&s);
     // The list over it ends on a command, not on a heading.
     assert!(
-        lines[rule - 1].contains("  nix ") || lines[rule - 1].contains("▸"),
+        lines[rule - 1].contains("  nix ") || lines[rule - 1].contains("❯"),
         "{s}"
     );
     // What the command does: whole, or "…" where it's cut.
@@ -3824,7 +3827,7 @@ fn a_commands_warnings_fit_on_a_small_screen() {
     for _ in 0..3 {
         for (w, h) in [(60, 16), (80, 24), (137, 41)] {
             let s = render(&mut a, w, h);
-            for want in ["▸", "! needs sudo", "esc close", "! "] {
+            for want in ["❯", "! needs sudo", "esc close", "! "] {
                 assert!(s.contains(want), "{want} {w}x{h}:\n{s}");
             }
         }
@@ -3834,7 +3837,7 @@ fn a_commands_warnings_fit_on_a_small_screen() {
     for _ in 0..40 {
         press(&mut a, KeyCode::Down);
     }
-    assert!(render(&mut a, 60, 16).contains("▸ script"));
+    assert!(render(&mut a, 60, 16).contains("❯ script"));
 }
 
 #[test]

@@ -899,7 +899,7 @@ fn sharing_heading<'a>(cx: &RowCtx<'a>) -> Line<'a> {
     let mut spans = vec![Span::styled("  kept together, by which roots", t.heading())];
     let cols = format!("{:>9}  {:>9}", "paths", "size");
     // The hint, whole or not at all; then the columns, if they fit too.
-    let hint = "   ▸ kept with the selected root";
+    let hint = "   ❯ kept with the selected root";
     let head = spans[0].content.width();
     if cx.focus.is_some() && head + hint.width() <= w {
         spans.push(Span::styled(hint, t.muted()));
@@ -924,7 +924,7 @@ fn group_row<'a>(cx: &RowCtx<'a>, g: &u32) -> Line<'a> {
     let g = *g as usize;
     let gr = &sh.groups[g];
     let mark = match cx.focus {
-        Some(h) if sh.holders(g).contains(h) || sh.running(g).contains(h) => "▸ ",
+        Some(h) if sh.holders(g).contains(h) || sh.running(g).contains(h) => "❯ ",
         _ => "  ",
     };
     let right = vec![

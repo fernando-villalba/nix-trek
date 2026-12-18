@@ -171,10 +171,10 @@ yellow here).
  ◆ system, generation 6 (current)   ▓░░░░░░░              8.5 MiB    1.1 GiB
  ◆ your profile, generation 6       ▓                     1.7 MiB   74.7 MiB
 
- kept together, by which roots   ▸ kept with the selected root  paths  size
- ▸ ■ system 1–4, 6 + running programs (80 paths)               134    351 MiB
+ kept together, by which roots   ❯ kept with the selected root  paths  size
+ ❯ ■ system 1–4, 6 + running programs (80 paths)               134    351 MiB
    ■ system 1–4, 6                                             248    243 MiB
- ▸ ■ system 1–4, 6 + your profile 1–6 + dev shell                4   42.3 MiB
+ ❯ ■ system 1–4, 6 + your profile 1–6 + dev shell                4   42.3 MiB
 ```
 
 - **Built (2026-12-10).** Every live path is keyed by the set of roots
@@ -188,7 +188,7 @@ yellow here).
   group by which programs happen to map which library (the VM had 92).
   Together they say what matters: part of this is in use and stays until
   those programs exit. The group lists the programs.
-- The cursor on a root marks its groups with ▸, and its card says "shared
+- The cursor on a root marks its groups with ❯, and its card says "shared
   in N groups". Enter on a group opens its page: the roots that keep it,
   the running programs that use it, its paths biggest first.
 - Labels stay short: generations as runs ("system 1–4, 6"), other
@@ -610,7 +610,7 @@ in three groups, with the highlighted one explained underneath:
 ```
 ╭ the Nix commands ─────────────────────────────────────────────────────╮
 │ for lolcat-100.0.1 (selected)                                         │
-│ ▸ size    nix path-info -Sh /nix/store/sfg6…-lolcat-100.0.1           │
+│ ❯ size    nix path-info -Sh /nix/store/sfg6…-lolcat-100.0.1           │
 │   why     nix why-depends /nix/store/c1fb…-lolcat-… /nix/store/sfg6…  │
 │   needs   nix-store --query --references /nix/store/sfg6…-lolcat-…    │
 │   roots   nix-store --query --roots /nix/store/sfg6…-lolcat-100.0.1   │
@@ -1475,7 +1475,7 @@ its profile over time, newest at the top as in the list beside it (it ran
 oldest first until a reviewer read the two against each other): a bar
 each, as long as what it needs in all, the part that wasn't in the one
 before (the one below) in the accent, and "998 MiB +270 MiB new" beside
-it; the selected one marked ▸ and always in view. It shows which change
+it; the selected one marked ❯ and always in view. It shows which change
 brought the bulk, and why deleting a middle generation frees little: most
 of it is in its neighbours too.
 
@@ -1966,8 +1966,10 @@ and `■` in the text to the engine's state for it. Help's legend had no
 Plain Unicode only.
 
 The other marks say what happened or what to do, not what a thing is
-(2026-12-18: the table above was all the app had written down, and the
-help explains only those):
+(2026-12-18: the table above was all the app had written down). Help's
+legend explains the ones you meet most, after the shapes and colours:
+`+ − ~`, `•`, `✓`, `⇄`, `▸ ▾`, `❯`, `⋮` and a generation's `▇ ▚`. `❯` was `▸` until
+2026-12-18, which also meant a heading that opens:
 
 | mark | means | colour | where |
 |---|---|---|---|
@@ -1975,11 +1977,12 @@ help explains only those):
 | `•` | came with an update but was on disk already: not new, only now yours | green | the update page, `preview` |
 | `✓` | all is well | green | home's status lines, "that's the latest", "nothing to change" |
 | `→` | a way to a closer look; between two versions, became; on home, a status line that only informs | plain or purple; blue on home | Space's links, "show them all", the update page's targets, `2.51 → 2.53` |
-| `▸` `▾` | a heading that opens, closed and open; `▸` also points at the one selected | purple | Config, the update page, help; the timeline's generation, a menu's choice, the groups the selected root keeps |
+| `▸` `▾` | a heading that opens, closed and open | purple | Config, the update page, help |
+| `❯` | the one selected, or what it keeps: a pointer, never a heading | as its row | the timeline's generation, a menu's choice, the groups the selected root keeps |
 | `⇄` | marked to compare (`d`) | purple | the marked row, the header |
 | `⋮` | the steps of a route not drawn | grey | why, every route |
 | `└` | a step of a route, under what needs it | grey | why |
-| `▇` `▒` | a generation's bar: in the one before, new (`▒` only without colour) | blue, purple | home's generations, the timeline, both legends |
+| `▇` `▚` | a generation's bar: in the one before, new (`▚` only without colour: until 2026-12-18 `▒`, which is also shared) | blue, purple | home's generations, the timeline, both legends |
 | `━` `─` | a bar of size, and its track | what it measures: a state, the one in use, or purple | lists, home, cleanup's progress |
 | `⌕` | the path the map is lighting up | | the map |
 | `›` | where you are: the trail of pages | grey | a page's title |
@@ -2878,7 +2881,7 @@ panel that is a picture of it, and the pages are for working with them.
   background's colour made a gap, but some terminals can't colour one);
   a blank line between profiles. In a 256-colour terminal the deeper
   shades are the cube's nearest colours. Without colour (`NO_COLOR`) the
-  two parts are two shapes, ▇ before and ▒ new, as the map draws its
+  two parts are two shapes, ▇ before and ▚ new (2026-12-18: was ▒, the map's "shared"), as the map draws its
   kinds, with the words after the bar; the generations page's timeline
   and both legends do the same (2026-12-17: before, home's bars vanished
   and the timeline's parts looked alike). As many as fit, newest first, a profile

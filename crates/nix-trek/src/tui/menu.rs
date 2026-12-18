@@ -679,7 +679,7 @@ pub(super) fn draw_command(f: &mut Frame, t: &Theme, m: &CommandMenu, area: Rect
             .unwrap_or_else(|| "no Nix command".into());
         let text = format!(
             "{} {:<7} {}",
-            if i == m.selected { "▸" } else { " " },
+            if i == m.selected { "❯" } else { " " },
             it.label,
             cut_command(&short_hashes(&cmd), inner.saturating_sub(10))
         );

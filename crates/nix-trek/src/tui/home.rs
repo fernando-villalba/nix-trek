@@ -657,7 +657,7 @@ fn history(t: &Theme, app: &App, w: usize, room: usize) -> Vec<Line<'static>> {
                     // Without colour, the two parts by shape, as the map's
                     // legend draws them.
                     _ if !t.color && j < filled - fresh => '▇',
-                    _ if !t.color => '▒',
+                    _ if !t.color => crate::style::NEW_FILL,
                     _ => ' ',
                 };
                 let style = cell_style(j);
