@@ -87,8 +87,8 @@ nix-trek only reads, except for `cleanup` (and `x` in the app), which shows the 
 it will run and asks first. It never writes to the store or its database itself.";
 
 /// `HELP`, worded for the machine: it is written for NixOS, and elsewhere
-/// there's no NixOS config for `installed` to read, and `config` says
-/// it's NixOS's alone, as `preview` does.
+/// there's no NixOS config for `installed` to read, and `config` and
+/// `--flake` say they're NixOS's alone, as `preview` does.
 fn help(m: trek_core::system::Machine) -> String {
     use trek_core::system::Machine;
     match m {
@@ -101,6 +101,11 @@ fn help(m: trek_core::system::Machine) -> String {
             .replace(
                 "what each file of your NixOS config sets",
                 "what each file of a NixOS config sets (NixOS)",
+            )
+            // As wide, so the column after it stays put.
+            .replace(
+                "your NixOS config's flake     ",
+                "a NixOS config's flake (NixOS)",
             ),
     }
 }
@@ -1890,6 +1895,17 @@ mod tests {
             let h = help(m);
             assert!(!h.contains("your NixOS config sets"), "{h}");
             assert!(!h.contains("(reads your NixOS config)"), "{h}");
+            let flake = h.lines().find(|l| l.starts_with("  --flake")).unwrap();
+            assert!(
+                flake.contains("a NixOS config's flake (NixOS)")
+                    && flake.find('[')
+                        == HELP
+                            .lines()
+                            .find(|l| l.starts_with("  --flake"))
+                            .unwrap()
+                            .find('['),
+                "{flake}"
+            );
             let installed = h
                 .lines()
                 .find(|l| l.starts_with("  nix-trek installed"))

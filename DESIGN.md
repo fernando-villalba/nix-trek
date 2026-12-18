@@ -2167,8 +2167,8 @@ Words follow the machine too (2026-12-18). The engine knows which it is
 a Mac, or neither) and words for it: `impact`'s caveat says "removing it
 from your NixOS config", "your nix-darwin config" or, with neither, "your
 profile"; the ways to install offer a system config only where there is
-one; `--help` says `installed` reads a NixOS config, and `config` is
-yours, only on NixOS.
+one; `--help` says `installed` reads a NixOS config, and `config` and
+`--flake`'s flake are yours, only on NixOS.
 
 On a Mac Nix finds what's in use with lsof: open files, not a process's
 environment, so what an open `nix shell` or `nix develop` only has on its
