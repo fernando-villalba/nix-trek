@@ -442,11 +442,10 @@ pub fn scratch(tag: &str) -> std::path::PathBuf {
 
 /// `scratch`, made, as its real path, when it can pass for a folder only
 /// you can change, as nix-trek wants of a project's before a cleanup may
-/// take its link. `None` only in Nix's build sandbox (`HOME` is
-/// `/homeless-shelter` there, and not in `nix develop`, which sets
-/// `NIX_BUILD_TOP` too), where on Linux `/` belongs to nobody. Anywhere else a refusal fails the
-/// test: `removable` decides, so skipping would hide it refusing every
-/// folder, and with it every test that takes a link.
+/// take its link. `None` only where `/` isn't root's, as in Nix's build
+/// sandbox on Linux: there no folder can pass. Anywhere else a refusal
+/// fails the test: `removable` decides, so skipping would hide it refusing
+/// every folder, and with it every test that takes a link.
 pub fn owned_scratch(tag: &str) -> Option<std::path::PathBuf> {
     let dir = scratch(tag);
     std::fs::create_dir_all(&dir).ok()?;
@@ -459,7 +458,10 @@ pub fn owned_scratch(tag: &str) -> Option<std::path::PathBuf> {
     if !ok {
         let _ = std::fs::remove_dir_all(&dir);
         assert!(
-            std::env::var_os("HOME").is_some_and(|h| h == "/homeless-shelter"),
+            {
+                use std::os::unix::fs::MetadataExt;
+                std::fs::metadata("/").is_ok_and(|m| m.uid() != 0)
+            },
             "removable refused {}, a folder of this test's own: it, or a folder above it, \
              can be changed by others (set TMPDIR to one only you can), or removable is wrong",
             dir.display()
