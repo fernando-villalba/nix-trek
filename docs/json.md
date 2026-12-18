@@ -371,7 +371,7 @@ lead here: it's kept through its recipe"; otherwise it is `null`. Like
   "ending": [ {"name": "system-path", "…": "as in shortest_route"}, {"name": "texlive-2025-env"}, {"name": "dvisvgm-3.2.2"} ],
   "held_by": [
     {"path": "/nix/store/…-dbus-1", "name": "dbus-1", "size_bytes": 38605,
-     "routes": 3, "routes_words": "3 routes", "within": null, "twin_hash": null, "root": null},
+     "routes": 3, "routes_words": "3 routes", "within": null, "twin_hash": null, "root": null, "kept_by": ["system_generations"]},
     {"name": "set-environment", "routes": 2, "…": ""},
     {"name": "X-Restart-Triggers-polkit", "routes": 1, "…": ""},
     {"name": "etc", "routes": 1, "…": ""},
@@ -390,7 +390,7 @@ lead here: it's kept through its recipe"; otherwise it is `null`. Like
 | `count_capped` | there are at least `count` (2^64-1) routes: more than can be counted |
 | `heading`, `via`, `held_heading` | the words nix-trek shows: the heading, what joins the root to `ending`, and the heading of `held_by` |
 | `ending` | the end every route shares: from where routes stop differing down to the path. Just the path when they have no step in common |
-| `held_by` | the paths that refer to `ending`'s first step on a route, the most routes first: every route comes through one of them, so their `routes` add up to `count` (unless capped). Going further up is `nix-trek why --all` on one's `path`. `routes_words`: "3 routes", or "at least …" when capped. Beside another of the same name, `within` names what holds this one (when that tells them apart), else `twin_hash` is the start of its hash. `root`: whose root it is, when a root points at it |
+| `held_by` | the paths that refer to `ending`'s first step on a route, the most routes first: every route comes through one of them, so their `routes` add up to `count` (unless capped). Going further up is `nix-trek why --all` on one's `path`. `routes_words`: "3 routes", or "at least …" when capped. Beside another of the same name, `within` names what holds this one (when that tells them apart), else `twin_hash` is the start of its hash. `root`: whose root it is, when a root points at it. `kept_by`: the kinds of root that keep it, as a direct user's (empty when garbage) |
 
 ## `nix-trek needs <path|name> --json`, `nix-trek closure <path|name> --json`
 
@@ -1018,7 +1018,7 @@ description: the other roots at its target),
 there is one, an `all_routes.count` line, an
 `all_routes.count_capped` line, an `all_routes.ending` line each (path,
 name, size_bytes), and an `all_routes.held_by` line each (path, name,
-size_bytes, routes, within, root); a `who_asked` line when it's
+size_bytes, routes, within, root, kept_by: the kinds, comma-separated); a `who_asked` line when it's
 known (says, then the origin's kind and fields); last, the layout the
 text has: `itself_heading` and `no_other_root` when there are, an
 `others` line (the indexes, comma-separated) when not empty, and

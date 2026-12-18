@@ -1213,6 +1213,9 @@ pub struct HeldByDoc {
     pub root: Option<String>,
     /// "3 routes", or "at least …" past what's counted.
     pub routes_words: String,
+    /// The kinds of root that keep it, as a direct user's: its state,
+    /// which the faces colour it by. Empty when garbage.
+    pub kept_by: Vec<Category>,
 }
 
 impl WhyDoc {
@@ -1238,6 +1241,7 @@ impl WhyDoc {
                             .then(|| crate::store::hash_start(s.base_name(h.path)).to_string()),
                         root: root_at(l, h.path).map(|i| describe_holder(l, i)),
                         routes_words: h.routes_words(),
+                        kept_by: Category::from_bits(l.analysis.mask[h.path as usize]).collect(),
                     })
                     .collect(),
                 heading: r.heading(s),

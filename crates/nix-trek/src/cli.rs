@@ -2585,6 +2585,8 @@ pub fn why(d: &report::WhyDoc, p: &Painter, plain: bool) -> String {
                 cols.push(h.held.routes.to_string());
                 cols.push(h.within.clone().unwrap_or_default());
                 cols.push(h.root.clone().unwrap_or_default());
+                let kinds: Vec<String> = h.kept_by.iter().map(col).collect();
+                cols.push(kinds.join(","));
                 field(o, "all_routes.held_by", &cols);
             }
         }
@@ -2736,13 +2738,13 @@ pub fn why(d: &report::WhyDoc, p: &Painter, plain: bool) -> String {
                 let (wide, rw) = (wide.unwrap_or(0), rw.unwrap_or(0));
                 for h in &a.held_by {
                     // A root in its colour, as where it's listed above;
-                    // a path plain, as every path a root keeps is here.
+                    // a path in its state's, as the app has it.
                     let mark = match &h.root {
                         Some(r) => {
                             let doc = d.kept_by.iter().find(|k| &k.description == r);
                             p.paint(doc.map_or(Token::Live, holder_doc_token), "◆")
                         }
-                        None => "●".to_string(),
+                        None => p.paint(state_token(&h.kept_by), "●"),
                     };
                     let _ = writeln!(
                         o,
