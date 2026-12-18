@@ -2020,14 +2020,14 @@ legend explains the ones you meet most, after the shapes and colours:
 | `+` `−` `~` | added, removed, changed (a version up or down, or rebuilt) | green, red, blue | what changed in a generation, compare, the update page; the CLI's `compare` and `preview` |
 | `•` | came with an update but was on disk already: not new, only now yours | green | the update page, `preview` |
 | `✓` | all is well | green | home's status lines, "that's the latest", "nothing to change" |
-| `→` | a way to a closer look; between two versions, became; on home, a status line that only informs | plain or purple; blue on home | Space's links, "show them all", the update page's targets, `2.51 → 2.53` |
+| `→` | a way to a closer look; between two versions, became; on home, a status line that only informs | plain or purple; grey on home (blue until 2026-12-18, which is current's) | Space's links, "show them all", the update page's targets, `2.51 → 2.53` |
 | `▸` `▾` | a heading that opens, closed and open | purple | Config, the update page, help |
 | `❯` | the one selected, or what it keeps: a pointer, never a heading | as its row | the timeline's generation, a menu's choice, the groups the selected root keeps |
 | `⇄` | marked to compare (`d`) | purple | the marked row, the header |
 | `⋮` | the steps of a route not drawn | grey | why, every route |
 | `└` | a step of a route, under what needs it | grey | why |
 | `▇` `▚` | a generation's bar: in the one before, new (`▚` only without colour: until 2026-12-18 `▒`, which is also shared) | blue, purple | home's generations, the timeline, both legends |
-| `━` `─` | a bar of size, and its track | what it measures: a state, the one in use, or purple | lists, home, cleanup's progress |
+| `━` `─` | a bar of size, and its track | what it measures: a state, or a generation's blue and purple; grey where it only counts or measures (home's installed and config panels: blue until 2026-12-18) | lists, home, cleanup's progress |
 | `⌕` | the path the map is lighting up | | the map |
 | `›` | where you are: the trail of pages | grey | a page's title |
 | `⏎` `↑` `↓` `←` `→` | keys | purple | key bars, help |
@@ -2046,7 +2046,7 @@ each mark's colour against the engine's state for that thing
 | `live` | held by a root |
 | `shared` | held by 2+ kinds of root; no one kind alone frees it |
 | `garbage` | a cleanup would delete it |
-| `current` | the generation its profile points to now. Every profile has one, so the label says whose: "(current system)", "(current profile)", "(current channels)". A system the profile points to that isn't running (after `nixos-rebuild boot`) is "starts next", and the one running instead "running" |
+| `current` | the generation its profile points to now, and nothing else: a bar that only counts, or a line that only informs, is grey (2026-12-18). Every profile has one, so the label says whose: "(current system)", "(current profile)", "(current channels)". A system the profile points to that isn't running (after `nixos-rebuild boot`) is "starts next", and the one running instead "running" |
 | `warn` | needs your attention, with `▲`: orange, apart from shared's amber and garbage's red |
 | `accent` | what you can act on: links, keys, the box the cursor is on; and what's new: the part of a generation's bar the one before didn't have, `◌` next. Purple; the help's legend has it (2026-12-18: it listed every other colour a shape is drawn in, not this one) |
 | `muted` | commands, hints, units; on the selected row a lighter grey |

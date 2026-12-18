@@ -341,7 +341,8 @@ fn knowing(t: &Theme, app: &App, d: &Loaded, w: usize, room: bool) -> Words {
         let start = lines.len();
         let (mark, style) = match n.level {
             Level::Warn => ("▲", t.warn()),
-            Level::Info => ("→", t.current()),
+            // Grey: blue is the current generation's alone (2026-12-18).
+            Level::Info => ("→", t.muted()),
             Level::Good => ("✓", t.live()),
         };
         let title = format!(
@@ -802,7 +803,8 @@ fn installed_lines(t: &Theme, places: &[Place], w: usize, room: usize) -> Vec<Li
         } else {
             0.0
         });
-        line.extend(bar(t, &[(share, t.current())], bar_w));
+        // A count, no state: grey, as blue means current.
+        line.extend(bar(t, &[(share, t.muted())], bar_w));
         lines.push(Line::from(line));
     }
     let known = trek_core::installed::notable(places);
@@ -892,7 +894,8 @@ fn config_lines(
             format!("{:<label_w$}  ", ellipsize(&name, label_w)),
             style,
         )];
-        v.extend(bar(t, &[(share, t.current())], bar_w));
+        // A size, no state: grey, as blue means current.
+        v.extend(bar(t, &[(share, t.muted())], bar_w));
         v.push(Span::raw(format!(" {:>size_w$}", bytes(b))));
         Line::from(v)
     };
@@ -1366,6 +1369,59 @@ mod tests {
         let places = [place("a name much too long for any panel this narrow")];
         let line = installed_lines(&t, &places, 46, 10)[0].to_string();
         assert!(line.contains('…'), "{line}");
+    }
+
+    /// Blue means the current generation and nothing else: a count's bar,
+    /// a config's cost bar and a status line that only informs are grey.
+    #[test]
+    fn neutral_bars_and_lines_are_never_current_blue() {
+        let t = Theme::new(true, true);
+        let mut app = App::new_with(trek_core::fixture::loaded(), t);
+        app.rebuild_rows();
+        let cost = trek_core::installed::ConfigCost {
+            asks: vec![trek_core::installed::Asks {
+                file: "configuration.nix".into(),
+                setting: None,
+                packages: vec!["hello".into()],
+                bytes: 1 << 20,
+            }],
+            nixos_bytes: 1 << 21,
+            nixos_packages: 3,
+        };
+        let lines = [
+            installed_lines(&t, &app.places, 60, 10),
+            config_lines(&t, &cost, None, 60),
+        ];
+        let bars: Vec<_> = lines
+            .iter()
+            .flatten()
+            .flat_map(|l| l.spans.iter())
+            .filter(|s| s.content.starts_with('━'))
+            .collect();
+        assert!(bars.len() >= 3, "{bars:?}");
+        for b in bars {
+            assert_eq!(b.style.fg, Some(t.muted), "{b:?}");
+        }
+        app.insights = vec![trek_core::insights::Insight {
+            level: trek_core::insights::Level::Info,
+            title: "something to know".into(),
+            detail: String::new(),
+            goto: trek_core::insights::Goto::Space,
+        }];
+        let (w, h) = (137, 41);
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();
+        term.draw(|f| super::super::ui::draw(f, &mut app)).unwrap();
+        let buf = term.backend().buffer();
+        let row = (0..h)
+            .find(|&y| {
+                let line: String = (0..w).map(|x| buf[(x, y)].symbol()).collect();
+                line.contains("→ something to know")
+            })
+            .expect("the line");
+        let arrow = (0..w).map(|x| &buf[(x, row)]).find(|c| c.symbol() == "→");
+        // Grey, a lighter one on the selection.
+        let fg = arrow.unwrap().fg;
+        assert!(fg == t.muted || fg == t.select_muted, "{fg:?}");
     }
 
     #[test]
