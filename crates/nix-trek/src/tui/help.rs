@@ -133,7 +133,7 @@ fn page(view: &View, nixos: bool) -> (&'static str, &'static str) {
         ),
         View::Diff(..) => (
             "two paths",
-            "What differs between them, the older first: what each needs, by package, and \
+            "What differs between them, the older first when they are versions of one package: what each needs, by package, and \
              what that takes; for two systems, their services and files too.",
         ),
         View::Config => (

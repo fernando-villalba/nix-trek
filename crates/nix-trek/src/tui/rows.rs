@@ -110,7 +110,20 @@ pub(super) fn view_heading<'a>(
             Line::from(Span::styled(s, t.muted()))
         }
         View::Next => heading_cols(t, "WHAT WOULD CHANGE", &[], w),
-        View::Diff(..) => heading_cols(t, "WHAT DIFFERS, FROM THE OLDER TO THE NEWER", &[], w),
+        // As the engine words it: "from the older to the newer" for two of
+        // one package, else both by name.
+        View::Diff(old, new) => {
+            let said = app.data.as_ref().and_then(|d| {
+                let s = &d.snapshot;
+                Some(trek_core::compare::heading(
+                    s,
+                    s.lookup(old)?,
+                    s.lookup(new)?,
+                ))
+            });
+            let said = said.unwrap_or_else(|| "what differs".into());
+            heading_cols(t, &said.to_uppercase(), &[], w)
+        }
         View::Compare(path, old, new) => {
             let what = format!("FROM GENERATION {old} TO {new}");
             // Where to go from here, when one of them isn't in use: `c` has it.

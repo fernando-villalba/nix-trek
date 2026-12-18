@@ -2988,10 +2988,8 @@ fn any_two_paths_compare() {
     press(&mut a, KeyCode::Char('d'));
     assert!(matches!(a.level().view, app::View::Diff(..)));
     let s = render(&mut a, 137, 41);
-    assert!(
-        s.contains("WHAT DIFFERS, FROM THE OLDER TO THE NEWER"),
-        "{s}"
-    );
+    // Two paths of different packages: named, as neither is older.
+    assert!(s.contains("WHAT DIFFERS, FROM FIREFOX TO GLIBC"), "{s}");
     assert!(s.contains("firefox"), "{s}");
     for (w, h) in [(60, 16), (80, 24), (100, 30), (320, 75)] {
         render(&mut a, w, h);
