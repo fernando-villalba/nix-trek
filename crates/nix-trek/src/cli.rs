@@ -207,11 +207,17 @@ pub fn meter(p: &Painter, only: u64, shared: u64, garbage: u64, width: usize) ->
         let i = (0..3).max_by_key(|&i| [only, shared, garbage][i]).unwrap();
         cells[i] += 1;
     }
+    // As the app's store bar: solid in colour; without, the map's fills,
+    // so the three parts stay apart.
+    let fill = |i: usize| match p.color {
+        true => "█",
+        false => crate::style::FILLS[i],
+    };
     format!(
         "{}{}{}",
-        p.paint(Token::Live, "█".repeat(cells[0])),
-        p.paint(Token::Shared, "▓".repeat(cells[1])),
-        p.paint(Token::Garbage, "░".repeat(cells[2])),
+        p.paint(Token::Live, fill(0).repeat(cells[0])),
+        p.paint(Token::Shared, fill(1).repeat(cells[1])),
+        p.paint(Token::Garbage, fill(2).repeat(cells[2])),
     )
 }
 
@@ -3276,6 +3282,25 @@ mod tests {
         let d = report::why_doc(&l, &mut e, id, &[]);
         assert!(d.who_asked.is_none());
         assert!(!why(&d, &p, true).contains("who_asked"));
+    }
+
+    /// The meter says kept, shared and garbage as the app's store bar does:
+    /// solid in colour, and without colour in the app's fills, where ▓ is
+    /// kept (not shared, as it once was here).
+    #[test]
+    fn the_meter_fills_as_the_app_does() {
+        let plain = Painter {
+            color: false,
+            truecolor: false,
+        };
+        assert_eq!(meter(&plain, 4, 3, 3, 10), "▓▓▓▓▒▒▒░░░");
+        let painted = Painter {
+            color: true,
+            truecolor: true,
+        };
+        let m = meter(&painted, 4, 3, 3, 10);
+        assert_eq!(m.matches('█').count(), 10, "{m}");
+        assert!(m.starts_with(&painted.paint(Token::Live, "████")), "{m}");
     }
 
     /// A root is painted in its state's colour on every line that names

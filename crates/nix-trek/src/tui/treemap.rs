@@ -238,10 +238,11 @@ impl State {
     /// Without colour: what fills a box in this state, and its key in the
     /// legend and the help.
     pub(super) fn fill(self) -> &'static str {
+        let [kept, shared, garbage] = crate::style::FILLS;
         match self {
-            State::Kept => "▓",
-            State::Shared => "▒",
-            State::Garbage => "░",
+            State::Kept => kept,
+            State::Shared => shared,
+            State::Garbage => garbage,
         }
     }
 }

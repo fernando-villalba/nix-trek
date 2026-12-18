@@ -1937,7 +1937,9 @@ Plain Unicode only.
 
 One dark palette, in truecolor or 256 colours (themes are for later). With
 `NO_COLOR` or `--color never` the app falls back to shapes, fills (`▓`
-kept, `▒` shared, `░` garbage, in the map and its legend) and reverse for
+kept, `▒` shared, `░` garbage, in the map, its legend, home's store bar
+and the CLI's `status` meter, which is solid in colour as the store bar
+is; until 2026-12-18 the meter's `▓` meant shared) and reverse for
 the selection and the box the cursor is on. The Linux text console
 (`TERM=linux`, 16 colours) gets the same, unless colour is asked for
 (`--color always`).
