@@ -5885,3 +5885,108 @@ fn a_snapshot_without_colour_keeps_bold_and_reverse() {
     assert_eq!(escape(t.selected()), "\x1b[0;7m");
     assert_eq!(escape(t.muted()), "\x1b[0;2m");
 }
+
+/// `shown` is `full`, or its start cut at a word: "system, generation…",
+/// never "syst…on 2".
+fn cut_at_a_word(full: &str, shown: &str) -> bool {
+    let shown = shown.trim_end();
+    match shown.strip_suffix('…') {
+        None => full.starts_with(shown) && !shown.contains('…'),
+        Some(start) => {
+            full.starts_with(start)
+                && !start.contains('…')
+                && full[start.len()..].starts_with([' ', ','])
+        }
+    }
+}
+
+#[test]
+fn a_roots_words_are_cut_at_a_word_on_why() {
+    let full = "system, generation 2 (current system)";
+    let mut a = app();
+    let d = a.data.clone().unwrap();
+    let roots: Vec<String> = (0..d.analysis.holders.len())
+        .map(|i| trek_core::report::describe_holder(&d, i))
+        .collect();
+    press(&mut a, KeyCode::Char('s'));
+    typed(&mut a, "glibc");
+    press(&mut a, KeyCode::Enter);
+    press(&mut a, KeyCode::Char('w'));
+    for w in (60..=140).step_by(4) {
+        let s = render(&mut a, w, 40);
+        for l in s.lines().filter(|l| l.contains("◆ system")) {
+            let at = l.find("◆ ").unwrap() + "◆ ".len();
+            let words = l[at..].split("  ").next().unwrap();
+            let words = words.split('│').next().unwrap();
+            assert!(
+                roots.iter().any(|r| cut_at_a_word(r, words)),
+                "{words:?} at {w}:\n{s}"
+            );
+        }
+    }
+    // What's in brackets goes before a word does: it's said above too.
+    assert_eq!(
+        rows::root_words(full, 30),
+        "system, generation 2",
+        "brackets first"
+    );
+    assert_eq!(rows::root_words(full, 16), "system…");
+    assert_eq!(rows::root_words(full, 60), full);
+}
+
+#[test]
+fn what_came_with_a_package_is_cut_at_a_word() {
+    use trek_core::update::Change;
+    let gone = Change {
+        name: "git".into(),
+        old: Some("1".into()),
+        new: None,
+        yours: None,
+        origin: None,
+        dependency: false,
+        inside: None,
+        path: None,
+        brought: vec![],
+        bytes: Some(10),
+        via: None,
+        was_there: false,
+        bytes_before: None,
+        bytes_after: None,
+    };
+    let mut c = gone.clone();
+    c.brought = (0..52).map(|_| gone.clone()).collect();
+    let t = Theme::new(false, false);
+    for w in [40, 50, 60, 63, 80] {
+        let line = update::brings_row(&t, &c, false, w).to_string();
+        let said = line.trim_start().trim_start_matches('▸').trim();
+        let said = said.split("  ").next().unwrap();
+        assert!(
+            cut_at_a_word("52 it needed, gone with it", said),
+            "{line:?}"
+        );
+    }
+}
+
+#[test]
+fn a_command_in_the_list_is_cut_between_its_words() {
+    let cmd = "nix why-depends /nix/store/zl6b…-user-environment /nix/store/b6gh…-nix-2.35.4";
+    assert_eq!(menu::cut_command(cmd, 200), cmd);
+    // The second path loses its middle, as a name does; never a word.
+    let s = menu::cut_command(cmd, 70);
+    assert!(
+        s.starts_with("nix why-depends /nix/store/zl6b…-user-environment /nix/"),
+        "{s}"
+    );
+    assert!(s.ends_with("2.35.4") && s.matches('…').count() == 2, "{s}");
+    assert!(
+        unicode_width::UnicodeWidthStr::width(s.as_str()) <= 70,
+        "{s}"
+    );
+    // No room for its start: it goes, and " …" says so.
+    assert_eq!(
+        menu::cut_command(cmd, 60),
+        "nix why-depends /nix/store/zl6b…-user-environment …"
+    );
+    let s = menu::cut_command("nix path-info -Sh /nix/store/zl6b…-user-environment", 30);
+    assert_eq!(s, "nix path-info -Sh …");
+}

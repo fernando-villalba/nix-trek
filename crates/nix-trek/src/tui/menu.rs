@@ -273,7 +273,7 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
         None => None,
     };
     if let (Some(name), Some(first)) = (&sel_name, shown_for(app)) {
-        let group = format!("for {} (selected)", ellipsize(name, 44));
+        let group = format!("for {} (selected)", super::rows::root_words(name, 44));
         let label = match &row {
             Some(Row::Holder(_) | Row::ByKind(_) | Row::Gen(_) | Row::Dep(_)) => "size",
             Some(Row::Step(_, _, Some(_), _)) => "why",
@@ -531,6 +531,43 @@ pub(super) fn short_hashes(cmd: &str) -> String {
     out
 }
 
+/// A command in `max` columns, cut between its words, never through one:
+/// "nix path-info -Sh …". A path is a name, so it may lose its middle
+/// ("/nix/sto…-nix-2.35.4") where its start still fits; what's after the
+/// cut is " …". The details below show it whole.
+pub(super) fn cut_command(cmd: &str, max: usize) -> String {
+    if cmd.width() <= max {
+        return cmd.to_string();
+    }
+    let words: Vec<&str> = cmd.split(' ').collect();
+    let mut out = String::new();
+    for (i, word) in words.iter().enumerate() {
+        let sep = usize::from(i > 0);
+        let more = if i + 1 < words.len() { 2 } else { 0 };
+        if out.width() + sep + word.width() + more <= max {
+            if i > 0 {
+                out.push(' ');
+            }
+            out.push_str(word);
+            continue;
+        }
+        let room = max.saturating_sub(out.width() + sep + more);
+        if i > 1 && word.starts_with('/') && room >= 16 {
+            out = format!("{out} {}", ellipsize(word, room));
+            if more > 0 {
+                out.push_str(" …");
+            }
+            return out;
+        }
+        break;
+    }
+    // The program and what it does, at least: "nix why-depends …".
+    match out.contains(' ') {
+        true => format!("{out} …"),
+        false => ellipsize(cmd, max),
+    }
+}
+
 /// The details of one command: what it does, its parts, what it changes,
 /// and how its answer differs from nix-trek's. `short`: for a window too
 /// short for all that, only what it changes and does, without blank lines.
@@ -644,7 +681,7 @@ pub(super) fn draw_command(f: &mut Frame, t: &Theme, m: &CommandMenu, area: Rect
             "{} {:<7} {}",
             if i == m.selected { "▸" } else { " " },
             it.label,
-            ellipsize(&short_hashes(&cmd), inner.saturating_sub(10))
+            cut_command(&short_hashes(&cmd), inner.saturating_sub(10))
         );
         list.push(if i == m.selected {
             at = list.len();

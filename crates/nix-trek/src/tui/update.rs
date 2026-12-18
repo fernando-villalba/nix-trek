@@ -1110,7 +1110,8 @@ pub fn brings_row(t: &Theme, c: &Change, open: bool, w: usize) -> Line<'static> 
     };
     let total: u64 = c.brought.iter().filter_map(|b| b.bytes).sum();
     let col = name_col(w);
-    let said = ellipsize(&said, col.saturating_sub(2));
+    // Prose: cut at a word ("52 it needed…"), not "52 it need…e with it".
+    let said = super::rows::words_that_fit(&said, col.saturating_sub(2));
     let gap = col.saturating_sub(said.width());
     Line::from(vec![
         Span::styled(if open { "    ▾ " } else { "    ▸ " }, t.accent()),

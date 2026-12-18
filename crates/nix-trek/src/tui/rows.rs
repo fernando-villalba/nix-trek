@@ -1312,7 +1312,7 @@ fn kind_row<'a>(cx: &RowCtx<'a>, k: &crate::tui::app::KindRow) -> Line<'a> {
     let word = k.word.map_or("", |c| c.short());
     // "  ", the word, "◆ ", and what columns() keeps free.
     let room = w.saturating_sub(k.pad + 5);
-    let desc = ellipsize(&report::describe_holder(d, k.holder), room);
+    let desc = root_words(&report::describe_holder(d, k.holder), room);
     let left = vec![
         Span::styled(format!("  {word:<pad$}", pad = k.pad), t.muted()),
         Span::styled("◆ ", style),
@@ -1362,7 +1362,7 @@ fn holder_row<'a>(cx: &RowCtx<'a>, i: &usize) -> Line<'a> {
         _ => bar_name_room(&right, w),
     };
     let room = room.saturating_sub(4);
-    let desc = brief(&report::describe_holder(d, *i), room);
+    let desc = root_words(&report::describe_holder(d, *i), room);
     let left = vec![Span::styled("  ◆ ", style), Span::raw(desc)];
     if matches!(view, View::Why(_)) {
         return columns(left, right, w);
@@ -1424,9 +1424,13 @@ fn step_row<'a>(cx: &RowCtx<'a>, p: &u32, from: &u32, depth: usize) -> Line<'a> 
     let s = &d.snapshot;
     let holder = (p == from).then(|| report::root_at(d, *p)).flatten();
     let left = match holder {
+        // "  ◆ ", and the size's column with what columns() keeps free.
         Some(i) => vec![
             Span::styled("  ◆ ", holder_style(t, d, &a.holders[i])),
-            Span::raw(report::describe_holder(d, i)),
+            Span::raw(root_words(
+                &report::describe_holder(d, i),
+                w.saturating_sub(4 + 9 + 2 + 1),
+            )),
         ],
         None => {
             let indent = " ".repeat(step_indent(depth, w));
@@ -1466,10 +1470,15 @@ fn held_by_row<'a>(cx: &RowCtx<'a>, h: &trek_core::routes::HeldBy) -> Line<'a> {
     // page; any other path by its name alone: each is one path here, so no
     // hash to tell twins apart. Each in its state's colour, as the same
     // root or path is on the rest of the page.
+    let n = h.routes_words();
+    let width = n.chars().count().max(10);
     let left = match report::root_at(d, p) {
         Some(i) => vec![
             Span::styled("  ◆ ", holder_style(t, d, &d.analysis.holders[i])),
-            Span::raw(report::describe_holder(d, i)),
+            Span::raw(root_words(
+                &report::describe_holder(d, i),
+                w.saturating_sub(4 + width + 2 + 1),
+            )),
         ],
         None => vec![
             Span::styled("  ● ", state_style(t, d.analysis.mask[p as usize])),
@@ -1491,9 +1500,49 @@ fn held_by_row<'a>(cx: &RowCtx<'a>, h: &trek_core::routes::HeldBy) -> Line<'a> {
         )),
         _ => {}
     }
-    let n = h.routes_words();
-    let width = n.chars().count().max(10);
     columns(left, vec![(Span::styled(n, t.muted()), width)], w)
+}
+
+/// A root's words ("root's profile, generation 1 (current profile)") in
+/// `room` columns: whole; else without what's in brackets at its end, which
+/// the page says elsewhere too; else cut at a word. They're prose, not a
+/// name: "genera…on 1" told nobody which generation.
+pub(super) fn root_words(s: &str, room: usize) -> String {
+    if s.width() <= room {
+        return s.to_string();
+    }
+    let s = s
+        .strip_suffix(')')
+        .and_then(|n| n.rsplit_once(" ("))
+        .map_or(s, |(n, _)| n);
+    if s.width() <= room {
+        return s.to_string();
+    }
+    words_that_fit(s, room)
+}
+
+/// Prose in `room` columns: the words that fit, then "…" ("52 it
+/// needed…"), however few they are; only one long word (a link's path)
+/// loses its middle, as a name does.
+pub(super) fn words_that_fit(s: &str, room: usize) -> String {
+    if s.width() <= room {
+        return s.to_string();
+    }
+    let mut out = String::new();
+    for word in s.split(' ') {
+        let next = match out.is_empty() {
+            true => word.to_string(),
+            false => format!("{out} {word}"),
+        };
+        if next.width() + 1 > room {
+            break;
+        }
+        out = next;
+    }
+    match out.trim_end_matches([',', ':', ';', '.', ' ']) {
+        "" => ellipsize(s, room),
+        out => format!("{out}…"),
+    }
 }
 
 /// How far in a route's step `depth` starts: two more each step, while a
