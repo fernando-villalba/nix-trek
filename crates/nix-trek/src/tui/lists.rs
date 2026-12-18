@@ -363,6 +363,13 @@ fn all_roots(d: &Loaded, sh: Option<&Sharing>, limit: usize, fold: bool) -> List
     if fold {
         rows.push(Row::Link(Link::InUse));
     }
+    // The roots that hold nothing in the store: said, as the CLI does,
+    // not left out of the count.
+    let nowhere = trek_core::report::unresolved_said(d);
+    if !nowhere.is_empty() {
+        rows.push(Row::Note(String::new()));
+        rows.extend(nowhere.into_iter().map(Row::Note));
+    }
     rows.push(Row::Note(String::new()));
     rows.push(Row::SharingHeading);
     match sh {

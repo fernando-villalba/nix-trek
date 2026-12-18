@@ -13,7 +13,7 @@ use trek_core::format::{ago, bytes, count, cut_words, ellipsize, plural};
 use trek_core::load::Loaded;
 use trek_core::rebuild::{Piece, PieceKind, What};
 use trek_core::report::{self, Limit, Warning};
-use trek_core::roots::{Category, RootKind};
+use trek_core::roots::Category;
 use trek_core::sharing::Sharing;
 use trek_core::update::{Kind, Outcome};
 use unicode_width::UnicodeWidthStr;
@@ -672,27 +672,7 @@ pub fn roots(l: &Loaded, p: &Painter, plain: bool) -> String {
     }
     // A running program's: Nix keeps what it is building or fetching before
     // it is in the store.
-    let (busy, stale): (Vec<usize>, Vec<usize>) = a
-        .unresolved_roots
-        .iter()
-        .partition(|&&r| l.roots[r].kind == RootKind::RunningProgram);
-    let said = [
-        match busy.len() {
-            0 => None,
-            1 => Some("1 root points at a path being built or fetched right now".to_string()),
-            n => Some(format!(
-                "{n} roots point at paths being built or fetched right now"
-            )),
-        },
-        match stale.len() {
-            0 => None,
-            1 => Some("1 root points at a path that isn't in the store: a stale link".to_string()),
-            n => Some(format!(
-                "{n} roots point at paths that aren't in the store: stale links"
-            )),
-        },
-    ];
-    for s in said.into_iter().flatten() {
+    for s in report::unresolved_said(l) {
         let _ = writeln!(o, "\n{}", p.paint(Token::Muted, s));
     }
     let _ = writeln!(o);

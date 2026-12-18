@@ -1709,6 +1709,10 @@ view above grew from:
   to process names.
 - The sharing map at the bottom (section 2): space several roots keep
   together, grouped by exactly which roots. Built.
+- Roots that hold no store path are counted and said under the list, as
+  `nix-trek roots` says them: a running program's is at something being
+  built or fetched; any other is a stale link (2026-12-18: the app had
+  left them out, so "3 roots" could open on an empty list).
 - `x` cleans up: "Cleaning up", above.
 
 ### The palette (`:`): ask a question from anywhere

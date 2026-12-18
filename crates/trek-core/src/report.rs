@@ -115,6 +115,36 @@ pub fn running_split(l: &Loaded, holders: &[usize]) -> Vec<(String, Vec<usize>)>
     .collect()
 }
 
+/// What the roots that hold no store path are, a line for each kind:
+/// a running program's, at what is being built or fetched and isn't in the
+/// store yet; any other's, a stale link. Empty when every root holds one.
+pub fn unresolved_said(l: &Loaded) -> Vec<String> {
+    let (busy, stale): (Vec<usize>, Vec<usize>) = l
+        .analysis
+        .unresolved_roots
+        .iter()
+        .partition(|&&r| l.roots[r].kind == crate::roots::RootKind::RunningProgram);
+    let said = [
+        match busy.len() {
+            0 => None,
+            1 => Some("1 root points at a path being built or fetched right now".to_string()),
+            n => Some(format!(
+                "{} roots point at paths being built or fetched right now",
+                crate::format::count(n as u64)
+            )),
+        },
+        match stale.len() {
+            0 => None,
+            1 => Some("1 root points at a path that isn't in the store: a stale link".to_string()),
+            n => Some(format!(
+                "{} roots point at paths that aren't in the store: stale links",
+                crate::format::count(n as u64)
+            )),
+        },
+    ];
+    said.into_iter().flatten().collect()
+}
+
 #[derive(Debug, Serialize)]
 pub struct SystemGeneration {
     pub current: Option<u32>,

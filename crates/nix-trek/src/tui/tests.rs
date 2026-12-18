@@ -5721,6 +5721,31 @@ mod odd_stores {
     }
 
     #[test]
+    fn every_root_says_what_the_roots_that_hold_nothing_are() {
+        let g = base(1, "glibc-2.40");
+        let roots = vec![
+            root("/home/alice/src/old/result", &base(9, "gone-1.0")),
+            root("/home/alice/.cache/odd", "/opt/elsewhere/thing"),
+            root("{censored}", &base(8, "building-1.0")),
+        ];
+        let mut a = App::new_with(
+            store(vec![path(&g, 1000, &[])], roots),
+            Theme::new(true, true),
+        );
+        a.rebuild_rows();
+        to_roots(&mut a);
+        let s = render(&mut a, 137, 41);
+        assert!(
+            s.contains("2 roots point at paths that aren't in the store"),
+            "{s}"
+        );
+        assert!(
+            s.contains("1 root points at a path being built or fetched right now"),
+            "{s}"
+        );
+    }
+
+    #[test]
     fn a_huge_fan_in_and_a_deep_chain_draw_every_page() {
         let g = base(1, "glibc-2.40");
         let mut paths = vec![path(&g, 30_000_000, &[])];
