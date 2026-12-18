@@ -5668,6 +5668,22 @@ mod odd_stores {
     }
 
     #[test]
+    fn a_map_with_nothing_in_it_says_so() {
+        let mut a = App::new_with(store(vec![], vec![]), Theme::new(true, true));
+        a.rebuild_rows();
+        a.switch_tab(Tab::Home);
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("the store is empty"), "{s}");
+        // Paths, none of any size.
+        let none = vec![path(&base(1, "empty-1.0"), 0, &[])];
+        let mut a = App::new_with(store(none, vec![]), Theme::new(true, true));
+        a.rebuild_rows();
+        a.switch_tab(Tab::Home);
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("none of it takes any room"), "{s}");
+    }
+
+    #[test]
     fn a_store_with_no_roots_draws_every_page() {
         let g = base(1, "glibc-2.40");
         walk(

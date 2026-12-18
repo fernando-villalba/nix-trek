@@ -470,6 +470,16 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
         return;
     }
     let groups: Vec<&Group> = groups.iter().filter(|g| g.bytes > 0).collect();
+    // Nothing takes any room: said, not a blank box.
+    if groups.is_empty() {
+        let said = match d.snapshot.is_empty() {
+            true => "the store is empty",
+            false => "nothing to draw here: none of it takes any room",
+        };
+        let said = trek_core::format::cut_words(said, w);
+        f.buffer_mut().set_string(area.x, area.y, said, t.muted());
+        return;
+    }
     let sizes: Vec<f64> = groups.iter().map(|g| g.bytes as f64).collect();
     let whole = Box2 {
         x: 0.0,
