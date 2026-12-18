@@ -458,6 +458,10 @@ impl Snapshot {
                     "{db} isn't a Nix database: it's a folder (give Nix's database file, db.sqlite in its folder)"
                 ));
             }
+            // A FIFO or a device: opening it to read can wait for ever.
+            Ok(m) if !m.is_file() => {
+                return Err(format!("{db} isn't a Nix database: it isn't a file"));
+            }
             Ok(_) => {}
         }
         // Nix keeps the version of its database's layout beside it. Read as
@@ -1220,6 +1224,16 @@ mod tests {
         let fifo = std::ffi::CString::new(dir.join("schema").to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
         assert!(err(&hosts).starts_with("cannot read "), "{}", err(&hosts));
+        // Nor the database itself, with a schema beside it that says 10.
+        std::fs::remove_file(dir.join("schema")).unwrap();
+        std::fs::write(dir.join("schema"), "10").unwrap();
+        let db = dir.join("db.sqlite");
+        let fifo = std::ffi::CString::new(db.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+        assert_eq!(
+            err(&db),
+            format!("{} isn't a Nix database: it isn't a file", name(&db))
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
