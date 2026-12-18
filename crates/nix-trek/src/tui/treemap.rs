@@ -21,6 +21,9 @@ pub struct Group {
     pub garbage: bool,
     pub bytes: u64,
     pub paths: usize,
+    /// Of `bytes`, what two or more kinds of root keep: said after the
+    /// size, as the CLI's status does ("kept 1.7 GiB (126 MiB shared)").
+    pub shared: u64,
     /// Biggest first.
     top: Vec<u32>,
 }
@@ -50,6 +53,7 @@ pub fn group(d: &Loaded, title: &str, garbage: bool, paths: impl Iterator<Item =
         garbage,
         bytes,
         paths: n,
+        shared: 0,
         top,
     }
 }
@@ -65,10 +69,10 @@ impl Group {
 pub fn whole_store(d: &Loaded) -> Vec<Group> {
     let all = || 0..d.snapshot.len() as u32;
     let garbage = |p: &u32| d.analysis.mask[*p as usize] == 0;
-    let mut groups = vec![
-        group(d, "garbage", true, all().filter(garbage)),
-        group(d, "kept", false, all().filter(|p| !garbage(p))),
-    ];
+    let mut kept = group(d, "kept", false, all().filter(|p| !garbage(p)));
+    // What the kept side counts that the space list calls shared.
+    kept.shared = d.analysis.shared_bytes;
+    let mut groups = vec![group(d, "garbage", true, all().filter(garbage)), kept];
     groups.sort_by_key(|g| std::cmp::Reverse(g.bytes));
     groups
 }
@@ -834,24 +838,56 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
         .filter(|g| !titles.iter().any(|t| std::ptr::eq(t.3, **g)))
         .copied()
         .collect();
+    // "kept 1.7 GiB (126 MiB shared)", as the CLI's status says it; the
+    // shared part in its colour. Shorter: without what's shared, then the
+    // title alone; all of a number, or none.
+    let headings = |g: &Group| -> Vec<Vec<(String, Style)>> {
+        let sized = format!("{} {}", g.title, bytes(g.bytes));
+        let mut v = vec![];
+        if g.shared > 0 {
+            v.push(vec![
+                (format!("{sized} "), style(g)),
+                (
+                    format!("({} shared)", bytes(g.shared)),
+                    t.shared().add_modifier(Modifier::BOLD),
+                ),
+            ]);
+        }
+        v.push(vec![(sized, style(g))]);
+        v.push(vec![(g.title.clone(), style(g))]);
+        v
+    };
+    let wide = |h: &[(String, Style)]| h.iter().map(|p| p.0.width()).sum::<usize>();
+    let put = |buf: &mut ratatui::buffer::Buffer, x: usize, y: usize, h: &[(String, Style)]| {
+        let mut x = area.x + x as u16;
+        for (s, style) in h {
+            buf.set_string(x, area.y + y as u16, s, *style);
+            x += s.width() as u16;
+        }
+    };
     for (x, y, width, g) in titles {
-        // All of the size, or none.
-        let s = format!("{} · {}", g.title, bytes(g.bytes));
-        let s = if s.width() <= width {
-            s
-        } else {
-            g.title.clone()
-        };
-        let used = s.width();
-        buf.set_stringn(area.x + x as u16, area.y + y as u16, s, width, style(g));
-        unheaded.retain(|o| {
-            let said = format!("{} · {}", o.title, bytes(o.bytes));
-            let fits = used + 2 + said.width() <= width;
-            if fits {
-                let at = area.x + (x + width - said.width()) as u16;
-                buf.set_stringn(at, area.y + y as u16, &said, width, style(o));
+        let all = headings(g);
+        let h = all
+            .iter()
+            .find(|h| wide(h) <= width)
+            .unwrap_or(&all[all.len() - 1]);
+        let used = wide(h);
+        match used <= width {
+            true => put(buf, x, y, h),
+            false => {
+                buf.set_stringn(area.x + x as u16, area.y + y as u16, &h[0].0, width, h[0].1);
             }
-            !fits
+        }
+        unheaded.retain(|o| {
+            // With its size, or not at all.
+            let all = headings(o);
+            let said = all[..all.len() - 1]
+                .iter()
+                .find(|h| used + 2 + wide(h) <= width);
+            if let Some(h) = said {
+                put(buf, x + width - wide(h), y, h);
+            }
+            said.is_none()
         });
     }
     if let Some((at, name, size)) = callout {
@@ -1000,7 +1036,29 @@ mod tests {
             .unwrap();
         let buf = term.backend().buffer();
         let text: String = buf.content.iter().map(|c| c.symbol()).collect();
-        assert!(text.contains("kept · 117 KiB"), "{text}");
+        assert!(text.contains("kept 117 KiB"), "{text}");
+    }
+
+    /// The whole store's kept side says what of it is shared, as the
+    /// CLI's status does and as the space list beside it splits it.
+    #[test]
+    fn the_kept_heading_says_what_of_it_is_shared() {
+        use ratatui::Terminal;
+        use ratatui::backend::TestBackend;
+        let d = trek_core::fixture::loaded();
+        let shared = d.analysis.shared_bytes;
+        assert!(shared > 0);
+        let groups = whole_store(&d);
+        let kept = groups.iter().find(|g| !g.garbage).unwrap();
+        let want = format!("kept {} ({} shared)", bytes(kept.bytes), bytes(shared));
+        let t = Theme::new(true, true);
+        let mut term = Terminal::new(TestBackend::new(100, 20)).unwrap();
+        let hi = Highlight::default();
+        term.draw(|f| draw(f, &t, &d, f.area(), &groups, hi))
+            .unwrap();
+        let buf = term.backend().buffer();
+        let text: String = buf.content.iter().map(|c| c.symbol()).collect();
+        assert!(text.contains(&want), "{want}\n{text}");
     }
 
     /// A box's colour, at any shade, is the hue of its state in the legend

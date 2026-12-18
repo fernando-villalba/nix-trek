@@ -577,7 +577,11 @@ its state. Good for "what dominates", poor for exact comparison, so the
 boxes carry sizes and the lists keep the ranking. On a needs or build
 page it follows direct / all; *direct* draws each thing at its own size,
 since "with deps" sizes overlap (3.5 GiB of boxes for a 1.1 GiB system)
-and "only via" leaves half of them out. One thing selected, one thing
+and "only via" leaves half of them out. The whole store's two sides are
+headed as the CLI's status says them: "garbage 31.4 GiB" and "kept 1.7
+GiB (126 MiB shared)", the shared part in its colour, so the kept side
+doesn't read as the space list's "kept by one kind of root" (until
+2026-12-18 "kept · 1.7 GiB"). One thing selected, one thing
 highlighted (lighting up what it needs too was tried, and read as a bug);
 only where a row is a group, on Space and the roots list, does the whole
 group light up. On the roots list, "what running programs use" lights
