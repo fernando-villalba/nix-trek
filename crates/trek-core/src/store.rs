@@ -926,6 +926,9 @@ pub fn biggest_inside(dir: &std::path::Path, n: usize) -> Vec<(String, u64)> {
     out
 }
 
+/// How much of a folder's flake.nix is read for its description.
+const FLAKE_HEAD: usize = 4096;
+
 /// What a folder is, from its top alone: its flake's description (up to a
 /// colon, when that leaves a name), the name in its Cargo.toml,
 /// package.json or pyproject.toml, else its first entries. `None`: not a
@@ -941,9 +944,17 @@ pub fn what_folder_is(dir: &std::path::Path) -> Option<String> {
         (!s.is_empty()).then(|| crate::format::ellipsize(s, SHORT))
     };
     let read = |name: &str| read_small_file(&dir.join(name), 64 * 1024).ok();
-    // `description = "…";` in flake.nix.
+    // `description = "…";` in flake.nix, which says it first. Only the
+    // first few kilobytes are read as Nix: the file is anybody's, and
+    // rnix takes seconds over some 64 KB (`a a a …`, `- - - …`) and runs
+    // out of stack in others (thousands of `[`), which would end
+    // nix-trek as it reads the store.
     if let Some(text) = read("flake.nix") {
-        let parsed = crate::syntax::string_at(&text, "description");
+        let mut head = text.len().min(FLAKE_HEAD);
+        while !text.is_char_boundary(head) {
+            head -= 1;
+        }
+        let parsed = crate::syntax::string_at(&text[..head], "description");
         if let Some(d) = parsed.as_deref().and_then(short) {
             return Some(d);
         }
@@ -1037,6 +1048,35 @@ mod source_tests {
             std::fs::write(at(&format!("plain/{f}")), "").unwrap();
         }
         assert_eq!(what_folder_is(&at("plain")).as_deref(), Some("a, b, c…"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A flake.nix is anybody's: one made to take rnix seconds, or all its
+    /// stack, is read no further than its start, on a thread with a small
+    /// stack, at once. Its description, first, is still found.
+    #[test]
+    fn a_flake_nix_made_to_choke_a_reader_is_named_at_once() {
+        let Some(dir) = crate::fixture::owned_scratch("choke") else {
+            return;
+        };
+        let at = |n: &str| dir.join(n);
+        std::fs::create_dir_all(at("f")).unwrap();
+        for junk in ["[", "a ", "- ", "!", "a."] {
+            let text = format!(
+                "{{ description = \"tool: x\"; a = {}1; }}",
+                junk.repeat(60_000 / junk.len())
+            );
+            std::fs::write(at("f/flake.nix"), text).unwrap();
+            let f = at("f");
+            let named = crate::fuzz::within(2, junk, || {
+                let read = std::thread::Builder::new().stack_size(1 << 20);
+                read.spawn(move || what_folder_is(&f))
+                    .unwrap()
+                    .join()
+                    .unwrap()
+            });
+            assert_eq!(named.as_deref(), Some("tool"), "{junk:?}");
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
