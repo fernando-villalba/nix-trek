@@ -5454,3 +5454,78 @@ fn the_cleanup_card_offers_ticking_only_what_may_go() {
     assert!(!none.contains("tick"), "{none}");
     assert!(none.contains("You see every command"), "{none}");
 }
+
+/// Random stores held by random roots, names with escapes and marks that
+/// turn text around among them: the space page and every root's list are
+/// drawn at every size, the selection moved down each, with no panic and
+/// nothing on screen but text. Only keys that move or draw: nothing here
+/// may start a cleanup, a download or a reading of the config.
+#[test]
+fn random_stores_are_drawn_safely() {
+    use trek_core::fuzz::{Rng, safe_to_print};
+    use trek_core::store::{RawPath, Snapshot};
+    let names = [
+        "nixos-system-1",
+        "hello-2.12",
+        "hello-2.12",
+        "x.drv",
+        "source",
+        "a\u{1b}[2Jb",
+        "c\u{202e}d",
+        "e\u{200b}\u{200b}f",
+        "世界-1",
+        "",
+    ];
+    let links = [
+        "/nix/var/nix/profiles/system-{}-link",
+        "/run/current-system",
+        "{censored}",
+        "/proc/1/exe",
+        "/home/alice/r\u{1b}]0;x\u{7}/result",
+        "/tmp/\u{202e}x",
+        "/home/alice/.local/state/nix/profiles/profile-{}-link",
+    ];
+    let mut rng = Rng::new(131);
+    for _ in 0..40 {
+        let n = 1 + rng.below(10);
+        let base = |i: usize| format!("{i:0>32}");
+        let raw: Vec<RawPath> = (0..n)
+            .map(|i| RawPath {
+                name: format!("{}-{}", base(i), rng.pick(&names)),
+                nar_size: rng.u64() % 1_000_000_000,
+                registration_time: (rng.u64() % 2_000_000_000) as i64,
+                deriver: None,
+                references: (0..rng.below(4))
+                    .map(|_| format!("{}-r", base(rng.below(n))))
+                    .collect(),
+                came_from: Default::default(),
+            })
+            .collect();
+        let mut said = String::new();
+        for _ in 0..rng.below(6) {
+            let link = rng.pick(&links).replace("{}", &rng.below(4).to_string());
+            said += &format!("{link} -> /nix/store/{}-x\n", base(rng.below(n)));
+        }
+        let ctx = trek_core::roots::Context::default();
+        let held = trek_core::roots::parse_roots(&said, &ctx);
+        let mut system = trek_core::fixture::system();
+        system.current_system = Some(format!("/nix/store/{}-x", base(rng.below(n))));
+        let l = trek_core::load::Loaded::from_parts(Snapshot::from_raw(raw, &[]), held, system);
+        let mut app = App::new_with(l, Theme::new(rng.one_in(2), true));
+        app.rebuild_rows();
+        app.switch_tab(Tab::Space);
+        let mut draw = |app: &mut App| {
+            for (w, h) in [(60, 16), (100, 30), (200, 50)] {
+                let s = render(app, w, h);
+                assert!(safe_to_print(&s), "{s}");
+            }
+        };
+        draw(&mut app);
+        to_roots(&mut app);
+        for _ in 0..rng.below(8) {
+            assert_eq!(app.tab, Tab::Space);
+            draw(&mut app);
+            press(&mut app, KeyCode::Down);
+        }
+    }
+}
