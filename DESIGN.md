@@ -1829,6 +1829,12 @@ These match the TUI's views and Inspector tabs one to one, so the TUI's
 command dialog can show **two** equivalents: the raw Nix pipeline (to learn
 Nix) and the `nix-trek` command (to script it).
 
+`--help` is every command and option on one page. `<command> --help` (or
+`help <command>`) is that command's alone: its lines of the page, the
+options only it takes, one example, and a line pointing at `--help` for
+the rest (2026-12-18; `why --help` used to print all forty lines). It's
+cut from the whole page, so the two can't say different things.
+
 ### Three output modes, and no more
 
 | Mode | When | Shape |

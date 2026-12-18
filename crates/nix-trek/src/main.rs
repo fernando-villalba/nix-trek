@@ -104,6 +104,90 @@ fn help(m: trek_core::system::Machine) -> String {
     }
 }
 
+/// The command a word names, as `HELP` lists it: `shared` is `together`.
+fn command_named(word: &str) -> Option<&'static str> {
+    match word {
+        "shared" => Some("together"),
+        w => COMMANDS.iter().find(|c| **c == w).copied(),
+    }
+}
+
+/// One example of each command, for its own help.
+const EXAMPLES: [(&str, &str); 15] = [
+    ("status", "nix-trek status --watch"),
+    ("installed", "nix-trek installed"),
+    ("find", "nix-trek find pg_isready"),
+    ("preview", "nix-trek preview --rebuild"),
+    ("compare", "nix-trek compare 3 5"),
+    ("cleanup", "nix-trek cleanup --older-than 30d"),
+    ("roots", "nix-trek roots"),
+    ("together", "nix-trek together"),
+    ("paths", "nix-trek paths --garbage --top 20"),
+    ("why", "nix-trek why firefox"),
+    ("needs", "nix-trek needs firefox"),
+    ("closure", "nix-trek closure ./result"),
+    ("impact", "nix-trek impact firefox"),
+    ("config", "nix-trek config"),
+    ("settings", "nix-trek settings"),
+];
+
+/// `<command> --help`: its lines of the help, the options only it takes,
+/// and an example; the rest is on `--help`. Cut from the whole help, so
+/// the two can't say different things.
+fn command_help(m: trek_core::system::Machine, cmd: &str) -> String {
+    let whole = help(m);
+    let lines: Vec<&str> = whole.lines().collect();
+    // Its lines: the one that names it, and those that go on from it.
+    let usage = format!("  nix-trek {cmd}");
+    let mut out = vec!["USAGE".to_string()];
+    if let Some(at) = lines.iter().position(|l| {
+        l.strip_prefix(&usage)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
+    }) {
+        out.push(lines[at].to_string());
+        let more = lines[at + 1..]
+            .iter()
+            .take_while(|l| l.starts_with(&" ".repeat(32)));
+        out.extend(more.map(|l| l.to_string()));
+    }
+    // Its options: "why only: …", "needs and closure only: …".
+    let options = lines
+        .iter()
+        .position(|l| *l == "OPTIONS")
+        .unwrap_or(lines.len());
+    let mut own = vec![];
+    let mut taking = false;
+    for l in &lines[options..] {
+        if l.starts_with("  -") {
+            let said = l.get(20..).unwrap_or_default();
+            taking = said
+                .split_once(" only")
+                .is_some_and(|(who, _)| who.split([' ', ',']).any(|w| w == cmd));
+        } else if !l.starts_with(&" ".repeat(20)) {
+            taking = false;
+        }
+        if taking {
+            own.push(l.to_string());
+        }
+    }
+    if !own.is_empty() {
+        out.push(String::new());
+        out.push("OPTIONS".into());
+        out.extend(own);
+    }
+    if let Some((_, example)) = EXAMPLES.iter().find(|(c, _)| *c == cmd) {
+        out.push(String::new());
+        out.push("EXAMPLE".into());
+        out.push(format!("  {example}"));
+    }
+    out.push(String::new());
+    out.push(
+        "nix-trek --help has every command, and the options all of them take (--json, --color, …)."
+            .into(),
+    );
+    out.join("\n")
+}
+
 /// The commands, as `HELP` lists them.
 const COMMANDS: [&str; 15] = [
     "status",
@@ -177,7 +261,8 @@ enum Cmd {
     Impact(String),
     Config,
     Settings,
-    Help,
+    /// The whole help, or one command's (`why --help`, `help why`).
+    Help(Option<&'static str>),
     Version,
 }
 
@@ -221,7 +306,7 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
     };
     while let Some(arg) = p.next().map_err(|e| e.to_string())? {
         match arg {
-            Short('h') | Long("help") => about = Some(Cmd::Help),
+            Short('h') | Long("help") => about = Some(Cmd::Help(None)),
             Short('V') | Long("version") => about = Some(Cmd::Version),
             Long("json") => json = true,
             Long("sudo") => sudo = true,
@@ -255,13 +340,23 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
         }
     }
     let mut args = Args {
-        cmd: Cmd::Help,
+        cmd: Cmd::Help(None),
         json,
         sudo,
         flags,
     };
     if let Some(cmd) = about {
-        args.cmd = cmd;
+        // `why --help`: that command's help; `help --help`, the whole.
+        args.cmd = match cmd {
+            Cmd::Help(_) => {
+                let about = match words.first().map(String::as_str) {
+                    Some("help") => words.get(1),
+                    _ => words.first(),
+                };
+                Cmd::Help(about.and_then(|w| command_named(w)))
+            }
+            other => other,
+        };
         return Ok(args);
     }
 
@@ -385,10 +480,12 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
         },
         "config" => Cmd::Config,
         "settings" => Cmd::Settings,
-        // Help is one page: `help roots` is on it too.
+        // `help roots` is roots' help; `help` alone, or about a word
+        // that isn't a command, the whole.
         "help" => {
+            let about = words.next().and_then(|w| command_named(&w));
             words.by_ref().for_each(drop);
-            Cmd::Help
+            Cmd::Help(about)
         }
         other => {
             let near = closest(other, &COMMAND_WORDS)
@@ -707,8 +804,13 @@ fn main() -> ExitCode {
     }
     // Neither needs a setting, so a bad one mustn't hide them.
     match args.cmd {
-        Cmd::Help => {
-            say(&format!("{}\n", help(trek_core::system::Machine::here())));
+        Cmd::Help(about) => {
+            let m = trek_core::system::Machine::here();
+            let text = match about {
+                Some(c) => command_help(m, c),
+                None => help(m),
+            };
+            say(&format!("{text}\n"));
             return ExitCode::SUCCESS;
         }
         Cmd::Version => {
@@ -748,7 +850,7 @@ fn main() -> ExitCode {
         return fail(true, "usage", why, 2);
     }
     let done = match args.cmd {
-        Cmd::Help | Cmd::Version => unreachable!("answered before reading the settings"),
+        Cmd::Help(_) | Cmd::Version => unreachable!("answered before reading the settings"),
         Cmd::Config => Ok(your_config(&run)),
         Cmd::Settings => Ok(show_settings(&run)),
         Cmd::Tui => Ok(open_app(run)),
@@ -1727,6 +1829,44 @@ mod tests {
         assert!(HELP.contains(&format!("(schema {})", report::SCHEMA)));
     }
 
+    /// `why --help` is why's help: its line, the options only it takes,
+    /// and an example that works; not the whole page.
+    #[test]
+    fn each_command_has_its_own_short_help() {
+        use trek_core::system::Machine;
+        let why = command_help(Machine::NixOs, "why");
+        assert!(why.contains("  nix-trek why <path|name>"), "{why}");
+        assert!(why.contains("--all"), "{why}");
+        assert!(
+            !why.contains("--garbage") && !why.contains("nix-trek status"),
+            "{why}"
+        );
+        assert!(why.contains("  nix-trek why firefox"), "{why}");
+        // needs and closure share --build; compare's lines go on.
+        assert!(command_help(Machine::NixOs, "closure").contains("--build"));
+        let compare = command_help(Machine::NixOs, "compare");
+        assert!(compare.contains("or any two store paths"), "{compare}");
+        // cleanup's options run over several lines.
+        let cleanup = command_help(Machine::NixOs, "cleanup");
+        assert!(cleanup.contains("shells left (the folders"), "{cleanup}");
+        assert!(!cleanup.contains("--all"), "{cleanup}");
+        for c in COMMANDS {
+            let h = command_help(Machine::NixOs, c);
+            assert!(h.lines().count() < HELP.lines().count() / 2, "{c}: {h}");
+            let (_, example) = EXAMPLES.iter().find(|(e, _)| *e == c).expect(c);
+            let r = parse(example.strip_prefix("nix-trek ").unwrap());
+            assert!(r.is_ok(), "{example}: {r:?}");
+        }
+        // Every option of one command is in that command's help.
+        for s in OF_ONE_COMMAND.iter().filter(|s| **s != "cost") {
+            let flag = format!("--{s} ");
+            let shown = COMMANDS
+                .iter()
+                .any(|c| command_help(Machine::NixOs, c).contains(&flag));
+            assert!(shown, "--{s} is in no command's help");
+        }
+    }
+
     /// Off NixOS, the help doesn't say a NixOS config is read, or that
     /// you have one.
     #[test]
@@ -2140,8 +2280,13 @@ mod tests {
                 cost: true
             }
         );
-        assert_eq!(cmd("cleanup --yes --help"), Cmd::Help);
-        assert_eq!(cmd("help roots"), Cmd::Help);
+        assert_eq!(cmd("cleanup --yes --help"), Cmd::Help(Some("cleanup")));
+        assert_eq!(cmd("help roots"), Cmd::Help(Some("roots")));
+        assert_eq!(cmd("shared --help"), Cmd::Help(Some("together")));
+        assert_eq!(cmd("--help"), Cmd::Help(None));
+        assert_eq!(cmd("help"), Cmd::Help(None));
+        assert_eq!(cmd("help nope"), Cmd::Help(None));
+        assert_eq!(cmd("help why --help"), Cmd::Help(Some("why")));
         assert_eq!(cmd("together"), Cmd::Together);
         let paths = |a: &str, b: &str| Cmd::ComparePaths(a.into(), b.into());
         assert_eq!(
