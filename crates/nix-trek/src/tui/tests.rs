@@ -6365,3 +6365,25 @@ fn a_panel_gives_hashes_only_to_its_own_twins() {
     assert!(one.contains("curl-8.20.0\n"), "{one}");
     assert!(!one.contains('…'), "{one}");
 }
+
+#[test]
+fn the_commands_box_keeps_its_size_while_moving_through_it() {
+    // It took the selected command's height, so ↑↓ made it jump.
+    let span = |s: &str| {
+        let lines: Vec<&str> = s.lines().collect();
+        let top = lines.iter().position(|l| l.contains("the Nix commands"));
+        let bottom = lines.iter().rposition(|l| l.contains("choose"));
+        (top.expect(s), bottom.expect(s))
+    };
+    for (w, h) in [(137, 41), (80, 24), (60, 16)] {
+        let mut a = app();
+        press(&mut a, KeyCode::Char('2'));
+        press(&mut a, KeyCode::Enter);
+        press(&mut a, KeyCode::Char('c'));
+        let first = span(&render(&mut a, w, h));
+        for _ in 0..12 {
+            press(&mut a, KeyCode::Down);
+            assert_eq!(span(&render(&mut a, w, h)), first, "{w}x{h}");
+        }
+    }
+}

@@ -723,13 +723,26 @@ pub(super) fn draw_command(f: &mut Frame, t: &Theme, m: &CommandMenu, area: Rect
     let room = (area.height.saturating_sub(2) as usize).saturating_sub(2);
     let rest = room.saturating_sub(2);
     let rows = |d: &[Line]| d.len() + 1;
-    let mut details = explain(false);
+    // As tall as the longest command's explanation, so the box keeps its
+    // size while ↑↓ go through them (it jumped with each before). Short
+    // for all of them, or for none, so it can't jump between the two.
+    let tallest = |short| {
+        let each = m.items.iter().map(|it| {
+            let lines = command_details(t, &it.shown, inner, short).into_iter();
+            lines
+                .flat_map(|l| super::inspector::wrap_line(l, inner, 0))
+                .count()
+        });
+        each.max().unwrap_or(0) + 1
+    };
+    let mut short = false;
     let mut few = list.len().min(FEW);
-    if rows(&details) > rest.saturating_sub(few) {
-        details = explain(true);
+    if tallest(false) > rest.saturating_sub(few) {
+        short = true;
         few = list.len().min(2);
     }
-    let mut words = rows(&details).min(rest.saturating_sub(few));
+    let details = explain(short);
+    let mut words = tallest(short).min(rest.saturating_sub(few));
     let mut shown = list.len().min(rest.saturating_sub(words));
     let h = (shown + words + 4) as u16;
     let popup = Rect {
