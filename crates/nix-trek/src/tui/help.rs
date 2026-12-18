@@ -581,9 +581,11 @@ fn recipe() -> Topic {
     text(
         "What's a recipe (.drv)?",
         vec![
-            "The exact instructions for building one thing. Nix writes one for a package \
-             and for everything needed to build it, even when it then downloads the \
-             package ready-made. That's why there are so many; they are tiny."
+            "The exact instructions for building one thing: what goes in, and the steps. \
+             Nix calls it a derivation, and keeps it in the store as a small file ending \
+             in .drv. Nix writes one for a package and for everything needed to build \
+             it, even when it then downloads the package ready-made. That's why there are \
+             so many; they are tiny."
                 .into(),
         ],
     )
@@ -818,12 +820,13 @@ fn topics(
     let mut v = match d {
         None => vec![],
         Some(d) => match view {
-            View::Home => vec![store(d), generation(hist), root(d), garbage(d)],
+            // "frees alone … (4 paths, 1 recipe)": say what a recipe is.
+            View::Home => vec![store(d), generation(hist), root(d), garbage(d), recipe()],
             View::Installed if d.system.nixos => {
                 vec![who_asked(), add_remove(d, rebuild), not_all(d), profile()]
             }
             View::Installed => vec![add_remove(d, rebuild), not_all(d), profile()],
-            View::Space => vec![root(d), garbage(d), frees(d), store(d)],
+            View::Space => vec![root(d), garbage(d), frees(d), store(d), recipe()],
             // Their sizes count recipes too.
             View::Generations => vec![
                 generation(hist),
@@ -846,6 +849,7 @@ fn topics(
                 boot_menu(d),
                 frees(d),
                 generation(hist),
+                recipe(),
             ],
             View::Garbage => vec![garbage(d), root(d)],
             View::Why(_) => vec![kept_or_used(), root(d)],

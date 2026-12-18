@@ -1213,7 +1213,10 @@ result and "show them all 7" over a blank list, 2026-12-18, broke
 (only a cleanup you confirm does, and it never switches your system), and
 where to start. Then the page: what it shows and every key it has, then
 questions a newcomer would have ("What's a root?"), closed until opened.
-Answers use this machine's own numbers ("You have 118"). Symbols, every
+Answers use this machine's own numbers ("You have 118"). A page whose
+words need a question answers it: where details count recipes ("frees
+alone … 1 recipe": home, space, cleanup), "What's a recipe (.drv)?" says
+it is Nix's derivation, a build's instructions (2026-12-18). Symbols, every
 key, and what nix-trek can't see come last.
 
 - **One table of keys per page** (`tui/keys.rs`, 2026-12-14) feeds both the

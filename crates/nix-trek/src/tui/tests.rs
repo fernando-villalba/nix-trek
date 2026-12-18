@@ -5091,6 +5091,19 @@ fn off_nixos_there_is_no_config_page_nor_help_about_one() {
     assert_eq!(a.tab, Tab::Config);
 }
 
+/// Home, the space page and cleanup say "1 recipe" in their details: help
+/// says what one is, beside what a root is.
+#[test]
+fn help_says_what_a_recipe_is_where_recipes_are_counted() {
+    for tab in [Tab::Home, Tab::Space] {
+        let mut a = app();
+        a.switch_tab(tab);
+        press(&mut a, KeyCode::Char('?'));
+        let s = render(&mut a, 130, 40);
+        assert!(s.contains("What's a recipe (.drv)?"), "{tab:?}: {s}");
+    }
+}
+
 #[test]
 fn help_follows_the_page_and_explains_on_request() {
     let mut a = app();
