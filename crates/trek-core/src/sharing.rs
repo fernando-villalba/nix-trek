@@ -339,7 +339,7 @@ mod tests {
 
     /// Random stores with cycles, and roots on random paths: some nested
     /// inside others, some holding each other.
-    fn random_loaded(seed: u64, n: usize) -> crate::load::Loaded {
+    fn random_loaded(seed: u64, n: usize, most_roots: usize) -> crate::load::Loaded {
         let mut x = seed
             .wrapping_mul(6364136223846793005)
             .wrapping_add(1442695040888963407);
@@ -365,7 +365,7 @@ mod tests {
             .collect();
         let snap = Snapshot::from_raw(raw, &[]);
         let ctx = crate::roots::Context::default();
-        let roots = (0..1 + next() % 6)
+        let roots = (0..1 + next() % most_roots)
             .map(|r| {
                 let link = if r % 2 == 0 {
                     format!("/homes/alice/r{r}/result")
@@ -382,7 +382,7 @@ mod tests {
     fn groups_match_brute_force_on_random_stores() {
         let (mut with_running, mut groups) = (0, 0);
         for seed in 0..200 {
-            let l = random_loaded(seed, 30);
+            let l = random_loaded(seed, 30, 6);
             check(&l.snapshot, &l.analysis);
             let s = sharing(&l.snapshot, &l.analysis);
             groups += s.groups.len();
@@ -395,5 +395,18 @@ mod tests {
             groups > 50 && with_running > 10,
             "{groups} groups, {with_running} with running programs"
         );
+    }
+
+    /// Roots are taken 64 at a time, a bit each: past 64 the second word
+    /// of every group's bits must say the same as the first does.
+    #[test]
+    fn groups_match_brute_force_past_64_roots() {
+        let mut most = 0;
+        for seed in 0..8 {
+            let l = random_loaded(seed, 300, 200);
+            most = most.max(l.analysis.holders.len());
+            check(&l.snapshot, &l.analysis);
+        }
+        assert!(most > 128, "{most} holders at most");
     }
 }
