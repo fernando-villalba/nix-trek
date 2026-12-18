@@ -48,7 +48,7 @@ sections below argue each one; this is the list to hold a change up to.
 6. **Nothing blank, at any size.** From 60x16 to 320x75 every panel
    earns its space and none is cut; panels that can grow share the room
    (section 6).
-7. **Words are cut at a word,** never through one; names lose their
+7. **Words are cut at a word,** never through one; names and paths lose their
    middle, prose its end.
 8. **Never lie by omission.** If Nix would list it, nix-trek shows it,
    folded if need be, never dropped; an estimate says it's one.

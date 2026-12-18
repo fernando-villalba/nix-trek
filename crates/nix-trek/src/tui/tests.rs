@@ -5930,6 +5930,28 @@ fn a_roots_words_are_cut_at_a_word_on_why() {
     );
     assert_eq!(rows::root_words(full, 16), "system…");
     assert_eq!(rows::root_words(full, 60), full);
+    assert_eq!(
+        rows::root_words("system, generation 2 (current system, booted)", 30),
+        "system, generation 2"
+    );
+    // A path is a name: what tells two build results apart is its end.
+    let result = "build result ~/projects/website/result";
+    let cut = rows::root_words(result, 30);
+    assert!(
+        cut.starts_with("build result ~/") && cut.ends_with("/result") && cut.contains('…'),
+        "{cut:?}"
+    );
+    assert!(cut.chars().count() <= 30, "{cut:?}");
+    // Too little room left for the path: the whole loses its middle.
+    let cut = rows::root_words("build result ~/a/result", 16);
+    assert!(
+        cut.ends_with("/result") && cut.chars().count() <= 16,
+        "{cut:?}"
+    );
+    // Only the state tags go: "in use by" is all that says which program.
+    let running = "firefox-128.0.2 (in use by firefox)";
+    assert_eq!(rows::root_words(running, 34), "firefox-128.0.2 (in use by…");
+    assert_eq!(rows::root_words(running, 40), running);
 }
 
 #[test]

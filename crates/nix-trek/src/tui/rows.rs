@@ -1527,17 +1527,19 @@ fn held_by_row<'a>(cx: &RowCtx<'a>, h: &trek_core::routes::HeldBy) -> Line<'a> {
 }
 
 /// A root's words ("root's profile, generation 1 (current profile)") in
-/// `room` columns: whole; else without what's in brackets at its end, which
-/// the page says elsewhere too; else cut at a word. They're prose, not a
-/// name: "genera…on 1" told nobody which generation.
+/// `room` columns: whole; else without the state tags in brackets at its
+/// end ("(current profile)"), which the page says elsewhere too; else cut
+/// at a word. They're prose, not a name: "genera…on 1" told nobody which
+/// generation. What else is in brackets stays: "(in use by firefox)" is
+/// all that says which program.
 pub(super) fn root_words(s: &str, room: usize) -> String {
     if s.width() <= room {
         return s.to_string();
     }
-    let s = s
-        .strip_suffix(')')
-        .and_then(|n| n.rsplit_once(" ("))
-        .map_or(s, |(n, _)| n);
+    let s = match s.strip_suffix(')').and_then(|n| n.rsplit_once(" (")) {
+        Some((n, tags)) if report::only_state_tags(tags) => n,
+        _ => s,
+    };
     if s.width() <= room {
         return s.to_string();
     }
@@ -1545,19 +1547,38 @@ pub(super) fn root_words(s: &str, room: usize) -> String {
 }
 
 /// Prose in `room` columns: the words that fit, then "…" ("52 it
-/// needed…"), however few they are; only one long word (a link's path)
-/// loses its middle, as a name does.
+/// needed…"), however few they are. A path ("/…" or "~/…") is a name:
+/// its end tells roots apart, so it loses its middle ("build result
+/// ~/pro…ite/result"), and when too little room is left for it, the
+/// whole loses its middle, keeping the path's end.
 pub(super) fn words_that_fit(s: &str, room: usize) -> String {
     if s.width() <= room {
         return s.to_string();
     }
+    let words: Vec<&str> = s.split(' ').collect();
     let mut out = String::new();
-    for word in s.split(' ') {
+    for (i, word) in words.iter().enumerate() {
         let next = match out.is_empty() {
             true => word.to_string(),
             false => format!("{out} {word}"),
         };
         if next.width() + 1 > room {
+            if word.starts_with(['/', '~']) {
+                let last = i + 1 == words.len();
+                let sep = usize::from(!out.is_empty());
+                let left = room.saturating_sub(out.width() + sep + usize::from(!last));
+                if left >= 12 {
+                    let path = ellipsize(word, left);
+                    let more = if last { "" } else { "…" };
+                    return match out.is_empty() {
+                        true => format!("{path}{more}"),
+                        false => format!("{out} {path}{more}"),
+                    };
+                }
+                if last {
+                    return ellipsize(s, room);
+                }
+            }
             break;
         }
         out = next;

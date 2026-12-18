@@ -570,6 +570,16 @@ pub fn describe_holder(l: &Loaded, i: usize) -> String {
     s
 }
 
+/// Whether what's in a holder's closing brackets is only the state tags
+/// `describe_holder` adds ("current system, booted"), which a page shows
+/// elsewhere too; not a running program's "in use by firefox", the only
+/// words saying which program.
+pub fn only_state_tags(bracketed: &str) -> bool {
+    bracketed.split(", ").all(|t| {
+        t.starts_with("current ") || matches!(t, "running" | "starts next" | "booted" | "in use")
+    })
+}
+
 /// The other roots at a holder's very store path: "build result
 /// ~/result" for "your profile, generation 2". While one stands, removing
 /// another frees nothing; together they free what "kept together" says.
