@@ -296,6 +296,8 @@ struct Painted {
     lit: bool,
     /// The name, and shorter ones for when it doesn't fit.
     names: Vec<String>,
+    /// Its name is a count: never cut ("123 p…s" is no better than "123").
+    whole: bool,
     size: String,
 }
 
@@ -619,9 +621,11 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
                             Some(_) => "more",
                             None => "smaller",
                         };
+                        // Each count says what it counts: "+ 89 · 4 MiB"
+                        // didn't.
                         [
                             format!("+ {n} {more} · {left}"),
-                            format!("+ {n} · {left}"),
+                            format!("+ {n} {more}"),
                             format!("+ {left}"),
                         ]
                     }
@@ -705,11 +709,11 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
                 lit: is,
                 names: match p {
                     Some(p) => names(&trek_core::report::called(d, *p)),
-                    None => {
-                        let n = count(g.paths as u64);
-                        vec![plural(g.paths as u64, "path", "paths"), n]
-                    }
+                    // "123 paths" whole or not at all: a bare "123" says
+                    // nothing of what it counts.
+                    None => vec![plural(g.paths as u64, "path", "paths")],
                 },
+                whole: p.is_none(),
                 size: bytes(*b),
             });
         }
@@ -788,7 +792,11 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
         } else {
             p.name(width)
         };
-        let Some(name) = in_box(name, width) else {
+        let name = match p.whole {
+            true => (name.width() <= width).then(|| name.to_string()),
+            false => in_box(name, width),
+        };
+        let Some(name) = name else {
             continue;
         };
         let one = format!("{name} {}", p.size);
@@ -1219,6 +1227,43 @@ mod tests {
         assert!(text.contains("⌕ bind 9.20.23  1.9 MiB"), "{text}");
         // Not among the rest any more.
         assert!(text.contains("+ 198 more"), "{text}");
+    }
+
+    /// A bare number in a box: a count with nothing to say what of.
+    fn bare_numbers(rows: &[Vec<String>]) -> Vec<String> {
+        let map: Vec<String> = rows.iter().map(|r| r.concat()).collect();
+        map.iter()
+            .flat_map(|l| l.split(['▓', '▒', '░', '│']))
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit() || c == ','))
+            .map(String::from)
+            .collect()
+    }
+
+    #[test]
+    fn a_narrow_side_never_shows_a_bare_count() {
+        // Kept, narrow: its box once said "123" for "123 paths".
+        for (w, h) in [(60, 16), (80, 24), (100, 30), (137, 41)] {
+            for kept in [(2_000_000, 122, 300_000), (1_000_000, 88, 400_000)] {
+                let (d, groups) = two_sides((900_000_000, 200, 1_000_000), kept);
+                let rows = drawn(&d, &groups, w, h);
+                let map: Vec<String> = rows.iter().map(|r| r.concat()).collect();
+                let mut bare = bare_numbers(&rows);
+                // "+ 89 · 4 MiB": 89 what?
+                for l in &map {
+                    for (at, _) in l.match_indices("+ ") {
+                        let n: String = l[at + 2..]
+                            .chars()
+                            .take_while(|c| c.is_ascii_digit() || *c == ',')
+                            .collect();
+                        if !n.is_empty() && l[at + 2 + n.len()..].starts_with(" ·") {
+                            bare.push(l.clone());
+                        }
+                    }
+                }
+                assert!(bare.is_empty(), "{bare:?} at {w}x{h}:\n{}", map.join("\n"));
+            }
+        }
     }
 
     #[test]

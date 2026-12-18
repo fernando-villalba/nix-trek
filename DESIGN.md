@@ -579,7 +579,8 @@ only where a row is a group, on Space and the roots list, does the whole
 group light up. On the roots list, "what running programs use" lights
 up everything they keep, shared or not. A box with no room for its size and a readable name (all
 of it, or eight letters) is not drawn: one line at the bottom, always in the same place, counts
-what's left out and its size ("+ 524 smaller · 244 MiB"), and shows the
+what's left out and its size ("+ 524 smaller · 244 MiB"; narrower, "+ 524 smaller" or
+"+ 244 MiB", never a bare "+ 524"; a box of the rest says "123 paths" whole or nothing), and shows the
 selected thing when it is one of those, counted apart from the rest
 ("⌕ zlib 144 KiB  + 3 more · 1.2 MiB"; with nothing else, nothing more). A package of several
 paths (bind as host and man) is named the same way when none of its parts
@@ -2876,7 +2877,8 @@ panel that is a picture of it, and the pages are for working with them.
   version and a sparkline of sizes were tried: the first gave the words
   too little room, the second was flat (generations hardly differ in
   size) and read as noise.
-- **Installed as counts:** a bar per place, how many packages, and what
+- **Installed as counts:** a bar per place, how many packages ("2
+  packages", never a bare "2"), and what
   the lists hide (`installed::notable`): "1 in more than one version:
   fuse", "1 installed in more than one place: man-db" (your own places
   only; counting what NixOS brings anyway said 63).

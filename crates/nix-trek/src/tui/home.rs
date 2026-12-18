@@ -768,10 +768,17 @@ fn installed_lines(t: &Theme, places: &[Place], w: usize, room: usize) -> Vec<Li
         .max()
         .unwrap_or(0)
         .max(1);
-    let count_w = count(most as u64).width();
+    // "2 packages", not a bare "2": every number says what it counts.
+    let counted = |n: usize| plural(n as u64, "package", "packages");
+    let count_w = places
+        .iter()
+        .map(|p| counted(p.items.len()).width())
+        .max()
+        .unwrap_or(0);
     // A name whole while the bar keeps `MIN_BAR` cells ("your system
-    // config", not "your sy… config"); past that it loses its middle.
-    let room_w = w.saturating_sub(2 + count_w + 2 + MIN_BAR).max(w / 3);
+    // config", not "your sy… config"), less the four its count's word
+    // takes ("packages"); past that it loses its middle.
+    let room_w = w.saturating_sub(2 + count_w + 2 + MIN_BAR - 4).max(w / 3);
     let name_w = places
         .iter()
         .map(|p| p.title.width())
@@ -786,7 +793,7 @@ fn installed_lines(t: &Theme, places: &[Place], w: usize, room: usize) -> Vec<Li
                 format!("{:<name_w$}  ", ellipsize(&p.title, name_w)),
                 t.accent(),
             ),
-            Span::raw(format!("{:>count_w$}  ", count(n as u64))),
+            Span::raw(format!("{:>count_w$}  ", counted(n))),
         ];
         // At least a sliver, so one package isn't nothing.
         let share = (n as f64 / most as f64).max(if n > 0 {
@@ -1343,6 +1350,18 @@ mod tests {
         let places = [place("a name much too long for any panel this narrow")];
         let line = installed_lines(&t, &places, 46, 10)[0].to_string();
         assert!(line.contains('…'), "{line}");
+    }
+
+    #[test]
+    fn a_places_count_says_it_counts_packages() {
+        let t = Theme::new(false, false);
+        let mut app = App::new_with(trek_core::fixture::loaded(), t);
+        app.rebuild_rows();
+        let lines = installed_lines(&t, &app.places, 60, 10);
+        let first = lines[0].to_string();
+        let n = app.places[0].items.len();
+        let said = plural(n as u64, "package", "packages");
+        assert!(first.contains(&format!("  {said}  ")), "{first}");
     }
 
     #[test]
