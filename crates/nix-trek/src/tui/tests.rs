@@ -5514,7 +5514,7 @@ fn random_stores_are_drawn_safely() {
         let mut app = App::new_with(l, Theme::new(rng.one_in(2), true));
         app.rebuild_rows();
         app.switch_tab(Tab::Space);
-        let mut draw = |app: &mut App| {
+        let draw = |app: &mut App| {
             for (w, h) in [(60, 16), (100, 30), (200, 50)] {
                 let s = render(app, w, h);
                 assert!(safe_to_print(&s), "{s}");
