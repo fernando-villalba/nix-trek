@@ -10,8 +10,9 @@ use ratatui::backend::TestBackend;
 use ratatui::style::Color;
 use std::collections::BTreeMap;
 
-/// The shapes that say what a thing is.
-const SHAPES: &str = "◆●○◉◌■";
+/// The shapes that say what a thing is, and the mark that asks for your
+/// attention.
+const SHAPES: &str = "◆●○◉◌■▲";
 
 /// A mark on a frame: its glyph, its colour, and the words after it.
 #[derive(Debug, Clone)]
@@ -268,4 +269,49 @@ pub(super) fn every_page() -> Vec<Mark> {
         }
     }
     out
+}
+
+/// Each shape in only the colours its meaning allows (DESIGN.md's
+/// "Visual language"): a root is kept, current, or frees nothing alone; a
+/// store path and a group of paths are kept, shared or garbage; a package
+/// that isn't here, and a generation not in use, are grey; next is new;
+/// a warning is a warning. On every page the walk reaches.
+#[test]
+fn each_shape_keeps_to_its_meanings_colours() {
+    let t = Theme::new(true, true);
+    let allowed = |g: char| -> Vec<Color> {
+        match g {
+            '◆' => vec![t.live, t.current, t.muted],
+            '●' | '■' => vec![t.live, t.shared, t.garbage],
+            '○' => vec![t.muted],
+            '◉' => vec![t.current, t.muted],
+            '◌' => vec![t.accent],
+            '▲' => vec![t.warn],
+            _ => vec![],
+        }
+    };
+    let mut seen: Vec<(char, Color)> = Vec::new();
+    for m in every_page() {
+        assert!(allowed(m.glyph).contains(&m.fg), "{m:?}");
+        if !seen.contains(&(m.glyph, m.fg)) {
+            seen.push((m.glyph, m.fg));
+        }
+    }
+    // The walk reaches most of what's allowed: kept, shared and garbage
+    // paths; current, kept and idle roots; both kinds of generation.
+    for want in [
+        ('●', t.live),
+        ('●', t.shared),
+        ('●', t.garbage),
+        ('◆', t.live),
+        ('◆', t.current),
+        ('◆', t.muted),
+        ('◉', t.current),
+        ('◉', t.muted),
+        ('■', t.shared),
+        ('○', t.muted),
+        ('◌', t.accent),
+    ] {
+        assert!(seen.contains(&want), "{want:?} not reached: {seen:?}");
+    }
 }

@@ -982,6 +982,55 @@ mod tests {
         assert!(text.contains("kept · 117 KiB"), "{text}");
     }
 
+    /// A box's colour, at any shade, is the hue of its state in the legend
+    /// above the map (and every list): green kept, amber shared, red
+    /// garbage. In a 256-colour terminal too, where a shade is the nearest
+    /// of the palette and could drift to another hue.
+    #[test]
+    fn every_shade_keeps_its_legends_hue() {
+        // The xterm palette's colour cube, and the theme's few greys.
+        let rgb = |c: Color| match c {
+            Color::Rgb(r, g, b) => (r, g, b),
+            Color::Indexed(i @ 16..=231) => {
+                let i = i - 16;
+                let v = |n: u8| if n == 0 { 0 } else { 55 + 40 * n };
+                (v(i / 36), v(i / 6 % 6), v(i % 6))
+            }
+            c => panic!("{c:?}"),
+        };
+        let hue = |c: Color| {
+            let (r, g, b) = rgb(c);
+            let (r, g, b) = (r as f64, g as f64, b as f64);
+            let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+            let d = (max - min).max(1.0);
+            let h = match () {
+                _ if max == r => (g - b) / d,
+                _ if max == g => 2.0 + (b - r) / d,
+                _ => 4.0 + (r - g) / d,
+            };
+            (h * 60.0).rem_euclid(360.0)
+        };
+        let apart = |a: f64, b: f64| (a - b).abs().min(360.0 - (a - b).abs());
+        for truecolor in [true, false] {
+            let t = Theme::new(true, truecolor);
+            let legend = [
+                (State::Kept, t.live),
+                (State::Shared, t.shared),
+                (State::Garbage, t.garbage),
+            ];
+            for (state, colour) in legend {
+                for k in [0.0, 0.5, 1.0] {
+                    let h = hue(shade(&t, state, k));
+                    let nearest = legend
+                        .iter()
+                        .min_by(|a, b| apart(h, hue(a.1)).total_cmp(&apart(h, hue(b.1))))
+                        .unwrap();
+                    assert!(nearest.1 == colour, "{truecolor} {k}: {h} {colour:?}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn names_can_be_read_on_the_strongest_shared_box() {
         // WCAG's contrast, against the names' white (255: 238,238,238).

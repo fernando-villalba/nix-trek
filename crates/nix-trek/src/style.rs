@@ -73,6 +73,34 @@ impl Painter {
 mod tests {
     use super::*;
 
+    /// Each of the CLI's tokens is the app's colour of the same name, in
+    /// true colour and in 256: a state looks the same in both faces.
+    #[test]
+    fn each_token_is_the_apps_colour_of_that_name() {
+        for truecolor in [true, false] {
+            let t = Theme::new(true, truecolor);
+            let p = Painter {
+                color: true,
+                truecolor,
+            };
+            for (token, colour) in [
+                (Token::Live, t.live),
+                (Token::Shared, t.shared),
+                (Token::Garbage, t.garbage),
+                (Token::Current, t.current),
+                (Token::Warn, t.warn),
+                (Token::Muted, t.muted),
+            ] {
+                let code = match colour {
+                    Color::Rgb(r, g, b) => format!("38;2;{r};{g};{b}"),
+                    Color::Indexed(i) => format!("38;5;{i}"),
+                    c => panic!("{c:?}"),
+                };
+                assert_eq!(p.paint(token, "x"), format!("\x1b[{code}mx\x1b[0m"));
+            }
+        }
+    }
+
     /// The CLI's colours are the app's: these are the exact bytes the text
     /// has always printed, so taking them from the theme changes nothing.
     #[test]
