@@ -1157,41 +1157,47 @@ fn who_is(file: &str, n: &Names) -> String {
 /// Markdown of its own.
 pub fn plain_text(s: &str) -> Vec<String> {
     let mut out = String::new();
+    // Where the last word of `out` starts: a `>` after an address is cut.
+    let mut word = 0;
+    let push = |out: &mut String, word: &mut usize, t: &str| {
+        if let Some((i, w)) = t.char_indices().rfind(|(_, c)| c.is_whitespace()) {
+            *word = out.len() + i + w.len_utf8();
+        }
+        out.push_str(t);
+    };
+    // Whether there's a `)` from this byte of `s` on: found once, so a
+    // text of many `[a](` isn't read to its end for each.
+    let last_close = s.rfind(')');
+    let closes = |r: &str| last_close.is_some_and(|c| s.len() - r.len() <= c);
     let mut rest = s;
     while let Some(c) = rest.chars().next() {
-        let after = &rest[c.len_utf8()..];
+        let (this, after) = rest.split_at(c.len_utf8());
         match c {
             '`' => rest = after,
-            // {option}`services.x`
-            '{' => match after.split_once('}') {
-                Some((role, r)) if r.starts_with('`') && !role.contains(' ') => rest = r,
-                _ => {
-                    out.push(c);
+            // {option}`services.x`: a role is a short word.
+            '{' => match role(after) {
+                Some(r) => rest = r,
+                None => {
+                    push(&mut out, &mut word, this);
                     rest = after;
                 }
             },
             // [text](where)
-            '[' => match after.split_once("](") {
-                Some((text, r)) if !text.contains(['[', '\n']) && r.contains(')') => {
+            '[' => match link_text(after) {
+                Some((text, r)) if closes(r) => {
                     let (to, r) = r.split_once(')').unwrap_or_default();
-                    out.push_str(if text.is_empty() { to } else { text });
+                    push(&mut out, &mut word, if text.is_empty() { to } else { text });
                     rest = r;
                 }
                 _ => {
-                    out.push(c);
+                    push(&mut out, &mut word, this);
                     rest = after;
                 }
             },
             '<' if after.starts_with("http") => rest = after,
-            '>' if out
-                .rsplit(char::is_whitespace)
-                .next()
-                .is_some_and(|w| w.starts_with("http")) =>
-            {
-                rest = after;
-            }
+            '>' if out[word..].starts_with("http") => rest = after,
             _ => {
-                out.push(c);
+                push(&mut out, &mut word, this);
                 rest = after;
             }
         }
@@ -1203,6 +1209,31 @@ pub fn plain_text(s: &str) -> Vec<String> {
         .map(|p| printable(&p))
         .filter(|p| !p.is_empty() && !p.starts_with(":::"))
         .collect()
+}
+
+/// What follows a `{role}`, as in {option}`x`: `None` if it isn't one.
+fn role(after: &str) -> Option<&str> {
+    let head = after
+        .char_indices()
+        .nth(64)
+        .map_or(after, |(i, _)| &after[..i]);
+    let end = head.find(['}', ' '])?;
+    let r = after[end..].strip_prefix('}')?;
+    r.starts_with('`').then_some(r)
+}
+
+/// A link's text, and what follows its `](`: none if a `[` or a line
+/// break comes first.
+fn link_text(after: &str) -> Option<(&str, &str)> {
+    let mut from = 0;
+    loop {
+        let at = from + after[from..].find(['[', '\n', ']'])?;
+        match after[at..].strip_prefix("](") {
+            Some(r) => return Some((&after[..at], r)),
+            None if after[at..].starts_with(']') => from = at + 1,
+            None => return None,
+        }
+    }
 }
 
 /// A small config, for tests.
@@ -1876,5 +1907,37 @@ mod tests {
         assert_eq!(plain_text("a {b"), ["a {b"]);
         assert_eq!(plain_text("[x"), ["[x"]);
         assert!(plain_text("").is_empty());
+    }
+
+    /// A description of many `>`, `[a](` or `{` at once is made plain in
+    /// no more time than its length takes (a long run of `>` took
+    /// seconds, each looking back over the word before it).
+    #[test]
+    fn a_long_description_is_made_plain_at_once() {
+        for t in ["http>", ">", "[a](", "[a", "{", "{option"] {
+            let s = t.repeat(200_000 / t.len());
+            crate::fuzz::within(2, t, || plain_text(&s));
+        }
+        // A role is a word: `{` and a long way to `}` is text.
+        let long = format!("{{{}}}`x`", "a".repeat(100));
+        assert_eq!(plain_text(&long), [format!("{{{}}}x", "a".repeat(100))]);
+        assert_eq!(
+            plain_text("{option}`x` [a](b) <http://c>"),
+            ["x a http://c"]
+        );
+    }
+
+    #[test]
+    fn fuzzed_descriptions_are_made_plain_safely() {
+        use crate::fuzz::{Rng, safe_to_print};
+        let mut rng = Rng::new(52);
+        let pieces = [
+            "{", "}", "`", "[", "](", ")", "]", "<", ">", "http", " ", "\n", "- ", ":::",
+        ];
+        for _ in 0..20_000 {
+            for p in plain_text(&rng.text(&pieces, 20)) {
+                assert!(safe_to_print(&p) && !p.contains('\n'), "{p:?}");
+            }
+        }
     }
 }
