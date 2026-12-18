@@ -1002,10 +1002,25 @@ pub fn biggest_panel(f: &mut Frame, t: &Theme, d: &Loaded, title: &str, ids: &[u
             .iter()
             .map(|&p| {
                 let size = s.nar_size[p as usize];
-                let style = state_style(t, d.analysis.mask[p as usize]);
+                let m = d.analysis.mask[p as usize];
+                let style = state_style(t, m);
                 let label = with_hash(&label(s.display_name(p)), s.twin_hash(p), name_w);
                 let mut v = vec![Span::raw(format!("{label:<name_w$} "))];
-                v.extend(bar(t, &[(size as f64 / max, style)], bar_w));
+                let mut b = bar(t, &[(size as f64 / max, style)], bar_w);
+                // Without colour, the map's fill for its state: garbage
+                // ░, kept ▓, shared ▒, as the legend beside it says.
+                if !t.color
+                    && let Some(part) = b.first_mut().filter(|s| s.content.starts_with('━'))
+                {
+                    let i = match m {
+                        0 => 2,
+                        m if m.count_ones() > 1 => 1,
+                        _ => 0,
+                    };
+                    let cells = part.content.chars().count();
+                    part.content = crate::style::FILLS[i].repeat(cells).into();
+                }
+                v.extend(b);
                 v.push(Span::raw(format!(" {:>9}", bytes(size))));
                 Line::from(v)
             })

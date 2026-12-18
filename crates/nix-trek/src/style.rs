@@ -23,7 +23,8 @@ pub enum Token {
 }
 
 /// Without colour, what stands for kept, shared and garbage space, in the
-/// app's map, its legend, its store bar and the CLI's meter alike.
+/// app's map, its legend, its store bar, home's biggest paths and the
+/// CLI's meter alike.
 pub const FILLS: [&str; 3] = ["▓", "▒", "░"];
 
 #[derive(Debug, Clone, Copy)]

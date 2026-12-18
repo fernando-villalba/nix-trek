@@ -2005,10 +2005,15 @@ each mark's colour against the engine's state for that thing
 
 One dark palette, in truecolor or 256 colours (themes are for later). With
 `NO_COLOR` or `--color never` the app falls back to shapes, fills (`▓`
-kept, `▒` shared, `░` garbage, in the map, its legend, home's store bar
-and the CLI's `status` meter, which is solid in colour as the store bar
-is; until 2026-12-18 the meter's `▓` meant shared) and reverse for
-the selection and the box the cursor is on. The Linux text console
+kept, `▒` shared, `░` garbage, in the map, its legend, home's store bar,
+home's biggest paths' bars and the CLI's `status` meter, which is solid
+in colour as the store bar is; until 2026-12-18 the meter's `▓` meant
+shared) and reverse for the selection and the box the cursor is on. A
+garbage path in a list that mixes it with kept ones (why's users, a
+search's results, what a garbage path needs) says "garbage" after its
+name wherever no column says what keeps it, in colour too: a red `●`
+alone said nothing without colour (2026-12-18). The garbage list, all
+garbage, doesn't. The Linux text console
 (`TERM=linux`, 16 colours) gets the same, unless colour is asked for
 (`--color always`).
 

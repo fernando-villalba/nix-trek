@@ -1383,6 +1383,11 @@ fn path_row<'a>(cx: &RowCtx<'a>, p: &u32) -> Line<'a> {
     let m = a.mask[*p as usize];
     let (glyph, style) = ("●", state_style(t, m));
     let mut right = vec![(Span::raw(bytes(s.nar_size[*p as usize])), 9)];
+    // Where no column says what keeps it, a garbage row says so itself:
+    // red alone is no word without colour (the why page's users, a
+    // search's results). Not on the garbage list, which is all garbage.
+    let status = matches!(view, View::Why(_) | View::Search(_)) && kept_by_fits(w);
+    let garbage = m == 0 && !status && !matches!(view, View::Garbage);
     match view {
         _ if !kept_by_fits(w) => {}
         View::Shared => right.push((
@@ -1403,12 +1408,17 @@ fn path_row<'a>(cx: &RowCtx<'a>, p: &u32) -> Line<'a> {
     left.extend(path_name(t, d, *p));
     // Among what you were looking for, it isn't that: whatever the name's
     // length, the row says so.
-    let recipe = (matches!(view, View::Search(_)) && s.is_derivation(*p))
-        .then(|| Span::styled("  recipe", t.muted()));
+    let recipe = matches!(view, View::Search(_)) && s.is_derivation(*p);
+    let tag = match (recipe, garbage) {
+        (true, true) => Some(Span::styled("  recipe, garbage", t.garbage())),
+        (true, false) => Some(Span::styled("  recipe", t.muted())),
+        (false, true) => Some(Span::styled(GARBAGE_TAG, t.garbage())),
+        (false, false) => None,
+    };
     columns_bar_tagged(
         t,
         left,
-        recipe,
+        tag,
         &[(cx.frac(Bar::Path, s.nar_size[*p as usize]), style)],
         right,
         w,
@@ -1581,19 +1591,23 @@ fn recipe_row<'a>(cx: &RowCtx<'a>, p: &u32, result: &Option<u64>) -> Line<'a> {
 fn dep_row<'a>(cx: &RowCtx<'a>, dep: &Dep) -> Line<'a> {
     let RowCtx { t, d, w, .. } = *cx;
     let a = &d.analysis;
-    let style = state_style(t, a.mask[dep.path as usize]);
+    let m = a.mask[dep.path as usize];
+    let style = state_style(t, m);
     let only = if dep.only_via_bytes > 0 {
         Span::raw(bytes(dep.only_via_bytes))
     } else {
         Span::styled("—", t.muted())
     };
     let rest = dep.closure_bytes.saturating_sub(dep.only_via_bytes);
-    columns_bar(
+    // What a garbage path needs can be kept or not: the word says which.
+    let tag = (m == 0).then(|| Span::styled(GARBAGE_TAG, t.garbage()));
+    columns_bar_tagged(
         t,
         [Span::styled("  ● ", style)]
             .into_iter()
             .chain(path_name(t, d, dep.path))
             .collect(),
+        tag,
         &[
             (cx.frac(Bar::Dep, dep.only_via_bytes), style),
             (cx.frac(Bar::Dep, rest), t.muted()),
@@ -1652,6 +1666,10 @@ fn note_line<'a>(t: &Theme, n: &str, w: usize) -> Line<'a> {
 }
 
 /// The colour for a path's state: garbage, shared between kinds, or kept by one.
+/// After a garbage path's name where nothing else says it: in colour and
+/// without, as the CLI's `paths` has a garbage column.
+const GARBAGE_TAG: &str = "  garbage";
+
 pub(super) fn state_style(t: &Theme, mask: u8) -> Style {
     if mask == 0 {
         t.garbage()

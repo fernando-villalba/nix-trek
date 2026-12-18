@@ -6042,3 +6042,88 @@ fn a_search_shows_every_store_result_it_has_room_for() {
         .any(|r| matches!(r, app::Row::Link(app::Link::AllFound(..))));
     assert!(!folded, "{rows:?}");
 }
+
+#[test]
+fn without_colour_a_garbage_user_says_it_is_garbage() {
+    // A kept path that garbage uses too: on why, the garbage user's row
+    // says "garbage" in words at every width, not in red alone.
+    let d = trek_core::fixture::loaded();
+    let s = &d.snapshot;
+    let m = &d.analysis.mask;
+    let pair = (0..s.len() as u32)
+        .filter(|&g| m[g as usize] == 0)
+        .find_map(|g| {
+            let kept = s
+                .refs
+                .succ(g)
+                .iter()
+                .find(|&&k| k != g && m[k as usize] != 0)?;
+            Some((g, *kept))
+        });
+    let (g, kept) = pair.expect("garbage that uses a kept path");
+    let (user, name) = (
+        s.display_name(g).to_string(),
+        s.display_name(kept).to_string(),
+    );
+    let mut a = App::new_with(trek_core::fixture::loaded(), Theme::new(false, false));
+    a.rebuild_rows();
+    press(&mut a, KeyCode::Char('s'));
+    typed(&mut a, &name);
+    press(&mut a, KeyCode::Enter);
+    let at = a
+        .level()
+        .rows
+        .iter()
+        .position(|r| *r == app::Row::Path(kept));
+    a.move_to(at.expect("the kept path among the results"));
+    press(&mut a, KeyCode::Char('w'));
+    for w in [60, 80, 100, 137] {
+        let screen = render(&mut a, w, 60);
+        let row = screen
+            .lines()
+            .skip_while(|l| !l.contains("used directly by"))
+            .find(|l| l.contains(&format!("● {user}")));
+        let row = row.unwrap_or_else(|| panic!("{user} at {w}:\n{screen}"));
+        assert!(row.contains("garbage"), "{row}\n{screen}");
+        // A kept one doesn't.
+        let kept_rows = screen
+            .lines()
+            .skip_while(|l| !l.contains("used directly by"))
+            .filter(|l| l.contains("● ") && !l.contains(&user));
+        for l in kept_rows {
+            let p = (0..s.len() as u32).find(|&p| l.contains(&format!("● {} ", s.display_name(p))));
+            if p.is_some_and(|p| m[p as usize] != 0) {
+                assert!(!l.contains("garbage"), "{l}");
+            }
+        }
+    }
+}
+
+#[test]
+fn without_colour_biggest_paths_say_their_state_by_the_maps_fills() {
+    let mut a = App::new_with(trek_core::fixture::loaded(), Theme::new(false, false));
+    a.rebuild_rows();
+    a.switch_tab(Tab::Home);
+    let screen = render(&mut a, 137, 41);
+    let rows: Vec<&str> = screen
+        .lines()
+        .skip_while(|l| !l.contains("biggest paths"))
+        .skip(1)
+        .take_while(|l| !l.contains('╰'))
+        .collect();
+    assert!(!rows.is_empty(), "{screen}");
+    let d = a.data.clone().unwrap();
+    let garbage = d.analysis.mask.contains(&0);
+    for l in &rows {
+        // The left panel's part of the line.
+        let l = l.split('│').nth(1).unwrap_or("");
+        if l.trim().is_empty() {
+            continue;
+        }
+        assert!(!l.contains('━'), "{l}\n{screen}");
+        assert!(l.contains(['▓', '▒', '░']), "{l}\n{screen}");
+    }
+    if garbage {
+        assert!(rows.iter().any(|l| l.contains('░')), "{screen}");
+    }
+}
