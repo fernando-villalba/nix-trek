@@ -20,6 +20,16 @@ truth was 954 MiB, a size line that said −43 MiB where the system grew
 - **Anything that builds, deletes or switches**: only the dev VM, through
   `scripts/vm.sh`. Never on the user's own machines, not even to test,
   unless they ask in so many words.
+- **Fetching is writing.** `nix-shell -p x`, `nix run nixpkgs#x` or `nix
+  shell` for a tool you lack puts it, and what it needs, in the store:
+  on the Mac that is a write (one `nix-shell -p sqlite --run true` added
+  20 paths). Use what the system has (`/usr/bin/sqlite3`, with
+  `file:…?mode=ro&immutable=1` for Nix's database) or the dev shell the
+  repo already has.
+- **Evaluating is reading.** `nix-instantiate --eval --strict --json f.nix`
+  of an expression that imports nothing writes nothing: the way to prove
+  a helper that copies Nix's rules (version order, quoting a string)
+  against Nix itself, on thousands of random cases at once (below).
 
 ## Ground truths
 
@@ -38,6 +48,20 @@ truth was 954 MiB, a size line that said −43 MiB where the system grew
 `crates/*/tests/live_*.rs` are these comparisons as tests (run by
 `scripts/check.sh`). When you add a new kind of number, add a live test
 beside them if Nix can answer the same question.
+
+## A helper that copies one of Nix's rules (anywhere)
+
+Some helpers do what Nix does: `history::compare_versions` is
+`builtins.compareVersions`, `flake::string` must give a string Nix reads
+back as it was. Prove them against Nix with random cases, not a few by
+hand: a throwaway test writes thousands from `crate::fuzz::Rng` with the
+helper's answers to the scratchpad, then one `nix-instantiate --eval
+--strict --json` of a list (`map (p: builtins.compareVersions …) [ … ]`,
+or the quoted strings themselves) gives Nix's, and a few lines of Python
+compare. Delete the throwaway test before committing; keep any case that
+differed as a unit test. Found this way (2026-12-18): Nix reads a
+carriage return in a string as a line break, and takes a version part
+past 2^31 as a word, not a number.
 
 ## What deleting a root would free, without deleting it (VM)
 

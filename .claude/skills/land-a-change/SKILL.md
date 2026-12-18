@@ -55,6 +55,12 @@ in `trek-core`.
   render tests in `crates/nix-trek/src/tui/tests.rs` (`render(&mut a, w, h)`).
 - Numbers that claim to match Nix: check them against Nix itself (the
   `check-against-nix` skill), not only against a fixture.
+- Reading something from outside (Nix's output, a file in the store or
+  anyone's folder, the internet, `--db`): give it inputs from its
+  randomized test (`crate::fuzz`: `Rng::mutate` of a good input,
+  `Rng::text` of its words, `safe_to_print`, `within` for time), and add
+  the parser there if it has none. Keep any input that failed as a test of
+  its own.
 - Layout changes: look at them (the `see-the-app` skill) at 60x16, 80x24,
   100x30, 137x41 and 320x75, and in colour.
 
@@ -62,7 +68,9 @@ in `trek-core`.
 
 While working: `nix develop -c cargo fmt`, then
 `nix develop -c cargo clippy -q --all-targets -- -D warnings` and
-`nix develop -c cargo test -q`.
+`nix develop -c cargo test -q`. Never chain a commit after one of these
+through a pipe (`clippy … | tail && git commit`): the pipe's status is
+`tail`'s, so a clippy error is committed (it happened, 2026-12-18).
 
 Before every commit, the full run, with its exit status read on its own:
 
