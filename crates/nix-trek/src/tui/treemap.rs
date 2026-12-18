@@ -317,8 +317,9 @@ struct Strip {
     y: usize,
     /// What it says, and shorter.
     texts: [String; 3],
-    /// The highlighted path, when it is one of them.
-    within: Option<String>,
+    /// The highlighted path, when it is one of them: saying its size is
+    /// its own files, and shorter.
+    within: Option<[String; 2]>,
     /// The cursor is about other things.
     faded: bool,
 }
@@ -345,7 +346,8 @@ impl Strip {
         buf.set_string(x, y, " ".repeat(w), style);
         // The one the cursor is on says more than the count.
         let mut at = 0;
-        if let Some(p) = &self.within {
+        if let Some([long, short]) = &self.within {
+            let p = if long.width() <= room { long } else { short };
             let p = format!(" {} ", ellipsize(p, room));
             let style = if t.color {
                 Style::new().fg(t.on_accent).bg(t.accent)
@@ -493,7 +495,7 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
     };
     let mut painted: Vec<Painted> = Vec::new();
     // The label for the highlighted path: its box, and the two lines.
-    let mut callout: Option<(Cells, String, String)> = None;
+    let mut callout: Option<(Cells, String, [String; 2])> = None;
     let mut strips: Vec<Strip> = Vec::new();
     let mut titles: Vec<(usize, usize, usize, &Group)> = Vec::new();
     // Each group's share of the map is what its boxes show: laid out by
@@ -585,15 +587,16 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
                 1 => rest().find(|p| !named_here(p)).copied(),
                 _ => None,
             };
+            // Its own files, which a list's "takes up" isn't: said
+            // where it fits.
+            let tag = |name: &str, b: u64| {
+                let short = format!("⌕ {name}  {}", bytes(b));
+                [format!("{short} {OWN}"), short]
+            };
             let tag = match (within, hi.parts) {
-                (Some(p), _) => Some(format!(
-                    "⌕ {}  {}",
-                    trek_core::report::called(d, p),
-                    bytes(size(p))
-                )),
+                (Some(p), _) => Some(tag(&trek_core::report::called(d, p), size(p))),
                 (None, Some((name, _))) if !among.is_empty() => {
-                    let b: u64 = among.iter().map(|&p| size(p)).sum();
-                    Some(format!("⌕ {name}  {}", bytes(b)))
+                    Some(tag(name, among.iter().map(|&p| size(p)).sum()))
                 }
                 _ => None,
             };
@@ -667,9 +670,14 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
                 let carries = names(&trek_core::report::called(d, want)).iter().any(fits);
                 if within {
                     let k = count((g.paths - n) as u64);
-                    callout = Some((at, name.into(), format!("{line}, one of {k} paths")));
+                    let one = format!(", one of {k} paths");
+                    callout = Some((
+                        at,
+                        name.into(),
+                        [format!("{line} {OWN}{one}"), format!("{line}{one}")],
+                    ));
                 } else if !carries {
-                    callout = Some((at, name.into(), line));
+                    callout = Some((at, name.into(), [format!("{line} {OWN}"), line]));
                 }
             }
             // Too thin for a gap: left out, or it would run into the next.
@@ -851,13 +859,17 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
     }
 }
 
+/// What a box's size is: the path's own files, not what it needs too.
+const OWN: &str = "its own files";
+
 /// The highlighted path's name and size, on top of the map and next to its
 /// box, so nothing has to move or grow. The lens says the label's size
-/// means nothing.
-fn label(f: &mut Frame, t: &Theme, area: Rect, at: Cells, name: &str, size: &str) {
+/// means nothing. The size says it is its own files where that fits.
+fn label(f: &mut Frame, t: &Theme, area: Rect, at: Cells, name: &str, size: &[String; 2]) {
     let name = format!("⌕ {name}");
-    let size = format!("  {size}");
     let room = area.width.saturating_sub(4) as usize;
+    let [long, short] = size.clone().map(|s| format!("  {s}"));
+    let size = if long.width() <= room { long } else { short };
     let (name, size) = (ellipsize(&name, room), ellipsize(&size, room));
     let w = (name.width().max(size.width()) + 4) as u16;
     let h = 4;
@@ -1240,7 +1252,10 @@ mod tests {
             .unwrap();
         let buf = term.backend().buffer();
         let text: String = buf.content.iter().map(|c| c.symbol()).collect();
-        assert!(text.contains("⌕ bind 9.20.23  1.9 MiB"), "{text}");
+        assert!(
+            text.contains("⌕ bind 9.20.23  1.9 MiB its own files"),
+            "{text}"
+        );
         // Not among the rest any more.
         assert!(text.contains("+ 198 more"), "{text}");
     }

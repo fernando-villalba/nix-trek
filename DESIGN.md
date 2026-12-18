@@ -597,7 +597,11 @@ ones.) So boxes are to scale with each other, and the line says what they
 leave out. Several box shapes are tried and the one that names the most
 wins. A selected box too small to carry its name and size
 gets a floating label with a lens (⌕): the map never moves or rescales
-under the cursor. Drawn in half-rows.
+under the cursor. Drawn in half-rows. The selected one's size, on that
+line or its label, says what it is where it fits: "⌕ nix-2.35.4  7.5 KiB
+its own files" (2026-12-18: the bare size beside a list's "takes up
+126 MiB" and the inspector's "frees 651 KiB" read as a third answer to
+one question).
 
 | Zone | Job | Rules |
 |---|---|---|
