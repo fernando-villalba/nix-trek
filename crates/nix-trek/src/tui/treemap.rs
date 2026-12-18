@@ -1142,7 +1142,8 @@ mod tests {
         };
         let ink = lum(Color::Rgb(238, 238, 238));
         let t = Theme::new(true, true);
-        // The lightest shared shade is the brightest box on the map.
+        // White names on the lightest shared shade, the brightest box on
+        // the map, must stay readable.
         let ratio = (ink + 0.05) / (lum(shade(&t, State::Shared, 0.0)) + 0.05);
         assert!(ratio >= 4.3, "{ratio}");
     }
