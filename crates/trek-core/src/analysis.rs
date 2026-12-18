@@ -390,9 +390,10 @@ pub struct Impact {
     pub garbage: bool,
     /// Indices into `Analysis::holders` whose closure contains the path.
     pub held_by: Vec<usize>,
-    /// Live paths that refer to it directly (its direct users).
+    /// Paths that refer to it directly (its direct users): the live ones
+    /// first, then the garbage, each biggest first, as `why` lists them.
     pub direct_users: Vec<u32>,
-    /// Garbage paths that refer to it directly: counted, not listed.
+    /// How many of `direct_users`, the last ones, are garbage.
     pub garbage_users: u32,
     /// What gc could delete if every holder in `held_by` were removed. An
     /// estimate of GC impact only: it says nothing about what a rebuild of
@@ -424,13 +425,15 @@ pub fn impact(snap: &Snapshot, a: &Analysis, path: u32) -> Impact {
         if p == path || snap.refs.succ(p).binary_search(&path).is_err() {
             continue;
         }
-        if a.mask[p as usize] != 0 {
-            direct_users.push(p);
-        } else {
+        direct_users.push(p);
+        if a.mask[p as usize] == 0 {
             garbage_users += 1;
         }
     }
-    direct_users.sort_by_key(|&p| std::cmp::Reverse(snap.nar_size[p as usize]));
+    direct_users.sort_by_key(|&p| {
+        let size = snap.nar_size[p as usize];
+        (a.mask[p as usize] == 0, std::cmp::Reverse(size))
+    });
 
     // Liveness without the holders that reach this path.
     let remaining: Vec<u32> = a
@@ -686,7 +689,7 @@ mod tests {
     }
 
     #[test]
-    fn impact_counts_garbage_users_apart() {
+    fn impact_lists_garbage_users_last() {
         let raw = vec![
             path('h', "hello", 10, &[]),
             path('a', "app", 5, &[('h', "hello")]),
@@ -696,10 +699,9 @@ mod tests {
         let roots = vec![root("/home/u/result", 'a', "app")];
         let a = analyse(&snap, &roots, &sys());
         let i = impact(&snap, &a, snap.lookup(&name('h', "hello")).unwrap());
-        assert_eq!(
-            i.direct_users,
-            vec![snap.lookup(&name('a', "app")).unwrap()]
-        );
+        // Listed, as `why` lists them: the garbage one last, and counted.
+        let id = |c, n| snap.lookup(&name(c, n)).unwrap();
+        assert_eq!(i.direct_users, vec![id('a', "app"), id('o', "old-app")]);
         assert_eq!(i.garbage_users, 1);
     }
 

@@ -312,11 +312,11 @@ that root too (`all_routes`): what every route passes through, and what holds th
 ```
 
 `direct_users` lists every path that refers to this one, kept ones first;
-the last `garbage_direct_users` of them are garbage. In `impact`,
-`direct_users` lists only kept ones and `garbage_direct_users` counts the
-rest. Each user's `kept_by` is the kinds of root that keep it, as in
+the last `garbage_direct_users` of them are garbage; `impact` lists them
+the same way (before 2026-12-18 it listed only the kept ones and counted the
+rest). Each user's `kept_by` is the kinds of root that keep it, as in
 `paths` (empty for garbage): its state, which the app and the text colour
-its ● by. `kept_by` lists current generations first. `route_from` prefers a current
+its ● by, and the text names in words after it ("garbage", or the kinds). `kept_by` lists current generations first. `route_from` prefers a current
 generation, then any root except a running program, then a running
 program; the route is the shortest from that kind of root. It follows gc's
 graph, so with `keep-derivations` a route can pass through a `.drv`.

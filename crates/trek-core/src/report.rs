@@ -731,9 +731,10 @@ pub struct ImpactDoc {
     pub garbage: bool,
     /// The roots keeping it alive.
     pub held_by: Vec<HolderDoc>,
-    /// Live paths that refer to it directly.
+    /// Paths that refer to it directly: the live ones first, then the
+    /// garbage, as `why` lists them.
     pub direct_users: Vec<UserRef>,
-    /// Garbage paths that refer to it directly: counted, not listed.
+    /// How many of `direct_users`, the last ones, are garbage.
     pub garbage_direct_users: u64,
     /// What gc could delete if every root in `held_by` were removed.
     pub frees_if_holders_removed_bytes: u64,
@@ -958,6 +959,30 @@ pub struct UserRef {
     pub path: PathRef,
     /// The kinds of root that keep it; empty for garbage.
     pub kept_by: Vec<Category>,
+}
+
+/// A path's state in words, from the kinds of root that keep it: what
+/// colours its ● in the app, said for where there's no colour.
+/// "garbage", or the kinds: "system generations, build results".
+pub fn state_words(kept_by: &[Category]) -> String {
+    match kept_by {
+        [] => "garbage".into(),
+        _ => {
+            let labels: Vec<&str> = kept_by.iter().map(|c| c.label()).collect();
+            labels.join(", ")
+        }
+    }
+}
+
+/// What the heading over a path's direct users adds when some are
+/// garbage, which are listed last: "the last 2 are garbage".
+pub fn garbage_users_note(listed: usize, garbage: usize) -> Option<String> {
+    match garbage {
+        0 => None,
+        n if n == listed => Some("all of them garbage".into()),
+        1 => Some("the last one is garbage".into()),
+        n => Some(format!("the last {n} are garbage")),
+    }
 }
 
 fn user_ref(l: &Loaded, v: u32) -> UserRef {

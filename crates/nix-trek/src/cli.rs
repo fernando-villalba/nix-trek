@@ -2177,13 +2177,7 @@ pub fn paths(doc: &report::PathsDoc, p: &Painter, plain: bool) -> String {
     let w = w.min(48);
     for (x, name) in doc.paths.iter().zip(&names) {
         // In its state's colour, as the app's column of what keeps it.
-        let by = match x.garbage {
-            true => p.paint(Token::Garbage, "garbage"),
-            false => {
-                let labels: Vec<&str> = x.kept_by.iter().map(|c| c.label()).collect();
-                p.paint(state_token(&x.kept_by), labels.join(", "))
-            }
-        };
+        let by = p.paint(state_token(&x.kept_by), report::state_words(&x.kept_by));
         let _ = writeln!(
             o,
             "{}  {}  {by}",
@@ -2436,10 +2430,11 @@ pub fn impact(l: &Loaded, id: u32, d: &report::ImpactDoc, p: &Painter, plain: bo
             let _ = writeln!(o, "{}", p.paint(Token::Muted, "an estimate of what a cleanup frees: removing it from your configuration and rebuilding can differ"));
         }
     }
-    let garbage = d.garbage_direct_users as usize;
-    if !d.direct_users.is_empty() || garbage > 0 {
-        let note = (garbage > 0).then(|| format!("{garbage} of them garbage, not listed"));
-        users_heading(&mut o, p, d.direct_users.len() + garbage, note);
+    if !d.direct_users.is_empty() {
+        // Garbage ones come last, as on `why`.
+        let note =
+            report::garbage_users_note(d.direct_users.len(), d.garbage_direct_users as usize);
+        users_heading(&mut o, p, d.direct_users.len(), note);
         user_lines(&mut o, p, &d.direct_users);
     }
     let _ = writeln!(o);
@@ -2449,7 +2444,7 @@ pub fn impact(l: &Loaded, id: u32, d: &report::ImpactDoc, p: &Painter, plain: bo
     o
 }
 
-/// "USED DIRECTLY BY n", counting garbage users too, and what of them.
+/// "USED DIRECTLY BY n", garbage users too, and how many of them are.
 fn users_heading(o: &mut String, p: &Painter, n: usize, note: Option<String>) {
     let _ = writeln!(o);
     let head = p.paint(
@@ -2483,20 +2478,25 @@ fn holder_doc_token(h: &report::HolderDoc) -> Token {
 }
 
 /// The direct users, a line each, its ● coloured as its state, as the app
-/// colours it; each with its store path after it: what a next `nix-trek
-/// why` takes, and what tells apart several of one name.
+/// colours it, and the state in words after the name, for where there's
+/// no colour; each with its store path last: what a next `nix-trek why`
+/// takes, and what tells apart several of one name.
 fn user_lines(o: &mut String, p: &Painter, users: &[report::UserRef]) {
     // Once for all of them: a path like glibc has thousands.
-    let wide = users
+    let width = |s: &str| s.chars().count().min(70);
+    let wide = users.iter().map(|u| width(&u.path.name)).max().unwrap_or(0);
+    let states: Vec<String> = users
         .iter()
-        .map(|u| u.path.name.chars().count().min(70))
-        .max()
-        .unwrap_or(0);
-    for u in users {
+        .map(|u| report::state_words(&u.kept_by))
+        .collect();
+    let state_wide = states.iter().map(|s| width(s)).max().unwrap_or(0);
+    for (u, state) in users.iter().zip(&states) {
         let name = ellipsize(&u.path.name, 70);
         let which = p.paint(Token::Muted, format!("  {}", u.path.path));
-        let dot = p.paint(state_token(&u.kept_by), "●");
-        let _ = writeln!(o, "  {dot} {name:<wide$}{which}");
+        let token = state_token(&u.kept_by);
+        let dot = p.paint(token, "●");
+        let state = p.paint(token, format!("{:<state_wide$}", ellipsize(state, 70)));
+        let _ = writeln!(o, "  {dot} {name:<wide$}  {state}{which}");
     }
 }
 
@@ -2750,13 +2750,8 @@ pub fn why(d: &report::WhyDoc, p: &Painter, plain: bool) -> String {
     }
     if !d.direct_users.is_empty() {
         // Garbage ones come last.
-        let garbage = d.garbage_direct_users as usize;
-        let note = match garbage {
-            0 => None,
-            n if n == d.direct_users.len() => Some("all of them garbage".to_string()),
-            1 => Some("the last one is garbage".to_string()),
-            n => Some(format!("the last {n} are garbage")),
-        };
+        let note =
+            report::garbage_users_note(d.direct_users.len(), d.garbage_direct_users as usize);
         users_heading(&mut o, p, d.direct_users.len(), note);
         user_lines(&mut o, p, &d.direct_users);
     }
@@ -3282,8 +3277,23 @@ mod tests {
             why(&report::why_doc(&l, &mut e, id, &[]), &p, false),
         );
         assert_eq!(heading(&i), heading(&w), "{i}\n{w}");
-        assert!(i.contains("of them garbage, not listed"), "{i}");
-        assert!(w.contains("garbage"), "{w}");
+        // Both list every user, the garbage ones last, each with its
+        // state in words: the same lines, under the same note.
+        let users = |s: &str| -> Vec<String> {
+            let from = s
+                .lines()
+                .position(|l| l.starts_with("USED DIRECTLY BY"))
+                .unwrap();
+            s.lines()
+                .skip(from)
+                .take_while(|l| !l.is_empty())
+                .map(String::from)
+                .collect()
+        };
+        assert_eq!(users(&i), users(&w), "{i}\n{w}");
+        let last = users(&i).last().cloned().unwrap();
+        assert!(last.contains(" garbage "), "{i}");
+        assert!(!i.contains("not listed"), "{i}");
     }
 
     /// Who asked for it comes first, as in the app; piped and in JSON too.

@@ -1693,7 +1693,13 @@ using it too" after them: quitting the program wouldn't let it go.
 not its immediate parents; those are "used directly by". The engine decides
 this layout (`report::why_layout`, and `why --json`'s `itself_heading`,
 `others`, `others_heading`, `running_heading`); the app and the text
-only lay it out.
+only lay it out. "Used directly by" lists every user, garbage last, on
+`why` and `impact` alike ("the last 2 are garbage", the engine's
+`garbage_users_note`); `impact` used to count the garbage ones and not
+list them, two answers to one question (2026-12-18). In the CLI's text
+each user's state follows its name in words ("garbage", or the kinds of
+root that keep it: `report::state_words`), as its ● can't say it without
+colour.
 
 **Search (`s`)** looks through the whole store by name as you type (every
 word, in any order: `git 2.51`) or by a pasted path or the start of a hash,
