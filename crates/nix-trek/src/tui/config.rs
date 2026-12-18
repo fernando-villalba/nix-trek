@@ -654,7 +654,13 @@ pub fn row(
         None if unsure.is_none() => Style::default(),
         _ => t.muted(),
     };
+    // The mark in a warning's colour, as on the row up top that says why;
+    // the value as the rest.
     let value = cut_words(&short, room);
+    let (mark, value) = match value.strip_prefix(mark).filter(|_| !mark.is_empty()) {
+        Some(rest) => (Span::styled(mark, t.warn()), rest.to_string()),
+        None => (Span::raw(""), value),
+    };
     // Said in full where it fits, else in a word.
     let tags: &[&str] = match (unsure, s.as_normal) {
         (Some(""), _) => &[],
@@ -673,6 +679,7 @@ pub fn row(
         Span::styled(path, t.muted()),
         Span::styled(last, t.heading()),
         Span::raw(" ".repeat(gap)),
+        mark,
         Span::styled(value, style),
         Span::styled(tag, t.muted()),
     ])
@@ -1278,6 +1285,29 @@ mod tests {
         assert!(!said.is_empty(), "{line}");
         for name in said.split(", ") {
             assert!(names.contains(&name), "{name} in {line}");
+        }
+    }
+
+    /// A setting that does nothing is marked ▲ in a warning's colour, as
+    /// the row up top that says why marks it: not grey with its value.
+    #[test]
+    fn an_idle_settings_mark_is_a_warnings_colour() {
+        let t = Theme::new(true, true);
+        let mut c = trek_core::config::sample();
+        let s = &mut c.files[0].settings[0];
+        s.idle = Some(trek_core::config::Idle::NotNow);
+        for w in [120, 60] {
+            let line = row(&t, s, 0, None, None, w);
+            let mark = line.spans.iter().find(|x| x.content.contains('▲'));
+            let mark = mark.unwrap_or_else(|| panic!("{line}"));
+            assert_eq!(mark.style.fg, Some(t.warn), "{w}: {line}");
+            let up_top = idle_row(&t, s, w);
+            let theirs = up_top
+                .spans
+                .iter()
+                .find(|x| x.content.contains('▲'))
+                .unwrap();
+            assert_eq!(theirs.style.fg, mark.style.fg, "{w}");
         }
     }
 
