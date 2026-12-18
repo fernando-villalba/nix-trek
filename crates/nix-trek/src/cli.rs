@@ -4368,4 +4368,51 @@ mod tests {
             assert!(seen.contains(t), "no {t} root in the fixture");
         }
     }
+
+    /// A group's ■ is the state of what it keeps, from the engine's mask:
+    /// on `together` each group's, on `status` each kind's (one kind
+    /// green, several yellow, garbage red).
+    #[test]
+    fn every_group_mark_is_painted_as_its_state() {
+        let l = trek_core::fixture::loaded();
+        let p = Painter {
+            color: true,
+            truecolor: true,
+        };
+        let by_mask = |m: u8| match m.count_ones() {
+            0 => Token::Garbage,
+            1 => Token::Live,
+            _ => Token::Shared,
+        };
+        let sh = trek_core::sharing::sharing(&l.snapshot, &l.analysis);
+        let text = together(&l, &sh, &p, false);
+        // A line per group, in order; the legend's ■ is in its words.
+        let marks: Vec<&str> = text
+            .lines()
+            .filter(|t| t.contains('■') && !unpainted(t).contains("■ green"))
+            .collect();
+        assert_eq!(marks.len(), sh.groups.len(), "{text}");
+        let mut seen = std::collections::HashSet::new();
+        for (g, line) in sh.groups.iter().zip(&marks) {
+            let tok = by_mask(l.analysis.mask[g.biggest as usize]);
+            assert!(line.contains(&p.paint(tok, "■")), "want {tok:?}: {line:?}");
+            seen.insert(format!("{tok:?}"));
+        }
+        // The fixture's groups are all of several kinds.
+        assert!(!seen.is_empty(), "{text}");
+        // Status: each kind's own bucket green, shared yellow, garbage red.
+        let text = status(&l, &p, false);
+        for b in report::status(&l).breakdown.iter().filter(|b| b.bytes > 0) {
+            let tok = match b.bucket {
+                "only" => Token::Live,
+                "shared" => Token::Shared,
+                _ => Token::Garbage,
+            };
+            let line = text
+                .lines()
+                .find(|t| unpainted(t).contains(&format!("■ {}", b.label)))
+                .unwrap_or_else(|| panic!("{}: {text}", b.label));
+            assert!(line.contains(&p.paint(tok, "■")), "want {tok:?}: {line:?}");
+        }
+    }
 }
