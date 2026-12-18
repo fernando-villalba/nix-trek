@@ -124,6 +124,18 @@ pub struct Under {
 }
 
 impl Change {
+    /// Forgets what packages it doesn't list brought (`new_by`): those
+    /// rebuilt at the same version, or the generation's own. A generation
+    /// can rebuild thousands, and each is kept as long as the history.
+    pub fn keep_listed_only(&mut self) {
+        let listed: BTreeSet<&str> = (self.added.iter().chain(&self.removed))
+            .chain(self.updated.iter().map(|(n, _, _)| n))
+            .chain(self.under.iter().map(|u| &u.name))
+            .map(String::as_str)
+            .collect();
+        self.new_by.retain(|n, _| listed.contains(n.as_str()));
+    }
+
     pub fn packages_changed(&self) -> bool {
         !(self.added.is_empty() && self.removed.is_empty() && self.updated.is_empty())
     }
@@ -1458,6 +1470,8 @@ fn run_of(l: &Loaded, names: &PackageNames, run: &[Step]) -> Vec<Change> {
         if step.system && step.old != step.new {
             settings(l, &mut c, step.old, step.new);
         }
+        // Kept for every generation while the app is open: what it lists.
+        c.keep_listed_only();
         out.push(c);
         kept = Some(then.unwrap_or(now));
     }
@@ -2098,6 +2112,67 @@ mod tests {
             first.updated,
             [("app".into(), "via mesa 26.3.1".into(), "26.3.2".into())]
         );
+    }
+
+    /// The history keeps what each package brought only for the packages
+    /// a change lists: what one rebuilt at the same version brought is
+    /// forgotten, and what a listed one brought is what a fresh change
+    /// says.
+    #[test]
+    fn the_history_keeps_what_listed_packages_brought() {
+        let snap = Snapshot::from_raw(
+            vec![
+                raw('a', "nixos-system-1", &[('s', "system-path")]),
+                raw('b', "nixos-system-2", &[('p', "system-path")]),
+                raw('s', "system-path", &[('v', "vim-9.0"), ('z', "zlib-1.3")]),
+                raw('p', "system-path", &[('w', "vim-9.1"), ('y', "zlib-1.3")]),
+                raw('v', "vim-9.0", &[('z', "zlib-1.3")]),
+                raw('w', "vim-9.1", &[('y', "zlib-1.3")]),
+                raw('z', "zlib-1.3", &[]),
+                raw('y', "zlib-1.3", &[]),
+            ],
+            &[],
+        );
+        let root = |n: u32, c: char, t: &str| {
+            classify(
+                &format!("/nix/var/nix/profiles/system-{n}-link"),
+                format!("/nix/store/{}", name(c, t)),
+                &Context::default(),
+            )
+        };
+        let l = Loaded::from_parts(
+            snap,
+            vec![
+                root(1, 'a', "nixos-system-1"),
+                root(2, 'b', "nixos-system-2"),
+            ],
+            crate::fixture::system(),
+        );
+        let h = history(&l);
+        let g = &h[0].generations;
+        let kept = g[0].change.as_ref().unwrap();
+        assert_eq!(kept.updated, [("vim".into(), "9.0".into(), "9.1".into())]);
+        assert_eq!(kept.rebuilt, 1, "{kept:?}");
+        let names = PackageNames::new(&l.snapshot);
+        let target = |g: &Generation| l.analysis.holders[g.holder].target;
+        let mut marks = Marks::new(l.snapshot.len());
+        let fresh = change(
+            &l.snapshot,
+            &mut marks,
+            &names,
+            target(&g[1]),
+            target(&g[0]),
+            false,
+        );
+        // A fresh change knows what the rebuilt zlib brought; the history
+        // has forgotten it, and nothing else.
+        assert!(fresh.new_by.contains_key("zlib"), "{fresh:?}");
+        assert_eq!(kept.new_by.get("zlib"), None);
+        assert_eq!(kept.new_by.get("vim"), fresh.new_by.get("vim"));
+        assert!(kept.new_by.contains_key("vim"));
+        let mut forgot = fresh.clone();
+        forgot.keep_listed_only();
+        assert_eq!(*kept, forgot);
     }
 
     #[test]
