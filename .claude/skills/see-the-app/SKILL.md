@@ -36,6 +36,9 @@ terminal without true colour does (shades computed from RGB fall back to
 the plain colour there), and `--colors none` as with `NO_COLOR` (bold and
 reverse only, so two parts that differ only by colour become one). People
 use all three; a change that only works in true colour isn't done.
+In `none` the picture has bold, dim and reverse, as a terminal shows the
+app without colour: look that the selected row stands out there (before
+2026-12-18 these pictures were plain text and hid it).
 
 **Before and after.** For a visible change, take the same shots of the
 code before it, so the user (and you) can compare: a worktree at `HEAD`
@@ -115,6 +118,16 @@ If the user sent a screenshot, reproduce it at their size first, then
 compare after the change.
 
 ## Gotchas
+
+- From a git worktree, `shots.sh` builds with the main checkout's dev
+  shell (the worktree's `.git` names a Mac path the VM can't open) into
+  `~/.cache/nix-trek/target-<worktree>` in the VM, so worktrees don't
+  swap binaries; remove that folder when the worktree goes. By hand,
+  `scripts/vm.sh` alone fails there with "opening Git repository".
+- Many pictures: one VM call per size is slow (about 2 s a run, a
+  config read each). For a sweep of every page, loop over pages and
+  sizes inside one `scripts/vm.sh --no-shell bash -c '…'` and write
+  under the repo, then make PNGs only of what looks wrong.
 
 - The VM can't write to the Mac's temp or scratch folders: write under the
   repo (it's shared) and move the files out, as `shots.sh` does.

@@ -55,9 +55,20 @@ if [ -n "$here" ]; then
     env $env NIX_TREK_SNAPSHOT="$s" NIX_TREK_KEYS="$keys" "$bin" > "$tmp/$s.ansi"
   done
 else
-  scripts/vm.sh cargo build --release --quiet
+  # A worktree's .git names a path on the Mac the VM can't open, so its
+  # dev shell comes from the main checkout; and it builds to a target of
+  # its own, so worktrees taking pictures at once don't swap binaries.
+  main=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
+  if [ "$main" != "$PWD" ]; then
+    target='$HOME/.cache/nix-trek/target-'"$(basename "$PWD")"
+    scripts/vm.sh --no-shell bash -c "cd /mnt/mac$main && nix develop --quiet \
+      --command bash -c 'cd /mnt/mac$PWD && CARGO_TARGET_DIR=$target cargo build --release --quiet'"
+  else
+    target='${CARGO_TARGET_DIR:-$HOME/.cache/nix-trek/target}'
+    scripts/vm.sh cargo build --release --quiet
+  fi
   scripts/vm.sh --no-shell bash -c '
-    bin="${CARGO_TARGET_DIR:-$HOME/.cache/nix-trek/target}/release/nix-trek"
+    bin="'"$target"'/release/nix-trek"
     for s in '"$sizes"'; do
       NIX_TREK_SNAPSHOT="$s" NIX_TREK_KEYS="'"$keys"'" "$bin" > '"$tmp"'/$s.txt
       env '"$env"' NIX_TREK_SNAPSHOT="$s" NIX_TREK_KEYS="'"$keys"'" "$bin" > '"$tmp"'/$s.ansi
