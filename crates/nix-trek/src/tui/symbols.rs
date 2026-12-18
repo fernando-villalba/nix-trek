@@ -149,3 +149,42 @@ fn a_garbage_paths_why_page_marks_it_red() {
         }
     }
 }
+
+/// On the generations page a generation is a `◉`, blue for the one in
+/// use: its card's heading draws it the same, not as the root it also is.
+#[test]
+fn a_generations_card_draws_it_as_its_row_does() {
+    let t = Theme::new(true, true);
+    let mut a = app_with(trek_core::fixture::loaded());
+    press(&mut a, KeyCode::Char('3'));
+    let gens: Vec<usize> = (a.level().rows.iter().enumerate())
+        .filter(|(_, r)| matches!(r, app::Row::Gen(_)))
+        .map(|(i, _)| i)
+        .collect();
+    assert!(gens.len() > 1, "{:?}", a.level().rows);
+    let mut colours = vec![];
+    for i in gens {
+        a.move_to(i);
+        let all = marks(&mut a, 137, 41);
+        assert!(!all.iter().any(|m| m.glyph == '◆'), "{all:?}");
+        let dots = all.iter().filter(|m| m.glyph == '◉').count();
+        // Each in the list, and the selected one in its card.
+        assert!(dots > 2, "{all:?}");
+        let Some(app::Row::Gen(g)) = a.selected_row().cloned() else {
+            panic!()
+        };
+        let current = a.history[g.profile].generations[g.index].current;
+        let want = if current { t.current } else { t.muted };
+        // The card names it in words; the list by its number.
+        let card = all
+            .iter()
+            .find(|m| m.glyph == '◉' && m.words.contains("generation"));
+        let card = card.unwrap_or_else(|| panic!("{all:?}"));
+        assert_eq!(card.fg, want, "{all:?}");
+        colours.push(card.fg);
+    }
+    assert!(
+        colours.contains(&t.current) && colours.contains(&t.muted),
+        "{colours:?}"
+    );
+}

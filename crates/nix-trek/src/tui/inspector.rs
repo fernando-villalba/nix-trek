@@ -448,6 +448,17 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
             });
             let (made, gap) = this.unwrap_or_default();
             let mut card = holder_card(&t, d, *i, made, gap, w);
+            // A generation's row draws it as a generation: so does its card.
+            if let Some(Row::Gen(g)) = &row
+                && let Some(it) = app
+                    .history
+                    .get(g.profile)
+                    .and_then(|p| p.generations.get(g.index))
+                && let Some(mark) = card.first_mut().and_then(|c| c.line.spans.first_mut())
+            {
+                let (dot, style) = super::rows::gen_mark(&t, it);
+                *mark = Span::styled(format!("{dot} "), style);
+            }
             if app.level().view == View::Cleanup
                 && let Some(Row::Gen(g)) = &row
                 && let Some(c) = app.choice(g)

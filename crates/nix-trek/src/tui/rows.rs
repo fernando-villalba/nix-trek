@@ -1062,6 +1062,15 @@ fn garbage_row<'a>(cx: &RowCtx<'a>) -> Line<'a> {
     )
 }
 
+/// A generation's mark: `◉`, blue for the one its profile points to, grey
+/// for the others. Its row and its card draw it alike.
+pub(super) fn gen_mark(t: &Theme, it: &trek_core::history::Generation) -> (&'static str, Style) {
+    match it.current {
+        true => ("◉", t.current()),
+        false => ("◉", t.muted()),
+    }
+}
+
 fn generation_row<'a>(cx: &RowCtx<'a>, g: &GenRow) -> Line<'a> {
     let RowCtx { t, d, w, .. } = *cx;
     let a = &d.analysis;
@@ -1074,11 +1083,7 @@ fn generation_row<'a>(cx: &RowCtx<'a>, g: &GenRow) -> Line<'a> {
         return Line::default();
     };
     let h = &a.holders[g.holder];
-    let (dot, style) = if it.current {
-        ("◉", t.current())
-    } else {
-        ("◉", t.muted())
-    };
+    let (dot, style) = gen_mark(t, it);
     let (made, deps) = gen_columns(w);
     let frees = trek_core::history::frees_alone(d, it);
     let mut right = vec![(Span::raw(bytes(frees)), 11)];
