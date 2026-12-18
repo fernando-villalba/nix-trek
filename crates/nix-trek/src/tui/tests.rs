@@ -838,8 +838,7 @@ fn your_missing_profile_is_said_where_profiles_are_listed() {
             "{tab:?}: {s}"
         );
     }
-    // And home's installed panel, which was left out (a lane that owned
-    // home.rs was meant to add it, and didn't).
+    // And home's installed panel.
     let mut l =
         trek_core::fixture::with_root_at("/nix/var/nix/profiles/per-user/root/profile-1-link");
     l.ctx.home = Some("/homes/bob".into());
@@ -858,9 +857,8 @@ fn your_missing_profile_is_said_where_profiles_are_listed() {
 }
 
 /// The README: "the key bar shows only the keys that work on the selected
-/// row", so at the widest size it shows every one of them. `s` used to
-/// go on generations, and on installed `d` and `o` (and `s` once
-/// something was marked), to a cap of ten keys.
+/// row", so at the widest size it shows every one of them, with no cap on
+/// how many.
 #[test]
 fn the_widest_key_bar_shows_every_key_that_works() {
     let check = |a: &App, what: &str| {
@@ -5938,8 +5936,8 @@ mod odd_stores {
 
 /// The generations page's timeline takes its numbers from the engine
 /// (each closure's size, and what each change brought): the same as
-/// walking every generation's closure, which it did on each move of the
-/// cursor, and which is kept here as its oracle.
+/// walking every generation's closure, too slow for each move of the
+/// cursor, and kept here as its oracle.
 #[test]
 fn the_timeline_says_what_walking_every_closure_says() {
     use std::collections::HashSet;
@@ -5996,7 +5994,7 @@ fn the_timeline_says_what_walking_every_closure_says() {
 
 /// A snapshot with NO_COLOR draws what a terminal shows then: no colours,
 /// but bold, dim and the reversed selection, which is all that tells the
-/// selected row apart. It used to write no codes at all.
+/// selected row apart.
 #[test]
 fn a_snapshot_without_colour_keeps_bold_and_reverse() {
     assert_eq!(snapshot_modes(Some("1"), true), (true, false, false));
@@ -6276,8 +6274,8 @@ fn without_colour_biggest_paths_say_their_state_by_the_maps_fills() {
 }
 
 /// A profile's first generation is "first" in the list and says, in its
-/// card, that everything in it is new: its bar is all new (2026-12-18:
-/// "oldest" there read against the bar).
+/// card, that everything in it is new: its bar is all new, which
+/// "oldest" would read against.
 #[test]
 fn the_first_generation_says_everything_in_it_is_new() {
     let mut a = app();
@@ -6380,7 +6378,7 @@ fn a_panel_gives_hashes_only_to_its_own_twins() {
 
 #[test]
 fn the_commands_box_keeps_its_size_while_moving_through_it() {
-    // It took the selected command's height, so ↑↓ made it jump.
+    // Not the selected command's height, or ↑↓ would make it jump.
     let span = |s: &str| {
         let lines: Vec<&str> = s.lines().collect();
         let top = lines.iter().position(|l| l.contains("the Nix commands"));
