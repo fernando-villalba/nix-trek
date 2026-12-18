@@ -2206,10 +2206,7 @@ pub fn together(l: &Loaded, sh: &Sharing, p: &Painter, plain: bool) -> String {
     let mut o = String::new();
     // Shared, as everywhere: kept by two or more kinds of root. A group of
     // one kind's roots (several system generations) is kept, not shared.
-    let state = |g: &trek_core::sharing::Group| match report::shared_by_kinds(l, g) {
-        true => "shared",
-        false => "kept",
-    };
+    let state = |g: &trek_core::sharing::Group| report::group_state(l, g);
     if plain {
         for (i, g) in sh.groups.iter().enumerate() {
             let _ = writeln!(
@@ -2246,7 +2243,7 @@ pub fn together(l: &Loaded, sh: &Sharing, p: &Painter, plain: bool) -> String {
             p.paint(
                 Token::Muted,
                 format!(
-                    "{}  {}    kept by · its biggest path",
+                    "{}  {}    state   kept by · its biggest path",
                     rpad("size", 9),
                     rpad("paths", 7)
                 )
@@ -2254,7 +2251,8 @@ pub fn together(l: &Loaded, sh: &Sharing, p: &Painter, plain: bool) -> String {
         );
     }
     // Every group, named by who keeps it, as the app does; its biggest
-    // path after. Its square in its state's colour.
+    // path after. Its square in its state's colour, and the state in a
+    // word, so it reads without colour too.
     for (i, g) in sh.groups.iter().enumerate() {
         let colour = match state(g) {
             "shared" => Token::Shared,
@@ -2262,10 +2260,11 @@ pub fn together(l: &Loaded, sh: &Sharing, p: &Painter, plain: bool) -> String {
         };
         let _ = writeln!(
             o,
-            "{}  {}  {} {}  {}",
+            "{}  {}  {} {}  {}  {}",
             rpad(&bytes(g.bytes), 9),
             rpad(&count(g.paths as u64), 7),
             p.paint(colour, "■"),
+            p.paint(colour, format!("{:<6}", state(g))),
             report::describe_group(l, sh, i),
             p.paint(Token::Muted, format!("· {}", report::group_name(l, g)))
         );
@@ -2276,9 +2275,11 @@ pub fn together(l: &Loaded, sh: &Sharing, p: &Painter, plain: bool) -> String {
         "{}",
         p.paint(
             Token::Muted,
-            "Each group is kept by exactly those roots: removing all of them, and nothing else, frees it\n\
-             (once any running programs among them exit). ■ green: one kind of root keeps it; yellow: several kinds,\n\
-             as status counts shared."
+            format!(
+                "Each group is kept by exactly those roots: removing all of them, and nothing else, frees it\n\
+                 (once any running programs among them exit). {}",
+                report::GROUP_STATES
+            )
         )
     );
     for c in report::together_commands() {
@@ -4338,11 +4339,8 @@ mod tests {
         };
         let sh = trek_core::sharing::sharing(&l.snapshot, &l.analysis);
         let text = together(&l, &sh, &p, false);
-        // A line per group, in order; the legend's ■ is in its words.
-        let marks: Vec<&str> = text
-            .lines()
-            .filter(|t| t.contains('■') && !unpainted(t).contains("■ green"))
-            .collect();
+        // A line per group, in order.
+        let marks: Vec<&str> = text.lines().filter(|t| t.contains('■')).collect();
         assert_eq!(marks.len(), sh.groups.len(), "{text}");
         let mut seen = std::collections::HashSet::new();
         for (g, line) in sh.groups.iter().zip(&marks) {
@@ -4366,6 +4364,30 @@ mod tests {
                 .unwrap_or_else(|| panic!("{}: {text}", b.label));
             assert!(line.contains(&p.paint(tok, "■")), "want {tok:?}: {line:?}");
         }
+    }
+
+    /// Without colour, `together` still says each group's state, in the
+    /// engine's word, and never points at a colour that isn't there.
+    #[test]
+    fn together_names_each_state_without_colour() {
+        let l = trek_core::fixture::loaded();
+        let p = Painter {
+            color: false,
+            truecolor: false,
+        };
+        let sh = trek_core::sharing::sharing(&l.snapshot, &l.analysis);
+        let text = together(&l, &sh, &p, false);
+        let words: Vec<&str> = text.split(|c: char| !c.is_alphabetic()).collect();
+        for colour in ["green", "yellow", "red"] {
+            assert!(!words.contains(&colour), "{colour} in: {text}");
+        }
+        let lines: Vec<&str> = text.lines().filter(|t| t.contains('■')).collect();
+        assert_eq!(lines.len(), sh.groups.len(), "{text}");
+        for (g, line) in sh.groups.iter().zip(&lines) {
+            let want = format!("■ {:<6}", report::group_state(&l, g));
+            assert!(line.contains(&want), "want {want:?}: {line:?}");
+        }
+        assert!(text.contains(report::GROUP_STATES), "{text}");
     }
 
     /// `roots` says in its text the Nix commands its JSON carries.

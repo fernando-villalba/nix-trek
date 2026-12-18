@@ -1744,6 +1744,20 @@ pub fn shared_by_kinds(l: &Loaded, g: &crate::sharing::Group) -> bool {
     l.analysis.mask[g.biggest as usize].count_ones() > 1
 }
 
+/// A sharing group's state in a word, for wherever colour can't say it:
+/// "shared" when two or more kinds of root keep it (as `status` counts
+/// shared), else "kept".
+pub fn group_state(l: &Loaded, g: &crate::sharing::Group) -> &'static str {
+    match shared_by_kinds(l, g) {
+        true => "shared",
+        false => "kept",
+    }
+}
+
+/// What `together`'s states mean, in words alone: said under the list.
+pub const GROUP_STATES: &str =
+    "kept: one kind of root keeps it; shared: several kinds, as status counts shared.";
+
 pub fn shared_doc(l: &Loaded, s: &crate::sharing::Sharing) -> SharedDoc {
     SharedDoc {
         schema: SCHEMA,

@@ -1367,7 +1367,10 @@ than the treemap's named boxes. The needs page keeps the treemap.
 An audit found the commands behind the app; brought in step, all at once:
 `shared` (now `together`) is "KEPT TOGETHER, BY WHICH ROOTS", every group, each coloured by
 its state (green: one kind of root; yellow: several, as `status` counts
-shared), with `shared_by_kinds` and `kept_together_bytes` in its JSON;
+shared) and named beside its ■ in a word, "kept" or "shared", as its
+piped lines say it, so it reads without colour (2026-12-18: the words under
+it said "green" and "yellow" even with colour off); `shared_by_kinds` and
+`kept_together_bytes` in its JSON;
 `roots` gives running programs' total and splits them as the app does,
 lists every root, and says "with others"; `why`, `impact` and `needs` list
 everything rather than "… and N more"; `impact` says what a path is, when
