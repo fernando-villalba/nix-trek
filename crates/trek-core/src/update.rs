@@ -764,7 +764,10 @@ fn releases_after(channel: &str) -> Vec<String> {
     let Some((year, month)) = version.split_once('.') else {
         return vec![];
     };
-    let (Ok(mut year), "05" | "11") = (year.parse::<u32>(), month) else {
+    // Two digits: `nixos-25.11`. Any other year is no release (and one as
+    // big as can be has no next).
+    let year = year.parse::<u32>().ok().filter(|y| *y < 100);
+    let (Some(mut year), "05" | "11") = (year, month) else {
         return vec![];
     };
     let mut month = month;
@@ -2478,5 +2481,93 @@ mod tests {
         assert_eq!(days_from("20000301"), Some(11_017));
         assert_eq!(days_from("20251201"), Some(20_423));
         assert_eq!(days_from("20251301"), None);
+    }
+
+    /// A channel of a year that isn't two digits is no release: the one
+    /// as big as a year can be had a next that overflowed.
+    #[test]
+    fn a_channel_with_a_huge_year_has_no_next() {
+        assert!(releases_after("nixos-4294967295.11").is_empty());
+        assert_eq!(unstable("nixos-4294967295.11"), None);
+        assert_eq!(
+            releases_after("nixos-25.11")[..2],
+            ["nixos-26.05", "nixos-26.11"]
+        );
+    }
+
+    /// What flake.locks, channel lists and versions say, made up and
+    /// damaged: each read gives an answer or none, never a panic, and
+    /// what is shown of it prints as text.
+    #[test]
+    fn fuzzed_sources_read_safely() {
+        use crate::fuzz::{Rng, safe_to_print};
+        let lock = r#"{"root": "root", "version": 7, "nodes": {
+            "root": {"inputs": {"nixpkgs": "nixpkgs", "other": ["nixpkgs"], "x": "x"}},
+            "nixpkgs": {"original": {"type": "github", "owner": "NixOS", "repo": "nixpkgs", "ref": "nixos-25.11"},
+                "locked": {"owner": "NixOS", "repo": "nixpkgs", "rev": "abcdef1234567", "lastModified": 1782847189}},
+            "x": {"original": {"type": "git", "url": "https://github.com/nixos/nixpkgs.git", "shallow": true},
+                "locked": {"rev": "1234567", "narHash": "sha256-x"}}
+        }}"#;
+        let pieces = [
+            "{",
+            "}",
+            "[",
+            "]",
+            ":",
+            ",",
+            "\"",
+            "\"nixpkgs\"",
+            "\"ref\"",
+            "\"type\"",
+            "\"tarball\"",
+            "\"indirect\"",
+            "\"nixos-4294967295.11\"",
+            "\"url\"",
+            "channels.nixos.org/",
+        ];
+        let mut rng = Rng::new(61);
+        for _ in 0..20_000 {
+            let a = match rng.below(3) {
+                0 => rng.text(&pieces, 30),
+                _ => rng.mutate(lock, &pieces),
+            };
+            let running = rng.text(&["abcdef", "1234567"], 3);
+            match from_lock(&a, Some(&running)) {
+                Ok(s) => {
+                    let mut said: Vec<&String> = s.channel.iter().chain(&s.revision).collect();
+                    said.extend(s.input.iter().flat_map(|i| [&i.name, &i.url]));
+                    said.extend(&s.of_several);
+                    assert!(said.iter().all(|t| safe_to_print(t)), "{a:?}: {said:?}");
+                    if let Some(c) = &s.channel {
+                        let _ = (releases_after(c), unstable(c), ended(c, Some(1), rng.u64()));
+                    }
+                }
+                Err(e) => assert!(safe_to_print(&e), "{a:?}: {e:?}"),
+            }
+            let _ = moved(&a, &rng.mutate(lock, &pieces));
+            let v = rng.text(&[".", "25", "11", "05pre", "b6018f87da91", "4294967295"], 6);
+            let (channel, _) = from_version(&v);
+            if let Some(c) = channel {
+                let _ = (releases_after(&c), unstable(&c));
+            }
+            let list = rng.text(
+                &["https://nixos.org/channels/", "nixos-25.11", " nixos", "\n"],
+                8,
+            );
+            let _ = followed(&list);
+            let c = rng.text(
+                &[
+                    "nixos-",
+                    "nixpkgs-",
+                    "25",
+                    ".11",
+                    ".05",
+                    "-small",
+                    "4294967295",
+                ],
+                5,
+            );
+            let _ = (releases_after(&c), unstable(&c));
+        }
     }
 }
