@@ -99,6 +99,14 @@ holds temporary roots that gc keeps and nix-trek can't read. A mismatch
 of one `-source` path while Nix is busy is that, not a bug: rerun that
 test alone, then the whole check.
 
+**A test that fails sometimes is a bug until measured.** Not "load", not
+"flaky": before rerunning, time or trace the part that fails and compare
+it with its neighbours. `a_long_description_is_made_plain_at_once` failed
+for three agents and then CI, each time put down to a busy machine; timed,
+one input took 1.24 s where the others took 30-60 ms, a real 25-fold
+slowdown (64d303e). The live-store race above is the one known exception,
+and it shows itself by naming the path it differs by.
+
 ## 4. Main, or a branch first
 
 - **Small, invisible or clearly asked-for changes** go straight to `main`.

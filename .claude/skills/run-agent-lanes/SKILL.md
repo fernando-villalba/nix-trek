@@ -33,9 +33,13 @@ A split that worked for the first wave:
 | docs | README, CONTRIBUTING, CLAUDE.md, docs/json.md, DESIGN.md (facts only), skills, scripts, CI, flake.nix |
 
 Tell every lane that isn't docs: **don't edit the docs**; report what they
-need (`docs_needed`). And: **don't fix across lanes**; report duplication
-that spans files you don't own (`cross_file`). The second wave is made of
-those reports, grouped again by files (names and cutting; engine logic
+need (`docs_needed`). And: **don't refactor across lanes**; report
+duplication that spans files you don't own (`cross_file`). But **an item a
+lane is given is the lane's in every face**: when one face of it lives in
+another lane's file, the lane makes that edit anyway, small, and says so
+in its commit; the merge takes care of the overlap. Never "left to the lane
+that owns it": UX 26's line on home was, the other lane never knew, and it
+shipped missing (2026-12-18). The second wave is made of those reports, grouped again by files (names and cutting; engine logic
 out of the faces; gc and speed; infrastructure; docs).
 
 ## 2. What every lane is told
@@ -56,6 +60,9 @@ workflows for a full one). The parts that mattered:
 - **Safety:** never write to the store, no gc, delete, rebuild or sudo,
   no `scripts/vm.sh` or `scripts/check.sh` (lanes share the VM and the
   machine).
+- **A test that fails sometimes is a finding**, reported with its
+  timings or trace, never "noise" or "load" (see land-a-change, "A test
+  that fails sometimes").
 - **`export CARGO_BUILD_JOBS=2`**: ten lanes building at full speed on a
   12-core, 16 GB Mac thrash it.
 - **Every commit passes on its own** (fmt, clippy `-D warnings`, test), is
@@ -79,7 +86,8 @@ user.
 After a wave, give **one fresh agent** the range (`git log A..main`) and
 ask it to flag, not fix: wrong fixes, untested ones, visible changes that
 aren't fixes, JSON or piped changes, faces disagreeing, risky code, bad
-commit messages, and (after hand-merges) whether both sides' intent
+commit messages, a face of a change left undone ("left to …"), and
+(after hand-merges) whether both sides' intent
 survived, each flag with how far it got (as above). Read-only. Its flags become a handful of follow-up commits; in
 three waves none needed a revert. Never revert a whole batch for one bad
 commit: fix that one.
@@ -103,6 +111,18 @@ done
   functions by name.
 - `git cherry` matches commits by patch: a commit you resolved by hand
   looks new to it. Pick by position (`rev-list A..B`) instead.
+- **Read every lane's left-overs before the wave counts as merged**: its
+  `cross_file`, `docs_needed` and anything it skipped, and what its
+  commits say they didn't do:
+
+  ```sh
+  git log --format='%h %s%n%b' <base>..<lane> |
+    grep -inE 'left to|left alone|not done|skipped|set aside|later|flaky|for now'
+  ```
+
+  Each one is done now, goes into the next wave, or goes to the user by
+  name. A wave with a left-over nobody read isn't merged: it is how a
+  face of an approved change shipped missing.
 - After each wave: fmt, clippy, every test, then the full
   `scripts/check.sh`.
 
