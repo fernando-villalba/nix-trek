@@ -340,18 +340,23 @@ pub fn package(name: &str) -> (String, String) {
     // A terminal's description, which NixOS installs for terminals you
     // don't have: having it isn't having the terminal.
     if let Some(s) = name.strip_suffix("-terminfo") {
-        let (n, v) = package(s);
+        let (n, v) = outputs_aside(s);
         if !v.is_empty() {
             return (format!("{n} terminfo"), v);
         }
     }
+    outputs_aside(name)
+}
+
+/// `package`, but for a terminal's description.
+fn outputs_aside(name: &str) -> (String, String) {
     let mut name = name;
-    // Only after a version: `nix-info` is a package.
-    let versioned = |s: &str| {
-        s.split('-')
-            .skip(1)
-            .any(|p| p.starts_with(|c: char| c.is_ascii_digit()))
-    };
+    // Only after a version: `nix-info` is a package. The first dash before
+    // a digit is found once; a name cut short has a version while it's in.
+    let b = name.as_bytes();
+    let first_version =
+        (0..b.len()).find(|&i| b[i] == b'-' && b.get(i + 1).is_some_and(u8::is_ascii_digit));
+    let versioned = |s: &str| first_version.is_some_and(|i| i + 1 < s.len());
     while let Some(s) = WHOLE
         .iter()
         .chain(&PARTS)
@@ -2451,5 +2456,72 @@ mod tests {
         }
         // It said something: the stores differ where it matters.
         assert!(said > 1000, "{said}");
+    }
+
+    /// Versions of every shape order as Nix's do: each pair one way only,
+    /// and three in a row in a line, or sorting them could panic.
+    #[test]
+    fn fuzzed_versions_are_in_one_order() {
+        use std::cmp::Ordering::*;
+        let mut rng = crate::fuzz::Rng::new(21);
+        let pieces = [
+            "1", "2", "10", "01", "0", ".", "-", "pre", "rc", "a", "b", "", "pre1",
+        ];
+        let mut all: Vec<String> = Vec::new();
+        for _ in 0..20_000 {
+            let [a, b, c] = [(); 3].map(|_| rng.text(&pieces, 6));
+            assert_eq!(compare_versions(&a, &a), Equal, "{a:?}");
+            let (ab, bc, ac) = (
+                compare_versions(&a, &b),
+                compare_versions(&b, &c),
+                compare_versions(&a, &c),
+            );
+            assert_eq!(ab, compare_versions(&b, &a).reverse(), "{a:?} {b:?}");
+            if ab != Greater && bc != Greater {
+                assert_ne!(ac, Greater, "{a:?} {b:?} {c:?}");
+            }
+            if ab == Equal && bc == Equal {
+                assert_eq!(ac, Equal, "{a:?} {b:?} {c:?}");
+            }
+            all.push(a);
+        }
+        for list in all.chunks(50) {
+            let _ = versions_list(list.iter().map(String::as_str));
+        }
+    }
+
+    /// Names of every shape split into a package and its version: no
+    /// panic, both are pieces of the name, and long ones take no time.
+    #[test]
+    fn fuzzed_names_split_into_package_and_version() {
+        let mut rng = crate::fuzz::Rng::new(22);
+        let pieces = [
+            "-",
+            "1",
+            ".2",
+            "-man",
+            "-dev",
+            "-lib",
+            "-terminfo",
+            "-bin",
+            "hello",
+            "rc1",
+        ];
+        for _ in 0..30_000 {
+            let name = rng.text(&pieces, 12);
+            let (n, v) = package(&name);
+            assert!(
+                n.len() + v.len() <= name.len() + " terminfo".len(),
+                "{name:?}"
+            );
+            let others = not_manuals([name.as_str(), "x-1-man"].into_iter());
+            let _ = package_with(&name, &others);
+        }
+        let long = "a-1".to_string() + &"-terminfo".repeat(20_000);
+        crate::fuzz::within(2, "a long name", || package(&long));
+        let long = "a-1".to_string() + &"-lib".repeat(20_000);
+        crate::fuzz::within(2, "a long name", || package(&long));
+        let long = "-".repeat(100_000) + "1";
+        crate::fuzz::within(2, "a long name", || package(&long));
     }
 }
