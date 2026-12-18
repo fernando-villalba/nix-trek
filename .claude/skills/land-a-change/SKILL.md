@@ -78,6 +78,14 @@ Before every commit, the full run, with its exit status read on its own:
 scripts/check.sh > /tmp/check.txt 2>&1; echo "exit $?"; tail -3 /tmp/check.txt
 ```
 
+`--quick` leaves out the sandboxed `nix build`, which builds only
+`Cargo.toml`, `Cargo.lock` and `crates/` (flake.nix keeps the docs out).
+A test that reads a file outside `crates/` (`include_str!` of DESIGN.md,
+say) passes `cargo test` and `--quick`, and breaks that build and CI: it
+happened, 2026-12-18. Read such a file at run time and skip where it
+isn't there, and run the full check, not `--quick`, before pushing a new
+test.
+
 Never judge it by grepping its output for "FAILED": a compile error in a
 test prints no such word, and a pipe hides the exit status. It takes a few
 minutes (it runs the live-store tests here and in the dev VM), so run it in
