@@ -836,6 +836,11 @@ definition of `environment.systemPackages`, the file it is in.
 | the links your builds and dev shells left (`result`, `.direnv`) | go if you tick them, or with `--links` |
 | other people's profiles, or any whose current generation can't be seen | not listed |
 
+`nix-trek cleanup` without `--older-than` says how many older generations
+could go too, and the flag that takes them: `--older-than 30d` only when
+one may be that old, else `0d` (2026-12-18: on a week-old machine it
+offered a 30 days that would take nothing).
+
 - **Sizes go on groups of generations** (2026-12-11), not on each one. It
   first said what each frees alone, which was true and misleading: on a
   real laptop seven rows added up to 420 MiB and freed 12.5 GiB together,

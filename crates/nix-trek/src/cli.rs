@@ -1791,10 +1791,22 @@ pub fn cleanup(
         left.filter(|g| g.kept.is_none() && !g.selected && g.older == older)
             .count() as u64
     };
+    // 30 days only when one may be that old: else that flag takes nothing.
+    let month_old = doc.generations.iter().any(|g| {
+        g.kept.is_none()
+            && !g.selected
+            && g.older
+            && g.created
+                .is_none_or(|c| doc.generated_at.saturating_sub(c) > 30 * 86_400)
+    });
     let more = match (left(true), older_than) {
         (0, _) => None,
-        (n, None) => Some(format!(
+        (n, None) if month_old => Some(format!(
             "{} could go too: add --older-than 30d (or 0d for every older one).",
+            plural(n, "older generation", "older generations")
+        )),
+        (n, None) => Some(format!(
+            "{} could go too: add --older-than 0d (none is 30 days old).",
             plural(n, "older generation", "older generations")
         )),
         (n, Some(_)) => Some(format!(
@@ -3017,6 +3029,24 @@ mod tests {
             s.contains("2 older generations could go too: --older-than 0d"),
             "{s}"
         );
+        // None a month old (the dev VM's, made a week before): 30 days
+        // would take nothing, so it isn't offered.
+        let week = |g: u32| report::CleanupGeneration {
+            created: Some(1_000_000 - 7 * 86_400),
+            ..generation(g, true, false)
+        };
+        let recent = report::CleanupDoc {
+            generated_at: 1_000_000,
+            ..doc(vec![week(1), week(2), generation(5, false, false)])
+        };
+        let s = cleanup(&recent, None, false, &p, false);
+        assert!(
+            s.contains(
+                "2 older generations could go too: add --older-than 0d (none is 30 days old)."
+            ),
+            "{s}"
+        );
+        assert!(!s.contains("30d"), "{s}");
         // Every older one going: newer ones never do by a flag.
         let d = doc(vec![
             generation(1, true, true),
