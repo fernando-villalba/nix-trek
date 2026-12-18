@@ -315,3 +315,15 @@ fn each_shape_keeps_to_its_meanings_colours() {
         assert!(seen.contains(&want), "{want:?} not reached: {seen:?}");
     }
 }
+
+/// Each colour of the legend its own, so none can be read as another: in a
+/// terminal of 256 colours too, where each is the palette's nearest.
+#[test]
+fn the_legends_colours_stay_apart_in_256_colours() {
+    for truecolor in [true, false] {
+        let colours = help::colours(&Theme::new(true, truecolor));
+        let distinct: std::collections::BTreeSet<String> =
+            colours.iter().map(|c| format!("{:?}", c.1)).collect();
+        assert_eq!(distinct.len(), colours.len(), "truecolor: {truecolor}");
+    }
+}
