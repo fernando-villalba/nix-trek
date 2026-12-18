@@ -2275,7 +2275,11 @@ Your choice; it works. nix-trek doesn't refuse, but:
 
 - the status bar says **running as root**, all the time;
 - it writes no cache or config files while root (so nothing in your home
-  folder ends up owned by root);
+  folder ends up owned by root). The one folder a preview needs (for a
+  flake's updated lock file, and the Git setting that lets Nix read a
+  repo someone else owns) is made only in a folder root owns: with sudo
+  keeping your `$HOME`, not at all (2026-12-18: it was made there, owned
+  by root, and nix-trek could keep nothing for you after);
 - destructive actions still ask for confirmation, as always.
 
 ### What anyone made is read with care (2026-12-18)

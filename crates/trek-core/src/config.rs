@@ -750,10 +750,22 @@ pub(crate) fn fnv(s: &str) -> u64 {
 pub(crate) fn kept_dir() -> Option<PathBuf> {
     use std::os::unix::fs::MetadataExt;
     let dir = crate::installed::cache_dir()?;
-    let _ = std::fs::create_dir_all(&dir);
+    if may_make(&dir) {
+        let _ = std::fs::create_dir_all(&dir);
+    }
     let m = std::fs::symlink_metadata(&dir).ok()?;
     let mine = m.is_dir() && crate::system::is_mine(&m) && m.mode() & 0o022 == 0;
     mine.then_some(dir)
+}
+
+/// Whether `dir` may be made: the folder it would go in is yours. As root
+/// under sudo, `$HOME` can still be yours, and a folder root made in it
+/// would be one you could never write to again (nix-trek would keep
+/// nothing for you from then on).
+fn may_make(dir: &Path) -> bool {
+    dir.ancestors()
+        .find(|a| std::fs::metadata(a).is_ok())
+        .is_some_and(crate::system::owns)
 }
 
 /// Where it's kept: one file a config, readable by you only. It holds
@@ -1309,6 +1321,21 @@ pub fn sample() -> YourConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn its_folder_is_made_only_in_one_of_yours() {
+        let dir = crate::fixture::scratch("may-make");
+        std::fs::create_dir_all(&dir).unwrap();
+        // Yours: made, however deep.
+        assert!(may_make(&dir.join("a/b/nix-trek")));
+        // In one that isn't (/ is root's): not, as a user. As root, a
+        // folder of root's is its own.
+        assert_eq!(
+            may_make(Path::new("/nix-trek-never-there/nix-trek")),
+            crate::system::owns("/")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn values_fit_on_a_line() {
