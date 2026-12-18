@@ -147,6 +147,9 @@ const ALL: usize = usize::MAX;
 /// A page's rows, and how many there are when that isn't all of them.
 pub(super) type Listing = (Vec<Row>, Option<usize>);
 
+/// What a why page says of a garbage path: its `●` is drawn red.
+pub(super) const GARBAGE: &str = "● garbage: nothing keeps it; a cleanup would delete it";
+
 /// No more rows than a list can hold.
 fn cap(mut rows: Vec<Row>, limit: usize) -> Listing {
     let total = rows.len();
@@ -578,9 +581,7 @@ fn why(
         rows.push(Row::Note(String::new()));
     }
     if w.garbage {
-        rows.push(Row::Note(
-            "● garbage: nothing keeps it; a cleanup would delete it".into(),
-        ));
+        rows.push(Row::Note(GARBAGE.into()));
     } else {
         // What goes first, the headings: the engine's.
         let lay = trek_core::report::why_layout(d, &w);

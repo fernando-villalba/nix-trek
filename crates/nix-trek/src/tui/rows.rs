@@ -798,10 +798,7 @@ pub(super) fn row_line<'a>(cx: &RowCtx<'a>, at: usize) -> Line<'a> {
         Row::Link(Link::Cleanup) if *view == View::Space => space_clean_button(cx),
         Row::Link(link) => link_row(cx, link),
         // An error can be long: it ends at a word, not at the edge.
-        Row::Note(n) => Line::from(Span::styled(
-            format!("  {}", trek_core::format::cut_words(n, w.saturating_sub(2))),
-            t.muted(),
-        )),
+        Row::Note(n) => note_line(t, n, w),
         Row::Rebuilt(n) => {
             let fold = super::app::Fold::Rebuilt(n.clone());
             let open = cx.app.folds.contains(&fold);
@@ -1580,6 +1577,27 @@ pub(super) fn path_name<'a>(t: &Theme, d: &Loaded, p: u32) -> Vec<Span<'a>> {
 }
 
 /// The colour for a path's state: garbage, shared between kinds, or kept by one.
+/// A note, muted; a mark it starts with keeps its meaning's colour, as
+/// the same mark has everywhere else: `▲` a warning, `✓` all is well, and
+/// the garbage path's `●` its state.
+fn note_line<'a>(t: &Theme, n: &str, w: usize) -> Line<'a> {
+    let mark = match n.split_once(' ') {
+        Some(("▲", _)) => Some(t.warn()),
+        Some(("✓", _)) => Some(t.live()),
+        Some(("●", _)) if n == super::lists::GARBAGE => Some(t.garbage()),
+        _ => None,
+    };
+    let n = trek_core::format::cut_words(n, w.saturating_sub(2));
+    match (mark, n.split_once(' ')) {
+        (Some(style), Some((m, rest))) => Line::from(vec![
+            Span::raw("  "),
+            Span::styled(m.to_string(), style),
+            Span::styled(format!(" {rest}"), t.muted()),
+        ]),
+        _ => Line::from(Span::styled(format!("  {n}"), t.muted())),
+    }
+}
+
 pub(super) fn state_style(t: &Theme, mask: u8) -> Style {
     if mask == 0 {
         t.garbage()
@@ -1683,6 +1701,31 @@ mod tests {
         };
         let line = row_line(&cx, 0).to_string();
         assert_eq!(line, "  couldn't get the list of nixpkgs: the…");
+    }
+
+    /// A note's mark keeps its colour, as the CLI paints it: a warning
+    /// orange, all well green, the garbage path red. The words stay grey.
+    #[test]
+    fn a_notes_mark_keeps_its_meanings_colour() {
+        let t = Theme::new(true, true);
+        for (n, mark) in [
+            ("▲ that release gets no more updates", t.warn),
+            ("✓ that's the latest", t.live),
+            (super::super::lists::GARBAGE, t.garbage),
+        ] {
+            let line = note_line(&t, n, 80);
+            assert_eq!(line.to_string(), format!("  {n}"));
+            assert_eq!(line.spans[1].style.fg, Some(mark), "{n}");
+            assert_eq!(line.spans[2].style.fg, Some(t.muted), "{n}");
+        }
+        // A note with no mark, or one that only starts like one, is grey.
+        for n in ["nothing here", "● something else"] {
+            let line = note_line(&t, n, 80);
+            assert!(
+                line.spans.iter().all(|s| s.style.fg == Some(t.muted)),
+                "{n}"
+            );
+        }
     }
 
     #[test]

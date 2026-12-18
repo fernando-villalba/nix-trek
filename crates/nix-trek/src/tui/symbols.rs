@@ -125,3 +125,27 @@ fn a_package_that_isnt_here_is_an_open_circle() {
     // The rest are here: each a store path.
     assert!(all.iter().any(|m| m.glyph == '●' && m.fg != t.muted));
 }
+
+/// A garbage path's why page says so beside a red `●`, as its row, its
+/// card and the CLI draw it: not a grey one.
+#[test]
+fn a_garbage_paths_why_page_marks_it_red() {
+    let d = trek_core::fixture::loaded();
+    let t = Theme::new(true, true);
+    let garbage = (0..d.snapshot.len() as u32)
+        .find(|&p| d.analysis.mask[p as usize] == 0)
+        .unwrap();
+    let mut a = app_with(trek_core::fixture::loaded());
+    a.push(View::Why(d.snapshot.base_name(garbage).to_string()));
+    for w in [137, 60] {
+        let all = marks(&mut a, w, 30);
+        let said: Vec<&Mark> = all
+            .iter()
+            .filter(|m| m.words.starts_with("garbage"))
+            .collect();
+        assert!(!said.is_empty(), "{all:?}");
+        for m in said {
+            assert_eq!((m.glyph, m.fg), ('●', t.garbage), "{w}: {m:?}");
+        }
+    }
+}
