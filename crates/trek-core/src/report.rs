@@ -985,12 +985,16 @@ pub struct UserRef {
     pub kept_by: Vec<Category>,
 }
 
+/// What nothing keeps, in a word: what `state_words` says for it, and the
+/// app's tag after a garbage path's name, so the faces say it alike.
+pub const GARBAGE: &str = "garbage";
+
 /// A path's state in words, from the kinds of root that keep it: what
 /// colours its ● in the app, said for where there's no colour.
 /// "garbage", or the kinds: "system generations, build results".
 pub fn state_words(kept_by: &[Category]) -> String {
     match kept_by {
-        [] => "garbage".into(),
+        [] => GARBAGE.into(),
         _ => {
             let labels: Vec<&str> = kept_by.iter().map(|c| c.label()).collect();
             labels.join(", ")

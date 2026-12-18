@@ -1423,9 +1423,12 @@ fn path_row<'a>(cx: &RowCtx<'a>, p: &u32) -> Line<'a> {
     // length, the row says so.
     let recipe = matches!(view, View::Search(_)) && s.is_derivation(*p);
     let tag = match (recipe, garbage) {
-        (true, true) => Some(Span::styled("  recipe, garbage", t.garbage())),
+        (true, true) => Some(Span::styled(
+            format!("  recipe, {}", report::GARBAGE),
+            t.garbage(),
+        )),
         (true, false) => Some(Span::styled("  recipe", t.muted())),
-        (false, true) => Some(Span::styled(GARBAGE_TAG, t.garbage())),
+        (false, true) => Some(Span::styled(garbage_tag(), t.garbage())),
         (false, false) => None,
     };
     columns_bar_tagged(
@@ -1634,7 +1637,7 @@ fn dep_row<'a>(cx: &RowCtx<'a>, dep: &Dep) -> Line<'a> {
     };
     let rest = dep.closure_bytes.saturating_sub(dep.only_via_bytes);
     // What a garbage path needs can be kept or not: the word says which.
-    let tag = (m == 0).then(|| Span::styled(GARBAGE_TAG, t.garbage()));
+    let tag = (m == 0).then(|| Span::styled(garbage_tag(), t.garbage()));
     columns_bar_tagged(
         t,
         [Span::styled("  ● ", style)]
@@ -1699,11 +1702,14 @@ fn note_line<'a>(t: &Theme, n: &str, w: usize) -> Line<'a> {
     }
 }
 
-/// The colour for a path's state: garbage, shared between kinds, or kept by one.
 /// After a garbage path's name where nothing else says it: in colour and
-/// without, as the CLI's `paths` has a garbage column.
-const GARBAGE_TAG: &str = "  garbage";
+/// without, as the CLI's `paths` has a garbage column. The word is the
+/// engine's, as the CLI's text says it.
+fn garbage_tag() -> String {
+    format!("  {}", report::GARBAGE)
+}
 
+/// The colour for a path's state: garbage, shared between kinds, or kept by one.
 pub(super) fn state_style(t: &Theme, mask: u8) -> Style {
     if mask == 0 {
         t.garbage()
