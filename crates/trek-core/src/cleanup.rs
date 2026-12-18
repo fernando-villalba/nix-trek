@@ -1322,6 +1322,22 @@ mod tests {
         );
     }
 
+    /// Garbage that came in the last day is counted apart: it may be a
+    /// shell's, wanted again soon. Older garbage isn't.
+    #[test]
+    fn garbage_from_the_last_day_is_counted_apart() {
+        let mut l = fixture::loaded();
+        let h = history(&l);
+        assert_eq!(plan(&l, &h, &[], &[]).recent_bytes, 0);
+        let garbage = (0..l.snapshot.len() as u32)
+            .find(|&p| l.analysis.mask[p as usize] == 0)
+            .unwrap();
+        l.snapshot.registration_time[garbage as usize] = now() as i64 - 60;
+        let p = plan(&l, &h, &[], &[]);
+        assert_eq!(p.recent_bytes, l.snapshot.nar_size[garbage as usize]);
+        assert!(p.recent_bytes < p.bytes, "only part of it is new");
+    }
+
     #[test]
     fn generations_from_one_release_go_together() {
         let l = fixture::with_shared_generations();
