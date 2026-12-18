@@ -229,7 +229,7 @@ argument can be a store path, a path inside one, a symlink into the store
   "estimate_note": "an estimate of what a cleanup frees: removing it from your NixOS config and rebuilding can differ",
   "commands": [
     {"command": "nix-store --query --roots /nix/store/f5gq…",
-     "note": "old CLI: the new `nix` command has no equivalent",
+     "note": "nix-store is Nix's older command set, still current: the newer `nix` has no equivalent",
      "what": "Lists the GC roots that keep this path alive, directly or through other paths.",
      "parts": [{"part": "--query --roots", "meaning": "which roots reach this path through references"}],
      "differs": "Without root, roots held by running programs show as `{censored}`.",

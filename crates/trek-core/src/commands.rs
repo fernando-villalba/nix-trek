@@ -20,7 +20,8 @@ use crate::system::System;
 pub struct Shown {
     /// The command line, or `None` when Nix has nothing close.
     pub command: Option<String>,
-    /// Said next to the command: why it is the old CLI, a pipeline, or absent.
+    /// Said next to the command: why it is the older command set, a
+    /// pipeline, or absent.
     pub note: Option<&'static str>,
     /// What running it does, in one plain sentence.
     pub what: String,
@@ -40,8 +41,11 @@ pub struct Part {
     pub meaning: &'static str,
 }
 
-pub const NOTE_OLD_ONLY: &str = "old CLI: the new `nix` command has no equivalent";
-const NOTE_OLD_CLI: &str = "old CLI, as NixOS itself does it";
+/// On every `nix-store` command the new CLI can't replace. Said once under
+/// a list of commands (see [`said_once`]), not after each.
+pub const NOTE_OLD_ONLY: &str =
+    "nix-store is Nix's older command set, still current: the newer `nix` has no equivalent";
+const NOTE_OLD_CLI: &str = "older command set, as NixOS itself does it";
 pub const NOTE_PIPELINE: &str = "no single Nix command; this is the pipeline";
 pub const NOTE_NONE: &str =
     "no Nix command answers this; nix-trek works it out from the reference graph";
@@ -312,7 +316,7 @@ pub fn verify(sys: &System, path: &str) -> Shown {
 pub fn garbage() -> Shown {
     shown(
         "nix-store --gc --print-dead".into(),
-        Some("old CLI: `nix store gc --dry-run` prints nothing"),
+        Some("older command set: `nix store gc --dry-run` prints nothing"),
         "Lists every path garbage collection would delete. Prints paths, not sizes.",
         vec![
             part("--gc", "garbage collection"),
@@ -504,7 +508,7 @@ pub fn requisites(sys: &System, path: &str) -> Shown {
 
 /// Before Nix 2.15, the new CLI took a recipe (`.drv`) for what it builds.
 const NOTE_DRV: &str =
-    "old CLI: before Nix 2.15, `nix path-info` takes a recipe for what it builds";
+    "older command set: before Nix 2.15, `nix path-info` takes a recipe for what it builds";
 
 /// What a recipe (`.drv`) uses: directly, or at every level.
 pub fn build_inputs(sys: &System, drv: &str, all: bool) -> Shown {
@@ -1114,6 +1118,27 @@ fn attr_name(s: &str) -> String {
 /// Whether a "command" is really a line for a config, as `ways` makes.
 pub fn is_config(s: &Shown) -> bool {
     s.changes == Some(CONFIG)
+}
+
+/// A list of commands said as text: each command's own note, and the notes
+/// many share ([`NOTE_OLD_ONLY`]) once at the end, so `why`'s two
+/// `nix-store` commands don't say the same thing twice in a row. JSON keeps
+/// the note on each command.
+pub fn said_once<'a>(
+    cs: impl IntoIterator<Item = &'a Shown>,
+) -> (Vec<(&'a Shown, Option<&'static str>)>, Option<&'static str>) {
+    let mut shared = None;
+    let each = cs
+        .into_iter()
+        .map(|s| match s.note {
+            Some(NOTE_OLD_ONLY) => {
+                shared = Some(NOTE_OLD_ONLY);
+                (s, None)
+            }
+            n => (s, n),
+        })
+        .collect();
+    (each, shared)
 }
 
 /// Seeing what an update would change, and making it: each with a heading
@@ -1801,7 +1826,7 @@ pub fn cleanup(step: &crate::cleanup::Step) -> Shown {
             changes: Some("deletes these generations: you can't go back to them"),
             ..shown(
                 step.command(),
-                Some("old CLI: the new `nix` can't delete generations by number"),
+                Some("older command set: the newer `nix` can't delete generations by number"),
                 "Deletes generations of a profile. The store isn't touched yet: what they kept \
                  becomes garbage.",
                 vec![
@@ -1884,6 +1909,25 @@ mod tests {
     /// Measured on Nix 2.31: `nix store gc --dry-run` prints no paths and
     /// no count (only "finding garbage collector roots..." on stderr), so
     /// the note mustn't promise one.
+    /// `why` lists two `nix-store` commands: the note they share is said
+    /// once, after them; a note of a command's own stays with it.
+    #[test]
+    fn a_shared_note_is_said_once() {
+        let cs = [
+            roots_of("/nix/store/a-x"),
+            referrers("/nix/store/a-x"),
+            garbage(),
+        ];
+        let (each, shared) = said_once(&cs);
+        assert_eq!(shared, Some(NOTE_OLD_ONLY));
+        assert_eq!(each[0].1, None);
+        assert_eq!(each[1].1, None);
+        assert_eq!(each[2].1, garbage().note);
+        assert!(!NOTE_OLD_ONLY.contains("old CLI"));
+        let (_, none) = said_once(&[garbage()]);
+        assert_eq!(none, None);
+    }
+
     #[test]
     fn the_garbage_note_says_what_the_new_cli_prints() {
         let note = garbage().note.unwrap();

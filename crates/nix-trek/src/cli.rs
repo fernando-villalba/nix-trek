@@ -239,8 +239,25 @@ pub fn meter(p: &Painter, only: u64, shared: u64, garbage: u64, width: usize) ->
     )
 }
 
-fn shown(p: &Painter, s: &Shown) -> String {
-    match (&s.command, s.note) {
+/// Commands, a line each, then the note they share once (as
+/// `commands::said_once` decides).
+fn say_commands<'a>(
+    o: &mut String,
+    p: &Painter,
+    indent: &str,
+    cs: impl IntoIterator<Item = &'a Shown>,
+) {
+    let (each, shared) = trek_core::commands::said_once(cs);
+    for (s, note) in each {
+        let _ = writeln!(o, "{indent}{}", shown(p, s, note));
+    }
+    if let Some(n) = shared {
+        let _ = writeln!(o, "{indent}{}", p.paint(Token::Muted, format!("({n})")));
+    }
+}
+
+fn shown(p: &Painter, s: &Shown, note: Option<&str>) -> String {
+    match (&s.command, note) {
         (Some(c), Some(n)) => format!(
             "{}  {}",
             p.paint(Token::Muted, format!("$ {c}")),
@@ -524,9 +541,7 @@ pub fn status(l: &Loaded, p: &Painter, plain: bool) -> String {
                         (false, false) => "",
                     }
                 );
-                for c in &st.commands {
-                    let _ = writeln!(o, "  {}", shown(p, c));
-                }
+                say_commands(&mut o, p, "  ", &st.commands);
             }
             Warning::RebootPending { .. } => {
                 let _ = writeln!(
@@ -704,9 +719,7 @@ pub fn roots(l: &Loaded, p: &Painter, plain: bool) -> String {
     }
     let _ = writeln!(o);
     let _ = writeln!(o, "{}", p.paint(Token::Muted, "frees alone: what a cleanup could delete if that root's links were removed. Shared space is credited to no single root."));
-    for c in report::roots_commands() {
-        let _ = writeln!(o, "{}", shown(p, &c));
-    }
+    say_commands(&mut o, p, "", &report::roots_commands());
     o
 }
 
@@ -2298,9 +2311,7 @@ pub fn together(l: &Loaded, sh: &Sharing, p: &Painter, plain: bool) -> String {
             )
         )
     );
-    for c in report::together_commands() {
-        let _ = writeln!(o, "{}", shown(p, &c));
-    }
+    say_commands(&mut o, p, "", &report::together_commands());
     o
 }
 
@@ -2460,9 +2471,7 @@ pub fn impact(l: &Loaded, id: u32, d: &report::ImpactDoc, p: &Painter, plain: bo
         user_lines(&mut o, p, &d.direct_users);
     }
     let _ = writeln!(o);
-    for c in &d.commands {
-        let _ = writeln!(o, "{}", shown(p, c));
-    }
+    say_commands(&mut o, p, "", &d.commands);
     o
 }
 
@@ -2781,9 +2790,7 @@ pub fn why(d: &report::WhyDoc, p: &Painter, plain: bool) -> String {
         user_lines(&mut o, p, &d.direct_users);
     }
     let _ = writeln!(o);
-    for c in &d.commands {
-        let _ = writeln!(o, "{}", shown(p, c));
-    }
+    say_commands(&mut o, p, "", &d.commands);
     o
 }
 
@@ -2847,9 +2854,7 @@ pub fn build(d: &report::BuildDoc, p: &Painter, plain: bool) -> String {
             }
         )
     );
-    for c in &d.commands {
-        let _ = writeln!(o, "{}", shown(p, c));
-    }
+    say_commands(&mut o, p, "", &d.commands);
     o
 }
 
@@ -2967,9 +2972,7 @@ pub fn closure(d: &report::ClosureDoc, p: &Painter, plain: bool) -> String {
         );
     }
     let _ = writeln!(o);
-    for c in &d.commands {
-        let _ = writeln!(o, "{}", shown(p, c));
-    }
+    say_commands(&mut o, p, "", &d.commands);
     o
 }
 

@@ -229,7 +229,11 @@ in one look.
 1. **New CLI first** (`nix path-info`, `nix store gc`, `nix why-depends`).
    **Old CLI only when the new one can't do the job** (`nix-store --gc
    --print-roots`, `--print-dead`, `-q --referrers`), with a note saying so:
-   *"no `nix` equivalent; this is the old command"*.
+   *"nix-store is Nix's older command set, still current: the newer `nix`
+   has no equivalent"*. Not "old CLI": a newcomer reads "old" as "don't
+   use". In text the note is said once, under the commands, not after each
+   (`why` lists two); the app explains one command at a time, and JSON
+   keeps it on each (2026-12-18).
 2. **Runnable on this machine.** The new CLI is still behind
    `experimental-features = nix-command`. If it isn't enabled here, a copied
    `nix path-info …` just fails. So we check `nix config show
