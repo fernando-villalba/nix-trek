@@ -531,6 +531,9 @@ pub fn change_words(
     out
 }
 
+/// The fewest cells a panel's bar is cut to, to give a name its words.
+const MIN_BAR: usize = 16;
+
 /// A line a profile: its newest generation's number, then a bar as on the
 /// generations page (as long as what it needs in all, what the one before
 /// didn't have in the accent) with what it changed written on it, then
@@ -539,8 +542,11 @@ pub fn change_words(
 fn history(t: &Theme, app: &App, w: usize, room: usize) -> Vec<Line<'static>> {
     let mine = trek_core::installed::your_names(&app.places);
     let mut lines = Vec::new();
+    // A name whole while the bar keeps `MIN_BAR` cells ("your profile",
+    // not "your …ofile"); past that it loses its middle.
     let names = app.history.iter().map(|p| p.name.width());
-    let name_w = names.max().unwrap_or(0).min(16).min(w / 4);
+    let room_w = w.saturating_sub(2 + 4 + MIN_BAR).max(w / 4);
+    let name_w = names.max().unwrap_or(0).min(16).min(room_w);
     let d = app.data.as_ref();
     let total = |g: &Generation| d.map_or(0, |d| d.analysis.holders[g.holder].closure_bytes);
     // How many of each: one, then one more each in turn while there's room.
@@ -756,12 +762,6 @@ fn installed_panel(f: &mut Frame, t: &Theme, places: &[Place], area: Rect) {
 /// The installed panel's lines, `w` wide, at most `room` of them.
 fn installed_lines(t: &Theme, places: &[Place], w: usize, room: usize) -> Vec<Line<'static>> {
     let mut lines: Vec<Line> = Vec::new();
-    let name_w = places
-        .iter()
-        .map(|p| p.title.width())
-        .max()
-        .unwrap_or(0)
-        .min(w / 3);
     let most = places
         .iter()
         .map(|p| p.items.len())
@@ -769,6 +769,15 @@ fn installed_lines(t: &Theme, places: &[Place], w: usize, room: usize) -> Vec<Li
         .unwrap_or(0)
         .max(1);
     let count_w = count(most as u64).width();
+    // A name whole while the bar keeps `MIN_BAR` cells ("your system
+    // config", not "your sy… config"); past that it loses its middle.
+    let room_w = w.saturating_sub(2 + count_w + 2 + MIN_BAR).max(w / 3);
+    let name_w = places
+        .iter()
+        .map(|p| p.title.width())
+        .max()
+        .unwrap_or(0)
+        .min(room_w);
     let bar_w = w.saturating_sub(name_w + 2 + count_w + 2);
     for p in places {
         let n = p.items.len();
@@ -1305,6 +1314,36 @@ pub fn change_panel(
 mod tests {
     use super::*;
     use trek_core::rebuild::{Piece, What};
+
+    /// A panel 46 wide (a screen of 100): its names whole, the bars a
+    /// little shorter, not "your sy… config" and "alice'…ofile".
+    #[test]
+    fn a_panels_names_are_whole_where_the_bar_can_spare_the_room() {
+        let t = Theme::new(true, true);
+        let place = |title: &str| Place {
+            kind: trek_core::installed::Kind::Config,
+            title: title.into(),
+            note: None,
+            items: vec![],
+        };
+        let places = [place("your system config"), place("came with NixOS")];
+        let lines = installed_lines(&t, &places, 46, 10);
+        assert!(lines[0].to_string().starts_with("your system config  "));
+        let mut app = App::new_with(trek_core::fixture::loaded(), t);
+        app.rebuild_rows();
+        let lines: Vec<String> = history(&t, &app, 46, 20)
+            .iter()
+            .map(|l| l.to_string())
+            .collect();
+        assert!(
+            lines.iter().any(|l| l.starts_with("alice's profile  ")),
+            "{lines:#?}"
+        );
+        // A long name still gives way, at its middle.
+        let places = [place("a name much too long for any panel this narrow")];
+        let line = installed_lines(&t, &places, 46, 10)[0].to_string();
+        assert!(line.contains('…'), "{line}");
+    }
 
     #[test]
     fn settings_say_what_they_changed() {

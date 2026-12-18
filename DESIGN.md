@@ -2857,6 +2857,11 @@ panel that is a picture of it, and the pages are for working with them.
   under it as tall as they are (config, then installed, give way so the
   map keeps half). Narrow, installed and config go under the generations
   when they fit.
+- **Names whole before long bars.** A panel's names (whose generations,
+  where packages come from) take the room they need while the bar keeps
+  16 cells; only past that does a name lose its middle. With a fixed
+  share, a screen of 100 said "your sy… config" and "your …ofile"
+  beside bars with room to spare (2026-12-18).
 - The CLI's `installed` says the same: "what your config brings", the
   two facts, and in JSON `config_cost` and `worth_knowing`.
 
