@@ -68,6 +68,8 @@ of work, so the next session starts from it.
   prints frames as text; keys, colour PNGs and the sizes to check are in
   the `see-the-app` skill. `NIX_TREK_TIMINGS=1` prints phase timings.
 - Benchmark: `cargo run --release -p trek-core --example bench -- 100000`.
+- How good the tests are, now and then (slow, dev VM):
+  `scripts/test-quality.sh coverage` or `mutants`.
 - Layout: `crates/trek-core` (the engine) and `crates/nix-trek` (CLI and
   TUI); `ARCHITECTURE.md` maps both. Every number the TUI shows must come
   from trek-core.
