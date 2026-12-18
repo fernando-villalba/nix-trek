@@ -2937,7 +2937,11 @@ panel that is a picture of it, and the pages are for working with them.
   what it needs in all, what the one before didn't have in purple, the
   rest in the blue of the one in use (green said "kept", which these
   bars aren't). What changed is written on the bar in white, cut where
-  the bar is short (after it when too short for any). Every other bar a
+  the bar is short (after it when too short for any). A profile's first
+  generation, all new, says "first" (on the bar, in the list, and in its
+  "what changed": everything in it is new); one whose older ones were
+  deleted says "oldest kept" (2026-12-18: both said "oldest", beside a
+  bar the legend calls all new). Every other bar a
   shade deeper, so neighbours stay apart (an underline in the
   background's colour made a gap, but some terminals can't colour one);
   a blank line between profiles. In a 256-colour terminal the deeper

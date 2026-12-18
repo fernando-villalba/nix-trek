@@ -495,7 +495,7 @@ fn own_words_fit_whole_at_100_columns() {
     // Room the size column doesn't use is the words'; what still
     // doesn't fit is cut where a word ends.
     assert!(s.contains("current  ~ firefox"), "{s}");
-    assert!(s.contains("booted  oldest"), "{s}");
+    assert!(s.contains("booted  first"), "{s}");
     press(&mut a, KeyCode::Char('4'));
     let s = render(&mut a, 100, 30);
     let list: Vec<&str> = s.lines().map(|l| l.split("││").next().unwrap()).collect();
@@ -1150,7 +1150,9 @@ fn home_fills_every_size_and_leads_on() {
     press(&mut a, KeyCode::End);
     assert!(matches!(a.selected_row(), Some(app::Row::Insight(_))));
     for (w, h) in [(60, 16), (80, 24), (137, 41), (320, 75)] {
-        assert!(render(&mut a, w, h).contains("oldest"));
+        // alice's 7, the oldest kept: 1 to 6 are gone.
+        let s = render(&mut a, w, h);
+        assert!(s.contains("oldest kept"), "{w}x{h}\n{s}");
     }
     // Enter on a status line shows more of it, in this tab, and
     // one esc is back where it was.
@@ -6260,4 +6262,19 @@ fn without_colour_biggest_paths_say_their_state_by_the_maps_fills() {
     if garbage {
         assert!(rows.iter().any(|l| l.contains('░')), "{screen}");
     }
+}
+
+/// A profile's first generation is "first" in the list and says, in its
+/// card, that everything in it is new: its bar is all new (2026-12-18:
+/// "oldest" there read against the bar).
+#[test]
+fn the_first_generation_says_everything_in_it_is_new() {
+    let mut a = app();
+    press(&mut a, KeyCode::Char('3'));
+    let found = (0..a.level().rows.len()).any(|i| {
+        a.move_to(i);
+        let s = render(&mut a, 137, 41);
+        s.contains("first: everything in it is new") && s.contains("  first ")
+    });
+    assert!(found);
 }

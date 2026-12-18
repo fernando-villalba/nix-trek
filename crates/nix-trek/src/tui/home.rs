@@ -459,14 +459,20 @@ fn glance(t: &Theme, app: &App, d: &Loaded, w: usize) -> Vec<Line<'static>> {
 }
 
 /// What a row says of a generation that changed nothing it can name: "same
-/// as 3", "oldest", "no change", "settings only". `None` when it
-/// names what changed.
+/// as 3", "first", "no change", "settings only". `None` when it
+/// names what changed. A profile's first generation is "first", which
+/// its all-new bar agrees with; the oldest one kept after older ones were
+/// deleted is "oldest kept" (until 2026-12-18 both were "oldest", beside
+/// a bar the legend calls all new).
+/// A generation with nothing before it: the first, or the oldest kept.
+const FIRST_OR_OLDEST: [&str; 2] = ["first", "oldest kept"];
+
 pub fn quiet_words(g: &Generation) -> Option<String> {
     if let Some(n) = g.same_as {
         return Some(format!("same as {n}"));
     }
     let Some(c) = &g.change else {
-        return Some("oldest".into());
+        return Some(FIRST_OR_OLDEST[usize::from(g.number != 1)].into());
     };
     if c.packages_changed() || !c.pieces.is_empty() || !c.under.is_empty() {
         return None;
@@ -1157,6 +1163,12 @@ pub fn change_card(
         {
             c
         }
+        // The first: what its all-new bar means, said.
+        None if g.same_as.is_none() && g.number == 1 => {
+            let s = trek_core::format::cut_words("first: everything in it is new", w);
+            out.push(CardLine::from(Span::styled(s, t.muted())));
+            return out;
+        }
         _ => {
             out.push(CardLine::from(change_words(t, g, w, mine)));
             if g.same_as.is_none() && g.change.is_some() && !g.current {
@@ -1253,8 +1265,11 @@ pub fn change_panel(
             return f.render_widget(plain(s), inner);
         }
         (None, None) => {
-            let s = "The oldest one kept, so there is nothing to compare it with.".to_string();
-            return f.render_widget(plain(s), inner);
+            let s = match g.number {
+                1 => "The first one: everything in it is new, as nothing came before it.",
+                _ => "The oldest one kept, so there is nothing to compare it with.",
+            };
+            return f.render_widget(plain(s.to_string()), inner);
         }
         (Some(c), None) => c,
     };
@@ -1464,6 +1479,14 @@ mod tests {
         g.same_as = Some(1);
         assert_eq!(quiet_words(&g).as_deref(), Some("same as 1"));
         g.same_as = None;
+        // Nothing before it: a profile's first is "first", as its all-new
+        // bar says; the oldest kept after older ones went is that.
+        let mut alone = g.clone();
+        alone.change = None;
+        alone.number = 1;
+        assert_eq!(quiet_words(&alone).as_deref(), Some("first"));
+        alone.number = 5;
+        assert_eq!(quiet_words(&alone).as_deref(), Some("oldest kept"));
         let piece = |kind, name: &str, what| Piece {
             kind,
             name: name.into(),
