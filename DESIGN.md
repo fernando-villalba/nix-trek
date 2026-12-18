@@ -1378,7 +1378,10 @@ it was added and what fills a folder; `installed` says what each group is;
 `config` prints names whole; `preview` works out the cost unless
 `--no-cost`, so it lists all an update changes, as compare does, the two
 sharing their printing. Only `find` stays short: ranked results, as in the
-app. CLAUDE.md now says the engine decides and the faces lay out.
+app. Its store lines tell twins apart by the start of their hashes, as
+every list does, and say each one's state in words ("garbage", or the
+kinds of root that keep it), with `kept_by` in its JSON and piped lines
+(2026-12-18: `find jq` printed "405 KiB  jq-1.8.2" three times). CLAUDE.md now says the engine decides and the faces lay out.
 
 ### Comparing, and going back from it (2026-12-14)
 

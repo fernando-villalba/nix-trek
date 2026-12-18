@@ -2052,6 +2052,16 @@ mod shared_tests {
 
 // --- find -----------------------------------------------------------------------
 
+/// A store path `find` found, and what keeps it.
+#[derive(Debug, Serialize)]
+pub struct FoundPath {
+    #[serde(flatten)]
+    pub path: PathRef,
+    /// The kinds of root that keep it, as in `paths`: empty for garbage;
+    /// `null` when the roots couldn't be read.
+    pub kept_by: Option<Vec<Category>>,
+}
+
 #[derive(Debug, Serialize)]
 pub struct FindDoc {
     pub schema: u32,
@@ -2059,7 +2069,7 @@ pub struct FindDoc {
     pub generated_at: u64,
     pub query: String,
     /// Store paths whose name matches, and how many in all.
-    pub store: Vec<PathRef>,
+    pub store: Vec<FoundPath>,
     pub store_total: usize,
     /// The list of nixpkgs that was searched; `null`: none is downloaded.
     pub list: Option<FindList>,
@@ -2209,7 +2219,16 @@ pub fn find_doc(l: &Loaded, list: Option<&crate::nixpkgs::Packages>, query: &str
         nix_trek_version: VERSION,
         generated_at: now(),
         query: query.into(),
-        store: store.into_iter().map(|v| path_ref(l, v)).collect(),
+        store: store
+            .into_iter()
+            .map(|v| FoundPath {
+                path: path_ref(l, v),
+                kept_by: l
+                    .roots_error
+                    .is_none()
+                    .then(|| Category::from_bits(l.analysis.mask[v as usize]).collect()),
+            })
+            .collect(),
         store_total,
         packages: packages.collect(),
         packages_total,
@@ -3097,6 +3116,10 @@ mod contract {
             ],
         );
         assert_eq!(v["packages"][0]["install"][0]["kind"], "run");
+        // A store path found says what keeps it, as `paths` does.
+        let v = json(&find_doc(&l, None, "firefox"));
+        has(&v["store"][0], &["path", "name", "size_bytes", "kept_by"]);
+        assert!(v["store"][0]["kept_by"].is_array());
         assert!(json(&find_doc(&l, None, "x"))["list"].is_null());
         // `find --update --json`, nothing to look for: the same document.
         let v = json(&list_doc(&list));

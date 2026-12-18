@@ -514,7 +514,8 @@ What matches in the store and in nixpkgs, at most 50 of each.
 | `list.checked_at` | when it was last known to be the latest |
 | `list.stale` | that was a week ago or more: `--update` gets a newer one |
 | `list.knows_commands` | it says which commands each package gives (from nix-index-database); when `false`, nothing is found by its command (`packages[].command` and `commands` are empty) |
-| `store`, `store_total` | at most 50 paths (`{path, name, size_bytes}`), and how many match in all; `packages_total` likewise |
+| `store`, `store_total` | at most 50 paths (`{path, name, size_bytes, kept_by}`), and how many match in all; `packages_total` likewise |
+| `store[].kept_by` | the kinds of root that keep it, as in `paths`: empty for garbage; `null` when the roots couldn't be read |
 | `store` | paths whose name has every word; a pasted store path is that one path, if it's here (else its name is looked for); a word of 7 or more that could be a hash also finds paths whose hash starts with it |
 | `query` | `""` for `find --update --json` with nothing to look for: then only `list` is filled, to say which list it got |
 | `packages[].command` | the command that matched, if that's why it's here |
@@ -926,7 +927,9 @@ up"), where it comes from, its `paths` (comma-separated) and what it
 columns), and a `several_versions` or `several_places` line for each name
 in `worth_knowing`.
 
-`nix-trek find` piped: `store`, name, path, `size_bytes`; or `nixpkgs`, name to install
+`nix-trek find` piped: `store`, name, path, `size_bytes`, the kinds of root
+that keep it (comma-separated, as `kept_by`; empty for garbage, or when the
+roots couldn't be read); or `nixpkgs`, name to install
 it by, version, the command that matched, description. Each list stops at
 50; when one was cut, stderr says how many of how many it lists (`the first
 50 of 1,535 matches in your store are listed`), so count the matches with

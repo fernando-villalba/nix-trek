@@ -715,7 +715,14 @@ pub fn find(doc: &report::FindDoc, p: &Painter, plain: bool) -> String {
     let mut o = String::new();
     if plain {
         for s in &doc.store {
-            let _ = writeln!(o, "store\t{}\t{}\t{}", s.name, s.path, s.size_bytes);
+            let (p, kept_by) = (&s.path, s.kept_by.as_deref().unwrap_or_default());
+            let kinds: Vec<String> = kept_by.iter().map(col).collect();
+            let kinds = kinds.join(",");
+            let _ = writeln!(
+                o,
+                "store\t{}\t{}\t{}\t{kinds}",
+                p.name, p.path, p.size_bytes
+            );
         }
         for f in &doc.packages {
             let _ = writeln!(
@@ -745,14 +752,29 @@ pub fn find(doc: &report::FindDoc, p: &Painter, plain: bool) -> String {
         }
     };
     head(&mut o, "in your store", doc.store_total, "");
-    for s in doc.store.iter().take(8) {
+    // Two of one name told apart by their hashes, as everywhere; each
+    // one's state in words after it.
+    let listed = &doc.store[..doc.store.len().min(8)];
+    let names = apart(
+        listed
+            .iter()
+            .map(|s| (s.path.name.as_str(), s.path.path.as_str())),
+    );
+    let w = names.iter().map(|n| n.width()).max().unwrap_or(0).min(48);
+    for (s, name) in listed.iter().zip(&names) {
         // Among what you were looking for, it isn't that.
-        let recipe = match trek_core::store::is_derivation(&s.path) {
+        let recipe = match trek_core::store::is_derivation(&s.path.path) {
             true => p.paint(Token::Muted, "  recipe"),
             false => String::new(),
         };
-        let size = rpad(&bytes(s.size_bytes), 9);
-        let _ = writeln!(o, "  {size}  {}{recipe}", s.name);
+        let state = match &s.kept_by {
+            Some(k) => format!("  {}", p.paint(state_token(k), report::state_words(k))),
+            None => String::new(),
+        };
+        let size = rpad(&bytes(s.path.size_bytes), 9);
+        let name = pad(&ellipsize(name, w), w);
+        let line = format!("  {size}  {name}{recipe}{state}");
+        let _ = writeln!(o, "{}", line.trim_end());
     }
     more(&mut o, doc.store.len().min(8), doc.store_total);
     o.push('\n');
@@ -3226,8 +3248,44 @@ mod tests {
         assert!(s.contains("vimpager-2.06.drv  recipe"), "{s}");
         // Piped, its size last, as the JSON has it.
         let piped = find(&doc, &p, true);
-        let line = format!("store\tvimpager-2.06.drv\t{}\t3000\n", doc.store[0].path);
+        let kinds: Vec<String> = doc.store[0].kept_by.iter().flatten().map(col).collect();
+        let (path, kinds) = (&doc.store[0].path.path, kinds.join(","));
+        let line = format!("store\tvimpager-2.06.drv\t{path}\t3000\t{kinds}\n");
         assert_eq!(piped, line);
+    }
+
+    /// Two of one name in `find` read apart, by the start of their hashes
+    /// as everywhere, and each says in words whether something keeps it.
+    #[test]
+    fn find_tells_twins_apart_and_says_their_state() {
+        let l = trek_core::fixture::with_a_side_output_and_twins();
+        let s = &l.snapshot;
+        let doc = report::find_doc(&l, None, "curl");
+        let p = Painter {
+            color: false,
+            truecolor: false,
+        };
+        let text = find(&doc, &p, false);
+        // The store's lines, in the document's order.
+        let lines: Vec<&str> = text.lines().skip(1).take_while(|t| !t.is_empty()).collect();
+        assert_eq!(lines.len(), doc.store.len(), "{text}");
+        let distinct: std::collections::HashSet<&&str> = lines.iter().collect();
+        assert_eq!(distinct.len(), lines.len(), "{text}");
+        let mut states = std::collections::HashSet::new();
+        for (f, line) in doc.store.iter().zip(&lines) {
+            let id = s.lookup(&f.path.path).unwrap();
+            if let Some(hash) = s.twin_hash(id) {
+                assert!(line.contains(&format!("{hash}…")), "{line}");
+            }
+            let state = report::state_words(f.kept_by.as_deref().unwrap());
+            assert!(
+                line.ends_with(&format!("  {state}")),
+                "want {state:?}: {line}"
+            );
+            states.insert(state);
+        }
+        // Kept and garbage both, so the words were tested apart.
+        assert!(states.len() > 1 && states.contains("garbage"), "{text}");
     }
 
     #[test]

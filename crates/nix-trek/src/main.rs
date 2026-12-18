@@ -1345,7 +1345,7 @@ fn find(run: &Run, q: &str, update: bool) -> Result<ExitCode, ExitCode> {
     // known (`here` is null).
     if let Some(e) = &l.roots_error {
         eprintln!(
-            "nix-trek: could not read GC roots, so this can't say which packages are here: {e}"
+            "nix-trek: could not read GC roots, so this can't say which packages are here, or what keeps each path: {e}"
         );
     }
     Ok(ExitCode::SUCCESS)
