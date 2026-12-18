@@ -491,11 +491,17 @@ pub fn change_words(
     let Some(c) = &g.change else {
         return vec![];
     };
-    let items = change_items(t, c, mine);
-    let total = items.len();
+    // As `change_items` has them, each written out only when reached.
+    let order = change_order(c, mine);
+    let total = order.len() + c.pieces.len();
+    let packages = order.iter().map(|(_, n, did)| {
+        let (s, style, _) = said(t, c, n, did);
+        (s, style)
+    });
+    let items = packages.chain(c.pieces.iter().map(|p| piece_said(t, p)));
     let mut out = Vec::new();
     let mut used = 0;
-    for (i, (_, s, style, _)) in items.into_iter().enumerate() {
+    for (i, (s, style)) in items.enumerate() {
         let left = total - i;
         let more = format!("+{left} more");
         // The last one has nothing after it, so no gap to pay for.
@@ -992,6 +998,78 @@ pub fn biggest_panel(f: &mut Frame, t: &Theme, d: &Loaded, title: &str, ids: &[u
     }
 }
 
+/// One package a change touched, not yet written out.
+enum Did<'a> {
+    Updated(&'a str, &'a str, &'a str),
+    Added(&'a str),
+    Removed(&'a str),
+    Under(&'a trek_core::history::Under),
+}
+
+/// The packages a change touched, in the order they're told: yours first,
+/// then everything else, each in order of name. Whether it's yours, its
+/// name, and what happened to it. Written out only when shown (`said`):
+/// a generation can change thousands, and a line shows a few.
+fn change_order<'a>(
+    c: &'a Change,
+    mine: Option<&BTreeSet<String>>,
+) -> Vec<(bool, &'a str, Did<'a>)> {
+    let yours = |n: &str, inside: Option<&String>| trek_core::update::named_yours(mine, n, inside);
+    let mut items: Vec<(bool, &str, Did)> = Vec::new();
+    for (n, old, new) in &c.updated {
+        items.push((yours(n, None), n, Did::Updated(n, old, new)));
+    }
+    items.extend(
+        c.added
+            .iter()
+            .map(|n| (yours(n, None), n.as_str(), Did::Added(n))),
+    );
+    items.extend(
+        c.removed
+            .iter()
+            .map(|n| (yours(n, None), n.as_str(), Did::Removed(n))),
+    );
+    for u in &c.under {
+        items.push((yours(&u.name, u.inside.as_ref()), &u.name, Did::Under(u)));
+    }
+    items.sort_by(|a, b| (!a.0, a.1).cmp(&(!b.0, b.1)));
+    items
+}
+
+/// What a change did to one package, in words, its colour, and what it
+/// brought that's new (nothing for one that went).
+fn said(t: &Theme, c: &Change, name: &str, did: &Did) -> (String, Style, u64) {
+    let (s, style) = match did {
+        Did::Updated(n, old, new) => (format!("~ {n} {old} → {new}"), t.current()),
+        Did::Added(n) => (format!("+ {n}"), t.live()),
+        Did::Removed(n) => (format!("− {n}"), t.garbage()),
+        Did::Under(u) => {
+            let n = &u.name;
+            match (u.old.is_empty(), u.new.is_empty()) {
+                _ if u.old == u.new => (format!("~ {n} rebuilt"), t.current()),
+                (true, _) => (format!("+ {n} {}", u.new), t.live()),
+                (_, true) => (format!("− {n} {}", u.old), t.garbage()),
+                _ => (format!("~ {n} {} → {}", u.old, u.new), t.current()),
+            }
+        }
+    };
+    let new = match s.starts_with('−') {
+        true => 0,
+        false => c.new_by.get(name).copied().unwrap_or(0),
+    };
+    (s, style, new)
+}
+
+/// A service or a file in /etc a change touched, in words and colour.
+fn piece_said(t: &Theme, p: &trek_core::rebuild::Piece) -> (String, Style) {
+    let (mark, style) = super::update::piece_mark(t, p);
+    let name = match p.kind {
+        PieceKind::Service => p.name.trim_end_matches(".service").to_string(),
+        PieceKind::File => format!("/etc/{}", p.name),
+    };
+    (format!("{mark} {name}"), style)
+}
+
 /// Everything that changed: your packages first, then everything else, each
 /// in order of name; then services and files in /etc. Whether it's yours,
 /// with each.
@@ -1000,54 +1078,16 @@ fn change_items(
     c: &Change,
     mine: Option<&BTreeSet<String>>,
 ) -> Vec<(bool, String, Style, u64)> {
-    let yours = |n: &str, inside: Option<&String>| trek_core::update::named_yours(mine, n, inside);
-    let mut items: Vec<(bool, &str, String, Style)> = Vec::new();
-    for (n, old, new) in &c.updated {
-        items.push((
-            yours(n, None),
-            n,
-            format!("~ {n} {old} → {new}"),
-            t.current(),
-        ));
-    }
-    items.extend(
-        c.added
-            .iter()
-            .map(|n| (yours(n, None), n.as_str(), format!("+ {n}"), t.live())),
-    );
-    items.extend(
-        c.removed
-            .iter()
-            .map(|n| (yours(n, None), n.as_str(), format!("− {n}"), t.garbage())),
-    );
-    for u in &c.under {
-        let n = &u.name;
-        let (s, style) = match (u.old.is_empty(), u.new.is_empty()) {
-            _ if u.old == u.new => (format!("~ {n} rebuilt"), t.current()),
-            (true, _) => (format!("+ {n} {}", u.new), t.live()),
-            (_, true) => (format!("− {n} {}", u.old), t.garbage()),
-            _ => (format!("~ {n} {} → {}", u.old, u.new), t.current()),
-        };
-        items.push((yours(n, u.inside.as_ref()), n, s, style));
-    }
-    items.sort_by(|a, b| (!a.0, a.1).cmp(&(!b.0, b.1)));
-    // What it brought that's new: nothing for one that went.
-    let new = |n: &str, s: &str| match s.starts_with('−') {
-        true => 0,
-        false => c.new_by.get(n).copied().unwrap_or(0),
-    };
-    let mut out: Vec<(bool, String, Style, u64)> = items
-        .into_iter()
-        .map(|(y, n, s, style)| (y, new(n, &s), s, style))
-        .map(|(y, b, s, style)| (y, s, style, b))
+    let mut out: Vec<(bool, String, Style, u64)> = change_order(c, mine)
+        .iter()
+        .map(|(y, n, did)| {
+            let (s, style, new) = said(t, c, n, did);
+            (*y, s, style, new)
+        })
         .collect();
     out.extend(c.pieces.iter().map(|p| {
-        let (mark, style) = super::update::piece_mark(t, p);
-        let name = match p.kind {
-            PieceKind::Service => p.name.trim_end_matches(".service").to_string(),
-            PieceKind::File => format!("/etc/{}", p.name),
-        };
-        (false, format!("{mark} {name}"), style, 0)
+        let (s, style) = piece_said(t, p);
+        (false, s, style, 0)
     }));
     out
 }
@@ -1430,5 +1470,153 @@ mod layout_tests {
                 assert!(!row.trim().is_empty(), "row {y} blank at {w}x{h}");
             }
         }
+    }
+
+    /// What a change did, written out only as far as a line shows it:
+    /// the same words as writing out all of it first, which it did, kept
+    /// here as its oracle.
+    #[test]
+    fn change_words_say_what_writing_out_every_change_says() {
+        use trek_core::history::Under;
+        use trek_core::rebuild::{Piece, What};
+        // The words as they were made: every item written out, then cut.
+        fn all_then_cut(
+            t: &Theme,
+            c: &Change,
+            w: usize,
+            mine: Option<&BTreeSet<String>>,
+        ) -> String {
+            let yours =
+                |n: &str, inside: Option<&String>| trek_core::update::named_yours(mine, n, inside);
+            let mut items: Vec<(bool, &str, String, Style)> = Vec::new();
+            for (n, old, new) in &c.updated {
+                items.push((
+                    yours(n, None),
+                    n,
+                    format!("~ {n} {old} → {new}"),
+                    t.current(),
+                ));
+            }
+            items.extend(
+                c.added
+                    .iter()
+                    .map(|n| (yours(n, None), n.as_str(), format!("+ {n}"), t.live())),
+            );
+            items.extend(
+                c.removed
+                    .iter()
+                    .map(|n| (yours(n, None), n.as_str(), format!("− {n}"), t.garbage())),
+            );
+            for u in &c.under {
+                let n = &u.name;
+                let (s, style) = match (u.old.is_empty(), u.new.is_empty()) {
+                    _ if u.old == u.new => (format!("~ {n} rebuilt"), t.current()),
+                    (true, _) => (format!("+ {n} {}", u.new), t.live()),
+                    (_, true) => (format!("− {n} {}", u.old), t.garbage()),
+                    _ => (format!("~ {n} {} → {}", u.old, u.new), t.current()),
+                };
+                items.push((yours(n, u.inside.as_ref()), n, s, style));
+            }
+            items.sort_by(|a, b| (!a.0, a.1).cmp(&(!b.0, b.1)));
+            let mut all: Vec<(String, Style)> = items.into_iter().map(|i| (i.2, i.3)).collect();
+            all.extend(c.pieces.iter().map(|p| {
+                let (mark, style) = super::super::update::piece_mark(t, p);
+                let name = match p.kind {
+                    PieceKind::Service => p.name.trim_end_matches(".service").to_string(),
+                    PieceKind::File => format!("/etc/{}", p.name),
+                };
+                (format!("{mark} {name}"), style)
+            }));
+            let total = all.len();
+            let mut out = Vec::new();
+            let mut used = 0;
+            for (i, (s, style)) in all.into_iter().enumerate() {
+                let left = total - i;
+                let more = format!("+{left} more");
+                let need = match left {
+                    1 => s.width(),
+                    _ => s.width() + 2 + more.width(),
+                };
+                if used + need > w {
+                    if i == 0 && total > 1 {
+                        let s = format!("{total} changes");
+                        out.push(Span::styled(trek_core::format::cut_words(&s, w), style));
+                    } else if i == 0 {
+                        out.push(Span::styled(trek_core::format::cut_words(&s, w), style));
+                    } else {
+                        out.push(Span::styled(more, t.muted()));
+                    }
+                    break;
+                }
+                used += s.width() + 2;
+                let gap = if left > 1 { "  " } else { "" };
+                out.push(Span::styled(format!("{s}{gap}"), style));
+            }
+            format!("{:?}", Line::from(out))
+        }
+        let t = Theme::new(true, true);
+        let under = |name: &str, old: &str, new: &str, inside: Option<&str>| Under {
+            name: name.into(),
+            old: old.into(),
+            new: new.into(),
+            inside: inside.map(Into::into),
+            path: None,
+        };
+        let piece = |kind, name: &str, what| Piece {
+            kind,
+            name: name.into(),
+            what,
+            on_change: None,
+        };
+        let c = Change {
+            updated: vec![
+                ("zsh".into(), "5.9".into(), "5.9.1".into()),
+                ("firefox".into(), "140".into(), "141".into()),
+            ],
+            added: vec!["git".into(), "a-very-long-package-name-indeed".into()],
+            removed: vec!["hello".into(), "aspell".into()],
+            under: vec![
+                under("glibc", "2.40", "2.41", None),
+                under("mesa", "25.0", "25.0", None),
+                under("libfoo", "", "1.0", Some("firefox")),
+                under("libbar", "2.0", "", None),
+            ],
+            pieces: vec![
+                piece(PieceKind::Service, "sshd.service", What::Changed),
+                piece(PieceKind::File, "ssh/sshd_config", What::Added),
+            ],
+            new_by: [("git".to_string(), 3 << 20)].into(),
+            new_paths: 9,
+            ..Change::default()
+        };
+        let g = Generation {
+            number: 2,
+            holder: 0,
+            root: 0,
+            created: None,
+            current: false,
+            booted: false,
+            running: false,
+            starts_next: false,
+            same_as: None,
+            change: Some(c.clone()),
+            home_manager: false,
+        };
+        let mine: BTreeSet<String> = ["zsh", "git", "firefox"].map(String::from).into();
+        let mut checked = 0;
+        for mine in [None, Some(&mine)] {
+            for w in 0..160 {
+                let got = format!("{:?}", Line::from(change_words(&t, &g, w, mine)));
+                assert_eq!(got, all_then_cut(&t, &c, w, mine), "at {w}");
+                checked += 1;
+            }
+        }
+        // And every item, as the inspector lists them.
+        let items = change_items(&t, &c, Some(&mine));
+        assert_eq!(items.len(), 12);
+        assert_eq!(items[0].1, "~ firefox 140 → 141");
+        assert_eq!((items[1].1.as_str(), items[1].3), ("+ git", 3 << 20));
+        assert_eq!(items[2].1, "+ libfoo 1.0");
+        assert!(checked == 320);
     }
 }
