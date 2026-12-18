@@ -410,7 +410,8 @@ pub(crate) fn ends(branch: &str) -> Option<u64> {
         .rsplit('-')
         .next()?;
     let (year, month) = version.split_once('.')?;
-    let year: u64 = year.parse().ok()?;
+    // Two digits: `nixos-25.11`.
+    let year: u64 = year.parse().ok().filter(|y| *y < 100)?;
     let day = match month {
         "05" => format!("20{year:02}1231"),
         "11" => format!("20{:02}0630", year + 1),
@@ -761,5 +762,80 @@ pub(crate) mod tests {
         assert!(followable("nixpkgs") && followable("nixpkgs-stable") && followable("a_b"));
         assert!(!followable("_pkgs") && !followable("pkgs'") && !followable("a.b"));
         assert!(!followable("1pkgs") && !followable(""));
+    }
+
+    /// A release has a two-digit year: anything else is no release, and
+    /// the year after one that's as big as can be isn't worked out.
+    #[test]
+    fn a_branch_with_a_huge_year_is_no_release() {
+        assert_eq!(ends("nixos-18446744073709551615.11"), None);
+        assert_eq!(ends("nixos-100.05"), None);
+        assert!(ends("nixos-25.11").is_some() && ends("nixos-99.05").is_some());
+    }
+
+    /// flake.locks made up and damaged: an error or a flake, never a
+    /// panic, and all it says prints as text.
+    #[test]
+    fn fuzzed_locks_read_safely() {
+        use crate::fuzz::{Rng, safe_to_print};
+        let good = r#"{"root": "root", "version": 7, "nodes": {
+            "root": {"inputs": {"nixpkgs": "nixpkgs", "tool": "tool", "off": []}},
+            "nixpkgs": {
+                "original": {"type": "github", "owner": "NixOS", "repo": "nixpkgs", "ref": "nixos-25.11"},
+                "locked": {"owner": "NixOS", "repo": "nixpkgs", "rev": "abc", "lastModified": 1782847189}},
+            "tool": {"inputs": {"nixpkgs": "nixpkgs_2", "again": ["tool", "nixpkgs"]},
+                "original": {"type": "tarball", "url": "https://channels.nixos.org/nixos-24.05/x"},
+                "locked": {"url": "https://flakehub.com/f/NixOS/nixpkgs/0.1.tar.gz", "narHash": "sha256-x"}},
+            "nixpkgs_2": {"original": {"type": "indirect", "id": "nixpkgs", "ref": "nixos-99.11"},
+                "locked": {"owner": "nixos", "repo": "nixpkgs", "rev": "fff", "lastModified": 1}}
+        }}"#;
+        let text = "{ inputs.nixpkgs.url = \"x\"; inputs.\"tool\".follows = \"\"; }";
+        let pieces = [
+            "{",
+            "}",
+            "[",
+            "]",
+            ":",
+            ",",
+            "\"",
+            "\"root\"",
+            "\"nodes\"",
+            "\"inputs\"",
+            "\"nixpkgs\"",
+            "\"ref\"",
+            "\"nixos-18446744073709551615.11\"",
+            "null",
+        ];
+        let mut rng = Rng::new(31);
+        for _ in 0..20_000 {
+            let _ = ends(&rng.text(&["nixos-", "25", ".11", ".05", "-small", "-"], 6));
+            let lock = match rng.below(3) {
+                0 => rng.text(&pieces, 30),
+                _ => rng.mutate(good, &pieces),
+            };
+            let text = rng.mutate(text, &pieces);
+            let Ok(f) = parse(&lock, &text, rng.u64()) else {
+                continue;
+            };
+            for i in &f.inputs {
+                let mut said = vec![&i.name, &i.from];
+                said.extend(i.branch.iter().chain(&i.revision));
+                said.extend(
+                    i.needs
+                        .iter()
+                        .flat_map(|n| std::iter::once(&n.name).chain(&n.follows)),
+                );
+                assert!(said.iter().all(|s| safe_to_print(s)), "{lock:?}: {said:?}");
+            }
+            for c in &f.copies {
+                let mut said = vec![&c.what];
+                said.extend(
+                    c.all
+                        .iter()
+                        .flat_map(|c| c.path.iter().chain(&c.revision).chain(&c.instead)),
+                );
+                assert!(said.iter().all(|s| safe_to_print(s)), "{lock:?}: {said:?}");
+            }
+        }
     }
 }
