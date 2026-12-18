@@ -75,6 +75,7 @@ OPTIONS
   --source <from>   auto, database or nix                  [NIX_TREK_SOURCE]
   --db <path>       Nix's database                          [NIX_TREK_DB]
   --flake <folder>  your NixOS config's flake              [NIX_TREK_FLAKE]
+                    (installed, config, preview and the app read it)
   -h, --help        this help
   -V, --version     the version
 
@@ -118,7 +119,8 @@ const EXAMPLES: [(&str, &str); 15] = [
     ("installed", "nix-trek installed"),
     ("find", "nix-trek find pg_isready"),
     ("preview", "nix-trek preview --rebuild"),
-    ("compare", "nix-trek compare 3 5"),
+    // Two paths, not generations: it works on any machine.
+    ("compare", "nix-trek compare ./result firefox"),
     ("cleanup", "nix-trek cleanup --older-than 30d"),
     ("roots", "nix-trek roots"),
     ("together", "nix-trek together"),
@@ -150,19 +152,24 @@ fn command_help(m: trek_core::system::Machine, cmd: &str) -> String {
             .take_while(|l| l.starts_with(&" ".repeat(32)));
         out.extend(more.map(|l| l.to_string()));
     }
-    // Its options: "why only: …", "needs and closure only: …".
+    // Its options: "why only: …", "needs and closure only: …", and those
+    // some commands read ("(installed, config, … read it)").
     let options = lines
         .iter()
         .position(|l| *l == "OPTIONS")
         .unwrap_or(lines.len());
+    let names = |who: &str| who.split([' ', ',', '(']).any(|w| w == cmd);
     let mut own = vec![];
     let mut taking = false;
-    for l in &lines[options..] {
+    for (at, l) in lines.iter().enumerate().skip(options) {
         if l.starts_with("  -") {
             let said = l.get(20..).unwrap_or_default();
-            taking = said
-                .split_once(" only")
-                .is_some_and(|(who, _)| who.split([' ', ',']).any(|w| w == cmd));
+            let mut read_by = lines[at + 1..]
+                .iter()
+                .take_while(|l| l.starts_with(&" ".repeat(20)))
+                .filter_map(|l| l.trim().strip_suffix(" read it)"));
+            taking =
+                said.split_once(" only").is_some_and(|(who, _)| names(who)) || read_by.any(names);
         } else if !l.starts_with(&" ".repeat(20)) {
             taking = false;
         }
@@ -182,8 +189,7 @@ fn command_help(m: trek_core::system::Machine, cmd: &str) -> String {
     }
     out.push(String::new());
     out.push(
-        "nix-trek --help has every command, and the options all of them take (--json, --color, …)."
-            .into(),
+        "nix-trek --help has every command and every option, --json and --color among them.".into(),
     );
     out.join("\n")
 }
@@ -1850,6 +1856,13 @@ mod tests {
         let cleanup = command_help(Machine::NixOs, "cleanup");
         assert!(cleanup.contains("shells left (the folders"), "{cleanup}");
         assert!(!cleanup.contains("--all"), "{cleanup}");
+        // --flake is for those that read a NixOS config, and only those.
+        for c in COMMANDS {
+            let h = command_help(Machine::NixOs, c);
+            let reads = ["installed", "config", "preview"].contains(&c);
+            assert_eq!(h.contains("--flake <folder>"), reads, "{c}: {h}");
+        }
+        assert!(!cleanup.contains("all of them take"), "{cleanup}");
         for c in COMMANDS {
             let h = command_help(Machine::NixOs, c);
             assert!(h.lines().count() < HELP.lines().count() / 2, "{c}: {h}");

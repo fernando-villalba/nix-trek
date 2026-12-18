@@ -1835,8 +1835,9 @@ Nix) and the `nix-trek` command (to script it).
 
 `--help` is every command and option on one page. `<command> --help` (or
 `help <command>`) is that command's alone: its lines of the page, the
-options only it takes, one example, and a line pointing at `--help` for
-the rest (2026-12-18; `why --help` used to print all forty lines). It's
+options only it takes (and `--flake` for those that read a NixOS
+config), one example that works on any machine, and a line pointing at
+`--help` for the rest (2026-12-18; `why --help` used to print all forty lines). It's
 cut from the whole page, so the two can't say different things.
 
 ### Three output modes, and no more
