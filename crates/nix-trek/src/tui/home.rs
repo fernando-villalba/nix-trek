@@ -344,7 +344,7 @@ fn knowing(t: &Theme, app: &App, d: &Loaded, w: usize, room: bool) -> Words {
         let start = lines.len();
         let (mark, style) = match n.level {
             Level::Warn => ("▲", t.warn()),
-            // Grey: blue is the current generation's alone (2026-12-18).
+            // Grey: blue is the current generation's alone.
             Level::Info => ("→", t.muted()),
             Level::Good => ("✓", t.live()),
         };
@@ -465,8 +465,8 @@ fn glance(t: &Theme, app: &App, d: &Loaded, w: usize) -> Vec<Line<'static>> {
 /// as 3", "first", "no change", "settings only". `None` when it
 /// names what changed. A profile's first generation is "first", which
 /// its all-new bar agrees with; the oldest one kept after older ones were
-/// deleted is "oldest kept" (until 2026-12-18 both were "oldest", beside
-/// a bar the legend calls all new).
+/// deleted is "oldest kept", as its bar is all new only because what came
+/// before it is gone.
 /// A generation with nothing before it: the first, or the oldest kept.
 const FIRST_OR_OLDEST: [&str; 2] = ["first", "oldest kept"];
 

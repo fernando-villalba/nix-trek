@@ -1669,7 +1669,7 @@ fn dep_row<'a>(cx: &RowCtx<'a>, dep: &Dep) -> Line<'a> {
 pub(super) fn path_name<'a>(t: &Theme, d: &Loaded, p: u32) -> Vec<Span<'a>> {
     let name = d.snapshot.display_name(p);
     // Its name alone, though another path have it: the inspector's full
-    // path tells the two apart, and a hash after a name said nothing.
+    // path tells the two apart, and a hash after a name says nothing.
     let mut v = vec![Span::raw(name.to_string())];
     if let Some(i) = report::root_at(d, p) {
         // A running program's root is named after the path itself.

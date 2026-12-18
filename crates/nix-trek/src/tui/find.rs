@@ -179,8 +179,9 @@ pub fn rows(d: &Loaded, f: &Facts, q: &str, all: bool) -> (Vec<Row>, Option<usiz
         let n = plural(total as u64, "result", "results");
         rows.push(Row::divider("in your store", &n));
         // A few, recipes last (search sorts them so), and every one when
-        // they fit: one result and "show them all 7" left the rest of the
-        // list blank. One over the limit would only swap a row for a row.
+        // they fit: one result and "show them all 7" would leave the rest
+        // of the list blank. One over the limit would only swap a row for
+        // a row.
         let few = match hits.len() {
             _ if all => hits.len(),
             n if n <= FEW + 1 => n,

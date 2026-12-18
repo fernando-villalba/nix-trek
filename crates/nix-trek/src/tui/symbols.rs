@@ -191,8 +191,7 @@ fn a_generations_card_draws_it_as_its_row_does() {
 }
 
 /// A generation is a `◉` wherever a page names it, among the roots, on a
-/// why or an impact as on its own page; every other root a `◆`. Until
-/// 2026-12-18 it was a `◆` everywhere but its page.
+/// why or an impact as on its own page; every other root a `◆`.
 #[test]
 fn a_generation_is_drawn_as_one_on_every_page() {
     let t = Theme::new(true, true);

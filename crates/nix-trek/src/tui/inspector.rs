@@ -1404,7 +1404,7 @@ pub(super) fn path_card<'a>(
     let (glyph, style) = ("●", state_style(t, m));
     let mut out = vec![
         // A name too long loses its middle, as on a root's card: wrapped,
-        // it went under its mark and broke mid-word.
+        // it would go under its mark and break mid-word.
         CardLine::heading(vec![
             Span::styled(format!("{glyph} "), style),
             Span::styled(

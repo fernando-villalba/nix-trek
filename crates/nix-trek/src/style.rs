@@ -28,8 +28,7 @@ pub enum Token {
 pub const FILLS: [&str; 3] = ["▓", "▒", "░"];
 
 /// Without colour, the new part of a generation's bar: a hatch none of
-/// `FILLS` is, so `▒` says only "shared" (it said "new" here too until
-/// 2026-12-18).
+/// `FILLS` is, so `▒` says only "shared".
 pub const NEW_FILL: char = '▚';
 
 #[derive(Debug, Clone, Copy)]

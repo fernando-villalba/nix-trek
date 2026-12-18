@@ -267,7 +267,7 @@ fn shade(t: &Theme, s: State, k: f64) -> Color {
     } else {
         let pick = |a: u8, b: u8| Color::Indexed(if k < 0.5 { a } else { b });
         match s {
-            // Green, both: faint was 23 until 2026-12-18, a teal.
+            // Green, both: not 23, as much blue as green, a teal.
             State::Kept => pick(29, 22),
             State::Shared => pick(94, 58),
             State::Garbage => pick(131, 52),
@@ -629,8 +629,8 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
                             Some(_) => "more",
                             None => "smaller",
                         };
-                        // Each count says what it counts: "+ 89 · 4 MiB"
-                        // didn't.
+                        // Each count says what it counts, never a bare
+                        // "+ 89 · 4 MiB".
                         [
                             format!("+ {n} {more} · {left}"),
                             format!("+ {n} {more}"),
@@ -1111,8 +1111,8 @@ mod tests {
     }
 
     /// Kept reads green at every shade in 256 colours too, not teal: more
-    /// green in it than blue (index 23, kept's faint shade until
-    /// 2026-12-18, had as much of each).
+    /// green in it than blue (index 23, with as much of each, reads as
+    /// teal).
     #[test]
     fn kept_is_green_in_256_colours() {
         let t = Theme::new(true, false);
@@ -1142,7 +1142,7 @@ mod tests {
         };
         let ink = lum(Color::Rgb(238, 238, 238));
         let t = Theme::new(true, true);
-        // It was 2.5:1, the brightest box on the map.
+        // The lightest shared shade is the brightest box on the map.
         let ratio = (ink + 0.05) / (lum(shade(&t, State::Shared, 0.0)) + 0.05);
         assert!(ratio >= 4.3, "{ratio}");
     }
@@ -1331,7 +1331,7 @@ mod tests {
 
     #[test]
     fn a_narrow_side_never_shows_a_bare_count() {
-        // Kept, narrow: its box once said "123" for "123 paths".
+        // Kept, narrow: too narrow for "123 paths", it mustn't say "123".
         for (w, h) in [(60, 16), (80, 24), (100, 30), (137, 41)] {
             for kept in [(2_000_000, 122, 300_000), (1_000_000, 88, 400_000)] {
                 let (d, groups) = two_sides((900_000_000, 200, 1_000_000), kept);
