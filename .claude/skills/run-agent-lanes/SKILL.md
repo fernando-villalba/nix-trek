@@ -45,7 +45,10 @@ workflows for a full one). The parts that mattered:
 
 - **`git reset --hard <sha>` first.** Worktrees made by the Workflow tool
   can start from an older commit than main: two lanes did, and their
-  commits conflicted until they rebased. Name the exact commit.
+  commits conflicted until they rebased. Name the exact commit, pasted
+  from `git rev-parse HEAD`'s output, never typed: a full id half
+  remembered (right first seven characters, wrong rest) sends every lane
+  to a commit that doesn't exist.
 - **Behaviour:** no visible change except a clear bug fix or faces
   brought into agreement; proposals go in `proposals`, not in code. JSON
   fields are never renamed or removed; new piped columns and lines go at
