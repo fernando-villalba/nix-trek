@@ -20,22 +20,32 @@ fn main() {
         .nth(1)
         .and_then(|a| a.parse().ok())
         .unwrap_or(100_000);
-    let measure_only = std::env::args().nth(2).as_deref() == Some("measure");
+    let mode = std::env::args().nth(2);
     let dir = std::env::temp_dir().join(format!("nix-trek-bench-{n}"));
     std::fs::create_dir_all(&dir).unwrap();
     let db = dir.join("db.sqlite");
-    if !measure_only {
-        build(n, &dir, &db);
-        // Measure in a fresh process, so building the file does not count
-        // towards peak memory.
+    match mode.as_deref() {
+        Some("measure") => return measure(n, &db),
+        Some("heap") => return app_heap(n, &db),
+        _ => {}
+    }
+    build(n, &dir, &db);
+    // Measure in fresh processes, so building the file does not count
+    // towards peak memory; and the app's heap in one of its own, as
+    // counting every allocation slows the threads that time.
+    let run = |mode: &str| {
         let status = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([n.to_string(), "measure".into()])
+            .args([n.to_string(), mode.into()])
             .status()
             .unwrap();
-        let _ = std::fs::remove_dir_all(&dir);
-        std::process::exit(status.code().unwrap_or(1));
-    }
-    measure(n, &db);
+        status.code().unwrap_or(1)
+    };
+    let code = match run("measure") {
+        0 => run("heap"),
+        failed => failed,
+    };
+    let _ = std::fs::remove_dir_all(&dir);
+    std::process::exit(code);
 }
 
 /// Of the newest 300 paths, every third is a system generation, each made
@@ -167,52 +177,7 @@ fn measure(n: usize, db: &std::path::Path) {
     let snap = Snapshot::from_database(db).unwrap();
     let read = t.elapsed();
 
-    // ~300 roots: the newest paths, like generations and results. A
-    // project's link is a real one, in a folder of its own: only those
-    // are a project's.
-    let ctx = Context::default();
-    let projects = std::fs::canonicalize(db.parent().unwrap()).unwrap();
-    let roots: Vec<_> = (n.saturating_sub(300)..n)
-        .map(|i| {
-            let link = match generation(n, i) {
-                Some(k) => format!("/nix/var/nix/profiles/system-{}-link", k + 1),
-                None => {
-                    let dir = projects.join(format!("p{i}"));
-                    let link = dir.join("result");
-                    std::fs::create_dir_all(&dir).unwrap();
-                    let _ = std::fs::remove_file(&link);
-                    std::os::unix::fs::symlink(name(n, i), &link).unwrap();
-                    link.to_string_lossy().into_owned()
-                }
-            };
-            classify(&link, name(n, i), &ctx)
-        })
-        .collect();
-    // The newest generation runs.
-    let newest = (0..n).rev().find(|&i| generation(n, i).is_some());
-    let mut roots = roots;
-    if let Some(i) = newest {
-        roots.push(classify("/run/current-system", name(n, i), &ctx));
-    }
-    let sys = System {
-        os: "linux".into(),
-        nixos: true,
-        nix_version: None,
-        nix_command_enabled: true,
-        flakes_enabled: true,
-        keep_derivations: true,
-        keep_outputs: false,
-        auto_optimise_store: false,
-        store_optimised: false,
-        is_root: false,
-        current_system: newest.map(|i| name(n, i)),
-        booted_system: None,
-        reboot_pending: false,
-        boot: None,
-        menu_behind: false,
-        store: None,
-        notes: vec![],
-    };
+    let (roots, sys) = roots_and_system(n, db);
     let t = Instant::now();
     let a = analyse(&snap, &roots, &sys);
     let analysis = t.elapsed();
@@ -312,6 +277,78 @@ fn measure(n: usize, db: &std::path::Path) {
         peak_rss(),
         peak as f64 / 1048576.0
     );
+}
+
+/// ~300 roots, the newest paths, as generations and results are; and a
+/// NixOS whose newest generation runs.
+fn roots_and_system(n: usize, db: &std::path::Path) -> (Vec<trek_core::roots::Root>, System) {
+    // A project's link is a real one, in a folder of its own: only those
+    // are a project's.
+    let ctx = Context::default();
+    let projects = std::fs::canonicalize(db.parent().unwrap()).unwrap();
+    let roots: Vec<_> = (n.saturating_sub(300)..n)
+        .map(|i| {
+            let link = match generation(n, i) {
+                Some(k) => format!("/nix/var/nix/profiles/system-{}-link", k + 1),
+                None => {
+                    let dir = projects.join(format!("p{i}"));
+                    let link = dir.join("result");
+                    std::fs::create_dir_all(&dir).unwrap();
+                    let _ = std::fs::remove_file(&link);
+                    std::os::unix::fs::symlink(name(n, i), &link).unwrap();
+                    link.to_string_lossy().into_owned()
+                }
+            };
+            classify(&link, name(n, i), &ctx)
+        })
+        .collect();
+    // The newest generation runs.
+    let newest = (0..n).rev().find(|&i| generation(n, i).is_some());
+    let mut roots = roots;
+    if let Some(i) = newest {
+        roots.push(classify("/run/current-system", name(n, i), &ctx));
+    }
+    let sys = System {
+        os: "linux".into(),
+        nixos: true,
+        nix_version: None,
+        nix_command_enabled: true,
+        flakes_enabled: true,
+        keep_derivations: true,
+        keep_outputs: false,
+        auto_optimise_store: false,
+        store_optimised: false,
+        is_root: false,
+        current_system: newest.map(|i| name(n, i)),
+        booted_system: None,
+        reboot_pending: false,
+        boot: None,
+        menu_behind: false,
+        store: None,
+        notes: vec![],
+    };
+    (roots, sys)
+}
+
+/// What the app keeps, and the most it holds at once, before its first
+/// frame with data: the reading, its analysis, the history and what's
+/// worked out from it, then the sharing map. Every allocation counted.
+fn app_heap(n: usize, db: &std::path::Path) {
+    let snap = Snapshot::from_database(db).unwrap();
+    let (roots, sys) = roots_and_system(n, db);
+    let l = trek_core::load::Loaded::from_parts(snap, roots, sys);
+    let h = trek_core::history::history(&l);
+    let choices = trek_core::cleanup::choices(&l, &h);
+    let insights = trek_core::insights::insights(&l, &h);
+    let groups = trek_core::cleanup::groups(&l, &h, &choices);
+    let projects = trek_core::projects::projects(&l);
+    let sh = trek_core::sharing::sharing(&l.snapshot, &l.analysis);
+    println!(
+        "the app's reading, history and sharing map: heap peak {:.1} MiB, {:.1} MiB kept",
+        heap::ever() as f64 / 1048576.0,
+        heap::live() as f64 / 1048576.0,
+    );
+    drop((l, h, choices, insights, groups, projects, sh));
 }
 
 fn peak_rss() -> String {
