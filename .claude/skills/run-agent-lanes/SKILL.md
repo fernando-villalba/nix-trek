@@ -92,7 +92,8 @@ user.
 After a wave, give **one fresh agent** the range (`git log A..main`) and
 ask it to flag, not fix: wrong fixes, untested ones, visible changes that
 aren't fixes, JSON or piped changes, faces disagreeing, risky code, bad
-commit messages, a face of a change left undone ("left to …"), and
+commit messages, a face of a change left undone ("left to …"),
+comments that tell history or excuse a workaround (CLAUDE.md), and
 (after hand-merges) whether both sides' intent
 survived, each flag with how far it got (as above). Read-only. Its flags become a handful of follow-up commits; in
 three waves none needed a revert. Never revert a whole batch for one bad

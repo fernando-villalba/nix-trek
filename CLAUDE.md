@@ -100,5 +100,9 @@ of work, so the next session starts from it.
 - If the right fix is blocked (a rule, a permission, a decision that is
   the user's), stop and say what's blocked and why; never ship a
   workaround in its place. Otherwise finish the whole job unasked.
+- Comments say why the code is the way it is now: no dates, no "until"
+  or "used to" (git keeps the history), nothing the code already says,
+  and no comment excusing a workaround: fix it, or name the outside
+  constraint (a Nix or OS behaviour) that forces it.
 - Commit messages: `Area: imperative summary` (60 characters at most), a
   blank line, then what was wrong, why, what changed and how it was tested.
