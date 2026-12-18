@@ -377,8 +377,22 @@ pub fn roots_of(path: &str) -> Shown {
         )],
     )
     .prunes_stale_links()
-    .differs("Without root, roots held by running programs show as `{censored}`.")
+    .differs(&match path.ends_with(".drv") {
+        // Measured in the dev VM (2026-12-18): Nix's query keeps a recipe
+        // for every output it lists, gc only for those recorded as built
+        // by it (a downloaded `systemd` names no recipe).
+        true => format!("{CENSORED} {RECIPE_ROOTS}"),
+        false => CENSORED.to_string(),
+    })
 }
+
+const CENSORED: &str = "Without root, roots held by running programs show as `{censored}`.";
+
+/// Where `--query --roots` and gc part on a recipe, with keep-derivations.
+const RECIPE_ROOTS: &str = "For a recipe it can name more roots than keep it: \
+     it counts a root that keeps anything the recipe makes, where gc keeps the recipe only \
+     for what was built from it, not for the same thing downloaded or built from another \
+     recipe.";
 
 /// The paths that refer to a path directly.
 pub fn referrers(path: &str) -> Shown {
@@ -1871,6 +1885,20 @@ mod tests {
         let note = garbage().note.unwrap();
         assert!(!note.contains("count"), "{note}");
         assert!(note.ends_with("prints nothing"), "{note}");
+    }
+
+    /// `nix-store --query --roots` on a recipe over-counts, against gc
+    /// (Nix's computeFSClosure adds every valid output; gc only those whose
+    /// deriver is the recipe): the dialog says so for recipes, only.
+    #[test]
+    fn the_roots_query_says_where_it_parts_from_gc_on_a_recipe() {
+        let drv = roots_of("/nix/store/x-systemd-258.7.drv").differs.unwrap();
+        assert!(
+            drv.contains("{censored}") && drv.contains("For a recipe"),
+            "{drv}"
+        );
+        let out = roots_of("/nix/store/x-systemd-258.7").differs.unwrap();
+        assert!(!out.contains("recipe"), "{out}");
     }
 
     #[test]
