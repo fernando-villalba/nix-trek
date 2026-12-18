@@ -411,6 +411,9 @@ mod tests {
         let l = crate::fixture::rolled_back();
         let h = crate::history::history(&l);
         assert_eq!(old_generations(&l, &h).1, 1);
+        // Two to go back to (0 and 1); the newer two don't count.
+        let system = h.iter().find(|p| p.name == "system").unwrap();
+        assert_eq!(system.older(), 2);
     }
 
     #[test]
@@ -459,5 +462,38 @@ mod tests {
                 .any(|s| s.contains("old entries may still start")),
             "{all:#?}"
         );
+    }
+
+    /// What only shows on some machines is said there: a restart to
+    /// finish, a /boot nearly full, older generations and where they are.
+    #[test]
+    fn what_the_machine_is_in_the_middle_of_is_said() {
+        let said = |l: &Loaded| -> Vec<String> {
+            let h = crate::history::history(l);
+            (insights(l, &h).iter())
+                .map(|i| format!("{} {}", i.title, i.detail))
+                .collect()
+        };
+        let has = |l: &Loaded, what: &str| said(l).iter().any(|s| s.contains(what));
+        let mut l = crate::fixture::with_old_generation();
+        assert!(!has(&l, "Restart to finish") && !has(&l, "nearly full"));
+        assert!(has(&l, "1 older generation you could do without"));
+        l.system.reboot_pending = true;
+        assert!(has(&l, "Restart to finish your last change"));
+        let boot = |free_bytes| crate::system::Boot {
+            path: "/boot".into(),
+            free_bytes,
+            kernel_bytes: 100 << 20,
+            unused: vec![],
+            unused_bytes: 0,
+        };
+        l.system.boot = Some(boot(1 << 30));
+        assert!(!has(&l, "nearly full"));
+        l.system.boot = Some(boot(120 << 20));
+        assert!(has(&l, "/boot is nearly full"), "{:#?}", said(&l));
+        // None at all: no line, not "0 older generations".
+        let none =
+            crate::fixture::with_root_at("/nix/var/nix/profiles/per-user/bob/profile-3-link");
+        assert!(!has(&none, "older generation"), "{:#?}", said(&none));
     }
 }

@@ -463,7 +463,33 @@ mod tests {
         assert_eq!(title(s, o, n), "firefox 145.0 → 146.0");
         assert_eq!(title(s, a, o), "nixos-system-1 → firefox-145.0");
         let p = paths(&l, o, n);
-        assert!(p.closure_bytes_before.is_some() && p.more.iter().any(|c| c.name == "firefox"));
+        assert!(p.more.iter().any(|c| c.name == "firefox"));
+        // Each side's whole size, and each package's on each side.
+        let mut e = crate::explore::Explorer::new(s);
+        let (before, after) = (e.closure(s, o).0, e.closure(s, n).0);
+        assert_eq!(
+            (p.closure_bytes_before, p.closure_bytes_after),
+            (Some(before), Some(after))
+        );
+        let mut marks = crate::graph::Marks::new(s.len());
+        let mut of = |root: u32, name: &str| {
+            let mut sum = 0;
+            marks.reach(&s.refs, &[root], |v| {
+                if crate::history::package(s.display_name(v)).0 == name {
+                    sum += s.nar_size[v as usize];
+                }
+            });
+            sum
+        };
+        for c in p.changes.iter().chain(&p.more) {
+            let sizes = (of(o, &c.name), of(n, &c.name));
+            assert_eq!(
+                (c.bytes_before, c.bytes_after),
+                (Some(sizes.0), Some(sizes.1)),
+                "{}",
+                c.name
+            );
+        }
         // Two of one package are older and newer; two others, by name.
         let older = ("the older".to_string(), "the newer".to_string());
         assert_eq!(sides(s, o, n), older);
