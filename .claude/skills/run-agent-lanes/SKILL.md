@@ -149,5 +149,17 @@ in that they may want back, and ideas no lane built, each in a sentence
 or two they can answer without reading code. Keep the rest (cross-file
 notes, skipped items) for the next wave.
 
-Clean up after: `git worktree remove --force` each lane's worktree and
-delete its branch; leave worktrees and branches that aren't from this run.
+Clean up after, everything left over, not only this run's ("only this
+run's" left 16 branches, 3 worktrees and 2 stashes from earlier runs for a
+week):
+
+```sh
+git worktree list; git branch; git stash list
+git cherry main <branch> | grep -c '^+'   # 0: all of it is on main
+```
+
+Remove every worktree (`git worktree remove -f -f`; a locked one needs
+both), delete every branch and stash whose work is on main, then
+`git worktree prune`. One that holds work main lacks isn't deleted: say
+what it is (a line) to the user. Done means `git worktree list` and
+`git branch` show main alone.
