@@ -24,6 +24,7 @@ use app::Tab;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 
+
 #[test]
 fn what_a_package_brought_is_a_row_that_opens_to_list_them() {
     use app::Row;

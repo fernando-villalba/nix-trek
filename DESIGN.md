@@ -1601,7 +1601,7 @@ page rather than an Inspector tab:
 
    used directly by 35
    ● python3-3.13.12                       110 MiB                 system
-   ▣ systemd-258.7                        69.4 MiB       system + running
+   ● systemd-258.7                        69.4 MiB       system + running
 ```
 
 The route is a staircase (2026-12-12): each step sits under the one that
@@ -1914,7 +1914,13 @@ database or the nix command) and `db` (where the database is).
 **Shape says what a row is; colour says its state.** Never one colour
 tied to one shape: a yellow `●` is a shared path, a yellow `■` a shared
 group. The help splits the legend in two, symbols and colours, with
-colours shown as plain swatches so they don't suggest a shape.
+colours shown as plain swatches so they don't suggest a shape. Both
+halves are these two tables, in their order, and tests hold them
+together (`tui/tests/symbols.rs`): every page, each row selected in turn,
+draws only these shapes, in these colours (`▲` always in `warn`); one
+thing is drawn the same on every page; each kind of row starts with its
+shape; the CLI's text keeps to them too. Help's legend had no `accent`
+until those tests (2026-12-18).
 
 | glyph | kind | example |
 |---|---|---|
@@ -1922,8 +1928,8 @@ colours shown as plain swatches so they don't suggest a shape.
 | `●` | store path (later: package) | `hello-2.12.3` |
 | `○` | package that isn't in the store | search results; on Installed, one your config asks for that the next rebuild installs |
 | `◉` | generation | `◉ 6 current` |
-| `■` | group of paths | the overview's rows |
 | `◌` | a generation that isn't there yet | `next`, above the generations |
+| `■` | group of paths | the overview's rows |
 | `▲` | something that needs your attention | `▲ wouldn't build`, a warning in the text |
 
 Plain Unicode only.

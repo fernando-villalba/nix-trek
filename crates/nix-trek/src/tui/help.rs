@@ -4,7 +4,7 @@
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::Style;
+use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Clear, Paragraph};
 use trek_core::commands;
@@ -16,6 +16,7 @@ use unicode_width::UnicodeWidthStr;
 
 use super::app::{App, View};
 use super::theme::Theme;
+use super::treemap::State;
 
 /// The open help: which topic the cursor is on, which are open.
 #[derive(Debug, Default)]
@@ -639,6 +640,63 @@ fn key_line(t: &Theme, k: &str, v: &str) -> Line<'static> {
     ])
 }
 
+/// The shapes and what each is: DESIGN.md's, section 9 (a test holds the
+/// two together), and the only ones a page may draw for a kind of thing.
+pub(super) const SHAPES: [(&str, &str); 7] = [
+    ("◆", "a root: something that keeps paths alive"),
+    ("●", "a store path"),
+    ("○", "a package that isn't in your store"),
+    ("◉", "a generation"),
+    ("◌", "a generation that isn't there yet: next"),
+    ("■", "a group of paths"),
+    ("▲", "something that needs your attention"),
+];
+
+/// The colours, by DESIGN.md's token for each (section 9; a test holds
+/// the two together), and what each says. Without colour, the map's fill
+/// for the three it has one for.
+pub(super) fn colours(t: &Theme) -> [(&'static str, Color, &'static str, Option<State>); 7] {
+    [
+        (
+            "live",
+            t.live,
+            "kept by one kind of root",
+            Some(State::Kept),
+        ),
+        (
+            "shared",
+            t.shared,
+            "shared: kept by two or more kinds",
+            Some(State::Shared),
+        ),
+        (
+            "garbage",
+            t.garbage,
+            "garbage: nothing needs it, so a cleanup deletes it",
+            Some(State::Garbage),
+        ),
+        (
+            "current",
+            t.current,
+            "current: the generation in use now",
+            None,
+        ),
+        ("warn", t.warn, "a warning", None),
+        (
+            "accent",
+            t.accent,
+            "new: not there yet, or not in the one before; and keys and links",
+            None,
+        ),
+        (
+            "muted",
+            t.muted,
+            "not in use, not here, or a root that frees nothing by itself",
+            None,
+        ),
+    ]
+}
+
 fn symbols(t: &Theme) -> Topic {
     let shape = |s: &str, v: &str| {
         Body::Line(Line::from(vec![
@@ -648,51 +706,23 @@ fn symbols(t: &Theme) -> Topic {
     };
     // Without colour, the map's fills for its three states, and nothing
     // for the colours that have none.
-    let swatch = |style: Style, v: &str, fill: Option<super::treemap::State>| {
+    let swatch = |c: Color, v: &str, fill: Option<State>| {
         let key = match (t.color, fill) {
-            (true, _) => Span::styled("██  ", style),
+            (true, _) => Span::styled("██  ", Style::new().fg(c)),
             (false, Some(f)) => Span::raw(format!("{0}{0}  ", f.fill())),
             (false, None) => Span::raw("    "),
         };
         Body::Line(Line::from(vec![key, Span::raw(v.to_string())]))
     };
-    use super::treemap::State;
+    let mut body = vec![Body::Text("The shape says what something is:".into())];
+    body.extend(SHAPES.iter().map(|(s, v)| shape(s, v)));
+    body.push(Body::Text(
+        "The colour says how it's doing, on any shape:".into(),
+    ));
+    body.extend(colours(t).into_iter().map(|(_, c, v, f)| swatch(c, v, f)));
     Topic {
         title: "Symbols and colours".into(),
-        body: vec![
-            Body::Text("The shape says what something is:".into()),
-            shape("◆", "a root: something that keeps paths alive"),
-            shape("●", "a store path"),
-            shape("○", "a package that isn't in your store"),
-            shape("◉", "a generation"),
-            shape("◌", "a generation that isn't there yet: next"),
-            shape("■", "a group of paths"),
-            shape("▲", "something that needs your attention"),
-            Body::Text("The colour says how it's doing, on any shape:".into()),
-            swatch(t.live(), "kept by one kind of root", Some(State::Kept)),
-            swatch(
-                t.shared(),
-                "shared: kept by two or more kinds",
-                Some(State::Shared),
-            ),
-            swatch(
-                t.garbage(),
-                "garbage: nothing needs it, so a cleanup deletes it",
-                Some(State::Garbage),
-            ),
-            swatch(t.current(), "current: the generation in use now", None),
-            swatch(t.warn(), "a warning", None),
-            swatch(
-                t.accent(),
-                "new: not there yet, or not in the one before; and keys and links",
-                None,
-            ),
-            swatch(
-                t.muted(),
-                "not in use, not here, or a root that frees nothing by itself",
-                None,
-            ),
-        ],
+        body,
     }
 }
 
