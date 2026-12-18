@@ -33,14 +33,20 @@ A split that worked for the first wave:
 | docs | README, CONTRIBUTING, CLAUDE.md, docs/json.md, DESIGN.md (facts only), skills, scripts, CI, flake.nix |
 
 Tell every lane that isn't docs: **don't edit the docs**; report what they
-need (`docs_needed`). And: **don't refactor across lanes**; report
-duplication that spans files you don't own (`cross_file`). But **an item a
-lane is given is the lane's in every face**: when one face of it lives in
-another lane's file, the lane makes that edit anyway, small, and says so
-in its commit; the merge takes care of the overlap. Never "left to the lane
-that owns it": UX 26's line on home was, the other lane never knew, and it
-shipped missing (2026-12-18). The second wave is made of those reports, grouped again by files (names and cutting; engine logic
+need (`docs_needed`). And: **don't fix across lanes**; report duplication
+that spans files you don't own (`cross_file`). The second wave is made of
+those reports, grouped again by files (names and cutting; engine logic
 out of the faces; gc and speed; infrastructure; docs).
+
+**A list of items (approved fixes, review findings) splits by item, and
+the plan does the file work.** Before launching, find every file each
+item touches (`rg` its words, its function, every face: engine, app,
+CLI, JSON, docs) and give the item **whole** to one lane, with all those
+files in its list; items that share a file go to one lane, or one after
+the other. A feature cut across two lanes ships half: UX 26's line on
+home was, since the lane that had the item didn't own home.rs. A lane
+that finds it needs a file it wasn't given doesn't edit it: it reports
+that part as **blocked**, which the merge then acts on (section 4).
 
 ## 2. What every lane is told
 
@@ -112,7 +118,7 @@ done
 - `git cherry` matches commits by patch: a commit you resolved by hand
   looks new to it. Pick by position (`rev-list A..B`) instead.
 - **Read every lane's left-overs before the wave counts as merged**: its
-  `cross_file`, `docs_needed` and anything it skipped, and what its
+  `cross_file`, `docs_needed`, anything it skipped or was blocked on, and what its
   commits say they didn't do:
 
   ```sh
