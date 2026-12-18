@@ -521,7 +521,7 @@ impl Snapshot {
         for p in &raw {
             s.push_path(
                 &p.name,
-                p.nar_size,
+                p.nar_size.min(biggest_size(n)),
                 p.registration_time,
                 p.came_from.clone(),
             );
@@ -544,6 +544,14 @@ impl Snapshot {
             .collect();
         s
     }
+}
+
+/// The most a path of a store of `n` is taken to be: far past any real
+/// one (256 TiB), and small enough that all of them add up without
+/// overflowing, as sizes are added up everywhere. Past it, a size is
+/// damage, not a measure.
+fn biggest_size(n: usize) -> u64 {
+    (u64::MAX / (n as u64).saturating_add(1)).min(1 << 48)
 }
 
 /// Why neither the database nor the nix command could be read. When both
@@ -726,7 +734,7 @@ fn read_database(conn: &rusqlite::Connection) -> Result<Snapshot, ReadError> {
             let came_from = CameFrom::new(built, signature, ca.is_some_and(|c| !c.is_empty()));
             let index = s.push_path(
                 base_name_of(path),
-                nar.unwrap_or(0).max(0) as u64,
+                (nar.unwrap_or(0).max(0) as u64).min(biggest_size(cap)),
                 reg.unwrap_or(0),
                 came_from,
             );
@@ -1285,6 +1293,7 @@ mod tests {
 
     const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-hello-2.12.3";
     const B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-glibc-2.40";
+    const C: &str = "cccccccccccccccccccccccccccccccc-zlib-1.3";
     const D: &str = "dddddddddddddddddddddddddddddddd-hello-2.12.3.drv";
 
     fn check(parsed: Vec<RawPath>) {
@@ -1433,6 +1442,75 @@ mod tests {
         }
     }
 
+    /// Sizes no path has (one of them is the most a u64 can be) are taken
+    /// as damage: what they add up to doesn't overflow.
+    #[test]
+    fn sizes_past_any_real_one_add_up() {
+        let json = format!(
+            r#"{{"/nix/store/{A}": {{"narSize": 18446744073709551615}},
+                "/nix/store/{B}": {{"narSize": 18446744073709551615}}}}"#
+        );
+        let s = Snapshot::from_raw(parse_path_info_json(json.as_bytes()).unwrap(), &[]);
+        assert_eq!(s.total_bytes(), 2 << 48);
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch(&format!(
+            "CREATE TABLE ValidPaths (id, path, hash, registrationTime, deriver,
+               narSize, ultimate, sigs, ca);
+             CREATE TABLE Refs (referrer, reference);
+             CREATE TABLE DerivationOutputs (drv, id, path);
+             INSERT INTO ValidPaths VALUES
+               (1, '/nix/store/{A}', '', 0, NULL, 9223372036854775807, 0, NULL, NULL),
+               (2, '/nix/store/{B}', '', 0, NULL, 9223372036854775807, 0, NULL, NULL),
+               (3, '/nix/store/{C}', '', 0, NULL, 9223372036854775807, 0, NULL, NULL);"
+        ))
+        .unwrap();
+        assert_eq!(read_database(&conn).unwrap().total_bytes(), 3 << 48);
+        // A store too big for even that: what's left for each.
+        assert_eq!(biggest_size(1 << 20), u64::MAX / ((1 << 20) + 1));
+    }
+
+    /// `nix path-info --json`, made up and damaged: an error or paths,
+    /// never a panic, and the paths make a snapshot.
+    #[test]
+    fn fuzzed_path_info_json_reads_safely() {
+        let good = format!(
+            r#"{{"/nix/store/{A}": {{"narSize": 10, "registrationTime": 5, "references": ["/nix/store/{B}"], "deriver": "/nix/store/{A}.drv", "signatures": ["c-1:x"], "ultimate": true, "ca": null}}, "/nix/store/{B}": {{"narSize": 18446744073709551615, "references": []}}}}"#
+        );
+        let good2 = format!(
+            r#"{{"version": 2, "storeDir": "/nix/store", "info": {{"{A}": {{"narSize": 3, "references": ["{B}"], "signatures": [{{"keyName": "k-1"}}]}}}}}}"#
+        );
+        let old = format!(r#"[{{"path": "/nix/store/{A}", "valid": true, "narSize": -4}}]"#);
+        let pieces = [
+            "{",
+            "}",
+            "[",
+            "]",
+            ":",
+            ",",
+            "\"",
+            "null",
+            "true",
+            "\"narSize\"",
+            "\"references\"",
+        ];
+        let mut rng = crate::fuzz::Rng::new(12);
+        for _ in 0..20_000 {
+            let text = match rng.below(4) {
+                0 => rng.mutate(&good, &pieces),
+                1 => rng.mutate(&good2, &pieces),
+                2 => rng.mutate(&old, &pieces),
+                _ => rng.text(&pieces, 30),
+            };
+            if let Ok(raw) = parse_path_info_json(text.as_bytes()) {
+                let s = Snapshot::from_raw(raw, &[]);
+                let _ = s.total_bytes();
+                for v in 0..s.len() as u32 {
+                    let _ = (s.display_name(v), s.twin_tag(v), s.came_from(v).describe());
+                }
+            }
+        }
+    }
+
     /// Ids Nix would never give (negative, or a trillion for two paths)
     /// are still ids: the paths and what refers to what are read, and
     /// no list a trillion long is made for them.
@@ -1498,7 +1576,7 @@ mod tests {
             "1.5",
             "1",
         ];
-        let sizes = ["NULL", "0", "-1", "'z'", "1.5", "1", "1000"];
+        let sizes = ["NULL", "0", "-1", "'z'", "1.5", "1", "9223372036854775807"];
         for _ in 0..300 {
             let conn = rusqlite::Connection::open_in_memory().unwrap();
             conn.execute_batch(
