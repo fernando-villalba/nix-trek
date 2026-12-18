@@ -1139,7 +1139,10 @@ on a small screen the list scrolls, the warnings don't go.
 
 `s` is one search over two places: what is in the store, then all of
 nixpkgs. You shouldn't have to know whether you have something before you
-can look for it.
+can look for it. The store's results are all listed when there are nine
+or fewer, recipes last; past that, eight and "→ show them all" (one
+result and "show them all 7" over a blank list, 2026-12-18, broke
+"nothing blank").
 
 - **A list is downloaded, once you say so.** Nothing on a machine can
   answer "which package has `pg_isready`?": the recipes (nixpkgs' source)

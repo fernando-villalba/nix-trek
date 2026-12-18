@@ -6018,3 +6018,27 @@ fn help_names_every_page_and_says_more_as_the_inspector_does() {
     assert!(s.contains("more below: ↓"), "{s}");
     assert!(!s.contains("↓ more"), "{s}");
 }
+
+#[test]
+fn a_search_shows_every_store_result_it_has_room_for() {
+    // Packages and a recipe: all of them, not the packages and "show them
+    // all", with the list blank below.
+    let d = trek_core::fixture::running_with_its_recipe();
+    let (hits, total) = trek_core::explore::search(&d.snapshot, &d.analysis, "hello", 50);
+    assert!(total <= 9 && hits.iter().any(|&p| d.snapshot.is_derivation(p)));
+    let mut a = App::new_with(d, Theme::new(true, true));
+    a.rebuild_rows();
+    press(&mut a, KeyCode::Char('s'));
+    typed(&mut a, "hello");
+    press(&mut a, KeyCode::Enter);
+    let rows = &a.level().rows;
+    let shown = rows
+        .iter()
+        .filter(|r| matches!(r, app::Row::Path(_)))
+        .count();
+    assert_eq!(shown, hits.len(), "{rows:?}");
+    let folded = rows
+        .iter()
+        .any(|r| matches!(r, app::Row::Link(app::Link::AllFound(..))));
+    assert!(!folded, "{rows:?}");
+}

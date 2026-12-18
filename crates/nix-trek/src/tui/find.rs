@@ -178,14 +178,10 @@ pub fn rows(d: &Loaded, f: &Facts, q: &str, all: bool) -> (Vec<Row>, Option<usiz
         let (hits, total) = search(&d.snapshot, &d.analysis, q, ROW_LIMIT);
         let n = plural(total as u64, "result", "results");
         rows.push(Row::divider("in your store", &n));
-        // Recipes come last: they're worth a row only when there is
-        // nothing else. One over the limit would only swap a row for a row.
-        let packages = hits.iter().filter(|&&p| !d.snapshot.is_derivation(p));
-        let worth = match packages.count() {
-            0 => hits.len(),
-            n => n,
-        };
-        let few = match worth {
+        // A few, recipes last (search sorts them so), and every one when
+        // they fit: one result and "show them all 7" left the rest of the
+        // list blank. One over the limit would only swap a row for a row.
+        let few = match hits.len() {
             _ if all => hits.len(),
             n if n <= FEW + 1 => n,
             _ => FEW,
