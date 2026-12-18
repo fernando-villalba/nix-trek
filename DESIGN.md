@@ -2051,7 +2051,10 @@ each mark's colour against the engine's state for that thing
 | `accent` | what you can act on: links, keys, the box the cursor is on; and what's new: the part of a generation's bar the one before didn't have, `◌` next. Purple; the help's legend has it (2026-12-18: it listed every other colour a shape is drawn in, not this one) |
 | `muted` | commands, hints, units; on the selected row a lighter grey |
 
-One dark palette, in truecolor or 256 colours (themes are for later). With
+One dark palette, in truecolor or 256 colours (themes are for later). In
+256 colours a map box's shades keep their legend's hue, and kept's read
+green at both (29 and 22: until 2026-12-18 the faint one was 23, a
+teal). With
 `NO_COLOR` or `--color never` the app falls back to shapes, fills (`▓`
 kept, `▒` shared, `░` garbage, in the map, its legend, home's store bar,
 home's biggest paths' bars and the CLI's `status` meter, which is solid

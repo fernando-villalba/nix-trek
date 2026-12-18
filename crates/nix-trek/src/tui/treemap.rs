@@ -263,7 +263,8 @@ fn shade(t: &Theme, s: State, k: f64) -> Color {
     } else {
         let pick = |a: u8, b: u8| Color::Indexed(if k < 0.5 { a } else { b });
         match s {
-            State::Kept => pick(29, 23),
+            // Green, both: faint was 23 until 2026-12-18, a teal.
+            State::Kept => pick(29, 22),
             State::Shared => pick(94, 58),
             State::Garbage => pick(131, 52),
         }
@@ -1036,6 +1037,21 @@ mod tests {
                     assert!(nearest.1 == colour, "{truecolor} {k}: {h} {colour:?}");
                 }
             }
+        }
+    }
+
+    /// Kept reads green at every shade in 256 colours too, not teal: more
+    /// green in it than blue (index 23, kept's faint shade until
+    /// 2026-12-18, had as much of each).
+    #[test]
+    fn kept_is_green_in_256_colours() {
+        let t = Theme::new(true, false);
+        for k in [0.0, 1.0] {
+            let Color::Indexed(i @ 16..=231) = shade(&t, State::Kept, k) else {
+                panic!("{k}");
+            };
+            let (r, g, b) = ((i - 16) / 36, (i - 16) / 6 % 6, (i - 16) % 6);
+            assert!(g > b && g > r, "{k}: {i}");
         }
     }
 
