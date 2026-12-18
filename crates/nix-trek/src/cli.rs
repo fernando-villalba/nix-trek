@@ -600,12 +600,7 @@ pub fn roots(l: &Loaded, p: &Painter, plain: bool) -> String {
             let h = &a.holders[i];
             let desc = report::describe_holder(l, i);
             let current = h.roots.iter().any(|&r| l.roots[r].current);
-            // As the app: one another root keeps too is dim, it frees nothing.
-            let tok = match (current, h.held_elsewhere) {
-                (true, _) => Token::Current,
-                (false, true) => Token::Muted,
-                (false, false) => Token::Live,
-            };
+            let tok = holder_token(current, h.held_elsewhere);
             // gc keeps its recipes with it: why it can free more than
             // "with deps".
             let recipes = match h.recipes_bytes {
@@ -2350,7 +2345,12 @@ pub fn impact(l: &Loaded, id: u32, d: &report::ImpactDoc, p: &Painter, plain: bo
             )
         );
         for h in &d.held_by {
-            let _ = writeln!(o, "  {} {}", p.paint(Token::Live, "◆"), h.description);
+            let _ = writeln!(
+                o,
+                "  {} {}",
+                p.paint(holder_doc_token(h), "◆"),
+                h.description
+            );
         }
         if let Some(how) = d.running_system {
             let _ = writeln!(o);
@@ -2420,6 +2420,22 @@ fn users_heading(o: &mut String, p: &Painter, n: usize, note: Option<String>) {
             let _ = writeln!(o, "{head}");
         }
     }
+}
+
+/// A root's `◆`, in the app's colours (its `holder_style`): blue for the
+/// current generation, grey for one that frees nothing alone as another
+/// root keeps it too, green for the rest. The same root, the same colour,
+/// on every line and in every command.
+fn holder_token(current: bool, held_elsewhere: bool) -> Token {
+    match (current, held_elsewhere) {
+        (true, _) => Token::Current,
+        (false, true) => Token::Muted,
+        (false, false) => Token::Live,
+    }
+}
+
+fn holder_doc_token(h: &report::HolderDoc) -> Token {
+    holder_token(h.links.iter().any(|r| r.current), h.held_elsewhere)
 }
 
 /// The direct users, a line each, those from `garbage_from` on marked
@@ -2561,7 +2577,12 @@ pub fn why(d: &report::WhyDoc, p: &Painter, plain: bool) -> String {
         // What goes first, the headings: the engine's.
         let list = |o: &mut String, head: &str, h: &report::HolderDoc| {
             let _ = writeln!(o, "{}", p.paint(Token::Heading, head.to_uppercase()));
-            let _ = writeln!(o, "  {} {}", p.paint(Token::Live, "◆"), h.description);
+            let _ = writeln!(
+                o,
+                "  {} {}",
+                p.paint(holder_doc_token(h), "◆"),
+                h.description
+            );
         };
         if let (Some(head), Some(h)) = (&d.itself_heading, &d.held_directly_by) {
             list(&mut o, head, h);
@@ -2585,18 +2606,11 @@ pub fn why(d: &report::WhyDoc, p: &Painter, plain: bool) -> String {
             for (c, roots) in &groups {
                 for (n, h) in roots.iter().enumerate() {
                     let word = if n == 0 { c.short() } else { "" };
-                    // As the app and `roots`: the current generation, one
-                    // that frees nothing alone, the rest.
-                    let tok = match (h.links.iter().any(|r| r.current), h.held_elsewhere) {
-                        (true, _) => Token::Current,
-                        (false, true) => Token::Muted,
-                        (false, false) => Token::Live,
-                    };
                     let _ = writeln!(
                         o,
                         "  {}  {} {}",
                         p.paint(Token::Muted, format!("{word:<label$}")),
-                        p.paint(tok, "◆"),
+                        p.paint(holder_doc_token(h), "◆"),
                         h.description,
                     );
                 }
@@ -2614,7 +2628,7 @@ pub fn why(d: &report::WhyDoc, p: &Painter, plain: bool) -> String {
                 let _ = writeln!(
                     o,
                     "  {} {}{}",
-                    p.paint(Token::Live, "◆"),
+                    p.paint(holder_doc_token(h), "◆"),
                     h.description,
                     at(r)
                 );
@@ -2658,9 +2672,14 @@ pub fn why(d: &report::WhyDoc, p: &Painter, plain: bool) -> String {
                 let rw = a.held_by.iter().map(|h| h.routes_words.len()).max();
                 let (wide, rw) = (wide.unwrap_or(0), rw.unwrap_or(0));
                 for h in &a.held_by {
-                    let mark = match h.root {
-                        Some(_) => p.paint(Token::Live, "◆"),
-                        None => p.paint(Token::Muted, "●"),
+                    // A root in its colour, as where it's listed above;
+                    // a path plain, as every path a root keeps is here.
+                    let mark = match &h.root {
+                        Some(r) => {
+                            let doc = d.kept_by.iter().find(|k| &k.description == r);
+                            p.paint(doc.map_or(Token::Live, holder_doc_token), "◆")
+                        }
+                        None => "●".to_string(),
                     };
                     let _ = writeln!(
                         o,
@@ -3257,6 +3276,57 @@ mod tests {
         let d = report::why_doc(&l, &mut e, id, &[]);
         assert!(d.who_asked.is_none());
         assert!(!why(&d, &p, true).contains("who_asked"));
+    }
+
+    /// A root is painted in its state's colour on every line that names
+    /// it, as the app draws it: never green for the current generation or
+    /// for one that frees nothing alone.
+    #[test]
+    fn a_root_has_one_colour_on_every_line_that_names_it() {
+        let l = trek_core::fixture::loaded();
+        let p = Painter {
+            color: true,
+            truecolor: true,
+        };
+        let mut e = trek_core::explore::Explorer::new(&l.snapshot);
+        let (mut seen, mut painted) = (0, vec![]);
+        for v in 0..l.snapshot.len() as u32 {
+            let doc = report::why_doc(&l, &mut e, v, &[]).with_all_routes(&l);
+            let texts = [
+                why(&doc, &p, false),
+                impact(&l, v, &report::impact_doc(&l, v), &p, false),
+            ];
+            for h in &doc.kept_by {
+                let want = format!("{} {}", p.paint(holder_doc_token(h), "◆"), h.description);
+                for t in &texts {
+                    for line in t.lines() {
+                        let named = format!("◆\x1b[0m {}", h.description);
+                        let Some(at) = line.find(&named) else {
+                            continue;
+                        };
+                        let end = &line[at + named.len()..];
+                        // Not a longer name that starts the same.
+                        if end.starts_with(|c: char| c.is_alphanumeric()) {
+                            continue;
+                        }
+                        assert!(line.contains(&want), "{:?}\n{line:?}", h.description);
+                        seen += 1;
+                        painted.push(match holder_doc_token(h) {
+                            Token::Current => "current",
+                            Token::Muted => "muted",
+                            _ => "live",
+                        });
+                    }
+                }
+            }
+        }
+        // The fixture's current generation, and roots that free nothing
+        // alone, are named on most of them.
+        assert!(seen > 20, "{seen}");
+        assert!(
+            painted.contains(&"current") && painted.contains(&"muted"),
+            "{painted:?}"
+        );
     }
 
     #[test]

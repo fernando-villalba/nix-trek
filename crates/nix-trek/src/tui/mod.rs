@@ -709,4 +709,6 @@ fn escape(s: ratatui::style::Style) -> String {
 }
 
 #[cfg(test)]
+mod symbols;
+#[cfg(test)]
 mod tests;

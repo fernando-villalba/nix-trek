@@ -1,0 +1,104 @@
+//! The app's marks and their colours, checked as drawn: DESIGN.md's
+//! "Visual language" says the shape is what a thing is, the colour its
+//! state, so one thing has one colour wherever a page names it.
+
+use super::app::{App, Tab, View};
+use super::theme::Theme;
+use super::*;
+use ratatui::Terminal;
+use ratatui::backend::TestBackend;
+use ratatui::style::Color;
+use std::collections::BTreeMap;
+
+/// The shapes that say what a thing is.
+const SHAPES: &str = "◆●○◉◌■";
+
+/// A mark on a frame: its glyph, its colour, and the words after it.
+#[derive(Debug, Clone)]
+pub(super) struct Mark {
+    pub glyph: char,
+    pub fg: Color,
+    pub words: String,
+}
+
+/// Every shape on a frame, with its colour and the words it marks (up to
+/// two spaces or a panel's edge). The selection lightens muted words: that
+/// is still muted.
+pub(super) fn marks(a: &mut App, w: u16, h: u16) -> Vec<Mark> {
+    let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+    term.draw(|f| ui::draw(f, a)).unwrap();
+    let buf = term.backend().buffer().clone();
+    let t = Theme::new(true, true);
+    let mut out = Vec::new();
+    for y in 0..h {
+        for x in 0..w {
+            let c = &buf[(x, y)];
+            let Some(glyph) = c.symbol().chars().next().filter(|g| SHAPES.contains(*g)) else {
+                continue;
+            };
+            let mut words = String::new();
+            for x in x + 2..w {
+                let s = buf[(x, y)].symbol();
+                if s == "│" || (s == " " && words.ends_with(' ')) {
+                    break;
+                }
+                words.push_str(s);
+            }
+            let fg = match c.fg {
+                f if f == t.select_muted => t.muted,
+                f => f,
+            };
+            let words = words.trim_end().to_string();
+            out.push(Mark { glyph, fg, words });
+        }
+    }
+    out
+}
+
+fn press(a: &mut App, code: KeyCode) {
+    on_key(a, KeyEvent::new(code, KeyModifiers::NONE));
+}
+
+fn app_with(d: trek_core::load::Loaded) -> App {
+    let mut a = App::new_with(d, Theme::new(true, true));
+    a.rebuild_rows();
+    a.switch_tab(Tab::Space);
+    a
+}
+
+/// Each mark with words, by its glyph and words: the colours it's drawn in.
+fn colours(all: &[Mark]) -> BTreeMap<(char, String), Vec<Color>> {
+    let mut by: BTreeMap<(char, String), Vec<Color>> = BTreeMap::new();
+    for m in all.iter().filter(|m| !m.words.is_empty()) {
+        let c = by.entry((m.glyph, m.words.clone())).or_default();
+        if !c.contains(&m.fg) {
+            c.push(m.fg);
+        }
+    }
+    by
+}
+
+/// On a why page a root can be named three times (what keeps it, the
+/// route's start, what holds where routes meet) and a path twice: each in
+/// one colour, its state's.
+#[test]
+fn a_why_page_draws_each_root_and_path_in_one_colour() {
+    let d = trek_core::fixture::loaded();
+    let mut seen = 0;
+    for p in 0..d.snapshot.len() as u32 {
+        let base = d.snapshot.base_name(p).to_string();
+        let mut a = app_with(trek_core::fixture::loaded());
+        a.push(View::Why(base.clone()));
+        for every_route in [false, true] {
+            if every_route {
+                press(&mut a, KeyCode::Char('a'));
+            }
+            let all = marks(&mut a, 137, 41);
+            for ((g, words), c) in colours(&all) {
+                assert_eq!(c.len(), 1, "{base}: {g} {words} in {c:?}");
+                seen += 1;
+            }
+        }
+    }
+    assert!(seen > 50, "{seen}");
+}

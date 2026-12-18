@@ -1456,14 +1456,15 @@ fn held_by_row<'a>(cx: &RowCtx<'a>, h: &trek_core::routes::HeldBy) -> Line<'a> {
     let p = h.path;
     // A root by whose it is ("your bench, generation 2"), as above on the
     // page; any other path by its name alone: each is one path here, so no
-    // hash to tell twins apart.
+    // hash to tell twins apart. Each in its state's colour, as the same
+    // root or path is on the rest of the page.
     let left = match report::root_at(d, p) {
         Some(i) => vec![
-            Span::styled("  ◆ ", t.live()),
+            Span::styled("  ◆ ", holder_style(t, d, &d.analysis.holders[i])),
             Span::raw(report::describe_holder(d, i)),
         ],
         None => vec![
-            Span::styled("  ● ", t.muted()),
+            Span::styled("  ● ", state_style(t, d.analysis.mask[p as usize])),
             Span::raw(d.snapshot.display_name(p).to_string()),
         ],
     };
