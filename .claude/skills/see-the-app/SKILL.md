@@ -102,6 +102,12 @@ on large outputs. Then actually judge it:
   colour go through the theme (`t.*`), so `NO_COLOR` turns it off? Does
   anything rely on colour alone, with no shape or word to tell it apart
   without colour?
+  Tests hold the app to this: `tui/symbols.rs` walks the fixtures'
+  pages and fails when a shape (◆ ● ○ ◉ ◌ ■ ▲) is drawn in a colour its
+  meaning doesn't allow, or when one root or path has two colours on a
+  page; help's legend test fails when a shape's colour has no swatch. A
+  new shape, colour or mark goes in that test's table, the help's
+  legend, and DESIGN.md section 9's two tables, together.
 - **The selection:** does the selected row stand out at a glance?
 - **Consistency:** does it match the same thing on another page?
 
