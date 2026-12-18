@@ -22,6 +22,7 @@ pub mod explore;
 pub mod fixture;
 pub mod flake;
 pub mod format;
+pub mod fuzz;
 pub mod graph;
 pub mod history;
 pub mod inputs;

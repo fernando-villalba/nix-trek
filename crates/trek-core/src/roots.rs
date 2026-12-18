@@ -317,7 +317,9 @@ pub fn parse_roots(text: &str, ctx: &Context) -> Vec<Root> {
             continue;
         };
         let link = unquote(link.trim());
-        let target = target.trim().to_string();
+        // Nix's, but before 2.35 a link's name with a line break in it
+        // could make a line of its own, target and all: it is said as text.
+        let target = printable(target.trim());
         if !target.starts_with("/nix/store/") {
             continue;
         }
@@ -959,5 +961,55 @@ removing stale link from '/nix/var/nix/gcroots/auto/x' to '/tmp/result'
         assert_eq!(tilde("/home/alice/x", &c), "~/x");
         assert_eq!(tilde("/home/alice", &c), "~");
         assert_eq!(tilde("/home/alicex/y", &c), "/home/alicex/y");
+    }
+
+    /// A target is printed as Nix's own words, whatever is in them: one
+    /// with an escape in it (a line made up by a link's name, before Nix
+    /// 2.35 quoted them) doesn't reach the terminal.
+    #[test]
+    fn a_targets_escapes_are_not_printed() {
+        let text = "{lsof} -> /nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-x\u{1b}]0;pwned\u{7}\n";
+        let roots = parse_roots(text, &ctx());
+        assert_eq!(roots[0].describe(&ctx()), "x?]0;pwned? (in use)");
+    }
+
+    /// What `--print-roots` says, made up and damaged: nothing panics, every
+    /// root holds a store path, and what is said of it prints as text.
+    #[test]
+    fn fuzzed_print_roots_parse_safely() {
+        use crate::fuzz::{Rng, safe_to_print};
+        let good = "\
+/nix/var/nix/profiles/system-3-link -> /nix/store/w27grslaqfxbz8bnsjd39ha13p23fmyr-nixos-system
+\"/home/alice/.cache/nix/x.json\" -> /nix/store/mkxqlvda9q59w1cb38h8b0syhp60l8bx-flake-registry.json
+{censored} -> /nix/store/05glmxmymgb1nz9d19v2rwym88y5fggy-attr-2.5.2
+/proc/1/exe -> /nix/store/f99j50qvfy3lr4mxxad1qxsf7c6c9brj-systemd-258.7/lib/systemd/systemd
+/home/alice/.local/state/nix/profiles/home-manager-2-link -> /nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-hm
+";
+        let pieces = [
+            " -> ",
+            "/nix/store/",
+            "-link",
+            "\"",
+            "{lsof}",
+            "/proc/12/",
+            "result",
+        ];
+        let mut rng = Rng::new(7);
+        let c = ctx();
+        // Each root's link is looked at on disk: a few thousand is enough.
+        for i in 0..3_000 {
+            let text = match i % 2 {
+                0 => rng.mutate(good, &pieces),
+                _ => rng.text(&pieces, 30),
+            };
+            for r in parse_roots(&text, &c) {
+                assert!(r.target.starts_with("/nix/store/"), "{text:?}");
+                let said = r.describe(&c);
+                assert!(safe_to_print(&said), "{text:?} said {said:?}");
+            }
+            if let Err(e) = read_roots(&text, &c) {
+                assert!(safe_to_print(&e), "{text:?} said {e:?}");
+            }
+        }
     }
 }
