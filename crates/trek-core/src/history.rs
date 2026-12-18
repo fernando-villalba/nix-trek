@@ -1683,7 +1683,7 @@ mod tests {
     fn nix_profile_list_is_told_the_profile_when_you_have_none() {
         // Only root's, as on a Mac before you install anything.
         let root = "/nix/var/nix/profiles/per-user/root/profile";
-        let mine = "/home/alice/.local/state/nix/profiles/profile";
+        let mine = "/homes/alice/.local/state/nix/profiles/profile";
         let with = |link: &str| {
             let mut l = crate::fixture::with_root_at(&format!("{link}-1-link"));
             for r in &mut l.roots {

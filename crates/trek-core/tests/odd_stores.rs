@@ -72,7 +72,7 @@ fn a_chain_200000_deep_under_one_root() {
             path(c, 10, &next)
         })
         .collect();
-    let l = store(paths, vec![root("/home/alice/src/deep/result", &chain[0])]);
+    let l = store(paths, vec![root("/homes/alice/src/deep/result", &chain[0])]);
     assert_eq!(l.analysis.garbage_bytes, 0);
     let last = l.snapshot.lookup(chain.last().unwrap()).unwrap();
     let mut e = Explorer::new(&l.snapshot);
@@ -94,7 +94,7 @@ fn one_path_kept_by_50000_roots() {
     let mut paths = vec![path(&g, 30_000_000, &[])];
     paths.extend(users.iter().map(|u| path(u, 100, &[&g])));
     let roots = (users.iter().enumerate())
-        .map(|(i, u)| root(&format!("/home/alice/src/p{i}/result"), u))
+        .map(|(i, u)| root(&format!("/homes/alice/src/p{i}/result"), u))
         .collect();
     let l = store(paths, roots);
     assert_eq!(l.analysis.garbage_bytes, 0);

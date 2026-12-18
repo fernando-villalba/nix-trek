@@ -479,7 +479,7 @@ pub fn sample() -> Flake {
         "utils": {"original": {}, "locked": {"owner": "u", "repo": "utils", "rev": "1"}}
     }}"#;
     Flake {
-        dir: "/home/me/cfg".into(),
+        dir: "/homes/me/cfg".into(),
         text: text.into(),
         ..parse(lock, text, 1_796_947_200).expect("it's a lock file")
     }

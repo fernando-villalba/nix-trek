@@ -325,14 +325,14 @@ mod tests {
     #[test]
     fn a_bad_value_in_the_file_is_named_by_its_file_and_line() {
         let from_file = parse_file("# mine\n\ncolor = purple\n").unwrap();
-        let file = PathBuf::from("/home/me/.config/nix-trek/config.toml");
+        let file = PathBuf::from("/homes/me/.config/nix-trek/config.toml");
         let none = |_: &str| Ok(None);
         let e = Settings::from_sources(&HashMap::new(), none, Some(file), &from_file)
             .err()
             .unwrap();
         assert_eq!(
             e,
-            "color = `purple` (from /home/me/.config/nix-trek/config.toml, line 3): \
+            "color = `purple` (from /homes/me/.config/nix-trek/config.toml, line 3): \
              expected one of auto, always, never"
         );
         // A variable that wins over it is named as before.

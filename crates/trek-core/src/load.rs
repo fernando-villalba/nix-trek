@@ -206,15 +206,15 @@ mod tests {
         let copy = other_store(&opts("/tmp/copy/db.sqlite", true), Some("auto"));
         assert!(copy.unwrap().unwrap().contains("/tmp/copy/db.sqlite"));
         // Nix pointed at another store: nothing read here would be right.
-        let alt = "local?root=/home/me/alt";
+        let alt = "local?root=/homes/me/alt";
         let e = other_store(&opts(ours, false), Some(alt)).unwrap_err();
         assert!(
-            e.contains("--db /home/me/alt/nix/var/nix/db/db.sqlite"),
+            e.contains("--db /homes/me/alt/nix/var/nix/db/db.sqlite"),
             "{e}"
         );
         assert_eq!(
             other_store(
-                &opts("/home/me/alt/nix/var/nix/db/db.sqlite", true),
+                &opts("/homes/me/alt/nix/var/nix/db/db.sqlite", true),
                 Some(alt)
             ),
             Ok(None)

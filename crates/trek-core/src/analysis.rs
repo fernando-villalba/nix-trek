@@ -547,7 +547,7 @@ mod tests {
             root("/nix/var/nix/profiles/system-2-link", 'b', "system-2"),
             root("/run/current-system", 'b', "system-2"),
             root(
-                "/home/u/.local/state/nix/profiles/profile-4-link",
+                "/homes/u/.local/state/nix/profiles/profile-4-link",
                 'p',
                 "profile",
             ),
@@ -591,8 +591,8 @@ mod tests {
             &[],
         );
         let roots = vec![
-            root("/home/u/app/result", 'a', "app"),
-            root("/home/u/other/result", 'o', "other"),
+            root("/homes/u/app/result", 'a', "app"),
+            root("/homes/u/other/result", 'o', "other"),
         ];
         let a = analyse(&snap, &roots, &sys());
         let app = snap.lookup(&name('a', "app")).unwrap();
@@ -651,7 +651,7 @@ mod tests {
         let mut raw = vec![path('h', "hello", 10, &[]), path('x', "hello.drv", 3, &[])];
         raw[0].deriver = Some(name('x', "hello.drv"));
         let snap = Snapshot::from_raw(raw, &[]);
-        let roots = vec![root("/home/u/result", 'h', "hello")];
+        let roots = vec![root("/homes/u/result", 'h', "hello")];
         let mut s = sys();
         assert_eq!(analyse(&snap, &roots, &s).garbage_bytes, 0);
         s.keep_derivations = false;
@@ -701,7 +701,7 @@ mod tests {
             path('o', "old-app", 5, &[('h', "hello")]),
         ];
         let snap = Snapshot::from_raw(raw, &[]);
-        let roots = vec![root("/home/u/result", 'a', "app")];
+        let roots = vec![root("/homes/u/result", 'a', "app")];
         let a = analyse(&snap, &roots, &sys());
         let i = impact(&snap, &a, snap.lookup(&name('h', "hello")).unwrap());
         // Listed, as `why` lists them: the garbage one last, and counted.
@@ -714,7 +714,7 @@ mod tests {
     fn keep_outputs_keeps_outputs_of_live_drvs() {
         let raw = vec![path('x', "hello.drv", 3, &[]), path('h', "hello", 10, &[])];
         let snap = Snapshot::from_raw(raw, &[(name('x', "hello.drv"), name('h', "hello"))]);
-        let roots = vec![root("/home/u/drv-result", 'x', "hello.drv")];
+        let roots = vec![root("/homes/u/drv-result", 'x', "hello.drv")];
         let mut s = sys();
         assert_eq!(analyse(&snap, &roots, &s).garbage_bytes, 10);
         s.keep_outputs = true;
@@ -728,7 +728,7 @@ mod tests {
         let mut raw = vec![path('h', "hello", 10, &[]), path('x', "hello.drv", 3, &[])];
         raw[0].deriver = Some(name('x', "hello.drv"));
         let snap = Snapshot::from_raw(raw, &[(name('x', "hello.drv"), name('h', "hello"))]);
-        let roots = vec![root("/home/u/result", 'h', "hello")];
+        let roots = vec![root("/homes/u/result", 'h', "hello")];
         let mut s = sys();
         s.keep_outputs = true;
         let a = analyse(&snap, &roots, &s);
@@ -740,7 +740,7 @@ mod tests {
     fn each_link_counts_for_its_own_kind() {
         // A build result pointing at the profile path: both kinds hold it.
         let (snap, mut roots) = fixture();
-        roots.push(root("/home/u/src/result", 'p', "profile"));
+        roots.push(root("/homes/u/src/result", 'p', "profile"));
         let a = analyse(&snap, &roots, &sys());
         let builds = a
             .categories
@@ -768,7 +768,7 @@ mod tests {
     #[test]
     fn a_link_kept_while_its_program_runs_is_no_running_program() {
         let (snap, mut roots) = fixture();
-        roots.push(root("/home/u/keep/tool", 'r', "ripgrep"));
+        roots.push(root("/homes/u/keep/tool", 'r', "ripgrep"));
         roots.push(root("/proc/42/exe", 'r', "ripgrep"));
         let kinds: Vec<Category> = roots[4..].iter().map(|r| r.kind.category()).collect();
         assert_eq!(kinds, [Category::Other, Category::RunningPrograms]);
@@ -828,7 +828,7 @@ mod tests {
     #[test]
     fn unresolved_roots_are_reported() {
         let (snap, mut roots) = fixture();
-        roots.push(root("/home/u/result", 'z', "gone"));
+        roots.push(root("/homes/u/result", 'z', "gone"));
         let a = analyse(&snap, &roots, &sys());
         assert_eq!(a.unresolved_roots, vec![4]);
     }

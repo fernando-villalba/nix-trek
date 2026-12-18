@@ -1165,7 +1165,7 @@ mod tests {
             base_name_of(&format!("{}/bin/sh", &bash[11..])),
             &bash[11..]
         );
-        assert_eq!(in_store("/home/me/bash"), None);
+        assert_eq!(in_store("/homes/me/bash"), None);
         assert_eq!(in_store("/nix/storefoo/x"), None);
         assert_eq!(s.twin_tag(a).as_deref(), Some("  aaaa…"));
         assert_eq!(twin_label("vscodium", s.twin_hash(a)), "vscodium  aaaa…");
@@ -1315,7 +1315,7 @@ mod tests {
 
     #[test]
     fn the_same_reason_from_both_sources_is_said_once() {
-        let said = elsewhere("/home/u/alt/store");
+        let said = elsewhere("/homes/u/alt/store");
         assert_eq!(both_failed(&said, said.clone()), said);
         assert_eq!(
             both_failed(
@@ -1334,13 +1334,13 @@ mod tests {
                registrationTime integer, deriver text, narSize integer, ultimate integer,
                sigs text, ca text);
              INSERT INTO ValidPaths VALUES
-               (1, '/home/u/alt/store/{}-f1', '', 0, NULL, 1, 0, '', '');",
+               (1, '/homes/u/alt/store/{}-f1', '', 0, NULL, 1, 0, '', '');",
             "a".repeat(32)
         ))
         .unwrap();
-        let said = "this store is at /home/u/alt/store; nix-trek reads only a store at /nix/store";
+        let said = "this store is at /homes/u/alt/store; nix-trek reads only a store at /nix/store";
         assert_eq!(read_database(&conn).err().unwrap().to_string(), said);
-        let f1 = format!("/home/u/alt/store/{}-f1", "a".repeat(32));
+        let f1 = format!("/homes/u/alt/store/{}-f1", "a".repeat(32));
         let format1 = format!(r#"{{"{f1}": {{"narSize": 1}}}}"#);
         assert_eq!(
             parse_path_info_json(format1.as_bytes()).err().unwrap(),
@@ -1348,7 +1348,7 @@ mod tests {
         );
         let old = format!(r#"[{{"path": "{f1}", "narSize": 1}}]"#);
         assert_eq!(parse_path_info_json(old.as_bytes()).err().unwrap(), said);
-        let format2 = r#"{"version": 2, "storeDir": "/home/u/alt/store", "info": {}}"#;
+        let format2 = r#"{"version": 2, "storeDir": "/homes/u/alt/store", "info": {}}"#;
         assert_eq!(
             parse_path_info_json(format2.as_bytes()).err().unwrap(),
             said

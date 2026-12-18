@@ -2087,13 +2087,13 @@ mod tests {
         );
         assert_eq!(rebuild("switch", None, None), "nixos-rebuild switch");
         let flake = Config::Flake {
-            dir: "/home/me/cfg".into(),
+            dir: "/homes/me/cfg".into(),
             name: "nix-trek".into(),
             exact: false,
         };
         assert_eq!(
             rebuild("boot", Some(&flake), Some("box")),
-            "nixos-rebuild boot --flake '/home/me/cfg#box'"
+            "nixos-rebuild boot --flake '/homes/me/cfg#box'"
         );
     }
 
@@ -2171,7 +2171,7 @@ mod tests {
     fn flake_commands_name_the_system_and_leave_flake_lock_alone() {
         use crate::installed::Config;
         let flake = Config::Flake {
-            dir: "/home/me/nixos".into(),
+            dir: "/homes/me/nixos".into(),
             name: "my.pc".into(),
             exact: true,
         };
@@ -2187,7 +2187,7 @@ mod tests {
             value.command.as_deref(),
             Some(
                 "nix eval --no-write-lock-file \
-                 '/home/me/nixos#nixosConfigurations.\"my.pc\".config.networking.hostName'"
+                 '/homes/me/nixos#nixosConfigurations.\"my.pc\".config.networking.hostName'"
             )
         );
         assert_eq!(value.changes, Some(COPIES_FLAKE));
@@ -2205,12 +2205,12 @@ mod tests {
             "{value}"
         );
         let mut f = crate::inputs::Flake::default();
-        f.dir = "/home/me/nixos".into();
+        f.dir = "/homes/me/nixos".into();
         let all = input(&sys(true), &f, "nixpkgs");
         let (_, all) = all.iter().find(|(l, _)| *l == "all").unwrap();
         assert_eq!(
             all.command.as_deref(),
-            Some("nix flake metadata --no-write-lock-file /home/me/nixos")
+            Some("nix flake metadata --no-write-lock-file /homes/me/nixos")
         );
         assert_eq!(all.changes, Some(COPIES_FLAKE));
         let mut check = crate::update::Check::sample();
@@ -2233,7 +2233,7 @@ mod tests {
     fn the_cost_of_updating_every_input_locks_them_first() {
         use crate::installed::Config;
         let flake = Config::Flake {
-            dir: "/home/me/nixos".into(),
+            dir: "/homes/me/nixos".into(),
             name: "pc".into(),
             exact: true,
         };
@@ -2250,7 +2250,7 @@ mod tests {
         assert!(
             c.starts_with(
                 "nix flake update --output-lock-file /tmp/flake-update.lock \
-                 --flake /home/me/nixos && "
+                 --flake /homes/me/nixos && "
             ),
             "{c}"
         );
@@ -2357,7 +2357,7 @@ mod tests {
     fn a_preview_is_offered_only_with_another_nixpkgs_to_use() {
         use crate::installed::Config;
         let flake = Config::Flake {
-            dir: "/home/me/nixos".into(),
+            dir: "/homes/me/nixos".into(),
             name: "pc".into(),
             exact: true,
         };
@@ -2431,7 +2431,7 @@ mod tests {
         use crate::installed::Config;
         // The host is nix-trek; the flake's only machine is box.
         let flake = Config::Flake {
-            dir: "/home/me/fl".into(),
+            dir: "/homes/me/fl".into(),
             name: "nix-trek".into(),
             exact: false,
         };
@@ -2457,7 +2457,7 @@ mod tests {
         );
         for (_, _, s) in &all {
             let c = s.command.as_deref().unwrap();
-            assert!(c.ends_with("'/home/me/fl#box'"), "{c}");
+            assert!(c.ends_with("'/homes/me/fl#box'"), "{c}");
         }
     }
 
@@ -2529,8 +2529,8 @@ mod tests {
     #[test]
     fn quotes_unusual_paths() {
         assert_eq!(
-            roots_of("/home/a b/result").command.unwrap(),
-            "nix-store --query --roots '/home/a b/result'"
+            roots_of("/homes/a b/result").command.unwrap(),
+            "nix-store --query --roots '/homes/a b/result'"
         );
     }
 
@@ -2646,18 +2646,18 @@ mod tests {
             category(
                 &s,
                 Category::ProfileGenerations,
-                Some("/home/u/.local/state/nix/profiles/profile")
+                Some("/homes/u/.local/state/nix/profiles/profile")
             )
             .command
             .unwrap(),
-            "nix profile history --profile /home/u/.local/state/nix/profiles/profile"
+            "nix profile history --profile /homes/u/.local/state/nix/profiles/profile"
         );
     }
 
     /// A generation of the profile at `dir/name`, as nix-trek finds it.
     fn home() -> crate::roots::Context {
         crate::roots::Context {
-            home: Some("/home/me".into()),
+            home: Some("/homes/me".into()),
             ..Default::default()
         }
     }
@@ -2678,7 +2678,7 @@ mod tests {
     #[test]
     fn home_managers_generations_are_listed_without_a_manifest() {
         let s = sys(true);
-        let dir = "/home/me/.local/state/nix/profiles";
+        let dir = "/homes/me/.local/state/nix/profiles";
         let (p, root) = generation(dir, "home-manager", 3);
         let c = generations(&s, &p.path, &root.kind).command.unwrap();
         assert_eq!(
@@ -2696,7 +2696,7 @@ mod tests {
         let h = crate::history::history(&l);
         let named = |n: &str| h.iter().find(|p| p.path.ends_with(n)).unwrap();
         let s = remove_profile(&l, named("/bench")).expect("bench can go");
-        let at = "/home/alice/.local/state/nix/profiles";
+        let at = "/homes/alice/.local/state/nix/profiles";
         // Each link named, never a glob; Nix's own command first.
         assert_eq!(
             s.command.as_deref(),
@@ -2706,7 +2706,7 @@ mod tests {
             )
         );
         assert!(
-            s.what.contains("~/trek/huge") || s.what.contains("/home/alice/trek/huge"),
+            s.what.contains("~/trek/huge") || s.what.contains("/homes/alice/trek/huge"),
             "{}",
             s.what
         );
@@ -2759,7 +2759,7 @@ mod tests {
         // Nix 2.35 quotes links; older ones don't.
         let said = "\"/proc/1/exe\" -> /nix/store/a\n/proc/2/maps -> /nix/store/b\n\
                     \"{censored}\" -> /nix/store/c\n{lsof} -> /nix/store/e\n\
-                    /home/x/result -> /nix/store/d\n";
+                    /homes/x/result -> /nix/store/d\n";
         let kept = |os: &str| {
             let mut s = sys(true);
             s.os = os.into();
@@ -2784,7 +2784,7 @@ mod tests {
     #[test]
     fn going_back_to_a_profile_without_home_manager_says_so() {
         let s = sys(true);
-        let (mut p, root) = generation("/home/me/.local/state/nix/profiles", "profile", 1);
+        let (mut p, root) = generation("/homes/me/.local/state/nix/profiles", "profile", 1);
         let g = |number, current, home_manager| crate::history::Generation {
             number,
             holder: 0,
@@ -2808,7 +2808,7 @@ mod tests {
     #[test]
     fn a_profile_of_yours_anywhere_in_your_home_goes_back_without_sudo() {
         let s = sys(true);
-        let (p, root) = generation("/home/me/proj", "my-shell", 1);
+        let (p, root) = generation("/homes/me/proj", "my-shell", 1);
         let command = go_to(&s, &home(), &p, 1, &root)[0].1.command.clone();
         assert!(
             command.as_deref().is_some_and(|c| c.starts_with("nix ")),
@@ -2825,7 +2825,7 @@ mod tests {
     #[test]
     fn your_own_channels_can_go_back() {
         let s = sys(true);
-        let (p, root) = generation("/home/me/.local/state/nix/profiles", "channels", 1);
+        let (p, root) = generation("/homes/me/.local/state/nix/profiles", "channels", 1);
         let steps = go_to(&s, &home(), &p, 1, &root);
         let command = steps[0].1.command.as_deref();
         assert_eq!(command, Some("nix-channel --rollback 1"));

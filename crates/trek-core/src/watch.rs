@@ -209,10 +209,10 @@ mod tests {
             |link: &str| crate::roots::classify(link, "/nix/store/x".into(), &Default::default());
         let mut w = Watcher::new(Path::new("/nowhere/db.sqlite"));
         w.follow(&[
-            root("/home/me/proj/my-shell-2-link"),
-            root("/home/me/result"),
+            root("/homes/me/proj/my-shell-2-link"),
+            root("/homes/me/result"),
         ]);
-        let want: BTreeSet<PathBuf> = ["/home/me/proj/my-shell", "/home/me/proj/my-shell-2-link"]
+        let want: BTreeSet<PathBuf> = ["/homes/me/proj/my-shell", "/homes/me/proj/my-shell-2-link"]
             .map(PathBuf::from)
             .into();
         assert_eq!(w.profiles, want);
@@ -224,12 +224,12 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let env = dir.join(format!("{}-hello-env", "a".repeat(32)));
         std::fs::write(&env, "declare -x HOME").unwrap();
-        let link = "/home/me/proj/dev-1-link";
+        let link = "/homes/me/proj/dev-1-link";
         let r = crate::roots::classify(link, env.display().to_string(), &Default::default());
         assert_eq!(r.kind, crate::roots::RootKind::DevShell);
         let mut w = Watcher::new(Path::new("/nowhere/db.sqlite"));
         w.follow(&[r]);
-        let want: BTreeSet<PathBuf> = ["/home/me/proj/dev", link].map(PathBuf::from).into();
+        let want: BTreeSet<PathBuf> = ["/homes/me/proj/dev", link].map(PathBuf::from).into();
         assert_eq!(w.profiles, want);
         std::fs::remove_dir_all(&dir).unwrap();
     }

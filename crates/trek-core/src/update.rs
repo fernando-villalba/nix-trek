@@ -2043,7 +2043,7 @@ mod tests {
         // Nothing to follow, or no telling what.
         let o = r#"{"type": "github", "owner": "NixOS", "repo": "nixpkgs", "rev": "abc1234"}"#;
         assert!(lock(o).unwrap_err().contains("pins nixpkgs"));
-        let o = r#"{"type": "path", "url": "/home/x/nixpkgs"}"#;
+        let o = r#"{"type": "path", "url": "/homes/x/nixpkgs"}"#;
         assert!(lock(o).unwrap_err().contains("comes from a path"));
         // Called nixpkgs, wherever it's from.
         let o = r#"{"type": "path", "path": "/nix/store/x-source"}"#;

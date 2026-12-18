@@ -372,22 +372,22 @@ mod tests {
     fn the_folder_nix_copies_is_the_top_of_the_repo() {
         // A flake in nixos/ of its repo, as Nix 2.28 to 2.36 and Lix say it.
         let r = parse(
-            r#"{"resolvedUrl":"git+file:///home/me/cfg?dir=nixos",
-                "resolved":{"dir":"nixos","type":"git","url":"file:///home/me/cfg"}}"#,
+            r#"{"resolvedUrl":"git+file:///homes/me/cfg?dir=nixos",
+                "resolved":{"dir":"nixos","type":"git","url":"file:///homes/me/cfg"}}"#,
         );
-        assert_eq!(r.url, "git+file:///home/me/cfg?dir=nixos");
-        assert_eq!(r.folder.as_deref(), Some("/home/me/cfg"));
+        assert_eq!(r.url, "git+file:///homes/me/cfg?dir=nixos");
+        assert_eq!(r.folder.as_deref(), Some("/homes/me/cfg"));
         let r = parse(
-            r#"{"resolvedUrl":"git+file:///home/me/my%20caf%C3%A9",
-                "resolved":{"type":"git","url":"file:///home/me/my%20caf%C3%A9"}}"#,
+            r#"{"resolvedUrl":"git+file:///homes/me/my%20caf%C3%A9",
+                "resolved":{"type":"git","url":"file:///homes/me/my%20caf%C3%A9"}}"#,
         );
-        assert_eq!(r.folder.as_deref(), Some("/home/me/my café"));
+        assert_eq!(r.folder.as_deref(), Some("/homes/me/my café"));
         // Outside Git, the flake's own folder.
         let r = parse(
-            r#"{"resolvedUrl":"path:/home/me/nixos","path":"/nix/store/a-source",
-                "resolved":{"path":"/home/me/nixos","type":"path"}}"#,
+            r#"{"resolvedUrl":"path:/homes/me/nixos","path":"/nix/store/a-source",
+                "resolved":{"path":"/homes/me/nixos","type":"path"}}"#,
         );
-        assert_eq!(r.folder.as_deref(), Some("/home/me/nixos"));
+        assert_eq!(r.folder.as_deref(), Some("/homes/me/nixos"));
         assert_eq!(r.store.as_deref(), Some("/nix/store/a-source"));
         // Not on this machine at all.
         let r = parse(

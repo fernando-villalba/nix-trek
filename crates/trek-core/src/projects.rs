@@ -184,9 +184,9 @@ fn frees(l: &Loaded, marks: &mut Marks, p: &Project) -> u64 {
 /// are.
 pub fn sample() -> Project {
     Project {
-        dir: "/home/alice/src/moo".into(),
-        links: vec!["/home/alice/src/moo/result".into()],
-        build_links: vec!["/home/alice/src/moo/result".into()],
+        dir: "/homes/alice/src/moo".into(),
+        links: vec!["/homes/alice/src/moo/result".into()],
+        build_links: vec!["/homes/alice/src/moo/result".into()],
         shells: 0,
         made: Some(1_700_000_000),
         frees: 5 << 20,
@@ -199,18 +199,18 @@ mod tests {
 
     #[test]
     fn links_belong_to_the_folder_they_are_for() {
-        assert_eq!(folder("/home/a/x/result-man"), "/home/a/x");
+        assert_eq!(folder("/homes/a/x/result-man"), "/homes/a/x");
         assert_eq!(folder("/result"), "/");
         assert_eq!(folder("/.direnv/flake-profile-1"), "/");
-        assert_eq!(folder("/home/a/x/.direnv/flake-profile-1"), "/home/a/x");
-        assert_eq!(folder("/home/a/x/.direnv/inputs/abc"), "/home/a/x");
+        assert_eq!(folder("/homes/a/x/.direnv/flake-profile-1"), "/homes/a/x");
+        assert_eq!(folder("/homes/a/x/.direnv/inputs/abc"), "/homes/a/x");
         assert_eq!(
-            folder("/home/a/x/.devbox/nix/profile/default-1-link"),
-            "/home/a/x"
+            folder("/homes/a/x/.devbox/nix/profile/default-1-link"),
+            "/homes/a/x"
         );
         assert_eq!(
-            folder("/home/a/.cache/direnv/layouts/x/flake-inputs/abc"),
-            "/home/a/.cache/direnv/layouts/x"
+            folder("/homes/a/.cache/direnv/layouts/x/flake-inputs/abc"),
+            "/homes/a/.cache/direnv/layouts/x"
         );
         let p = |builds: usize, shells| Project {
             build_links: (0..builds).map(|i| format!("/r{i}")).collect(),
@@ -219,12 +219,12 @@ mod tests {
         };
         assert_eq!(p(1, 0).what(), "a build link");
         let one = Project {
-            dir: "/home/a".into(),
-            links: vec!["/home/a/update-unstable".into()],
-            build_links: vec!["/home/a/update-unstable".into()],
+            dir: "/homes/a".into(),
+            links: vec!["/homes/a/update-unstable".into()],
+            build_links: vec!["/homes/a/update-unstable".into()],
             ..Project::default()
         };
-        assert_eq!(one.name(), "/home/a/update-unstable");
+        assert_eq!(one.name(), "/homes/a/update-unstable");
         // Named by its link: nothing more to name.
         assert!(one.link_names().is_empty());
         assert_eq!(p(3, 4).what(), "3 build links and dev shell links");
@@ -232,9 +232,9 @@ mod tests {
 
     #[test]
     fn a_folder_names_the_links_that_go() {
-        let at = |n: &str| format!("/home/a/x/{n}");
+        let at = |n: &str| format!("/homes/a/x/{n}");
         let p = Project {
-            dir: "/home/a/x".into(),
+            dir: "/homes/a/x".into(),
             links: vec![at("result"), at("result-man")],
             build_links: vec![at("result"), at("result-man")],
             ..Project::default()

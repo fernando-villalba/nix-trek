@@ -1741,9 +1741,9 @@ mod tests {
     fn a_profile_that_points_nowhere_is_said() {
         let mut l =
             crate::fixture::with_root_at("/nix/var/nix/profiles/per-user/root/profile-1-link");
-        l.ctx.home = Some("/home/bob".into());
+        l.ctx.home = Some("/homes/bob".into());
         assert_eq!(super::no_profile(&l), None);
-        let at = "/home/bob/.local/state/nix/profiles";
+        let at = "/homes/bob/.local/state/nix/profiles";
         l.ctx.nix_profile_nowhere = Some(format!("{at}/profile").into());
         let n = super::no_profile(&l).unwrap();
         assert_eq!(n.points_to, "~/.local/state/nix/profiles/profile");
@@ -2401,15 +2401,15 @@ mod tests {
     #[test]
     fn an_error_in_a_file_of_yours_says_where() {
         let config = Config::Flake {
-            dir: "/home/me/cfg".into(),
+            dir: "/homes/me/cfg".into(),
             name: "pc".into(),
             exact: true,
         };
         let reader = Reader {
             config: &config,
             flake: Some(crate::flake::Resolved {
-                url: "path:/home/me/cfg".into(),
-                folder: Some("/home/me/cfg".into()),
+                url: "path:/homes/me/cfg".into(),
+                folder: Some("/homes/me/cfg".into()),
                 store: Some("/nix/store/abc-source".into()),
                 flake_nix: None,
             }),
@@ -2492,7 +2492,7 @@ mod tests {
     #[test]
     fn errors_name_the_flake_nix_nix_reads() {
         let config = Config::Flake {
-            dir: "/home/me/cfg/hosts".into(),
+            dir: "/homes/me/cfg/hosts".into(),
             name: "pc".into(),
             exact: true,
         };
@@ -2500,8 +2500,8 @@ mod tests {
             let reader = Reader {
                 config: &config,
                 flake: Some(crate::flake::Resolved {
-                    url: "path:/home/me/cfg".into(),
-                    folder: Some("/home/me/cfg".into()),
+                    url: "path:/homes/me/cfg".into(),
+                    folder: Some("/homes/me/cfg".into()),
                     store: None,
                     flake_nix: flake_nix.map(PathBuf::from),
                 }),
@@ -2514,8 +2514,11 @@ mod tests {
             dir.and_then(|(_, v)| v)
                 .map(|v| v.to_string_lossy().into_owned())
         };
-        assert_eq!(said(Some("/home/me/cfg")).as_deref(), Some("/home/me/cfg"));
-        assert_eq!(said(None).as_deref(), Some("/home/me/cfg/hosts"));
+        assert_eq!(
+            said(Some("/homes/me/cfg")).as_deref(),
+            Some("/homes/me/cfg")
+        );
+        assert_eq!(said(None).as_deref(), Some("/homes/me/cfg/hosts"));
     }
 
     #[test]
@@ -2559,7 +2562,7 @@ mod tests {
     #[test]
     fn errors_say_what_to_do() {
         let flake = Config::Flake {
-            dir: "/home/me/nixos".into(),
+            dir: "/homes/me/nixos".into(),
             name: "pc".into(),
             exact: true,
         };
@@ -2572,7 +2575,7 @@ mod tests {
             "{said}"
         );
         assert!(
-            said.contains("nixos-rebuild dry-build --flake '/home/me/nixos#pc'"),
+            said.contains("nixos-rebuild dry-build --flake '/homes/me/nixos#pc'"),
             "{said}"
         );
         assert!(!explain(&Config::File, e, true).contains("--flake"));
@@ -2588,9 +2591,9 @@ mod tests {
             said.ends_with("git config --global --add safe.directory /etc/nixos"),
             "{said}"
         );
-        let e = "opening file '/home/me/nixos/secret.key': Permission denied";
+        let e = "opening file '/homes/me/nixos/secret.key': Permission denied";
         assert!(explain(&flake, e, true).contains("Keep it elsewhere"));
-        let e = "file '/home/me/nixos/sock' has an unsupported type";
+        let e = "file '/homes/me/nixos/sock' has an unsupported type";
         assert!(explain(&flake, e, true).contains("Keep it elsewhere"));
         // Not in the flake's folder: Nix's word alone.
         let e = "opening file '/etc/shadow': Permission denied";

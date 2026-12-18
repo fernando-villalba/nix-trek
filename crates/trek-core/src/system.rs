@@ -854,8 +854,8 @@ mod tests {
         }
         assert_eq!(store_db(None).map(|p| p.display().to_string()), here);
         assert_eq!(
-            db("local?root=/home/me/alt").as_deref(),
-            Some("/home/me/alt/nix/var/nix/db/db.sqlite")
+            db("local?root=/homes/me/alt").as_deref(),
+            Some("/homes/me/alt/nix/var/nix/db/db.sqlite")
         );
         assert_eq!(
             db("local?state=/x/state").as_deref(),

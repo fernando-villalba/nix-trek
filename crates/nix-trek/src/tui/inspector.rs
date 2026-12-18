@@ -1656,14 +1656,14 @@ mod tests {
     #[test]
     fn a_profile_in_your_home_is_yours() {
         for (link, says) in [
-            ("/home/me/proj/my-shell-1-link", "x adds it to a cleanup."),
+            ("/homes/me/proj/my-shell-1-link", "x adds it to a cleanup."),
             (
                 "/nix/var/nix/profiles/per-user/bob/profile-1-link",
                 "a profile you don't own",
             ),
         ] {
             let mut d = trek_core::fixture::with_root_at(link);
-            d.ctx.home = Some("/home/me".into());
+            d.ctx.home = Some("/homes/me".into());
             let i = (0..d.analysis.holders.len())
                 .find(|&i| report::best_root(&d, i).link == link)
                 .unwrap();

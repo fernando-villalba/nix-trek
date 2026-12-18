@@ -826,8 +826,8 @@ fn your_missing_profile_is_said_where_profiles_are_listed() {
         // Bob, as on a Mac before he installs anything.
         let mut l =
             trek_core::fixture::with_root_at("/nix/var/nix/profiles/per-user/root/profile-1-link");
-        l.ctx.home = Some("/home/bob".into());
-        l.ctx.nix_profile_nowhere = Some("/home/bob/.local/state/nix/profiles/profile".into());
+        l.ctx.home = Some("/homes/bob".into());
+        l.ctx.nix_profile_nowhere = Some("/homes/bob/.local/state/nix/profiles/profile".into());
         let mut a = App::new_with(l, Theme::new(true, true));
         a.rebuild_rows();
         a.switch_tab(tab);
@@ -842,8 +842,8 @@ fn your_missing_profile_is_said_where_profiles_are_listed() {
     // home.rs was meant to add it, and didn't).
     let mut l =
         trek_core::fixture::with_root_at("/nix/var/nix/profiles/per-user/root/profile-1-link");
-    l.ctx.home = Some("/home/bob".into());
-    l.ctx.nix_profile_nowhere = Some("/home/bob/.local/state/nix/profiles/profile".into());
+    l.ctx.home = Some("/homes/bob".into());
+    l.ctx.nix_profile_nowhere = Some("/homes/bob/.local/state/nix/profiles/profile".into());
     let mut a = App::new_with(l, Theme::new(true, true));
     a.rebuild_rows();
     a.switch_tab(Tab::Home);
@@ -3705,7 +3705,7 @@ fn your_config_shows_what_it_sets() {
 #[test]
 fn a_flake_shows_what_it_is_made_from() {
     let mut a = app();
-    let dir = "/home/me/cfg".to_string();
+    let dir = "/homes/me/cfg".to_string();
     let name = "pc".to_string();
     a.config = Some(trek_core::installed::Config::Flake {
         dir,
@@ -3750,7 +3750,7 @@ fn a_flake_shows_what_it_is_made_from() {
     assert!(
         first
             .unwrap()
-            .ends_with("nix flake update tool --flake /home/me/cfg")
+            .ends_with("nix flake update tool --flake /homes/me/cfg")
     );
     press(&mut a, KeyCode::Esc);
     for (w, h) in [(60, 16), (80, 24), (320, 75)] {
@@ -3800,9 +3800,9 @@ fn cleanup_app() -> App {
 fn a_cleanup_can_let_go_of_build_links() {
     let mut a = cleanup_app();
     a.projects = vec![trek_core::projects::Project {
-        dir: "/home/alice/src/moo".into(),
-        links: vec!["/home/alice/src/moo/result".into()],
-        build_links: vec!["/home/alice/src/moo/result".into()],
+        dir: "/homes/alice/src/moo".into(),
+        links: vec!["/homes/alice/src/moo/result".into()],
+        build_links: vec!["/homes/alice/src/moo/result".into()],
         frees: 5 << 20,
         ..Default::default()
     }];
@@ -3830,7 +3830,7 @@ fn a_cleanup_can_let_go_of_build_links() {
     assert_eq!(a.ticked.len(), 1);
     press(&mut a, KeyCode::Char('x'));
     let s = render(&mut a, 137, 41);
-    assert!(s.contains("rm /home/alice/src/moo/result"), "{s}");
+    assert!(s.contains("rm /homes/alice/src/moo/result"), "{s}");
     assert!(s.contains("your files in them stay"), "{s}");
     for (w, h) in [(60, 16), (80, 24), (320, 75)] {
         render(&mut a, w, h);
@@ -4837,7 +4837,7 @@ fn a_cleanup_stopped_before_the_boot_menu_says_it_lists_what_went() {
             &[
                 "nix-env",
                 "--delete-generations",
-                "/home/me/.local/state/nix/profiles/profile",
+                "/homes/me/.local/state/nix/profiles/profile",
                 "7",
             ],
         ),
@@ -5315,13 +5315,13 @@ fn help_gives_the_commands_this_machine_takes() {
     assert!(s.contains("Your profile: nix-env --rollback"), "{s}");
     // A flake elsewhere: the rebuild names it.
     a.config = Some(trek_core::installed::Config::Flake {
-        dir: "/home/me/cfg".into(),
+        dir: "/homes/me/cfg".into(),
         name: "pc".into(),
         exact: false,
     });
     let s = help_opened(&mut a, '2');
     assert!(s.contains("then: sudo nixos-rebuild switch --flake"), "{s}");
-    assert!(s.contains("'/home/me/cfg#pc'"), "{s}");
+    assert!(s.contains("'/homes/me/cfg#pc'"), "{s}");
 }
 
 #[test]
@@ -5340,15 +5340,15 @@ fn the_same_answer_from_nix_trek_reads_the_flake_it_was_given() {
     use crate::settings::Origin;
     let mut a = app();
     assert!(scripts(&mut a, '5').contains(&"nix-trek config".to_string()));
-    let flag = " --flake '/home/me/my cfg'";
+    let flag = " --flake '/homes/me/my cfg'";
     // A flag, or NIX_TREK_FLAKE set for this run only, is said again.
     for origin in [Origin::Flag, Origin::Environment] {
-        a.given_flake("/home/me/my cfg", origin);
+        a.given_flake("/homes/me/my cfg", origin);
         assert!(scripts(&mut a, '5').contains(&format!("nix-trek config{flag}")));
         assert!(scripts(&mut a, '2').contains(&format!("nix-trek installed{flag}")));
     }
     // The settings file is read again by the command itself.
-    a.given_flake("/home/me/my cfg", Origin::File);
+    a.given_flake("/homes/me/my cfg", Origin::File);
     assert!(scripts(&mut a, '5').contains(&"nix-trek config".to_string()));
 }
 
@@ -5604,9 +5604,9 @@ fn random_stores_are_drawn_safely() {
         "/run/current-system",
         "{censored}",
         "/proc/1/exe",
-        "/home/alice/r\u{1b}]0;x\u{7}/result",
+        "/homes/alice/r\u{1b}]0;x\u{7}/result",
         "/tmp/\u{202e}x",
-        "/home/alice/.local/state/nix/profiles/profile-{}-link",
+        "/homes/alice/.local/state/nix/profiles/profile-{}-link",
     ];
     let mut rng = Rng::new(131);
     for _ in 0..40 {
@@ -5716,7 +5716,7 @@ mod odd_stores {
             paths.push(path(&app, 1_000 + n as u64, &[&base(1, "glibc-2.40")]));
             paths.push(path(&env, 500, &[&app]));
             let mut r = root(
-                &format!("/home/alice/.local/state/nix/profiles/profile-{n}-link"),
+                &format!("/homes/alice/.local/state/nix/profiles/profile-{n}-link"),
                 &env,
             );
             r.current = Some(&n) == numbers.last();
@@ -5776,7 +5776,7 @@ mod odd_stores {
     #[test]
     fn home_says_there_are_no_generations_rather_than_a_blank_panel() {
         let g = base(1, "glibc-2.40");
-        let roots = vec![root("/home/alice/src/x/result", &g)];
+        let roots = vec![root("/homes/alice/src/x/result", &g)];
         let mut a = App::new_with(
             store(vec![path(&g, 1000, &[])], roots),
             Theme::new(true, true),
@@ -5823,7 +5823,7 @@ mod odd_stores {
         let me = base(1, "loop-1.0");
         let l = store(
             vec![path(&me, 1000, &[&me])],
-            vec![root("/home/alice/src/loop/result", &me)],
+            vec![root("/homes/alice/src/loop/result", &me)],
         );
         assert_eq!(l.analysis.garbage_bytes, 0);
         walk("one root", l);
@@ -5851,7 +5851,7 @@ mod odd_stores {
                 path(n, 1000 * (i as u64 + 1), &[next.as_str()])
             })
             .collect();
-        let roots = vec![root("/home/alice/r e s u l t", &names[1])];
+        let roots = vec![root("/homes/alice/r e s u l t", &names[1])];
         walk("odd names", store(paths, roots));
     }
 
@@ -5868,9 +5868,9 @@ mod odd_stores {
         let g = base(1, "glibc-2.40");
         let roots = vec![
             // Its path is gone from the store.
-            root("/home/alice/src/old/result", &base(9, "gone-1.0")),
+            root("/homes/alice/src/old/result", &base(9, "gone-1.0")),
             // Outside the store altogether.
-            root("/home/alice/.cache/odd", "/opt/elsewhere/thing"),
+            root("/homes/alice/.cache/odd", "/opt/elsewhere/thing"),
             root("{censored}", &base(8, "building-1.0")),
         ];
         walk("dangling", store(vec![path(&g, 1000, &[])], roots));
@@ -5880,8 +5880,8 @@ mod odd_stores {
     fn every_root_says_what_the_roots_that_hold_nothing_are() {
         let g = base(1, "glibc-2.40");
         let roots = vec![
-            root("/home/alice/src/old/result", &base(9, "gone-1.0")),
-            root("/home/alice/.cache/odd", "/opt/elsewhere/thing"),
+            root("/homes/alice/src/old/result", &base(9, "gone-1.0")),
+            root("/homes/alice/.cache/odd", "/opt/elsewhere/thing"),
             root("{censored}", &base(8, "building-1.0")),
         ];
         let mut a = App::new_with(
@@ -5921,8 +5921,8 @@ mod odd_stores {
             paths.push(path(c, 10, &next));
         }
         let roots = vec![
-            root("/home/alice/src/big/result", &top),
-            root("/home/alice/src/deep/result", &chain[0]),
+            root("/homes/alice/src/big/result", &top),
+            root("/homes/alice/src/deep/result", &chain[0]),
         ];
         walk("huge", store(paths, roots));
     }

@@ -1787,7 +1787,7 @@ mod tests {
                 },
                 // In a folder called modules, as Home Manager's are.
                 ReadFile {
-                    file: "/nix/store/a-source/modules/home/git.nix".into(),
+                    file: "/nix/store/a-source/modules/homes/git.nix".into(),
                     settings: vec![Setting {
                         name: "programs.git.lfs.enable".into(),
                         option: Some("programs.git.lfs.enable".into()),
@@ -1809,7 +1809,7 @@ mod tests {
                 meaning(
                     "home-manager.users.me.programs.git.lfs.enable",
                     "lfs",
-                    "/nix/store/a-source/modules/home/git.nix",
+                    "/nix/store/a-source/modules/homes/git.nix",
                 ),
             ],
             inputs: vec![],
@@ -1826,8 +1826,8 @@ mod tests {
         assert!(c.missing.is_empty());
         assert_eq!(c.files[0].settings[0].value.text, "secrets/all.yaml");
         assert_eq!(c.files[0].settings[0].value.items, ["/etc/x", "motd.txt"]);
-        assert_eq!(c.files[2].name, "modules/home/git.nix");
-        assert_eq!(means(2, 0), ("lfs", "modules/home/git.nix"));
+        assert_eq!(c.files[2].name, "modules/homes/git.nix");
+        assert_eq!(means(2, 0), ("lfs", "modules/homes/git.nix"));
         assert_eq!(c.files[2].settings[0].idle, None);
     }
 
@@ -1890,10 +1890,10 @@ mod tests {
         let (name, path) = place(
             "/nix/store/abc-source/hosts/me.nix",
             "/nix/store/abc-source",
-            "/home/me/cfg",
+            "/homes/me/cfg",
         );
         assert_eq!(name, "hosts/me.nix");
-        assert_eq!(path, Path::new("/home/me/cfg/hosts/me.nix"));
+        assert_eq!(path, Path::new("/homes/me/cfg/hosts/me.nix"));
         let (name, path) = place("/etc/nixos/x.nix", "", "/etc/nixos");
         assert_eq!(
             (name.as_str(), path.as_path()),
@@ -1903,7 +1903,7 @@ mod tests {
         let names = Names {
             root: "/nix/store/abc-source",
             nixpkgs: "/nix/store/def-source",
-            dir: "/home/me/cfg",
+            dir: "/homes/me/cfg",
             inputs: &inputs,
         };
         let who = |f| who_is(f, &names);

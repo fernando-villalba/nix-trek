@@ -735,7 +735,7 @@ mod tests {
 
     fn ctx() -> Context {
         Context {
-            home: Some("/home/alice".into()),
+            home: Some("/homes/alice".into()),
             read_proc: false,
             ..Default::default()
         }
@@ -780,7 +780,7 @@ mod tests {
         let c = ctx();
         let t = || "/nix/store/x".to_string();
         for link in [
-            "/home/alice/.local/state/home-manager/gcroots/current-home",
+            "/homes/alice/.local/state/home-manager/gcroots/current-home",
             "/nix/var/nix/gcroots/per-user/alice/current-home",
         ] {
             let r = classify(link, t(), &c);
@@ -788,7 +788,7 @@ mod tests {
             assert_eq!(r.kind.category(), Category::ProfileGenerations);
         }
         // Any other file of that name is no more than that.
-        let r = classify("/home/alice/src/current-home", t(), &c);
+        let r = classify("/homes/alice/src/current-home", t(), &c);
         assert_ne!(r.kind, RootKind::CurrentHome);
     }
 
@@ -797,10 +797,10 @@ mod tests {
         let c = ctx();
         let t = || "/nix/store/x".to_string();
         for link in [
-            "/home/alice/.cache/direnv/layouts/x/flake-inputs/abc-source",
-            "/home/alice/.cache/direnv/layouts/x/nix-profile-25.11-k3",
-            "/home/alice/.cache/direnv/layouts/x/flake-profile-a5-1-link",
-            "/home/alice/proj/.devbox/nix/profile/default-1-link",
+            "/homes/alice/.cache/direnv/layouts/x/flake-inputs/abc-source",
+            "/homes/alice/.cache/direnv/layouts/x/nix-profile-25.11-k3",
+            "/homes/alice/.cache/direnv/layouts/x/flake-profile-a5-1-link",
+            "/homes/alice/proj/.devbox/nix/profile/default-1-link",
         ] {
             assert_eq!(classify(link, t(), &c).kind, RootKind::DevShell, "{link}");
         }
@@ -833,16 +833,16 @@ mod tests {
         let (file, folder) = (file.to_string_lossy(), folder.to_string_lossy());
         let kind = |link: &str, target: &str| classify(link, target.to_string(), &c).kind;
         assert_eq!(
-            kind("/home/alice/proj/p/dev-1-link", &file),
+            kind("/homes/alice/proj/p/dev-1-link", &file),
             RootKind::DevShell
         );
         // A profile of packages, set with nix-env -p, is a folder.
         assert!(matches!(
-            kind("/home/alice/proj/p/dev-1-link", &folder),
+            kind("/homes/alice/proj/p/dev-1-link", &folder),
             RootKind::ProfileGeneration { .. }
         ));
         // Where profiles of packages are kept, it's one.
-        let yours = "/home/alice/.local/state/nix/profiles/dev-1-link";
+        let yours = "/homes/alice/.local/state/nix/profiles/dev-1-link";
         assert!(matches!(
             kind(yours, &file),
             RootKind::ProfileGeneration { .. }
@@ -853,7 +853,7 @@ mod tests {
     #[test]
     fn a_profile_name_cannot_reach_the_terminal() {
         let kind = classify(
-            "/home/bob/.local/state/nix/profiles/evil\x1b]0;PWNED\x07\x1b[31mRED-1-link",
+            "/homes/bob/.local/state/nix/profiles/evil\x1b]0;PWNED\x07\x1b[31mRED-1-link",
             "/nix/store/x".to_string(),
             &ctx(),
         )
@@ -893,7 +893,7 @@ mod tests {
         let dir = Path::new("/srv/state/nix/profiles");
         assert_eq!(profile_label(dir, "profile", &ctx), "your profile");
         // The default place is still yours too.
-        let dir = Path::new("/home/alice/.local/state/nix/profiles");
+        let dir = Path::new("/homes/alice/.local/state/nix/profiles");
         assert_eq!(profile_label(dir, "profile", &ctx), "your profile");
     }
 
@@ -902,7 +902,10 @@ mod tests {
         assert_eq!(home(Some("".into())), None);
         assert_eq!(home(Some("/".into())), None);
         assert_eq!(home(Some("alice".into())), None);
-        assert_eq!(home(Some("/home/alice".into())), Some("/home/alice".into()));
+        assert_eq!(
+            home(Some("/homes/alice".into())),
+            Some("/homes/alice".into())
+        );
         assert_eq!(home(None), None);
     }
 
@@ -910,7 +913,7 @@ mod tests {
     fn parses_unquoted_and_quoted_lines() {
         let text = "\
 /nix/var/nix/profiles/system-3-link -> /nix/store/w27grslaqfxbz8bnsjd39ha13p23fmyr-nixos-system
-\"/home/alice/.cache/nix/flake-registry.json\" -> /nix/store/mkxqlvda9q59w1cb38h8b0syhp60l8bx-flake-registry.json
+\"/homes/alice/.cache/nix/flake-registry.json\" -> /nix/store/mkxqlvda9q59w1cb38h8b0syhp60l8bx-flake-registry.json
 {censored} -> /nix/store/05glmxmymgb1nz9d19v2rwym88y5fggy-attr-2.5.2
 /proc/1/exe -> /nix/store/f99j50qvfy3lr4mxxad1qxsf7c6c9brj-systemd-258.7/lib/systemd/systemd
 removing stale link from '/nix/var/nix/gcroots/auto/x' to '/tmp/result'
@@ -919,7 +922,7 @@ removing stale link from '/nix/var/nix/gcroots/auto/x' to '/tmp/result'
         assert_eq!(roots.len(), 4);
         assert_eq!(roots[0].kind, RootKind::SystemGeneration { generation: 3 });
         assert_eq!(roots[1].kind, RootKind::NixCache);
-        assert_eq!(roots[1].link, "/home/alice/.cache/nix/flake-registry.json");
+        assert_eq!(roots[1].link, "/homes/alice/.cache/nix/flake-registry.json");
         assert!(roots[2].hidden);
         assert_eq!(roots[2].kind, RootKind::RunningProgram);
         assert_eq!(roots[3].kind, RootKind::RunningProgram);
@@ -932,7 +935,7 @@ removing stale link from '/nix/var/nix/gcroots/auto/x' to '/tmp/result'
         let t = || "/nix/store/x".to_string();
         assert_eq!(
             classify(
-                "/home/alice/.local/state/nix/profiles/profile-7-link",
+                "/homes/alice/.local/state/nix/profiles/profile-7-link",
                 t(),
                 &c
             )
@@ -945,11 +948,11 @@ removing stale link from '/nix/var/nix/gcroots/auto/x' to '/tmp/result'
         // Other users' are named after them.
         for (link, name) in [
             (
-                "/home/bob/.local/state/nix/profiles/profile-2-link",
+                "/homes/bob/.local/state/nix/profiles/profile-2-link",
                 "bob's profile",
             ),
             (
-                "/home/bob/.local/state/nix/profiles/home-manager-2-link",
+                "/homes/bob/.local/state/nix/profiles/home-manager-2-link",
                 "bob's home-manager",
             ),
         ] {
@@ -963,7 +966,7 @@ removing stale link from '/nix/var/nix/gcroots/auto/x' to '/tmp/result'
         }
         assert_eq!(
             classify(
-                "/home/alice/.local/state/nix/profiles/home-manager-2-link",
+                "/homes/alice/.local/state/nix/profiles/home-manager-2-link",
                 t(),
                 &c
             )
@@ -983,16 +986,16 @@ removing stale link from '/nix/var/nix/gcroots/auto/x' to '/tmp/result'
             }
         );
         assert_eq!(
-            classify("/home/alice/repos/x/result", t(), &c).kind,
+            classify("/homes/alice/repos/x/result", t(), &c).kind,
             RootKind::BuildResult
         );
         assert_eq!(
-            classify("/home/alice/repos/x/result-dev", t(), &c).kind,
+            classify("/homes/alice/repos/x/result-dev", t(), &c).kind,
             RootKind::BuildResult
         );
         assert_eq!(
             classify(
-                "/home/alice/repos/x/.direnv/flake-profile-a5d5b61a",
+                "/homes/alice/repos/x/.direnv/flake-profile-a5d5b61a",
                 t(),
                 &c
             )
@@ -1000,7 +1003,7 @@ removing stale link from '/nix/var/nix/gcroots/auto/x' to '/tmp/result'
             RootKind::DevShell
         );
         assert_eq!(
-            classify("/home/alice/x/.direnv/flake-profile-a5-1-link", t(), &c).kind,
+            classify("/homes/alice/x/.direnv/flake-profile-a5-1-link", t(), &c).kind,
             RootKind::DevShell
         );
         assert_eq!(
@@ -1011,19 +1014,19 @@ removing stale link from '/nix/var/nix/gcroots/auto/x' to '/tmp/result'
         assert_eq!(other.kind, RootKind::Other);
         assert_eq!(other.attribution, Attribution::Unknown);
         // Built with `-o` by another name, in your home.
-        let image = classify("/home/alice/os/image.tar.gz", t(), &c);
+        let image = classify("/homes/alice/os/image.tar.gz", t(), &c);
         assert_eq!(image.kind, RootKind::BuildResult);
         assert_eq!(image.attribution, Attribution::Inferred);
         // A tool's, in a hidden folder; or somewhere not yours.
         for link in [
-            "/home/alice/.local/state/some-tool/gcroots/x",
-            "/home/bob/os/image",
+            "/homes/alice/.local/state/some-tool/gcroots/x",
+            "/homes/bob/os/image",
             "/srv/os/image",
         ] {
             assert_eq!(classify(link, t(), &c).kind, RootKind::Other, "{link}");
         }
         assert_eq!(
-            classify("/home/alice/r/result", t(), &c).attribution,
+            classify("/homes/alice/r/result", t(), &c).attribution,
             Attribution::Inferred
         );
         assert_eq!(
@@ -1032,7 +1035,7 @@ removing stale link from '/nix/var/nix/gcroots/auto/x' to '/tmp/result'
         );
         // `system-3-link` outside the system profile folder is a plain profile.
         assert!(matches!(
-            classify("/home/alice/system-3-link", t(), &c).kind,
+            classify("/homes/alice/system-3-link", t(), &c).kind,
             RootKind::ProfileGeneration { .. }
         ));
     }
@@ -1058,9 +1061,9 @@ removing stale link from '/nix/var/nix/gcroots/auto/x' to '/tmp/result'
     #[test]
     fn tilde_only_replaces_whole_components() {
         let c = ctx();
-        assert_eq!(tilde("/home/alice/x", &c), "~/x");
-        assert_eq!(tilde("/home/alice", &c), "~");
-        assert_eq!(tilde("/home/alicex/y", &c), "/home/alicex/y");
+        assert_eq!(tilde("/homes/alice/x", &c), "~/x");
+        assert_eq!(tilde("/homes/alice", &c), "~");
+        assert_eq!(tilde("/homes/alicex/y", &c), "/homes/alicex/y");
     }
 
     /// A target is printed as Nix's own words, whatever is in them: one
@@ -1080,10 +1083,10 @@ removing stale link from '/nix/var/nix/gcroots/auto/x' to '/tmp/result'
         use crate::fuzz::{Rng, safe_to_print};
         let good = "\
 /nix/var/nix/profiles/system-3-link -> /nix/store/w27grslaqfxbz8bnsjd39ha13p23fmyr-nixos-system
-\"/home/alice/.cache/nix/x.json\" -> /nix/store/mkxqlvda9q59w1cb38h8b0syhp60l8bx-flake-registry.json
+\"/homes/alice/.cache/nix/x.json\" -> /nix/store/mkxqlvda9q59w1cb38h8b0syhp60l8bx-flake-registry.json
 {censored} -> /nix/store/05glmxmymgb1nz9d19v2rwym88y5fggy-attr-2.5.2
 /proc/1/exe -> /nix/store/f99j50qvfy3lr4mxxad1qxsf7c6c9brj-systemd-258.7/lib/systemd/systemd
-/home/alice/.local/state/nix/profiles/home-manager-2-link -> /nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-hm
+/homes/alice/.local/state/nix/profiles/home-manager-2-link -> /nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-hm
 ";
         let pieces = [
             " -> ",

@@ -368,7 +368,7 @@ mod tests {
         let roots = (0..1 + next() % 6)
             .map(|r| {
                 let link = if r % 2 == 0 {
-                    format!("/home/alice/r{r}/result")
+                    format!("/homes/alice/r{r}/result")
                 } else {
                     format!("/proc/{r}/exe")
                 };

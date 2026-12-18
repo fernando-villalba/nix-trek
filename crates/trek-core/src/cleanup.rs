@@ -1287,14 +1287,14 @@ mod tests {
             &[],
         );
         let ctx = Context {
-            home: Some("/home/me".into()),
+            home: Some("/homes/me".into()),
             read_proc: false,
             ..Default::default()
         };
         let at = |link: &str, c: char, n: &str, current| Root {
             current,
             ..crate::roots::classify(
-                &format!("/home/me/.local/state/nix/profiles/{link}"),
+                &format!("/homes/me/.local/state/nix/profiles/{link}"),
                 format!("/nix/store/{}", name(c, n)),
                 &ctx,
             )
@@ -1370,7 +1370,7 @@ mod tests {
             .map(|r| r.link.clone())
             .unwrap();
         let p = Project {
-            dir: "/home/alice/src/moo".into(),
+            dir: "/homes/alice/src/moo".into(),
             links: vec![link.clone()],
             build_links: vec![link.clone()],
             ..Project::default()
@@ -1389,7 +1389,10 @@ mod tests {
         );
         assert_eq!(plan.steps[0].argv, ["rm".to_string(), link]);
         // It reads as a sentence after "It couldn't".
-        assert_eq!(plan.steps[0].what, "remove the link in /home/alice/src/moo");
+        assert_eq!(
+            plan.steps[0].what,
+            "remove the link in /homes/alice/src/moo"
+        );
         assert!(!plan.steps[0].sudo);
         assert_eq!((plan.generations, plan.links), (1, 1));
         assert!(plan.bytes > without.bytes);
@@ -1685,7 +1688,7 @@ mod tests {
         let alice = alice.unwrap();
         assert_eq!(access(alice, &Context::default(), false), Access::Theirs);
         let ctx = Context {
-            home: Some("/home/alice".into()),
+            home: Some("/homes/alice".into()),
             read_proc: false,
             ..Default::default()
         };
@@ -1863,7 +1866,7 @@ mod tests {
             access(&r, &ctx, true)
         };
         assert_eq!(
-            at("/home/bob/.local/state/nix/profiles/profile-1-link"),
+            at("/homes/bob/.local/state/nix/profiles/profile-1-link"),
             Access::Theirs
         );
         assert_eq!(
@@ -1940,14 +1943,14 @@ mod tests {
             sudo: false,
             by_path: false,
         };
-        let tab = rm("/home/me/tab\tx/result");
-        assert_eq!(tab.command(), "rm '/home/me/tab?x/result'");
+        let tab = rm("/homes/me/tab\tx/result");
+        assert_eq!(tab.command(), "rm '/homes/me/tab?x/result'");
         // Pasted, it would name `tab?x`, or the terminal would act on it.
         assert_eq!(tab.to_paste(), None);
-        let odd = rm("/home/me/it's ünï/result");
+        let odd = rm("/homes/me/it's ünï/result");
         assert_eq!(
             odd.to_paste().as_deref(),
-            Some(r#"rm '/home/me/it'"'"'s ünï/result'"#)
+            Some(r#"rm '/homes/me/it'"'"'s ünï/result'"#)
         );
     }
 

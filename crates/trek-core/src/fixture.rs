@@ -71,7 +71,7 @@ pub fn with_old_generation_and_a_result() -> Loaded {
             'd',
             "python3-3.13.12",
         ),
-        root("/home/alice/proj/result", 'd', "python3-3.13.12"),
+        root("/homes/alice/proj/result", 'd', "python3-3.13.12"),
     ])
 }
 
@@ -85,7 +85,7 @@ pub fn with_twins() -> Loaded {
 /// used to.
 pub fn with_two_profiles() -> Loaded {
     let ctx = Context {
-        home: Some("/home/me".into()),
+        home: Some("/homes/me".into()),
         read_proc: false,
         ..Default::default()
     };
@@ -95,7 +95,7 @@ pub fn with_two_profiles() -> Loaded {
     };
     with_roots(vec![
         at(
-            "/home/me/.local/state/nix/profiles/profile-3-link",
+            "/homes/me/.local/state/nix/profiles/profile-3-link",
             'p',
             "user-environment",
         ),
@@ -115,22 +115,22 @@ pub fn with_two_profiles() -> Loaded {
 
 /// The running system's firefox (146) also kept by a `result`.
 pub fn with_firefox_kept_by_a_result() -> Loaded {
-    with_roots(vec![root("/home/alice/ff/result", 'n', "firefox-146.0")])
+    with_roots(vec![root("/homes/alice/ff/result", 'n', "firefox-146.0")])
 }
 
 /// A profile of yours besides your default one, `bench`, at two
 /// generations; the one in use (gcc) is also kept by a `result`.
 pub fn with_a_profile_of_its_own() -> Loaded {
-    let at = "/home/alice/.local/state/nix/profiles";
+    let at = "/homes/alice/.local/state/nix/profiles";
     let mut l = with_roots(vec![
         root(&format!("{at}/bench-1-link"), 'd', "python3-3.13.12"),
         Root {
             current: true,
             ..root(&format!("{at}/bench-2-link"), 'e', "gcc-15.3.0")
         },
-        root("/home/alice/trek/huge", 'e', "gcc-15.3.0"),
+        root("/homes/alice/trek/huge", 'e', "gcc-15.3.0"),
     ]);
-    l.ctx.home = Some("/home/alice".into());
+    l.ctx.home = Some("/homes/alice".into());
     l
 }
 
@@ -233,7 +233,7 @@ pub fn with_root_at(link: &str) -> Loaded {
 /// a build result listed as a system generation.
 pub fn with_a_result_of_the_running_system() -> Loaded {
     with_roots(vec![root(
-        "/home/alice/nixos/result",
+        "/homes/alice/nixos/result",
         'b',
         "nixos-system-2",
     )])
@@ -254,7 +254,7 @@ pub fn with_a_busy_nix() -> Loaded {
         roots.push(r);
     }
     paths.push(path('t', "tiny-1.0", 10, &[]));
-    roots.push(root("/home/alice/tiny/result", 't', "tiny-1.0"));
+    roots.push(root("/homes/alice/tiny/result", 't', "tiny-1.0"));
     build(paths, roots, |_| false)
 }
 
@@ -262,7 +262,7 @@ pub fn with_a_busy_nix() -> Loaded {
 /// the recipe refers to two patches. One is reached only through it; the
 /// other also through a longer chain of references from the result.
 pub fn with_a_recipe() -> Loaded {
-    let roots = vec![root("/home/alice/hello/result", 'h', "hello-2.12")];
+    let roots = vec![root("/homes/alice/hello/result", 'h', "hello-2.12")];
     build(recipe_paths(), roots, |_| false)
 }
 
@@ -313,7 +313,7 @@ pub fn with_parts() -> Loaded {
     paths.push(path('1', "parts-env", 1_000, &parts));
     // Left behind, as garbage: gcc itself.
     paths.push(path('2', "gcc-14.3.0", 1_000, &[]));
-    let roots = vec![root("/home/alice/parts/result", '1', "parts-env")];
+    let roots = vec![root("/homes/alice/parts/result", '1', "parts-env")];
     build(paths, roots, |_| false)
 }
 
@@ -413,11 +413,11 @@ fn build(paths: Vec<RawPath>, more: Vec<Root>, without: fn(&Root) -> bool) -> Lo
         root("/run/current-system", 'b', "nixos-system-2"),
         root("/run/booted-system", 'a', "nixos-system-1"),
         root(
-            "/home/alice/.local/state/nix/profiles/profile-7-link",
+            "/homes/alice/.local/state/nix/profiles/profile-7-link",
             'p',
             "user-environment",
         ),
-        root("/home/alice/src/moo/result", 'c', "cowsay-3.8.4"),
+        root("/homes/alice/src/moo/result", 'c', "cowsay-3.8.4"),
         root("{censored}", 'g', "glibc-2.40"),
     ];
     roots.retain(|r| !without(r));

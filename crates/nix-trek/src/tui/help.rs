@@ -1038,7 +1038,7 @@ mod tests {
 
     #[test]
     fn wrapping_goes_by_columns() {
-        let path = "/home/me/项目/很长的名字的文件夹/result";
+        let path = "/homes/me/项目/很长的名字的文件夹/result";
         for w in [1, 5, 20, 40] {
             let lines = wrap(path, w);
             assert!(
@@ -1247,7 +1247,7 @@ mod tests {
 
     #[test]
     fn a_command_keeps_its_spaces() {
-        let cmd = "$ rm '/home/me/two  spaces/result'";
+        let cmd = "$ rm '/homes/me/two  spaces/result'";
         assert_eq!(wrap_exact(cmd, 80), [cmd]);
         // Each break takes the one space it is made at, and no more.
         let lines = wrap_exact(cmd, 20);

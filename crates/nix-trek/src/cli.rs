@@ -3110,7 +3110,7 @@ mod tests {
         let (_, d2) = report::cleanup_doc(&l, None, false);
         let s = cleanup(&d2, None, false, &p, false);
         assert!(s.contains("won't delete the generation in use"), "{s}");
-        assert!(s.contains("rm /home/alice/.local/state/nix/profiles/bench /home/alice/.local/state/nix/profiles/bench-2-link"), "{s}");
+        assert!(s.contains("rm /homes/alice/.local/state/nix/profiles/bench /homes/alice/.local/state/nix/profiles/bench-2-link"), "{s}");
         assert!(
             s.contains("stays while ~/trek/huge points at it too"),
             "{s}"
@@ -3121,8 +3121,8 @@ mod tests {
         // A link too young for --older-than: --links was given already.
         let mut d = doc(vec![]);
         d.projects = vec![report::CleanupProject {
-            folder: "/home/me/app".into(),
-            links: vec!["/home/me/app/result".into()],
+            folder: "/homes/me/app".into(),
+            links: vec!["/homes/me/app/result".into()],
             made: None,
             frees_alone_bytes: 1 << 20,
             selected: false,
@@ -3748,7 +3748,7 @@ mod tests {
             &ctx,
         ));
         roots.push(trek_core::roots::classify(
-            "/home/a/x/result",
+            "/homes/a/x/result",
             not_yet("gone"),
             &ctx,
         ));
@@ -4088,7 +4088,7 @@ mod tests {
         let json = serde_json::to_vec(&all).unwrap();
         let snap = Snapshot::from_raw(trek_core::store::parse_path_info_json(&json).unwrap(), &[]);
         let ctx = Context {
-            home: Some("/home/alice".into()),
+            home: Some("/homes/alice".into()),
             ..Default::default()
         };
         // As Nix prints them.
@@ -4098,9 +4098,9 @@ mod tests {
                 at('a', "nixos-system-1"),
             ),
             ("/run/current-system".into(), at('a', "nixos-system-1")),
-            (format!("/home/alice/x{evil}/result"), at('h', &name)),
+            (format!("/homes/alice/x{evil}/result"), at('h', &name)),
             (
-                format!("/home/bob{evil}/.local/state/nix/profiles/p{evil}-2-link"),
+                format!("/homes/bob{evil}/.local/state/nix/profiles/p{evil}-2-link"),
                 at('g', &lib),
             ),
             (
@@ -4182,11 +4182,11 @@ mod tests {
             "/run/booted-system",
             "{censored}",
             "/proc/1/exe",
-            "/home/alice/r/result",
-            "/home/alice/.local/state/nix/profiles/profile-{}-link",
+            "/homes/alice/r/result",
+            "/homes/alice/.local/state/nix/profiles/profile-{}-link",
             "/nix/var/nix/profiles/per-user/bob/channels-{}-link",
-            "/home/alice/.direnv/flake-profile-{}-link",
-            "/home/alice/.local/state/home-manager/gcroots/current-home",
+            "/homes/alice/.direnv/flake-profile-{}-link",
+            "/homes/alice/.local/state/home-manager/gcroots/current-home",
             "/tmp/x",
         ];
         let p = Painter {
@@ -4218,7 +4218,7 @@ mod tests {
                 said += &format!("{link} -> /nix/store/{}-x\n", base(rng.below(n)));
             }
             let ctx = trek_core::roots::Context {
-                home: Some("/home/alice".into()),
+                home: Some("/homes/alice".into()),
                 ..Default::default()
             };
             let held = trek_core::roots::parse_roots(&said, &ctx);
