@@ -483,7 +483,7 @@ pub fn references(path: &str) -> Shown {
     )
     .differs(
         "Nix prints paths only. nix-trek gives each one's size with everything it needs, and \
-         what it adds: the part only it brings.",
+         what it adds: how much smaller the needs would be without it.",
     )
 }
 

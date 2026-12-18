@@ -126,7 +126,7 @@ fn page(view: &View, nixos: bool) -> (&'static str, &'static str) {
         ),
         View::Diff(..) => (
             "two paths",
-            "What differs, older first: what each needs, by package, and its size; for two \
+            "What differs, older first when they're versions of one package: what each needs, by package, and its size; for two \
              systems, services and files too.",
         ),
         View::Config => (
@@ -271,7 +271,7 @@ fn options() -> Topic {
             "A choice NixOS lets you make: networking.hostName is your machine's name. Over \
              ten thousand, each with a default, so a config says only what differs."
                 .into(),
-            "Dots group them: networking. is the network.".into(),
+            "Dots group them: everything about the network starts with networking.".into(),
         ],
     )
 }
@@ -539,7 +539,7 @@ fn only_via() -> Topic {
         "What do \"adds\" and \"with deps\" mean?",
         vec![
             "With deps: its size with everything it needs.".into(),
-            "Adds: the part only it brings. 0 B: the others bring all of it too.".into(),
+            "Adds: how much smaller its needs would be without this one. 0 B: no smaller; the rest of the list brings it all anyway.".into(),
         ],
     )
 }

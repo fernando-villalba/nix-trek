@@ -2981,7 +2981,7 @@ pub fn closure(d: &report::ClosureDoc, p: &Painter, plain: bool) -> String {
             )
         });
         let _ = writeln!(o);
-        let _ = writeln!(o, "{}", p.paint(Token::Muted, "adds: what only this dependency brings, as nothing else on the list leads there; 0 B: the others bring all of it too"));
+        let _ = writeln!(o, "{}", p.paint(Token::Muted, "adds: how much smaller its needs would be without this dependency; 0 B: no smaller, the rest of the list brings it all anyway"));
         let _ = writeln!(
             o,
             "{}",
