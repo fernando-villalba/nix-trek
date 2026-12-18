@@ -311,6 +311,14 @@ impl Packages {
     /// The packages that fit every word, the likeliest first, and how many
     /// there are in all. A pasted store path is looked for by its name.
     pub fn search(&self, query: &str, limit: usize) -> (Vec<Hit>, usize) {
+        let cpus = std::thread::available_parallelism().map_or(1, |n| n.get());
+        // A thread for 10,000 packages or more, and 4 at most.
+        let threads = cpus.min(4).min(self.len().div_ceil(10_000));
+        self.search_on(query, limit, threads)
+    }
+
+    /// `search`, the packages split between `threads` threads.
+    fn search_on(&self, query: &str, limit: usize, threads: usize) -> (Vec<Hit>, usize) {
         let query = crate::store::pasted(query).map_or(query, crate::store::name_of);
         let q = query.trim().to_lowercase();
         let words: Vec<String> = q.split_whitespace().map(|w| self.as_listed(w)).collect();
@@ -324,25 +332,44 @@ impl Packages {
         if split.len() > tries[0].words.len() {
             tries.push(Try::new(split));
         }
-        let mut found: Vec<(u32, bool, bool, usize, usize)> = Vec::new();
-        let mut low = String::new();
-        for i in 0..self.len() {
-            lower(self.line(i), &mut low);
-            if !tries
-                .iter()
-                .any(|t| t.words.iter().all(|w| low.contains(w)))
-            {
-                continue;
+        // Each package apart from the others, and some 150,000 of them, at
+        // each key: a run of them a thread. Each found is told apart by its
+        // index, so their order after sorting is the same however split.
+        let some = |run: std::ops::Range<usize>| {
+            let mut found: Vec<(u32, bool, bool, usize, usize)> = Vec::new();
+            let mut low = String::new();
+            for i in run {
+                lower(self.line(i), &mut low);
+                if !tries
+                    .iter()
+                    .any(|t| t.words.iter().all(|w| low.contains(w)))
+                {
+                    continue;
+                }
+                let p = Package::parse(&low);
+                if let Some((rank, _)) = fit(&tries, &p) {
+                    // Of several alike, the plainest: the Python that
+                    // python3Packages means, one that says what it is, and
+                    // the shortest name.
+                    let other = self.other_python(p.attr);
+                    found.push((rank, other, p.about.is_empty(), p.attr.len(), i));
+                }
             }
-            let p = Package::parse(&low);
-            if let Some((rank, _)) = fit(&tries, &p) {
-                // Of several alike, the plainest: the Python that
-                // python3Packages means, one that says what it is, and the
-                // shortest name.
-                let other = self.other_python(p.attr);
-                found.push((rank, other, p.about.is_empty(), p.attr.len(), i));
-            }
-        }
+            found
+        };
+        let run = self.len().div_ceil(threads.max(1)).max(1);
+        let mut found: Vec<(u32, bool, bool, usize, usize)> = std::thread::scope(|s| {
+            let each: Vec<_> = (0..self.len())
+                .step_by(run)
+                .map(|at| {
+                    let some = &some;
+                    s.spawn(move || some(at..(at + run).min(self.len())))
+                })
+                .collect();
+            each.into_iter()
+                .flat_map(|t| t.join().expect("a search thread"))
+                .collect()
+        });
         let total = found.len();
         if total > limit {
             found.select_nth_unstable(limit);
@@ -448,11 +475,15 @@ enum Fit<'a> {
 /// How well a package (in lower case) fits, 0 the best. `None` when the
 /// words are only in its version.
 fn rank<'a>(p: &Package<'a>, q: &str, words: &[String]) -> Option<(u32, Fit<'a>)> {
-    let parts = attr_parts(p.attr);
-    let last = parts.last().map_or(p.attr, |l| l.trim_matches('"'));
+    // Its last part, and whether it has others: `attr_parts`, without
+    // making a list of them for each of the thousands a short word fits.
+    let mut parts = attr_split(p.attr);
+    let first = parts.next().unwrap_or(p.attr);
+    let others = parts.last();
+    let last = others.unwrap_or(first).trim_matches('"');
     // A Python library called `requests` is not what `requests` gives you
     // first, unless it's all there is.
-    let mut nested = if parts.len() > 1 { 25 } else { 0 };
+    let mut nested = if others.is_some() { 25 } else { 0 };
     if p.elsewhere() {
         nested += 45;
     }
@@ -492,8 +523,10 @@ fn rank<'a>(p: &Package<'a>, q: &str, words: &[String]) -> Option<(u32, Fit<'a>)
     let said = |w: &String| p.attr.contains(w.as_str()) || p.about.contains(w.as_str());
     if words.iter().all(said) {
         // Whole words first: "git" is not in "digital".
-        let all: Vec<&str> = p.about.split(|c: char| !c.is_alphanumeric()).collect();
-        let whole = words.iter().all(|w| all.contains(&w.as_str()));
+        let whole = words.iter().all(|w| {
+            let mut all = p.about.split(|c: char| !c.is_alphanumeric());
+            all.any(|a| a == w)
+        });
         return Some((80 + nested + if whole { 0 } else { 10 }, Fit::About));
     }
     None
@@ -981,12 +1014,17 @@ fn plain_attr(attr: &str) -> bool {
 
 /// `a."b.c".d` → `a`, `"b.c"`, `d`.
 pub fn attr_parts(attr: &str) -> Vec<&str> {
+    attr_split(attr).collect()
+}
+
+/// `attr_parts`, one at a time.
+fn attr_split(attr: &str) -> impl Iterator<Item = &str> {
     let mut quoted = false;
     let dot = move |c: char| {
         quoted ^= c == '"';
         c == '.' && !quoted
     };
-    attr.split(dot).collect()
+    attr.split(dot)
 }
 
 /// One package, as the cache keeps it.
@@ -1182,6 +1220,42 @@ mod tests {
         let head = head_line("nixos-25.11", true, " ");
         assert!(!up_to_date(&head, "nixos-25.11", " ", "", false));
         assert!(!up_to_date(&head, "nixos-25.11", " ", "", true));
+    }
+
+    /// Searching on several threads finds what one does, in its order:
+    /// each package is looked at apart from the others.
+    #[test]
+    fn a_search_split_between_threads_finds_what_one_does() {
+        let sample = list();
+        let mut lines = Vec::new();
+        for k in 0..2100 {
+            for i in 0..sample.len() {
+                let line = sample.line(i);
+                // Each copy its own attribute, some in a set.
+                let (attr, rest) = line.split_once('\t').unwrap();
+                lines.push(match k % 3 {
+                    0 => format!("{attr}{k}\t{rest}"),
+                    1 => format!("set{k}.{attr}\t{rest}"),
+                    _ => line.to_string(),
+                });
+            }
+        }
+        let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+        let big = Packages::of(&lines);
+        assert!(big.len() > 20_000, "{}", big.len());
+        for q in ["r", "rg", "code editor", "postgresql 17", "zz"] {
+            for limit in [10, 100_000] {
+                let one = big.search_on(q, limit, 1);
+                for threads in [2, 3, 7] {
+                    assert_eq!(
+                        big.search_on(q, limit, threads),
+                        one,
+                        "{q} {limit} {threads}"
+                    );
+                }
+                assert_eq!(big.search(q, limit), one, "{q} {limit}");
+            }
+        }
     }
 
     #[test]
