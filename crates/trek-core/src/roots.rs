@@ -767,6 +767,28 @@ mod tests {
         assert_eq!(gone.kind, RootKind::Other);
     }
 
+    /// The generation in use is the one the profile's link names, read on
+    /// disk; a cleanup must never take it.
+    #[test]
+    fn the_generation_in_use_is_the_one_the_profile_names() {
+        let dir = std::env::temp_dir().join(format!("trek-current-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let _ = std::fs::remove_file(dir.join("profile"));
+        std::os::unix::fs::symlink("profile-2-link", dir.join("profile")).unwrap();
+        let c = Context {
+            read_links: true,
+            ..ctx()
+        };
+        let current = |n: u32| {
+            let link = dir.join(format!("profile-{n}-link"));
+            let target = format!("/nix/store/{}-env", "a".repeat(32));
+            classify(&link.to_string_lossy(), target, &c).current
+        };
+        let (one, two) = (current(1), current(2));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!one && two, "1: {one}, 2: {two}");
+    }
+
     #[test]
     fn roots_that_cant_be_read_are_an_error_not_none() {
         assert!(read_roots("garbled output\n", &ctx()).is_err());

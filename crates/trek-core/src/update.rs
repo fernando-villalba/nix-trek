@@ -1891,6 +1891,35 @@ mod tests {
         );
     }
 
+    /// What came or went says what it takes; what stayed, how it changed.
+    #[test]
+    fn a_size_is_what_it_takes_or_how_it_changed() {
+        let c = |old: Option<&str>, before: Option<u64>, new: Option<&str>, after| Change {
+            old: old.map(String::from),
+            new: new.map(String::from),
+            bytes_before: before,
+            bytes_after: after,
+            ..Change::default()
+        };
+        let words = |c: Change| c.size_words();
+        let mib = 1 << 20;
+        let came = c(None, None, Some("1.0"), Some(3 * mib));
+        assert_eq!(words(came), Some("3.0 MiB".into()));
+        let went = c(Some("1.0"), Some(2 * mib), None, None);
+        assert_eq!(words(went), Some("2.0 MiB".into()));
+        let grew = c(Some("1.0"), Some(mib), Some("1.1"), Some(2 * mib));
+        assert_eq!(words(grew), Some("+1.0 MiB".into()));
+        let same = c(Some("1.0"), Some(mib), Some("1.1"), Some(mib));
+        assert_eq!(words(same), None);
+        let empty = c(None, None, Some("1.0"), Some(0));
+        assert_eq!(words(empty), None);
+        let counted = Change {
+            bytes: Some(5 * mib),
+            ..c(None, None, Some("1.0"), None)
+        };
+        assert_eq!(words(counted), Some("5.0 MiB".into()));
+    }
+
     #[test]
     fn a_package_whose_insides_changed_says_through_what() {
         let c = |old: Option<&str>, new: Option<&str>| Change {

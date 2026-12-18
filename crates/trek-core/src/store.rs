@@ -1136,6 +1136,35 @@ mod tests {
 
     use super::*;
 
+    /// Files put in the store as they were, or a `-source`, are files; a
+    /// build is not, nor is any derivation, whatever its name.
+    #[test]
+    fn only_files_put_in_as_they_were_are_files() {
+        let raw = |c: char, n: &str, came_from: CameFrom| RawPath {
+            came_from,
+            name: format!("{}-{n}", c.to_string().repeat(32)),
+            nar_size: 1,
+            registration_time: 0,
+            deriver: None,
+            references: vec![],
+        };
+        let s = Snapshot::from_raw(
+            vec![
+                raw('a', "hello-2.12", CameFrom::Built),
+                raw('b', "zlib-1.3", CameFrom::Cache("cache.nixos.org".into())),
+                raw('c', "nixpkgs-source", CameFrom::Copied),
+                raw('d', "my-config", CameFrom::Files),
+                raw('e', "x-source.drv", CameFrom::Files),
+            ],
+            &[],
+        );
+        let files = |c: char| s.is_files(s.lookup(&c.to_string().repeat(32)).unwrap());
+        assert_eq!(
+            ['a', 'b', 'c', 'd', 'e'].map(files),
+            [false, false, true, true, false]
+        );
+    }
+
     #[test]
     fn two_paths_of_one_name_say_their_hash() {
         let raw = |c: char, n: &str| RawPath {
