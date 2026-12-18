@@ -83,7 +83,7 @@ fn a_chain_200000_deep_under_one_root() {
 }
 
 /// One path that 50,000 roots keep: each root is described once, not
-/// once for every other (which took seconds a document, and minutes in a
+/// once for every other (which would take seconds a document, and minutes in a
 /// test build).
 #[test]
 fn one_path_kept_by_50000_roots() {
@@ -104,7 +104,7 @@ fn one_path_kept_by_50000_roots() {
 
 /// Made-up homes live under /homes, never /home: on a Mac /home is an
 /// automount, and the app looks at a root's link on disk, so every test
-/// path under it waits on the automounter (it made the tests 4× slower).
+/// path under it would wait on the automounter.
 #[test]
 fn made_up_homes_are_not_under_home() {
     let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");

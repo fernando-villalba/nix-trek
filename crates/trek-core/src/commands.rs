@@ -382,7 +382,7 @@ pub fn roots_of(path: &str) -> Shown {
     )
     .prunes_stale_links()
     .differs(&match path.ends_with(".drv") {
-        // Measured in the dev VM (2026-12-18): Nix's query keeps a recipe
+        // Measured in the dev VM: Nix's query keeps a recipe
         // for every output it lists, gc only for those recorded as built
         // by it (a downloaded `systemd` names no recipe).
         true => format!("{CENSORED} {RECIPE_ROOTS}"),

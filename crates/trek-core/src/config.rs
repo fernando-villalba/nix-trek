@@ -1226,8 +1226,8 @@ pub fn plain_text(s: &str) -> Vec<String> {
 /// What follows a `{role}`, as in {option}`x`: `None` if it isn't one.
 /// A role is one short word (`option`, `command`, `file`…), so the scan
 /// stops at the first character a word can't have: a text of many `{`
-/// is read once, not 64 characters ahead for each (that took 1.2 s of a
-/// 2 s budget for 200,000 of them, and a busy CI machine went over).
+/// is read once, not 64 characters ahead for each (that takes 1.2 s of a
+/// 2 s budget for 200,000 of them, too close for a busy CI machine).
 fn role(after: &str) -> Option<&str> {
     let word = |b: u8| b.is_ascii_alphanumeric() || b == b'-' || b == b'_';
     // Only ASCII before it, so the index is a character boundary.

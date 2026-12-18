@@ -130,8 +130,8 @@ pub fn analyse(snap: &Snapshot, roots: &[Root], sys: &System) -> Analysis {
     // Group root links by the store path they hold and their kind: what
     // one way of removing them removes. A profile's generation and a
     // ./result at the same system are two roots, as deleting the one
-    // leaves the other (until 2026-12-16 they were one, which no single
-    // action could remove, so its "frees alone" was nobody's).
+    // leaves the other: as one, no single action could remove it, so its
+    // "frees alone" would be nobody's.
     let mut unresolved_roots = Vec::new();
     let mut by_target: std::collections::HashMap<(u32, Category), Vec<usize>> = Default::default();
     for (i, r) in roots.iter().enumerate() {

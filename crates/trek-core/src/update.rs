@@ -2513,7 +2513,7 @@ mod tests {
     }
 
     /// A channel of a year that isn't two digits is no release: the one
-    /// as big as a year can be had a next that overflowed.
+    /// as big as a year can be would have a next that overflows.
     #[test]
     fn a_channel_with_a_huge_year_has_no_next() {
         assert!(releases_after("nixos-4294967295.11").is_empty());

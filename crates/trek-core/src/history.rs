@@ -673,7 +673,7 @@ impl PackageNames {
     }
 
     /// Only `paths` named, each once however often it comes: what two
-    /// closures need. Naming the whole store took 13 ms of `compare`'s
+    /// closures need. Naming the whole store takes 13 ms of `compare`'s
     /// 106 on a store of 43,852 paths, for two closures of a few
     /// thousand. Asking about any other path is a bug.
     pub fn among(snap: &Snapshot, paths: impl Iterator<Item = u32>) -> Self {
@@ -2245,10 +2245,10 @@ mod tests {
         assert_eq!(g[2].change, None);
     }
 
-    /// The way changes were worked out before closures were compared
-    /// first: every path of both named, by string, and grouped; which
-    /// package alone needs a path from the whole closure's dominators.
-    /// Kept to check the fast way says exactly what it said.
+    /// The slow, direct way to work out changes: every path of both named,
+    /// by string, and grouped; which package alone needs a path from the
+    /// whole closure's dominators. Here to check that the fast way, which
+    /// compares closures first, says exactly what this says.
     mod slow {
         use super::*;
         use std::borrow::Cow;

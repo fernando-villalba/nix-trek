@@ -134,7 +134,7 @@ pub fn ellipsize(s: &str, max: usize) -> String {
             // Each end is measured afresh at every letter, so only so many
             // are looked at: more letters than eight a column are marks
             // that show nothing (a name of thousands of zero-width spaces
-            // took seconds a line), and the cut is made within those.
+            // would take seconds a line), and the cut is made within those.
             let looked_at = max.saturating_mul(8).saturating_add(64);
             let at = s.char_indices().map(|(i, _)| i).chain([s.len()]);
             let start = at
@@ -223,7 +223,7 @@ fn fits(s: &str, room: usize, sep: char, with_sep: bool) -> usize {
 
 /// A dotted name, an option's, in `max` columns. Its first parts go: the
 /// end says which one it is, "…services.gnome-grid-refresh.description",
-/// where cutting the middle hid the service.
+/// where cutting the middle would hide the service.
 pub fn dotted(s: &str, max: usize) -> String {
     use unicode_width::UnicodeWidthStr;
     if s.width() <= max {
@@ -278,7 +278,7 @@ pub fn cut_list(parts: &[String], sep: &str, max: usize) -> String {
     }
     let more = |n: usize| format!("{sep}{n} more");
     // The most that fit, measured a part at a time: joining the first k
-    // for every k was as slow as their number squared (a group of
+    // for every k is as slow as their number squared (a group can have
     // thousands of roots, each frame).
     let mut shown = 0;
     let mut wide = 0;
@@ -462,8 +462,8 @@ mod tests {
 
     /// Names of thousands of marks that show nothing, of parts or of
     /// roots are cut to their room in no more time than their length
-    /// takes (each took seconds, measured afresh a letter or a part at a
-    /// time).
+    /// takes (measured afresh a letter or a part at a time, each would
+    /// take seconds).
     #[test]
     fn long_names_are_cut_at_once() {
         let names = [
