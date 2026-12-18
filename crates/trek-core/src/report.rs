@@ -2164,6 +2164,9 @@ pub struct FindPackage {
     /// This very version is in the store and something keeps it; `null`
     /// when the roots can't be read, so there is no telling.
     pub here: Option<bool>,
+    /// The kinds of root that keep this version: one, or shared by more;
+    /// empty when it isn't here, `null` as `here` is.
+    pub kept_by: Option<Vec<Category>>,
     pub unfree: bool,
     pub broken: bool,
     pub insecure: bool,
@@ -2182,8 +2185,9 @@ pub struct FindInstall {
     pub command: String,
 }
 
-/// The kept packages' versions, by name.
-pub type Have = std::collections::HashMap<String, std::collections::BTreeSet<String>>;
+/// The kept packages' versions, by name, each with the kinds of root that
+/// keep it (as `analysis.mask`: every build of that version together).
+pub type Have = std::collections::HashMap<String, std::collections::BTreeMap<String, u8>>;
 
 /// The versions of everything here that something keeps, by name. A part
 /// of a package that isn't the package (its manual, its libraries, its
@@ -2210,7 +2214,7 @@ pub fn have(l: &Loaded) -> Have {
         if crate::history::PARTS.contains(&output.trim_start_matches('-')) {
             continue;
         }
-        out.entry(name).or_default().insert(version);
+        *out.entry(name).or_default().entry(version).or_default() |= l.analysis.mask[p as usize];
     }
     out
 }
@@ -2222,7 +2226,7 @@ pub fn have(l: &Loaded) -> Have {
 pub fn kept<'a>(
     have: &'a Have,
     p: &crate::nixpkgs::Package,
-) -> Option<&'a std::collections::BTreeSet<String>> {
+) -> Option<&'a std::collections::BTreeMap<String, u8>> {
     let parts = crate::nixpkgs::attr_parts(p.attr);
     let minor = parts
         .first()
@@ -2237,7 +2241,13 @@ pub fn kept<'a>(
 
 /// Whether this very package and version is here.
 pub fn is_here(have: &Have, p: &crate::nixpkgs::Package) -> bool {
-    kept(have, p).is_some_and(|v| v.contains(p.version))
+    here_mask(have, p).is_some()
+}
+
+/// The kinds of root that keep this very package and version, as a mask
+/// (more than one: shared); `None` when it isn't here.
+pub fn here_mask(have: &Have, p: &crate::nixpkgs::Package) -> Option<u8> {
+    kept(have, p)?.get(p.version).copied()
 }
 
 pub fn find_doc(l: &Loaded, list: Option<&crate::nixpkgs::Packages>, query: &str) -> FindDoc {
@@ -2258,6 +2268,10 @@ pub fn find_doc(l: &Loaded, list: Option<&crate::nixpkgs::Packages>, query: &str
             description: p.about.into(),
             commands: p.commands().map(String::from).collect(),
             here: l.roots_error.is_none().then(|| is_here(&have, &p)),
+            kept_by: l
+                .roots_error
+                .is_none()
+                .then(|| Category::from_bits(here_mask(&have, &p).unwrap_or(0)).collect()),
             unfree: p.unfree(),
             broken: p.broken(),
             insecure: p.insecure(),
@@ -2404,7 +2418,7 @@ mod find_tests {
         assert!(!h.contains_key("ghostty"), "{h:?}");
         assert!(!h.contains_key("gcc"), "{h:?}");
         // Its program is.
-        assert!(h["curl"].contains("8.20.0"));
+        assert!(h["curl"].contains_key("8.20.0"));
     }
 
     #[test]
@@ -2521,6 +2535,23 @@ mod find_tests {
         };
         let r = Resolution::of(&l, &full, others.as_deref());
         assert!(r.resolved_from.is_none() && r.alternatives.is_empty());
+    }
+
+    /// What's had carries the kinds of root that keep it, so a face can
+    /// say kept or shared, and `find --json` names them.
+    #[test]
+    fn what_is_had_says_what_keeps_it() {
+        let l = crate::fixture::with_shared_generations();
+        let h = have(&l);
+        let p = crate::nixpkgs::Packages::of(&["python3\tpython3\t3.13.12\t\t\t\t"]);
+        let mask = here_mask(&h, &p.get(0)).unwrap();
+        let path = (0..l.snapshot.len() as u32)
+            .find(|&v| l.snapshot.display_name(v) == "python3-3.13.12")
+            .unwrap();
+        assert_eq!(mask, l.analysis.mask[path as usize]);
+        let d = find_doc(&l, Some(&p), "python3");
+        let kinds: Vec<Category> = Category::from_bits(mask).collect();
+        assert_eq!(d.packages[0].kept_by.as_deref(), Some(kinds.as_slice()));
     }
 
     #[test]
@@ -3179,7 +3210,7 @@ mod contract {
         has(
             &v["packages"][0],
             &[
-                "attr", "command", "commands", "here", "install", "unfree", "version",
+                "attr", "command", "commands", "here", "kept_by", "install", "unfree", "version",
             ],
         );
         assert_eq!(v["packages"][0]["install"][0]["kind"], "run");

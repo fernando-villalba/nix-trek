@@ -1194,6 +1194,11 @@ result and "show them all 7" over a blank list, 2026-12-18, broke
   beside `curl`) can't be told apart in the list: the mark says what is
   in the store, not that this very one is installed. The details say
   "your store has 2.35.4, not this version", or "not installed here".
+  The mark and its `●` are in the state's colour, as a path's are: green
+  when one kind of root keeps that version, yellow when two or more do
+  (shared). Until 2026-12-18 they were always green; the engine now
+  carries the kinds (`kept_by` in `find --json`), and the CLI's
+  "(in your store)" takes the same colour.
 - **nix-trek doesn't install.** Enter or `c` on a package lists the ways,
   ready to copy: run it once, a shell, your profile, a line for NixOS,
   nix-darwin or Home Manager. What "run it" runs: the command looked for,

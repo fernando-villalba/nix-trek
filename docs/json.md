@@ -513,7 +513,7 @@ What matches in the store and in nixpkgs, at most 50 of each.
       "attr": "postgresql", "name": "postgresql", "version": "17.10",
       "description": "Powerful, open source object-relational database system",
       "command": "pg_isready", "commands": ["psql", "pg_dump", "pg_isready"],
-      "here": false, "unfree": false, "broken": false, "insecure": false, "unsupported": false,
+      "here": false, "kept_by": [], "unfree": false, "broken": false, "insecure": false, "unsupported": false,
       "install": [
         {"kind": "shell", "how": "try it, without installing", "command": "nix shell 'nixpkgs#postgresql'"}
       ]
@@ -535,6 +535,7 @@ What matches in the store and in nixpkgs, at most 50 of each.
 | `query` | `""` for `find --update --json` with nothing to look for: then only `list` is filled, to say which list it got |
 | `packages[].command` | the command that matched, if that's why it's here |
 | `packages[].here` | this very version is in the store, and kept: the package, not only a part of it such as its manual, libraries or headers (`-man`, `-lib`, `-dev`). By name and version only: another build of them (`curlFull` beside `curl`) can't be told apart. `null` when the roots can't be read |
+| `packages[].kept_by` | the kinds of root that keep this version (every build of it together), as `store[].kept_by` names them: two or more is shared, which the text colours "in your store" by. Empty when it isn't here, `null` as `here` is |
 | `packages[].unsupported` | made for other kinds of machine |
 | `install[].kind` | `run`, `shell`, `profile` or `config` (a NixOS or a Home Manager config: `how` says which) |
 

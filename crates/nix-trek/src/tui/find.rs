@@ -14,7 +14,7 @@ use trek_core::explore::search;
 use trek_core::format::{ago, count, ellipsize, plural};
 use trek_core::load::{Loaded, now};
 use trek_core::nixpkgs::{DOWNLOAD, Fetch, Packages, Why};
-use trek_core::report::{Have, is_here, kept};
+use trek_core::report::{Have, here_mask, kept};
 use unicode_width::UnicodeWidthStr;
 
 use super::app::{App, CommandMenu, Link, MenuItem, Msg, ROW_LIMIT, Row, View};
@@ -275,20 +275,28 @@ pub fn get_age(app_list: &List, fetching: Option<&Fetch>) -> Option<String> {
     }
 }
 
-/// "○ postgresql_17 17.12   has the command pg_isready"
-pub fn row(t: &Theme, l: &Packages, i: usize, why: &Why, here: bool, w: usize) -> Line<'static> {
+/// "○ postgresql_17 17.12   has the command pg_isready". `here`: the
+/// kinds of root that keep it, when it's in the store; its `●` and "in
+/// your store" in their state's colour, kept or shared.
+pub fn row(
+    t: &Theme,
+    l: &Packages,
+    i: usize,
+    why: &Why,
+    here: Option<u8>,
+    w: usize,
+) -> Line<'static> {
     let p = l.get(i);
-    let (dot, style) = if here {
-        ("●", t.live())
-    } else {
-        ("○", t.muted())
+    let (dot, style) = match here {
+        Some(mask) => ("●", super::rows::state_style(t, mask)),
+        None => ("○", t.muted()),
     };
     // What would stop it, where "in your store" goes when it's here.
     let warning = p.warnings().into_iter().find(|w| w.refused);
     let (tag, tag_style) = match (here, warning) {
-        (true, _) => ("in your store".to_string(), t.live()),
-        (false, Some(w)) => (format!("▲ {}", w.tag), t.warn()),
-        (false, None) => (String::new(), t.live()),
+        (Some(_), _) => ("in your store".to_string(), style),
+        (None, Some(w)) => (format!("▲ {}", w.tag), t.warn()),
+        (None, None) => (String::new(), t.live()),
     };
     let room = w.saturating_sub(4 + if tag.is_empty() { 0 } else { tag.width() + 2 });
     // Names line up what's said about them, unless they're long: in every
@@ -355,7 +363,11 @@ pub fn card(
     }
     out.push(CardLine::from(""));
     // By name and version: another build of them can't be told apart.
-    let others: Vec<&str> = kept.into_iter().flatten().map(String::as_str).collect();
+    let others: Vec<&str> = kept
+        .into_iter()
+        .flatten()
+        .map(|(v, _)| v.as_str())
+        .collect();
     let not = |s: String| {
         CardLine::from(vec![
             Span::styled("○ ", t.muted()),
@@ -364,7 +376,13 @@ pub fn card(
     };
     out.push(match others.as_slice() {
         _ if others.contains(&p.version) => CardLine::from(vec![
-            Span::styled("● ", t.live()),
+            Span::styled(
+                "● ",
+                super::rows::state_style(
+                    t,
+                    kept.and_then(|k| k.get(p.version)).copied().unwrap_or(0),
+                ),
+            ),
             Span::raw("this version is in your store"),
         ]),
         [] => not("not installed here".into()),
@@ -544,8 +562,9 @@ pub fn why_no_update(app: &App) -> &'static str {
     }
 }
 
-pub fn here(have: Option<&Arc<Have>>, l: &Packages, i: usize) -> bool {
-    have.is_some_and(|h| is_here(h, &l.get(i)))
+/// The kinds of root that keep package `i`, when this version is here.
+pub fn here(have: Option<&Arc<Have>>, l: &Packages, i: usize) -> Option<u8> {
+    have.and_then(|h| here_mask(h, &l.get(i)))
 }
 
 #[cfg(test)]
@@ -579,7 +598,27 @@ mod tests {
     }
 
     fn row_of(t: &Theme, l: &Packages, i: usize) -> Line<'static> {
-        row(t, l, i, &Why::About, false, 100)
+        row(t, l, i, &Why::About, None, 100)
+    }
+
+    /// "in your store" and its `●` say the state of what's here, as a
+    /// path's `●` does: kept by one kind of root, or shared by two.
+    #[test]
+    fn in_your_store_is_in_its_states_colour() {
+        let t = Theme::new(true, true);
+        let l = Packages::of(&["hello\thello\t2.12\t\t\t\tsaid"]);
+        for (mask, want) in [(0b01, t.live()), (0b11, t.shared())] {
+            let line = row(&t, &l, 0, &Why::About, Some(mask), 100);
+            let style = |s: &str| {
+                line.spans
+                    .iter()
+                    .find(|x| x.content.contains(s))
+                    .unwrap()
+                    .style
+            };
+            assert_eq!(style("in your store"), want, "{mask:b}");
+            assert_eq!(style("●"), want, "{mask:b}");
+        }
     }
 
     fn row_text(l: &Line) -> String {

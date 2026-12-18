@@ -814,8 +814,13 @@ pub fn find(doc: &report::FindDoc, p: &Painter, plain: bool) -> String {
         };
         // What would stop it, where "in your store" goes when it's here.
         let refused = f.warnings.iter().find(|w| w.refused);
+        // In its state's colour: kept by one kind of root, or shared.
+        let state = match f.kept_by.as_deref().unwrap_or_default().len() {
+            0 | 1 => Token::Live,
+            _ => Token::Shared,
+        };
         let tag = match (f.here == Some(true), refused) {
-            (true, _) => p.paint(Token::Live, "  (in your store)"),
+            (true, _) => p.paint(state, "  (in your store)"),
             (false, Some(w)) => p.paint(Token::Warn, format!("  ▲ {}", w.tag)),
             (false, None) => String::new(),
         };
