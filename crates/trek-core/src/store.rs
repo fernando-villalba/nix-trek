@@ -341,7 +341,14 @@ impl Snapshot {
         if let Some(h) = hash_of(base) {
             self.by_hash.insert(h, id);
         }
-        self.names.push(base.into());
+        // Nix allows only a few kinds of character in a name, so this is
+        // only for a database someone made (`--db`): its names are shown,
+        // and an escape in one would reach the terminal.
+        let plain = base.bytes().all(|b| (b' '..=b'~').contains(&b));
+        match plain {
+            true => self.names.push(base.into()),
+            false => self.names.push(crate::roots::printable(base).into()),
+        }
         self.nar_size.push(nar_size);
         self.registration_time.push(registered);
         self.push_came_from(c);
@@ -1505,7 +1512,12 @@ mod tests {
                 let s = Snapshot::from_raw(raw, &[]);
                 let _ = s.total_bytes();
                 for v in 0..s.len() as u32 {
-                    let _ = (s.display_name(v), s.twin_tag(v), s.came_from(v).describe());
+                    let said = [s.full_path(v), s.twin_tag(v).unwrap_or_default()];
+                    let said = [&said[..], &[s.came_from(v).describe().to_string()]].concat();
+                    assert!(
+                        said.iter().all(|t| crate::fuzz::safe_to_print(t)),
+                        "{said:?}"
+                    );
                 }
             }
         }
@@ -1618,7 +1630,12 @@ mod tests {
             if let Ok(s) = read_database(&conn) {
                 let _ = s.total_bytes();
                 for v in 0..s.len() as u32 {
-                    let _ = (s.display_name(v), s.twin_tag(v), s.came_from(v).describe());
+                    let said = [s.full_path(v), s.twin_tag(v).unwrap_or_default()];
+                    let said = [&said[..], &[s.came_from(v).describe().to_string()]].concat();
+                    assert!(
+                        said.iter().all(|t| crate::fuzz::safe_to_print(t)),
+                        "{said:?}"
+                    );
                     let _ = s.refs.succ(v);
                 }
             }

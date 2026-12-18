@@ -3862,4 +3862,102 @@ mod tests {
         assert!(s.contains("with a rebuild, something would change"), "{s}");
         assert!(!s.contains("0 packages"), "{s}");
     }
+
+    /// A store and roots whose every name a stranger could choose has an
+    /// escape or a mark that turns text around in it: none of that
+    /// reaches the terminal, whatever nix-trek says of them.
+    #[test]
+    fn no_escape_in_a_name_reaches_the_terminal() {
+        use trek_core::fuzz::safe_to_print;
+        use trek_core::roots::Context;
+        use trek_core::store::Snapshot;
+        let evil = "\u{1b}]0;pwned\u{7}\u{1b}[2J\u{202e}\u{9b}31m";
+        let base = |c: char, n: &str| format!("{}-{n}", c.to_string().repeat(32));
+        let at = |c: char, n: &str| format!("/nix/store/{}", base(c, n));
+        // As nix path-info says them, signed by a cache with a name of its own.
+        let path = |c: char, n: &str, refs: &[(char, &str)]| {
+            let refs: Vec<String> = refs.iter().map(|&(c, n)| at(c, n)).collect();
+            let sig = format!("cache{evil}-1:x");
+            let info = serde_json::json!({"narSize": 1 << 20, "registrationTime": 1_700_000_000,
+                "references": refs, "signatures": [sig]});
+            (at(c, n), info)
+        };
+        let name = format!("hello{evil}-2.12");
+        let lib = format!("lib{evil}");
+        let all: serde_json::Map<String, serde_json::Value> = [
+            path('a', "nixos-system-1", &[('h', &name), ('g', &lib)]),
+            path('h', &name, &[('g', &lib)]),
+            path('g', &lib, &[]),
+            path('j', &format!("junk{evil}"), &[]),
+            path('s', "source", &[]),
+        ]
+        .into_iter()
+        .collect();
+        let json = serde_json::to_vec(&all).unwrap();
+        let snap = Snapshot::from_raw(trek_core::store::parse_path_info_json(&json).unwrap(), &[]);
+        let ctx = Context {
+            home: Some("/home/alice".into()),
+            ..Default::default()
+        };
+        // As Nix prints them.
+        let held = [
+            (
+                "/nix/var/nix/profiles/system-1-link".to_string(),
+                at('a', "nixos-system-1"),
+            ),
+            ("/run/current-system".into(), at('a', "nixos-system-1")),
+            (format!("/home/alice/x{evil}/result"), at('h', &name)),
+            (
+                format!("/home/bob{evil}/.local/state/nix/profiles/p{evil}-2-link"),
+                at('g', &lib),
+            ),
+            (
+                format!("/nix/var/nix/profiles/per-user/b{evil}/profile-3-link"),
+                at('h', &name),
+            ),
+            ("{censored}".into(), at('h', &name)),
+            (format!("/tmp/other{evil}"), at('g', &lib)),
+        ];
+        let said: Vec<String> = held.iter().map(|(l, t)| format!("{l} -> {t}\n")).collect();
+        let held = trek_core::roots::parse_roots(&said.concat(), &ctx);
+        let mut system = trek_core::fixture::system();
+        system.current_system = Some(at('a', "nixos-system-1"));
+        let mut l = Loaded::from_parts(snap, held, system);
+        l.ctx = ctx;
+        let p = Painter {
+            color: false,
+            truecolor: false,
+        };
+        let mut said: Vec<(&str, String)> = Vec::new();
+        for plain in [false, true] {
+            said.push(("status", status(&l, &p, plain)));
+            said.push(("roots", roots(&l, &p, plain)));
+            let sh = trek_core::sharing::sharing(&l.snapshot, &l.analysis);
+            said.push(("together", together(&l, &sh, &p, plain)));
+            for garbage in [false, true] {
+                let doc = report::paths_doc(&l, garbage, None);
+                said.push(("paths", paths(&doc, &p, plain)));
+            }
+            let (_, doc) = report::cleanup_doc(&l, Some(0), true);
+            said.push(("cleanup", cleanup(&doc, Some(0), true, &p, plain)));
+            for id in 0..l.snapshot.len() as u32 {
+                let mut e = trek_core::explore::Explorer::new(&l.snapshot);
+                let doc = report::why_doc(&l, &mut e, id, &[]).with_all_routes(&l);
+                said.push(("why", why(&doc, &p, plain)));
+                let doc = report::impact_doc(&l, id);
+                said.push(("impact", impact(&l, id, &doc, &p, plain)));
+                for all in [false, true] {
+                    let doc = report::closure_doc(&l, &mut e, id, all);
+                    said.push(("closure", closure(&doc, &p, plain)));
+                }
+                let doc = report::compare_paths_doc(&l, 0, id);
+                said.push(("compare", compare(&doc, "t", &p, plain)));
+            }
+            let doc = report::find_doc(&l, None, "hello");
+            said.push(("find", find(&doc, &p, plain)));
+        }
+        for (what, s) in said {
+            assert!(safe_to_print(&s), "{what}: {s:?}");
+        }
+    }
 }
