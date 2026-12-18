@@ -978,12 +978,15 @@ fn package_row<'a>(cx: &RowCtx<'a>, r: &PkgRow) -> Line<'a> {
     else {
         return Line::default();
     };
-    let (style, size) = match i.path {
+    // One your config asks for that isn't in the store yet is a package
+    // that isn't here: `○`, as search draws one.
+    let (dot, style, size) = match i.path {
         Some(p) => (
+            "●",
             state_style(t, a.mask[p as usize]),
             Span::raw(bytes(i.takes)),
         ),
-        None => (t.muted(), Span::styled("—", t.muted())),
+        None => ("○", t.muted(), Span::styled("—", t.muted())),
     };
     let mut right = vec![(size, 9)];
     let aw = asked_width(w, cx.app.order());
@@ -992,7 +995,10 @@ fn package_row<'a>(cx: &RowCtx<'a>, r: &PkgRow) -> Line<'a> {
         let asked = format!("{:<aw$}", ellipsize(&asked, aw));
         right.insert(0, (Span::styled(asked, t.muted()), aw));
     }
-    let mut left = vec![Span::styled("  ● ", style), Span::raw(i.name.clone())];
+    let mut left = vec![
+        Span::styled(format!("  {dot} "), style),
+        Span::raw(i.name.clone()),
+    ];
     // All of the version, or none: "2.…224" tells nobody anything.
     let taken: usize = cols_width(&right) + 5;
     if taken + i.name.width() + 1 + i.version.width() <= w {

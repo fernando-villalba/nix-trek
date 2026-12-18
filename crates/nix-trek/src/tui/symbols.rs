@@ -102,3 +102,26 @@ fn a_why_page_draws_each_root_and_path_in_one_colour() {
     }
     assert!(seen > 50, "{seen}");
 }
+
+/// A package your config asks for that isn't in the store yet is a
+/// package that isn't here: `○`, as search draws one; `●` is a store path.
+#[test]
+fn a_package_that_isnt_here_is_an_open_circle() {
+    let mut a = app_with(trek_core::fixture::loaded());
+    let mut wanted = a.places[0].items[0].clone();
+    (wanted.name, wanted.version) = ("not-yet".into(), String::new());
+    (wanted.path, wanted.paths, wanted.takes) = (None, vec![], 0);
+    std::sync::Arc::make_mut(&mut a.places)[0]
+        .items
+        .push(wanted);
+    press(&mut a, KeyCode::Char('2'));
+    let all = marks(&mut a, 137, 41);
+    let t = Theme::new(true, true);
+    let not_yet: Vec<&Mark> = all.iter().filter(|m| m.words == "not-yet").collect();
+    assert!(!not_yet.is_empty(), "{all:?}");
+    for m in not_yet {
+        assert_eq!((m.glyph, m.fg), ('○', t.muted), "{m:?}");
+    }
+    // The rest are here: each a store path.
+    assert!(all.iter().any(|m| m.glyph == '●' && m.fg != t.muted));
+}

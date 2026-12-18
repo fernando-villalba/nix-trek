@@ -1915,7 +1915,7 @@ colours shown as plain swatches so they don't suggest a shape.
 |---|---|---|
 | `◆` | GC root | `profile-7-link`, `./result` |
 | `●` | store path (later: package) | `hello-2.12.3` |
-| `○` | package that isn't in the store | search results |
+| `○` | package that isn't in the store | search results; on Installed, one your config asks for that the next rebuild installs |
 | `◉` | generation | `◉ 6 current` |
 | `■` | group of paths | the overview's rows |
 | `◌` | a generation that isn't there yet | `next`, above the generations |
