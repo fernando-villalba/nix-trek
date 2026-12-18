@@ -10,6 +10,7 @@ use std::fmt::Write as _;
 
 use trek_core::commands::{self, Shown};
 use trek_core::format::{ago, bytes, count, cut_words, ellipsize, plural};
+use trek_core::installed::NoProfile;
 use trek_core::load::Loaded;
 use trek_core::rebuild::{Piece, PieceKind, What};
 use trek_core::report::{self, Limit, Warning};
@@ -2047,6 +2048,9 @@ pub fn installed(doc: &report::InstalledDoc, p: &Painter, plain: bool) -> String
         for n in &doc.worth_knowing.places {
             let _ = writeln!(o, "several_places\t{n}");
         }
+        if let Some(n) = &doc.no_profile {
+            let _ = writeln!(o, "no_profile\t{}", n.points_to);
+        }
         return o;
     }
     let all = || doc.groups.iter().flat_map(|g| &g.packages);
@@ -2099,7 +2103,20 @@ pub fn installed(doc: &report::InstalledDoc, p: &Painter, plain: bool) -> String
             );
         }
     }
-    if doc.groups.is_empty() {
+    // Yours, missing without a word, would leave only root's.
+    if let Some(n) = &doc.no_profile {
+        if !doc.groups.is_empty() {
+            o.push('\n');
+        }
+        let _ = writeln!(
+            o,
+            "{}  {}",
+            p.paint(Token::Heading, NoProfile::TITLE),
+            p.paint(Token::Muted, NoProfile::NOTE)
+        );
+        let _ = writeln!(o, "{}", p.paint(Token::Muted, n.why()));
+    }
+    if doc.groups.is_empty() && doc.no_profile.is_none() {
         let _ = writeln!(o, "nothing is installed: no profile or system was found");
     }
     // What your config brings onto the disk, by what asks for it.

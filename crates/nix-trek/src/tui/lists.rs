@@ -195,8 +195,8 @@ fn all_rows(
 ) -> Listing {
     match view {
         View::Home => home(facts),
-        View::Installed => installed_rows(facts),
-        View::Generations => generations(facts),
+        View::Installed => installed_rows(d, facts),
+        View::Generations => generations(d, facts),
         View::Next => (
             super::update::rows(
                 facts.update,
@@ -248,7 +248,21 @@ fn home(facts: &Facts) -> Listing {
     (rows, None)
 }
 
-fn installed_rows(facts: &Facts) -> Listing {
+/// Your own profile, when `~/.nix-profile` points nowhere: said, or
+/// only root's would show with no word about yours.
+fn no_profile(d: &Loaded, rows: &mut Vec<Row>) {
+    use trek_core::installed::NoProfile;
+    if let Some(n) = trek_core::installed::no_profile(d) {
+        if !rows.is_empty() {
+            rows.push(Row::Note(String::new()));
+        }
+        rows.push(Row::divider(NoProfile::TITLE, NoProfile::NOTE));
+        // Selectable: the inspector says all of it.
+        rows.push(Row::Said(n.why()));
+    }
+}
+
+fn installed_rows(d: &Loaded, facts: &Facts) -> Listing {
     let mut rows = Vec::new();
     // Whatever the groups are: what was known can be out of date.
     // Selectable, so the inspector shows all of it.
@@ -285,6 +299,7 @@ fn installed_rows(facts: &Facts) -> Listing {
             })
         }));
     }
+    no_profile(d, &mut rows);
     if rows.is_empty() {
         empty("no profile and no system: nothing is installed")
     } else {
@@ -292,7 +307,7 @@ fn installed_rows(facts: &Facts) -> Listing {
     }
 }
 
-fn generations(facts: &Facts) -> Listing {
+fn generations(d: &Loaded, facts: &Facts) -> Listing {
     let history = facts.history;
     let mut rows = Vec::new();
     for (i, p) in history.iter().enumerate() {
@@ -316,6 +331,7 @@ fn generations(facts: &Facts) -> Listing {
         }
         rows.extend(gen_rows(history, i));
     }
+    no_profile(d, &mut rows);
     if rows.is_empty() {
         empty("no generations found")
     } else {

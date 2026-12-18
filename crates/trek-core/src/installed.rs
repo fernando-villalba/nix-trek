@@ -1678,6 +1678,45 @@ fn parse_manifest(json: &str) -> HashMap<String, String> {
 /// The names of what you asked for: what your config lists or turns on,
 /// and what your own profile has. `None` while none of those has been
 /// read, so that "not yours" isn't said of what isn't known.
+/// Your own profile, when `~/.nix-profile` points at one that isn't
+/// there: nothing installed into it yet. Said where profiles are listed,
+/// or yours would be missing without a word, and only root's (on a Mac,
+/// where the installer put Nix) shown.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NoProfile {
+    /// Where `~/.nix-profile` points, `~` for your home.
+    pub points_to: String,
+}
+
+impl NoProfile {
+    /// In a list of profiles: a heading, and what it says beside.
+    pub const TITLE: &str = "your profile";
+    pub const NOTE: &str = "none yet";
+
+    /// Why, and how one comes.
+    pub fn why(&self) -> String {
+        format!(
+            "nothing installed with `nix profile` yet: ~/.nix-profile points to {}, \
+             which isn't there",
+            self.points_to
+        )
+    }
+}
+
+/// `NoProfile`, if so: unless a generation of that profile is a root after
+/// all (it came since the link was read).
+pub fn no_profile(l: &Loaded) -> Option<NoProfile> {
+    let to = l.ctx.nix_profile_nowhere.as_ref()?;
+    let to = to.to_string_lossy();
+    let of_it = format!("{to}-");
+    if l.roots.iter().any(|r| r.link.starts_with(&of_it)) {
+        return None;
+    }
+    Some(NoProfile {
+        points_to: printable(&tilde(&to, &l.ctx)),
+    })
+}
+
 pub fn your_names(places: &[Place]) -> Option<std::collections::BTreeSet<String>> {
     let yours = |k: Kind| {
         matches!(
@@ -1695,6 +1734,31 @@ pub fn your_names(places: &[Place]) -> Option<std::collections::BTreeSet<String>
 
 #[cfg(test)]
 mod tests {
+    /// On a Mac before you install anything, ~/.nix-profile points to a
+    /// profile that isn't there: only root's is listed, so yours is said
+    /// to be missing. Once a generation of it is a root, it isn't.
+    #[test]
+    fn a_profile_that_points_nowhere_is_said() {
+        let mut l =
+            crate::fixture::with_root_at("/nix/var/nix/profiles/per-user/root/profile-1-link");
+        l.ctx.home = Some("/home/bob".into());
+        assert_eq!(super::no_profile(&l), None);
+        let at = "/home/bob/.local/state/nix/profiles";
+        l.ctx.nix_profile_nowhere = Some(format!("{at}/profile").into());
+        let n = super::no_profile(&l).unwrap();
+        assert_eq!(n.points_to, "~/.local/state/nix/profiles/profile");
+        assert!(
+            n.why().contains("~/.nix-profile points to ~/.local"),
+            "{}",
+            n.why()
+        );
+        let doc = crate::report::installed_doc(&l, None);
+        assert_eq!(doc.no_profile, Some(n));
+        // A generation of it is a root after all: it's there.
+        l.ctx.nix_profile_nowhere = Some("/nix/var/nix/profiles/per-user/root/profile".into());
+        assert_eq!(super::no_profile(&l), None);
+    }
+
     fn item(name: &str, version: &str, takes: u64, origin: Option<Origin>) -> Item {
         Item {
             name: name.into(),

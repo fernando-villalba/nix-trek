@@ -494,6 +494,7 @@ has Nix evaluate your config (a few seconds, nothing is built);
 | `config_cost.nixos_bytes`, `nixos_packages` | what NixOS adds by itself, the same way, to measure the rest by |
 | `worth_knowing.versions` | packages installed in more than one version, by name |
 | `worth_knowing.places` | packages in more than one place of your own (your config, your profiles, a user's packages); what NixOS brings anyway doesn't count |
+| `no_profile.points_to` | when `~/.nix-profile` points at a profile that isn't there (nothing installed with `nix profile` yet), where it points, `~` for your home; so your own profile is missing from `groups` for a reason. Absent otherwise |
 
 Use `kind`, not `title`: titles may be reworded.
 
@@ -938,8 +939,9 @@ up"), where it comes from, its `paths` (comma-separated) and what it
 `wraps` (empty when nothing). Then a `config_cost` line for each of
 `config_cost.asks` (file, setting or empty, bytes, packages by comma), a
 `nixos_cost` line (bytes and package count in the fourth and fifth
-columns), and a `several_versions` or `several_places` line for each name
-in `worth_knowing`.
+columns), a `several_versions` or `several_places` line for each name
+in `worth_knowing`, and a `no_profile` line with where `~/.nix-profile`
+points when that's nowhere.
 
 `nix-trek find` piped: `store`, name, path, `size_bytes`, the kinds of root
 that keep it (comma-separated, as `kept_by`; empty for garbage, or when the

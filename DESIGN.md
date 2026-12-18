@@ -1234,6 +1234,14 @@ key, and what nix-trek can't see come last.
   or a generation") and those the bar had no room for. Reviewers found
   keys that worked but neither the bar nor help named (`m` at 100x30, `f`
   on installed).
+- **Your profile, when there's none** (2026-12-18). On a Mac before you
+  install anything, `~/.nix-profile` points to
+  `~/.local/state/nix/profiles/profile`, which isn't there: installed and
+  generations showed only root's profile (where the installer put Nix),
+  and yours vanished without a word. The engine notices a link that leads
+  nowhere (`installed::no_profile`; it only reads the link) and both
+  pages end with "your profile  none yet" and why; so do `installed`'s
+  text, a `no_profile` piped line and `no_profile` in its JSON.
 - **Only the width cuts the bar** (2026-12-18). A cap of ten keys hid `s`
   on generations, and `d` and `o` on installed (and `s` once something
   was marked), even at 320 columns. Now the widest bar has every key that

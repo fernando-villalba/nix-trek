@@ -2990,6 +2990,10 @@ pub struct InstalledDoc {
     /// What the groups hide: packages in more than one version, and those
     /// in more than one place of your own.
     pub worth_knowing: crate::installed::Notable,
+    /// `~/.nix-profile` points at a profile that isn't there, so yours is
+    /// none of the groups: where it points. Left out otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub no_profile: Option<crate::installed::NoProfile>,
 }
 
 /// Whether the system config was read, to say who asked for what.
@@ -3045,6 +3049,7 @@ pub fn installed_doc(
     InstalledDoc {
         config_cost: crate::installed::config_cost(&places),
         worth_knowing: crate::installed::notable(&places),
+        no_profile: crate::installed::no_profile(l),
         schema: SCHEMA,
         nix_trek_version: VERSION,
         generated_at: now(),

@@ -323,18 +323,35 @@ pub struct Context {
     pub read_links: bool,
     /// Your user name (`USER`): `per-user/<name>` is yours.
     pub user: Option<String>,
+    /// Where `~/.nix-profile` points, when that is nowhere: the profile
+    /// it names isn't there (nothing installed into it yet).
+    pub nix_profile_nowhere: Option<PathBuf>,
 }
 
 impl Context {
     pub fn detect() -> Context {
+        let home = home(std::env::var_os("HOME"));
         Context {
-            home: home(std::env::var_os("HOME")),
+            nix_profile_nowhere: home.as_deref().and_then(nowhere),
+            home,
             profiles: your_profiles(),
             read_proc: Path::new("/proc/self/comm").exists(),
             read_links: true,
             user: std::env::var("USER").ok().filter(|u| !u.is_empty()),
         }
     }
+}
+
+/// Where `~/.nix-profile` points when it's a link that leads nowhere.
+/// Only reads the link.
+fn nowhere(home: &Path) -> Option<PathBuf> {
+    let link = home.join(".nix-profile");
+    let to = std::fs::read_link(&link).ok()?;
+    let to = match to.is_absolute() {
+        true => to,
+        false => home.join(to),
+    };
+    (!link.exists()).then_some(to)
 }
 
 /// A home folder that is one: an empty HOME, or `/` (some services and
@@ -787,6 +804,21 @@ mod tests {
         ] {
             assert_eq!(classify(link, t(), &c).kind, RootKind::DevShell, "{link}");
         }
+    }
+
+    /// Only a link that leads nowhere counts; read, never made, in a real
+    /// home (this is a folder of the test's own).
+    #[test]
+    fn a_nix_profile_that_points_nowhere_is_noticed() {
+        let home = std::env::temp_dir().join(format!("trek-nowhere-{}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        assert_eq!(nowhere(&home), None);
+        let to = home.join("profiles/profile");
+        std::os::unix::fs::symlink(&to, home.join(".nix-profile")).unwrap();
+        assert_eq!(nowhere(&home), Some(to.clone()));
+        std::fs::create_dir_all(&to).unwrap();
+        assert_eq!(nowhere(&home), None);
+        std::fs::remove_dir_all(&home).unwrap();
     }
 
     #[test]

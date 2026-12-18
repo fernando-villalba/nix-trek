@@ -818,6 +818,28 @@ fn enter_isnt_offered_on_what_came_with_a_package_but_isnt_here() {
     }
 }
 
+/// ~/.nix-profile pointing nowhere left only root's profile on the
+/// installed and generations pages, with no word about yours.
+#[test]
+fn your_missing_profile_is_said_where_profiles_are_listed() {
+    for tab in [Tab::Installed, Tab::Generations] {
+        // Bob, as on a Mac before he installs anything.
+        let mut l =
+            trek_core::fixture::with_root_at("/nix/var/nix/profiles/per-user/root/profile-1-link");
+        l.ctx.home = Some("/home/bob".into());
+        l.ctx.nix_profile_nowhere = Some("/home/bob/.local/state/nix/profiles/profile".into());
+        let mut a = App::new_with(l, Theme::new(true, true));
+        a.rebuild_rows();
+        a.switch_tab(tab);
+        let s = render(&mut a, 137, 41);
+        assert!(s.contains("your profile  none yet"), "{tab:?}: {s}");
+        assert!(
+            s.contains("nothing installed with `nix profile` yet"),
+            "{tab:?}: {s}"
+        );
+    }
+}
+
 /// The README: "the key bar shows only the keys that work on the selected
 /// row", so at the widest size it shows every one of them. `s` used to
 /// go on generations, and on installed `d` and `o` (and `s` once
