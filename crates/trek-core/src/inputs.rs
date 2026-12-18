@@ -144,6 +144,11 @@ fn stamps(dir: &Path) -> [Option<SystemTime>; 2] {
 /// take.
 pub(crate) const FOLLOW_STEPS: u32 = 1000;
 
+/// How deep in inputs of inputs copies are looked for. A real lock is a
+/// few deep; each copy keeps the way to it, so going down one that is
+/// thousands deep would take time and room that grow with its square.
+const DEEPEST: usize = 64;
+
 /// A flake.lock, as a graph of inputs.
 struct Lock<'a> {
     nodes: &'a Json,
@@ -301,6 +306,9 @@ fn copies(l: &Lock, yours: &BTreeMap<String, Vec<Yours>>) -> Vec<Copies> {
     let mut todo = std::collections::VecDeque::from([start]);
     let mut by: BTreeMap<String, Vec<Copy>> = BTreeMap::new();
     while let Some((node, path, attr)) = todo.pop_front() {
+        if path.len() >= DEEPEST {
+            continue;
+        }
         for (name, to) in l.inputs(node) {
             // What follows another is no copy of its own.
             let Some(next) = to.as_str().filter(|n| seen.insert(n)) else {
@@ -771,6 +779,25 @@ pub(crate) mod tests {
         assert_eq!(ends("nixos-18446744073709551615.11"), None);
         assert_eq!(ends("nixos-100.05"), None);
         assert!(ends("nixos-25.11").is_some() && ends("nixos-99.05").is_some());
+    }
+
+    /// A lock whose inputs of inputs go thousands deep (one a flake brought
+    /// in can be made so) is read in no time, down to `DEEPEST`.
+    #[test]
+    fn a_lock_thousands_deep_is_read_at_once() {
+        let n = 16_000;
+        let mut nodes = vec![r#""root": {"inputs": {"a": "n0"}}"#.to_string()];
+        for i in 0..n {
+            let (next, repo) = (i + 1, i % 2);
+            nodes.push(format!(
+                r#""n{i}": {{"inputs": {{"a": "n{next}"}}, "original": {{}},
+                    "locked": {{"owner": "o", "repo": "r{repo}", "rev": "{i}"}}}}"#
+            ));
+        }
+        let lock = format!(r#"{{"root": "root", "nodes": {{{}}}}}"#, nodes.join(","));
+        let f = crate::fuzz::within(2, "a deep lock", || parse(&lock, "", 0).unwrap());
+        let deepest = f.copies.iter().flat_map(|c| &c.all).map(|c| c.path.len());
+        assert_eq!(deepest.max(), Some(DEEPEST));
     }
 
     /// flake.locks made up and damaged: an error or a flake, never a
