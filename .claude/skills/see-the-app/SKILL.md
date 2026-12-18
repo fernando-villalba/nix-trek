@@ -71,6 +71,21 @@ scripts/vm.sh --no-shell bash -c 'NIX_TREK_SNAPSHOT=… ~/.cache/nix-trek/target
 Build first in the VM with `scripts/vm.sh cargo build --release -q`. In the
 VM, the binary is under `~/.cache/nix-trek/target`, not `target/`.
 
+## Timing a page
+
+`NIX_TREK_TIMINGS=1` with a snapshot prints, on stderr, when the reading
+arrived and how long taking it in took, then each key and the frame
+after it: a page that's slow to open, or to move the cursor on, shows
+there. The Mac's store is small; the bench's store shows what a big one
+costs. A frame over a few milliseconds is worth a look with macOS's
+`sample <pid> 3` on a loop of it (the release profile strips symbols:
+build with `CARGO_PROFILE_RELEASE_STRIP=false
+CARGO_PROFILE_RELEASE_DEBUG=1` into another `CARGO_TARGET_DIR`).
+
+The real app in a pseudo-terminal (Python's `pty`) times its first frame
+and idle CPU, but answer its cursor query (`\x1b[6n`, with `\x1b[1;1R`):
+unanswered, crossterm waits two seconds for it before the first frame.
+
 ## Looking at a PNG
 
 Read it with the Read tool and `limit: 1`, which gets past the size limit

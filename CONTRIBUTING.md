@@ -79,7 +79,8 @@ NIX_TREK_SNAPSHOT=120x40 NIX_TREK_KEYS="down,enter,print" cargo run
 Each key in `NIX_TREK_KEYS` is pressed in turn; `print` prints a frame, and
 `wait` waits for the update page to finish its work. Nothing is ever run in
 a snapshot: a cleanup confirmed there is only drawn.
-`NIX_TREK_TIMINGS=1` prints how long each phase took.
+`NIX_TREK_TIMINGS=1` prints how long each phase took; in a snapshot, also
+each key and the frame after it, which is how to time a page.
 
 On a Mac, `NIX_TREK_SNAPSHOT_COLOR=1` and `scripts/shot.py out.png` turn
 the last frame into a picture (`=256` draws as a terminal without true

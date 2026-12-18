@@ -61,7 +61,8 @@ of work, so the next session starts from it.
   `NIX_TREK_SNAPSHOT=120x40 NIX_TREK_KEYS="down,enter,print" nix-trek`
   prints frames as text
   (`wait`: until the update page's work is done).
-  `NIX_TREK_TIMINGS=1` prints phase timings. Add `NIX_TREK_SNAPSHOT_COLOR=1`
+  `NIX_TREK_TIMINGS=1` prints phase timings (in a snapshot, each key's and
+  frame's too). Add `NIX_TREK_SNAPSHOT_COLOR=1`
   (`y` on the cleanup question only draws it there: nothing is deleted)
   and pipe to `scripts/shot.py out.png` to see it in colour; look at any
   layout change at 60x16, 80x24, 100x30, 137x41 and 320x75.

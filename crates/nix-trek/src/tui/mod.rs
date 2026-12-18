@@ -573,17 +573,36 @@ pub fn snapshot(
     let no_color = std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty());
     let color = asked.is_some() && !no_color;
     let truecolor = color && asked.as_deref() != Some("256");
+    // `NIX_TREK_TIMINGS=1`: how long the reading took to arrive and be
+    // taken in, and each key and the frame after it, on stderr.
+    let timings = std::env::var_os("NIX_TREK_TIMINGS").is_some();
+    let started = std::time::Instant::now();
+    let took = |what: &str, t: std::time::Instant| {
+        if timings {
+            eprintln!("timings: {what} {:?}", t.elapsed());
+        }
+    };
     let mut app = App::new(opts, Theme::new(color, truecolor), false, flake);
     // Pictures only, whatever keys it's given.
     app.pretend = true;
     // Wait for the background load, then for the sharing map that follows.
     match app.rx.recv_timeout(Duration::from_secs(120)) {
-        Ok(m) => app.on_msg(m),
+        Ok(m) => {
+            took("reading arrived", started);
+            let t = std::time::Instant::now();
+            app.on_msg(m);
+            took("reading taken in", t);
+        }
         Err(_) => return Err("timed out loading".into()),
     }
     if app.data.is_some() {
         match app.rx.recv_timeout(Duration::from_secs(120)) {
-            Ok(m) => app.on_msg(m),
+            Ok(m) => {
+                took("sharing map arrived", started);
+                let t = std::time::Instant::now();
+                app.on_msg(m);
+                took("sharing map taken in", t);
+            }
             Err(_) => return Err("timed out working out the sharing map".into()),
         }
     }
@@ -640,9 +659,13 @@ pub fn snapshot(
             c if c.chars().count() == 1 => KeyCode::Char(c.chars().next().unwrap()),
             other => return Err(format!("unknown key `{other}`")),
         };
+        let t = std::time::Instant::now();
         on_key(&mut app, KeyEvent::new(code, KeyModifiers::NONE));
+        took(&format!("key {k}"), t);
         // Some keys depend on what the last frame showed.
+        let t = std::time::Instant::now();
         frame(&mut app, &mut String::new())?;
+        took(&format!("frame after {k}"), t);
         // The frame after a key that has the config read shows the result.
         while app.asked == app::Asked::Reading
             || matches!(app.list, find::List::Reading)
