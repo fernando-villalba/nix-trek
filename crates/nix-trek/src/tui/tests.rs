@@ -5189,13 +5189,8 @@ fn off_nixos_there_is_no_config_page_nor_help_about_one() {
     press(&mut a, KeyCode::Char('2'));
     press(&mut a, KeyCode::Char('?'));
     let s = render(&mut a, 130, 40);
-    assert!(s.contains("by the profile each is installed in"), "{s}");
-    for nixos_only in [
-        "NixOS by itself",
-        "read your config",
-        "who asked",
-        "setting",
-    ] {
+    assert!(s.contains("by the profile each is in"), "{s}");
+    for nixos_only in ["you, or NixOS", "read your config", "who asked", "setting"] {
         assert!(!s.contains(nixos_only), "{nixos_only}: {s}");
     }
     press(&mut a, KeyCode::Esc);
@@ -5279,7 +5274,7 @@ fn help_lists_every_key_the_page_has() {
     }
     press(&mut a, KeyCode::Char('?'));
     let s = render(&mut a, 130, 60);
-    assert!(s.contains("d on one, then d on"), "{s}");
+    assert!(s.contains("compare two generations"), "{s}");
     assert!(s.contains("hide the map"), "{s}");
 }
 
@@ -5305,7 +5300,7 @@ fn help_gives_the_commands_this_machine_takes() {
         s.contains("Just for you: nix profile add 'nixpkgs#NAME'"),
         "{s}"
     );
-    assert!(s.contains("run: sudo nixos-rebuild switch"), "{s}");
+    assert!(s.contains("then: sudo nixos-rebuild switch"), "{s}");
     let s = help_opened(&mut a, '3');
     assert!(s.contains("Your profile: nix profile rollback"), "{s}");
     // Flakes off: nix-env.
@@ -5315,7 +5310,7 @@ fn help_gives_the_commands_this_machine_takes() {
     a.rebuild_rows();
     let s = help_opened(&mut a, '2');
     assert!(s.contains("Just for you: nix-env -iA nixos.NAME"), "{s}");
-    assert!(s.contains("again: nix-env -e NAME"), "{s}");
+    assert!(s.contains("take it out: nix-env -e NAME"), "{s}");
     let s = help_opened(&mut a, '3');
     assert!(s.contains("Your profile: nix-env --rollback"), "{s}");
     // A flake elsewhere: the rebuild names it.
@@ -5325,7 +5320,7 @@ fn help_gives_the_commands_this_machine_takes() {
         exact: false,
     });
     let s = help_opened(&mut a, '2');
-    assert!(s.contains("run: sudo nixos-rebuild switch --flake"), "{s}");
+    assert!(s.contains("then: sudo nixos-rebuild switch --flake"), "{s}");
     assert!(s.contains("'/home/me/cfg#pc'"), "{s}");
 }
 

@@ -82,69 +82,61 @@ fn text(title: &str, paras: Vec<String>) -> Topic {
 /// What a page is called and is for; its keys are `keys::page_keys`.
 /// `nixos`: whether the machine is NixOS, so has a config to read.
 fn page(view: &View, nixos: bool) -> (&'static str, &'static str) {
-    const HOME: &str = "How this machine is doing. At the top, a glance: what it runs, the \
-                        store as a bar of kept, shared and garbage, and its generations. Then \
-                        what's worth a look, a line each: the selected one says what it means, \
-                        and ⏎ opens it. The map is everything Nix has stored: the bigger \
-                        the box, the more space it takes, and its colour says whether anything \
-                        needs it.";
+    const HOME: &str = "How this machine is doing: what it runs, the store, its generations, \
+                        and what's worth a look (⏎ opens it). The map is everything Nix \
+                        stores: bigger box, more space; its colour, whether anything needs it.";
     match view {
         View::Home => ("home", HOME),
         View::Installed if nixos => (
             "installed",
-            "The packages on this machine, and who asked for each: you, or NixOS by itself.",
+            "Your packages, and who asked for each: you, or NixOS.",
         ),
         // No NixOS config, so nobody to tell apart: the profiles say it.
-        View::Installed => (
-            "installed",
-            "The packages on this machine, by the profile each is installed in.",
-        ),
+        View::Installed => ("installed", "Your packages, by the profile each is in."),
         View::Space => (
             "space",
-            "What is taking up room, and what could go. Each row is space kept for one \
-             reason, and together they add up to the whole store.",
+            "What takes room, and what could go. One row per reason it's kept; together, \
+             the whole store.",
         ),
         View::Generations => (
             "generations",
-            "The saved versions of your system and profiles, newest first. These are what \
-             you can go back to. \"Next\" is the one an update would make.",
+            "Saved versions of your system and profiles, newest first: what you can go back \
+             to. \"Next\": what an update would make.",
         ),
         View::AllRoots | View::Category(_) => (
             "roots",
-            "The things telling Nix what to keep, with what you would get back by removing \
-             each one.",
+            "What tells Nix to keep things, and what removing each frees.",
         ),
         View::Group(..) => (
             "kept together",
-            "Space several roots keep together. It can only go once all of them do.",
+            "Space several roots keep together. It goes only when they all do.",
         ),
         View::Shared => (
             "shared",
-            "Things more than one kind of root keeps, so removing one kind frees none of it.",
+            "Kept by more than one kind of root: removing one kind frees none of it.",
         ),
         View::Next => (
             "next",
-            "The generation you would get, before you make it: with the edits you made to your \
-             config, or with a newer nixpkgs.",
+            "The generation you'd get, before you make it: from your config edits, or a \
+             newer nixpkgs.",
         ),
         View::Compare(..) => (
             "two generations",
-            "What differs between them: packages, and for a system its services and files.",
+            "What differs: packages, and for a system, services and files.",
         ),
         View::Diff(..) => (
             "two paths",
-            "What differs between them, the older first when they are versions of one package: what each needs, by package, and \
-             what that takes; for two systems, their services and files too.",
+            "What differs, older first: what each needs, by package, and its size; for two \
+             systems, services and files too.",
         ),
         View::Config => (
             "config",
-            "What your NixOS config sets, file by file, in the order it's written. It reads \
-             your files; it never changes them.",
+            "What your NixOS config sets, file by file, as written. Read only.",
         ),
         View::Cleanup => (
             "clean up",
-            "What a cleanup would delete, and what else you could let go. Nothing happens \
-             until you have seen every command and said yes.",
+            "What a cleanup would delete, and what else could go. Nothing is deleted until \
+             you've seen every command and said yes.",
         ),
         View::Garbage => (
             "garbage",
@@ -152,24 +144,23 @@ fn page(view: &View, nixos: bool) -> (&'static str, &'static str) {
         ),
         View::Frees(..) => (
             "what removing it frees",
-            "Everything a cleanup could delete if this root were gone.",
+            "Everything a cleanup could delete without this root.",
         ),
         View::Why(_) => (
             "why it's here",
-            "The roots that keep this, the shortest way from one of them to it, and what \
-             uses it directly. a counts every route: what all of them pass through, \
-             then what holds that, with the routes through each (w on one goes up).",
+            "The roots that keep this, the shortest way from one, and what uses it \
+             directly. a: every route, what they all pass through, what holds that, and \
+             the routes through each (w on one goes up).",
         ),
         View::Needs(_) | View::NeedsAll(_) => ("what it needs", "What this needs in order to run."),
         View::Build(..) => (
             "what building it takes",
-            "What Nix would use to build this from scratch, and which parts are already \
-             here.",
+            "What building this from scratch takes, and which parts are already here.",
         ),
         View::Search(_) => (
             "search",
-            "By name, by command, or by what something is for. First what you have, then all \
-             of nixpkgs: the packages Nix can install.",
+            "By name, command or purpose. Yours first, then all of nixpkgs: everything Nix \
+             can install.",
         ),
     }
 }
@@ -179,12 +170,11 @@ fn store(d: &Loaded) -> Topic {
     text(
         "What's the Nix store?",
         vec![
-            "The folder /nix/store, where Nix keeps everything it installs. Each thing \
-             gets its own folder, called a store path, with a long code in its name. \
-             That's how two versions of a program can sit side by side without clashing."
+            "/nix/store: where Nix keeps everything it installs. Each thing gets its own \
+             folder, a store path, with a code in its name, so two versions never clash."
                 .into(),
             format!(
-                "Yours has {}, taking up {}.",
+                "Yours: {}, {}.",
                 plural(a.total_paths as u64, "path", "paths"),
                 bytes(a.total_bytes)
             ),
@@ -194,9 +184,9 @@ fn store(d: &Loaded) -> Topic {
 
 fn root(d: &Loaded) -> Topic {
     let mut p = vec![
-        "Something that tells Nix \"keep this\". A cleanup only deletes what no root \
-         needs. The usual ones are your generations, the `result` link a build leaves \
-         behind, dev shells, and programs running right now."
+        "Something that tells Nix \"keep this\". A cleanup deletes only what no root needs.".into(),
+        "Usually: your generations, `result` links from builds, dev shells, running \
+         programs."
             .into(),
     ];
     let mut yours = format!("You have {}.", count(d.roots.len() as u64));
@@ -205,7 +195,7 @@ fn root(d: &Loaded) -> Topic {
         .iter()
         .any(|r| r.current && r.kind.category() == trek_core::roots::Category::SystemGenerations);
     if system {
-        yours.push_str(" One is your current system, so a cleanup never deletes it.");
+        yours.push_str(" One is your current system: never deleted.");
     }
     p.push(yours);
     let n = d.hidden_roots();
@@ -215,8 +205,8 @@ fn root(d: &Loaded) -> Topic {
     };
     if n > 0 && d.can_name_programs() {
         p.push(format!(
-            "{of_them} {are} hidden: running programs Nix won't name without sudo. The \
-             list of roots, under space, can name them."
+            "{of_them} {are} hidden: running programs Nix names only with sudo. The list of \
+             roots, under space, can name them."
         ));
     } else if n > 0 {
         let what = if n == 1 {
@@ -224,9 +214,7 @@ fn root(d: &Loaded) -> Topic {
         } else {
             "running programs"
         };
-        p.push(format!(
-            "{of_them} {are} {what}, which Nix can't name here."
-        ));
+        p.push(format!("{of_them} {are} {what} Nix can't name here."));
     }
     text("What's a root?", p)
 }
@@ -235,11 +223,11 @@ fn garbage(d: &Loaded) -> Topic {
     text(
         "What counts as garbage?",
         vec![
-            "No root needs it, so a cleanup can delete it. Everything you have installed \
-             keeps working, and you can still go back to older generations. The one cost: \
-             if you want it again, Nix has to download or build it again."
+            "What no root needs: a cleanup can delete it. Everything installed keeps \
+             working; older generations stay."
                 .into(),
-            format!("Right now that's {}.", bytes(d.analysis.garbage_bytes)),
+            "The cost: want it again, and Nix downloads or builds it again.".into(),
+            format!("Right now: {}.", bytes(d.analysis.garbage_bytes)),
         ],
     )
 }
@@ -251,12 +239,11 @@ fn nixpkgs() -> Topic {
     text(
         "What's nixpkgs?",
         vec![
-            "The collection of everything Nix can install: over 100,000 packages, each with \
-             a recipe that says how to build it. Most are built already, so installing is \
-             only a download."
+            "Everything Nix can install: over 100,000 packages, each with a recipe to build \
+             it. Most come built already, so installing is a download."
                 .into(),
-            "To search it, nix-trek downloads a list of what's in it, once you say so: u on \
-             a search. After a week it offers a newer one; u gets it sooner."
+            "To search it: u, on search, downloads its list. After a week, it offers a newer \
+             one."
                 .into(),
         ],
     )
@@ -264,14 +251,13 @@ fn nixpkgs() -> Topic {
 
 fn getting(d: &Loaded) -> Topic {
     let mut p = vec![
-        "To try something: a shell that has it, gone when you leave. Nothing to undo.".into(),
-        "To keep it just for you: your profile. Quick, but only this machine knows about it."
-            .into(),
+        "To try it: a shell that has it, gone when you leave.".into(),
+        "To keep it, just for you: your profile. Quick, but only this machine knows.".into(),
     ];
     if d.system.nixos {
         p.push(
-            "To keep it for good: your NixOS config. It's written down, so you can see why \
-             it's there, and have it on another machine too."
+            "To keep it for good: your NixOS config. Written down, so you see why it's there, \
+             and can use it on another machine."
                 .into(),
         );
     }
@@ -282,11 +268,10 @@ fn options() -> Topic {
     text(
         "What's an option?",
         vec![
-            "A thing NixOS lets you choose: networking.hostName is your machine's name. There \
-             are more than ten thousand. Each has a normal value, so a config only says what \
-             should be different."
+            "A choice NixOS lets you make: networking.hostName is your machine's name. Over \
+             ten thousand, each with a default, so a config says only what differs."
                 .into(),
-            "Dots put them in groups: everything about the network starts with networking.".into(),
+            "Dots group them: networking. is the network.".into(),
         ],
     )
 }
@@ -295,12 +280,10 @@ fn config_files() -> Topic {
     text(
         "Why several files?",
         vec![
-            "A config can be split up as you like. One file brings in others with `imports`, and \
-             NixOS puts them all together. Where it's written makes no difference."
+            "Split a config as you like: `imports` brings in other files, and NixOS joins \
+             them. Where it's written makes no difference."
                 .into(),
-            "hardware-configuration.nix comes from NixOS's installer: it's what it found in this \
-             machine."
-                .into(),
+            "hardware-configuration.nix: what NixOS's installer found in this machine.".into(),
         ],
     )
 }
@@ -309,12 +292,11 @@ fn inputs() -> Topic {
     text(
         "What are a flake's inputs?",
         vec![
-            "What it's made from: nixpkgs, and anything else you've added. flake.nix says where \
-             to get each one, and flake.lock exactly which version, so that nothing changes \
-             until you update."
+            "What it's made from: nixpkgs, and anything you add. flake.nix says where from; \
+             flake.lock, the exact version, so nothing changes until you update."
                 .into(),
-            "An input can have inputs of its own. That's how you can end up with two versions of \
-             nixpkgs: yours, and the one another input asks for."
+            "Inputs have inputs too: that's how you get two nixpkgs, yours and one another \
+             input asks for."
                 .into(),
         ],
     )
@@ -336,23 +318,22 @@ fn changing(rebuild: &str) -> Topic {
 
 fn updating(d: &Loaded) -> Topic {
     let mut p = vec![
-        "Your packages come from one copy of nixpkgs, which stays as it is until you get a \
-         newer one. Updating is getting one, then rebuilding your system with it."
+        "Your packages come from one copy of nixpkgs, fixed until you get a newer one. \
+         Updating: get one, then rebuild with it."
             .into(),
     ];
     if d.system.nixos {
         p.push(
-            "A NixOS release, like 26.05, only gets fixes. A newer release brings newer \
-             versions of everything, and now and then a setting changes its name."
+            "A release, like 26.05, gets only fixes. A newer release: newer everything, and \
+             now and then a renamed setting."
                 .into(),
         );
         p.push(
-            "Unstable is where the next release is made: newer still, with no end date, but \
-             things break more often."
+            "Unstable: where the next release is made. Newest, no end date, breaks more often."
                 .into(),
         );
     }
-    p.push("If you don't like the result, go back to the generation before.".into());
+    p.push("Don't like it? Go back to the generation before.".into());
     text("What is an update?", p)
 }
 
@@ -360,14 +341,12 @@ fn previewing() -> Topic {
     text(
         "How can it know beforehand?",
         vec![
-            "Nix can read your config with any nixpkgs, \"just this once\". That gives the \
-             versions you would get, without building anything."
+            "Nix reads your config with any nixpkgs, without building: that gives the \
+             versions you'd get."
                 .into(),
-            "For your own edits, it also lists the services and the files in /etc that a \
-             rebuild would change."
-                .into(),
-            "It lists packages you can use directly. What those need in turn changes too, \
-             and an update can change settings; the preview doesn't show that."
+            "For your own edits, also the services and /etc files a rebuild would change.".into(),
+            "Only packages you use directly: not what they need, nor settings an update \
+             changes."
                 .into(),
         ],
     )
@@ -381,19 +360,16 @@ fn what_stays(d: &Loaded) -> Topic {
         ""
     };
     let mut p = vec![
-        format!(
-            "Everything you have installed and everything running. The generation in use never \
-             goes{booted}."
-        ),
-        "Older generations stay too, and what the links your builds and dev shells left \
-         (`result`, `.direnv`) keep, unless you tick them."
+        format!("Everything installed and running. The generation in use never goes{booted}."),
+        "Older generations, and what the links your builds and dev shells left (`result`, \
+         `.direnv`) keep, stay unless you tick them."
             .into(),
     ];
     if !d.keeps_open_shells() {
         p.push(trek_core::cleanup::OPEN_SHELLS.into());
     }
     if !d.system.is_root {
-        p.push("Other people's profiles aren't listed: those are for them to tidy.".into());
+        p.push("Other people's profiles aren't listed: theirs to tidy.".into());
     }
     text("What is never deleted?", p)
 }
@@ -402,18 +378,17 @@ fn boot_menu(d: &Loaded) -> Topic {
     if !d.system.nixos {
         return text(
             "Can I get a generation back?",
-            vec!["No. Once it's deleted you can't go back to it.".into()],
+            vec!["No. Once deleted, it's gone.".into()],
         );
     }
     text(
         "What about the boot menu?",
         vec![
-            "It lists your system's generations, but Nix doesn't update it when it deletes \
-             one, so it would still offer a system that is gone. After deleting any, \
-             nix-trek has NixOS write the menu again."
+            "Nix doesn't update it when it deletes a generation, so it would offer a system \
+             that's gone. After deleting any, nix-trek has NixOS write it again."
                 .into(),
-            "If that fails, the cleanup stops there, before anything leaves the store: \
-             everything in the menu still works."
+            "If that fails, the cleanup stops before anything leaves the store: every entry \
+             still works."
                 .into(),
         ],
     )
@@ -421,9 +396,9 @@ fn boot_menu(d: &Loaded) -> Topic {
 
 fn frees(d: &Loaded) -> Topic {
     let mut p = vec![
-        "Things in the store share parts. \"With deps\" counts everything something \
-         needs; \"frees alone\" is what you would really get back by removing only that. \
-         The rest stays, because something else needs it too."
+        "Things in the store share parts.".into(),
+        "With deps: everything it needs. Frees alone: what removing only it gives back. \
+         The rest stays: something else needs it."
             .into(),
     ];
     let a = &d.analysis;
@@ -437,7 +412,7 @@ fn frees(d: &Loaded) -> Topic {
     if let Some(i) = example {
         let h = &a.holders[i];
         p.push(format!(
-            "For example, yours has {}: {} with deps, but removing it would free only {}.",
+            "Yours: {}, {} with deps, frees {} alone.",
             report::describe_holder(d, i),
             bytes(h.closure_bytes),
             bytes(h.frees_alone_bytes)
@@ -448,19 +423,19 @@ fn frees(d: &Loaded) -> Topic {
 
 fn generation(history: &[Profile]) -> Topic {
     let mut p = vec![
-        "A saved version of your system, or of a profile. Each time you change it, Nix \
-         makes a new generation and keeps the old one, so you can go back. Old ones take \
-         up room: a cleanup keeps them unless you tick them."
+        "A saved version of your system or a profile. Each change makes a new one and keeps \
+         the old, so you can go back. Old ones take room: a cleanup keeps them unless you \
+         tick them."
             .into(),
-        "Nix numbers them on and never reuses a number, so one missing from the list \
-         (\"5–6 deleted\" beside the profile's name) was deleted."
+        "Numbers are never reused, so a gap (\"5–6 deleted\" by the profile's name) was \
+         deleted."
             .into(),
     ];
     for g in history {
         if let Some(c) = g.current().map(|g| g.number) {
             let older = match g.older() {
                 0 => String::new(),
-                n => format!(", with {} older kept", count(n as u64)),
+                n => format!(", {} older kept", count(n as u64)),
             };
             p.push(format!("{}: generation {c} is current{older}.", g.name));
         }
@@ -472,9 +447,8 @@ fn profile() -> Topic {
     text(
         "What's a profile?",
         vec![
-            "A set of packages installed together. What you install with `nix profile` goes \
-             in yours; the whole system has one of its own. Changing a profile makes a new \
-             generation of it."
+            "A set of packages installed together. `nix profile` installs go in yours; the \
+             system has its own. Each change makes a new generation."
                 .into(),
         ],
     )
@@ -484,20 +458,18 @@ fn who_asked() -> Topic {
     text(
         "How does it know who asked for what?",
         vec![
-            "NixOS keeps what you asked for and its own packages in one list. Your config \
-             says which is which, so nix-trek has Nix read it, without building anything."
+            "NixOS keeps your packages and its own in one list. Nix reads your config, \
+             without building, to tell them apart."
                 .into(),
-            "A file name means that file lists the package. A name like \
-             programs.firefox.enable is a setting you turned on that brings the package \
-             with it. Something like programs/nano is a part of NixOS that adds it by \
-             itself."
+            "A file name: that file lists it. A setting like programs.firefox.enable: you \
+             turned it on, and it brings the package. A part like programs/nano: NixOS \
+             adds it by itself."
                 .into(),
-            "If your config has changed since you last applied it, packages you added show \
-             as \"not applied yet\", and ones you took out as \"not in your config now\"."
+            "Config changed since you applied it? Added packages say \"not applied yet\"; \
+             removed ones, \"not in your config now\"."
                 .into(),
             format!(
-                "nix-trek looks for your config in /etc/nixos. If yours is somewhere else, \
-                 such as a flake in ~/nixos, say where: {}, or put {}.",
+                "Config not in /etc/nixos (a flake in ~/nixos, say)? Run {}, or put {}.",
                 crate::settings::NAME_CONFIG[0],
                 crate::settings::NAME_CONFIG[1],
             ),
@@ -509,19 +481,17 @@ fn add_remove(d: &Loaded, rebuild: &str) -> Topic {
     let mut p = Vec::new();
     if d.system.nixos {
         p.push(format!(
-            "For the whole system: edit environment.systemPackages in your config, then \
-             run: {rebuild}"
+            "For the whole system: edit environment.systemPackages in your config, then: \
+             {rebuild}"
         ));
     }
     let yours = commands::yours(&d.system);
     p.push(format!("Just for you: {}", yours.add));
-    p.push(format!("To take that out again: {}", yours.remove));
+    p.push(format!("To take it out: {}", yours.remove));
     if yours.old {
-        p.push("Your Nix config hasn't turned on flakes, so these are the older commands.".into());
+        p.push("Flakes are off in your Nix config, so these are the older commands.".into());
     }
-    p.push(
-        "Taking something out doesn't free its space yet: older generations still have it.".into(),
-    );
+    p.push("Taking it out frees nothing yet: older generations still have it.".into());
     text("How do I add or remove a package?", p)
 }
 
@@ -529,22 +499,21 @@ fn not_all(d: &Loaded) -> Topic {
     text(
         "Why is this so much shorter than the store?",
         vec![format!(
-            "These are the packages you can use directly. Each needs others in order to \
-             run, and those aren't listed here: press ⏎ on one to see them. The whole \
-             store has {}.",
+            "These are what you use directly; what they need isn't listed (⏎ on one shows \
+             it). The store has {}.",
             plural(d.analysis.total_paths as u64, "path", "paths")
         )],
     )
 }
 
 fn going_back(d: &Loaded) -> Topic {
-    let mut p = vec!["nix-trek won't do it for you, but these go back one generation:".into()];
+    let mut p = vec!["Back one generation (nix-trek won't do it for you):".into()];
     if let Some(back) = commands::system_back(&d.system) {
         p.push(format!("The system: {back}"));
     }
     p.push(format!("Your profile: {}", commands::yours(&d.system).back));
     if d.system.nixos {
-        p.push("You can also pick an older system from the menu when the machine boots.".into());
+        p.push("Or pick an older system from the boot menu.".into());
     }
     text("How do I go back?", p)
 }
@@ -553,13 +522,13 @@ fn closure() -> Topic {
     text(
         "Direct or all: what's the difference?",
         vec![
-            "Say an app uses curl, and curl uses openssl. The app's needs are:".into(),
-            "direct: only what the app itself uses. That's curl.".into(),
-            "all: those, plus what they need, and so on all the way down. That's curl, \
-             openssl and whatever openssl uses."
+            "Say an app uses curl, and curl uses openssl.".into(),
+            "Direct: what the app itself uses. curl.".into(),
+            "All: and what those need, all the way down. curl, openssl, and what openssl \
+             uses."
                 .into(),
-            "Nix calls all of those plus the app itself the closure. Put a whole closure \
-             on a similar machine and the program will run there. `a` switches between the two."
+            "All plus the app is its closure: copy that to a similar machine and it runs \
+             there. `a` switches."
                 .into(),
         ],
     )
@@ -579,11 +548,11 @@ fn recipe() -> Topic {
     text(
         "What's a recipe (.drv)?",
         vec![
-            "The exact instructions for building one thing: what goes in, and the steps. \
-             Nix calls it a derivation, and keeps it in the store as a small file ending \
-             in .drv. Nix writes one for a package and for everything needed to build \
-             it, even when it then downloads the package ready-made. That's why there are \
-             so many; they are tiny."
+            "How to build one thing: what goes in, and the steps. Nix calls it a derivation: \
+             a small .drv file in the store."
+                .into(),
+            "There's one for each package and all it takes to build, even when the package \
+             is downloaded ready-made. Many, but tiny."
                 .into(),
         ],
     )
@@ -593,9 +562,8 @@ fn run_or_build() -> Topic {
     text(
         "Why does building need so much more than running?",
         vec![
-            "Running a program takes a few libraries. Building it takes compilers, source \
-             code, and whatever it took to build those. You rarely have it all, because \
-             Nix usually downloads things ready-made."
+            "Running takes a few libraries. Building takes compilers, source, and whatever \
+             built those. You rarely have it all: Nix usually downloads things ready-made."
                 .into(),
         ],
     )
@@ -605,8 +573,8 @@ fn kept_or_used() -> Topic {
     text(
         "\"Kept alive by\" or \"used by\"?",
         vec![
-            "Used by: the things that point straight at this one. Kept alive by: the \
-             roots that lead to it, however many steps away. Only the roots decide \
+            "Used by: what points straight at this.".into(),
+            "Kept alive by: the roots that lead to it, however far. Only these decide \
              whether a cleanup deletes it."
                 .into(),
         ],
@@ -640,25 +608,25 @@ fn key_line(t: &Theme, k: &str, v: &str) -> Line<'static> {
 /// tui/symbols.rs holds the two together), and the only ones a page may
 /// draw for a kind of thing.
 pub(super) const SHAPES: [(&str, &str); 7] = [
-    ("◆", "a root: something that keeps paths alive"),
+    ("◆", "a root: keeps paths alive"),
     ("●", "a store path"),
-    ("○", "a package that isn't in your store"),
+    ("○", "a package not in your store"),
     ("◉", "a generation: a root a profile keeps"),
-    ("◌", "a generation that isn't there yet: next"),
+    ("◌", "next: a generation not made yet"),
     ("■", "a group of paths"),
-    ("▲", "something that needs your attention"),
+    ("▲", "needs your attention"),
 ];
 
 /// The other marks and what each says: from DESIGN.md's table of marks
 /// (a test in tui/symbols.rs holds them to it).
 pub(super) const MARKS: [(&str, &str); 8] = [
     ("+ − ~", "added, removed, changed"),
-    ("•", "came with an update, but was on disk already"),
-    ("✓", "all is well"),
+    ("•", "in an update, but already on disk"),
+    ("✓", "all well"),
     ("⇄", "marked to compare (d)"),
-    ("▸ ▾", "a heading that opens: closed, open"),
+    ("▸ ▾", "a heading, closed or open"),
     ("❯", "the one selected, or what it keeps"),
-    ("⋮", "steps of a route not drawn"),
+    ("⋮", "route steps not drawn"),
     (
         "▇ ▚",
         "a generation's bar: in the one before, new (▚ without colour)",
@@ -685,26 +653,21 @@ pub(super) fn colours(t: &Theme) -> [(&'static str, Color, &'static str, Option<
         (
             "garbage",
             t.garbage,
-            "garbage: nothing needs it, so a cleanup deletes it",
+            "garbage: nothing needs it; a cleanup deletes it",
             Some(State::Garbage),
         ),
-        (
-            "current",
-            t.current,
-            "current: the generation in use now",
-            None,
-        ),
+        ("current", t.current, "current: the generation in use", None),
         ("warn", t.warn, "a warning", None),
         (
             "accent",
             t.accent,
-            "new: not there yet, or not in the one before; and keys and links",
+            "new, or not in the one before; also keys and links",
             None,
         ),
         (
             "muted",
             t.muted,
-            "not in use, not here, or a root that frees nothing by itself",
+            "unused, not here, or a root that frees nothing alone",
             None,
         ),
     ]
@@ -729,13 +692,11 @@ fn symbols(t: &Theme) -> Topic {
         };
         Body::Line(Line::from(vec![key, Span::raw(v.to_string())]))
     };
-    let mut body = vec![Body::Text("The shape says what something is:".into())];
+    let mut body = vec![Body::Text("Shape: what it is.".into())];
     body.extend(SHAPES.iter().map(|(s, v)| shape(s, v)));
-    body.push(Body::Text(
-        "The colour says how it's doing, on any shape:".into(),
-    ));
+    body.push(Body::Text("Colour: how it's doing, on any shape.".into()));
     body.extend(colours(t).into_iter().map(|(_, c, v, f)| swatch(c, v, f)));
-    body.push(Body::Text("And the other marks:".into()));
+    body.push(Body::Text("Marks:".into()));
     body.extend(MARKS.iter().map(|(s, v)| shape(s, v)));
     Topic {
         title: "Symbols and colours".into(),
@@ -754,38 +715,38 @@ fn all_keys(t: &Theme, nixos: bool) -> Topic {
     let keys: &[(&str, &str)] = &[
         ("↑ ↓  j k", "move"),
         ("PgUp PgDn", "move a page (g G  home end: top / bottom)"),
-        ("⏎  →  l", "open, or go down to what this needs"),
-        ("esc ←  h  ⌫", "back one step"),
+        ("⏎  →  l", "open, or go down to what it needs"),
+        ("esc ←  h  ⌫", "back"),
         pages,
         ("w", "why this is here"),
-        ("f", "what removing this root would free"),
+        ("f", "what removing this root frees"),
         (
             "a",
-            "switch between direct and all needs; on why, the shortest route or every \
-             one; on Clean up, tick every older generation, or none",
+            "direct or all needs; on why, shortest route or every one; on Clean up, tick \
+             every older generation, or none",
         ),
         (
             "d",
-            "compare: d on a generation or a store path, then d on another, on any page \
-             (d on the first again forgets it)",
+            "compare: d on a generation or store path, then on another, any page (d on \
+             the first again forgets it)",
         ),
         ("x", "clean up"),
         ("space", "tick or untick, on Clean up"),
         ("e", "open or close every group, on Config"),
         ("b", "what building this takes"),
-        ("/", "filter the list on screen"),
+        ("/", "filter the list"),
         ("o", "sort it another way"),
         ("s", "search your store, and all of nixpkgs"),
-        ("u", "get the latest list of nixpkgs, from search"),
+        ("u", "get the latest nixpkgs list, from search"),
         ("c", "the Nix commands for here"),
         (
             "y",
-            "copy the selected store path, or the name of the package or setting",
+            "copy the store path, or the package's or setting's name",
         ),
         ("i", "show or hide the inspector"),
         ("m", "show or hide the map"),
-        ("shift ↑↓  J K", "scroll the inspector, when it has more"),
-        ("r", "refresh (it also happens by itself)"),
+        ("shift ↑↓  J K", "scroll the inspector"),
+        ("r", "refresh (also automatic)"),
         ("?", "this help"),
         ("q  ctrl-c", "quit"),
     ];
@@ -1153,7 +1114,7 @@ mod tests {
             })
             .collect();
         assert!(
-            said.contains(&"One of them is a running program, which Nix can't name here."),
+            said.contains(&"One of them is a running program Nix can't name here."),
             "{said:?}"
         );
     }

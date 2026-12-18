@@ -89,11 +89,11 @@ pub fn page_keys(app: &App, width: u16, every: bool) -> Vec<Key> {
         _ => "open",
     };
     let enter = match &view {
-        View::Home => "see more about it",
+        View::Home => "open it",
         View::Space => "open a row",
         View::Next => "see what one would change",
         View::Config => "open a heading (▸) or a long list; ← closes it",
-        View::Cleanup => "tick a generation, a group or links, or not (space too)",
+        View::Cleanup => "tick or untick it (space too)",
         View::Needs(_) | View::NeedsAll(_) | View::Build(..) => "go down a level",
         View::Search(_) => "what it needs, or how to get it",
         View::Compare(..) | View::Diff(..) => {
@@ -124,7 +124,7 @@ pub fn page_keys(app: &App, width: u16, every: bool) -> Vec<Key> {
     k.add(
         "f",
         Some("frees"),
-        "what removing it would free (on a root or a generation)",
+        "what removing it frees (a root or generation)",
         app.can_free(),
         |a| !free_page && any_row(a, |a, r| a.frees_target_of(r).is_some()),
     );
@@ -142,8 +142,8 @@ pub fn page_keys(app: &App, width: u16, every: bool) -> Vec<Key> {
             Some("forget") => "forget it",
             _ => "compare",
         }),
-        "compare two generations or store paths: d on one, then d on the other, on any \
-         page (d on the first again forgets it)",
+        "compare two generations or store paths: d on one, then the other, any page (d \
+         on the first again forgets it)",
         app.d_does().is_some(),
         |a| !a.comparable().is_empty() || matches!(a.level().view, View::Generations),
     );
@@ -174,7 +174,7 @@ pub fn page_keys(app: &App, width: u16, every: bool) -> Vec<Key> {
             k.always(
                 "x",
                 Some("clean up"),
-                "clean up: see what would go, then say yes",
+                "clean up: see what goes, then say yes",
             );
         }
         // Under a filter, everything that matches is open already.
@@ -201,7 +201,7 @@ pub fn page_keys(app: &App, width: u16, every: bool) -> Vec<Key> {
         View::Why(_) => k.always(
             "a",
             Some("every route"),
-            "every route from the root: the end they share, and the ways to it",
+            "every route: the end they share, and the ways to it",
         ),
         _ => {}
     }
@@ -212,7 +212,7 @@ pub fn page_keys(app: &App, width: u16, every: bool) -> Vec<Key> {
             View::Installed => "filter by name",
             View::Generations => "filter: by number, or by a package that changed",
             View::Config => "filter: by setting or file",
-            _ => "filter the list as you type",
+            _ => "filter as you type",
         };
         k.always("/", Some("filter"), what);
     }
@@ -228,7 +228,7 @@ pub fn page_keys(app: &App, width: u16, every: bool) -> Vec<Key> {
         _ => k.always("s", Some("search"), "search your store and all of nixpkgs"),
     }
     let commands = match &view {
-        View::Generations => "the Nix commands for it, and how to go back to it",
+        View::Generations => "its Nix commands, and how to go back to it",
         View::Next => "the commands to do it",
         View::Config => "edit the file, or read more about the setting",
         _ => "the Nix commands for here, explained",
@@ -295,11 +295,7 @@ pub fn page_keys(app: &App, width: u16, every: bool) -> Vec<Key> {
         k.always("m", Some(bar), help);
     }
     if view != View::Home {
-        k.always(
-            "J K",
-            None,
-            "scroll the details (shift ↑↓ too), when there's more",
-        );
+        k.always("J K", None, "scroll the details (shift ↑↓ too)");
     }
     // Every page by name: config only where there is one.
     let (pages, shown) = match nixos {
@@ -317,8 +313,8 @@ pub fn page_keys(app: &App, width: u16, every: bool) -> Vec<Key> {
     );
     let again = match &view {
         View::Installed if nixos => "read your config again",
-        View::Config => "read your files again (it notices edits by itself)",
-        _ => "read everything again (it also happens by itself)",
+        View::Config => "read your files again (edits show by themselves)",
+        _ => "read everything again (also automatic)",
     };
     k.always("r", None, again);
     k.always("?", Some("help"), "this help");
