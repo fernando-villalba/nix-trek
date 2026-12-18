@@ -562,12 +562,11 @@ pub fn describe_holder(l: &Loaded, i: usize) -> String {
 /// ~/result" for "your profile, generation 2". While one stands, removing
 /// another frees nothing; together they free what "kept together" says.
 pub fn also_links(l: &Loaded, i: usize) -> Vec<AlsoLink> {
-    let hs = &l.analysis.holders;
-    let t = hs[i].target;
-    (0..hs.len())
-        .filter(|&j| j != i && hs[j].target == t)
+    let a = &l.analysis;
+    a.holders_at(a.holders[i].target)
+        .filter(|&j| j != i)
         .map(|j| AlsoLink {
-            category: hs[j].category,
+            category: a.holders[j].category,
             description: describe_holder(l, j),
         })
         .collect()
@@ -615,8 +614,8 @@ pub fn holder_frees_nothing(l: &Loaded, i: usize) -> Option<String> {
 /// when nothing else is.
 pub fn root_at(l: &Loaded, t: u32) -> Option<usize> {
     let hs = &l.analysis.holders;
-    (0..hs.len())
-        .filter(|&h| hs[h].target == t)
+    l.analysis
+        .holders_at(t)
         .min_by_key(|&h| (hs[h].category == Category::RunningPrograms, hs[h].category))
 }
 
@@ -1059,6 +1058,13 @@ pub fn why_doc(
     }
     commands.push(commands::roots_of(&full));
     commands.push(commands::referrers(&full));
+    // Where each holder is in `kept_by`: looked up, not searched for, as
+    // tens of thousands of roots can keep one path.
+    let mut at: std::collections::HashMap<usize, usize> =
+        std::collections::HashMap::with_capacity(w.kept_by.len());
+    for (i, &h) in w.kept_by.iter().enumerate() {
+        at.entry(h).or_insert(i);
+    }
     WhyDoc {
         schema: SCHEMA,
         resolution: Resolution::default(),
@@ -1074,7 +1080,7 @@ pub fn why_doc(
         itself_heading: layout.itself.map(String::from),
         no_other_root: layout.alone.map(String::from),
         others: (layout.others.iter())
-            .filter_map(|h| w.kept_by.iter().position(|k| k == h))
+            .filter_map(|h| at.get(h).copied())
             .collect(),
         others_heading: layout.others_heading,
         running_heading: layout.running_heading.map(String::from),

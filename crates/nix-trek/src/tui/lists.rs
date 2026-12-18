@@ -51,7 +51,7 @@ pub(super) fn subject(d: &Loaded, base: &str) -> String {
 /// kinds can point at one path.
 pub(super) fn root_of_kind(d: &Loaded, t: u32, kind: Category) -> Option<usize> {
     let a = &d.analysis;
-    (0..a.holders.len()).find(|&h| a.holders[h].target == t && a.holders[h].category == kind)
+    a.holders_at(t).find(|&h| a.holders[h].category == kind)
 }
 
 /// What a frees page is about: its root, described.

@@ -88,6 +88,9 @@ pub struct Analysis {
     /// The graph gc walks (references plus keep-* edges), and its reverse.
     pub gc: Csr,
     pub gc_preds: Csr,
+    /// `(target, holder)` for every holder, in that order: the holders at
+    /// one path found without looking through them all (`holders_at`).
+    by_target: Vec<(u32, u32)>,
 }
 
 /// The graph gc walks: references plus the keep-* edges.
@@ -206,6 +209,7 @@ pub fn analyse(snap: &Snapshot, roots: &[Root], sys: &System) -> Analysis {
         owner: Vec::new(),
         gc: Csr::default(),
         gc_preds: Csr::default(),
+        by_target: Vec::new(),
     };
     let mut garbage = Vec::new();
     let mut shared = Vec::new();
@@ -337,6 +341,11 @@ pub fn analyse(snap: &Snapshot, roots: &[Root], sys: &System) -> Analysis {
             .then(a.target.cmp(&b.target))
             .then(a.category.cmp(&b.category))
     });
+    let mut by_target: Vec<(u32, u32)> = (holders.iter().enumerate())
+        .map(|(i, h)| (h.target, i as u32))
+        .collect();
+    by_target.sort_unstable();
+    a.by_target = by_target;
     a.holders = holders;
     a.mask = mask;
     owner.truncate(n);
@@ -347,6 +356,18 @@ pub fn analyse(snap: &Snapshot, roots: &[Root], sys: &System) -> Analysis {
 }
 
 impl Analysis {
+    /// The holders whose target is `t`, in the order of `holders`. A few
+    /// at most (one a kind of root), found without a look at the others:
+    /// asked once a holder, a look through all of them would take
+    /// seconds with tens of thousands of roots.
+    pub fn holders_at(&self, t: u32) -> impl Iterator<Item = usize> + '_ {
+        let from = self.by_target.partition_point(|&(x, _)| x < t);
+        self.by_target[from..]
+            .iter()
+            .take_while(move |&&(x, _)| x == t)
+            .map(|&(_, i)| i as usize)
+    }
+
     /// The other kinds of root that keep a holder's target too. Empty when
     /// only roots of its own kind keep it.
     pub fn also_kept_by(&self, h: &Holder) -> Vec<Category> {
@@ -778,6 +799,23 @@ mod tests {
         all.sort_by_key(|&p| std::cmp::Reverse(snap.nar_size[p as usize]));
         all.truncate(200);
         assert_eq!(a.biggest_garbage, all);
+    }
+
+    #[test]
+    fn the_holders_at_a_path_are_every_one_there_in_order() {
+        for l in [
+            crate::fixture::loaded(),
+            crate::fixture::with_two_profiles(),
+            crate::fixture::with_a_result_of_the_running_system(),
+        ] {
+            let a = &l.analysis;
+            for t in 0..l.snapshot.len() as u32 {
+                let all: Vec<usize> = (0..a.holders.len())
+                    .filter(|&h| a.holders[h].target == t)
+                    .collect();
+                assert_eq!(a.holders_at(t).collect::<Vec<_>>(), all, "path {t}");
+            }
+        }
     }
 
     #[test]

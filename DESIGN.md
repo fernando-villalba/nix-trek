@@ -2113,6 +2113,12 @@ with other builds (load 10 to 16), so a quiet one does at least as well:
 | idle CPU | 0% | 0.12 s CPU over 15 s, almost all of it the initial load |
 | binary | < 5 MiB | 4.7 MiB (Linux, the package; it was 1.4 MiB when the app was a fraction of what it is). Most of it is the bundled SQLite, Rust's standard library and our own code; no dependency is big. Built for size, it would be 28% smaller (`opt-level = "s"`) but analysis 27% and history 48% slower, or 36% smaller (`"z"`) and two to three times slower (2026-12-16, the 100k bench): speed stays the point, so `opt-level = 3` stays |
 
+Many roots count too, not only many paths (2026-12-18): with 50,000
+roots keeping one path, `roots`, `why` and `impact` described each root
+once for every other, about 2 s each in a release build. Holders are now
+found by path (`Analysis::holders_at`); `crates/trek-core/tests/odd_stores.rs`
+holds every document of that store, and of a chain 200,000 deep, to time.
+
 The README's speed tables (2026-12-16) come from `scripts/bench.sh`, run
 in the VM on a 42,975-path store, against nix-tree, nix-tree-rs and Nix's
 own commands. The row Nix wins (two small systems compared) stays in: it's
