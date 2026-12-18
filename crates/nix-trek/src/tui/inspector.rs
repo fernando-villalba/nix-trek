@@ -1375,9 +1375,14 @@ pub(super) fn path_card<'a>(
     let m = d.analysis.mask[p as usize];
     let (glyph, style) = ("●", state_style(t, m));
     let mut out = vec![
+        // A name too long loses its middle, as on a root's card: wrapped,
+        // it went under its mark and broke mid-word.
         CardLine::heading(vec![
             Span::styled(format!("{glyph} "), style),
-            Span::styled(s.display_name(p).to_string(), t.heading()),
+            Span::styled(
+                ellipsize(s.display_name(p), w.saturating_sub(2)),
+                t.heading(),
+            ),
         ]),
         CardLine::from(""),
         kv(t, "alone", bytes(s.nar_size[p as usize])),
@@ -1540,6 +1545,19 @@ fn first_up(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_paths_name_fits_beside_its_mark() {
+        let d = trek_core::fixture::loaded();
+        let t = Theme::new(true, true);
+        let p = (0..d.snapshot.len() as u32)
+            .find(|&p| d.snapshot.display_name(p).width() > 12)
+            .unwrap();
+        let card = path_card(&t, &d, p, None, 12);
+        let head = card[0].line.to_string();
+        assert!(head.starts_with("● "), "{head}");
+        assert!(head.width() <= 12 && head.contains('…'), "{head}");
+    }
 
     #[test]
     fn a_card_cut_short_ends_on_a_line_that_says_something() {
