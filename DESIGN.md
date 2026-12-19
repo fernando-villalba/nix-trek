@@ -808,6 +808,11 @@ definition of `environment.systemPackages`, the file it is in.
   running one, the two groups about unapplied changes appear. Users'
   packages aren't in it, so theirs are compared on their own: one the
   config lists that a user doesn't have is "not applied yet" either way.
+  "Has" is what the environment refers to, or else what its recipe (the
+  `.drv`, when it's on this machine) was made from: cacert puts its files
+  only in /etc, which an environment doesn't link, so nothing refers to it
+  though it's applied. The recipe is read only for a package missing from
+  the rest, once.
 - **Read-only.** Nothing is built: `--readonly-mode`, no build jobs and
   no remote builders, no substitutes. Import from derivation (Stylix's
   themes) reads what is built already; what would need building first

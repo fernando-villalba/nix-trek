@@ -1070,28 +1070,67 @@ impl Origins {
     /// Whether the config gives exactly what is running: the system's
     /// packages, and each user's that it lists.
     pub fn applied(&self, l: &Loaded) -> bool {
-        self.gives_system_path(l) && self.users_have_theirs(&user_names(l))
-    }
-
-    /// Whether each user has every package of theirs the config lists, by
-    /// the names of what they have.
-    fn users_have_theirs(&self, have: &BTreeMap<String, BTreeSet<String>>) -> bool {
-        let has = |user: &str, name: &str| have.get(user).is_some_and(|n| n.contains(name));
-        not_given(self, has).is_empty()
+        self.gives_system_path(l) && not_given(self, users_hold(l)).is_empty()
     }
 }
 
-/// The names of each user's packages that are running.
-fn user_names(l: &Loaded) -> BTreeMap<String, BTreeSet<String>> {
+/// Whether a user's packages that are running hold one: among what their
+/// environment refers to, or else what its recipe names (see `made_from`).
+fn users_hold(l: &Loaded) -> impl Fn(&str, &str) -> bool + '_ {
     let s = &l.snapshot;
-    user_packages(l)
-        .into_iter()
+    let envs = user_packages(l);
+    let names: BTreeMap<String, (u32, BTreeSet<String>)> = (envs.into_iter())
         .map(|(user, target)| {
             let names = package_paths(s, target);
             let names = names.into_iter().map(|p| package(s.display_name(p)).0);
-            (user, names.collect())
+            (user, (target, names.collect()))
         })
-        .collect()
+        .collect();
+    let made = Made::new(s);
+    move |user: &str, name: &str| {
+        names
+            .get(user)
+            .is_some_and(|(env, n)| n.contains(name) || made.holds(*env, name))
+    }
+}
+
+/// What environments were made from, read only for one asked about a
+/// package it doesn't refer to, and then once.
+struct Made<'a> {
+    s: &'a Snapshot,
+    read: std::cell::RefCell<BTreeMap<u32, Option<BTreeSet<String>>>>,
+}
+
+impl<'a> Made<'a> {
+    fn new(s: &'a Snapshot) -> Self {
+        Made {
+            s,
+            read: Default::default(),
+        }
+    }
+
+    fn holds(&self, env: u32, name: &str) -> bool {
+        let mut read = self.read.borrow_mut();
+        let made = read.entry(env).or_insert_with(|| made_from(self.s, env));
+        made.as_ref().is_some_and(|m| m.contains(name))
+    }
+}
+
+/// The packages an environment was made from, by name, as its recipe names
+/// them. One that puts nothing in it isn't among what it refers to: cacert,
+/// whose files are all in /etc, or one whose only files are in folders the
+/// environment doesn't link. `None` when its recipe isn't on this machine
+/// (a system built on another).
+fn made_from(s: &Snapshot, env: u32) -> Option<BTreeSet<String>> {
+    let drv = crate::build::recipe(s, env)?;
+    names_made(&std::fs::read_to_string(s.full_path(drv)).ok()?)
+}
+
+/// The packages a recipe's text names, by name.
+fn names_made(recipe: &str) -> Option<BTreeSet<String>> {
+    let paths = crate::cost::recipe_names(recipe)?;
+    let set = among(paths.iter());
+    Some(paths.iter().map(|p| package_among(p, &set)).collect())
 }
 
 /// What your config gives users that they don't have: `has(user, name)`
@@ -1481,7 +1520,10 @@ pub fn places(l: &Loaded, origins: Option<&Origins>) -> Vec<Place> {
             match origins {
                 None => add(Kind::System, SYSTEM.into(), None, all),
                 Some(o) => {
-                    for (kind, title, items) in split(all, o, o.gives_system_path(l)) {
+                    let made = Made::new(s);
+                    let env = crate::history::environment(s, place.target);
+                    let made = |name: &str| env.is_some_and(|e| made.holds(e, name));
+                    for (kind, title, items) in split(all, o, o.gives_system_path(l), made) {
                         add(kind, title.into(), None, items);
                     }
                 }
@@ -1509,7 +1551,7 @@ pub fn places(l: &Loaded, origins: Option<&Origins>) -> Vec<Place> {
         .collect();
     let mut wanted = Vec::new();
     if let Some(o) = origins {
-        wanted = by_user(&mut users, o);
+        wanted = by_user(&mut users, o, users_hold(l));
     }
     for (user, items) in users {
         let me = l.ctx.user.as_deref() == Some(user.as_str());
@@ -1554,7 +1596,11 @@ const NOT_APPLIED: &str = "in your config, not applied yet";
 /// they don't have yet. Each user's own packages are what tell: they aren't
 /// in `system-path`, so a running system's can be the config's while a
 /// user's aren't.
-fn by_user(users: &mut [(String, Vec<Item>)], o: &Origins) -> Vec<Item> {
+fn by_user(
+    users: &mut [(String, Vec<Item>)],
+    o: &Origins,
+    hold: impl Fn(&str, &str) -> bool,
+) -> Vec<Item> {
     for (user, items) in users.iter_mut() {
         let theirs = o.users.get(user.as_str());
         for i in items.iter_mut() {
@@ -1563,7 +1609,7 @@ fn by_user(users: &mut [(String, Vec<Item>)], o: &Origins) -> Vec<Item> {
     }
     let has = |user: &str, name: &str| {
         let here = users.iter().find(|(u, _)| u == user);
-        here.is_some_and(|(_, items)| items.iter().any(|i| i.name == name))
+        here.is_some_and(|(_, items)| items.iter().any(|i| i.name == name)) || hold(user, name)
     };
     let wanted = not_given(o, has);
     wanted
@@ -1589,13 +1635,18 @@ impl Item {
 }
 
 /// The system's packages by who asked for them.
-fn split(all: Vec<Item>, o: &Origins, applied: bool) -> Vec<(Kind, &'static str, Vec<Item>)> {
+fn split(
+    all: Vec<Item>,
+    o: &Origins,
+    applied: bool,
+    made: impl Fn(&str) -> bool,
+) -> Vec<(Kind, &'static str, Vec<Item>)> {
     let mut by: BTreeMap<Kind, Vec<Item>> = BTreeMap::new();
     if !applied {
         let here: BTreeSet<&str> = all.iter().map(|i| i.name.as_str()).collect();
         for (name, origin) in &o.by {
             let yours = matches!(origin, Origin::Listed { .. } | Origin::Switch { .. });
-            if yours && !here.contains(name.as_str()) {
+            if yours && !here.contains(name.as_str()) && !made(name) {
                 let wanted = Item::wanted(name, origin);
                 by.entry(Kind::NotApplied).or_default().push(wanted);
             }
@@ -2376,7 +2427,7 @@ mod tests {
             wraps: None,
         };
         let mut users = vec![("me".to_string(), vec![item("btop"), item("other")])];
-        let wanted = by_user(&mut users, &o);
+        let wanted = by_user(&mut users, &o, |_, _| false);
         let names: Vec<_> = wanted.iter().map(|i| i.name.as_str()).collect();
         assert_eq!(names, ["hyfetch"]);
         assert_eq!(wanted[0].origin.as_ref().unwrap().short(), "hosts/me.nix");
@@ -2385,7 +2436,10 @@ mod tests {
         assert_eq!(users[0].1[1].origin, None);
         // Given all of it, nothing is missing.
         users[0].1.push(item("hyfetch"));
-        assert!(by_user(&mut users, &o).is_empty());
+        assert!(by_user(&mut users, &o, |_, _| false).is_empty());
+        // Or made from it, though it links nothing.
+        users[0].1.pop();
+        assert!(by_user(&mut users, &o, |u, n| (u, n) == ("me", "hyfetch")).is_empty());
     }
 
     #[test]
@@ -2397,9 +2451,46 @@ mod tests {
             let names = names.iter().map(|n| n.to_string()).collect();
             BTreeMap::from([("me".to_string(), names)])
         };
-        assert!(!o.users_have_theirs(&have(&["btop"])));
-        assert!(!o.users_have_theirs(&BTreeMap::new()));
-        assert!(o.users_have_theirs(&have(&["btop", "hyfetch", "other"])));
+        let given = |have: BTreeMap<String, BTreeSet<String>>| {
+            not_given(&o, |u, n| have.get(u).is_some_and(|h| h.contains(n))).is_empty()
+        };
+        assert!(!given(have(&["btop"])));
+        assert!(!given(BTreeMap::new()));
+        assert!(given(have(&["btop", "hyfetch", "other"])));
+    }
+
+    /// An environment is made from more than it refers to: cacert puts its
+    /// files only in /etc, which a system's packages don't link, so its
+    /// recipe is what names it (as built in the VM: the system's packages
+    /// with cacert and hello refer to hello alone).
+    #[test]
+    fn what_links_nothing_is_still_what_it_was_made_from() {
+        let p = |c: char, n: &str| format!("/nix/store/{}-{n}", c.to_string().repeat(32));
+        let (out, cacert, hello) = (
+            p('o', "system-path"),
+            p('c', "nss-cacert-3.123"),
+            p('h', "hello-2.12.2"),
+        );
+        let man = p('m', "hello-2.12.2-man");
+        let pkgs = format!(
+            r#"[{{\"paths\":[\"{cacert}\"],\"priority\":5}},{{\"paths\":[\"{hello}\",\"{man}\"],\"priority\":5}}]"#
+        );
+        let drv = format!(
+            r#"Derive([("out","{out}","","")],[],[],"x86_64-linux","/bin/sh",[],[("out","{out}"),("pkgs","{pkgs}")])"#
+        );
+        let made = names_made(&drv).unwrap();
+        assert!(made.contains("nss-cacert"), "{made:?}");
+        assert!(made.contains("hello"), "{made:?}");
+        // The system's packages, not applied: what the recipe names isn't
+        // missing.
+        let o = evaluated().origins();
+        let v = split(vec![], &o, false, |n| n == "ripgrep");
+        let missing = v.iter().filter(|g| g.0 == Kind::NotApplied);
+        let missing: Vec<&str> = missing
+            .flat_map(|g| g.2.iter().map(|i| i.name.as_str()))
+            .collect();
+        assert!(!missing.contains(&"ripgrep"), "{missing:?}");
+        assert!(missing.contains(&"tree"), "{missing:?}");
     }
 
     #[test]
@@ -2443,13 +2534,13 @@ mod tests {
                 .collect()
         };
         // Applied: what can't be traced came along with the rest.
-        let v = split(here(), &o, true);
+        let v = split(here(), &o, true, |_| false);
         assert_eq!(names(&v, Kind::Config), ["jq", "firefox"]);
         assert_eq!(names(&v, Kind::Nixos), ["nano", "stray"]);
         assert_eq!(names(&v, Kind::Modules), ["sops"]);
         assert!(names(&v, Kind::NotApplied).is_empty());
         // Not applied: what's missing, and what's left over.
-        let v = split(here(), &o, false);
+        let v = split(here(), &o, false, |_| false);
         assert_eq!(names(&v, Kind::NotApplied), ["inline", "ripgrep", "tree"]);
         assert_eq!(names(&v, Kind::Gone), ["stray"]);
         // Nothing is lost or counted twice.

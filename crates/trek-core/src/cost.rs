@@ -470,6 +470,12 @@ fn recipe(text: &str) -> Option<Recipe> {
     Some(Recipe { outputs, names })
 }
 
+/// The store paths a recipe's text names but for the tools that build it
+/// and the sources it's made from: what it holds.
+pub(crate) fn recipe_names(text: &str) -> Option<BTreeSet<String>> {
+    Some(recipe(text)?.names)
+}
+
 /// The store paths `text` names, as `/nix/store/<hash>-<name>`.
 fn store_paths(text: &str, out: &mut BTreeSet<String>) {
     let mut rest = text;
