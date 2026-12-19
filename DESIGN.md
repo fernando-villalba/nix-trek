@@ -969,8 +969,15 @@ nothing).
   here with nothing like it running has no size until it's built, so the
   line says "not counting some of what's built here" (`unsized_built`:
   mostly small files NixOS writes, so no count, which would alarm; but
-  from a channel, nixpkgs' own source, 226 MiB). Measured by building an
-  unstable system in the VM: it grows 954 MiB after a cleanup, and this
+  from a channel, nixpkgs' own source, 226 MiB). A download none of the
+  caches gave a size for (one that needs a login, a cache that timed out)
+  can be anything, so the line says how many ("not counting 2 downloads
+  no cache gave a size for", `unsized_fetched`), and "after cleanup" is
+  then Nix's download total, less what goes, not a guess of 0. Booted
+  into a specialisation, the new system is compared with the whole one
+  it's part of: a rebuild replaces all of it, specialisations and all,
+  and against the specialisation alone the rest would all look new.
+  Measured by building an unstable system in the VM: it grows 954 MiB after a cleanup, and this
   says 824 MiB (the way it replaced said 1.3 GiB); the system itself
   grows 129 MiB, which this says is −8 MiB (the old way: −43 MiB), not
   counting that source.

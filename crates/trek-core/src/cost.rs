@@ -193,8 +193,12 @@ pub fn cost(
     }
     (c.dependencies, c.rebuilt_names) = arriving(here, &plan);
     let made_whole = preview.and_then(|p| whole(here, &plan, p));
-    // The new system known whole: what stays, path by path.
-    if let (Some((_, exact)), true) = (&made_whole, target.kind != Kind::Rebuild) {
+    // The new system known whole: what stays, path by path. Not with a
+    // download of no size: Nix's own total, less what goes, is nearer.
+    let sized = made_whole
+        .as_ref()
+        .is_some_and(|(p, _)| p.unsized_fetched.is_empty());
+    if let (Some((_, exact)), true) = (&made_whole, target.kind != Kind::Rebuild && sized) {
         c.after_cleanup_bytes = Some(exact.added.saturating_sub(exact.freed));
         c.old_kept_bytes = exact.kept;
         c.old_kept_by = exact.kept_by.clone();
@@ -219,10 +223,7 @@ fn whole(
     plan: &Plan,
     preview: &crate::update::Preview,
 ) -> Option<(crate::update::Preview, Old)> {
-    use crate::store::{RawPath, Snapshot};
-    use std::collections::{BTreeMap, VecDeque};
-    let s = &here.snapshot;
-    let running = s.lookup(here.system.current_system.as_deref()?)?;
+    use std::collections::BTreeMap;
     let base = |p: &str| base_name_of(p).to_string();
     // What would be built: each output, and what its recipe names.
     let mut built: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -246,7 +247,25 @@ fn whole(
         }
     }
     let top = new_system(&systems, &built)?;
-    let fetched = cached(&plan.fetched);
+    whole_with(here, preview, &built, &top, &cached(&plan.fetched))
+}
+
+/// [`whole`], with what the caches said of what would be downloaded
+/// (`fetched`).
+fn whole_with(
+    here: &Loaded,
+    preview: &crate::update::Preview,
+    built: &std::collections::BTreeMap<String, Vec<String>>,
+    top: &str,
+    fetched: &std::collections::BTreeMap<String, (u64, Vec<String>)>,
+) -> Option<(crate::update::Preview, Old)> {
+    use crate::store::{RawPath, Snapshot};
+    use std::collections::{BTreeMap, VecDeque};
+    let s = &here.snapshot;
+    // The new system comes whole, its specialisations in it: so does the
+    // one it's compared with.
+    let now = crate::installed::running_whole(here.system.current_system.as_deref()?);
+    let running = s.lookup(&now)?;
     let mut raw: Vec<RawPath> = Vec::new();
     let mut seen: BTreeSet<String> = BTreeSet::new();
     let mut marks = crate::graph::Marks::new(s.len());
@@ -281,7 +300,8 @@ fn whole(
     });
     let guess = |b: &str| like.get(&unversioned(name_of(b))).copied();
     let mut no_size: Vec<String> = Vec::new();
-    let mut queue = VecDeque::from([top.clone()]);
+    let mut unsized_fetched: Vec<String> = Vec::new();
+    let mut queue = VecDeque::from([top.to_string()]);
     while let Some(b) = queue.pop_front() {
         if seen.contains(&b) {
             continue;
@@ -299,7 +319,12 @@ fn whole(
                 }
                 (size.unwrap_or(0), r.clone())
             }
-            (None, None) => (0, vec![]),
+            // A download no cache answered for: its size and what it needs
+            // are unknown.
+            (None, None) => {
+                unsized_fetched.push(printable(name_of(&b)));
+                (0, vec![])
+            }
         };
         seen.insert(b.clone());
         queue.extend(refs.iter().filter(|r| !seen.contains(*r)).cloned());
@@ -313,11 +338,13 @@ fn whole(
         });
     }
     let mini = Snapshot::from_raw(raw, &[]);
-    let (old, new) = (mini.lookup(s.base_name(running))?, mini.lookup(&top)?);
+    let (old, new) = (mini.lookup(s.base_name(running))?, mini.lookup(top)?);
     let mut p = preview.clone();
     crate::compare::dependencies(&mini, old, new, &mut p);
     no_size.sort();
     p.unsized_built = no_size;
+    unsized_fetched.sort();
+    p.unsized_fetched = unsized_fetched;
     Some((p, stays(here, &mini, old, new)))
 }
 
@@ -576,16 +603,15 @@ fn cached(paths: &[String]) -> std::collections::BTreeMap<String, (u64, Vec<Stri
     out
 }
 
-/// What would arrive, by package, against what the running system has.
+/// What would arrive, by package, against what the running system has,
+/// whole (a specialisation's system, all of it).
 fn arriving(here: &Loaded, plan: &Plan) -> (Vec<crate::update::Change>, Vec<String>) {
     use std::collections::BTreeMap;
     let s = &here.snapshot;
     let mut now: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    let running = here
-        .system
-        .current_system
-        .as_deref()
-        .and_then(|p| s.lookup(p));
+    let running = (here.system.current_system.as_deref())
+        .map(crate::installed::running_whole)
+        .and_then(|p| s.lookup(&p));
     if let Some(t) = running {
         let mut paths = Vec::new();
         crate::graph::Marks::new(s.len()).reach(&s.refs, &[t], |v| paths.push(v));
@@ -1046,6 +1072,28 @@ mod tests {
         let out = stays(&l, &mini, at("nixos-system-2"), at("nixos-system-3"));
         assert_eq!((out.freed, out.kept), (10_000, 260_000_000));
         assert_eq!(out.kept_by, [Category::BuildResults]);
+    }
+
+    /// A download none of the caches answered for is named, not taken
+    /// for nothing: what it takes and what it needs are unknown.
+    #[test]
+    fn a_download_no_cache_sized_is_named() {
+        let l = crate::fixture::loaded();
+        let p = |c: char, n: &str| format!("{}-{n}", c.to_string().repeat(32));
+        let (top, tex) = (p('z', "nixos-system-3"), p('x', "texlive-2025"));
+        let built = std::collections::BTreeMap::from([(
+            top.clone(),
+            vec![p('g', "glibc-2.40"), tex.clone()],
+        )]);
+        let preview = crate::update::Preview::default();
+        let cached = std::collections::BTreeMap::new();
+        let (made, _) = whole_with(&l, &preview, &built, &top, &cached).unwrap();
+        assert_eq!(made.unsized_fetched, ["texlive-2025"]);
+        assert!(made.size_leaves_out().unwrap().contains("a download"));
+        // Answered for, it's sized.
+        let cached = std::collections::BTreeMap::from([(tex, (5_000, vec![]))]);
+        let (made, _) = whole_with(&l, &preview, &built, &top, &cached).unwrap();
+        assert!(made.unsized_fetched.is_empty());
     }
 
     #[test]

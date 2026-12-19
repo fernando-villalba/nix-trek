@@ -667,6 +667,14 @@ none, until it is built. Those it has none for are `unsized_built`, by
 name (an update from a channel builds nixpkgs' own source, 200 MiB and
 more); piped, a line of kind `unsized_built` each. The text says
 "size with all it needs: …, not counting some of what's built here".
+What would be downloaded that none of the caches gave a size for counts
+0, and nothing it needs is counted: those are `unsized_fetched`, by name;
+piped, a line of kind `unsized_fetched` each; the text says how many
+("not counting 2 downloads no cache gave a size for"), and
+`cost.after_cleanup_bytes` is then Nix's own total, less what goes. The
+new system is compared with the whole one running: booted into a
+specialisation, with the system it is part of, all its specialisations
+in it, as the new one has them.
 Piped, every change line ends with the two sizes, and a last line of kind
 `closure_bytes` has the totals before and after in the second and third
 columns.

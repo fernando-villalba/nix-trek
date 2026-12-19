@@ -964,6 +964,9 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
             for n in &preview.unsized_built {
                 let _ = writeln!(o, "{}\t\t\tunsized_built", one_line(n));
             }
+            for n in &preview.unsized_fetched {
+                let _ = writeln!(o, "{}\t\t\tunsized_fetched", one_line(n));
+            }
         }
         // Last: the channel, when only the version said it (stderr says
         // why).

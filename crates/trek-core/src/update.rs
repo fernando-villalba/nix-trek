@@ -288,6 +288,11 @@ pub struct Preview {
     /// nixpkgs' own source, 200 MiB and more).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub unsized_built: Vec<String>,
+    /// What would be downloaded that none of the caches asked gave a size
+    /// for, by name: `closure_bytes_after` counts it 0, and nothing it
+    /// needs.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unsized_fetched: Vec<String>,
     /// For a flake updated: the inputs that would move, by name.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub inputs: Vec<Moved>,
@@ -455,10 +460,22 @@ impl Preview {
         })
     }
 
-    /// What the size leaves out, when it does. Mostly small files NixOS
-    /// writes, so no count: it would alarm.
-    pub fn size_leaves_out(&self) -> Option<&'static str> {
-        (!self.unsized_built.is_empty()).then_some("not counting some of what's built here")
+    /// What the size leaves out, when it does. What's built here is mostly
+    /// small files NixOS writes, so no count: it would alarm. A download
+    /// can be anything, so how many.
+    pub fn size_leaves_out(&self) -> Option<String> {
+        let built = "some of what's built here";
+        let fetched = match self.unsized_fetched.len() {
+            0 => None,
+            1 => Some("a download no cache gave a size for".to_string()),
+            n => Some(format!("{n} downloads no cache gave a size for")),
+        };
+        match (self.unsized_built.is_empty(), fetched) {
+            (true, None) => None,
+            (false, None) => Some(format!("not counting {built}")),
+            (true, Some(f)) => Some(format!("not counting {f}")),
+            (false, Some(f)) => Some(format!("not counting {f}, nor {built}")),
+        }
     }
 
     /// How to say that the config wouldn't build, as a heading over
@@ -1902,6 +1919,22 @@ mod tests {
         let s = p.size_value().unwrap();
         assert!(
             s.ends_with(", not counting some of what's built here"),
+            "{s}"
+        );
+        // A download no cache sized is counted, being anything at all.
+        p.unsized_fetched = vec!["texlive-2025".into(), "cuda-12".into()];
+        let s = p.size_value().unwrap();
+        assert!(
+            s.ends_with(
+                ", not counting 2 downloads no cache gave a size for, nor some of what's built here"
+            ),
+            "{s}"
+        );
+        p.unsized_built.clear();
+        p.unsized_fetched.pop();
+        let s = p.size_value().unwrap();
+        assert!(
+            s.ends_with(", not counting a download no cache gave a size for"),
             "{s}"
         );
     }

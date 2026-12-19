@@ -1046,11 +1046,34 @@ fn not_in_git(dir: &str, rel: &str) -> Option<Unknown> {
 /// The specialisation of the system's current generation that is running
 /// now, if one is: what a config gives is then compared with that.
 pub(crate) fn running_specialisation() -> Option<String> {
-    let running = std::fs::canonicalize("/run/current-system").ok()?;
-    let all = std::fs::read_dir("/nix/var/nix/profiles/system/specialisation").ok()?;
+    specialisation_of(
+        Path::new("/run/current-system"),
+        Path::new("/nix/var/nix/profiles/system"),
+    )
+}
+
+fn specialisation_of(running: &Path, system: &Path) -> Option<String> {
+    let running = std::fs::canonicalize(running).ok()?;
+    let all = std::fs::read_dir(system.join("specialisation")).ok()?;
     let is = |e: &std::fs::DirEntry| std::fs::canonicalize(e.path()).is_ok_and(|p| p == running);
     let e = all.flatten().find(is)?;
     Some(e.file_name().to_string_lossy().into_owned())
+}
+
+/// The whole system running now: in a specialisation, the system it is
+/// one of, which a rebuild replaces with all its specialisations.
+pub(crate) fn running_whole(running: &str) -> String {
+    whole_of(
+        Path::new(running),
+        Path::new("/nix/var/nix/profiles/system"),
+    )
+    .unwrap_or_else(|| running.to_string())
+}
+
+fn whole_of(running: &Path, system: &Path) -> Option<String> {
+    specialisation_of(running, system)?;
+    let whole = std::fs::canonicalize(system).ok()?;
+    Some(whole.to_string_lossy().into_owned())
 }
 
 /// The `system-path` (all its packages) of the running system.
@@ -1998,6 +2021,28 @@ mod tests {
         by_name(&mut items);
         let names: Vec<&str> = items.iter().map(|i| i.name.as_str()).collect();
         assert_eq!(names, ["acl", "ark", "R", "rsync"]);
+    }
+
+    /// Running a specialisation, the whole system is the one it's in, as
+    /// the system profile has it; running the system itself, that.
+    #[test]
+    fn a_specialisation_is_one_part_of_the_whole_system() {
+        let d = crate::fixture::scratch("whole");
+        let _ = std::fs::remove_dir_all(&d);
+        let (top, gaming) = (d.join("nixos-system-pc"), d.join("nixos-system-pc-gaming"));
+        std::fs::create_dir_all(top.join("specialisation")).unwrap();
+        std::fs::create_dir_all(&gaming).unwrap();
+        std::os::unix::fs::symlink(&gaming, top.join("specialisation/gaming")).unwrap();
+        let profile = d.join("system");
+        std::os::unix::fs::symlink(&top, &profile).unwrap();
+        let whole = |running: &Path| super::whole_of(running, &profile);
+        let top = std::fs::canonicalize(&top).unwrap();
+        assert_eq!(whole(&gaming), Some(top.to_string_lossy().into_owned()));
+        assert_eq!(
+            super::specialisation_of(&gaming, &profile).as_deref(),
+            Some("gaming")
+        );
+        assert_eq!(whole(&top), None);
     }
 
     #[test]
