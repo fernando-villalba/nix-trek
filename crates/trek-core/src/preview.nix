@@ -211,7 +211,9 @@ let
           else
             names packages
         ) (builtins.attrValues config.users.users)
-        ++ attempt [ ] (
+        # Not tried: a package that fails here fails the rebuild too, so it
+        # is said, as one in systemPackages is.
+        ++ (
           if config.home-manager.useUserPackages or false then
             builtins.concatMap (
               h:
