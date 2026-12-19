@@ -48,8 +48,12 @@ in `trek-core`.
 
   Keep the test itself in place while the fix is out. Don't use
   `git stash` or `git apply` for this: with several files one half can
-  fail to come back, silently. A test whose fixture already happened to be
-  in the right order or size passes either way and proves nothing.
+  fail to come back, silently (`stash --keep-index` then `pop` put a staged
+  hunk back twice, and a test defined twice went out). To split one file
+  into commits, `git apply --cached` a patch of its hunks, and run the
+  tests on the last commit as committed before pushing. A test whose
+  fixture already happened to be in the right order or size passes either
+  way and proves nothing.
 - Engine logic: a unit test in the module. JSON: the contract test in
   `report.rs` (`has(&v, &[...])`). CLI: `cli.rs` tests, text and piped. App:
   render tests in `crates/nix-trek/src/tui/tests.rs` (`render(&mut a, w, h)`).
