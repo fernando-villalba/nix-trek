@@ -673,21 +673,25 @@ fn menu_owed() -> bool {
     menu_notes().iter().any(|n| owed(n))
 }
 
+/// The files GRUB's and systemd-boot's installers write last, renamed into
+/// place once the rest of the menu is: anything else in their folders
+/// changes without a menu being written (a half-written `grub.cfg.tmp` left
+/// by a full /boot, systemd's boot counting renaming an entry).
+const MENUS: [&str; 2] = ["/boot/grub/grub.cfg", "/boot/loader/loader.conf"];
+
 /// Whether to say the menu may list deleted generations: it is owed, and
-/// no menu has been written since the note was (a rebuild, say). Going by
-/// when the folders the menu is written to last changed, where they can
-/// be looked at; where none can, it's still owed.
+/// no menu has been written since the note was (a rebuild, say), where
+/// that can be looked at; where it can't, it's still owed.
 pub fn menu_shown_behind() -> bool {
-    if !menu_owed() {
-        return false;
-    }
+    menu_owed() && !written_since(&menu_notes(), &MENUS.map(Path::new))
+}
+
+/// Whether one of `menus` was written after the latest of `notes`.
+fn written_since(notes: &[PathBuf], menus: &[&Path]) -> bool {
     let when = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
-    let noted = menu_notes().iter().filter_map(|n| when(n)).max();
-    let menu = ["/boot/grub", "/boot/loader/entries"]
-        .iter()
-        .filter_map(|d| when(Path::new(d)))
-        .max();
-    !matches!((noted, menu), (Some(n), Some(m)) if m > n)
+    let noted = notes.iter().filter_map(|n| when(n)).max();
+    let menu = menus.iter().filter_map(|m| when(m)).max();
+    matches!((noted, menu), (Some(n), Some(m)) if m > n)
 }
 
 /// The note holds the generations a cleanup was about to delete, written
@@ -731,20 +735,24 @@ fn menu_caught_up(notes: &Path) {
     }
 }
 
-/// What writes the boot menu, and, with GRUB, whether a specialisation
-/// that may be the default would stop being it. A specialisation's own
-/// `switch-to-configuration boot` makes it GRUB's default (as `nixos-rebuild
+/// What writes the boot menu, and whether a specialisation that may be the
+/// default would stop being it. A specialisation's own
+/// `switch-to-configuration boot` makes it the default (as `nixos-rebuild
 /// boot --specialisation` does), the system's makes the plain one the
-/// default: so the one the menu starts now writes it again. Which that is
-/// only the menu says; when it can't be read (/boot/grub is root's alone),
-/// there's no telling from what runs, so the system's writes it, and the
-/// question says so. systemd-boot's default doesn't depend on who writes.
+/// default: with GRUB, and with systemd-boot since NixOS 26.11 (before,
+/// its default was always a plain generation). So the one the menu starts
+/// now writes it again. Which that is only the menu says; when it can't be
+/// read (/boot is often root's alone), there's no telling from what runs,
+/// so the system's writes it, and the question says so.
 fn menu_switch() -> (String, bool) {
-    let grub = std::fs::read("/run/current-system/bin/switch-to-configuration")
-        .is_ok_and(|s| String::from_utf8_lossy(&s).contains("install-grub"));
+    let switch = std::fs::read("/run/current-system/bin/switch-to-configuration");
+    let switch = switch.map(|s| String::from_utf8_lossy(&s).into_owned());
+    let switch = switch.as_deref().unwrap_or_default();
+    let grub = switch.contains("install-grub");
+    let systemd_boot = switch.contains("install-systemd-boot");
     let dir = std::fs::read_dir(format!("{SYSTEM}/specialisation"));
     let specs: Vec<(String, String)> = match dir {
-        Ok(dir) if grub => dir
+        Ok(dir) if grub || systemd_boot => dir
             .flatten()
             .filter_map(|e| {
                 let to = std::fs::canonicalize(e.path()).ok()?;
@@ -757,8 +765,22 @@ fn menu_switch() -> (String, bool) {
     if specs.is_empty() {
         return (SWITCH.into(), false);
     }
-    let menu = std::fs::read_to_string("/boot/grub/grub.cfg").ok();
-    match default_specialisation(menu.as_deref(), &specs) {
+    let default = match grub {
+        true => default_specialisation(
+            std::fs::read_to_string("/boot/grub/grub.cfg")
+                .ok()
+                .as_deref(),
+            &specs,
+        ),
+        false => entry_specialisation(
+            std::fs::read_to_string("/boot/loader/loader.conf")
+                .ok()
+                .as_deref(),
+            |id| default_entry(Path::new("/boot/loader/entries"), id),
+            &specs,
+        ),
+    };
+    match default {
         Some(Some(name)) => (
             format!("{SYSTEM}/specialisation/{name}/bin/switch-to-configuration"),
             false,
@@ -800,6 +822,63 @@ fn default_specialisation(
             .find(|(_, to)| to == path)
             .map(|(n, _)| n.clone()),
     )
+}
+
+/// systemd-boot's default entry, from `loader.conf`: the one `preferred`
+/// names (boot counting keeps `default` a pattern then), else `default`.
+/// `entry` reads an entry by that name. As `default_specialisation`: `None`
+/// when there's no telling (unreadable, or a pattern), else the
+/// specialisation of `specs` whose system the entry starts, if one is.
+fn entry_specialisation(
+    conf: Option<&str>,
+    entry: impl Fn(&str) -> Option<String>,
+    specs: &[(String, String)],
+) -> Option<Option<String>> {
+    let value = |key: &str| {
+        conf?.lines().find_map(|l| {
+            let (k, v) = l.trim().split_once(char::is_whitespace)?;
+            (k == key).then(|| v.trim())
+        })
+    };
+    let id = value("preferred").or_else(|| value("default"))?;
+    if id.contains(['*', '?', '[']) {
+        return None;
+    }
+    let text = entry(id)?;
+    let options = text
+        .lines()
+        .filter(|l| l.trim_start().starts_with("options"));
+    let init = options
+        .flat_map(str::split_whitespace)
+        .find_map(|w| w.strip_prefix("init="))?;
+    let path = init.strip_suffix("/init").unwrap_or(init);
+    Some(
+        specs
+            .iter()
+            .find(|(_, to)| to == path)
+            .map(|(n, _)| n.clone()),
+    )
+}
+
+/// The entry `id` (`nixos-….conf`) in `dir`, where boot counting may have
+/// added its tries to the name: `nixos-…+3-0.conf`.
+fn default_entry(dir: &Path, id: &str) -> Option<String> {
+    let stem = id.strip_suffix(".conf")?;
+    let named = |n: &str| {
+        let Some(rest) = n.strip_prefix(stem).and_then(|r| r.strip_suffix(".conf")) else {
+            return false;
+        };
+        let tries = |t: &str| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
+        match rest.strip_prefix('+') {
+            None => rest.is_empty(),
+            Some(c) => c.split('-').count() <= 2 && c.split('-').all(tries),
+        }
+    };
+    let found = std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .find(|e| named(&e.file_name().to_string_lossy()))?;
+    std::fs::read_to_string(found.path()).ok()
 }
 
 /// A boot menu that couldn't be written for want of room in /boot: with
@@ -981,7 +1060,7 @@ fn plan_full(
         let what = match (specialisation_of(&switch), unsure) {
             (Some(name), _) => format!("{what}, keeping specialisation {name} the default"),
             (None, true) => format!(
-                "{what}; GRUB then starts the plain system by default, even if a \
+                "{what}; the menu then starts the plain system by default, even if a \
                  specialisation was"
             ),
             (None, false) => what.to_string(),
@@ -1084,7 +1163,20 @@ impl Job {
             // and that Nix is deleting, which it may not finish.
             let write = may_write_notes();
             if let Some(d) = menu.filter(|_| write && step.deletes_from(SYSTEM)) {
-                let _ = add_to(&d.join(MENU_NOTE), &step.links());
+                // Without it, a cleanup stopped before the menu is written
+                // leaves it listing generations that don't start, unsaid.
+                let note = d.join(MENU_NOTE);
+                if let Err(e) = add_to(&note, &step.links()) {
+                    return Err(fail(
+                        false,
+                        format!(
+                            "Couldn't write {} ({e}), which tells the next cleanup to bring \
+                             the boot menu up to date if this one stops first. No system \
+                             generation was deleted.",
+                            note.display()
+                        ),
+                    ));
+                }
             }
             if let Some(d) = collect.filter(|_| write) {
                 let _ = add_to(&d.join(COLLECTING), &[]);
@@ -2048,6 +2140,30 @@ mod tests {
         assert!(std::fs::read_to_string(&note).unwrap().contains(&gone));
         Job::default().run(&plan("true"), Sudo::No).unwrap();
         assert!(!note.exists());
+        // Where the note can't be written, no system generation goes:
+        // here its folder is a file.
+        std::fs::write(dir.join("file"), "").unwrap();
+        // A script standing in for nix-env, which says if it ran.
+        let (ran, script) = (dir.join("ran"), dir.join("delete.sh"));
+        std::fs::write(&script, format!("touch {}", ran.display())).unwrap();
+        let script = script.to_string_lossy().into_owned();
+        let delete = Step {
+            argv: ["sh", &script, SYSTEM, "--delete-generations", "9999"]
+                .map(String::from)
+                .to_vec(),
+            ..delete
+        };
+        let unnoted = Plan {
+            steps: vec![delete, sh(StepKind::BootMenu, "true")],
+            notes: Some(dir.join("file")),
+            ..Plan::default()
+        };
+        let f = Job::default().run(&unnoted, Sudo::No).unwrap_err();
+        assert!(
+            f.message.contains("No system generation was deleted"),
+            "{f:?}"
+        );
+        assert!(!ran.exists());
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -2302,11 +2418,11 @@ impl Loss {
 }
 
 /// Each generation's packages and setup, read once: the cleanup asks again
-/// at every tick.
+/// at every tick. By store path, which outlives a reading, as its ids don't.
 #[derive(Default)]
 pub struct Losses {
-    packages: std::cell::RefCell<HashMap<u32, std::rc::Rc<crate::history::Packages>>>,
-    setups: std::cell::RefCell<HashMap<u32, std::rc::Rc<BTreeMap<String, String>>>>,
+    packages: std::cell::RefCell<HashMap<String, std::rc::Rc<crate::history::Packages>>>,
+    setups: std::cell::RefCell<HashMap<String, std::rc::Rc<BTreeMap<String, String>>>>,
 }
 
 impl Losses {
@@ -2327,19 +2443,18 @@ impl Losses {
         let packages = |i: usize| {
             let t = target(i);
             let mut c = self.packages.borrow_mut();
-            c.entry(t)
+            c.entry(l.snapshot.full_path(t))
                 .or_insert_with(|| {
                     std::rc::Rc::new(crate::history::packages_as(&l.snapshot, t, channels))
                 })
                 .clone()
         };
         let setup = |i: usize| {
-            let t = target(i);
+            let path = l.snapshot.full_path(target(i));
             let mut c = self.setups.borrow_mut();
-            c.entry(t)
-                .or_insert_with(|| {
-                    let path = l.snapshot.full_path(t);
-                    std::rc::Rc::new(crate::rebuild::setup(std::path::Path::new(&path)))
+            c.entry(path)
+                .or_insert_with_key(|path| {
+                    std::rc::Rc::new(crate::rebuild::setup(std::path::Path::new(path)))
                 })
                 .clone()
         };
@@ -2434,5 +2549,88 @@ mod lost_tests {
             let _ = specialisation_of(&menu);
             let _ = said_line(menu.as_bytes());
         }
+    }
+
+    /// What a generation loses is the same however many readings the
+    /// cache has seen: a reload renumbers the store's paths.
+    #[test]
+    fn losses_outlive_a_reading() {
+        use crate::fixture::*;
+        let l = with_old_generation();
+        let all = [read_again(&l), l];
+        let each = |losses: &Losses, l: &Loaded| -> Vec<Loss> {
+            let h = crate::history::history(l);
+            let mut out = Vec::new();
+            for p in &h {
+                for i in 0..p.generations.len() {
+                    out.push(losses.of(l, p, &[i], |_| false));
+                }
+            }
+            out
+        };
+        for a in &all {
+            for b in &all {
+                let seen = Losses::default();
+                each(&seen, a);
+                assert_eq!(each(&seen, b), each(&Losses::default(), b));
+            }
+        }
+    }
+
+    /// Only the menu file renamed into place says a menu was written:
+    /// not a file left half-written beside it, nor an entry renamed.
+    #[test]
+    fn only_a_menu_written_whole_catches_it_up() {
+        let dir = crate::fixture::scratch("menu-written");
+        std::fs::create_dir_all(&dir).unwrap();
+        let (note, menu) = (dir.join("note"), dir.join("grub.cfg"));
+        std::fs::write(&menu, "old").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(&note, "").unwrap();
+        let since = || written_since(std::slice::from_ref(&note), &[&menu]);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(dir.join("grub.cfg.tmp"), "half").unwrap();
+        assert!(!since());
+        let tmp = dir.join("grub.cfg.new");
+        std::fs::write(&tmp, "new").unwrap();
+        std::fs::rename(&tmp, &menu).unwrap();
+        assert!(since());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// systemd-boot's default, read from its entry: a specialisation's
+    /// own system, the plain one, or no telling.
+    #[test]
+    fn systemd_boots_default_is_read_from_its_entry() {
+        let spec = "/nix/store/x-nixos-system-gaming";
+        let specs = [("gaming".to_string(), spec.to_string())];
+        let entry = |init: &str| format!("title NixOS\nlinux /k\noptions init={init}/init quiet\n");
+        let of = |conf: &str, init: &str| {
+            let e = entry(init);
+            entry_specialisation(
+                Some(conf),
+                |id| (id == "nixos-abc.conf").then(|| e.clone()),
+                &specs,
+            )
+        };
+        let plain = "/nix/store/y-nixos-system-pc";
+        assert_eq!(
+            of("timeout 5\ndefault nixos-abc.conf\n", spec),
+            Some(Some("gaming".into()))
+        );
+        assert_eq!(of("default nixos-abc.conf", plain), Some(None));
+        // Boot counting: `preferred`, with `default` a pattern.
+        let counted = "preferred nixos-abc.conf\ndefault nixos-*\n";
+        assert_eq!(of(counted, spec), Some(Some("gaming".into())));
+        assert_eq!(of("default nixos-*", spec), None);
+        assert_eq!(entry_specialisation(None, |_| None, &specs), None);
+        // The entry's file, by its name with or without its tries.
+        let dir = crate::fixture::scratch("entries");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("nixos-abc+3-0.conf"), entry(spec)).unwrap();
+        std::fs::write(dir.join("nixos-abcd.conf"), entry(plain)).unwrap();
+        assert_eq!(default_entry(&dir, "nixos-abc.conf"), Some(entry(spec)));
+        assert_eq!(default_entry(&dir, "nixos-ab.conf"), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

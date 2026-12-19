@@ -368,6 +368,27 @@ pub fn with_a_lone_recipe() -> Loaded {
     build(paths, vec![], |_| false)
 }
 
+/// `l`'s store read again, its paths numbered backwards: what a reload
+/// after a gc does to every path's id, but nothing else.
+pub fn read_again(l: &Loaded) -> Loaded {
+    let s = &l.snapshot;
+    let raw = (0..s.len() as u32)
+        .rev()
+        .map(|v| RawPath {
+            came_from: s.came_from(v).clone(),
+            name: s.base_name(v).to_string(),
+            nar_size: s.nar_size[v as usize],
+            registration_time: s.registration_time[v as usize],
+            deriver: None,
+            references: (s.refs.succ(v).iter())
+                .map(|&r| s.base_name(r).to_string())
+                .collect(),
+        })
+        .collect();
+    let snap = Snapshot::from_raw(raw, &[]);
+    Loaded::from_parts(snap, l.roots.clone(), l.system.clone())
+}
+
 fn with_roots(more: Vec<Root>) -> Loaded {
     build(vec![], more, |_| false)
 }

@@ -1025,22 +1025,29 @@ nothing).
   write the menu from the generations there are). So:
   `/nix/var/nix/profiles/system/bin/switch-to-configuration boot`, which
   doesn't rebuild, so it can't apply half-finished edits to your config.
-  Skipped in a container, which has no menu. With GRUB:
+  Skipped in a container, which has no menu.
   - **It goes to disk before anything is deleted from the store.**
-    `install-grub.pl` renames its new menu into place without flushing it;
+    GRUB's `install-grub.pl` renames its new menu into place without flushing it;
     on a FAT /boot a power cut in the next ~30 s leaves the grub> prompt. A
     `sync` follows the step.
-  - **The default stays what it was.** A specialisation's own
-    `switch-to-configuration boot` makes it GRUB's default
-    (`nixos-rebuild boot --specialisation`), the system's makes the plain
-    one the default. So the menu is written by the one the first entry's
-    `init=` names in /boot/grub/grub.cfg (past the `${next_entry}` line
-    every menu has for `grub-reboot`), and the question says which it
-    keeps. /boot/grub is usually root's alone; then what runs can't tell
-    (picked once from the menu, or made the default, look the same), so
-    nothing is guessed: the system's writes it, and the question says GRUB
-    then starts the plain system by default. A menu a rebuild has written
-    since a cleanup failed isn't written again.
+  - **The default stays what it was** (with systemd-boot too, since NixOS
+    26.11; before, its default was always a plain generation). A
+    specialisation's own `switch-to-configuration boot` makes it the
+    default (`nixos-rebuild boot --specialisation`), the system's makes
+    the plain one the default. So the menu is written by the one the
+    default entry starts: the first entry's `init=` in /boot/grub/grub.cfg
+    (past the `${next_entry}` line every menu has for `grub-reboot`), or
+    the `init=` of the entry systemd-boot's loader.conf names (`preferred`
+    under boot counting, else `default`). The question says which it
+    keeps. /boot is often root's alone; then what runs can't tell (picked
+    once from the menu, or made the default, look the same), so nothing
+    is guessed: the system's writes it, and the question says the menu
+    then starts the plain system by default.
+  - **A menu a rebuild has written since a cleanup failed isn't written
+    again**, going by when grub.cfg or loader.conf was last renamed into
+    place: the files the installers write last. Their folders also change
+    when no menu was written (a `grub.cfg.tmp` a full /boot left, boot
+    counting renaming an entry).
   - **A full /boot names what to delete.** GRUB copies every generation's
     kernel before removing old ones, so after an update filled /boot the
     menu step fails every time. The failure, and Home's "nearly full"
@@ -1053,13 +1060,14 @@ nothing).
     traceback's frames.
   - While the menu may be behind, Home, the garbage card and the CLI say
     so: a gc by itself would leave entries that start nothing. Not once
-    the menu's folder has changed since (a rebuild wrote it).
+    a menu has been written since (a rebuild wrote it).
 - **Any failure stops it.** The menu comes before the store, so if it
   can't be written, what it lists still boots. Until it is, the next
   cleanup tries it first, even with nothing else to do, however the last
   one ended: `~/.cache/nix-trek/boot-menu-behind` lists the system's
   generations a cleanup is about to delete, and counts once any of them
-  has gone (not if you said no to sudo). Stopped while Nix is deleting, a
+  has gone (not if you said no to sudo). If it can't be written, no
+  system generation is deleted: nothing would remember the menu. Stopped while Nix is deleting, a
   path can be left half deleted: Nix drops it from its database before its
   files, so nothing can see it after. So `~/.cache/nix-trek/collecting` is
   there from the start of that step to its end, and while it is, a cleanup
