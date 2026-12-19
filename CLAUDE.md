@@ -31,6 +31,8 @@ task, every time, rather than working from memory:
   refactor): lanes by files, a judge per wave, merging commit by commit.
 - `record-demo`: the README's GIF, the video with its song, the social
   preview.
+- `cut-a-release`: the changelog, the version and a doc audit, then
+  `scripts/release.sh` tags locally; pushing is the user's word.
 
 Improve them as you go: when a skill led you wrong, left something out, or
 a better way turned up, fix the skill (and its scripts) in the same piece
