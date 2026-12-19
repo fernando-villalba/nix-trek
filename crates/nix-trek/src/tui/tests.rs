@@ -2126,6 +2126,7 @@ fn the_next_pages_commands_are_about_the_selected_row() {
 fn a_flake_previews_every_input_updated() {
     use trek_core::update::{Check, Moved, Preview};
     let mut a = next_app();
+    a.yours.flake = Some(std::sync::Arc::new(trek_core::inputs::sample()));
     answer(&mut a, update::Answer::Check(Ok(Check::sample_flake())));
     let p = Preview {
         inputs: vec![
@@ -2157,6 +2158,8 @@ fn a_flake_previews_every_input_updated() {
     ] {
         assert!(s.contains(want), "{want}: {s}");
     }
+    // Every input moves, not nixpkgs alone.
+    assert!(!s.contains("only nixpkgs moves"), "{s}");
     for (w, h) in [(60, 16), (80, 24), (320, 75)] {
         let s = render(&mut a, w, h);
         assert!(s.contains("your flake"), "{w}: {s}");

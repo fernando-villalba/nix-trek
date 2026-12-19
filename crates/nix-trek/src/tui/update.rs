@@ -473,7 +473,10 @@ pub fn rows(u: &Update, places: &[Place], others: &[String], open: &BTreeSet<Fol
             rows.push(Row::Said(e.clone()));
         }
         Some(Ok(p)) => {
-            if p.rebuild.is_none() && !others.is_empty() {
+            // A flake's own preview moves every input; the others, nixpkgs
+            // alone.
+            let alone = u.target().is_some_and(|t| t.kind != Kind::Flake);
+            if p.rebuild.is_none() && alone && !others.is_empty() {
                 rows.push(Row::Note(String::new()));
                 rows.push(Row::Note(format!(
                     "only nixpkgs moves: not {}",
