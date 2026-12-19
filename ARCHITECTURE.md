@@ -166,7 +166,7 @@ code, no layout. Must not write to the store.
   `bench` example times the engine at 100k paths.
 - `scripts/check.sh` runs all of it, here and in the VM (`--quick` skips
   the slow parts). CI runs `--quick`, the package build and the live-store
-  tests on Linux on every push.
+  tests on Linux on every push; the same check runs on a Mac daily.
 
 **Where decisions live.**
 - `DESIGN.md`: the product, the meaning of every size (section 3), the

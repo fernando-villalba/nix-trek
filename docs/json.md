@@ -26,7 +26,7 @@ the header alone: `{"schema": 1, "nix_trek_version": "0.1.0",
   `download`, `other_store` (`cleanup` of a database that isn't the one of the
   store Nix uses, such as a copy given with `--db`).
 - **No confident wrong answers.** If the GC roots can't be read, `roots`,
-  `together`, `why`, `impact`, `installed`, `compare` (of two generations) and `cleanup` fail with
+  `together`, `paths`, `why`, `impact`, `installed`, `compare` (of two generations) and `cleanup` fail with
   `roots_unavailable` instead of reporting the whole store as garbage;
   `status` still prints (its sizes are right) with a `roots_unavailable`
   warning, a message on stderr, and exit code 1. `needs` and `closure`
@@ -96,8 +96,8 @@ add up to `store.bytes`.
 | `store.shared_*` | kept by two or more *kinds* of root (say, a system generation and a profile) |
 | `breakdown[].bucket` | `only` (one kind of root; see `category`), `shared`, or `garbage` |
 | `breakdown[].category` | `system_generations`, `profile_generations`, `channels`, `build_results`, `dev_shells`, `running_programs`, `other` |
-| `breakdown[].freed_by` | what lets that space go, in words: "the programs stopping: a reboot does it" for `running_programs`, "a cleanup" for `garbage`, "every kind of root that keeps it going" for `shared` |
-| `system_generation` | NixOS only: generation numbers of `/run/current-system` and `/run/booted-system`, and `profile`: the one the system profile points to, which NixOS starts at the next restart (not `current` after `nixos-rebuild boot`; `null` when the profile can't be read). `release`: the running NixOS release, "NixOS 25.11", from the system's name (`null` if the name doesn't say). `switched_since_boot`: they differ (true after any `nixos-rebuild switch`). `reboot_pending`: their kernel, initrd, kernel modules or kernel parameters differ, so only a reboot applies the change |
+| `breakdown[].freed_by` | every bucket has one: what lets that space go, in words, such as "the programs stopping: a reboot does it" for `running_programs`, "a cleanup" for `garbage`, "every kind of root that keeps it going" for `shared` |
+| `system_generation` | NixOS only, absent elsewhere: generation numbers of `/run/current-system` and `/run/booted-system`, and `profile`: the one the system profile points to, which NixOS starts at the next restart (not `current` after `nixos-rebuild boot`; `null` when the profile can't be read). `release`: the running NixOS release, "NixOS 25.11", from the system's name (`null` if the name doesn't say). `switched_since_boot`: they differ (true after any `nixos-rebuild switch`). `reboot_pending`: their kernel, initrd, kernel modules or kernel parameters differ, so only a reboot applies the change |
 | `system.nix_command_enabled` | your Nix settings allow the `nix` command; when `false`, every `nix …` command nix-trek shows carries `--extra-experimental-features` |
 | `system.keep_derivations`, `keep_outputs` | gc's settings, as the Nix daemon sees them (see `store.garbage_*`) |
 | `system.current_system`, `booted_system` | the store paths `/run/current-system` and `/run/booted-system` point to (NixOS; nix-darwin has the first); `null` when there is none |
@@ -112,6 +112,7 @@ add up to `store.bytes`.
 | `provenance.roots_elevated` | Nix's list of roots was read with sudo (`--sudo`), so running programs are named where Nix allows it |
 | `warnings[].kind` | `roots_unavailable` (the store's size is right; every kept/garbage number is not), `gc_available`, `reboot_pending` |
 | `limits[].kind` | `hidden_roots`, `slow_mode` (database unusable, read through `nix`), `nix_command_disabled`, `hard_links` (sizes overstate disk use), `no_derivation_outputs`, `settings_unread` |
+| `warnings[]`, `limits[]`, beside `kind` | `roots_unavailable`: `error`; `gc_available`: `bytes`, `paths`; `reboot_pending`: `current`, `booted` (generation numbers, `null` when unknown); `hidden_roots`: `count`, `fix`; `slow_mode`: `reason`; `nix_command_disabled`: `fix`; `hard_links`, `no_derivation_outputs`, `settings_unread`: `detail` |
 | `commands` | Nix's own commands that check these numbers, as the text prints them (each as in `impact`): with garbage, `nix-store --gc --print-dead`; empty without |
 
 **Sizes are Nix's own** (`narSize`): the size of each path's contents. In
@@ -141,12 +142,11 @@ GC roots says why on stderr there too.
 
 ## `nix-trek roots --json`
 
-Every GC root, grouped by the store path it keeps alive and its kind: a
-holder's `links` are all of one kind. Two kinds of link to one path (a
-profile's generation and a `./result`) are two holders, each with
-`held_elsewhere` and nothing freed alone, each naming the other in `also`
-(until 2026-12-16 they were one holder, freeing what only removing both
-frees).
+Every GC root, grouped by the store path it keeps alive and its
+category: a holder's `links` all share one `category`. Two categories of
+link to one path (a profile's generation and a `./result`) are two
+holders, each with `held_elsewhere` and nothing freed alone, each naming
+the other in `also`.
 
 ```json
 {
@@ -249,8 +249,7 @@ how it got here says nothing.
 `name` (`null` otherwise). `what_it_is` says what it is when its name
 doesn't: `a recipe, not the program`, `the recipes for every package`,
 `a folder Nix copied into the store to build from: a flake you built or
-ran, or one of its inputs` (2026-12-18; before, `a folder's files, copied
-in`). `added` is when it came into the store.
+ran, or one of its inputs`. `added` is when it came into the store.
 `biggest_inside`, for files put in the store as they were (a project's
 code, a download), is what fills them: `[name, bytes]`, biggest first,
 five at most.
@@ -263,7 +262,7 @@ or null when it only reads) and `needs_root`.
 
 `direct_users` lists every path that refers to this one, kept ones first,
 as in `why`: it includes garbage users, last; `garbage_direct_users`
-counts them (before 2026-12-18 it counted users that weren't listed).
+counts them.
 
 `running_system` is how the system running now keeps it: `uses` (it's
 part of it), `made_from` (something in it was made from this: a recipe, or
@@ -327,8 +326,7 @@ that root too (`all_routes`): what every route passes through, and what holds th
 
 `direct_users` lists every path that refers to this one, kept ones first;
 the last `garbage_direct_users` of them are garbage; `impact` lists them
-the same way (before 2026-12-18 it listed only the kept ones and counted the
-rest). Each user's `kept_by` is the kinds of root that keep it, as in
+the same way. Each user's `kept_by` is the kinds of root that keep it, as in
 `paths` (empty for garbage): its state, which the app and the text colour
 its ● by, and the text names in words after it ("garbage", or the kinds). `kept_by` lists current generations first. `route_from` prefers a current
 generation, then any root except a running program, then a running
@@ -593,6 +591,8 @@ it would take.
 | `cost` | unless `--no-cost`; then `null` |
 | `cost_error` | why `cost` is `null` although it was asked for: it couldn't be worked out, or there is nothing to work out (your config wouldn't build, or gives what is running). The preview is still there. Otherwise `null` |
 | `cost.disk_bytes` | the download, unpacked |
+| `cost.downloads` | how many paths would be downloaded |
+| `cost.free_bytes` | room left where the store is; `null` when that can't be read |
 | `cost.after_cleanup_bytes` | about how much more the store takes once old generations are deleted and cleaned up: what arrives, less the old versions only system generations kept. Worked out path by path from the new system when its preview is whole; else guessed from package names. What is built here counts as big as the same thing in the running system. `null` for `--rebuild` |
 | `cost.old_kept_bytes` | of the old versions it replaces, what other roots keep too, so they stay after a cleanup: why `after_cleanup_bytes` can be far more than the system grows. 0 for `--rebuild` |
 | `cost.old_kept_by` | which kinds of root those are, as `kept_by` names them |
@@ -639,8 +639,7 @@ use.
 packages but something they need, at any depth, as `nix store diff-closures`
 sees it. `inside` names the one package that alone needs it (`chromium` is
 inside a config's own `chromium-libsecret`); `path` is its store path, the
-new one, or the old when it went. Piped as text its kind is `dependency`,
-or `yours` when only a package of yours needs it.
+new one, or the old when it went. Piped as text its kind is `dependency`.
 `via`, when there, says a package's own version stayed, and `old` and `new`
 are those of what changed inside it alone (`man-db` via `groff`, 1.23.0 →
 1.24.2).
@@ -648,7 +647,9 @@ are those of what changed inside it alone (`man-db` via `groff`, 1.23.0 →
 needs (git brings gettext), biggest first, each a change like this one with
 `bytes`, what its paths that came or went take; `was_there` is `true` for one new as yours that
 was on disk already, there for something else. `rebuilt_names` lists the packages
-`rebuilt` counts, and `rebuilt_bytes` is what their new copies take. `more`, between generations (and in an update's preview, unless `--no-cost`), lists everything else
+`rebuilt` counts, and `rebuilt_bytes` is what their new copies take (in
+`preview`, `rebuilt` is left out when it is 0; in `compare` it is always
+there). `more`, between generations (and in an update's preview, unless `--no-cost`), lists everything else
 `nix store diff-closures` does, as changes: what has no version (unit
 files, wrappers, scripts) and the systems themselves.
 
@@ -679,12 +680,13 @@ Piped, every change line ends with the two sizes, and a last line of kind
 `closure_bytes` has the totals before and after in the second and third
 columns.
 
-## `nix-trek compare <a> <b> --json`
+## `nix-trek compare <path|name> <path|name> --json`
 
 What differs between any two store paths, given as paths or names (as
 for `why`). The same document as for two generations, with `old` and
 `new` as paths, the one that came into the store first as `old`, and no
-`profile`:
+`profile`. The two paths' own change is in `more` (piped, kind `store`);
+`changes` holds what they need:
 
 ```json
 {
@@ -765,7 +767,7 @@ What each file of your NixOS config sets.
 | `settings[].home` | whose Home Manager sets it; `null` for NixOS. Its options are under `home-manager.users.<name>.` in `options` |
 | `flake` | `null` without one; `problem` says why there are no inputs. It comes from flake.lock alone, so when the config can't be read, the `config` error has it too (`error.flake`) |
 | `options.*.off` | the switch above it that is off (`services.nginx.enable` for `services.nginx.virtualHosts`), so what it sets does nothing; otherwise `null` |
-| `inputs[].needs` | the inputs it needs itself, each `{name, follows}`: `follows` is the input of yours it makes do with, as flake.nix writes it (`home-manager/nixpkgs`, until 2026-12-17 with a dot), or `null` when it has its own |
+| `inputs[].needs` | the inputs it needs itself, each `{name, follows}`: `follows` is the input of yours it makes do with, as flake.nix writes it (`home-manager/nixpkgs`), or `null` when it has its own |
 | `inputs[].worry` | `ended` (a NixOS release that gets no more updates), `old` (a nixpkgs from over 60 days ago) or `null` |
 | `copies` | what there are several versions of, when an input brought one in (several of your own alone aren't listed); `instead` is the line for flake.nix that makes do with yours |
 | `options.*.value` | what it comes to once every file has had its say; `null` unless it's simple |
@@ -853,7 +855,6 @@ registered, like a `.lock` left behind). With `--top`, the n biggest.
 ## `nix-trek together --json`
 
 The sharing map: space several roots keep together, grouped by exactly which roots.
-(`nix-trek shared`, its first name, still works.)
 
 ```json
 {
@@ -916,6 +917,8 @@ nix-trek's own settings, and where each came from.
 
 ## Plain text (piped)
 
+`--color always` gives the text people read, even when piped.
+
 Without `--json`, output piped to another program is plain: tab-separated,
 raw bytes, one record per line, with the JSON's names and in its order. A
 command that lists one kind of thing (roots, together, paths, installed,
@@ -924,13 +927,6 @@ per field: its JSON name (dotted when nested: `store.bytes`), then its
 value; a list gives a line per entry, named after the list, with that
 entry's fields in order. `null` is an empty column; `true` and `false` are
 words.
-
-`nix-trek status` piped ends with what the JSON's `system` and
-`provenance` say, a line per field (`system.os`, `system.nix_version`,
-`provenance.store_source`, …); `system.boot` is an empty column when
-there's no boot partition of its own, else a line per field of it
-(`system.boot.free_bytes`), and a list such as `system.notes` a line per
-entry. Without the GC roots, they follow `store.bytes`.
 
 ```
 $ nix-trek roots | sort -n | tail -3
@@ -1007,16 +1003,23 @@ the settings: why part of it can't be read (the JSON's `problem`) and a
 `dependency`, `brought by <package>` (needed by that package alone, came
 or went with it), `rebuilt` (same version, a new copy; no versions),
 `store` (what has no version: unit files, wrappers, the systems),
-`service`, `file` or `kernel`. Something added or removed without a
-version says `added` or `removed` in its column. With these, every line
+`service`, `file` or `kernel`, and last a `closure_bytes` line (before
+and after). Something added or removed without a version says `added` or
+`removed` in its column. With these, every line
 `nix store diff-closures` prints is a line here.
 
 `nix-trek status` piped: `store.paths` … `store.shared_bytes`, a
 `breakdown` line per bucket (bucket, category, bytes, paths, roots,
 label, freed_by), `system_generation.*` on NixOS, `roots.total`, `roots.hidden`,
 `roots.unresolved`, and a `warnings` and `limits` line each (its kind,
-then its fields). Without the roots, only `store.paths` and `store.bytes`,
-and stderr says why (with `--watch` too, with each such reading).
+then its fields). It ends with what the JSON's `system` and
+`provenance` say, a line per field (`system.os`, `system.nix_version`,
+`provenance.store_source`, …); `system.boot` is an empty column when
+there's no boot partition of its own, else a line per field of it
+(`system.boot.free_bytes`), and a list such as `system.notes` a line per
+entry. Without the roots, only `store.paths` and `store.bytes`, then
+those lines, and stderr says why (with `--watch` too, with each such
+reading).
 
 `why`, `impact`, `needs` and `closure` piped, after `path` and `name`:
 `resolved_from` and an `alternatives` line each (path, name, size_bytes).
@@ -1037,7 +1040,9 @@ size_bytes, routes, within, root, kept_by: the kinds, comma-separated); a `who_a
 known (says, then the origin's kind and fields); last, the layout the
 text has: `itself_heading` and `no_other_root` when there are, an
 `others` line (the indexes, comma-separated) when not empty, and
-`others_heading` and `running_heading` when there are. `impact` piped: `path`, `name`, `size_bytes`,
+`others_heading` and `running_heading` when there are.
+
+`nix-trek impact` piped: `path`, `name`, `size_bytes`,
 `closure_bytes`, `closure_paths`, `came_from` (kind, cache) when it isn't
 a recipe, `nix_name`, `what_it_is`, `added`, `biggest_inside` lines (name,
 bytes), `garbage`, `held_by` and `direct_users` lines as `why` has them,
@@ -1053,8 +1058,6 @@ adds a `closure` line for each path of it (path, name, size_bytes). With
 
 `nix-trek settings` piped: `file` (empty when there is none), then a
 `settings` line each: key, environment variable, value, where it came from.
-
-`--color always` gives the text people read, even when piped.
 
 `nix-trek cleanup` piped: `frees_bytes`, `frees_paths`, a `steps` line
 each (kind, what, command, needs_sudo), `boot_menu_behind`,

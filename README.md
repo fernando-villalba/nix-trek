@@ -8,29 +8,41 @@ disk go? Every answer comes with the Nix command behind it, so the trip
 teaches you Nix too.
 
 ```sh
-nix run github:fernando-villalba/nix-trek
+nix run github:fernando-villalba/nix-trek/v0.1.0
 ```
 
 ![A tour of nix-trek: home, what's installed and who asked for it, why a package is kept, the Nix command behind it, search by command, comparing two generations, an update's preview, where the space went, and a cleanup stopped at its question](docs/demo/demo.gif)
 
 ## Install
 
-Try it without installing:
+The latest release, without installing it:
 
 ```sh
-nix run github:fernando-villalba/nix-trek               # the app
-nix run github:fernando-villalba/nix-trek -- status     # one screen of text
+nix run github:fernando-villalba/nix-trek/v0.1.0               # the app
+nix run github:fernando-villalba/nix-trek/v0.1.0 -- status     # one screen of text
 ```
 
-Install it in your profile:
+Kept in your profile (an older Nix calls it `nix profile install`):
 
 ```sh
-nix profile install github:fernando-villalba/nix-trek
+nix profile add github:fernando-villalba/nix-trek/v0.1.0
 ```
 
-Or add the flake to your NixOS or nix-darwin config and put
+Or add the flake to your NixOS or nix-darwin config, with
+`github:fernando-villalba/nix-trek/v0.1.0` as the input's `url`, and put
 `inputs.nix-trek.packages.${pkgs.stdenv.hostPlatform.system}.default` in
 `environment.systemPackages`.
+
+The newest commit on main, with whatever has landed since the release:
+
+```sh
+nix run github:fernando-villalba/nix-trek
+```
+
+nix-trek is young (0.x): if something looks wrong, or a question you have
+about your system isn't answered, please
+[open an issue](https://github.com/fernando-villalba/nix-trek/issues).
+What changed in each release is in [CHANGELOG.md](CHANGELOG.md).
 
 On a slow machine, `nix run github:fernando-villalba/nix-trek#quick` builds
 sooner (no link-time optimisation, tests skipped).
@@ -243,12 +255,6 @@ Against Nix's own command for the same answer:
 | what changed between two small ones (559 paths) | `nix store diff-closures`: **0.036 s** | 0.10 s | 2.9× slower |
 | search nixpkgs for a command | `nix search nixpkgs ripgrep`: 4.0 s (evaluation cached) | **0.13 s** (a list it downloads once, 12 MB) | 30× faster |
 
-On far bigger stores the work grows with the store: on a made-up store
-of 100,000 paths (`cargo run --release -p trek-core --example bench --
-100000`), reading the database takes about 0.1 s, the analysis 27 ms and
-the history of every generation (what changed in each) 54 ms, all before
-the app's first frame.
-
 Nix wins on two small systems: nix-trek reads the whole store before it
 answers anything, about 60 ms here, so that every answer comes from one
 reading and the app and every command agree. It reads Nix's database
@@ -256,9 +262,9 @@ directly, read-only, and holds the graph as arrays of numbers rather than
 strings, which is where the speed and the memory come from.
 
 On a synthetic store of 100,000 paths, reading the database takes about
-115 ms and the analysis about 30 ms, in 44 MiB at most. Listing the GC roots is Nix's
-part, 25 to 300 ms depending on the platform; the app draws before it
-finishes.
+115 ms and the analysis about 30 ms, in under 50 MiB. Listing the GC
+roots is Nix's part, 25 to 300 ms depending on the platform; the app
+draws before it finishes.
 
 ## FAQ
 
@@ -284,9 +290,9 @@ than the sum. nix-trek says when that's the case.
 
 **Does it need root?** No. Two things ask for sudo, and only for the
 Nix command that needs it: naming running programs (`--sudo`), and a
-cleanup that deletes system generations, which belong to root. Running the whole app
-with sudo works too: it says so on screen, and writes no files while it's
-root.
+cleanup that deletes system generations, which belong to root. Running
+the whole app with sudo works too: it says so on screen, and writes no
+files while it's root.
 
 ## Contributing
 

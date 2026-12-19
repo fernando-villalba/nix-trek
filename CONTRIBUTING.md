@@ -34,18 +34,18 @@ scripts/check.sh             # everything
 
 `--quick` checks that the flake evaluates for every platform, then runs
 `cargo fmt --check`, `cargo clippy -D warnings`, `shellcheck` on the
-scripts and the tests. The full run
-adds the sandboxed `nix build` (plain `nix flake check` does the same
-build) and the live-store tests, which compare
-nix-trek's answers with Nix's own on your machine's real store: for
-example, nix-trek's garbage must be exactly what `nix-store --gc
+scripts and the tests. The full run adds the sandboxed `nix build` (plain
+`nix flake check` does the same build) and the live-store tests, which
+compare nix-trek's answers with Nix's own on your machine's real store:
+for example, nix-trek's garbage must be exactly what `nix-store --gc
 --print-dead` lists (while no other Nix command runs: the temporary roots
-a running one holds can't be read by a normal user). The live tests it runs on your machine only read. The
-NixOS-only ones, which read a config and can add to the store, run only
-in a VM (below). CI runs `--quick`, the `nix build` and the live-store
-tests on Linux on every push. macOS runs the same check daily and by
-hand (`gh workflow run macos.yml`): GitHub often has no Mac free, and a
-job that gets none would turn a push's run red with nothing wrong.
+a running one holds can't be read by a normal user). The live tests it
+runs on your machine only read. The NixOS-only ones, which read a config
+and can add to the store, run only in a VM (below). CI runs `--quick`,
+the `nix build` and the live-store tests on Linux on every push. macOS
+runs the same check daily and by hand (`gh workflow run macos.yml`):
+GitHub often has no Mac free, and a job that gets none would turn a
+push's run red with nothing wrong.
 
 ## A VM for the destructive parts
 
@@ -195,7 +195,7 @@ Tests: check.sh --quick; compare 3 → 7 at 60x16 in the VM.
 
 `CLAUDE.md` holds these rules for coding agents, and `.claude/skills/` the
 workflows above as skills (designing a feature, landing a change, seeing
-the app, checking numbers against Nix, recording the demo), plus one more rule: an agent
-works only on a dev VM or with read-only commands, and never runs a
-cleanup, gc, sudo or a rebuild on somebody's own machine unless asked to
-in so many words.
+the app, checking numbers against Nix, recording the demo, cutting a
+release), plus one more rule: an agent works only on a dev VM or with
+read-only commands, and never runs a cleanup, gc, sudo or a rebuild on
+somebody's own machine unless asked to in so many words.

@@ -140,16 +140,14 @@ these jobs are the acceptance tests.
 
 | Capability | Where |
 |---|---|
-| browse any closure; hjkl navigation; search, sort, yank a path | store view (section 7) |
-| why does X depend on Y, from the selection | why tree: direct users first, collapsed |
+| browse any closure; search, sort, copy a path | Installed, Space and what a selection needs (⏎), section 7 |
+| why does X depend on Y, from the selection | why tree (`w`): direct users first, collapsed |
 | three sizes, labelled: alone; with everything it needs; **frees alone** (the cost of this path on top of everything else, from the dominator tree) | every card and list |
-| build-time graph as well as run-time | BUILD and RUN on the package card |
-| **anything, even unbuilt** (`nixpkgs#hello`) | the CLI backend: evaluate, then query the closure (the DB only knows what's on disk) |
-| **remote stores** ("how big is this before I download it?") | a separate **closure inspection** mode through the CLI backend with `--store https://cache.nixos.org`: paths, references, sizes, availability. Not a degraded local mode: roots, generations and garbage don't exist there, so those views don't appear |
-| which roots hold the space, sized, adding up to the total | roots view |
-| start from one path instead of all roots; size thresholds | closure query; thresholds that adapt and never hide everything |
-| **real disk use with an optimised store** (identical files hard-linked, so summed sizes overstate disk use) | detect `auto-optimise-store`, or files already shared in `/nix/store/.links` (`nix store optimise`); show "Nix size" and "on disk", labelled |
-| **the whole picture: who holds what, and who shares with whom** | the sharing map in the roots view (below) |
+| build-time graph as well as run-time | what building it takes (`b`) |
+| which roots hold the space, sized, adding up to the total | Space |
+| start from one path instead of all roots | `nix-trek closure`, `needs`, `why` on a path or name |
+| **disk use with an optimised store** (identical files hard-linked, so summed sizes overstate disk use) | said, as a limit (`hard_links`); the sizes stay Nix's own, and measuring the disk itself isn't built (section 17) |
+| **the whole picture: who holds what, and who shares with whom** | the sharing map on Space (`nix-trek together`) |
 
 #### The sharing map
 
@@ -433,7 +431,7 @@ jarring.)
   leaves the list alone on the screen.
 - The key bar names both: `i hide inspector` and `m hide map` on a wide
   screen (narrow, `i map` / `i inspector`). Of the keys a full bar drops,
-  `o sort` goes before them; the help's key list has every key,
+  these two go early, before `o sort`; the help's key list has every key,
   `home`/`end`, `⌫` and shift-tab included.
 - On a wide screen what's inside the selection sits beside the inspector:
   the biggest paths it needs, or what a generation changed.
@@ -978,8 +976,8 @@ nothing).
   it's part of: a rebuild replaces all of it, specialisations and all,
   and against the specialisation alone the rest would all look new.
   Measured by building an unstable system in the VM: it grows 954 MiB after a cleanup, and this
-  says 824 MiB (the way it replaced said 1.3 GiB); the system itself
-  grows 129 MiB, which this says is −8 MiB (the old way: −43 MiB), not
+  says 824 MiB; the system itself
+  grows 129 MiB, which this says is −8 MiB, not
   counting that source.
 - **A profile it won't empty says how to remove it.** "The current
   generation can't be deleted" reads as "impossible", though a profile of
@@ -1204,7 +1202,7 @@ for those words, where every setting is. Esc clears it.
 - The line being typed takes the place of the column titles; once it's typed
   the filter moves beside the page's name.
 - On Installed, Generations and Config the heading above stays on top.
-- **Keys**: the bar shows ten at most, `?` the rest. A key means one thing.
+- **Keys**: the bar shows every key that works on the row, as many as fit; `?` has the rest. A key means one thing.
   Pressed where it does nothing, a key says where it would (`/`, `a`, `o`,
   `e`, `u`, `m`, space, `J K`): never nothing at all.
   No `d` for by date (groups do it), and no `s` for sudo: naming hidden
@@ -1354,9 +1352,9 @@ every key, and what nix-trek can't see come last.
   work while neither the bar nor help names it.
 - **Only the width cuts the bar**, never a count of keys (a cap of ten
   hid keys even at 320 columns). The widest bar has every key that works
-  on the row (a test holds it to that); narrower, `i` and `m` go first
-  (the panels on screen say they're there), then `d` off generations,
-  sorting, search, why, the commands, the filter.
+  on the row (a test holds it to that); narrower, copy, build needs and the list key go first, then `m` and
+  `i` (the panels on screen say they're there), then `d` off generations,
+  sorting, search, why, the commands, the filter, frees, `a`.
 - **Your profile, when there's none.** On a Mac before you install
   anything, `~/.nix-profile` points to
   `~/.local/state/nix/profiles/profile`, which isn't there; installed and
@@ -1609,8 +1607,8 @@ reboot frees it" on that row.
 
 ### Views
 
-The numbered views below began as sketches. Each says what is built; a
-part marked "not built" is an idea, not the app.
+Each numbered view below says what is built; a part marked "not built"
+is an idea, not the app.
 
 ### ¹ Space: the store at a glance
 
@@ -1999,14 +1997,15 @@ from rotting: it isn't a side feature someone has to remember to update. It
 nix-trek                         the full-screen app
 nix-trek status [--watch]        the store at a glance: size, kept, shared, garbage, warnings
 nix-trek installed               what is installed, and who asked for it
-nix-trek find <words>            search the store and all of nixpkgs, and how to get what it finds
+nix-trek find <words> [--update] search the store and all of nixpkgs, and how to get what it finds
 nix-trek preview [--rebuild|--release|--unstable] [--no-cost]
                                  what an update would change
 nix-trek compare [<profile>] <a> [<b>]
                                  what differs between two generations (the system's, or a profile's)
 nix-trek compare <path|name> <path|name>
                                  what differs between any two store paths
-nix-trek cleanup                 what a cleanup would delete; asks before doing it
+nix-trek cleanup [--older-than <n>d] [--links] [--yes]
+                                 what a cleanup would delete; asks before doing it
 nix-trek roots                   every GC root, with its cause and what it frees alone
 nix-trek together                space several roots keep together, grouped by which
 nix-trek paths [--garbage] [--top <n>]
@@ -2138,7 +2137,7 @@ and nowhere to put a file.
 - **Naming is mechanical:** key `flake` → variable
   `NIX_TREK_FLAKE` → flag `--flake`.
 - **The config file is optional, never required.** No file means defaults.
-  nix-trek never creates one unless you ask it to save something.
+  nix-trek never creates or writes it.
 - **A setting it can't take is refused, never passed over** for the next
   source: a file key it doesn't know, or one set twice (TOML refuses it,
   and the first looks as if it counts), is named by its line, the first
@@ -2460,10 +2459,9 @@ The row Nix wins (two small systems compared) stays in: it's what one
 reading for every answer costs, and a table that never loses isn't
 believed.
 
-The budgets stay although an outside review called them premature: the
-user asked for a fast, lean tool, and measuring them is cheap. Meeting the
-memory budget took one round of work (no copies of the edge list; the
-dominator pass reuses the reverse graph), not architectural contortions.
+The budgets stay: measuring them is cheap, and meeting them took no
+architectural contortions (no copies of the edge list; the dominator pass
+reuses the reverse graph).
 
 The targets, in full:
 
@@ -2869,7 +2867,7 @@ drawn as a link, not a note.
 | Scope | the one question; a query engine with a TUI and a CLI as equal faces; assertion tool later, same core |
 | Language | Rust, ratatui, cargo workspace with a core crate |
 | Data output | text (tty), plain text (pipe), `--json`, `--json --watch` (NDJSON); versioned schema; nothing else |
-| Closures and roots | full coverage incl. unbuilt installables, hard-link-aware sizes, sharing map; remote stores as a separate closure-inspection mode; logged confusions as acceptance tests |
+| Closures and roots | sharing map; hard links flagged as a limit; logged confusions as acceptance tests; unbuilt installables and remote stores not built (section 17) |
 | Accounting | exact definitions in section 3; GC impact and configuration impact never mixed; logical size now, allocated size later |
 | Provenance | a set of origins per package, each with a confidence; file level first |
 | Name | `nix-trek`, kept for now (section 4) |
@@ -2884,7 +2882,7 @@ drawn as a link, not a note.
 | Drawing | Unicode blocks, braille and half-blocks with truecolor, via ratatui |
 | Critter | none: the panda read as swallowing something green; boxes vanish from the map instead |
 | Permissions | never fail silently; mark hidden data; elevate Nix's one command (`sudo nix-store --gc --print-roots`), never nix-trek; running as root allowed, flagged, no files written |
-| Configuration | flags > environment (`NIX_TREK_*`) > optional config file > defaults; one table generates all three; `nix-trek config` shows where each value came from |
+| Configuration | flags > environment (`NIX_TREK_*`) > optional config file > defaults; one table generates all three; `nix-trek settings` shows where each value came from |
 | Update preview | the generation above the current one; nothing checked or fetched until asked; yours first |
 | Dev setup | dedicated `nix-trek` VM for building and destructive tests, seeded by script; the Mac's store is read-only |
 
@@ -2918,7 +2916,10 @@ Ideas worth keeping:
   bridge to the assertion tool.
 - **Compare two hosts' closures.** Any two store paths compare; two flake
   hosts would need building or evaluating first.
-- **Remote stores** as a separate closure-inspection mode.
+- **Remote stores** as a separate closure-inspection mode ("how big is
+  this before I download it?", through `--store https://cache.nixos.org`).
+- **Anything, even unbuilt** (`nixpkgs#hello`): evaluate, then ask for
+  its closure; the database only knows what's on disk.
 - **Update preview beyond NixOS** (Mac, a profile, standalone Home
   Manager).
 - **A graph export of the sharing map** (`nix-trek together --dot`).
