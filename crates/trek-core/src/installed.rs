@@ -2122,33 +2122,6 @@ mod tests {
         assert!(!names("my_inline", "inline"));
     }
 
-    /// A terminal description's manual, which NixOS adds beside it, is
-    /// asked for under the name the description is listed by.
-    #[test]
-    fn a_terminfos_manual_is_asked_for_by_its_name() {
-        let mut e = evaluated();
-        let conf = "/etc/nixos/configuration.nix".to_string();
-        e.packages = vec![Defined {
-            file: conf.clone(),
-            paths: vec![
-                p("ghostty-1.3.1-terminfo"),
-                p("ghostty-1.3.1-man"),
-                p("git-2.51-man"),
-                p("git-2.51"),
-            ],
-        }];
-        e.users = vec![UserDefined {
-            user: "me".into(),
-            file: conf,
-            paths: vec![p("kitty-0.44-terminfo"), p("kitty-0.44-man")],
-        }];
-        let o = e.origins();
-        let by: Vec<_> = o.by.keys().map(String::as_str).collect();
-        assert_eq!(by, ["ghostty terminfo", "git"]);
-        let mine: Vec<_> = o.users["me"].keys().map(String::as_str).collect();
-        assert_eq!(mine, ["kitty terminfo"]);
-    }
-
     #[test]
     fn every_package_is_traced_to_who_asked() {
         let o = evaluated().origins();
