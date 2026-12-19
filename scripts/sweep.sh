@@ -35,7 +35,7 @@ if [ "$n" -eq 0 ]; then
   exit 0
 fi
 bytes=$(printf '%s\n' "$go" | xargs nix path-info --json 2>/dev/null \
-  | nix shell nixpkgs#jq -c jq '[.. | .narSize? // empty] | add // 0')
+  | nix shell nixpkgs#jq -c jq -s '[.. | .narSize? // empty] | add // 0')
 echo "$n paths, $((bytes / 1048576)) MiB, registered since $since and kept by nothing"
 if [ "${2:-}" = --delete ]; then
   # One call: Nix deletes them in the order it needs.
