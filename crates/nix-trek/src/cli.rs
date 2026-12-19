@@ -886,7 +886,8 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
                     Some(false) => "nixos",
                     None => "",
                 };
-                let yours = match c.dependency {
+                // What only a package of yours needs is yours.
+                let yours = match c.dependency && c.yours != Some(true) {
                     true => "dependency",
                     false => yours,
                 };
@@ -944,7 +945,11 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
                 // those it names already, it says once.
                 for (_, c) in c.beyond(preview) {
                     let (old, new) = plain_versions(c);
-                    let _ = writeln!(o, "{}\t{old}\t{new}\tdependency", c.name);
+                    let kind = match c.yours {
+                        Some(true) => "yours",
+                        _ => "dependency",
+                    };
+                    let _ = writeln!(o, "{}\t{old}\t{new}\t{kind}", c.name);
                 }
             }
             plain_brought_rebuilt_more(
@@ -1063,9 +1068,16 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
                 .max()
                 .unwrap_or(0)
                 .min(32);
-            let _ = writeln!(o, "{}", p.paint(Token::Muted, "everything else"));
-            for u in more {
-                let _ = writeln!(o, "{}", change_line(u, p, w));
+            let (yours, rest): (Vec<_>, Vec<_>) =
+                more.into_iter().partition(|u| u.yours == Some(true));
+            for (title, list) in [("your packages", yours), ("everything else", rest)] {
+                if list.is_empty() {
+                    continue;
+                }
+                let _ = writeln!(o, "{}", p.paint(Token::Muted, title));
+                for u in list {
+                    let _ = writeln!(o, "{}", change_line(u, p, w));
+                }
             }
         }
         if c.rebuilt > 0 && c.whole.is_none() {
@@ -1099,7 +1111,7 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
         let mut all = preview
             .changes
             .iter()
-            .filter(|c| c.yours == yours && !c.dependency)
+            .filter(|c| c.yours == yours && (!c.dependency || yours == Some(true)))
             .peekable();
         let known = preview.changes.iter().any(|c| c.yours.is_some());
         if all.peek().is_some() && known {
@@ -1110,7 +1122,9 @@ pub fn preview(doc: &report::PreviewDoc, p: &Painter, plain: bool) -> String {
         }
     }
     // What the packages need, at any depth, once the cost made it whole.
-    let under: Vec<_> = preview.changes.iter().filter(|c| c.dependency).collect();
+    let under: Vec<_> = (preview.changes.iter())
+        .filter(|c| c.dependency && c.yours != Some(true))
+        .collect();
     if !under.is_empty() {
         let _ = writeln!(o, "{}", p.paint(Token::Muted, "everything else"));
         for c in under {
@@ -3889,6 +3903,72 @@ mod tests {
             .lines()
             .filter(|l| l.trim_start().starts_with("~ nss "));
         assert_eq!(said.count(), 1, "{text}");
+    }
+
+    /// What only a package of yours needs is yours, in each face as in the
+    /// app: chromium, which your chromium-libsecret wraps, and nss inside
+    /// your firefox; not nspr, which nothing of yours alone needs.
+    #[test]
+    fn what_only_yours_needs_is_yours_in_every_face() {
+        use trek_core::update::{Change, mark_yours};
+        let change = |name: &str, yours: Option<bool>, dependency: bool| Change {
+            name: name.into(),
+            old: Some("1".into()),
+            new: Some("2".into()),
+            yours,
+            dependency,
+            ..Change::default()
+        };
+        let mut p = trek_core::update::Preview {
+            changes: vec![
+                change("chromium-libsecret", Some(true), false),
+                change("chromium", None, true),
+                Change {
+                    inside: Some("firefox".into()),
+                    ..change("nss", None, true)
+                },
+                change("nspr", None, true),
+            ],
+            ..Default::default()
+        };
+        let mine: std::collections::BTreeSet<String> = ["firefox".to_string()].into();
+        let changes = p.changes.clone();
+        mark_yours(&changes, &mut p.changes, Some(&mine));
+        let doc = report::PreviewDoc::new(
+            trek_core::update::Check::sample(),
+            Some("nixos-unstable".into()),
+            Some(p),
+            None,
+        );
+        let json = serde_json::to_value(&doc).unwrap();
+        let yours = |n: &str| {
+            let c = json["preview"]["changes"].as_array().unwrap();
+            c.iter().find(|c| c["name"] == n).unwrap()["yours"].clone()
+        };
+        assert_eq!(yours("chromium"), true);
+        assert_eq!(yours("nss"), true);
+        assert!(yours("nspr").is_null());
+        let p = Painter {
+            color: false,
+            truecolor: false,
+        };
+        let piped = preview(&doc, &p, true);
+        let kind = |n: &str| {
+            let l = piped
+                .lines()
+                .find(|l| l.starts_with(&format!("{n}\t")))
+                .unwrap();
+            l.split('\t').nth(3).unwrap().to_string()
+        };
+        assert_eq!(
+            [kind("chromium"), kind("nss"), kind("nspr")],
+            ["yours", "yours", "dependency"]
+        );
+        let text = preview(&doc, &p, false);
+        let at = |s: &str| text.find(s).unwrap_or_else(|| panic!("{s}:\n{text}"));
+        assert!(at("chromium ") < at("everything else"), "{text}");
+        assert!(at("nss ") < at("everything else"), "{text}");
+        assert!(at("nspr ") > at("everything else"), "{text}");
     }
 
     #[test]

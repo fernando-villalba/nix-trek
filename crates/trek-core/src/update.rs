@@ -317,7 +317,9 @@ pub fn is_yours(changes: &[Change], c: &Change, mine: Option<&BTreeSet<String>>)
         return c.yours == Some(true);
     }
     let wraps = |name: &str| {
-        let mut yours = changes.iter().filter(|c| c.yours == Some(true));
+        let mut yours = changes
+            .iter()
+            .filter(|c| c.yours == Some(true) && !c.dependency);
         yours.any(|c| {
             c.name
                 .strip_prefix(name)
@@ -326,6 +328,19 @@ pub fn is_yours(changes: &[Change], c: &Change, mine: Option<&BTreeSet<String>>)
     };
     mine.is_some()
         && (named_yours(mine, &c.name, c.inside.as_ref()) || c.dependency && wraps(&c.name))
+}
+
+/// Says on each of `list` whether it is yours, as [`is_yours`] decides
+/// against `changes`, so what the CLI prints and `--json` carries sort as
+/// the app does. All are decided before any is marked: a dependency marked
+/// yours mustn't make another one yours.
+pub fn mark_yours(changes: &[Change], list: &mut [Change], mine: Option<&BTreeSet<String>>) {
+    let yours: Vec<bool> = list.iter().map(|c| is_yours(changes, c, mine)).collect();
+    for (c, y) in list.iter_mut().zip(yours) {
+        if y {
+            c.yours = Some(true);
+        }
+    }
 }
 
 fn is_zero(n: &usize) -> bool {

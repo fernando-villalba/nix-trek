@@ -1798,12 +1798,27 @@ pub fn no_profile(l: &Loaded) -> Option<NoProfile> {
 }
 
 pub fn your_names(places: &[Place]) -> Option<std::collections::BTreeSet<String>> {
-    let yours = |k: Kind| {
-        matches!(
-            k,
-            Kind::Config | Kind::Yours | Kind::User | Kind::NotApplied | Kind::Modules
-        )
-    };
+    names_of(places, |k| k == Kind::Yours || config_kind(k))
+}
+
+/// What your config asks for, of what Installed has read: an update or a
+/// rebuild changes the system's, and a profile's package of the same name
+/// is another thing.
+pub fn config_names(places: &[Place]) -> Option<std::collections::BTreeSet<String>> {
+    names_of(places, config_kind)
+}
+
+fn config_kind(k: Kind) -> bool {
+    matches!(
+        k,
+        Kind::Config | Kind::User | Kind::NotApplied | Kind::Modules
+    )
+}
+
+fn names_of(
+    places: &[Place],
+    yours: impl Fn(Kind) -> bool,
+) -> Option<std::collections::BTreeSet<String>> {
     let mut read = places.iter().filter(|p| yours(p.kind)).peekable();
     read.peek()?;
     Some(
@@ -2020,6 +2035,24 @@ mod tests {
     }
 
     use super::*;
+
+    /// What an update changes is the system's: a package of your own
+    /// profile isn't one of your config's, though it is yours.
+    #[test]
+    fn your_profiles_are_yours_but_not_your_configs() {
+        let item = |name: &str| Item::wanted(name, &Origin::Listed { file: "f".into() });
+        let place = |kind: Kind, name: &str| Place {
+            kind,
+            title: String::new(),
+            note: None,
+            items: vec![item(name)],
+        };
+        let places = [place(Kind::Config, "git"), place(Kind::Yours, "ripgrep")];
+        let names = |s: Option<BTreeSet<String>>| s.unwrap().into_iter().collect::<Vec<_>>();
+        assert_eq!(names(super::your_names(&places)), ["git", "ripgrep"]);
+        assert_eq!(names(super::config_names(&places)), ["git"]);
+        assert_eq!(super::config_names(&places[1..]), None);
+    }
 
     #[test]
     fn a_machine_name_counts_only_when_one_is_given() {

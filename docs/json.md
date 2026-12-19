@@ -588,7 +588,7 @@ it would take.
 | `preview.old_version`, `.new_version` | NixOS's version before and after, as `nixos-version` prints it: with `--rebuild` that's the system's label, which starts with any `system.nixos.tags` (`lxc-25.11…`) |
 | `preview.machine` | which of a flake's machines it is about; `null` with channels |
 | `changes[].origin` | what asks for it, as in `installed`; `null` when that isn't known |
-| `changes[].yours` | your config asks for it; `null` when that isn't known |
+| `changes[].yours` | your config asks for it, or, for a dependency, only a package of yours needs it (it's `inside` one, or one wraps it: `chromium` in `chromium-libsecret`); what Installed last read of your config counts, not your profiles. `null` when that isn't known |
 | `same`, `yours_same` | packages that stay as they are |
 | `cost` | unless `--no-cost`; then `null` |
 | `cost_error` | why `cost` is `null` although it was asked for: it couldn't be worked out, or there is nothing to work out (your config wouldn't build, or gives what is running). The preview is still there. Otherwise `null` |
@@ -639,7 +639,8 @@ use.
 packages but something they need, at any depth, as `nix store diff-closures`
 sees it. `inside` names the one package that alone needs it (`chromium` is
 inside a config's own `chromium-libsecret`); `path` is its store path, the
-new one, or the old when it went. Piped as text its kind is `dependency`.
+new one, or the old when it went. Piped as text its kind is `dependency`,
+or `yours` when only a package of yours needs it.
 `via`, when there, says a package's own version stayed, and `old` and `new`
 are those of what changed inside it alone (`man-db` via `groff`, 1.23.0 →
 1.24.2).
@@ -961,7 +962,8 @@ each: package, version now, version after, `yours`,
 <package>` when its versions are what changed inside it; a package without a
 version says `added` or `removed` instead. What working out the cost
 found would change beyond the preview (when it couldn't make it whole)
-comes as `dependency` lines after them, leaving out names already said,
+comes as `dependency` lines after them (`yours` for what only a package
+of yours needs), leaving out names already said,
 as the screen does. As `compare` has them, then:
 `brought by <package>`, `rebuilt` and `store` lines, so that (with the cost
 worked out, as it is unless `--no-cost`) every line `nix store

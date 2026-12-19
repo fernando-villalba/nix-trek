@@ -1531,12 +1531,15 @@ fn preview(run: &Run, kind: Kind, cost: bool) -> ExitCode {
     // As the app does: what takes nothing isn't worked out, and the preview
     // stands whatever happens to the cost.
     let nothing = preview.as_ref().and_then(|p| p.takes_nothing());
-    let cost = match (target, &preview) {
+    // The store, read once: for the cost and for which packages are yours.
+    let loaded = std::cell::OnceCell::new();
+    let here = || loaded.get_or_init(|| run.try_load());
+    let mut cost = match (target, &preview) {
         (Some(_), Some(_)) if cost && nothing.is_some() => nothing.map(|why| Err(why.into())),
         (Some(t), Some(p)) if cost => {
             run.progress("working out what it would take…");
-            let r = run.try_load().and_then(|here| {
-                trek_core::cost::cost(&config, &check, t, p.machine.as_deref(), &here, Some(p))
+            let r = here().as_ref().map_err(Clone::clone).and_then(|here| {
+                trek_core::cost::cost(&config, &check, t, p.machine.as_deref(), here, Some(p))
             });
             run.progress("");
             Some(r)
@@ -1546,7 +1549,20 @@ fn preview(run: &Run, kind: Kind, cost: bool) -> ExitCode {
     // What working out the cost saw makes the preview whole: every path
     // that would change, at any depth.
     let whole = cost.as_ref().and_then(|c| c.as_ref().ok()?.whole.clone());
-    let preview = whole.or(preview);
+    let mut preview = whole.or(preview);
+    // Which are yours, as the app sorts them: by what the engine knows of
+    // each, then by what Installed last read of your config.
+    if let Some(p) = &mut preview {
+        let mine = here().as_ref().ok().and_then(|l| {
+            let origins = installed::remembered(l);
+            installed::config_names(&installed::places(l, origins.as_ref()))
+        });
+        let changes = p.changes.clone();
+        update::mark_yours(&changes, &mut p.changes, mine.as_ref());
+        if let Some(Ok(c)) = &mut cost {
+            update::mark_yours(&changes, &mut c.dependencies, mine.as_ref());
+        }
+    }
     let doc = report::PreviewDoc::new(check, previewed, preview, cost);
     if !run.json {
         for n in cli::preview_notes(&doc, kind, run.plain) {

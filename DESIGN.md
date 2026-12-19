@@ -1707,8 +1707,11 @@ made from (`.git-revision`), or the start of its store hash: an update is
   to 159, and the list mustn't miss what the map shows. Two sections, each
   by name: **your packages** (what your config lists or switches on), then
   **everything else**. The engine decides which is which
-  (`update::is_yours`, `installed::your_names`): what it knows of a
-  package, then what Installed has read. Until your config has been read
+  (`update::is_yours`, `installed::config_names`): what it knows of a
+  package, then what Installed has read of your config (not your
+  profiles: a profile's package of the same name is another thing). The
+  CLI marks the same on each change (`update::mark_yours`), so the text,
+  the piped lines and `--json` sort as the app does. Until your config has been read
   nobody can tell which are yours: one list. `nix-trek compare` doesn't
   read your config, to stay quick and the same every run, so it splits
   packages from what they need instead.

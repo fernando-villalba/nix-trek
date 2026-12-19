@@ -738,9 +738,7 @@ pub fn changes_and(
     open: &BTreeSet<Fold>,
 ) -> Vec<Row> {
     let mut rows = Vec::new();
-    // What a rebuild or an update would change is the system's: a profile's
-    // package of the same name is another thing.
-    let mine = trek_core::installed::your_names(places);
+    let mine = trek_core::installed::config_names(places);
     let places = places.iter().filter(|p| past || p.kind.running_system());
     // The path a row opens: what is installed now, which a preview
     // changes from. Between two generations, only if what's installed now
