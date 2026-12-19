@@ -326,6 +326,19 @@ fn package_of(path: &str) -> String {
     package(crate::store::name_of(b)).0
 }
 
+/// The package a store path belongs to, among `paths` given together: a
+/// manual beside only a terminal description is the description's, as
+/// `items` names it (`history::package_with`).
+fn package_among(path: &str, paths: &BTreeSet<String>) -> String {
+    let name = crate::store::name_of(base_name_of(path));
+    crate::history::package_with(name, paths).0
+}
+
+/// What `package_among` needs of these paths.
+fn among<'a>(paths: impl Iterator<Item = &'a String>) -> BTreeSet<String> {
+    crate::history::not_manuals(paths.map(|p| crate::store::name_of(base_name_of(p))))
+}
+
 impl Evaluated {
     /// Whose file it is: yours or not, and what to call it. A module
     /// names its own file, so the name is made printable.
@@ -474,6 +487,7 @@ impl Evaluated {
 
     fn origins(&self) -> Origins {
         let mut by: BTreeMap<String, Origin> = BTreeMap::new();
+        let all = among(self.packages.iter().flat_map(|d| &d.paths));
         for d in &self.packages {
             let mut origin = self.file(&d.file);
             if !matches!(origin, Origin::Listed { .. })
@@ -482,8 +496,9 @@ impl Evaluated {
                 origin = s;
             }
             for p in &d.paths {
-                let origin = self.written_in_flake(origin.clone(), &package_of(p));
-                let e = by.entry(package_of(p)).or_insert_with(|| origin.clone());
+                let name = package_among(p, &all);
+                let origin = self.written_in_flake(origin.clone(), &name);
+                let e = by.entry(name).or_insert_with(|| origin.clone());
                 if origin < *e {
                     *e = origin.clone();
                 }
@@ -498,8 +513,10 @@ impl Evaluated {
                 o => o,
             });
             if let Some(origin) = origin {
+                let all = among(self.packages.iter().flat_map(|d| &d.paths).chain(&sp.paths));
                 for p in &sp.paths {
-                    by.entry(package_of(p)).or_insert_with(|| origin.clone());
+                    by.entry(package_among(p, &all))
+                        .or_insert_with(|| origin.clone());
                 }
             }
         }
@@ -510,7 +527,7 @@ impl Evaluated {
                 let Ok(list) = crate::store::read_small_file(&list, 1 << 20) else {
                     continue;
                 };
-                let Some(origin) = by.get(&package_of(p)).cloned() else {
+                let Some(origin) = by.get(&package_among(p, &all)).cloned() else {
                     continue;
                 };
                 for q in list.split_whitespace() {
@@ -522,9 +539,15 @@ impl Evaluated {
         for d in &self.users {
             let origin = self.file(&d.file);
             let theirs = users.entry(printable(&d.user)).or_default();
+            let all = among(
+                self.users
+                    .iter()
+                    .filter(|u| u.user == d.user)
+                    .flat_map(|u| &u.paths),
+            );
             for p in &d.paths {
                 theirs
-                    .entry(package_of(p))
+                    .entry(package_among(p, &all))
                     .or_insert_with(|| origin.clone());
             }
         }
@@ -2049,6 +2072,33 @@ mod tests {
         assert!(names("[ pkgs.inline ]", "inline"));
         assert!(!names("pkgs.inline-tools", "inline"));
         assert!(!names("my_inline", "inline"));
+    }
+
+    /// A terminal description's manual, which NixOS adds beside it, is
+    /// asked for under the name the description is listed by.
+    #[test]
+    fn a_terminfos_manual_is_asked_for_by_its_name() {
+        let mut e = evaluated();
+        let conf = "/etc/nixos/configuration.nix".to_string();
+        e.packages = vec![Defined {
+            file: conf.clone(),
+            paths: vec![
+                p("ghostty-1.3.1-terminfo"),
+                p("ghostty-1.3.1-man"),
+                p("git-2.51-man"),
+                p("git-2.51"),
+            ],
+        }];
+        e.users = vec![UserDefined {
+            user: "me".into(),
+            file: conf,
+            paths: vec![p("kitty-0.44-terminfo"), p("kitty-0.44-man")],
+        }];
+        let o = e.origins();
+        let by: Vec<_> = o.by.keys().map(String::as_str).collect();
+        assert_eq!(by, ["ghostty terminfo", "git"]);
+        let mine: Vec<_> = o.users["me"].keys().map(String::as_str).collect();
+        assert_eq!(mine, ["kitty terminfo"]);
     }
 
     #[test]

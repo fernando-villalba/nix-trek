@@ -73,12 +73,23 @@ let
       "${p.name}#${hash}"
     else
       p.name;
+  # A part asked for by name (`kitty.terminfo`, `curl.man`) has its
+  # package's name: it's called by its output, as its store path is.
+  output =
+    p: n:
+    let
+      o = p.outputName or "out";
+    in
+    if (p.outputSpecified or false) && o != "out" && o != "bin" && builtins.match ".*#.*" n == null then
+      "${n}-${o}"
+    else
+      n;
   names = builtins.concatMap (
     p:
     if whole && p ? outPath then
       [ (plain p.outPath) ]
     else if p ? name then
-      [ (attempt p.name (named p)) ]
+      [ (attempt p.name (output p (named p))) ]
     # NixOS also takes a store path, given as a string: its name is what
     # follows the hash.
     else if builtins.isString p then
