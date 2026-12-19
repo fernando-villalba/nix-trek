@@ -168,23 +168,30 @@ pub(crate) fn dependencies(s: &crate::store::Snapshot, old: u32, new: u32, p: &m
     // And what all its paths take, before and after: as diff-closures sums.
     let mut sizes: std::collections::BTreeMap<String, (u64, u64)> = Default::default();
     let (mut before_all, mut after_all) = (0, 0);
+    // Each side's packages, manuals aside: a manual is named, and so
+    // sized, as the change that lists it (`package_with`).
+    let side = |on: &[bool]| {
+        let names = (0..s.len())
+            .filter(|&v| on[v])
+            .map(|v| s.display_name(v as u32));
+        crate::history::not_manuals(names)
+    };
+    let others = [side(&in_old), side(&in_new)];
     for (v, (&o, &n)) in in_old.iter().zip(&in_new).enumerate() {
-        if !(o || n) {
-            continue;
-        }
-        let name = crate::history::package(s.display_name(v as u32)).0;
-        let size = s.nar_size[v];
-        let both = sizes.entry(name.clone()).or_default();
-        if o {
-            both.0 += size;
-            before_all += size;
-        }
-        if n {
-            both.1 += size;
-            after_all += size;
-        }
-        if o != n {
-            *took[n as usize].entry(name).or_default() += size;
+        let bytes = s.nar_size[v];
+        for (here, there) in [o, n].into_iter().enumerate() {
+            if !there {
+                continue;
+            }
+            let name = crate::history::package_with(s.display_name(v as u32), &others[here]).0;
+            let both = sizes.entry(name.clone()).or_default();
+            match here {
+                0 => (both.0 += bytes, before_all += bytes),
+                _ => (both.1 += bytes, after_all += bytes),
+            };
+            if o != n {
+                *took[here].entry(name).or_default() += bytes;
+            }
         }
     }
     p.closure_bytes_before = Some(before_all);
@@ -442,6 +449,32 @@ mod tests {
         let found = |n| find_profile(&h, Some(n)).map(|p| p.name.as_str());
         assert_eq!(found("bench"), Some("your bench"));
         assert_eq!(found("your bench"), Some("your bench"));
+    }
+
+    /// A manual counts with the package it is named under: ghostty's,
+    /// beside only its terminal description, is "ghostty terminfo", as
+    /// diff-closures sums it into "ghostty".
+    #[test]
+    fn a_manual_is_sized_with_the_package_it_is_named_under() {
+        let l = crate::fixture::with_parts();
+        let s = &l.snapshot;
+        let id = |n: &str| {
+            (0..s.len() as u32)
+                .find(|&p| s.display_name(p) == n)
+                .unwrap()
+        };
+        let p = paths(&l, id("nixos-system-1"), id("parts-env"));
+        let all = || p.changes.iter().chain(&p.more);
+        let names: Vec<_> = all().map(|c| c.name.as_str()).collect();
+        let c = all()
+            .find(|c| c.name == "ghostty terminfo")
+            .unwrap_or_else(|| panic!("{names:?}"));
+        assert_eq!(
+            (c.bytes_before, c.bytes_after),
+            (Some(0), Some(2_000)),
+            "{c:?}"
+        );
+        assert!(!names.contains(&"ghostty"), "{names:?}");
     }
 
     #[test]
