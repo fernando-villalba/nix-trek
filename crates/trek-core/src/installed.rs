@@ -1359,10 +1359,13 @@ pub fn notable(places: &[Place]) -> Notable {
     let mut out = Notable::default();
     let installed = places.iter().filter(|p| p.kind != Kind::NotApplied);
     let mine = |p: &&Place| matches!(p.kind, Kind::Config | Kind::Yours | Kind::User);
+    // Home Manager's generation holds the packages it put in your profile,
+    // or in the system's for you (`useUserPackages`): those count once.
+    let counted = |p: &&Place| mine(p) && p.title != HOME_MANAGER;
     let mut seen: BTreeMap<&str, usize> = BTreeMap::new();
     for p in installed.clone() {
         for i in &p.items {
-            if mine(&p) {
+            if counted(&p) {
                 *seen.entry(i.name.as_str()).or_default() += 1;
             }
             if i.version.contains(", ") && !out.versions.contains(&i.name) {
@@ -1372,7 +1375,7 @@ pub fn notable(places: &[Place]) -> Notable {
     }
     for p in installed.filter(mine) {
         for i in &p.items {
-            if seen[i.name.as_str()] > 1 && !out.places.contains(&i.name) {
+            if seen.get(i.name.as_str()).is_some_and(|&n| n > 1) && !out.places.contains(&i.name) {
                 out.places.push(i.name.clone());
             }
         }
@@ -1382,6 +1385,9 @@ pub fn notable(places: &[Place]) -> Notable {
 
 /// What `history_current` calls the running system.
 const SYSTEM: &str = "the system";
+
+/// What `history_current` calls Home Manager's generations.
+const HOME_MANAGER: &str = "home-manager";
 
 /// By path, its size with what `target` has only because of it: what's
 /// always reached through it.
@@ -1482,7 +1488,7 @@ pub fn places(l: &Loaded, origins: Option<&Origins>) -> Vec<Place> {
             }
             continue;
         }
-        let yours = place.name.starts_with("your ") || place.name == "home-manager";
+        let yours = place.name.starts_with("your ") || place.name == HOME_MANAGER;
         let kind = if yours { Kind::Yours } else { Kind::Others };
         let note = place.newest.then_some("the newest");
         let asked = manifest(&s.full_path(place.target));
@@ -1945,6 +1951,21 @@ mod tests {
         let n = notable(&places);
         assert_eq!(n.versions, ["fuse"]);
         assert_eq!(n.places, ["man-db"]);
+        // Home Manager's packages, in its generation and in your profile:
+        // one install.
+        let at = |title: &str, name: &str| Place {
+            title: title.into(),
+            ..a_place(Kind::Yours, vec![item(name, "1", 1, None)])
+        };
+        let hm = [at("your profile", "git"), at(HOME_MANAGER, "git")];
+        assert!(notable(&hm).places.is_empty());
+        // Listed in your config too, it is in two.
+        let both = [
+            hm[0].clone(),
+            hm[1].clone(),
+            a_place(Kind::Config, vec![item("git", "1", 1, None)]),
+        ];
+        assert_eq!(notable(&both).places, ["git"]);
     }
 
     use super::*;
@@ -2058,6 +2079,33 @@ mod tests {
                 ),
             ],
         }
+    }
+
+    /// A terminal description's manual, which NixOS adds beside it, is
+    /// asked for under the name the description is listed by.
+    #[test]
+    fn a_terminfos_manual_is_asked_for_by_its_name() {
+        let mut e = evaluated();
+        let conf = "/etc/nixos/configuration.nix".to_string();
+        e.packages = vec![Defined {
+            file: conf.clone(),
+            paths: vec![
+                p("ghostty-1.3.1-terminfo"),
+                p("ghostty-1.3.1-man"),
+                p("git-2.51-man"),
+                p("git-2.51"),
+            ],
+        }];
+        e.users = vec![UserDefined {
+            user: "me".into(),
+            file: conf,
+            paths: vec![p("kitty-0.44-terminfo"), p("kitty-0.44-man")],
+        }];
+        let o = e.origins();
+        let by: Vec<_> = o.by.keys().map(String::as_str).collect();
+        assert_eq!(by, ["ghostty terminfo", "git"]);
+        let mine: Vec<_> = o.users["me"].keys().map(String::as_str).collect();
+        assert_eq!(mine, ["kitty terminfo"]);
     }
 
     #[test]
