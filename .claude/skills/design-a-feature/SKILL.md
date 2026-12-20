@@ -28,7 +28,10 @@ this path here")? Say what you borrowed.
 
 Draw it in a message as it would look, in a code block, at a realistic
 width, with real names from the dev VM's store (`see-the-app` skill for
-what's there). Then check it against **DESIGN.md's "Design rules"** one by
+what's there). Before proposing a key, check it's free on that page:
+`tui/keys.rs` builds every page's bar and `tui/help.rs` lists every key
+(a cost page was once proposed on `c`, which is "the Nix commands" on
+every page). Then check it against **DESIGN.md's "Design rules"** one by
 one, and say which ones it touches:
 
 - answer first; plain words;
