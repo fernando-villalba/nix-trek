@@ -22,6 +22,13 @@ jobs:
       - uses: cachix/install-nix-action@v31
         with:
           github_access_token: ${{ secrets.GITHUB_TOKEN }}
+      # The Mac build goes to nix-trek.cachix.org too, from main only (see
+      # ci.yml): Apple-silicon Macs download the commit this run built.
+      - uses: cachix/cachix-action@v18
+        with:
+          name: nix-trek
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          skipPush: ${{ github.ref != 'refs/heads/main' }}
       # Cargo's downloads and compiled dependencies, from the last Mac run:
       # without them every run builds them all again. cargo and rustc come
       # from the dev shell, so the cache asks them through it.

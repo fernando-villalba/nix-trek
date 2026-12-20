@@ -33,6 +33,15 @@ jobs:
       - uses: cachix/install-nix-action@v31
         with:
           github_access_token: ${{ secrets.GITHUB_TOKEN }}
+      # nix-trek.cachix.org: what Nix builds here is uploaded, from main
+      # only (a pull request reads it, never writes), so `nix run
+      # github:…` downloads it rather than compiling. Only what this run
+      # built goes up, not what it downloaded from cache.nixos.org.
+      - uses: cachix/cachix-action@v18
+        with:
+          name: nix-trek
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          skipPush: ${{ github.ref != 'refs/heads/main' }}
       # Cargo's downloads and compiled dependencies, from the last run on
       # main: without them every run builds them all again. cargo and rustc
       # come from the dev shell, so the cache asks them through it.

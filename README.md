@@ -49,6 +49,30 @@ sooner (no link-time optimisation, tests skipped).
 
 Installing this way needs `nix-command` and flakes turned on.
 
+### Download instead of building
+
+CI builds every commit on main for Linux (x86_64), and a commit a day for
+Apple-silicon Macs, and keeps the builds in a binary cache,
+`nix-trek.cachix.org`. Nix only downloads from a cache your system
+trusts, so turn it on once, as an admin:
+
+```sh
+cachix use nix-trek
+```
+
+or, on NixOS, in your config:
+
+```nix
+nix.settings.substituters = [ "https://nix-trek.cachix.org" ];
+nix.settings.trusted-public-keys = [ "nix-trek.cachix.org-1:gznyNUBLXBUn/RR4YMUE+8zLLnS+kVDPoWKhGXFsiuI=" ];
+```
+
+Without it, `nix run` asks whether to use the cache; a yes counts only if
+you're a trusted user of Nix, and otherwise Nix builds nix-trek from
+source, which works too, only slower. A flake input that sets
+`inputs.nixpkgs.follows` builds against your nixpkgs, which the cache
+doesn't have.
+
 ## Safe to run
 
 nix-trek only reads. It opens Nix's database read-only and asks Nix's own

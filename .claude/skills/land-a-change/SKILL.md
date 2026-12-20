@@ -171,8 +171,11 @@ macOS wasn't checked.
 Each job keeps cargo's downloads and compiled dependencies between runs
 (`Swatinem/rust-cache`, saved only by runs on `main`). A run after
 `Cargo.lock` or the toolchain changed has no cache and builds everything,
-about ten minutes: slow, not stuck. The sandboxed `nix build` step always
-builds from scratch; that cache can't help it.
+about ten minutes: slow, not stuck. The sandboxed `nix build` step can't
+use that cache. It reads `nix-trek.cachix.org` instead (`cachix-action`,
+pushing from `main` only, with the `CACHIX_AUTH_TOKEN` secret): a commit
+that changed nothing in `Cargo.toml`, `Cargo.lock` or `crates/` downloads
+the last build rather than making it again.
 
 ## 7. Tell the user
 
