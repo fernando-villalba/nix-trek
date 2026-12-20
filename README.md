@@ -51,8 +51,8 @@ Installing this way needs `nix-command` and flakes turned on.
 
 ### Download instead of building
 
-CI builds every commit on main for Linux (x86_64), and a commit a day for
-Apple-silicon Macs, and keeps the builds in a binary cache,
+CI builds every commit on main for Linux (x86_64 and ARM), and a commit a
+day for Apple-silicon Macs, and keeps the builds in a binary cache,
 `nix-trek.cachix.org`. Nix only downloads from a cache your system
 trusts, so turn it on once, as an admin:
 

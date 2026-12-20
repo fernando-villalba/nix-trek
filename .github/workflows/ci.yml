@@ -56,6 +56,26 @@ jobs:
       - run: nix build --print-build-logs .#default
       - run: ./result/bin/nix-trek --version
 
+  arm-linux:
+    # The package for aarch64-linux (ARM servers, a VM on an Apple-silicon
+    # Mac), built and tested in the sandbox and uploaded from main, so
+    # `nix run github:…` downloads it there too. The other checks don't
+    # differ by CPU, so they run once, in `check`.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: cachix/cachix-action@v18
+        with:
+          name: nix-trek
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          skipPush: ${{ github.ref != 'refs/heads/main' }}
+      - run: nix build --print-build-logs .#default
+      - run: ./result/bin/nix-trek --version
+
   live-store:
     # nix-trek's answers against Nix's own on the runner's real store: the
     # garbage set must equal `nix-store --gc --print-dead`.
