@@ -28,10 +28,20 @@ Kept in your profile (an older Nix calls it `nix profile install`):
 nix profile add github:fernando-villalba/nix-trek/v0.1.0
 ```
 
-Or add the flake to your NixOS or nix-darwin config, with
-`github:fernando-villalba/nix-trek/v0.1.0` as the input's `url`, and put
-`inputs.nix-trek.packages.${pkgs.stdenv.hostPlatform.system}.default` in
-`environment.systemPackages`.
+In a NixOS or nix-darwin config:
+
+```nix
+# flake.nix
+inputs.nix-trek.url = "github:fernando-villalba/nix-trek/v0.1.0";
+
+# in a module
+environment.systemPackages = [
+  inputs.nix-trek.packages.${pkgs.stdenv.hostPlatform.system}.default
+];
+```
+
+Each of these builds nix-trek from source the first time, which takes a
+few minutes. To download a ready build instead, see below.
 
 The newest commit on main, with whatever has landed since the release:
 
@@ -39,39 +49,41 @@ The newest commit on main, with whatever has landed since the release:
 nix run github:fernando-villalba/nix-trek
 ```
 
-nix-trek is young (0.x): if something looks wrong, or a question you have
-about your system isn't answered, please
-[open an issue](https://github.com/fernando-villalba/nix-trek/issues).
-What changed in each release is in [CHANGELOG.md](CHANGELOG.md).
-
 On a slow machine, `nix run github:fernando-villalba/nix-trek#quick` builds
 sooner (no link-time optimisation, tests skipped).
 
 Installing this way needs `nix-command` and flakes turned on.
 
+nix-trek is young (0.x): if something looks wrong, or a question you have
+about your system isn't answered, please
+[open an issue](https://github.com/fernando-villalba/nix-trek/issues).
+What changed in each release is in [CHANGELOG.md](CHANGELOG.md).
+
 ### Download instead of building
 
-CI builds every commit on main for Linux (x86_64 and ARM), and a commit a
-day for Apple-silicon Macs, and keeps the builds in a binary cache,
-`nix-trek.cachix.org`. Nix only downloads from a cache your system
-trusts, so turn it on once, as an admin:
+CI builds every commit on main, for Linux (x86_64 and ARM) and
+Apple-silicon Macs, and keeps the builds in a binary cache,
+`nix-trek.cachix.org`. Turn it on once, as an admin, and every command
+above downloads instead of building.
 
-```sh
-cachix use nix-trek
-```
-
-or, on NixOS, in your config:
+On NixOS or nix-darwin, in your config, then rebuild:
 
 ```nix
-nix.settings.substituters = [ "https://nix-trek.cachix.org" ];
-nix.settings.trusted-public-keys = [ "nix-trek.cachix.org-1:gznyNUBLXBUn/RR4YMUE+8zLLnS+kVDPoWKhGXFsiuI=" ];
+nix.settings.extra-substituters = [ "https://nix-trek.cachix.org" ];
+nix.settings.extra-trusted-public-keys = [ "nix-trek.cachix.org-1:gznyNUBLXBUn/RR4YMUE+8zLLnS+kVDPoWKhGXFsiuI=" ];
 ```
 
-Without it, `nix run` asks whether to use the cache; a yes counts only if
-you're a trusted user of Nix, and otherwise Nix builds nix-trek from
-source, which works too, only slower. A flake input that sets
-`inputs.nixpkgs.follows` builds against your nixpkgs, which the cache
-doesn't have.
+Anywhere else, in `/etc/nix/nix.conf`, then restart the Nix daemon:
+
+```
+extra-substituters = https://nix-trek.cachix.org
+extra-trusted-public-keys = nix-trek.cachix.org-1:gznyNUBLXBUn/RR4YMUE+8zLLnS+kVDPoWKhGXFsiuI=
+```
+
+Or, if you have cachix: `sudo cachix use nix-trek`.
+
+A flake input that sets `inputs.nixpkgs.follows` builds against your own
+nixpkgs, which the cache doesn't have, so it builds from source either way.
 
 ## Safe to run
 

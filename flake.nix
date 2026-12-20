@@ -1,13 +1,9 @@
 {
   description = "nix-trek: see how your Nix system fits together: what is on it, why, and what changed";
 
-  # Builds CI made, for `nix run github:…`: Nix asks before using them, and
-  # only a trusted user's yes counts (README, "Download instead of
-  # building"). CI fills it from main.
-  nixConfig = {
-    extra-substituters = [ "https://nix-trek.cachix.org" ];
-    extra-trusted-public-keys = [ "nix-trek.cachix.org-1:gznyNUBLXBUn/RR4YMUE+8zLLnS+kVDPoWKhGXFsiuI=" ];
-  };
+  # No nixConfig offering nix-trek.cachix.org: Nix would ask four questions
+  # on every `nix run`, and an untrusted user's yes doesn't count anyway.
+  # The README says how an admin turns the cache on.
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 

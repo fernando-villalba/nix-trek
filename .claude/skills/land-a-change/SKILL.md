@@ -161,13 +161,12 @@ polling. A commit that never gets a run (pushed over, or CI skipped it)
 leaves this loop waiting forever: if no run shows up within a few
 minutes, stop the watcher. CI runs `check` (Linux), `live-store` and `arm-linux` (the package
 built and tested on aarch64-linux) on every push, so a red run means
-broken code. macOS has its own workflow (`macos.yml`), daily and
-by hand: GitHub often has no Mac free, and a job that never got a runner
+broken code. macOS has its own workflow (`macos.yml`): on each push to main
+that changes `crates/`, `Cargo.*` or the flake, daily, and by hand: GitHub often has no Mac free, and a job that never got a runner
 ("not acquired by Runner" in its annotations) turns a whole run red, which
-continue-on-error doesn't prevent. After a change that could differ on a
-Mac (paths, the store's database, process handling), offer to run it
-(`gh workflow run macos.yml`) rather than doing it unasked, and say when
-macOS wasn't checked.
+continue-on-error doesn't prevent. Watch that run too after a change that could
+differ on a Mac (paths, the store's database, process handling), and say
+when macOS wasn't checked (a run with no runner checked nothing).
 
 Each job keeps cargo's downloads and compiled dependencies between runs
 (`Swatinem/rust-cache`, saved only by runs on `main`). A run after

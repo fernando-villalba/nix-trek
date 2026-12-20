@@ -43,9 +43,10 @@ a running one holds can't be read by a normal user). The live tests it
 runs on your machine only read. The NixOS-only ones, which read a config
 and can add to the store, run only in a VM (below). CI runs `--quick`,
 the `nix build` and the live-store tests on Linux on every push. macOS
-runs the same check daily and by hand (`gh workflow run macos.yml`):
-GitHub often has no Mac free, and a job that gets none would turn a
-push's run red with nothing wrong.
+runs the same check in a workflow of its own, on each push that changes
+the package's sources, daily and by hand (`gh workflow run macos.yml`):
+GitHub often has no Mac free, and a job that gets none would turn the
+Linux run red with nothing wrong.
 
 ## A VM for the destructive parts
 

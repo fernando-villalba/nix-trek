@@ -1,11 +1,15 @@
 name: macOS
 
-# The same check as ci.yml's, on a Mac. Not on every push: GitHub often has
-# no Mac free, and a job that never gets a runner ends the run red with
-# nothing wrong in the code. Daily, and by hand (Actions > macOS > Run
-# workflow, or `gh workflow run macos.yml`), it says whether main builds and
-# passes on macOS; a run that got no runner says so in its log.
+# The same check as ci.yml's, on a Mac, in a workflow of its own: GitHub
+# often has no Mac free, and a job that never gets a runner ends its run red
+# with nothing wrong in the code; here that leaves ci.yml's mark alone. It
+# runs on each push to main that changes what the package is built from
+# (so Macs find that build in nix-trek.cachix.org), daily, and by hand
+# (`gh workflow run macos.yml`); a run that got no runner says so in its log.
 on:
+  push:
+    branches: [main]
+    paths: [crates/**, Cargo.toml, Cargo.lock, flake.nix, flake.lock]
   schedule:
     - cron: "17 4 * * *"
   workflow_dispatch:
@@ -23,7 +27,7 @@ jobs:
         with:
           github_access_token: ${{ secrets.GITHUB_TOKEN }}
       # The Mac build goes to nix-trek.cachix.org too, from main only (see
-      # ci.yml): Apple-silicon Macs download the commit this run built.
+      # ci.yml).
       - uses: cachix/cachix-action@v18
         with:
           name: nix-trek
