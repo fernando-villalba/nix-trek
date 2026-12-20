@@ -55,9 +55,26 @@ won't catch taste: that's still the user's. If two drawings have been
 rejected, the question in step 1 is wrong, not the drawing: restate it
 before drawing a third.
 
-Explain it simply first (three sentences), then the mockup, then what it
-fixes. Offer one recommendation, not a menu. **Wait for the user's
-approval before writing code.**
+**Size it, with the mockup.** The user decides whether a feature is worth
+it now, later, or smaller, and can't without its cost: a "cost line on the
+build page" grew, one reasonable step at a time, into a command, a page,
+two paths through the engine and every face, roughly ten times what the
+user had pictured, and they learned that only mid-build. Say:
+
+- about how many lines, tests included, and which files and faces it
+  touches (calibrate from a similar past change: `git log --stat`);
+- what it adds that has to be kept up: a new page or key, a new command
+  or JSON document, network or store access, states to handle (offline,
+  nothing found, several matches);
+- whether it makes nix-trek harder to understand for someone using it;
+- a smaller version that would answer most of the question, with its size.
+
+When the design grows while it's discussed, say the new size before
+building, not after.
+
+Explain it simply first (three sentences), then the mockup, its size,
+then what it fixes. Offer one recommendation, not a menu. **Wait for the
+user's approval before writing code.**
 
 ## 3. Build it on a branch
 
