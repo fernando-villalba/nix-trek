@@ -13,7 +13,7 @@ Set Framerate 30
 
 Hide
 Type "clear" Enter
-Type "tmux -f /tmp/nixtrekdemo/tmux.conf new-session nix-trek" Enter
+Type "tmux -L nixtrekdemo -f /tmp/nixtrekdemo/tmux.conf new-session nix-trek" Enter
 Sleep 3s
 Type "3" Sleep 1s
 Caption "What did that update change? Compare any two generations"

@@ -36,7 +36,7 @@ Set Framerate 30
 
 Hide
 Type "clear" Enter
-Type "tmux -f /tmp/nixtrekdemo/tmux.conf new-session nix-trek" Enter
+Type "tmux -L nixtrekdemo -f /tmp/nixtrekdemo/tmux.conf new-session nix-trek" Enter
 Sleep 3s
 Caption "Your whole Nix system on one screen, and what's worth a look"
 Camera wide

@@ -98,6 +98,9 @@ EOF
   "$python" scripts/demo.py tape "$tape" "$work"
   COLORTERM=truecolor FONTCONFIG_FILE="$work/fonts.conf" PATH="$bin:$PATH" \
     nix shell nixpkgs#vhs nixpkgs#chromium nixpkgs#tmux -c vhs "$work/demo.tape"
+  # VHS leaves the tape's tmux, and the app in it, running; the tapes give
+  # it a socket of its own, so this stops nobody else's.
+  nix shell nixpkgs#tmux -c tmux -L nixtrekdemo kill-server 2>/dev/null || true
   # Every tape records here: a recut must be of the tape recorded, and
   # only once it has been.
   echo "$tape" > "$work/recorded-tape"
