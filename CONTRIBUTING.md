@@ -111,10 +111,14 @@ pick what it reads) and update the README's numbers when they move.
 
 ## The README's demo
 
-`docs/demo/demo.gif` is recorded with [VHS](https://github.com/charmbracelet/vhs)
-from the script in `docs/demo/demo.tape`, then `scripts/demo.py` edits it: the
-tape's `Caption`, `Camera`, `Key` and `Fast` lines become captions, camera
-moves, key badges and fast-forwards, between a title and an end card. The
+The README opens on `docs/demo/hero.gif`, a short loop; "The app" has a
+clip for each of compare, preview and cleanup; and the full tour,
+`docs/demo/demo.gif` and an MP4 with its song, is linked under the hero.
+Each comes from a script in `docs/demo/*.tape`, recorded with
+[VHS](https://github.com/charmbracelet/vhs); then `scripts/demo.py` edits
+it: the tape's `Caption`, `Camera`, `Key` and `Fast` lines become captions,
+camera moves, key badges and fast-forwards (the full tour also gets a title
+and an end card; the clips, `--bare`, don't, so they loop). The
 camera shows the whole terminal whenever a key changes the screen, and
 only then moves in on what it shows. After a change to what it
 shows, record it again in the VM, which has generations, garbage and build
@@ -126,6 +130,9 @@ picks another):
 scripts/vm.sh scripts/demo.sh [--music song.mp3] [demo.mp4]
 ```
 
+The hero and the clips have their own commands in the `record-demo` skill
+(`.claude/skills/record-demo/SKILL.md`).
+
 The recording, with the title and end cards, has to fit the song: if
 `demo.sh` says it's too long, shorten the tape's `Sleep`s.
 
@@ -133,7 +140,7 @@ To try other camera moves or captions without recording again, run it
 once with `DEMO_KEEP=1`, edit only those lines, then
 `scripts/demo.sh --cut-only`.
 
-The tape stops at the cleanup question and answers esc. Keep it that way:
+A tape that reaches a cleanup stops at its question and answers esc. Keep it that way:
 VHS runs a real terminal, where `y` would delete.
 
 ## How the code is laid out

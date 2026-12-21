@@ -11,7 +11,10 @@ teaches you Nix too.
 nix run github:fernando-villalba/nix-trek/v0.1.0
 ```
 
-![A tour of nix-trek: home, what's installed and who asked for it, why a package is kept, the Nix command behind it, search by command, comparing two generations, an update's preview, where the space went, and a cleanup stopped at its question](docs/demo/demo.gif)
+![nix-trek in 18 seconds: the whole system on one screen, why a package is still installed and every root that keeps it, and a cleanup that shows its commands before it runs](docs/demo/hero.gif)
+
+[The full tour](docs/demo/demo.gif) (74 seconds) adds search by command,
+the Nix command behind every page, and where the space went.
 
 ## Install
 
@@ -41,25 +44,17 @@ environment.systemPackages = [
 ```
 
 Each of these builds nix-trek from source the first time, which takes a
-few minutes. To download a ready build instead, see below.
-
-The newest commit on main, with whatever has landed since the release:
-
-```sh
-nix run github:fernando-villalba/nix-trek
-```
-
-On a slow machine, `nix run github:fernando-villalba/nix-trek#quick` builds
-sooner (no link-time optimisation, tests skipped).
-
-Installing this way needs `nix-command` and flakes turned on.
+few minutes. Installing this way needs `nix-command` and flakes turned on.
 
 nix-trek is young (0.x): if something looks wrong, or a question you have
 about your system isn't answered, please
 [open an issue](https://github.com/fernando-villalba/nix-trek/issues).
 What changed in each release is in [CHANGELOG.md](CHANGELOG.md).
 
-### Download instead of building
+<details>
+<summary><b>Download instead of building</b>, the newest commit, and a quicker build</summary>
+
+<br>
 
 CI builds every commit on main, for Linux (x86_64 and ARM) and
 Apple-silicon Macs, and keeps the builds in a binary cache,
@@ -84,6 +79,17 @@ Or, if you have cachix: `sudo cachix use nix-trek`.
 
 A flake input that sets `inputs.nixpkgs.follows` builds against your own
 nixpkgs, which the cache doesn't have, so it builds from source either way.
+
+The newest commit on main, with whatever has landed since the release:
+
+```sh
+nix run github:fernando-villalba/nix-trek
+```
+
+On a slow machine, `nix run github:fernando-villalba/nix-trek#quick` builds
+sooner (no link-time optimisation, tests skipped).
+
+</details>
 
 ## Safe to run
 
@@ -121,6 +127,21 @@ Close those before a cleanup; nix-trek says so on macOS.
 | `3` generations | the versions you can go back to, and what the next one would change |
 | `4` space | where the disk went, and what could go |
 | `5` config | what your NixOS config sets, file by file |
+
+**What did that update change?** `d` on one generation, then `d` on
+another:
+
+![Two generations compared: the packages added, with sizes, and the services and files in /etc that changed](docs/demo/compare.gif)
+
+**What would an update bring?** Before you make it, with what it would
+download, what it adds to the disk, and which of your packages change:
+
+![An update's preview: 115 changes, what it downloads, the disk space after cleanup, and your packages' new versions](docs/demo/preview.gif)
+
+**Clean up with care.** Old generations, grouped by what deleting them
+would lose; tick them, and see every command before anything runs:
+
+![Old generations grouped by what deleting them loses, ticked, then the cleanup's question with its commands](docs/demo/cleanup.gif)
 
 On any page:
 

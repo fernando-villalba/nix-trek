@@ -3,8 +3,16 @@
   demo.py tape  <tape> <work>   write <work>/demo.tape for VHS, and
                                 <work>/moments.json: what each mark does
   demo.py cut   <work> <out.mp4> [--music song] [--gif out.gif]
+                [--bare] [--gif-width px] [--gif-fps n] [--gif-quality q]
                                 edit VHS's <work>/raw.mp4: camera moves,
-                                captions, keys, a title and an end card
+                                captions, keys, a title and an end card;
+                                --bare leaves out the cards and the fade,
+                                for a clip that loops
+  demo.py social <frame.png> <out.png>
+                                GitHub's social preview (1280x640) from a
+                                frame of the cut: the app, with the name and
+                                what it's for in a band, so a link's
+                                thumbnail says what it is
 
 Each run of Caption / Camera / Key lines in the tape is one moment. It
 becomes keystrokes to tmux, typed while VHS isn't recording, that change a
@@ -199,7 +207,7 @@ def fonts():
     return lambda size: face(sans, size), lambda size: ImageFont.truetype(mono, size)
 
 
-def cut(work, out, music, gif):
+def cut(work, out, music, gif, bare=False, gif_width=800, gif_fps=10, gif_quality=80):
     import numpy as np
     from PIL import Image, ImageDraw
 
@@ -244,9 +252,12 @@ def cut(work, out, music, gif):
         m['t'] = edited(m['t'])
     raw_len = edited(count / fps)
 
-    total = duration(music) if music else TITLE + raw_len + END_MIN
-    end_at = max(TITLE + raw_len, total - END_MIN)
-    if total - (TITLE + raw_len) < 3.0:
+    # A clip opens on the app and ends on it, so its loop starts again
+    # without a card or a fade between.
+    title_len = 0.0 if bare else TITLE
+    total = raw_len + 0.4 if bare else duration(music) if music else TITLE + raw_len + END_MIN
+    end_at = math.inf if bare else max(TITLE + raw_len, total - END_MIN)
+    if not bare and total - (TITLE + raw_len) < 3.0:
         sys.exit(f'demo: the recording is {raw_len:.1f}s; with the title and end cards '
                  f'it needs to be under {total - TITLE - 3.0:.1f}s for {total:.1f}s of music')
 
@@ -379,17 +390,17 @@ def cut(work, out, music, gif):
     last, at, n = next(src), 0, int(round(total * fps))
     for i in range(n):
         t = i / fps
-        rt = t - TITLE
+        rt = t - title_len
         want = min(max(int(recorded(min(max(rt, 0.0), raw_len)) * fps), 0), count - 1)
         while at < want:
             last, at = next(src, last), at + 1
         app_t = min(max(rt, 0.0), raw_len)
         frame = view(last, app_t)
-        if t < TITLE:
+        if t < title_len:
             frame = mix_arr(title, frame, ease((t - (TITLE - 0.6)) / 0.6))
         if t >= end_at:
             frame = mix_arr(frame, end, ease((t - end_at) / 0.8))
-        if t > total - 2.5:
+        if not bare and t > total - 2.5:
             frame = frame * (1 - ease((t - (total - 2.5)) / 2.5))
         p.stdin.write(frame.clip(0, 255).astype(np.uint8).tobytes())
     p.stdin.close()
@@ -397,13 +408,37 @@ def cut(work, out, music, gif):
         sys.exit('demo: ffmpeg failed')
 
     if gif:
-        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', out, '-filter_complex',
-                        'fps=10,scale=800:-1:flags=lanczos,split[a][b];'
-                        '[a]palettegen=max_colors=48:stats_mode=diff[p];'
-                        '[b][p]paletteuse=dither=none:diff_mode=rectangle', gif], check=True)
+        # gifski picks a palette per frame: ffmpeg's one palette for the
+        # whole clip turned the store bar's green to olive.
+        import tempfile
+        with tempfile.TemporaryDirectory() as frames_dir:
+            subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', out, '-vf',
+                            f'fps={gif_fps},scale={gif_width}:-1:flags=lanczos',
+                            os.path.join(frames_dir, 'f%05d.png')], check=True)
+            pngs = sorted(os.path.join(frames_dir, f) for f in os.listdir(frames_dir))
+            subprocess.run(['gifski', '--quiet', '--fps', str(gif_fps), '--quality', str(gif_quality),
+                            '-o', gif, *pngs], check=True)
 
     for m in moments:
-        print(f"{m['t'] + TITLE:6.2f}s  " + '  '.join(f'{k}={m[k]}' for k in ('caption', 'camera', 'key') if k in m))
+        print(f"{m['t'] + title_len:6.2f}s  " + '  '.join(f'{k}={m[k]}' for k in ('caption', 'camera', 'key') if k in m))
+
+
+def social(frame, out):
+    from PIL import Image, ImageDraw
+    sans, mono = fonts()
+    shot = Image.open(frame).convert('RGB').crop((0, 0, OUT_W, VIEW_H))
+    img = shot.resize((1280, round(VIEW_H * 1280 / OUT_W)), Image.LANCZOS).crop((0, 0, 1280, 640))
+    band_h = 150
+    band = Image.new('RGB', (1280, band_h), CRUST)
+    img.paste(band, (0, 640 - band_h))
+    d = ImageDraw.Draw(img)
+    d.line((0, 640 - band_h, 1280, 640 - band_h), fill=BLUE, width=3)
+    y = 640 - band_h / 2
+    d.text((56, y), 'nix-trek', font=mono(64), anchor='lm', fill=TEXT)
+    x = 56 + mono(64).getlength('nix-trek') + 44
+    d.text((x, y - 20), 'See how your Nix system fits together', font=sans(34), anchor='lm', fill=TEXT)
+    d.text((x, y + 24), "what's on it, why it's there, what changed", font=sans(28), anchor='lm', fill=SUBTEXT)
+    img.save(out)
 
 
 def mix(a, b, k):
@@ -418,8 +453,11 @@ if __name__ == '__main__':
     args = sys.argv[1:]
     if args[:1] == ['tape']:
         tape(args[1], args[2])
+    elif args[:1] == ['social']:
+        social(args[1], args[2])
     elif args[:1] == ['cut']:
         music = gif = None
+        bare, gif_width, gif_fps, gif_quality = False, 800, 10, 80
         rest = []
         it = iter(args[1:])
         for a in it:
@@ -427,8 +465,16 @@ if __name__ == '__main__':
                 music = next(it)
             elif a == '--gif':
                 gif = next(it)
+            elif a == '--bare':
+                bare = True
+            elif a == '--gif-width':
+                gif_width = int(next(it))
+            elif a == '--gif-fps':
+                gif_fps = int(next(it))
+            elif a == '--gif-quality':
+                gif_quality = int(next(it))
             else:
                 rest.append(a)
-        cut(rest[0], rest[1], music, gif)
+        cut(rest[0], rest[1], music, gif, bare, gif_width, gif_fps, gif_quality)
     else:
         sys.exit(__doc__)
