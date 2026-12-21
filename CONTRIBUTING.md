@@ -102,7 +102,7 @@ binary isn't). Two measures:
 
 ```sh
 cargo run --release -p trek-core --example bench -- 100000   # a synthetic 100k-path store
-scripts/bench.sh [--no-nix-tree]   # this store: against nix-tree, nix-tree-rs and Nix
+scripts/bench.sh [--no-nix-tree]   # this store (Linux): against nix-tree, nix-tree-rs and Nix
 ```
 
 `scripts/bench.sh` is where the README's tables come from; run it in a VM

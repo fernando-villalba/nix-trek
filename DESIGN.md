@@ -2467,7 +2467,13 @@ other (about 2 s each in a release build). Holders are found by path
 every document of that store, and of a chain 200,000 deep, to time.
 
 The README's speed tables come from `scripts/bench.sh`, run in the VM on a
-42,975-path store, against nix-tree, nix-tree-rs and Nix's own commands.
+44,024-path store: each app timed in a terminal until its first loaded
+screen, against nix-tree's and nix-tree-rs's, and its commands against
+Nix's own. Apps, not command lines, because that's what people wait for;
+and memory as what each app holds, as the Nix helpers all three start
+last a moment. nix-trek's engine, made to work out every path's size first as
+nix-tree does (`examples/closures.rs`), finishes that sooner than either
+app opens, so the comparison isn't won by doing less.
 The row Nix wins (two small systems compared) stays in: it's what one
 reading for every answer costs, and a table that never loses isn't
 believed.
