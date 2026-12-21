@@ -156,6 +156,10 @@ id=$(gh run list -L 5 --json headSha,databaseId -q ".[]|select(.headSha|startswi
 gh run view "$id" --json jobs -q '.jobs[]|"\(.name) \(.conclusion)"'
 ```
 
+A push isn't finished until its CI has been read, here or upstream (a
+nixpkgs PR's lint sat red for two days unread): `gh pr checks <n> --repo
+<owner/repo>`, and read the log of every failure.
+
 Run it in the background and wait for its notification, rather than
 polling. A commit that never gets a run (pushed over, or CI skipped it)
 leaves this loop waiting forever: if no run shows up within a few

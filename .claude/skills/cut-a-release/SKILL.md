@@ -123,3 +123,7 @@ don't move a tag: fix forward with a patch release.
 
 - nixpkgs (once nix-trek is packaged there): r-ryantm opens the version
   bump from the GitHub release; the user approves it as maintainer.
+  If its PR goes red, or the package itself must change, fix it in
+  `target/nixpkgs` (the PR branch's checkout), run `ci/nixpkgs-vet.sh
+  master` and build it in the VM before pushing, and push to the `fork`
+  remote: `origin` is NixOS/nixpkgs.
