@@ -89,7 +89,7 @@ code, no layout. Must not write to the store.
 | Group | Modules | What |
 |---|---|---|
 | Reading | `store`, `roots`, `system`, `load`, `watch`, `dirs` | the `Snapshot`; roots with their kind; Nix settings that change gc; `load()` reads all three in parallel into `Loaded`; `Watcher` fingerprints what can change with a few `stat`s; config and cache folders |
-| Graph and accounting | `graph`, `analysis`, `sharing`, `explore`, `routes`, `build` | `Csr`, reachability, dominators; `Analysis`; the sharing map; needs/why/find (`Explorer`); every route from a root, told readably; what building a path takes |
+| Graph and accounting | `graph`, `analysis`, `sharing`, `explore`, `routes`, `build` | `Csr`, reachability, dominators; `Analysis`; the sharing map; needs/why/find (`Explorer`); every route from a root, told readably; what building a path takes, and its size with what the caches would send |
 | Change over time | `history`, `compare`, `rebuild`, `update`, `cost`, `progress` | generations and what each changed; `Preview`s; what a rebuild or update would download or compile; Nix's download progress |
 | Config and packages | `installed`, `config`, `syntax`, `inputs`, `flake`, `nixpkgs`, `projects` | who asked for each package (read-only `nix eval`); what your config sets; Nix files read as text; `flake.lock`; handing a flake to Nix; the downloadable nixpkgs list; `result` links and dev shells |
 | Acting | `cleanup`, `commands`, `children` | cleanup plans and running them; the Nix command behind each answer; child processes stopped on quit |

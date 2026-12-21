@@ -1817,7 +1817,20 @@ uses, and how much of what they make is on disk (— when it isn't here).
 `a` switches direct / all here too. A page about one package, not a tab.
 Enter on any `.drv` opens the same page, since what a recipe needs is what
 its build uses. The key bar offers `b` only when the recipe is here.
-`nix-trek needs --build` and `closure --build` print it. Finding the
+`nix-trek needs --build` and `closure --build` print it, and `needs
+--build` ends with what building it takes: the outputs of each input the
+recipe asks for and its files, with all those need to run, each path once,
+split into what's here and what your caches would send (unpacked and as
+downloaded), and naming what no cache has. That is what Nix gets before it
+builds, so it answers "what would building this cost me"; `closure --build`
+has no total, as a cache spares most of what's all the way down. Nothing
+is evaluated or written: the recipes are read from the store, and only
+what isn't here is asked of the caches, a level at a time with `curl`
+(paths that are here, and what they need, aren't asked about, which is why
+it beats Nix's `path-info -r`, a second against eight cold). A path a
+cache couldn't be asked about (offline, a login `curl` lacks) is asked of
+Nix, and if that fails too, named as unknown rather than as built. Only the
+command gives the total; the `b` page lists the inputs alone. Finding the
 recipe: the recorded deriver can name a `.drv` that isn't here while
 another that makes the same output is, so nix-trek looks through every
 recipe's outputs (Nix: `--valid-derivers`).
@@ -2394,7 +2407,7 @@ through the CLI, and still well under a second through SQLite.
 | GC roots, including running programs | `nix-store --gc --print-roots` | only the daemon can see every process's roots; it's also exactly what gc uses |
 | generations | profile symlinks on disk + `nix profile history` | |
 | declared at | `nix eval` on `definitionsWithLocations` | NixOS only |
-| closures of things not on disk (`nixpkgs#hello`, a binary cache) | `nix path-info -r --json [--store URL]` | the DB only knows the local store |
+| what a binary cache has, and its sizes (a build's inputs, an update's downloads) | its `.narinfo` files, read with `curl` a level at a time; `nix path-info --json [-r] --store URL` for a cache `curl` can't read or reach | the DB only knows the local store; Nix's `-r` asks about every path down to the bottom, though most are here |
 | real disk use when the store is optimised | `nix config show auto-optimise-store` and whether `/nix/store/.links` has anything in it, then file link counts | hard links make summed sizes overstate disk use |
 | gc, deleting generations | `nix store gc` / `nix-collect-garbage` | **all writes go through Nix**, never around it |
 

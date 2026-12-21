@@ -2855,6 +2855,23 @@ pub fn build(d: &report::BuildDoc, p: &Painter, plain: bool) -> String {
             ];
             field(o, "inputs", &cols);
         }
+        if let Some(t) = &d.takes {
+            let cols = [
+                t.bytes.to_string(),
+                t.here_bytes.to_string(),
+                t.here_paths.to_string(),
+                t.fetched_bytes.to_string(),
+                col(&t.download_bytes),
+                t.fetched_paths.to_string(),
+            ];
+            field(o, "takes", &cols);
+            for b in &t.built {
+                field(o, "built", &[b]);
+            }
+            for u in &t.unreached {
+                field(o, "unreached", &[u]);
+            }
+        }
         return std::mem::take(o);
     }
     let _ = writeln!(
@@ -2882,6 +2899,25 @@ pub fn build(d: &report::BuildDoc, p: &Painter, plain: bool) -> String {
             let _ = writeln!(o, "{}  {}", rpad(&size(x), 10), x.name);
         }
     }
+    match &d.takes {
+        Some(t) => {
+            let _ = writeln!(o);
+            build_takes(&mut o, p, t);
+        }
+        // One level, with no total: a recipe it uses couldn't be read.
+        None if !d.all => {
+            let _ = writeln!(o);
+            let _ = writeln!(
+                o,
+                "{}",
+                p.paint(
+                    Token::Muted,
+                    "no total of what building it takes: a recipe it uses couldn't be read"
+                )
+            );
+        }
+        None => {}
+    }
     let _ = writeln!(o);
     let _ = writeln!(
         o,
@@ -2897,6 +2933,72 @@ pub fn build(d: &report::BuildDoc, p: &Painter, plain: bool) -> String {
     );
     say_commands(&mut o, p, "", &d.commands);
     o
+}
+
+/// Names in a line: the first eight, then how many more.
+fn some_names(names: &[String]) -> String {
+    const SHOWN: usize = 8;
+    match names.len() > SHOWN {
+        true => format!(
+            "{}, and {} more",
+            names[..SHOWN].join(", "),
+            count((names.len() - SHOWN) as u64)
+        ),
+        false => trek_core::format::and_list(names),
+    }
+}
+
+/// What building takes, in a few lines: the total first.
+fn build_takes(o: &mut String, p: &Painter, t: &trek_core::build::Takes) {
+    let all_here = t.fetched_paths == 0 && t.built.is_empty() && t.unreached.is_empty();
+    let head = match all_here {
+        true => format!("building it takes {}, all already here", bytes(t.bytes)),
+        // Something without a size: what's known is the least it takes.
+        false => format!(
+            "building it takes {}{} with what those need to run:",
+            match t.built.is_empty() && t.unreached.is_empty() {
+                true => "",
+                false => "at least ",
+            },
+            bytes(t.bytes)
+        ),
+    };
+    let _ = writeln!(o, "{}", p.paint(Token::Heading, head));
+    if all_here {
+        return;
+    }
+    let _ = writeln!(o, "  {} already here", bytes(t.here_bytes));
+    if t.fetched_paths > 0 {
+        // A cache that doesn't say how big its packed copy is: only the
+        // unpacked size is known.
+        let size = match t.download_bytes {
+            Some(d) => format!("{}, {} once unpacked", bytes(d), bytes(t.fetched_bytes)),
+            None => format!("{} once unpacked", bytes(t.fetched_bytes)),
+        };
+        let _ = writeln!(
+            o,
+            "  {} to download from your caches: {size}",
+            plural(t.fetched_paths as u64, "path", "paths")
+        );
+    }
+    if !t.built.is_empty() {
+        let n = t.built.len() as u64;
+        let _ = writeln!(
+            o,
+            "  {} no cache has, so built here first (size unknown until then): {}",
+            plural(n, "path", "paths"),
+            some_names(&t.built)
+        );
+    }
+    if !t.unreached.is_empty() {
+        let n = t.unreached.len() as u64;
+        let _ = writeln!(
+            o,
+            "  {} your caches couldn't be asked about (offline, or a cache that wants a login): {}",
+            plural(n, "path", "paths"),
+            some_names(&t.unreached)
+        );
+    }
 }
 
 /// `needs` (the first level) and `closure` (every level).
@@ -3016,6 +3118,80 @@ pub fn closure(d: &report::ClosureDoc, p: &Painter, plain: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn needs_build_ends_with_what_building_takes() {
+        let p = Painter {
+            color: false,
+            truecolor: false,
+        };
+        let l = trek_core::fixture::running_with_its_recipe();
+        let s = &l.snapshot;
+        let hello = (0..s.len() as u32)
+            .find(|&i| s.display_name(i) == "hello-2.12")
+            .unwrap();
+        let mut e = trek_core::explore::Explorer::new(s);
+        let mut doc = report::build_doc(&l, &mut e, hello, false).unwrap();
+        let mut t = trek_core::build::Takes {
+            bytes: 3 << 30,
+            here_bytes: 2 << 30,
+            here_paths: 4,
+            fetched_bytes: 1 << 30,
+            fetched_paths: 9,
+            download_bytes: Some(300 << 20),
+            built: vec!["cargo-vendor-dir".into()],
+            unreached: vec!["minizip-1.0".into()],
+            caches: vec!["https://cache.nixos.org".into()],
+            asked: vec![],
+        };
+        report::with_takes(&mut doc, &l, t.clone());
+        let text = build(&doc, &p, false);
+        for line in [
+            "building it takes at least 3.0 GiB with what those need to run:",
+            "  2.0 GiB already here",
+            "  9 paths to download from your caches: 300 MiB, 1.0 GiB once unpacked",
+            "  1 path no cache has, so built here first (size unknown until then): cargo-vendor-dir",
+            "  1 path your caches couldn't be asked about (offline, or a cache that wants a login): minizip-1.0",
+        ] {
+            assert!(text.lines().any(|l| l == line), "{line:?} in\n{text}");
+        }
+        let piped = build(&doc, &p, true);
+        let n = |x: u64| x.to_string();
+        let takes = format!(
+            "takes\t{}\t{}\t4\t{}\t{}\t9",
+            n(3 << 30),
+            n(2 << 30),
+            n(1 << 30),
+            n(300 << 20)
+        );
+        assert!(piped.lines().any(|l| l == takes), "{piped}");
+        assert!(
+            piped.lines().any(|l| l == "built\tcargo-vendor-dir"),
+            "{piped}"
+        );
+        assert!(
+            piped.lines().any(|l| l == "unreached\tminizip-1.0"),
+            "{piped}"
+        );
+
+        // All of it here: one line, and no cache asked.
+        t.fetched_bytes = 0;
+        t.fetched_paths = 0;
+        t.download_bytes = None;
+        t.built.clear();
+        t.unreached.clear();
+        t.bytes = t.here_bytes;
+        t.caches.clear();
+        let mut doc = report::build_doc(&l, &mut e, hello, false).unwrap();
+        report::with_takes(&mut doc, &l, t);
+        let text = build(&doc, &p, false);
+        assert!(
+            text.contains("building it takes 2.0 GiB, all already here"),
+            "{text}"
+        );
+        assert!(!text.contains("already here\n  "), "{text}");
+        assert!(!text.contains("--store"), "{text}");
+    }
 
     #[test]
     fn status_says_it_runs_as_root_as_the_app_does() {

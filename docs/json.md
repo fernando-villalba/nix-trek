@@ -438,13 +438,36 @@ recipe (`.drv`) that makes it, one level (`needs`) or all (`closure`).
     {"kind": "recipe", "path": "/nix/store/…-bash-5.3.drv", "name": "bash-5.3.drv", "on_disk_bytes": 4000000},
     {"kind": "file", "path": "/nix/store/…-fix.patch", "name": "fix.patch", "on_disk_bytes": 912}
   ],
+  "takes": {
+    "bytes": 1608385008, "here_bytes": 1532867296, "here_paths": 410,
+    "fetched_bytes": 75517712, "fetched_paths": 45, "download_bytes": 35361278,
+    "built": [], "unreached": [], "caches": ["https://cache.nixos.org"]
+  },
   "commands": []
 }
 ```
 
 `on_disk_bytes` is a file's size, or the size of what a recipe made; `null`
 when none of that is on this machine. With no recipe here the error is
-`no_recipe`. Piped as text: `recipe` or `file`, bytes (`-` for none), path.
+`no_recipe`.
+
+`takes`, with `needs --build` only, is what building it takes: the outputs
+of each input the recipe asks for and its files, with everything those need
+to run, each path counted once. It's what Nix gets before it builds, taking
+from a binary cache what one has; `closure --build`, all the way down to the
+first compiler, has no such total, and no `takes`. `bytes` is all of it:
+`here_bytes` (`here_paths`) on this machine already, and `fetched_bytes`
+(`fetched_paths`) unpacked from your caches, `download_bytes` packed as
+downloaded (`null` when a cache didn't say for one, or nothing is fetched).
+`built` names what no cache has, which Nix would build here first, at a
+size known only then (not in `bytes`); an input whose path is known only
+once it's built (content-addressed) is named by its recipe. `unreached`
+names what no cache could be asked about (offline, or a cache that wants a
+login Nix doesn't have either): not counted, and not known to be built.
+`caches` lists your substituters as Nix's settings give them, options
+included, asked only when something isn't here (empty when nothing was
+asked). When a recipe the build uses can't be read,
+there is no `takes`, and the text says so.
 
 ## `nix-trek installed --json`
 
@@ -1054,7 +1077,10 @@ bytes), `garbage`, `held_by` and `direct_users` lines as `why` has them,
 closure_bytes, closure_paths, only_via_bytes, only_via_paths); `closure`
 adds a `closure` line for each path of it (path, name, size_bytes). With
 `--build`: `path`, `name`, `recipe`, `all`, then an `inputs` line each
-(`recipe` or `file`, path, name, bytes on disk, empty when none).
+(`recipe` or `file`, path, name, bytes on disk, empty when none); `needs
+--build` then adds a `takes` line (bytes, here_bytes, here_paths,
+fetched_bytes, download_bytes, fetched_paths), a `built` line for each name in `built`
+and an `unreached` line for each in `unreached`.
 
 `nix-trek settings` piped: `file` (empty when there is none), then a
 `settings` line each: key, environment variable, value, where it came from.

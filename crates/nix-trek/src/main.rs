@@ -1442,6 +1442,15 @@ fn needs(run: &Run, q: &str, build: bool, all: bool) -> Result<ExitCode, ExitCod
             return Err(run.fail("no_recipe", &message));
         };
         doc.resolution = r;
+        // One level: with what each input needs to run, the total. All
+        // the way down there is no such total: a cache spares most of it.
+        let drv = trek_core::build::recipe(&l.snapshot, id);
+        if let Some(t) = drv
+            .filter(|_| !all)
+            .and_then(|d| trek_core::build::takes(&l.snapshot, &mut e, d))
+        {
+            report::with_takes(&mut doc, &l, t);
+        }
         run.print(&doc, || cli::build(&doc, &run.painter, run.plain));
         return Ok(ExitCode::SUCCESS);
     }

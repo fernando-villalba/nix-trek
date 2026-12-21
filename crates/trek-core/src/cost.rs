@@ -402,11 +402,14 @@ fn stays(here: &Loaded, mini: &crate::store::Snapshot, old: u32, new: u32) -> Ol
     out
 }
 
-/// A recipe's outputs (name, path), and the store paths it names, but for
-/// the tools that build it.
+/// A recipe's outputs (name, path), the store paths it names but for the
+/// tools that build it, and what its build uses: the other recipes, each
+/// with the outputs of it the build takes, and plain files.
 struct Recipe {
     outputs: Vec<(String, String)>,
     names: BTreeSet<String>,
+    inputs: Vec<(String, Vec<String>)>,
+    sources: Vec<String>,
 }
 
 /// Reads a `.drv`: `Derive([("out","/nix/store/…","",""),…],[…],[…],
@@ -418,7 +421,13 @@ fn recipe(text: &str) -> Option<Recipe> {
     let mut strings: Vec<String> = Vec::new();
     let mut tops: Vec<(usize, usize)> = Vec::new();
     let mut open: Vec<usize> = Vec::new();
-    let mut chars = text.strip_prefix("Derive(")?.chars();
+    // A recipe in a newer format names it first: `DrvWithVersion("xp-dyn-drv",[…`.
+    let body = text.strip_prefix("Derive(").or_else(|| {
+        text.strip_prefix("DrvWithVersion(")?
+            .split_once(',')
+            .map(|(_, r)| r)
+    })?;
+    let mut chars = body.chars();
     while let Some(c) = chars.next() {
         match c {
             '[' => open.push(strings.len()),
@@ -494,7 +503,40 @@ fn recipe(text: &str) -> Option<Recipe> {
         store_paths(v, &mut names);
     }
     names.retain(|n| !sources.contains(n));
-    Some(Recipe { outputs, names })
+    // `[("/nix/store/…-gcc.drv",["out","lib"]),…]`: a recipe, then the
+    // outputs of it the build takes.
+    let mut inputs: Vec<(String, Vec<String>)> = Vec::new();
+    if let Some(i) = tops.get(1) {
+        for s in &strings[i.0..i.1] {
+            match inputs.last_mut() {
+                Some((_, outs)) if !s.ends_with(".drv") => outs.push(s.clone()),
+                _ => inputs.push((s.clone(), Vec::new())),
+            }
+        }
+    }
+    let sources = sources.into_iter().cloned().collect();
+    Some(Recipe {
+        outputs,
+        names,
+        inputs,
+        sources,
+    })
+}
+
+/// A recipe a build uses, and the outputs of it the build takes.
+pub(crate) type Uses = (String, Vec<String>);
+
+/// What a recipe's build uses, from its text: the other recipes, each with
+/// the outputs of it the build takes, and plain files (source code, a
+/// patch).
+pub(crate) fn recipe_inputs(text: &str) -> Option<(Vec<Uses>, Vec<String>)> {
+    let r = recipe(text)?;
+    Some((r.inputs, r.sources))
+}
+
+/// A recipe's outputs, from its text: name and path.
+pub(crate) fn recipe_outputs(text: &str) -> Option<Vec<(String, String)>> {
+    Some(recipe(text)?.outputs)
 }
 
 /// The store paths a recipe's text names but for the tools that build it
@@ -521,7 +563,7 @@ fn store_paths(text: &str, out: &mut BTreeSet<String>) {
 
 /// The binary caches Nix fetches from. `nix config show` came in Nix 2.20;
 /// before it, `nix show-config` printed the same as `name = value` lines.
-fn substituters() -> String {
+pub(crate) fn substituters() -> String {
     let run = |args: &[&str]| {
         let mut c = Command::new("nix");
         c.args(["--extra-experimental-features", "nix-command"])
@@ -550,55 +592,436 @@ fn setting(all: &str, name: &str) -> Option<String> {
 /// What the binary caches say of `paths`: by base name, its size and what
 /// it refers to. Those no cache has are left out.
 fn cached(paths: &[String]) -> std::collections::BTreeMap<String, (u64, Vec<String>)> {
-    let mut out = std::collections::BTreeMap::new();
+    walk_caches(&caches(), paths, |_| true, false)
+        .has
+        .into_iter()
+        .map(|(k, c)| (k, (c.nar_bytes, c.refs)))
+        .collect()
+}
+
+/// What a binary cache says of one path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Cached {
+    /// Unpacked: what it takes on disk.
+    pub nar_bytes: u64,
+    /// Packed, as downloaded; `None` when the cache doesn't say.
+    pub download_bytes: Option<u64>,
+    /// What it refers to, by base name.
+    pub refs: Vec<String>,
+}
+
+/// What caches said through Nix: what they have, by base name, and
+/// whether every cache answered (so what isn't in `has`, none has).
+#[derive(Debug, Default)]
+pub(crate) struct Asked {
+    pub has: std::collections::BTreeMap<String, Cached>,
+    pub all_answered: bool,
+}
+
+/// What `caches` say of `paths`, asked through Nix. With `needs`, also
+/// everything each one needs to run, at every level.
+pub(crate) fn ask_caches(caches: &[String], paths: &[String], needs: bool) -> Asked {
+    let mut out = Asked {
+        has: Default::default(),
+        all_answered: true,
+    };
     if paths.is_empty() {
         return out;
     }
-    let caches = substituters();
     let base = |p: &str| base_name_of(p).to_string();
-    for cache in caches.split_whitespace() {
+    for cache in caches {
         let left: Vec<&String> = paths
             .iter()
-            .filter(|p| !out.contains_key(&base(p)))
+            .filter(|p| !out.has.contains_key(&base(p)))
             .collect();
         if left.is_empty() {
             break;
         }
+        // With `-r`, one path the cache lacks fails the whole call: ask
+        // which it has first, then what those need.
+        let Some(had) = path_info(cache, &left, false) else {
+            out.all_answered = false;
+            continue;
+        };
+        if needs && !had.is_empty() {
+            let had: Vec<&String> = had.keys().collect();
+            match path_info(cache, &had, true) {
+                Some(all) => out.has.extend(all),
+                None => out.all_answered = false,
+            }
+        } else {
+            out.has.extend(had);
+        }
+    }
+    out
+}
+
+/// What the caches said of what isn't here: what they have, with all of
+/// it that isn't here either; and what none of them could be asked about
+/// (offline, or a cache that wants a login Nix has and `curl` hasn't), by
+/// base name. A path in neither, no cache has.
+#[derive(Debug, Default)]
+pub(crate) struct Walked {
+    pub has: std::collections::BTreeMap<String, Cached>,
+    pub unreached: Vec<String>,
+}
+
+/// The binary caches Nix fetches from, as Nix's settings list them, with
+/// their options (`s3://bucket?region=…`), which Nix needs to reach them.
+/// (Nix tries them by each one's priority, which for the usual ones is
+/// this order.)
+pub(crate) fn caches() -> Vec<String> {
+    substituters()
+        .split_whitespace()
+        .map(str::to_string)
+        .collect()
+}
+
+/// What `caches` have of `paths`, and with `needs` all each needs to run
+/// that isn't `here`: as [`ask_caches`], but faster. Nix's `path-info
+/// -r` asks a cache about every path down to the bottom, though this
+/// machine has most of them; here each level's paths are asked for at
+/// once, and a path that's here isn't asked about, nor what it needs.
+/// Caches `curl` reads (`https://`, `http://`, `file://`) are asked so;
+/// Nix is asked about what's left when a cache is of another kind, `curl`
+/// can't run, or a cache couldn't be reached by `curl` (Nix may have the
+/// login it wants).
+pub(crate) fn walk_caches(
+    caches: &[String],
+    paths: &[String],
+    here: impl Fn(&str) -> bool,
+    needs: bool,
+) -> Walked {
+    use std::collections::BTreeSet;
+    let mut out = Walked::default();
+    if paths.is_empty() {
+        return out;
+    }
+    let read_by_curl = |c: &&String| {
+        ["https://", "http://", "file://"]
+            .iter()
+            .any(|s| c.starts_with(s))
+    };
+    let web: Vec<&String> = caches.iter().filter(read_by_curl).collect();
+    let mut todo: BTreeSet<String> = paths
+        .iter()
+        .map(|p| base_name_of(p).to_string())
+        .filter(|b| is_base_name(b))
+        .collect();
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    let (mut unfound, mut unreached): (Vec<String>, BTreeSet<String>) = Default::default();
+    let mut curl_ran = true;
+    while curl_ran {
+        let mut left: Vec<String> = todo
+            .iter()
+            .filter(|b| !seen.contains(*b))
+            .cloned()
+            .collect();
+        if left.is_empty() {
+            break;
+        }
+        seen.extend(left.iter().cloned());
+        todo.clear();
+        for cache in &web {
+            if left.is_empty() {
+                break;
+            }
+            let Some(said) = narinfos(cache, &left) else {
+                curl_ran = false;
+                break;
+            };
+            for (b, a) in said {
+                match a {
+                    Answer::Has(c) => {
+                        if needs {
+                            let more = c.refs.iter().filter(|r| !here(r) && !seen.contains(*r));
+                            todo.extend(more.cloned());
+                        }
+                        left.retain(|l| *l != b);
+                        unreached.remove(&b);
+                        out.has.insert(b, c);
+                    }
+                    Answer::Unreached => {
+                        unreached.insert(b);
+                    }
+                    Answer::Hasnt => {}
+                }
+            }
+        }
+        unfound.extend(left.into_iter().filter(|b| !unreached.contains(b)));
+    }
+    if !curl_ran {
+        unfound.extend(todo.into_iter().filter(|b| !seen.contains(b)));
+        unfound.extend(seen.iter().filter(|b| !out.has.contains_key(*b)).cloned());
+        unfound.sort();
+        unfound.dedup();
+    }
+    // What only Nix can answer: a cache of another kind, no curl, or one
+    // curl couldn't reach.
+    let mut ask: Vec<String> = unreached.iter().cloned().collect();
+    if !curl_ran || web.len() < caches.len() {
+        ask.extend(unfound.iter().cloned());
+    }
+    if !ask.is_empty() {
+        let full: Vec<String> = ask
+            .iter()
+            .map(|b| format!("{}/{b}", crate::store::STORE_DIR))
+            .collect();
+        let said = ask_caches(caches, &full, needs);
+        for b in &ask {
+            match said.has.contains_key(b) || said.all_answered {
+                // Found, or every cache said it hasn't: known either way.
+                true => unreached.remove(b),
+                // Some cache gave no answer, and none had it.
+                false => unreached.insert(b.clone()),
+            };
+        }
+        for (b, c) in said.has {
+            out.has.entry(b).or_insert(c);
+        }
+    }
+    out.unreached = unreached.into_iter().collect();
+    out
+}
+
+/// What one cache said of one path.
+enum Answer {
+    Has(Cached),
+    /// It answered that it hasn't: 404, or no such file.
+    Hasnt,
+    /// No answer: offline, a login it wants, a server error.
+    Unreached,
+}
+
+/// `<hash>-<name>`, as a store path's last part is: nothing a cache sends
+/// goes on unless it looks so, since it's used to name files and URLs.
+fn is_base_name(b: &str) -> bool {
+    let (hash, name) = (b.get(..32), b.get(33..));
+    hash.is_some_and(|h| {
+        h.bytes()
+            .all(|c| c.is_ascii_digit() || c.is_ascii_lowercase())
+    }) && b.as_bytes().get(32) == Some(&b'-')
+        && name.is_some_and(|n| !n.is_empty() && !n.contains('/') && n != "." && n != "..")
+}
+
+/// Reads `<hash>.narinfo` for each of `bases` from `cache`, all at once,
+/// with `curl`, into a folder of its own. `None` when `curl` couldn't run.
+fn narinfos(cache: &str, bases: &[String]) -> Option<std::collections::BTreeMap<String, Answer>> {
+    use std::io::Write;
+    let dir = private_dir()?;
+    // Nix's options for the cache (`?priority=40`) aren't part of its URL.
+    let url = cache
+        .split('?')
+        .next()
+        .unwrap_or(cache)
+        .trim_end_matches('/');
+    // In curl's config a value is quoted, with `\` and `"` escaped.
+    let quoted = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
+    // One transfer per base, its file named by its place in `bases`; one
+    // line each on curl's standard input, with no limit on how many as
+    // there is on a command line.
+    let mut config = String::new();
+    for (i, b) in bases.iter().enumerate() {
+        let hash = b.get(..32).unwrap_or(b);
+        let file = dir.join(i.to_string());
+        config.push_str(&format!(
+            "url = {}\noutput = {}\n",
+            quoted(&format!("{url}/{hash}.narinfo")),
+            quoted(&file.to_string_lossy())
+        ));
+    }
+    let mut cmd = Command::new("curl");
+    cmd.args(["--silent", "--fail", "--location", "--parallel"])
+        .args([
+            "--parallel-max",
+            "32",
+            "--connect-timeout",
+            "20",
+            "--max-time",
+            "60",
+        ])
+        .args([
+            "--write-out",
+            "%{exitcode} %{http_code} %{filename_effective}\\n",
+        ])
+        .args(["--config", "-"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null());
+    let said = cmd.spawn().ok().and_then(|mut child| {
+        child.stdin.take()?.write_all(config.as_bytes()).ok()?;
+        child.wait_with_output().ok()
+    });
+    let mut out = std::collections::BTreeMap::new();
+    if let Some(said) = &said {
+        // A curl that couldn't take the options (before 7.66, no
+        // `--parallel`) says nothing at all: as if there were no curl.
+        if said.stdout.is_empty() && !said.status.success() {
+            let _ = std::fs::remove_dir_all(&dir);
+            return None;
+        }
+        for line in String::from_utf8_lossy(&said.stdout).lines() {
+            let mut w = line.splitn(3, ' ');
+            let (Some(exit), Some(http), Some(file)) = (w.next(), w.next(), w.next()) else {
+                continue;
+            };
+            let i = std::path::Path::new(file)
+                .file_name()
+                .and_then(|f| f.to_str()?.parse::<usize>().ok());
+            let Some(b) = i.and_then(|i| bases.get(i)) else {
+                continue;
+            };
+            let text = std::fs::read_to_string(file).unwrap_or_default();
+            // The narinfo itself is the answer, whatever else curl says
+            // (before 7.75 it has no `%{exitcode}`, and prints nothing).
+            let a = match narinfo(&text) {
+                Some((path, c)) if base_name_of(&path) == b => Answer::Has(c),
+                // Not there: the cache said so, or (a `file://` cache) no
+                // such file. As in Nix, 403 too: S3 answers so for a file
+                // it hasn't.
+                _ if matches!(http, "404" | "403" | "410") || exit == "37" => Answer::Hasnt,
+                // Offline, a login curl hasn't, a server error, or a page
+                // that isn't a narinfo (a proxy's): Nix may do better.
+                _ => Answer::Unreached,
+            };
+            out.insert(b.clone(), a);
+        }
+        // What curl gave no line for, it didn't get to.
+        for b in bases {
+            out.entry(b.clone()).or_insert(Answer::Unreached);
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    said.map(|_| out)
+}
+
+/// A new folder only this user can read, under the system's temporary
+/// one: made fresh, never one that was there, so nobody else can put
+/// answers in it.
+fn private_dir() -> Option<std::path::PathBuf> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    for n in 0..100 {
+        let dir =
+            std::env::temp_dir().join(format!("trek-narinfo-{}-{now}-{n}", std::process::id()));
+        if std::fs::create_dir(&dir).is_ok() {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).ok()?;
+            }
+            return Some(dir);
+        }
+    }
+    None
+}
+
+/// A `.narinfo`: `StorePath:`, `FileSize:`, `NarSize:`, `References:` …
+fn narinfo(text: &str) -> Option<(String, Cached)> {
+    let field = |k: &str| {
+        text.lines()
+            .find_map(|l| l.strip_prefix(k)?.strip_prefix(": "))
+            .map(str::trim)
+    };
+    let path = field("StorePath")?.to_string();
+    let c = Cached {
+        nar_bytes: field("NarSize")?.parse().ok()?,
+        download_bytes: field("FileSize").and_then(|n| n.parse().ok()),
+        refs: field("References")
+            .unwrap_or_default()
+            .split_whitespace()
+            .filter(|r| is_base_name(r))
+            .map(str::to_string)
+            .collect(),
+    };
+    Some((path, c))
+}
+
+/// `nix path-info --json` on a cache, read: by base name. `None` when Nix
+/// gave no answer (it couldn't run, or reach the cache); a path the cache
+/// lacks is left out of an answer.
+fn path_info(
+    cache: &str,
+    paths: &[&String],
+    needs: bool,
+) -> Option<std::collections::BTreeMap<String, Cached>> {
+    let base = |p: &str| base_name_of(p).to_string();
+    let mut left: Vec<String> = paths.iter().map(|p| base(p)).collect();
+    // One path the cache lacks fails the whole call, naming that path and
+    // printing nothing for the rest: ask again without it.
+    while !left.is_empty() {
         let mut cmd = Command::new("nix");
         cmd.args(["--extra-experimental-features", "nix-command"])
             .args(["path-info", "--json", "--store", cache])
-            .args(["--option", "connect-timeout", "20"])
-            .args(left);
-        let Ok(o) = crate::children::output(&mut cmd) else {
-            continue;
-        };
-        let Ok(v) = serde_json::from_slice::<serde_json::Value>(&o.stdout) else {
-            continue;
-        };
-        let mut take = |path: &str, i: &serde_json::Value| {
-            let size = i.get("narSize").and_then(|n| n.as_u64()).unwrap_or(0);
-            let refs = i.get("references").and_then(|r| r.as_array());
-            let refs = refs
-                .map(|r| r.iter().filter_map(|x| x.as_str()).map(base).collect())
-                .unwrap_or_default();
-            out.insert(base(path), (size, refs));
-        };
-        match v {
-            serde_json::Value::Object(m) => m
-                .iter()
-                .filter(|(_, i)| !i.is_null())
-                .for_each(|(p, i)| take(p, i)),
-            serde_json::Value::Array(a) => a.iter().for_each(|i| {
-                if let Some(p) = i
-                    .get("path")
-                    .and_then(|p| p.as_str())
-                    .filter(|_| i.get("valid") != Some(&serde_json::Value::Bool(false)))
-                {
-                    take(p, i)
-                }
-            }),
-            _ => {}
+            .args(["--option", "connect-timeout", "20"]);
+        if needs {
+            cmd.arg("-r");
         }
+        cmd.args(
+            left.iter()
+                .map(|b| format!("{}/{b}", crate::store::STORE_DIR)),
+        );
+        let o = crate::children::output(&mut cmd).ok()?;
+        if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&o.stdout) {
+            return Some(path_infos(v));
+        }
+        let lacks = lacked(&String::from_utf8_lossy(&o.stderr))?;
+        let before = left.len();
+        left.retain(|b| *b != base(&lacks));
+        if left.len() == before {
+            return None;
+        }
+    }
+    Some(Default::default())
+}
+
+/// The path Nix says isn't there: `path '/nix/store/…' is not valid`.
+fn lacked(said: &str) -> Option<String> {
+    said.lines().find_map(|l| {
+        let rest = l.split_once("path '")?.1;
+        let (path, after) = rest.split_once('\'')?;
+        after
+            .trim_start()
+            .starts_with("is not valid")
+            .then(|| path.to_string())
+    })
+}
+
+/// `nix path-info --json`'s answer, by base name: an object by path in
+/// newer Nix, a list in older, where a path it lacks is `null` or says
+/// `"valid": false`.
+fn path_infos(v: serde_json::Value) -> std::collections::BTreeMap<String, Cached> {
+    let mut out = std::collections::BTreeMap::new();
+    let base = |p: &str| base_name_of(p).to_string();
+    let mut take = |path: &str, i: &serde_json::Value| {
+        let n = |k: &str| i.get(k).and_then(|n| n.as_u64());
+        let refs = i.get("references").and_then(|r| r.as_array());
+        let refs = refs
+            .map(|r| r.iter().filter_map(|x| x.as_str()).map(base).collect())
+            .unwrap_or_default();
+        let c = Cached {
+            nar_bytes: n("narSize").unwrap_or(0),
+            download_bytes: n("downloadSize"),
+            refs,
+        };
+        out.insert(base(path), c);
+    };
+    match v {
+        serde_json::Value::Object(m) => m
+            .iter()
+            .filter(|(_, i)| !i.is_null())
+            .for_each(|(p, i)| take(p, i)),
+        serde_json::Value::Array(a) => a.iter().for_each(|i| {
+            if let Some(p) = i
+                .get("path")
+                .and_then(|p| p.as_str())
+                .filter(|_| i.get("valid") != Some(&serde_json::Value::Bool(false)))
+            {
+                take(p, i)
+            }
+        }),
+        _ => {}
     }
     out
 }
@@ -1227,5 +1650,129 @@ mod tests {
                 "substituters",
             );
         }
+    }
+
+    #[test]
+    fn a_recipe_says_which_outputs_of_each_input_the_build_takes() {
+        let text = r#"Derive([("out","/nix/store/a-hello","","")],[("/nix/store/c-gcc.drv",["lib","out"]),("/nix/store/d-bash.drv",["out"])],["/nix/store/f-hello.patch"],"x","b",[],[("out","/nix/store/a-hello")])"#;
+        let (inputs, sources) = recipe_inputs(text).unwrap();
+        assert_eq!(
+            inputs,
+            [
+                (
+                    "/nix/store/c-gcc.drv".to_string(),
+                    vec!["lib".to_string(), "out".into()]
+                ),
+                ("/nix/store/d-bash.drv".to_string(), vec!["out".to_string()]),
+            ]
+        );
+        assert_eq!(sources, ["/nix/store/f-hello.patch"]);
+        assert_eq!(
+            recipe_outputs(text).unwrap(),
+            [("out".to_string(), "/nix/store/a-hello".to_string())]
+        );
+    }
+
+    #[test]
+    fn a_narinfo_gives_sizes_and_what_it_refers_to() {
+        let text = "StorePath: /nix/store/18bbdvag5v2f3d4y37pdbkzvh7s71cw4-hello-2.12.2\nURL: nar/x.nar.xz\nCompression: xz\nFileSize: 57592\nNarSize: 274568\nReferences: 18bbdvag5v2f3d4y37pdbkzvh7s71cw4-hello-2.12.2 7nbi22pcc92y2fqbkyp7h3srvvklmckb-glibc-2.40-224\n";
+        let (path, c) = narinfo(text).unwrap();
+        assert_eq!(
+            path,
+            "/nix/store/18bbdvag5v2f3d4y37pdbkzvh7s71cw4-hello-2.12.2"
+        );
+        assert_eq!((c.nar_bytes, c.download_bytes), (274568, Some(57592)));
+        assert_eq!(c.refs.len(), 2);
+        // A 404 page, or nothing, is no narinfo.
+        assert!(narinfo("404 Not Found").is_none());
+        assert!(narinfo("").is_none());
+    }
+
+    /// A `file://` cache: a folder of `.narinfo`s, read by curl as it reads
+    /// a web one. zlib needs libc, which is here, and minizip, which isn't;
+    /// gone is in no cache.
+    #[test]
+    fn the_caches_are_walked_a_level_at_a_time_past_what_is_here() {
+        if Command::new("curl").arg("--version").output().is_err() {
+            return; // Nix's build sandbox has no curl.
+        }
+        let dir = std::env::temp_dir().join(format!("trek-walk-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let b = |c: char, n: &str| format!("{}-{n}", c.to_string().repeat(32));
+        let info = |c: char, n: &str, size: u64, refs: &[String]| {
+            let text = format!(
+                "StorePath: /nix/store/{}\nFileSize: {}\nNarSize: {size}\nReferences: {}\n",
+                b(c, n),
+                size / 2,
+                refs.join(" ")
+            );
+            std::fs::write(
+                dir.join(format!("{}.narinfo", c.to_string().repeat(32))),
+                text,
+            )
+            .unwrap();
+        };
+        info('z', "zlib", 30, &[b('k', "libc"), b('y', "minizip")]);
+        info('y', "minizip", 20, &[]);
+        // libc's own narinfo, which mustn't be asked for: it's here.
+        info('k', "libc", 40, &[]);
+        let cache = format!("file://{}", dir.display());
+        let asked = [
+            format!("/nix/store/{}", b('z', "zlib")),
+            format!("/nix/store/{}", b('g', "gone")),
+        ];
+        let w = walk_caches(
+            std::slice::from_ref(&cache),
+            &asked,
+            |p| p == b('k', "libc"),
+            true,
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        let has: Vec<&String> = w.has.keys().collect();
+        assert_eq!(has, [&b('y', "minizip"), &b('z', "zlib")]);
+        assert_eq!(w.has[&b('z', "zlib")].download_bytes, Some(15));
+        assert!(w.unreached.is_empty(), "{:?}", w.unreached);
+        // Without `needs`, only what was asked about.
+        std::fs::create_dir_all(&dir).unwrap();
+        info('z', "zlib", 30, &[b('k', "libc"), b('y', "minizip")]);
+        let w = walk_caches(&[cache], &asked, |_| false, false);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(w.has.keys().collect::<Vec<_>>(), [&b('z', "zlib")]);
+    }
+
+    #[test]
+    fn only_a_store_path_s_last_part_names_a_file() {
+        assert!(is_base_name("0123456789abcdfghijklmnpqrsvwxyz-zlib-1.3"));
+        for bad in [
+            "../../etc/passwd",
+            "0123456789abcdfghijklmnpqrsvwxyz-",
+            "0123456789abcdfghijklmnpqrsvwxyz-a/b",
+            "0123456789ABCDFGHIJKLMNPQRSVWXYZ-x",
+            "short-x",
+        ] {
+            assert!(!is_base_name(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_recipe_in_the_newer_format_is_read_too() {
+        let text = r#"DrvWithVersion("xp-dyn-drv",[("out","/nix/store/a-hello","","")],[("/nix/store/d-bash.drv",["out"])],[],"x","b",[],[])"#;
+        let (inputs, _) = recipe_inputs(text).unwrap();
+        assert_eq!(inputs[0].0, "/nix/store/d-bash.drv");
+        assert_eq!(recipe_outputs(text).unwrap()[0].1, "/nix/store/a-hello");
+    }
+
+    #[test]
+    fn nix_naming_the_path_a_cache_lacks_is_read() {
+        let said = "don't know how to build these paths:\n  /nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-nothing-1.0\nerror: path '/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-nothing-1.0' is not valid\n";
+        assert_eq!(
+            lacked(said).as_deref(),
+            Some("/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-nothing-1.0")
+        );
+        // Unable to reach the cache: no path to leave out, so no answer.
+        assert_eq!(
+            lacked("error: unable to download 'https://x/nix-cache-info'"),
+            None
+        );
     }
 }

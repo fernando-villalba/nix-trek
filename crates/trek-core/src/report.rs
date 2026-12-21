@@ -1341,7 +1341,21 @@ pub struct BuildDoc {
     /// True when `inputs` goes all the way down, not just one level.
     pub all: bool,
     pub inputs: Vec<InputDoc>,
+    /// `needs --build` only: what building it takes, with what its inputs
+    /// need to run; set by [`with_takes`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub takes: Option<crate::build::Takes>,
     pub commands: Vec<Shown>,
+}
+
+/// Adds what building takes to `needs --build`'s document, with the
+/// command that asks the first cache the same.
+pub fn with_takes(doc: &mut BuildDoc, l: &Loaded, t: crate::build::Takes) {
+    if let Some(cache) = t.caches.first() {
+        doc.commands
+            .push(commands::cache_closure(&l.system, cache, &t.asked));
+    }
+    doc.takes = Some(t);
 }
 
 #[derive(Debug, Serialize)]
@@ -1393,6 +1407,7 @@ pub fn build_doc(l: &Loaded, e: &mut Explorer, path: u32, all: bool) -> Option<B
                 }
             })
             .collect(),
+        takes: None,
         commands,
     })
 }
@@ -3136,6 +3151,63 @@ mod contract {
             keys(&v)
         );
         v
+    }
+
+    /// `needs --build`'s total, as made by `build::takes`.
+    pub(crate) fn takes() -> crate::build::Takes {
+        crate::build::Takes {
+            bytes: 3_000,
+            here_bytes: 2_000,
+            here_paths: 4,
+            fetched_bytes: 1_000,
+            fetched_paths: 2,
+            download_bytes: Some(300),
+            built: vec!["cargo-vendor-dir".into()],
+            unreached: vec![],
+            caches: vec!["https://cache.nixos.org".into()],
+            asked: vec!["/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-zlib-1.3".into()],
+        }
+    }
+
+    #[test]
+    fn what_building_takes_is_in_needs_build_alone() {
+        let l = crate::fixture::running_with_its_recipe();
+        let s = &l.snapshot;
+        let hello = (0..s.len() as u32)
+            .find(|&p| s.display_name(p) == "hello-2.12")
+            .unwrap();
+        let mut e = Explorer::new(s);
+        // closure --build: no total, and no key for one.
+        let doc = build_doc(&l, &mut e, hello, true).unwrap();
+        assert!(json(&doc).get("takes").is_none());
+        let mut doc = build_doc(&l, &mut e, hello, false).unwrap();
+        let before = doc.commands.len();
+        with_takes(&mut doc, &l, takes());
+        let v = json(&doc);
+        let mut k = keys(&v["takes"]);
+        k.sort();
+        assert_eq!(
+            k,
+            [
+                "built",
+                "bytes",
+                "caches",
+                "download_bytes",
+                "fetched_bytes",
+                "fetched_paths",
+                "here_bytes",
+                "here_paths",
+                "unreached",
+            ]
+        );
+        // And the command that asks the cache the same, with what was asked.
+        let c = doc.commands[before].command.as_deref().unwrap();
+        assert!(
+            c.contains("path-info -rS --store https://cache.nixos.org"),
+            "{c}"
+        );
+        assert!(c.ends_with("-zlib-1.3"), "{c}");
+        assert_eq!(doc.commands.len(), before + 1);
     }
 
     /// docs/json.md promises these names. Adding one is fine; a change to

@@ -154,7 +154,7 @@ Every view is also a command:
 | `nix-trek together` | space several roots keep together, grouped by which roots |
 | `nix-trek paths` | every store path, biggest first, and what keeps it |
 | `nix-trek why <path or name>` | who asked for it, every root that keeps it, the shortest route, what uses it |
-| `nix-trek needs <path or name>` | what it needs directly, and what only each dependency brings in |
+| `nix-trek needs <path or name>` | what it needs directly, and what only each dependency brings in (`--build`: to build it, and what that takes in all) |
 | `nix-trek closure <path or name>` | everything it needs, at every level |
 | `nix-trek impact <path or name>` | what keeps it alive, and what removing that would free |
 | `nix-trek config` | what each file of your NixOS config sets |
@@ -233,6 +233,10 @@ Nothing, unless you ask for something that needs it:
   there (`--no-cost` skips that part).
 - **Reading your NixOS config** lets Nix fetch what the config needs and
   isn't on the machine yet, as a rebuild would.
+- **`needs --build`** adds up what building something takes. When part of
+  it isn't on the machine, it asks your binary caches how big those parts
+  are (with `curl`, or Nix for a cache `curl` can't read). Nothing is
+  downloaded.
 
 ## How it works
 

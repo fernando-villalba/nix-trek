@@ -554,6 +554,25 @@ pub fn build_inputs(sys: &System, drv: &str, all: bool) -> Shown {
 const ALL_INPUTS: &str = "Lists every recipe and file this build could need, all the way down to \
                           the first compiler.";
 
+/// What a binary cache has of `paths`, with everything each needs, and
+/// their sizes.
+pub fn cache_closure(sys: &System, cache: &str, paths: &[String]) -> Shown {
+    let mut parts = flag_part(sys);
+    parts.push(part(
+        "path-info -rS",
+        "each path and all it needs, with sizes",
+    ));
+    parts.push(part("--store", "ask this binary cache, not this machine"));
+    let paths: Vec<String> = paths.iter().map(|p| quote(p)).collect();
+    shown(
+        format!("{} path-info -rS --store {} {}", nix(sys), quote(cache), paths.join(" ")),
+        None,
+        "Asks the cache for what building needs that isn't here, with what each of those needs to run.",
+        parts,
+    )
+    .differs("Nix lists every path with the size of all it needs; nix-trek adds up each path once, and leaves out what's here.")
+}
+
 /// The recipe itself, readable.
 pub fn show_recipe(sys: &System, drv: &str) -> Shown {
     let mut parts = flag_part(sys);
