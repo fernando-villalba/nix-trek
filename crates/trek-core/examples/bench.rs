@@ -16,6 +16,8 @@ use trek_core::store::Snapshot;
 use trek_core::system::System;
 
 fn main() {
+    // As the app runs: its memory is what's measured.
+    trek_core::history::memory_pools();
     let n: usize = std::env::args()
         .nth(1)
         .and_then(|a| a.parse().ok())

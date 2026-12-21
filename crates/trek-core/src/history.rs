@@ -1417,6 +1417,35 @@ fn listed(l: &Loaded, changes: bool) -> Vec<Profile> {
     sets.into_iter().map(|(_, p)| p).collect()
 }
 
+/// The most threads history works on at once: the app's other work before
+/// its first frame runs beside it.
+pub const THREADS: usize = 4;
+
+/// How many threads history uses: one for 8 changes or more, no more than
+/// the machine has, and `THREADS` at most.
+fn threads(cpus: usize, changes: usize) -> usize {
+    cpus.min(THREADS).min(changes.div_ceil(8)).max(1)
+}
+
+/// Lets glibc keep as many memory pools as history has threads (the main
+/// thread's among them, idle while history works). Threads that share a
+/// pool wait on one another for memory: on one pool, history's four
+/// threads are slower than one thread (185 ms against 146 at 100,000
+/// paths). glibc's own limit, 8 pools a core, would keep more of what's
+/// freed, for no more speed. Call it before any other thread starts, so
+/// every pool keeps to it. Says how many pools it set; `None` where the
+/// allocator isn't glibc's and has no such setting.
+pub fn memory_pools() -> Option<usize> {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        // SAFETY: sets a number; pools made after it keep to it.
+        unsafe { libc::mallopt(libc::M_ARENA_MAX, THREADS as i32) };
+        Some(THREADS)
+    }
+    #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+    None
+}
+
 /// One generation's change to work out: from the one before it.
 struct Step {
     /// Which profile, and which of its generations.
@@ -1451,10 +1480,8 @@ fn changed(l: &Loaded, sets: &mut [(u8, Profile)]) {
         return;
     }
     let names = PackageNames::new(&l.snapshot);
-    // A thread for 8 changes or more, and 4 at most: the app's other
-    // work before its first frame runs beside it.
     let cpus = std::thread::available_parallelism().map_or(1, |n| n.get());
-    let threads = cpus.min(4).min(steps.len().div_ceil(8));
+    let threads = threads(cpus, steps.len());
     let run = steps.len().div_ceil(threads);
     let changes: Vec<Change> = std::thread::scope(|s| {
         let each = steps
@@ -1463,11 +1490,21 @@ fn changed(l: &Loaded, sets: &mut [(u8, Profile)]) {
         let all: Vec<_> = each.collect();
         all.into_iter()
             .flat_map(|t| t.join().expect("a history thread"))
+            .map(kept_here)
             .collect()
     });
     for (step, c) in steps.iter().zip(changes) {
         sets[step.set].1.generations[step.at].change = Some(c);
     }
+}
+
+/// A worker's change, copied into the memory of the thread that keeps it,
+/// so the workers' pools hold nothing once they finish. A pool that still
+/// holds something can't give its memory back to the system, and each
+/// refresh would leave more of it behind (about 5 MiB after 50 on the dev
+/// VM's store).
+fn kept_here(c: Change) -> Change {
+    c.clone()
 }
 
 /// The changes of a run of generations, newest first.
@@ -1661,6 +1698,20 @@ mod tests {
     use super::*;
     use crate::roots::{Context, classify};
     use crate::store::RawPath;
+
+    #[test]
+    fn each_history_thread_gets_a_memory_pool_of_its_own() {
+        // As many threads as the machine has, up to THREADS, and at least
+        // one: a thread for each 8 changes.
+        assert_eq!(threads(64, 1000), THREADS);
+        assert_eq!(threads(2, 1000), 2);
+        assert_eq!(threads(64, 9), 2);
+        assert_eq!(threads(64, 0), 1);
+        // Never more threads than pools: threads sharing one wait on it.
+        if let Some(pools) = memory_pools() {
+            assert!(pools >= threads(usize::MAX, usize::MAX), "{pools} pools");
+        }
+    }
 
     /// A store path's base name: its hash is `c` over and over.
     fn name(c: char, n: &str) -> String {

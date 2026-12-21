@@ -51,7 +51,8 @@ pub fn run(
         // reading the environment meanwhile.
         unsafe { std::env::set_var(name, value) };
     }
-    few_arenas();
+    // Before the first thread: each reading's history gets its pools.
+    trek_core::history::memory_pools();
     end_as_ctrl_c();
     when_the_terminal_goes();
     // crossterm drops every colour when NO_COLOR is set, writing `ESC[;m`,
@@ -216,16 +217,6 @@ fn if_told_to_end(app: &mut App) {
             app,
             KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
         );
-    }
-}
-
-/// Each reading of the store happens on a thread of its own, and glibc would
-/// keep what each has freed for that thread alone.
-fn few_arenas() {
-    #[cfg(all(target_os = "linux", target_env = "gnu"))]
-    {
-        // SAFETY: sets a number, before any other thread starts.
-        unsafe { libc::mallopt(libc::M_ARENA_MAX, 1) };
     }
 }
 
