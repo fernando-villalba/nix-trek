@@ -68,6 +68,11 @@ in `trek-core`.
 - Layout changes: look at them (the `see-the-app` skill) at 60x16, 80x24,
   100x30, 137x41 and 320x75, and in colour.
 
+A change to code that alters behaviour gets a fresh-agent review before
+it's committed: the diff and the code around it, not what you think of
+it, asked to find what's wrong. It has found real problems in changes
+that already passed every test.
+
 ## 3. Checks
 
 While working: `nix develop -c cargo fmt`, then
