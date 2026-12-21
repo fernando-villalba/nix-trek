@@ -954,13 +954,26 @@ impl App {
         let sudo = self.sudo;
         let flake = self.flake.clone();
         std::thread::spawn(move || {
-            let r = load(&opts, sudo).map(|l| {
+            // Finding the config needs nothing from the store's database:
+            // it goes alongside the reading, which takes far longer.
+            let nixos = trek_core::system::is_nixos();
+            let (found, read) = std::thread::scope(|s| {
+                let found = s.spawn(|| {
+                    let config = installed::find_config(&flake, nixos);
+                    let no_config = if config.is_none() && nixos {
+                        installed::no_config()
+                    } else {
+                        String::new()
+                    };
+                    let flake = config.as_ref().and_then(trek_core::inputs::Flake::read);
+                    (config, no_config, flake)
+                });
+                let read = load(&opts, sudo);
+                (found.join().expect("find the config"), read)
+            });
+            let r = read.map(|l| {
                 let mut r = Reading::new(l);
-                r.config = installed::find_config(&flake, r.data.system.nixos);
-                if r.config.is_none() && r.data.system.nixos {
-                    r.no_config = installed::no_config();
-                }
-                r.flake = r.config.as_ref().and_then(trek_core::inputs::Flake::read);
+                (r.config, r.no_config, r.flake) = found;
                 r.origins = installed::remembered(&r.data);
                 let failed = r.data.roots_error.is_some() && sudo != Sudo::No;
                 r.sudo_lapsed = failed && trek_core::roots::sudo_lapsed();

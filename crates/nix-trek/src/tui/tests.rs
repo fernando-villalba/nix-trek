@@ -6400,3 +6400,14 @@ fn the_commands_box_keeps_its_size_while_moving_through_it() {
         }
     }
 }
+
+#[test]
+fn a_page_waiting_for_its_data_draws_it_within_a_few_milliseconds() {
+    // Data comes down a channel the wait for a key can't watch: the wait is
+    // all the delay there is between the data coming and its first frame.
+    assert!(wait(true, true) <= Duration::from_millis(15));
+    assert!(wait(true, false) <= Duration::from_millis(15));
+    // Longer work only needs its spinner turned, and an idle app sleeps.
+    assert_eq!(wait(false, true), SPIN);
+    assert_eq!(wait(false, false), Duration::from_secs(2));
+}

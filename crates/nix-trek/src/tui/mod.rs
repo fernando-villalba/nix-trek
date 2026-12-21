@@ -23,7 +23,7 @@ mod ui;
 mod update;
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use trek_core::roots::Sudo;
@@ -80,6 +80,22 @@ pub fn run(
 
 /// How long a message stays.
 const TOAST: Duration = Duration::from_millis(2600);
+/// How long to wait for a key before looking at the rest again: briefly
+/// while a page waits for its data, a spinner's frame while one turns.
+fn wait(data_coming: bool, animating: bool) -> Duration {
+    if data_coming {
+        ANSWER
+    } else if animating {
+        SPIN
+    } else {
+        Duration::from_secs(2)
+    }
+}
+
+/// How long a spinner shows each frame.
+const SPIN: Duration = Duration::from_millis(90);
+/// How soon an answer on its way is drawn once it comes.
+const ANSWER: Duration = Duration::from_millis(10);
 
 /// Takes the terminal. A paste comes as one piece of text, never as keys: a
 /// `y` in it mustn't answer a question. Drawing only draws what changed, so
@@ -226,6 +242,7 @@ pub(crate) fn give_back_memory() {
 
 fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<(), String> {
     let mut dirty = true;
+    let mut next_spin = Instant::now() + SPIN;
     while !app.quit {
         if_told_to_end(app);
         while let Ok(msg) = app.rx.try_recv() {
@@ -294,13 +311,14 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<
         }
         // Wake often only while something moves (a spinner), or an answer
         // is on its way; a message only needs taking away when its time is
-        // up.
+        // up. Answers come down a channel that waiting for a key can't
+        // watch, so while a page waits for its data, look every few
+        // milliseconds; longer work only needs its spinner turned.
         let animating = app.busy();
-        let timeout = if animating || app.waiting() {
-            Duration::from_millis(90)
-        } else {
-            Duration::from_secs(2)
-        };
+        if !animating {
+            next_spin = Instant::now() + SPIN;
+        }
+        let timeout = wait(app.loading || app.waiting(), animating);
         let toast_left = app
             .toast
             .as_ref()
@@ -319,7 +337,10 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<
                 Event::Resize(..) => dirty = true,
                 _ => {}
             }
-        } else if animating {
+        }
+        // The spinner keeps its own pace, however often the loop wakes.
+        if animating && Instant::now() >= next_spin {
+            next_spin = Instant::now() + SPIN;
             app.spinner = app.spinner.wrapping_add(1);
             dirty = true;
         }
