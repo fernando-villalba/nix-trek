@@ -3,7 +3,7 @@
 
   # No nixConfig offering nix-trek.cachix.org: Nix would ask four questions
   # on every `nix run`, and an untrusted user's yes doesn't count anyway.
-  # The README says how an admin turns the cache on.
+  # docs/install.md says how an admin turns the cache on.
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 

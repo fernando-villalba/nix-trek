@@ -325,8 +325,8 @@ pub fn page_keys(app: &App, width: u16, every: bool) -> Vec<Key> {
 /// The bar's keys: those that work now, as many as fit in `width`. The
 /// least important go first; help and quit stay. A wide key that went can
 /// make room for a narrower one that went before it. There's no cap but
-/// the width: the bar promises every key that works on the row (README),
-/// so at 320 columns none is left out.
+/// the width: the bar promises every key that works on the row
+/// (docs/guide.md), so at 320 columns none is left out.
 pub fn bar(app: &App, width: u16) -> Vec<(&'static str, &'static str)> {
     let all: Vec<(&str, &str)> = page_keys(app, width, false)
         .into_iter()

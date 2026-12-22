@@ -8,7 +8,7 @@ you remove it. You don't have to piece that together from a dozen commands.
 
 This is the design of nix-trek: what it does, how it decides what to show,
 and why. It's written for anyone changing the code. The
-[README](../../README.md) says how to use the app; [CONTRIBUTING](../../CONTRIBUTING.md)
+[README](../../README.md) and [guide.md](../guide.md) say how to use the app; [CONTRIBUTING](../../CONTRIBUTING.md)
 says how to work on it; [docs/json.md](../json.md) is the JSON contract.
 
 How it's organised:
@@ -2426,7 +2426,8 @@ other (about 2 s each in a release build). Holders are found by path
 (`Analysis::holders_at`); `crates/trek-core/tests/odd_stores.rs` holds
 every document of that store, and of a chain 200,000 deep, to time.
 
-The README's speed tables come from `scripts/bench.sh`, run in the VM on a
+The speed tables in [benchmarks.md](../benchmarks.md) come from
+`scripts/bench.sh`, run in the VM on a
 44,024-path store: each app timed in a terminal until its first loaded
 screen, against nix-tree's and nix-tree-rs's, and its commands against
 Nix's own. Apps, not command lines, because that's what people wait for;

@@ -1,0 +1,133 @@
+# Using nix-trek
+
+Every page, key and command, what each answers, and how to use nix-trek
+from scripts. How to install it is in [install.md](install.md); every
+other document is listed in the [index](README.md).
+
+## The pages
+
+| Page | What it answers |
+|---|---|
+| `1` home | how the machine is doing: what's worth a look, then a picture of each page: generations and what each brought, the store, what's installed, what your config brings |
+| `2` installed | what's installed, and who asked for each (on NixOS: you, or NixOS by itself) |
+| `3` generations | the versions you can go back to, and what the next one would change |
+| `4` space | where the disk went, and what could go |
+| `5` config | what your NixOS config sets, file by file |
+
+## Keys
+
+On any page:
+
+| Key | Does |
+|---|---|
+| ⏎ | open: what the selection needs, one level down |
+| `w` | why is it here |
+| `f` | what removing this root would free |
+| `d` | compare: `d` on a generation or store path, then `d` on another, on any page |
+| `x` | clean up |
+| `/` `o` | filter and sort the list |
+| `s` | search your store and nixpkgs |
+| `c` | the Nix commands for what you're looking at |
+| `?` | explain this page, with your system's numbers |
+
+The key bar shows only the keys that work on the selected row.
+
+## Commands
+
+Every view is also a command:
+
+| Command | Answers |
+|---|---|
+| `nix-trek status` | how big is the store, what is garbage, is a reboot pending |
+| `nix-trek installed` | what is installed, and who asked for it |
+| `nix-trek find <words>` | which package is it, and how do I get it |
+| `nix-trek compare 3 5` | what differs between two generations (`compare profile 3 5`: a profile's; `compare ./result firefox`: any two store paths) |
+| `nix-trek preview` | what an update would change, without making it (NixOS) |
+| `nix-trek cleanup` | what a cleanup would delete; asks before doing it |
+| `nix-trek roots` | every GC root, and what it frees alone |
+| `nix-trek together` | space several roots keep together, grouped by which roots |
+| `nix-trek paths` | every store path, biggest first, and what keeps it |
+| `nix-trek why <path or name>` | who asked for it, every root that keeps it, the shortest route, what uses it |
+| `nix-trek needs <path or name>` | what it needs directly, and what only each dependency brings in (`--build`: to build it, and what that takes in all) |
+| `nix-trek closure <path or name>` | everything it needs, at every level |
+| `nix-trek impact <path or name>` | what keeps it alive, and what removing that would free |
+| `nix-trek config` | what each file of your NixOS config sets |
+| `nix-trek settings` | nix-trek's own settings, and where each came from |
+
+`nix-trek --help` lists every flag: `preview --release` for the newest NixOS
+release, `cleanup --older-than 30d`, `paths --garbage --top 20`, and more.
+
+```
+$ nix-trek compare 6 7
+system, from 6 to 7 (current)
+size with all it needs: 1.1 GiB → 1.1 GiB (+64.2 KiB)
+packages
+  + cowsay-quiet  16.6 KiB
+      1 more it needs, 46.9 KiB
+      + cowsay        3.8.4, 46.9 KiB
+rebuilt at the same version: 1 package, 9.4 KiB new
+  dbus
+services
+  ~ dbus.service
+files in /etc
+  ~ dbus-1
+  ~ systemd/user
+  ~ terminfo
+```
+
+## For scripts and agents
+
+Every command takes `--json`. The documents are a public, versioned
+contract, described in [json.md](json.md): sizes in bytes, times
+in Unix seconds, the same words as the screen, and an explicit `limits`
+list when nix-trek couldn't see something (hidden roots, a missing
+database) rather than a confident wrong answer. Errors are JSON too, with
+exit code 1 for "couldn't answer" and 2 for a usage error. `nix-trek
+cleanup --yes` exits 1 when any of its steps fails or is stopped, and 0
+when it finished or there was nothing to clean.
+
+```sh
+nix-trek status --json | jq '.store.garbage_bytes'
+nix-trek roots --json | jq -r '.holders[] | select(.frees_alone_bytes > 1e9) | .description'
+```
+
+`status --json --watch` prints a new line whenever the store, the roots or
+a profile changes, for a status-bar widget.
+
+Piped, without `--json`, the output is plain tab-separated text with raw
+byte counts, ready for `sort`, `awk` and `cut`.
+
+## Settings
+
+| Setting | Flag | Variable | Values |
+|---|---|---|---|
+| colour | `--color` | `NIX_TREK_COLOR` | `auto`, `always`, `never` |
+| store source | `--source` | `NIX_TREK_SOURCE` | `auto`, `database`, `nix` |
+| database | `--db` | `NIX_TREK_DB` | a path |
+| your NixOS flake | `--flake` | `NIX_TREK_FLAKE` | `folder` or `folder#name`; empty: /etc/nixos |
+
+A flag wins over a variable, which wins over the optional config file,
+`~/.config/nix-trek/config.toml` (or under `$XDG_CONFIG_HOME`), with
+`key = value` lines such as `flake = "~/nixos"`. A key it doesn't know,
+or one set twice, is refused with its line number, as is a `NIX_TREK_*`
+variable that isn't UTF-8 text: a usage error (exit code 2), never passed
+over. `NO_COLOR` is respected. `nix-trek settings` shows where each value came
+from.
+
+## What goes over the network
+
+Nothing, unless you ask for something that needs it:
+
+- **Searching nixpkgs** needs a list of what's in it: 12 MB from
+  channels.nixos.org, downloaded with `curl` when you ask, and offered
+  again after a week. Which commands each package gives you comes from
+  nix-community's nix-index-database on github.com.
+- **The update preview** asks channels.nixos.org what the latest nixpkgs
+  is, has Nix download it, then asks your binary cache what's ready-made
+  there (`--no-cost` skips that part).
+- **Reading your NixOS config** lets Nix fetch what the config needs and
+  isn't on the machine yet, as a rebuild would.
+- **`needs --build`** adds up what building something takes. When part of
+  it isn't on the machine, it asks your binary caches how big those parts
+  are (with `curl`, or Nix for a cache `curl` can't read). Nothing is
+  downloaded.

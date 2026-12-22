@@ -856,7 +856,7 @@ fn your_missing_profile_is_said_where_profiles_are_listed() {
     }
 }
 
-/// The README: "the key bar shows only the keys that work on the selected
+/// docs/guide.md: "the key bar shows only the keys that work on the selected
 /// row", so at the widest size it shows every one of them, with no cap on
 /// how many.
 #[test]

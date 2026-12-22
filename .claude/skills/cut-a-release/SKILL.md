@@ -76,8 +76,9 @@ whether to update.
 
 Before tagging, every doc must be true of the code being tagged:
 
-- **For each change in the entry**: README (the pages, keys, commands and
-  FAQ tables), `docs/json.md` (every new or changed field, its null or
+- **For each change in the entry**: README and `docs/guide.md` (the
+  pages, keys and commands), `docs/faq.md`, `docs/install.md`,
+  `docs/json.md` (every new or changed field, its null or
   absent rule, piped kinds), `nix-trek --help`, `docs/design/design.md`,
   `docs/design/architecture.md`, and `docs/design/roadmap.md` (an idea
   now built comes out).
@@ -89,12 +90,14 @@ Before tagging, every doc must be true of the code being tagged:
   don't edit".
 - **The demo**: if a page it visits looks different, re-record it (the
   `record-demo` skill).
-- **README's numbers**: if the engine changed, rerun the benchmark on a
+- **The numbers** (`docs/benchmarks.md`, and the README's "fast" line):
+  if the engine changed, rerun the benchmark on a
   quiet machine (the VM shares the Mac's CPU, so a build on the Mac slows
   it by half).
 
 Land those fixes as ordinary commits (`land-a-change`). Push them first,
-unless they name the new tag (README's install lines): those wait and go
+unless they name the new tag (the install lines in README and
+`docs/install.md`): those wait and go
 out with it, so no doc points at a tag that isn't there yet.
 
 ## 5. The script, then the user
@@ -106,7 +109,7 @@ scripts/release.sh 0.2.0
 It refuses unless main is on top of origin/main and only CHANGELOG.md is
 changed,
 then sets the version (Cargo.toml, the crates' dependency, Cargo.lock,
-the README's install lines), runs the full `scripts/check.sh`, commits
+the install lines in README and `docs/install.md`), runs the full `scripts/check.sh`, commits
 "Release: 0.2.0" with the entry as its body, and makes the annotated tag.
 It pushes nothing.
 

@@ -27,7 +27,7 @@ alone.
 | `--json` | `crates/trek-core/src/report.rs`; add fields freely, renaming or removing one means bumping `schema` |
 | the JSON contract | `docs/json.md`: every field and piped line kind |
 | why it is so | `docs/design/design.md`, same commit, written over what it replaces (no dates) |
-| what people read first | `README.md`, the help pages (`tui/help.rs`), the demo (see the `record-demo` skill) when what they show changed |
+| what people read first | `README.md`, `docs/guide.md` (pages, keys, commands, settings), `docs/faq.md`, the help pages (`tui/help.rs`), the demo (see the `record-demo` skill) when what they show changed |
 
 Search before writing a helper: one for names, sizes, versions or
 generations probably exists (`rg`). If both faces need a value, it belongs

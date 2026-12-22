@@ -107,9 +107,11 @@ cargo run --release -p trek-core --example bench -- 100000   # a synthetic 100k-
 scripts/bench.sh [--no-nix-tree]   # this store (Linux): against nix-tree, nix-tree-rs and Nix
 ```
 
-`scripts/bench.sh` is where the README's tables come from; run it in a VM
-with a big store (`BENCH_SYSTEM`, `BENCH_DRV`, `BENCH_OLD` and `BENCH_NEW`
-pick what it reads) and update the README's numbers when they move.
+`scripts/bench.sh` is where the tables in
+[docs/benchmarks.md](docs/benchmarks.md) come from; run it in a VM with a
+big store (`BENCH_SYSTEM`, `BENCH_DRV`, `BENCH_OLD` and `BENCH_NEW` pick
+what it reads) and update the numbers there, and the README's one-line
+"fast" claim, when they move.
 
 ## The README's demo
 

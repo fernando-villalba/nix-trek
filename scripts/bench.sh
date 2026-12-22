@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Measures nix-trek on this machine's store: its app against nix-tree's and
 # nix-tree-rs's, opened on the same things, and its commands against Nix's
-# own for each answer. What the README's "Fast on big stores" tables come
-# from. Linux only (the app timings read /proc).
+# own for each answer. What the tables in docs/benchmarks.md come from.
+# Linux only (the app timings read /proc).
 #
 #   scripts/bench.sh [--no-nix-tree]
 #

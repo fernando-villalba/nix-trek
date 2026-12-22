@@ -47,14 +47,14 @@ sed -i.bak "s/^version = \"$old\"/version = \"$v\"/" Cargo.toml
 sed -i.bak "s/trek-core = { version = \"$old\"/trek-core = { version = \"$v\"/" \
   crates/nix-trek/Cargo.toml
 # The install lines name the release they install.
-sed -i.bak "s#nix-trek/v$old#nix-trek/v$v#g" README.md
-rm -f Cargo.toml.bak crates/nix-trek/Cargo.toml.bak README.md.bak
+sed -i.bak "s#nix-trek/v$old#nix-trek/v$v#g" README.md docs/install.md
+rm -f Cargo.toml.bak crates/nix-trek/Cargo.toml.bak README.md.bak docs/install.md.bak
 nix develop -c cargo update -q --workspace 2>&1 | grep -v "Git tree" || true
 
 echo "== checks (the full run)"
 scripts/check.sh
 
-git add Cargo.toml Cargo.lock crates/nix-trek/Cargo.toml README.md CHANGELOG.md
+git add Cargo.toml Cargo.lock crates/nix-trek/Cargo.toml README.md docs/install.md CHANGELOG.md
 git commit -q -m "Release: $v" -m "$entry"
 git tag -a "v$v" -F - <<<"nix-trek $v
 $entry"
