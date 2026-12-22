@@ -20,25 +20,27 @@ scheduled. What is built, and why it works the way it does, is in
 
 ## Ideas
 
-- **Configured vs current vs booted:** three states, not two. *Configured*
-  needs an evaluation; current vs booted is shown.
 - **A package's history across generations:** added, updated, removed,
   per generation.
 - **Why is something missing?** The inverse of "why is this here", and the
   bridge to the assertion tool.
-- **Compare two hosts' closures.** Any two store paths compare; two flake
-  hosts would need building or evaluating first.
 - **Remote stores** as a separate closure-inspection mode ("how big is
   this before I download it?", through `--store https://cache.nixos.org`).
-- **Anything, even unbuilt** (`nixpkgs#hello`): evaluate, then ask for
-  its closure; the database only knows what's on disk.
+  `needs --build` asks the caches only about what a build's inputs lack.
+- **Anything, even unbuilt** (`nixpkgs#hello`, or another host in a flake:
+  `.#nixosConfigurations.server`): evaluate, then ask the caches for its
+  closure, since the database only knows what's on disk; and with two,
+  compare them as `d` compares two store paths (two hosts that are both
+  built here compare already). The update preview does this for your own
+  system.
 - **Update preview beyond NixOS** (Mac, a profile, standalone Home
   Manager).
 - **A graph export of the sharing map** (`nix-trek together --dot`).
   Parked: a drawn graph of roots and shared groups gets hard to read fast,
   and the list answers the same questions. Revisit if someone asks.
 - **Search inside sets and for other machines:** libraries inside sets
-  (`python3Packages.…`) and packages built for other platforms.
+  (`python3Packages.…`) and packages built for other platforms. A name
+  typed as `python3Packages.x` is understood; the sets aren't searched.
 - **Themes:** one dark palette today, in truecolor or 256 colours.
 - **Who brings what.** A path's whole closure as a tree in which each path
   appears once, under the one dependency that alone brings it in (its
@@ -48,7 +50,9 @@ scheduled. What is built, and why it works the way it does, is in
   most of a closure is shared, and the tree may come out as flat as the
   icicle did; for single packages it should have depth.
 - **A package card with both closures:** what it needs to run, what it
-  takes to build, and what building would leave behind.
+  takes to build, and what building would leave behind, on one card. The
+  build side is built (`b`, `needs --build`, with what the caches would
+  send); what's left is the two together and the build-only remainder.
 
   ```
    ● hello 2.12.3                                       package · high confidence
@@ -58,19 +62,9 @@ scheduled. What is built, and why it works the way it does, is in
      BUILD-ONLY  345 paths: 312 still live (used elsewhere) · 33 garbage
   ```
 
-- **The installed list as columns:** each package's name, version and
-  what it takes up today, then:
-
-  | column | example |
-  |---|---|
-  | name, version | `nautilus 47.2` |
-  | how it got here | its **origins**, a set: `environment.systemPackages` in `modules/desktop.nix`, `services.x.package` in `modules/services.nix`; or **dependency** of 3 |
-  | size | `38 MiB with everything it needs` · `4 MiB alone` |
-  | declared at | `modules/desktop.nix` (file level; NixOS only) |
-  | profile entry | asked `flake:nixpkgs`, got `nixpkgs@a1b2c3` (24.11) |
-
-- **A generation's parts side by side:** the generation, its link and its
-  store path as three columns.
+- **A profile entry's locked revision** on the installed page: it shows
+  what was typed (`flake:nixpkgs`), not what that resolved to
+  (`nixpkgs@a1b2c3`, 24.11).
 - **A palette (`:`):** ask a question from anywhere.
 
   ```
