@@ -36,8 +36,42 @@ def tracked(pattern):
     return [f for f in out.stdout.split("\n") if f and os.path.exists(f)]
 
 
+KNOWN = None
+
+
+def known():
+    """Every file git knows of (tracked, or new and not ignored), and every
+    folder holding one: what a fresh checkout, CI's, will have."""
+    global KNOWN
+    if KNOWN is None:
+        out = subprocess.run(
+            ["git", "ls-files", "--cached", "--others", "--exclude-standard"],
+            capture_output=True, text=True, check=True,
+        ).stdout.split("\n")
+        KNOWN = set()
+        for f in filter(None, out):
+            parts = f.split("/")
+            for i in range(1, len(parts) + 1):
+                KNOWN.add("/".join(parts[:i]))
+    return KNOWN
+
+
+def ignored(path):
+    """A place git ignores, made at run time (`.claude/worktrees/`): named
+    in the docs, never in a checkout."""
+    return subprocess.run(["git", "check-ignore", "-q", path]).returncode == 0
+
+
 def exists(path):
-    """It exists, spelt exactly so: a Mac's disk ignores case, GitHub doesn't."""
+    """In a fresh checkout too, spelt exactly so (a Mac's disk ignores case,
+    GitHub doesn't); or a place git ignores, which only exists at run time."""
+    path = os.path.normpath(path)
+    if path == ".":
+        return True
+    if path.startswith(".."):
+        return os.path.exists(path)
+    if path not in known():
+        return ignored(path)
     if not os.path.exists(path):
         return False
     here = "."
