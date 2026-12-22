@@ -1,19 +1,24 @@
 # nix-trek
 
 A query engine for Nix systems with two faces: a TUI and a CLI (`--json`,
-`--watch`). The product design is `DESIGN.md`; read its "Start here" before
-building. `CONTRIBUTING.md` has the same rules for people.
+`--watch`). The product design is `docs/design/design.md`; read its "Start
+here" before building. `CONTRIBUTING.md` has the same rules for people,
+and `docs/README.md` lists every document.
 
 ## Files
 
-- `DESIGN.md`: the product as it is now, and why. When a decision
+- `docs/design/design.md`: the product as it is now, and why. When a decision
   changes, overwrite what it says, in the same commit: no dates, no "was
   X until …", no progress notes (git keeps the history); a rejected
   alternative stays only as one clause of why, so nobody proposes it
   again.
 - `docs/json.md`: the JSON contract.
-- `ARCHITECTURE.md`: the ideas the code rests on and where each part
-  lives. Read it before changing the engine; change it when one of
+- `docs/design/roadmap.md`: what isn't built, open questions, and ideas
+  dropped with why. A whole feature dropped goes there; a rejected way of
+  doing something that is built stays a clause in `design.md`. Once an
+  idea is built, take it out.
+- `docs/design/architecture.md`: the ideas the code rests on and where
+  each part lives. Read it before changing the engine; change it when one of
   those ideas changes.
 
 ## Skills: how the repeated work is done
@@ -22,7 +27,7 @@ building. `CONTRIBUTING.md` has the same rules for people.
 task, every time, rather than working from memory:
 
 - `design-a-feature`: a new feature or visible change, from mockup to
-  merge, checked against DESIGN.md's "Design rules".
+  merge, checked against `docs/design/design.md`'s "Design rules".
 - `land-a-change`: committing, pushing, merging, watching CI.
 - `see-the-app`: snapshots and screenshots of the app, at every size and
   colour mode, before showing a visible change.
@@ -61,7 +66,9 @@ of work, so the next session starts from it.
   `~/.cache/nix-trek/target` (unless `CARGO_TARGET_DIR` is set), so a VM
   sharing the repo doesn't fight the host's `target/`.
 - `scripts/check.sh` runs everything: the flake, fmt, clippy `-D warnings`,
-  shellcheck on `scripts/`, unit and render tests, the sandboxed package build, and the live-store
+  shellcheck on `scripts/`, the docs' links (`scripts/check-docs.py`: a
+  moved or renamed file breaks the check), unit and render tests, the
+  sandboxed package build, and the live-store
   tests (nix-trek's garbage set must equal `nix-store --gc --print-dead`),
   here and in the VM if there is one. `--quick` leaves out the slow ones;
   `--here` leaves out the VM. Run it before committing.
@@ -73,8 +80,8 @@ of work, so the next session starts from it.
 - How good the tests are, now and then (slow, dev VM):
   `scripts/test-quality.sh coverage` or `mutants`.
 - Layout: `crates/trek-core` (the engine) and `crates/nix-trek` (CLI and
-  TUI); `ARCHITECTURE.md` maps both. Every number the TUI shows must come
-  from trek-core.
+  TUI); `docs/design/architecture.md` maps both. Every number the TUI
+  shows must come from trek-core.
 - JSON is a public contract (`docs/json.md`): add fields freely, but
   renaming or removing one means bumping `schema`.
 
@@ -100,7 +107,7 @@ of work, so the next session starts from it.
   SQLite read-only; every change goes through `nix` commands (and NixOS's
   `switch-to-configuration boot` for the boot menu). Outside the store, a
   cleanup may also `rm` links into it that you ticked; nothing else.
-- Performance budgets in `DESIGN.md` are requirements, not goals.
+- Performance budgets in `docs/design/design.md` are requirements, not goals.
 - If the right fix is blocked (a rule, a permission, a decision that is
   the user's), stop and say what's blocked and why; never ship a
   workaround in its place. Otherwise finish the whole job unasked.

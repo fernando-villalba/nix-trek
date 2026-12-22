@@ -4612,7 +4612,7 @@ mod tests {
         out
     }
 
-    /// Shape says what a thing is, colour its state (DESIGN.md's rule 4):
+    /// Shape says what a thing is, colour its state (docs/design/design.md's rule 4):
     /// every root the text prints, on every page that lists roots, is a
     /// `◉` when it is a generation and a `◆` when not, as the engine
     /// shapes it, painted as the engine says that root is (the current

@@ -4,8 +4,9 @@ Thanks for looking. Bug reports, questions nix-trek should answer, and
 patches are all welcome. For a big change, open an issue first so we can
 agree on the shape before you write it.
 
-Read [DESIGN.md](DESIGN.md)'s "Start here" before changing behaviour: it
-says what the app shows, and why.
+Read "Start here" in [design.md](docs/design/design.md) before changing
+behaviour: it says what the app shows, and why. Every document is listed in
+[docs/](docs/README.md).
 
 ## Set up
 
@@ -34,7 +35,8 @@ scripts/check.sh             # everything
 
 `--quick` checks that the flake evaluates for every platform, then runs
 `cargo fmt --check`, `cargo clippy -D warnings`, `shellcheck` on the
-scripts and the tests. The full run adds the sandboxed `nix build` (plain
+scripts, `scripts/check-docs.py` (every link and path in the docs leads
+somewhere) and the tests. The full run adds the sandboxed `nix build` (plain
 `nix flake check` does the same build) and the live-store tests, which
 compare nix-trek's answers with Nix's own on your machine's real store:
 for example, nix-trek's garbage must be exactly what `nix-store --gc
@@ -96,7 +98,7 @@ scripts/shots.sh --colors none "" /tmp/shots      # also 256, truecolor
 
 ## Speed
 
-Speed is the point, and DESIGN.md's budgets are requirements: a change
+Speed is the point, and [design.md](docs/design/design.md)'s budgets are requirements: a change
 that makes nix-trek slower needs a reason that's worth it (a smaller
 binary isn't). Two measures:
 
@@ -145,7 +147,7 @@ VHS runs a real terminal, where `y` would delete.
 
 ## How the code is laid out
 
-[ARCHITECTURE.md](ARCHITECTURE.md) has the ideas the code rests on and a
+[architecture.md](docs/design/architecture.md) has the ideas the code rests on and a
 map of every module; in short:
 
 | Path | What |
@@ -156,6 +158,7 @@ map of every module; in short:
 | `crates/*/tests/live_*.rs` | the live-store tests, ignored by default |
 | `crates/trek-core/examples/bench.rs` | `cargo run --release -p trek-core --example bench -- 100000` |
 | `docs/json.md` | the JSON contract |
+| `docs/design/` | the design, the architecture and the roadmap |
 
 The rules that keep it that way:
 
@@ -176,8 +179,8 @@ The rules that keep it that way:
   database read-only; every change goes through `nix` commands (and NixOS's
   `switch-to-configuration boot` for the boot menu). Outside the store, a
   cleanup may only `rm` links into it that the user ticked.
-- **The performance budgets in DESIGN.md (section 11) are requirements.**
-- **Update DESIGN.md in the same commit** when a decision changes: say
+- **The performance budgets in [design.md, section 11](docs/design/design.md#11-performance) are requirements.**
+- **Update [design.md](docs/design/design.md) in the same commit** when a decision changes: say
   how it is now, over what it was (git keeps the history).
 
 ## Commits

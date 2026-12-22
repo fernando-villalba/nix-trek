@@ -50,7 +50,8 @@ jobs:
           cmd-format: nix develop -c {0}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # The flake for every platform, fmt, clippy -D warnings, shellcheck,
-      # unit and render tests: the same as a contributor runs before a commit.
+      # the docs' links, unit and render tests: the same as a contributor
+      # runs before a commit.
       - run: scripts/check.sh --quick
       # The package as Nix builds it, with its tests, in the sandbox.
       - run: nix build --print-build-logs .#default

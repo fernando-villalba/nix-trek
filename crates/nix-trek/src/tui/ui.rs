@@ -1,4 +1,4 @@
-//! Drawing. One frame: header, trail + list, inspector, keys. See DESIGN.md
+//! Drawing. One frame: header, trail + list, inspector, keys. See docs/design/design.md
 //! section 6.
 
 use ratatui::Frame;

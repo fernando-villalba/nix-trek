@@ -1,6 +1,6 @@
 //! The Nix command behind each answer, with what it does, ready to copy.
 //!
-//! Rules (DESIGN.md, "Rules for the commands we show"):
+//! Rules (docs/design/design.md, "Rules for the commands we show"):
 //! 1. New CLI first; the old one only when the new one cannot do the job,
 //!    and then say so.
 //! 2. Runnable here: if the user's config lacks `nix-command`, add

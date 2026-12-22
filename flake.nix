@@ -57,7 +57,7 @@
 
       devShells = forAll (pkgs: {
         default = pkgs.mkShell {
-          packages = with pkgs; [ cargo rustc clippy rustfmt rust-analyzer shellcheck ];
+          packages = with pkgs; [ cargo rustc clippy rustfmt rust-analyzer shellcheck python3 ];
           shellHook = ''
             # The dev VM sees this repo through a shared folder. Building there
             # into ./target would fight the Mac's build, so Linux gets its own,

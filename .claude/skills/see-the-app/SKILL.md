@@ -110,7 +110,7 @@ on large outputs. Then actually judge it:
   meaning doesn't allow, or when one root or path has two colours on a
   page; help's legend test fails when a shape's colour has no swatch. A
   new shape, colour or mark goes in that test's table, the help's
-  legend, and DESIGN.md section 9's two tables, together.
+  legend, and `docs/design/design.md` section 9's two tables, together.
 - **The selection:** does the selected row stand out at a glance?
 - **Consistency:** does it match the same thing on another page?
 

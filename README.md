@@ -363,9 +363,10 @@ files while it's root.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). The design, and why it is the way
-it is, is in [DESIGN.md](DESIGN.md). How it's built, with AI, and what that means for
-contributions: [AI.md](AI.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md). Every other document (the JSON
+contract, the design and why it is the way it is, the roadmap) is listed
+in [docs/](docs/README.md). How it's built, with AI, and what that means
+for contributions: [AI.md](AI.md).
 
 ## License
 

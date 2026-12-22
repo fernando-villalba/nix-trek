@@ -8,21 +8,24 @@ you remove it. You don't have to piece that together from a dozen commands.
 
 This is the design of nix-trek: what it does, how it decides what to show,
 and why. It's written for anyone changing the code. The
-[README](README.md) says how to use the app; [CONTRIBUTING](CONTRIBUTING.md)
-says how to work on it; [docs/json.md](docs/json.md) is the JSON contract.
+[README](../../README.md) says how to use the app; [CONTRIBUTING](../../CONTRIBUTING.md)
+says how to work on it; [docs/json.md](../json.md) is the JSON contract.
 
 How it's organised:
 
-- **Sections 1 to 4: the product.** The question every screen answers, who
-  it's for, the exact meaning of every size (section 3: read it before
+- **[Sections 1 to 4](#1-the-one-question): the product.** The question every screen answers, who
+  it's for, the exact meaning of every size ([section 3](#3-data-model-and-accounting): read it before
   touching a number), and the name.
-- **Sections 5 to 9: what you see.** Layout, each page, the commands and
+- **[Sections 5 to 9](#5-interaction-ideas): what you see.** Layout, each page, the commands and
   their output, glyphs and colours.
-- **Sections 10 to 14: how it's built.** The architecture (section 10:
+- **[Sections 10 to 14](#10-architecture-and-language): how it's built.** The architecture ([section 10](#10-architecture-and-language):
   two crates, where each kind of data comes from, why the database is only
   ever read), performance budgets, drawing, the dev setup, permissions.
-- **Sections 15 to 17: the rest.** The update preview, the decisions
-  made, and what isn't built yet, with the questions still open.
+- **[Sections 15 and 16](#15-update-preview): the rest.** The update preview and the
+  decisions made.
+
+What isn't built, the questions still open and the ideas dropped (with
+why) are in the [roadmap](roadmap.md).
 
 This document says how things are now; the history is in git. Where it and
 the code differ, the code wins: fix the document.
@@ -38,15 +41,15 @@ sections below argue each one; this is the list to hold a change up to.
    word will do, and the Nix term beside it when it matters.
 3. **Hierarchy is a staircase.** What needs what is drawn indented, each
    step under the one that needs it (`└`, `├`, `│`), never as flat lines
-   or arrows side by side (section 7, "the route is a staircase").
+   or arrows side by side ([section 7](#7-views), "the route is a staircase").
 4. **Shape says what a thing is; colour says its state.** One glyph per
    kind everywhere; green kept, yellow shared, red garbage, blue current,
-   purple the accent and new. Colour is never decoration (sections 5, 9).
+   purple the accent and new. Colour is never decoration (sections [5](#5-interaction-ideas), [9](#9-visual-language)).
 5. **It works without colour.** Nothing is told apart by colour alone: in
    256 colours and with `NO_COLOR`, shapes and words still carry it.
 6. **Nothing blank, at any size.** From 60x16 to 320x75 every panel
    earns its space and none is cut; panels that can grow share the room
-   (section 6).
+   ([section 6](#6-layout)).
 7. **Words are cut at a word,** never through one; names and paths lose their
    middle, prose its end.
 8. **Never lie by omission.** If Nix would list it, nix-trek shows it,
@@ -55,7 +58,7 @@ sections below argue each one; this is the list to hold a change up to.
    JSON say the same thing, from the same engine.
 10. **Read-only until a key says otherwise.** Anything that changes the
     system shows every command first and asks.
-11. **Fast.** The budgets in section 11 are requirements.
+11. **Fast.** The budgets in [section 11](#11-performance) are requirements.
 
 ---
 
@@ -71,12 +74,12 @@ growing into a NixOS management suite.
 **It is a query engine with several faces, not a TUI with a `--json`
 flag.** The full-screen app is the face most people will see, but every
 answer it shows is also available as a command, in text or JSON, for
-scripts, agents and desktop widgets (section 8).
+scripts, agents and desktop widgets ([section 8](#8-commands-and-data-output)).
 
 An **assertion tool** for agents and CI asks a different question (*does
 this built config contain what I intended?*). It isn't built; when it is, it
 stays separate and uses the same query layer. Whether it becomes `nix-trek check` or its own binary is
-an open question (section 17).
+an open question ([roadmap](roadmap.md#open-questions)).
 
 ### Who it is for
 
@@ -140,13 +143,13 @@ these jobs are the acceptance tests.
 
 | Capability | Where |
 |---|---|
-| browse any closure; search, sort, copy a path | Installed, Space and what a selection needs (⏎), section 7 |
+| browse any closure; search, sort, copy a path | Installed, Space and what a selection needs (⏎), [section 7](#7-views) |
 | why does X depend on Y, from the selection | why tree (`w`): direct users first, collapsed |
 | three sizes, labelled: alone; with everything it needs; **frees alone** (the cost of this path on top of everything else, from the dominator tree) | every card and list |
 | build-time graph as well as run-time | what building it takes (`b`) |
 | which roots hold the space, sized, adding up to the total | Space |
 | start from one path instead of all roots | `nix-trek closure`, `needs`, `why` on a path or name |
-| **disk use with an optimised store** (identical files hard-linked, so summed sizes overstate disk use) | said, as a limit (`hard_links`); the sizes stay Nix's own, and measuring the disk itself isn't built (section 17) |
+| **disk use with an optimised store** (identical files hard-linked, so summed sizes overstate disk use) | said, as a limit (`hard_links`); the sizes stay Nix's own, and measuring the disk itself isn't built ([roadmap](roadmap.md#open-questions)) |
 | **the whole picture: who holds what, and who shares with whom** | the sharing map on Space (`nix-trek together`) |
 
 #### The sharing map
@@ -208,7 +211,7 @@ in one look.
 |---|---|
 | why-depends as 53 full routes of ~200 characters, the deciding line last | direct users first, collapsed, verdict line on top |
 | "what is actually big across the store?" needed hand-written SQL | overview of the whole store, sizes that add up |
-| trees that repeat paths and show self-references | each path once; repeats say "shown above" |
+| trees that repeat paths and show self-references | a level at a time: Enter goes down, and the trail records the way |
 | one shape meaning "root" or "package" depending on a flag | one glyph per kind, in every mode |
 | group labels that "may or may not have a meaning" | bundles named biggest member + count |
 | 41.7 GB of garbage paths never shown | garbage is the headline when there is any |
@@ -314,7 +317,7 @@ one path are one holder (a generation and `/run/current-system`, a project's
 links): removing one of them frees nothing, and the screen says so. Links of
 two kinds to one path are two holders, each freeing nothing alone, and each
 names the other ("same path as build result ~/result"); what removing both
-frees is their group on "kept together" (section 6, "A root is one kind of
+frees is their group on "kept together" ([section 6](#6-layout), "A root is one kind of
 link to one path").
 A generation follows that rule on every page and in `--json` alike: deleting
 it frees nothing while any other link keeps it (a twin generation, a
@@ -351,7 +354,7 @@ overstate disk use. (2) and (3) aren't computed.
 
 **`nix-trek`**: you *trek* through the graph (store → package → who uses it →
 which root holds that), and the breadcrumb trail at the top of the screen is
-literally your trek (section 6). `rootline` sounded like a utility,
+literally your trek ([section 6](#6-layout)). `rootline` sounded like a utility,
 `nixlens`/`nix-scope` were taken, and `nix-atlas` was taken and overused.
 The name is kept for now: if it stops fitting, those are the other
 candidates, and what people call it once they use it decides (one worry:
@@ -366,7 +369,7 @@ The UI ideas we're building on, and what each one becomes here.
 | Idea | What it becomes in nix-trek |
 |---|---|
 | one big detail pane beside the list; every action one key, listed at the bottom | the **Inspector**: whatever is selected, anywhere, gets a full card on the right |
-| `:` to jump anywhere; `/` to filter any list; Enter drills down, Esc goes back; breadcrumbs | `:` is a **palette for questions** (`:which pg_isready`, `:why zlib`); the breadcrumb becomes the **trek trail** |
+| `/` to filter any list; Enter drills down, Esc goes back; breadcrumbs | the breadcrumb becomes the **trek trail** |
 | dense but calm screens; rounded boxes with titles in the border; gradient meters; braille graphs; themes; mouse support | the **pulse bar**: one meter for the whole store (live / shared / garbage), used as a headline, not as decoration |
 | personality; one hero element; animation that *means* something; theming as a feature | boxes leave the map as Nix deletes them: animation only while something is happening, and it shows progress |
 
@@ -677,7 +680,7 @@ Each page answers a question a newcomer would ask out loud:
 | **Installed** | what do I have, and did I ask for it? | your system config, your profile, what came with NixOS, other users (see below) |
 | **Generations** | what can I go back to, and what changed? | each generation says what it changed from the one before, in packages; `d` compares any two |
 | **Space** | what's taking up room, and what can go? | the breakdown, with cleaning up, the roots and the sharing map one step in |
-| **Config** | what did I ask for, and where? | NixOS only: what each file of your config sets, in the order it's written (see "The config page") |
+| **Config** | what did I ask for, and where? | NixOS only: what each file of your config sets, in the order it's written (see ["The config page"](#the-config-page)) |
 
 What a path needs, what building it takes and why it's here are questions
 about *one thing*, so they are keys that work everywhere, not pages. Roots
@@ -1124,7 +1127,7 @@ nothing).
   boxes of that name. At load, each one is named by what's at its top
   (`store::what_folder_is`), as "nix-trek (source)": its flake.nix's
   description, up to a colon (read from its first 4 KB: see "What anyone
-  made is read with care", section 14); else the name in its Cargo.toml,
+  made is read with care", [section 14](#what-anyone-made-is-read-with-care)); else the name in its Cargo.toml,
   pyproject.toml or package.json; else its first few entries. nixpkgs
   keeps its own name (`nixpkgs-25.11`). A directory listing and a small
   file each: the store still loads in milliseconds. The inspector of any
@@ -1282,7 +1285,8 @@ blank").
   losing them; the next update asks for them again.
 - **Ranking**: its name, its main command, any command, a prefix, part of
   a name, then what it's for. Libraries inside sets (`python3Packages.…`)
-  and packages for other machines come later. A version after a name
+  and packages for other machines aren't searched
+  ([roadmap](roadmap.md#ideas)). A version after a name
   (`ripgrep 15`, or `ripgrep-15.1.0` as the store spells it) keeps the
   packages at that version; a version alone is not a name. Names are
   taken as people write them: `pkgs.x` and `nixpkgs#x` are `x`, and
@@ -1497,14 +1501,6 @@ config; it never edits one (`c` has the command).
   to the heading, `e` opens all or closes all. A filter looks in
   everything, closed or not.
 
-### No icicle
-
-A path's needs are not drawn as an icicle (each dependency as wide as
-what only it brings in): the list beside it already says the same in its
-"adds" column, a Nix closure is mostly shared so the icicle was one level
-and a grey "+28 smaller", and its slivers said less than the treemap's
-named boxes. The needs page has the treemap.
-
 ### The CLI says what the app says
 
 The commands say what the app's pages say, and the engine decides it:
@@ -1605,11 +1601,6 @@ shell), that one at a time most free little since they share it, and that
 it all goes once they stop: a reboot does it. `nix-trek status` says "a
 reboot frees it" on that row.
 
-### Views
-
-Each numbered view below says what is built; a part marked "not built"
-is an idea, not the app.
-
 ### ¹ Space: the store at a glance
 
 The space page asks two questions. WHERE THE SPACE IS: the buckets,
@@ -1644,8 +1635,7 @@ heading instead of starting every row with "only".
 
 The list's columns are GENERATION, WHAT CHANGED and frees alone. One
 word: **generation**; the inspector names its link (the root), so the
-number and the link mean one thing. Not built: drawing the generation,
-its link and its store path as three columns side by side.
+number and the link mean one thing.
 
 **How it grew.** With a generation selected, the map's pane is its
 profile over time, newest at the top as in the list beside it (oldest
@@ -1675,10 +1665,10 @@ old ones together" is small: under each, a line says what both free
 together.
 
 **Comparing**: `d` on one generation, then `d` on the other (see
-"Comparing any two store paths"). A generation's inspector lists all it
+["Comparing any two store paths"](#comparing-any-two-store-paths)). A generation's inspector lists all it
 changed, scrolling (shift ↓ or `J`), up to 40 lines and "d lists them
 all". It shows packages, and for a system its services, files in /etc and
-kernel, worked out as for a rebuild preview (section 15). `nix-trek
+kernel, worked out as for a rebuild preview ([section 15](#15-update-preview)). `nix-trek
 compare 3 5` is the same.
 
 **What a generation holds:** a system's packages are those of its
@@ -1783,16 +1773,7 @@ don't count as "older generations". Tested with a second user.
 
 ### ³ Packages: what you asked for, what you got
 
-Not built as columns: the installed list shows each package's name,
-version and what it takes up. The sketch:
-
-| column | example |
-|---|---|
-| name, version | `nautilus 47.2` |
-| how it got here | its **origins**, a set: `environment.systemPackages` in `modules/desktop.nix`, `services.x.package` in `modules/services.nix`; or **dependency** of 3 |
-| size | `38 MiB with everything it needs` · `4 MiB alone` |
-| declared at | `modules/desktop.nix` (file level; NixOS only) |
-| profile entry | asked `flake:nixpkgs`, got `nixpkgs@a1b2c3` (24.11) |
+The installed page: who asked for each package ([section 7, "Installed"](#installed-who-asked-for-it)).
 
 ### ⁴ Store: down, up, and why
 
@@ -1834,17 +1815,6 @@ command gives the total; the `b` page lists the inputs alone. Finding the
 recipe: the recorded deriver can name a `.drv` that isn't here while
 another that makes the same output is, so nix-trek looks through every
 recipe's outputs (Nix: `--valid-derivers`).
-
-Not built: the full tree of a closure with each path once (repeats as
-"↑ shown above"), and a package card with both closures:
-
-```
- ● hello 2.12.3                                       package · high confidence
-   RUN    5 paths    47 MiB   hello, glibc, libgcc, libidn2, libunistring
-   BUILD  350 paths           gcc-15.3.0, bash, coreutils, … bootstrap-tools
-          cached ✓  downloaded, not built: none of BUILD is needed
-   BUILD-ONLY  345 paths: 312 still live (used elsewhere) · 33 garbage
-```
 
 **Up (`w`):** `w` on any root or path opens a *why* view, a page rather
 than an Inspector tab:
@@ -1972,27 +1942,13 @@ The original sketch of the why tab, which the view above grew from:
   program (named), or unknown.
 - `/proc` roots grouped into one row: "running programs (92)", expandable
   to process names.
-- The sharing map at the bottom (section 2): space several roots keep
+- The sharing map at the bottom ([section 2](#2-what-makes-it-different)): space several roots keep
   together, grouped by exactly which roots.
 - Roots that hold no store path are counted and said under the list, as
   `nix-trek roots` says them: a running program's is at something being
   built or fetched; any other is a stale link. Left out, "3 roots" could
   open on an empty list.
-- `x` cleans up: "Cleaning up", above.
-
-### The palette (`:`): not built
-
-An idea: ask a question from anywhere.
-
-```
- : which pg_isready      → postgresql 17.10   (bin/pg_isready)
- : why zlib              → opens the why tree
- : roots ~/repos         → roots under this folder
- : size                  → store total, with the command that computes it
-```
-
-`which`, the "program → package" gap, is answered by `s` (Finding
-packages), which searches commands too.
+- `x` cleans up: ["Cleaning up"](#cleaning-up), above.
 
 ---
 
@@ -2199,7 +2155,7 @@ state for it.
 | glyph | kind | example |
 |---|---|---|
 | `◆` | GC root, any but a generation | `./result`, a dev shell, a running program |
-| `●` | store path (later: package) | `hello-2.12.3` |
+| `●` | store path | `hello-2.12.3` |
 | `○` | package that isn't in the store | search results; on Installed, one your config asks for that the next rebuild installs |
 | `◉` | generation (a root a profile keeps) | `◉ 6 current`, `◉ system, generation 6` |
 | `◌` | a generation that isn't there yet | `next`, above the generations |
@@ -2263,7 +2219,8 @@ in blue), as every diff tool draws them, rather than a purple `+`. A line
 of changes reads like a diff, so the familiar colours win there; the
 marks themselves (`+ −`) say it without colour.
 
-One dark palette, in truecolor or 256 colours (themes are for later). In
+One dark palette, in truecolor or 256 colours; no themes
+([roadmap](roadmap.md#ideas)). In
 256 colours a map box's shades keep their legend's hue, and kept's read
 green at both (29 and 22; not 23, a teal). With `NO_COLOR` or
 `--color never` the app falls back to shapes, fills (`▓` kept, `▒`
@@ -2296,7 +2253,7 @@ garbage list, all garbage, doesn't. The Linux text console
 ## 10. Architecture and language
 
 How the code is laid out (crates, modules, one run from start to frame,
-testing) is in [ARCHITECTURE.md](ARCHITECTURE.md). This section keeps the
+testing) is in [architecture.md](architecture.md). This section keeps the
 product-level choices behind it.
 
 ### Why Rust, and not for speed
@@ -2419,7 +2376,10 @@ everything that isn't NixOS-specific.
 
 - **Everywhere:** store, sizes, roots, profile generations, why, gc.
 - **NixOS:** system generations, booted vs current drift, declared at.
-- **nix-darwin / Home Manager:** later; their generations are just more roots.
+- **nix-darwin:** its system generations are listed, with no command to
+  go back to one.
+- **Home Manager:** as a NixOS module it is read with the config;
+  standalone, its generations are a profile's.
 
 A view never shows an empty NixOS-only panel on a Mac. It just isn't there.
 
@@ -2530,12 +2490,8 @@ of cells, and these characters split each cell into finer pieces:
 restraint: a small palette, gradients only on meters, and plenty of empty
 space.
 
-### No critter
-
-No mascot. A pixel-art panda eating a bamboo that stood for what was left
-was tried and dropped: it read as "swallowing something green" and sat on
-the map. The map itself is the animation: each box disappears as Nix
-deletes it.
+No mascot: the map itself is the animation, each box disappearing as Nix
+deletes it ([roadmap](roadmap.md#dropped-and-why)).
 
 ---
 
@@ -2886,18 +2842,18 @@ drawn as a link, not a note.
 | Scope | the one question; a query engine with a TUI and a CLI as equal faces; assertion tool later, same core |
 | Language | Rust, ratatui, cargo workspace with a core crate |
 | Data output | text (tty), plain text (pipe), `--json`, `--json --watch` (NDJSON); versioned schema; nothing else |
-| Closures and roots | sharing map; hard links flagged as a limit; logged confusions as acceptance tests; unbuilt installables and remote stores not built (section 17) |
-| Accounting | exact definitions in section 3; GC impact and configuration impact never mixed; logical size now, allocated size later |
+| Closures and roots | sharing map; hard links flagged as a limit; logged confusions as acceptance tests; unbuilt installables and remote stores not built ([roadmap](roadmap.md#ideas)) |
+| Accounting | exact definitions in [section 3](#3-data-model-and-accounting); GC impact and configuration impact never mixed; logical size now, allocated size later |
 | Provenance | a set of origins per package, each with a confidence; file level first |
-| Name | `nix-trek`, kept for now (section 4) |
-| Pages | Home, Installed, Generations, Space, Config (section 7); what a path needs, what building it takes and why it's here open from keys (Enter, `b`, `w`), not tabs |
-| Rebuilds | not a page: it isn't part of the one question (section 1). Previewed, never run: "rebuild now" and "next" in Generations (section 15); `c` has the commands |
+| Name | `nix-trek`, kept for now ([section 4](#4-name)) |
+| Pages | Home, Installed, Generations, Space, Config ([section 7](#7-views)); what a path needs, what building it takes and why it's here open from keys (Enter, `b`, `w`), not tabs |
+| Rebuilds | not a page: it isn't part of the one question ([section 1](#1-the-one-question)). Previewed, never run: "rebuild now" and "next" in Generations ([section 15](#15-update-preview)); `c` has the commands |
 | Safety | read-only by default; every destructive action previews its effect and shows its command |
 | Platforms | NixOS first; Mac (plain Nix) works for everything not NixOS-specific |
 | Data | store graph from SQLite, read-only; roots, eval and every write through `nix`; automatic CLI fallback |
 | One reading for every answer | every command reads the whole store and lists every root, even one that needs two closures (`nix-trek compare 6 7`: 85 ms against diff-closures' 38 ms on a small system, ~20 ms if it read only the two). That's what makes the app and every command agree: names depend on the whole store (twin hashes, better names from a path's deriver), and a partial reading would be a second loader to keep right forever. Worth revisiting only if `compare`, `closure` or `needs` is ever called in a loop |
-| Performance | budgets in section 11, measured on a synthetic 100k-path store; all met but memory during a refresh |
-| Speed over size | `opt-level = 3`: a smaller binary would cost analysis and history speed (section 11) |
+| Performance | budgets in [section 11](#11-performance), measured on a synthetic 100k-path store; all met but memory during a refresh |
+| Speed over size | `opt-level = 3`: a smaller binary would cost analysis and history speed ([section 11](#11-performance)) |
 | Drawing | Unicode blocks, braille and half-blocks with truecolor, via ratatui |
 | Critter | none: the panda read as swallowing something green; boxes vanish from the map instead |
 | Permissions | never fail silently; mark hidden data; elevate Nix's one command (`sudo nix-store --gc --print-roots`), never nix-trek; running as root allowed, flagged, no files written |
@@ -2905,42 +2861,7 @@ drawn as a link, not a note.
 | Update preview | the generation above the current one; nothing checked or fetched until asked; yours first |
 | Dev setup | dedicated `nix-trek` VM for building and destructive tests, seeded by script; the Mac's store is read-only |
 
-The test of it all: each confusion in section 2 should be answerable from a
+The test of it all: each confusion in [section 2](#2-what-makes-it-different) should be answerable from a
 single screen.
 
 ---
-
-## 17. Not built yet
-
-Open questions:
-
-- **Declared at, line level.** Origins are file level only; is line level
-  feasible at all for `systemPackages`?
-- **Assertion tool:** `nix-trek check`, or a separate binary? With a shared
-  query layer, merging is cheap; keeping it separate keeps each tool to one
-  question. Decide when we start it.
-- **Mouse.** The app is keyboard only. Mouse capture stops the terminal's
-  own text selection, which matters for copying store paths; decide with
-  that trade-off in view.
-- **Allocated disk size,** with hard links counted once: walk the store's
-  inodes (slow on big stores), or only on request?
-
-Ideas worth keeping:
-
-- **Configured vs current vs booted:** three states, not two. *Configured*
-  needs an evaluation; current vs booted is shown.
-- **A package's history across generations:** added, updated, removed,
-  per generation.
-- **Why is something missing?** The inverse of "why is this here", and the
-  bridge to the assertion tool.
-- **Compare two hosts' closures.** Any two store paths compare; two flake
-  hosts would need building or evaluating first.
-- **Remote stores** as a separate closure-inspection mode ("how big is
-  this before I download it?", through `--store https://cache.nixos.org`).
-- **Anything, even unbuilt** (`nixpkgs#hello`): evaluate, then ask for
-  its closure; the database only knows what's on disk.
-- **Update preview beyond NixOS** (Mac, a profile, standalone Home
-  Manager).
-- **A graph export of the sharing map** (`nix-trek together --dot`).
-  Parked: a drawn graph of roots and shared groups gets hard to read fast,
-  and the list answers the same questions. Revisit if someone asks.

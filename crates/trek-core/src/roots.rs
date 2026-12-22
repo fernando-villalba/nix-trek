@@ -117,7 +117,7 @@ impl Category {
     }
 }
 
-/// The shape a root is drawn with, on every face (DESIGN.md's "Visual
+/// The shape a root is drawn with, on every face (docs/design/design.md's "Visual
 /// language": the shape is what a thing is). A generation is a root too,
 /// one a profile keeps, but it is drawn as the generation it is: `◉`
 /// wherever it is named, on its page or among the roots. Every other root

@@ -1,4 +1,4 @@
-//! The app's marks and their colours, checked as drawn: DESIGN.md's
+//! The app's marks and their colours, checked as drawn: docs/design/design.md's
 //! "Visual language" says the shape is what a thing is, the colour its
 //! state, so one thing has one colour wherever a page names it.
 
@@ -294,7 +294,7 @@ pub(super) fn every_page() -> Vec<Mark> {
     out
 }
 
-/// Each shape in only the colours its meaning allows (DESIGN.md's
+/// Each shape in only the colours its meaning allows (docs/design/design.md's
 /// "Visual language"): a root is kept or frees nothing alone, and a
 /// generation (a root too) also current, or on its own page grey when not
 /// in use; a store path and a group of paths are kept, shared or garbage;
@@ -376,19 +376,30 @@ fn the_legends_colours_stay_apart_in_256_colours() {
     }
 }
 
-/// The legend's shapes are DESIGN.md's table of kinds, in its order.
+/// docs/design/design.md, read when the tests run. The sandboxed package
+/// build has only the crates, not the docs or flake.nix (its fileset), so
+/// there is nothing to read; anywhere else the file must be there, so a
+/// move can't turn these checks off unseen.
+fn design_md() -> Option<String> {
+    let repo = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    if !std::path::Path::new(repo).join("flake.nix").exists() {
+        return None;
+    }
+    let path = format!("{repo}/docs/design/design.md");
+    Some(std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}")))
+}
+
+/// The legend's shapes are docs/design/design.md's table of kinds, in its
+/// order.
 #[test]
 fn the_legends_shapes_are_design_mds() {
-    // Read when the tests run: the sandboxed package build has only the
-    // crates, not the docs (flake.nix), and skips this there.
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../DESIGN.md");
-    let Ok(design) = std::fs::read_to_string(path) else {
+    let Some(design) = design_md() else {
         return;
     };
     let table = design
         .split("| glyph | kind | example |")
         .nth(1)
-        .expect("DESIGN.md's table of kinds");
+        .expect("docs/design/design.md's table of kinds");
     let glyphs: Vec<String> = table
         .lines()
         .skip(2)
@@ -399,18 +410,17 @@ fn the_legends_shapes_are_design_mds() {
     assert_eq!(glyphs, legend);
 }
 
-/// Every mark the legend explains is in DESIGN.md's table of marks, as
-/// the legend says it.
+/// Every mark the legend explains is in docs/design/design.md's table of
+/// marks, as the legend says it.
 #[test]
 fn the_legends_marks_are_design_mds() {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../DESIGN.md");
-    let Ok(design) = std::fs::read_to_string(path) else {
+    let Some(design) = design_md() else {
         return;
     };
     let table = design
         .split("| mark | means | colour | where |")
         .nth(1)
-        .expect("DESIGN.md's table of marks");
+        .expect("docs/design/design.md's table of marks");
     let rows: Vec<&str> = table
         .lines()
         .skip(2)
@@ -423,7 +433,10 @@ fn the_legends_marks_are_design_mds() {
                     .nth(1)
                     .is_some_and(|c| c.contains(&format!("`{m}`")))
             });
-            assert!(listed, "{m} isn't in DESIGN.md's table of marks");
+            assert!(
+                listed,
+                "{m} isn't in docs/design/design.md's table of marks"
+            );
         }
     }
 }

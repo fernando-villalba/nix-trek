@@ -2004,7 +2004,7 @@ impl App {
 
     /// The pages there are, in order: the first is key `1`. Config only on
     /// NixOS: elsewhere there's no NixOS config to read, and a page that
-    /// can't show anything isn't there (DESIGN.md, "Platforms").
+    /// can't show anything isn't there (docs/design/design.md, "Platforms").
     pub fn tabs(&self) -> Vec<Tab> {
         let nixos = self.data.as_ref().is_none_or(|d| d.system.nixos);
         let all = Tab::ALL.into_iter();

@@ -1,6 +1,6 @@
 ---
 name: design-a-feature
-description: How to take a new feature or visible change in nix-trek from idea to merged — research, an ASCII mockup checked against DESIGN.md's design rules, the user's approval, a branch, engine first, every face, before/after pictures, a fresh-agent review, then merge. Use this whenever the user asks for a new page, view, panel, visualisation, key or CLI command, asks "how could we show…", wants something redesigned, or says to build something "on a branch" or "get it right" — and before writing any code for a change people will see.
+description: How to take a new feature or visible change in nix-trek from idea to merged — research, an ASCII mockup checked against docs/design/design.md's design rules, the user's approval, a branch, engine first, every face, before/after pictures, a fresh-agent review, then merge. Use this whenever the user asks for a new page, view, panel, visualisation, key or CLI command, asks "how could we show…", wants something redesigned, or says to build something "on a branch" or "get it right" — and before writing any code for a change people will see.
 ---
 
 # Designing a feature
@@ -19,10 +19,12 @@ What question will the feature answer for the user, in one sentence?
 nix-trek's pages each answer one ("why is this here?", "what would an
 update take?"). If you can't say it, ask before drawing.
 
-Look for prior art: how does Nix answer it today (and what's wrong with
-that), and has another field solved the same shape of problem (memory
-profilers solved "why is this object alive", the same question as "why is
-this path here")? Say what you borrowed.
+Read `docs/design/roadmap.md` first: the idea, or one like it, may be
+there already, or dropped, with why. Look for prior art: how does Nix
+answer it today (and what's wrong with that), and has another field
+solved the same shape of problem (memory profilers solved "why is this
+object alive", the same question as "why is this path here")? Say what
+you borrowed.
 
 ## 2. Mock it up, against the rules
 
@@ -31,7 +33,7 @@ width, with real names from the dev VM's store (`see-the-app` skill for
 what's there). Before proposing a key, check it's free on that page:
 `tui/keys.rs` builds every page's bar and `tui/help.rs` lists every key
 (a cost page was once proposed on `c`, which is "the Nix commands" on
-every page). Then check it against **DESIGN.md's "Design rules"** one by
+every page). Then check it against **`docs/design/design.md`'s "Design rules"** one by
 one, and say which ones it touches:
 
 - answer first; plain words;
@@ -41,10 +43,10 @@ one, and say which ones it touches:
 - nothing left out that Nix would show;
 - the same in the app, the CLI's text, piped lines and JSON;
 - read-only until a key says otherwise, and every command shown first;
-- within the speed budgets (DESIGN.md section 11).
+- within the speed budgets (`docs/design/design.md` section 11).
 
 **Then a fresh reader, before the user sees it.** Give a fresh agent only
-the drawing and DESIGN.md's design rules, not your reasoning, and ask:
+the drawing and `docs/design/design.md`'s design rules, not your reasoning, and ask:
 (a) what does this screen tell you, in one sentence? (b) what does it do
 with the worst real inputs: a name that matches many paths, nothing
 found, the biggest closure, 60x16? Redraw if it gets (a) wrong or hedges,
@@ -93,7 +95,7 @@ Order of work, because the engine decides and the faces lay out:
 3. **CLI**: text, piped lines, `--json`, `docs/json.md`.
 4. **App**: rows, keys, help page (`tui/help.rs`), the key bar
    (`tui/keys.rs`), the inspector where it applies.
-5. **DESIGN.md**: the decision and why, short and in present tense,
+5. **`docs/design/design.md`**: the decision and why, short and in present tense,
    written over what it replaces (no dates, no "until …"; a rejected
    design as one clause of why); add a design rule only if it's new and
    general.
@@ -103,7 +105,7 @@ Order of work, because the engine decides and the faces lay out:
 - Pictures at every size and colour mode (`see-the-app` skill), before
   and after.
 - A **fresh-agent review**: give a general-purpose agent the branch's
-  diff (`git diff main...`) and DESIGN.md's design rules, and ask it to
+  diff (`git diff main...`) and `docs/design/design.md`'s design rules, and ask it to
   find what's wrong (bugs, rules broken, faces left behind, colour modes),
   without telling it what you think of it. It sees what you've stopped
   seeing: today's colour bugs were found this way. Fix what it finds, or
@@ -119,7 +121,11 @@ Order of work, because the engine decides and the faces lay out:
 
 Only when the user says so: squash the branch into one commit on `main`
 with the whole story, following the `land-a-change` skill (full check,
-CI). Delete the branch.
+CI). Delete the branch, and take the idea out of `docs/design/roadmap.md`
+if it was there.
+
+If the user drops the idea instead, add it to the roadmap's "Dropped, and
+why" in a few lines, so it isn't proposed again.
 
 ## When the feature changes how a skill works
 

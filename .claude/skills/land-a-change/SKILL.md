@@ -26,7 +26,7 @@ alone.
 | piped output | `cli.rs`, the `plain` branch: tab-separated lines |
 | `--json` | `crates/trek-core/src/report.rs`; add fields freely, renaming or removing one means bumping `schema` |
 | the JSON contract | `docs/json.md`: every field and piped line kind |
-| why it is so | `DESIGN.md`, same commit, written over what it replaces (no dates) |
+| why it is so | `docs/design/design.md`, same commit, written over what it replaces (no dates) |
 | what people read first | `README.md`, the help pages (`tui/help.rs`), the demo (see the `record-demo` skill) when what they show changed |
 
 Search before writing a helper: one for names, sizes, versions or
@@ -89,7 +89,7 @@ scripts/check.sh > /tmp/check.txt 2>&1; echo "exit $?"; tail -3 /tmp/check.txt
 
 `--quick` leaves out the sandboxed `nix build`, which builds only
 `Cargo.toml`, `Cargo.lock` and `crates/` (flake.nix keeps the docs out).
-A test that reads a file outside `crates/` (`include_str!` of DESIGN.md,
+A test that reads a file outside `crates/` (`include_str!` of `docs/design/design.md`,
 say) passes `cargo test` and `--quick`, and breaks that build and CI.
 Read such a file at run time and skip where it isn't there, and run the
 full check, not `--quick`, before pushing a new test.

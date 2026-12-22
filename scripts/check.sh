@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Every check, on this machine and in the dev VM if there is one:
 #   the flake for every platform, formatting, lints (the scripts' too),
+#   the docs' links,
 #   unit tests, render tests, the package's own build, and the live-store
 #   tests that compare nix-trek's answers with Nix's own commands (and, in the
 #   VM, what reading a flake puts in the store).
@@ -29,6 +30,8 @@ nix develop --quiet --command cargo fmt --check
 step "lints"
 nix develop --quiet --command cargo clippy --quiet --all-targets -- -D warnings
 nix develop --quiet --command shellcheck --severity=warning scripts/*.sh
+step "docs: every link and path leads somewhere"
+nix develop --quiet --command python3 scripts/check-docs.py
 step "tests"
 nix develop --quiet --command cargo test --quiet
 if [ -n "$quick" ]; then

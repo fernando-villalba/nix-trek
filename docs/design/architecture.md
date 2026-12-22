@@ -2,8 +2,9 @@
 
 The bird's-eye view of nix-trek: the ideas the code rests on and where each
 part lives. It changes rarely. For what the product does and why, read
-[DESIGN.md](DESIGN.md); for how to work on it, [CONTRIBUTING.md](CONTRIBUTING.md).
-Names in `code` are things to search for (`rg`), not links.
+[design.md](design.md); for how to work on it, [CONTRIBUTING.md](../../CONTRIBUTING.md).
+The code map links each module to its file; other names in `code` are
+things to search for (`rg`).
 
 ## What it is
 
@@ -38,7 +39,7 @@ are in `commands.rs`.
 into parallel arrays (`Snapshot::nar_size`, `deriver`, ...); edges are flat
 compressed rows (`graph::Csr`); sets of paths are bitsets
 (`history::Closure`); walks use `Marks` and `reach_many` (64 roots per
-pass). This is how the performance budgets in DESIGN.md section 11 are met,
+pass). This is how the performance budgets in [design.md, section 11](design.md#11-performance) are met,
 and they are requirements. *Invariant:* ids belong to one reading, and a
 reload renumbers them, so anything that outlives a reading (the app's
 trail, ticked items) refers to paths by base name or link, not id.
@@ -83,40 +84,40 @@ ask Nix to evaluate, never to build. Lives in `compare.rs`, `history.rs`,
 
 ## Code map
 
-**`crates/trek-core`**: the engine. Reads, analyses, answers. No terminal
+**[`crates/trek-core`](../../crates/trek-core/src)**: the engine. Reads, analyses, answers. No terminal
 code, no layout. Must not write to the store.
 
 | Group | Modules | What |
 |---|---|---|
-| Reading | `store`, `roots`, `system`, `load`, `watch`, `dirs` | the `Snapshot`; roots with their kind; Nix settings that change gc; `load()` reads all three in parallel into `Loaded`; `Watcher` fingerprints what can change with a few `stat`s; config and cache folders |
-| Graph and accounting | `graph`, `analysis`, `sharing`, `explore`, `routes`, `build` | `Csr`, reachability, dominators; `Analysis`; the sharing map; needs/why/find (`Explorer`); every route from a root, told readably; what building a path takes, and its size with what the caches would send |
-| Change over time | `history`, `compare`, `rebuild`, `update`, `cost`, `progress` | generations and what each changed; `Preview`s; what a rebuild or update would download or compile; Nix's download progress |
-| Config and packages | `installed`, `config`, `syntax`, `inputs`, `flake`, `nixpkgs`, `projects` | who asked for each package (read-only `nix eval`); what your config sets; Nix files read as text; `flake.lock`; handing a flake to Nix; the downloadable nixpkgs list; `result` links and dev shells |
-| Acting | `cleanup`, `commands`, `children` | cleanup plans and running them; the Nix command behind each answer; child processes stopped on quit |
-| Presenting | `report`, `insights`, `format` | the JSON documents (the contract); home's plain-sentence status; sizes, counts, ages, word-safe cutting |
-| Test support | `fixture`, `fuzz` | a small made-up store (`fixture::loaded()` and variants); seeded random input for parsers |
+| Reading | [`store`](../../crates/trek-core/src/store.rs), [`roots`](../../crates/trek-core/src/roots.rs), [`system`](../../crates/trek-core/src/system.rs), [`load`](../../crates/trek-core/src/load.rs), [`watch`](../../crates/trek-core/src/watch.rs), [`dirs`](../../crates/trek-core/src/dirs.rs) | the `Snapshot`; roots with their kind; Nix settings that change gc; `load()` reads all three in parallel into `Loaded`; `Watcher` fingerprints what can change with a few `stat`s; config and cache folders |
+| Graph and accounting | [`graph`](../../crates/trek-core/src/graph.rs), [`analysis`](../../crates/trek-core/src/analysis.rs), [`sharing`](../../crates/trek-core/src/sharing.rs), [`explore`](../../crates/trek-core/src/explore.rs), [`routes`](../../crates/trek-core/src/routes.rs), [`build`](../../crates/trek-core/src/build.rs) | `Csr`, reachability, dominators; `Analysis`; the sharing map; needs/why/find (`Explorer`); every route from a root, told readably; what building a path takes, and its size with what the caches would send |
+| Change over time | [`history`](../../crates/trek-core/src/history.rs), [`compare`](../../crates/trek-core/src/compare.rs), [`rebuild`](../../crates/trek-core/src/rebuild.rs), [`update`](../../crates/trek-core/src/update.rs), [`cost`](../../crates/trek-core/src/cost.rs), [`progress`](../../crates/trek-core/src/progress.rs) | generations and what each changed; `Preview`s; what a rebuild or update would download or compile; Nix's download progress |
+| Config and packages | [`installed`](../../crates/trek-core/src/installed.rs), [`config`](../../crates/trek-core/src/config.rs), [`syntax`](../../crates/trek-core/src/syntax.rs), [`inputs`](../../crates/trek-core/src/inputs.rs), [`flake`](../../crates/trek-core/src/flake.rs), [`nixpkgs`](../../crates/trek-core/src/nixpkgs.rs), [`projects`](../../crates/trek-core/src/projects.rs) | who asked for each package (read-only `nix eval`); what your config sets; Nix files read as text; `flake.lock`; handing a flake to Nix; the downloadable nixpkgs list; `result` links and dev shells |
+| Acting | [`cleanup`](../../crates/trek-core/src/cleanup.rs), [`commands`](../../crates/trek-core/src/commands.rs), [`children`](../../crates/trek-core/src/children.rs) | cleanup plans and running them; the Nix command behind each answer; child processes stopped on quit |
+| Presenting | [`report`](../../crates/trek-core/src/report.rs), [`insights`](../../crates/trek-core/src/insights.rs), [`format`](../../crates/trek-core/src/format.rs) | the JSON documents (the contract); home's plain-sentence status; sizes, counts, ages, word-safe cutting |
+| Test support | [`fixture`](../../crates/trek-core/src/fixture.rs), [`fuzz`](../../crates/trek-core/src/fuzz.rs) | a small made-up store (`fixture::loaded()` and variants); seeded random input for parsers |
 
-**`crates/nix-trek`**: the one binary. Arranges what the engine says.
+**[`crates/nix-trek`](../../crates/nix-trek/src)**: the one binary. Arranges what the engine says.
 
-- `main.rs`: parses arguments, picks the command (`Cmd`), loads, prints;
+- [`main.rs`](../../crates/nix-trek/src/main.rs): parses arguments, picks the command (`Cmd`), loads, prints;
   chooses pretty text, plain (piped) text or `--json`.
-- `settings.rs`: one `SETTINGS` table; flag > `NIX_TREK_*` > config file >
+- [`settings.rs`](../../crates/nix-trek/src/settings.rs): one `SETTINGS` table; flag > `NIX_TREK_*` > config file >
   default.
-- `cli.rs`: text for every command, pretty or tab-separated; `style.rs`
+- [`cli.rs`](../../crates/nix-trek/src/cli.rs): text for every command, pretty or tab-separated; [`style.rs`](../../crates/nix-trek/src/style.rs)
   colours it with the TUI's semantic tokens.
-- `tui/`: the app (ratatui + crossterm).
-  - `mod.rs`: terminal setup, `event_loop`, `on_key`, and `snapshot`
+- [`tui/`](../../crates/nix-trek/src/tui): the app (ratatui + crossterm).
+  - [`mod.rs`](../../crates/nix-trek/src/tui/mod.rs): terminal setup, `event_loop`, `on_key`, and `snapshot`
     (frames as text, for tests and review).
-  - `app.rs`: state: `App`, `Reading` (one load and what follows from it),
+  - [`app.rs`](../../crates/nix-trek/src/tui/app.rs): state: `App`, `Reading` (one load and what follows from it),
     `Msg` (results from background threads), the trail of `View`s.
-  - `ui.rs`: draws one frame; `rows.rs`, `lists.rs`, `inspector.rs`,
-    `map.rs`/`treemap.rs`/`timeline.rs` draw its parts.
-  - One module per page or overlay: `home`, `compare`, `update`, `cleanup`,
-    `config`, `find`, `help`, `menu` (the `c` commands).
-  - `keys.rs` (each page's keys, one table for key bar and help),
-    `narrow.rs` (filter and sort), `theme.rs`/`symbols.rs` (colour is state,
-    shape is kind), `source.rs`, `clipboard.rs`.
-  - `tests.rs`: the app driven by keys, frames rendered as text.
+  - [`ui.rs`](../../crates/nix-trek/src/tui/ui.rs): draws one frame; [`rows.rs`](../../crates/nix-trek/src/tui/rows.rs), [`lists.rs`](../../crates/nix-trek/src/tui/lists.rs), [`inspector.rs`](../../crates/nix-trek/src/tui/inspector.rs),
+    [`map.rs`](../../crates/nix-trek/src/tui/map.rs)/[`treemap.rs`](../../crates/nix-trek/src/tui/treemap.rs)/[`timeline.rs`](../../crates/nix-trek/src/tui/timeline.rs) draw its parts.
+  - One module per page or overlay: [`home`](../../crates/nix-trek/src/tui/home.rs), [`compare`](../../crates/nix-trek/src/tui/compare.rs), [`update`](../../crates/nix-trek/src/tui/update.rs), [`cleanup`](../../crates/nix-trek/src/tui/cleanup.rs),
+    [`config`](../../crates/nix-trek/src/tui/config.rs), [`find`](../../crates/nix-trek/src/tui/find.rs), [`help`](../../crates/nix-trek/src/tui/help.rs), [`menu`](../../crates/nix-trek/src/tui/menu.rs) (the `c` commands).
+  - [`keys.rs`](../../crates/nix-trek/src/tui/keys.rs) (each page's keys, one table for key bar and help),
+    [`narrow.rs`](../../crates/nix-trek/src/tui/narrow.rs) (filter and sort), [`theme.rs`](../../crates/nix-trek/src/tui/theme.rs)/[`symbols.rs`](../../crates/nix-trek/src/tui/symbols.rs) (colour is state,
+    shape is kind), [`source.rs`](../../crates/nix-trek/src/tui/source.rs), [`clipboard.rs`](../../crates/nix-trek/src/tui/clipboard.rs).
+  - [`tests.rs`](../../crates/nix-trek/src/tui/tests.rs): the app driven by keys, frames rendered as text.
 
 ## One run
 
@@ -170,7 +171,7 @@ code, no layout. Must not write to the store.
   workflow, when the package's sources change and daily.
 
 **Where decisions live.**
-- `DESIGN.md`: the product, the meaning of every size (section 3), the
+- [`design.md`](design.md): the product, the meaning of every size ([section 3](design.md#3-data-model-and-accounting)), the
   design rules, budgets and the decisions, as they are now (git keeps
   the history). Written over in the same commit as the change.
 - `docs/json.md`: the JSON contract, field by field.

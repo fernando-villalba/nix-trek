@@ -21,7 +21,7 @@ Read the bodies, not only the subjects (`git show --stat <sha>`, and the
 diff where the body doesn't settle it): this repo's bodies say what was
 wrong, why and what changed, which is most of an entry. Leave out what a
 user never sees: tests, skills, scripts, refactors, CI, typo fixes in
-DESIGN.md. Git keeps those.
+`docs/design/design.md`. Git keeps those.
 
 ## 2. The version
 
@@ -78,12 +78,15 @@ Before tagging, every doc must be true of the code being tagged:
 
 - **For each change in the entry**: README (the pages, keys, commands and
   FAQ tables), `docs/json.md` (every new or changed field, its null or
-  absent rule, piped kinds), `nix-trek --help`, DESIGN.md, ARCHITECTURE.md.
+  absent rule, piped kinds), `nix-trek --help`, `docs/design/design.md`,
+  `docs/design/architecture.md`, and `docs/design/roadmap.md` (an idea
+  now built comes out).
 - **A full pass anyway**, since docs drift without a change to blame: rg
   every command, flag, key, field and path a doc names; read README as a
-  newcomer would. Two fresh agents reading `docs/json.md` and
-  DESIGN/ARCHITECTURE against the code find what you'd skim past; brief
-  them with the file, what to check, and "report, don't edit".
+  newcomer would. Two fresh agents reading `docs/json.md`, and
+  `design.md` and `architecture.md`, against the code find what you'd
+  skim past; brief them with the file, what to check, and "report,
+  don't edit".
 - **The demo**: if a page it visits looks different, re-record it (the
   `record-demo` skill).
 - **README's numbers**: if the engine changed, rerun the benchmark on a

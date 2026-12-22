@@ -30,7 +30,7 @@ A split that worked for the first wave:
 | tui-core | `tui/{mod,app,keys,narrow,lists,menu,find,clipboard}.rs` |
 | tui-draw | `tui/{rows,ui,home,treemap,map,inspector,theme,timeline,source}.rs` |
 | tui-pages | `tui/{update,cleanup,config,compare,help}.rs` |
-| docs | README, CONTRIBUTING, CLAUDE.md, docs/json.md, DESIGN.md (facts only), skills, scripts, CI, flake.nix |
+| docs | README, CONTRIBUTING, CLAUDE.md, docs/json.md, `docs/design/design.md` (facts only), skills, scripts, CI, flake.nix |
 
 Tell every lane that isn't docs: **don't edit the docs**; report what they
 need (`docs_needed`). And: **don't fix across lanes**; report duplication

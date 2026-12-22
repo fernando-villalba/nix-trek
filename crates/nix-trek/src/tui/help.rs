@@ -604,7 +604,7 @@ fn key_line(t: &Theme, k: &str, v: &str) -> Line<'static> {
     ])
 }
 
-/// The shapes and what each is: DESIGN.md's, section 9 (a test in
+/// The shapes and what each is: docs/design/design.md's, section 9 (a test in
 /// tui/symbols.rs holds the two together), and the only ones a page may
 /// draw for a kind of thing.
 pub(super) const SHAPES: [(&str, &str); 7] = [
@@ -617,7 +617,7 @@ pub(super) const SHAPES: [(&str, &str); 7] = [
     ("▲", "needs your attention"),
 ];
 
-/// The other marks and what each says: from DESIGN.md's table of marks
+/// The other marks and what each says: from docs/design/design.md's table of marks
 /// (a test in tui/symbols.rs holds them to it).
 pub(super) const MARKS: [(&str, &str); 8] = [
     ("+ − ~", "added, removed, changed"),
@@ -633,7 +633,7 @@ pub(super) const MARKS: [(&str, &str); 8] = [
     ),
 ];
 
-/// The colours, by DESIGN.md's token for each (section 9), and what each
+/// The colours, by docs/design/design.md's token for each (section 9), and what each
 /// says. Without colour, the map's fill
 /// for the three it has one for.
 pub(super) fn colours(t: &Theme) -> [(&'static str, Color, &'static str, Option<State>); 7] {
