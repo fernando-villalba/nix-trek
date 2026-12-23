@@ -9,9 +9,6 @@ scheduled. What is built, and why it works the way it does, is in
 
 - **Declared at, line level.** Origins are file level only; is line level
   feasible at all for `systemPackages`?
-- **Assertion tool:** `nix-trek check`, or a separate binary? With a shared
-  query layer, merging is cheap; keeping it separate keeps each tool to one
-  question. Decide when we start it.
 - **Mouse.** The app is keyboard only. Mouse capture stops the terminal's
   own text selection, which matters for copying store paths; decide with
   that trade-off in view.
@@ -22,8 +19,8 @@ scheduled. What is built, and why it works the way it does, is in
 
 - **A package's history across generations:** added, updated, removed,
   per generation.
-- **Why is something missing?** The inverse of "why is this here", and the
-  bridge to the assertion tool.
+- **Why is something missing?** The inverse of "why is this here": what
+  in the config would bring it, and why it doesn't.
 - **Remote stores** as a separate closure-inspection mode ("how big is
   this before I download it?", through `--store https://cache.nixos.org`).
   `needs --build` asks the caches only about what a build's inputs lack.
@@ -94,6 +91,18 @@ scheduled. What is built, and why it works the way it does, is in
   question instead: the map shows where the space is, the why page's
   staircase why something is here, the needs page what it uses, and
   compare what changed.
+- **An assertion tool** (`nixcheck ./flake#host --has-binary nvim
+  --service-enabled greetd`): checks that a built system contains what you
+  meant, for agents and CI. Nix does it already: build the system (the
+  same build a rebuild makes, mostly downloads), then `test -x
+  result/sw/bin/nvim`, `test -e result/etc/systemd/system/*.wants/…`,
+  `grep` in `result/etc`, in a `runCommand` under the flake's `checks` so
+  `nix flake check` runs it; `nix eval` on `config.…` and NixOS's own
+  `assertions` check the config without building. A tool would only add
+  where things live in a build and tidier output, and the habit it stood
+  for (check what was built, not what was configured) belongs in the
+  config, not in another program. It can't reach runtime either: a file
+  that's there but never read passes.
 - **The icicle.** A path's needs drawn as an icicle, each dependency as
   wide as what only it brings in: the list beside it already says the same
   in its "adds" column, a Nix closure is mostly shared so the icicle was

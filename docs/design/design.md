@@ -76,10 +76,8 @@ flag.** The full-screen app is the face most people will see, but every
 answer it shows is also available as a command, in text or JSON, for
 scripts, agents and desktop widgets ([section 8](#8-commands-and-data-output)).
 
-An **assertion tool** for agents and CI asks a different question (*does
-this built config contain what I intended?*). It isn't built; when it is, it
-stays separate and uses the same query layer. Whether it becomes `nix-trek check` or its own binary is
-an open question ([roadmap](roadmap.md#open-questions)).
+It doesn't check a config: *does this build contain what I intended?* is
+answered by Nix already ([roadmap](roadmap.md#dropped-and-why)).
 
 ### Who it is for
 
@@ -2267,7 +2265,6 @@ equally. What decides it:
 | Looks out of the box | very good; canvas, braille, gradients; you style it all | best defaults; polish comes free | plain |
 | Nix ecosystem | `nix-compat` crate parses store paths, NARs, derivations | little | some |
 | Graph work (50k+ paths, shared-space credit, dominators) | `petgraph`, tight memory | fine | fine |
-| Shared core for the assertion tool | a library crate both binaries link | a package; also fine | fine |
 | Iteration speed | slower | fastest | slow |
 | Contributors | largest Nix-tooling crowd | large general crowd | small |
 
@@ -2280,8 +2277,7 @@ later.
 ### Shape
 
 One engine crate (`trek-core`) and one binary (`nix-trek`) whose faces,
-the CLI and the TUI, run the same queries; an assertion tool, later,
-would share the core (as a subcommand or its own binary, undecided). The
+the CLI and the TUI, run the same queries. The
 TUI never computes anything the CLI can't print: if a number appears on
 screen, there's a query that returns it.
 
@@ -2840,7 +2836,7 @@ drawn as a link, not a note.
 
 | Decision | Choice |
 |---|---|
-| Scope | the one question; a query engine with a TUI and a CLI as equal faces; assertion tool later, same core |
+| Scope | the one question; a query engine with a TUI and a CLI as equal faces |
 | Language | Rust, ratatui, cargo workspace with a core crate |
 | Data output | text (tty), plain text (pipe), `--json`, `--json --watch` (NDJSON); versioned schema; nothing else |
 | Closures and roots | sharing map; hard links flagged as a limit; logged confusions as acceptance tests; unbuilt installables and remote stores not built ([roadmap](roadmap.md#ideas)) |
