@@ -42,6 +42,7 @@ sections below argue each one; this is the list to hold a change up to.
 3. **Hierarchy is a staircase.** What needs what is drawn indented, each
    step under the one that needs it (`└`, `├`, `│`), never as flat lines
    or arrows side by side ([section 7](#7-views), "the route is a staircase").
+   A picture for Graphviz (`--dot`) is the one place arrows are the point.
 4. **Shape says what a thing is; colour says its state.** One glyph per
    kind everywhere; green kept, yellow shared, red garbage, blue current,
    purple the accent and new. Colour is never decoration (sections [5](#5-interaction-ideas), [9](#9-visual-language)).
@@ -196,9 +197,68 @@ map; one that a generation and a dev shell keep is yellow.
   roots at a time (`graph::reach_many`); one walk per root took 110 ms.
   Root sets are bits in one flat array; one vector per group cost 48 MiB.
 - `nix-trek together` prints the same map; `--json` lists every group with
-  every root.
+  every root; `--dot` draws it ([below](#drawn-as-a-graph)).
 - Checked against brute force (which roots reach each path) on 200 random
   stores with cycles, nested roots and running programs.
+
+#### Drawn as a graph
+
+`together --dot` and `needs <path> --dot` print the map in Graphviz's DOT,
+for `dot -Tsvg`; the app doesn't draw it (the list answers the same
+questions, and a drawn graph needs room a terminal hasn't got). What to
+draw is the engine's (`picture.rs`), the DOT the CLI's (`dot.rs`).
+
+- **Boxes are the map's:** a root, or a group of paths several roots keep;
+  every live path is in one. A profile's generations are one box ("system,
+  generations 1–4, 6, 7"), and running programs one, as in the list.
+- **An arrow is a reference:** something in one box refers to something
+  in the other, so the second stays while the first does. Arrows another way already implies are left out (a transitive
+  reduction), so what everything needs (glibc) sits at the far end with a
+  few arrows in, not twenty. Which roots keep a group is in its label,
+  named as the list names it, with its state in a word ("shared") so it
+  reads without colour; an arrow from every root that keeps it drew 580
+  arrows for the dev VM's 65 groups.
+- **A group names its paths** when it has four at most ("glibc-2.40-224 +
+  libunistring-1.4.1 + libidn2-2.3.8 + xgcc-14.3.0-libgcc"), else its
+  biggest and how many more: a box of thousands can't list them, and
+  every path in it goes at the same moment, so the box is the unit.
+- **Folded to stay legible:** the 25 biggest groups by default (`--top`,
+  `--bigger-than 500M`, `--all`, which goes with neither), and, when some
+  were left out, only the roots that keep alone at least as much as the
+  smallest drawn; the rest are one dashed box each ("40 smaller groups ·
+  12.3 MiB", "9 more roots"), so the boxes add up to the store. A root's
+  box holds what only it keeps (running programs': what no root keeps,
+  which goes when they exit).
+  An arrow through a box left out goes straight to where it leads, and a
+  group drawn with no arrow in brings in the roots that keep it (up to six),
+  so no box floats unexplained. Garbage is one box.
+- **`needs --dot`** draws one closure the same way: the path, its direct
+  dependencies as the roots, each with what it adds (the needs page's
+  number), and the groups several of them need, labelled with how many
+  (`sharing::within`, the same grouping inside one closure). A dependency
+  that adds nothing has no box of its own: others need its path too, so
+  it's in one of those groups, which names it ("git uses directly:
+  glibc"), or, when that group is past the cut, it's counted in "N more
+  dependencies", so every dependency is in the picture once; a box of its
+  own drew that path twice, and the picture of git
+  half again as big (32 dependency boxes for 17). As everywhere, an arrow
+  another route implies goes, the path's own included.
+- **Looks:** the shapes are the glyphs' kinds (an octagon a root, a double
+  octagon a profile, an ellipse a path, a rounded box a group; diamonds and
+  circles grow too big around a label), the colours the states, on the
+  app's dark background, and a border thicker the more a box holds
+  (growing with each tenfold from 1 MiB to 10 GiB, the same in every
+  picture). Not colour by size: red is garbage.
+- **A key in the picture,** framed in its corner: a row for each shape,
+  colour and border the picture draws, drawn as it is and saying what it
+  means, and none for what it doesn't (a closure's has no colours). A
+  picture is passed on without the docs, so it explains itself, where a
+  key in a README leaves the picture alone unreadable. `--no-key` leaves
+  it out, for several pictures shown with one key.
+- **Sizes are Nix's,** as everywhere; an optimised store's hard links
+  aren't counted once ([roadmap](roadmap.md#open-questions)).
+- Drawing costs nothing measurable: `together --dot` 95 ms on the dev VM,
+  as `together`.
 
 #### Confusions that become acceptance tests
 
@@ -1974,12 +2034,15 @@ nix-trek compare <path|name> <path|name>
 nix-trek cleanup [--older-than <n>d] [--links] [--yes]
                                  what a cleanup would delete; asks before doing it
 nix-trek roots                   every GC root, with its cause and what it frees alone
-nix-trek together                space several roots keep together, grouped by which
+nix-trek together [--dot [--top <n> | --bigger-than <size> | --all] [--no-key]]
+                                 space several roots keep together, grouped by which; or drawn
 nix-trek paths [--garbage] [--top <n>]
                                  every store path, or the garbage, biggest first, and what keeps it
 nix-trek why <path|name>         who asked for it, every root that keeps it, the shortest route from one, its users
                                  (--all: every route, as `a` on the why page shows)
-nix-trek needs <x> [--build]     what it needs directly to run (or build)
+nix-trek needs <x> [--build | --dot [--top <n> | --bigger-than <size> | --all] [--no-key]]
+                                 what it needs directly to run (or build); or drawn, with
+                                 what its dependencies share
 nix-trek closure <x> [--build]   everything it needs, at every level
 nix-trek impact <path|name>      what keeps it, and what removing that frees
 nix-trek config                  what each file of your NixOS config sets
@@ -2035,7 +2098,7 @@ config), one example that works on any machine, and a line pointing at
 `--help` for the rest. It's cut from the whole page, so the two can't say
 different things.
 
-### Three output modes, and no more
+### Output modes: three for data, and a drawing
 
 | Mode | When | Shape |
 |---|---|---|
@@ -2045,7 +2108,10 @@ different things.
 | **`--json --watch`** | asked for | NDJSON: one JSON line now, and another each time the store changes |
 
 Not YAML, TOML, CSV or anything else. Every format is a promise to
-maintain, and `jq` turns JSON into all of them.
+maintain, and `jq` turns JSON into all of them. Data stops at JSON; an
+answer that is a graph, the sharing map, may also be drawn as one
+(`--dot`, ["Drawn as a graph"](#drawn-as-a-graph)), since folding a
+store into a legible picture is a decision, not a change of syntax.
 
 ### The JSON contract
 

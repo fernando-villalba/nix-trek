@@ -4,10 +4,20 @@
 
 use std::collections::BTreeSet;
 use std::process::Command;
+use std::sync::Mutex;
 
 use trek_core::load::load;
 use trek_core::roots::Sudo;
 use trek_core::store::{LoadOptions, Snapshot, SourceChoice};
+
+/// One test at a time: each runs Nix commands, and a running Nix command
+/// is a running program, a root, so one test's commands would change the
+/// roots another compares against gc's.
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+    ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 fn nix_store(args: &[&str]) -> String {
     let out = Command::new("nix-store")
@@ -49,6 +59,7 @@ fn steadily<A, B>(read: impl Fn() -> A, nix: impl Fn() -> B) -> (A, B) {
 #[test]
 #[ignore]
 fn database_and_nix_command_agree() {
+    let _one = one_at_a_time();
     let (db, cli) = steadily(database, || {
         Snapshot::from_nix_command().expect("nix command")
     });
@@ -81,6 +92,7 @@ fn database_and_nix_command_agree() {
 #[test]
 #[ignore]
 fn garbage_paths_match_print_garbage() {
+    let _one = one_at_a_time();
     let read = || {
         let o = LoadOptions {
             source: SourceChoice::Database,
@@ -88,7 +100,25 @@ fn garbage_paths_match_print_garbage() {
         };
         load(&o, Sudo::No).expect("load")
     };
-    let (loaded, dead) = steadily(read, || nix_store(&["--gc", "--print-dead"]));
+    // Roots change while it runs too: a program starting or stopping is a
+    // running-program root come or gone, in one reading and not the other.
+    // Compare only readings with the same roots either side, by the paths
+    // they keep: to a trusted user Nix names each program's root by its
+    // pid (`/proc/<pid>/maps -> …`), and nix-store's own pid differs every
+    // time it is asked.
+    let roots = || -> BTreeSet<String> {
+        nix_store(&["--gc", "--print-roots"])
+            .lines()
+            .filter_map(|l| l.rsplit_once(" -> ").map(|(_, to)| to.to_string()))
+            .collect()
+    };
+    let (loaded, dead) = (0..5)
+        .find_map(|_| {
+            let before = roots();
+            let (loaded, dead) = steadily(read, || nix_store(&["--gc", "--print-dead"]));
+            (roots() == before).then_some((loaded, dead))
+        })
+        .expect("the roots kept changing while they were read");
     assert!(loaded.roots_error.is_none(), "{:?}", loaded.roots_error);
     let ours: BTreeSet<String> = loaded
         .analysis
@@ -124,6 +154,7 @@ fn garbage_paths_match_print_garbage() {
 #[test]
 #[ignore]
 fn breakdown_adds_up_on_the_real_store() {
+    let _one = one_at_a_time();
     let l = load(&LoadOptions::default(), Sudo::No).expect("load");
     let a = &l.analysis;
     let only: u64 = a.categories.iter().map(|c| c.only_bytes).sum();
@@ -168,6 +199,7 @@ fn diff_closures(a: &str, b: &str) -> BTreeSet<String> {
 #[test]
 #[ignore]
 fn comparing_generations_names_all_diff_closures_lists() {
+    let _one = one_at_a_time();
     let l = load(&LoadOptions::default(), Sudo::No).expect("load");
     let history = trek_core::history::history(&l);
     let Some(system) = history

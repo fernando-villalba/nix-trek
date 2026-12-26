@@ -511,7 +511,7 @@ pub fn generation_of(kind: &crate::roots::RootKind) -> Option<(String, u32)> {
 
 /// Every generation a holder is: its profile's path (two profiles can
 /// have the same name), whose it is, and its number.
-fn generations_held(l: &Loaded, i: usize) -> Vec<(String, String, u32)> {
+pub(crate) fn generations_held(l: &Loaded, i: usize) -> Vec<(String, String, u32)> {
     let roots = &l.analysis.holders[i].roots;
     let held = roots.iter().filter_map(|&r| {
         let root = &l.roots[r];

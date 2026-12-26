@@ -6,6 +6,7 @@
 //! JSON.
 
 mod cli;
+mod dot;
 mod settings;
 mod style;
 mod tui;
@@ -65,9 +66,18 @@ OPTIONS
                     shells left (the folders and your files stay; with
                     --older-than, only links that old)
   --yes             cleanup only: don't ask
-  --all             why only: every route from the root, not only the shortest
+  --all             why, together and needs (--dot) only: every route from the root,
+                    not only the shortest; with --dot, every group and every root
   --garbage         paths only: only what nothing keeps (what gc would delete)
-  --top <n>         paths only: the n biggest
+  --top <n>         paths, together and needs (--dot) only: the n biggest
+  --dot             together and needs only: the answer as a graph, in Graphviz's DOT:
+                    nix-trek together --dot | dot -Tsvg > store.svg. Draws the 25
+                    biggest groups, and the roots that keep as much alone; the rest
+                    are folded into one box each
+  --bigger-than <n> together and needs (--dot) only: the groups at least that big
+                    (500M, 2G; binary units)
+  --no-key          together and needs (--dot) only: leave out the key that says
+                    what each shape, colour and border means
   --update          find only: get the latest list of nixpkgs first (12 MB)
   --watch           status only: print again whenever the store, roots or profiles change
   --sudo            read GC roots with sudo, to name the running programs Nix hides (Linux)
@@ -253,7 +263,10 @@ enum Cmd {
     /// Two store paths, or names of them.
     ComparePaths(String, String),
     Roots,
-    Together,
+    /// `dot`: drawn as a graph, cut so.
+    Together {
+        dot: Option<Drawing>,
+    },
     /// Every path, or only the garbage; the `top` biggest.
     Paths {
         garbage: bool,
@@ -264,6 +277,7 @@ enum Cmd {
     Needs {
         what: String,
         build: bool,
+        dot: Option<Drawing>,
     },
     Closure {
         what: String,
@@ -277,6 +291,14 @@ enum Cmd {
     Version,
 }
 
+/// `--dot`: which groups to draw, and whether with the key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Drawing {
+    cut: trek_core::picture::Cut,
+    /// Not `--no-key`.
+    key: bool,
+}
+
 #[derive(Debug)]
 struct Args {
     cmd: Cmd,
@@ -288,7 +310,7 @@ struct Args {
 
 /// Switches that go with one command, which says so in `HELP`. `--cost`
 /// is what a preview does anyway: still taken, not listed.
-const OF_ONE_COMMAND: [&str; 13] = [
+const OF_ONE_COMMAND: [&str; 15] = [
     "watch",
     "build",
     "no-config",
@@ -302,6 +324,8 @@ const OF_ONE_COMMAND: [&str; 13] = [
     "links",
     "all",
     "garbage",
+    "dot",
+    "no-key",
 ];
 
 fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
@@ -310,6 +334,7 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
     let mut switches: Vec<&'static str> = Vec::new();
     let mut older_than = None;
     let mut top = None;
+    let mut bigger_than = None;
     let mut flags = HashMap::new();
     let (mut json, mut sudo, mut about) = (false, false, None);
     let text = |v: Result<std::ffi::OsString, lexopt::Error>| {
@@ -332,6 +357,12 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
                 let v = text(p.value())?;
                 let n = v.parse().ok().filter(|&n: &usize| n > 0);
                 top = Some(n.ok_or_else(|| format!("--top takes how many, like 20, not `{v}`"))?);
+            }
+            Long("bigger-than") => {
+                let v = text(p.value())?;
+                bigger_than = Some(size(&v).ok_or_else(|| {
+                    format!("--bigger-than takes a size, like 500M or 2G, not `{v}`")
+                })?);
             }
             Long(name) => {
                 if let Some(s) = OF_ONE_COMMAND.iter().find(|s| **s == name) {
@@ -375,12 +406,19 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
     // No command word opens the app. `tui` isn't one: it's unknown like
     // any other word.
     let name = words.next();
-    let valued = |older_than: Option<u64>, top: Option<usize>| {
-        older_than.map(|_| "older-than").or(top.map(|_| "top"))
+    let valued = |older_than: Option<u64>, top: Option<usize>, bigger: Option<u64>| {
+        older_than
+            .map(|_| "older-than")
+            .or(top.map(|_| "top"))
+            .or(bigger.map(|_| "bigger-than"))
     };
     let Some(name) = name else {
         args.cmd = Cmd::Tui;
-        return match switches.first().copied().or(valued(older_than, top)) {
+        return match switches
+            .first()
+            .copied()
+            .or(valued(older_than, top, bigger_than))
+        {
             Some(s) => Err(format!("--{s} needs a command to go with (try --help)")),
             None => Ok(args),
         };
@@ -475,17 +513,24 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
         "roots" => Cmd::Roots,
         // `shared` is an alias, for scripts that use it; `together` is the
         // name because `status` calls something else shared.
-        "together" | "shared" => Cmd::Together,
+        "together" | "shared" => Cmd::Together {
+            dot: drawn(&mut given, &mut top, &mut bigger_than, json)?,
+        },
         "paths" => Cmd::Paths {
             garbage: given("garbage"),
             top: top.take(),
         },
         "why" => Cmd::Why(what()?, given("all")),
         "impact" => Cmd::Impact(what()?),
-        "needs" => Cmd::Needs {
-            what: what()?,
-            build: given("build"),
-        },
+        "needs" => {
+            let what = what()?;
+            let build = given("build");
+            let dot = drawn(&mut given, &mut top, &mut bigger_than, json)?;
+            if build && dot.is_some() {
+                return Err("--dot draws what it needs to run; leave out --build".into());
+            }
+            Cmd::Needs { what, build, dot }
+        }
         "closure" => Cmd::Closure {
             what: what()?,
             build: given("build"),
@@ -513,10 +558,82 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
         return Err(format!("unexpected argument `{extra}`"));
     }
     let left = switches.first().copied();
-    if let Some(s) = left.or(valued(older_than, top)) {
+    if let Some(s) = left.or(valued(older_than, top, bigger_than)) {
+        let cut = matches!(s, "top" | "bigger-than" | "all");
+        if matches!(name.as_str(), "together" | "needs") {
+            // --dot draws what a path needs to run, so with --build the
+            // way out is to leave that out, not to add --dot.
+            let graph = cut || s == "no-key";
+            if graph && matches!(args.cmd, Cmd::Needs { build: true, .. }) {
+                return Err(format!(
+                    "--{s} goes with --dot, which draws what it needs to run: leave out --build (try --help)"
+                ));
+            }
+            if cut {
+                return Err(format!("--{s} cuts the graph: add --dot (try --help)"));
+            }
+            if s == "no-key" {
+                return Err(
+                    "--no-key leaves the key out of the graph: add --dot (try --help)".into(),
+                );
+            }
+        }
         return Err(format!("--{s} doesn't go with `{name}` (try --help)"));
     }
     Ok(args)
+}
+
+/// `--dot`, with how it's cut (`--top`, `--bigger-than`, `--all`) and
+/// `--no-key`, taken from the options given; those four without `--dot`
+/// are left, to be refused.
+fn drawn(
+    given: &mut impl FnMut(&str) -> bool,
+    top: &mut Option<usize>,
+    bigger_than: &mut Option<u64>,
+    json: bool,
+) -> Result<Option<Drawing>, String> {
+    if !given("dot") {
+        return Ok(None);
+    }
+    if json {
+        return Err("--dot and --json are two ways to print it: pick one".into());
+    }
+    let all = given("all");
+    if all && (top.is_some() || bigger_than.is_some()) {
+        return Err("--all draws every group: leave out --top and --bigger-than".into());
+    }
+    Ok(Some(Drawing {
+        cut: trek_core::picture::Cut::from_flags(top.take(), bigger_than.take(), all),
+        key: !given("no-key"),
+    }))
+}
+
+/// A size as people write it: `500M`, `2G`, `1.5GiB`, `800MB`, or bytes.
+/// Binary units, as nix-trek prints sizes: `M` is MiB.
+fn size(s: &str) -> Option<u64> {
+    let s = s.trim();
+    let at = s
+        .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .unwrap_or(s.len());
+    let (n, unit) = s.split_at(at);
+    let n: f64 = n
+        .parse()
+        .ok()
+        .filter(|n: &f64| n.is_finite() && *n >= 0.0)?;
+    let unit = unit.trim().to_ascii_lowercase();
+    let unit = unit
+        .strip_suffix("ib")
+        .or_else(|| unit.strip_suffix('b'))
+        .unwrap_or(&unit);
+    let times: u64 = match unit {
+        "" => 1,
+        "k" => 1 << 10,
+        "m" => 1 << 20,
+        "g" => 1 << 30,
+        "t" => 1 << 40,
+        _ => return None,
+    };
+    Some((n * times as f64).round() as u64)
 }
 
 /// Every word that names a command: `COMMANDS`, then the ones `HELP`
@@ -543,7 +660,15 @@ const COMMAND_WORDS: [&str; 17] = [
 
 /// Every long option `parse_args` takes, without its `--`.
 fn known_options() -> Vec<&'static str> {
-    let mut all = vec!["help", "version", "json", "sudo", "older-than", "top"];
+    let mut all = vec![
+        "help",
+        "version",
+        "json",
+        "sudo",
+        "older-than",
+        "top",
+        "bigger-than",
+    ];
     all.extend(OF_ONE_COMMAND);
     all.extend(SETTINGS.iter().map(|s| s.key));
     all
@@ -884,8 +1009,13 @@ fn main() -> ExitCode {
             });
             ExitCode::SUCCESS
         }),
-        Cmd::Together => run.load_with_roots().map(|l| {
+        Cmd::Together { dot } => run.load_with_roots().map(|l| {
             let sh = trek_core::sharing::sharing(&l.snapshot, &l.analysis);
+            if let Some(Drawing { cut, key }) = dot {
+                let p = trek_core::picture::together(&l, &sh, cut);
+                say(&dot::dot(&p, key));
+                return ExitCode::SUCCESS;
+            }
             run.print(&report::shared_doc(&l, &sh), || {
                 cli::together(&l, &sh, &run.painter, run.plain)
             });
@@ -898,7 +1028,12 @@ fn main() -> ExitCode {
         }),
         Cmd::Why(q, all) => why(&run, &q, all),
         Cmd::Impact(q) => impact(&run, &q),
-        Cmd::Needs { what, build } => needs(&run, &what, build, false),
+        Cmd::Needs {
+            what,
+            build: false,
+            dot: Some(drawing),
+        } => needs_dot(&run, &what, drawing),
+        Cmd::Needs { what, build, .. } => needs(&run, &what, build, false),
         Cmd::Closure { what, build } => needs(&run, &what, build, true),
     };
     done.unwrap_or_else(|failed| failed)
@@ -1457,6 +1592,17 @@ fn needs(run: &Run, q: &str, build: bool, all: bool) -> Result<ExitCode, ExitCod
     let mut doc = report::closure_doc(&l, &mut e, id, all);
     doc.resolution = r;
     run.print(&doc, || cli::closure(&doc, &run.painter, run.plain));
+    Ok(ExitCode::SUCCESS)
+}
+
+/// `needs --dot`: the path, its direct dependencies, and what they need
+/// together, as a graph.
+fn needs_dot(run: &Run, q: &str, d: Drawing) -> Result<ExitCode, ExitCode> {
+    let l = run.load()?;
+    let (id, _) = resolve(run, &l, q, asking("needs --dot"))?;
+    let w = trek_core::sharing::within(&l.snapshot, id);
+    let p = trek_core::picture::needs(&l, id, &w, d.cut);
+    say(&dot::dot(&p, d.key));
     Ok(ExitCode::SUCCESS)
 }
 
@@ -2243,6 +2389,84 @@ mod tests {
         parse(line).unwrap().cmd
     }
 
+    /// `--dot` and how it's cut: 25 groups by default, `--top`'s count,
+    /// `--bigger-than` alone every group that big, `--all` everything; and
+    /// none of the three without `--dot`.
+    #[test]
+    fn dot_takes_its_cut_and_only_with_together_or_needs() {
+        use trek_core::picture::Cut;
+        let dot = |line: &str| match cmd(line) {
+            Cmd::Together { dot } | Cmd::Needs { dot, .. } => dot,
+            other => panic!("{other:?}"),
+        };
+        let dot = |line: &str| dot(line).map(|d| d.cut);
+        let cut = |top, bigger_than| Some(Cut { top, bigger_than });
+        assert_eq!(dot("together --dot"), cut(Some(25), 0));
+        assert_eq!(dot("together --dot --top 10"), cut(Some(10), 0));
+        assert_eq!(
+            dot("together --dot --bigger-than 500M"),
+            cut(None, 500 << 20)
+        );
+        assert_eq!(
+            dot("together --dot --bigger-than 1G --top 5"),
+            cut(Some(5), 1 << 30)
+        );
+        assert_eq!(dot("together --dot --all"), cut(None, 0));
+        assert_eq!(dot("needs hello --dot"), cut(Some(25), 0));
+        assert_eq!(dot("needs hello"), None);
+        let keyed = |line: &str| match cmd(line) {
+            Cmd::Together { dot } | Cmd::Needs { dot, .. } => dot.map(|d| d.key),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(keyed("together --dot"), Some(true));
+        assert_eq!(keyed("together --dot --no-key --top 3"), Some(false));
+        assert_eq!(keyed("needs hello --dot --no-key"), Some(false));
+        let err = |line: &str| parse(line).unwrap_err();
+        assert!(
+            err("together --no-key")
+                .contains("--no-key leaves the key out of the graph: add --dot")
+        );
+        assert!(err("status --no-key").contains("--no-key doesn't go with `status`"));
+        assert!(err("together --top 5").contains("--top cuts the graph: add --dot"));
+        assert!(err("together --all").contains("--all cuts the graph: add --dot"));
+        assert!(err("needs hello --bigger-than 1G").contains("--bigger-than cuts the graph"));
+        assert!(err("status --top 5").contains("--top doesn't go with `status`"));
+        assert!(err("status --dot").contains("--dot doesn't go with `status`"));
+        assert!(err("together --dot --json").contains("pick one"));
+        assert!(err("needs hello --dot --build").contains("leave out --build"));
+        assert!(err("needs hello --build --top 5").contains("--top goes with --dot"));
+        assert!(err("needs hello --build --top 5").contains("leave out --build"));
+        assert!(err("needs hello --build --no-key").contains("leave out --build"));
+        assert!(err("together --dot --bigger-than lots").contains("takes a size"));
+        assert!(err("together --dot --all --top 5").contains("leave out --top"));
+        assert!(err("needs x --dot --all --bigger-than 1G").contains("leave out --top"));
+        assert!(err("together --dot --biger-than 1G").contains("did you mean `--bigger-than`"));
+        // Each command's own help has the options that cut its graph.
+        for c in ["together", "needs"] {
+            let h = command_help(trek_core::system::Machine::NixOs, c);
+            for o in ["--dot", "--top", "--bigger-than", "--all", "--no-key"] {
+                assert!(h.contains(o), "{c} --help lacks {o}:\n{h}");
+            }
+        }
+        // `--top` still goes with `paths` alone, and `--all` with `why`.
+        assert!(parse("paths --top 3").is_ok() && parse("why hello --all").is_ok());
+    }
+
+    #[test]
+    fn sizes_read_as_people_write_them() {
+        let mib = 1u64 << 20;
+        assert_eq!(size("500M"), Some(500 * mib));
+        assert_eq!(size("500MB"), Some(500 * mib));
+        assert_eq!(size("500 MiB"), Some(500 * mib));
+        assert_eq!(size("1.5g"), Some(1536 * mib));
+        assert_eq!(size("2T"), Some(2 << 40));
+        assert_eq!(size("4096"), Some(4096));
+        assert_eq!(size("8k"), Some(8192));
+        for bad in ["", "M", "lots", "5X", "-1G", "1.2.3G"] {
+            assert_eq!(size(bad), None, "{bad}");
+        }
+    }
+
     #[test]
     fn piped_config_says_which_settings_do_nothing() {
         let doc = trek_core::report::ConfigDoc {
@@ -2302,7 +2526,8 @@ mod tests {
             cmd("needs --build hello"),
             Cmd::Needs {
                 what: "hello".into(),
-                build: true
+                build: true,
+                dot: None,
             }
         );
         let compare = |profile: Option<&str>, a, b| Cmd::Compare {
@@ -2358,7 +2583,7 @@ mod tests {
         assert_eq!(cmd("help"), Cmd::Help(None));
         assert_eq!(cmd("help nope"), Cmd::Help(None));
         assert_eq!(cmd("help why --help"), Cmd::Help(Some("why")));
-        assert_eq!(cmd("together"), Cmd::Together);
+        assert_eq!(cmd("together"), Cmd::Together { dot: None });
         let paths = |a: &str, b: &str| Cmd::ComparePaths(a.into(), b.into());
         assert_eq!(
             cmd("compare ./result firefox"),
@@ -2371,7 +2596,7 @@ mod tests {
         };
         assert_eq!(cmd("compare bench 1 2"), bench);
         assert!(parse("compare firefox").is_err_and(|e| e.contains("two store paths")));
-        assert_eq!(cmd("shared"), Cmd::Together);
+        assert_eq!(cmd("shared"), Cmd::Together { dot: None });
         let a = parse("roots --json --sudo --color never --flake ~/x#y").unwrap();
         assert!(a.json && a.sudo);
         assert_eq!(a.flags["color"], "never");
@@ -2402,9 +2627,13 @@ mod tests {
         };
         for s in OF_ONE_COMMAND.iter().filter(|s| **s != "cost") {
             assert!(listed(&format!("--{s}")), "--{s} isn't in the help");
-            // Taken by one of the commands, else it's refused by all.
+            // Taken by one of the commands, else it's refused by all;
+            // `--no-key` with `--dot`, which it shapes.
             let taken = COMMANDS.iter().any(|c| {
-                parse(&format!("{c} --{s} x")).is_ok() || parse(&format!("{c} --{s}")).is_ok()
+                ["", " --dot"].iter().any(|with| {
+                    parse(&format!("{c} --{s}{with} x")).is_ok()
+                        || parse(&format!("{c} --{s}{with}")).is_ok()
+                })
             });
             assert!(taken, "no command takes --{s}");
         }

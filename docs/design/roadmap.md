@@ -17,6 +17,15 @@ scheduled. What is built, and why it works the way it does, is in
 
 ## Ideas
 
+- **What's in a group, from the CLI:** `together <name>` lists the paths of
+  the group a path is in, biggest first, with who keeps it (text, piped
+  lines, and `members` in `--json`). Only the app opens a group today,
+  so a `--dot` picture's "X and 577 more" has no command that names the
+  rest. The name is read as `why` and `needs` read one: of several paths
+  by that name it takes one, says which and names the others, and a
+  store path or a link (`./result`) is exact (531 names repeat in the dev
+  VM's store). A big box's label can then give the command, with the
+  store path when its name isn't unique.
 - **A package's history across generations:** added, updated, removed,
   per generation.
 - **Why is something missing?** The inverse of "why is this here": what
@@ -32,9 +41,6 @@ scheduled. What is built, and why it works the way it does, is in
   system.
 - **Update preview beyond NixOS** (Mac, a profile, standalone Home
   Manager).
-- **A graph export of the sharing map** (`nix-trek together --dot`).
-  Parked: a drawn graph of roots and shared groups gets hard to read fast,
-  and the list answers the same questions. Revisit if someone asks.
 - **Search inside sets and for other machines:** libraries inside sets
   (`python3Packages.…`) and packages built for other platforms. A name
   typed as `python3Packages.x` is understood; the sets aren't searched.
@@ -85,12 +91,13 @@ scheduled. What is built, and why it works the way it does, is in
   already walks the tree a level at a time (Enter goes down, the trail
   records the way), and "who brings what" (above) answers the question
   behind it.
-- **A graph of the whole store or a closure**, drawn as an image (as
-  `nix-store -q --graph` and `dot` do). Thousands of links between a few
-  hundred paths make a tangle however it's laid out. Each view answers one
-  question instead: the map shows where the space is, the why page's
-  staircase why something is here, the needs page what it uses, and
-  compare what changed.
+- **A graph of every path in the store or a closure**, drawn as an image
+  (as `nix-store -q --graph` and `dot` do), or any graph drawn in the app.
+  Thousands of links between a few hundred paths make a tangle however
+  it's laid out. Each view answers one question instead: the map shows
+  where the space is, the why page's staircase why something is here, the
+  needs page what it uses, and compare what changed. What is drawn is the
+  sharing map, folded (`--dot`).
 - **An assertion tool** (`nixcheck ./flake#host --has-binary nvim
   --service-enabled greetd`): checks that a built system contains what you
   meant, for agents and CI. Nix does it already: build the system (the

@@ -111,7 +111,14 @@ The live-store tests compare nix-trek's garbage with
 agree only while no other Nix command runs: a running evaluation or build
 holds temporary roots that gc keeps and nix-trek can't read. A mismatch
 of one `-source` path while Nix is busy is that, not a bug: rerun that
-test alone, then the whole check.
+test alone, then the whole check. Running programs are roots too, and
+come and go between nix-trek's reading and gc's, so the live-store
+tests take turns (one test's `nix` commands were another's roots), and
+`garbage_paths_match_print_garbage` only compares readings that keep the
+same paths before and after. A mismatch it
+still shows is real. To see what nix-trek thinks keeps such a path,
+print `analysis.mask` and the holders for it from the test (a mask of
+`32`, `0b100000`, is running programs).
 
 **A test that fails sometimes is a bug until measured.** Not "load", not
 "flaky": before rerunning, time or trace the part that fails and compare

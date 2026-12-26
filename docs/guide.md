@@ -45,10 +45,10 @@ Every view is also a command:
 | `nix-trek preview` | what an update would change, without making it (NixOS) |
 | `nix-trek cleanup` | what a cleanup would delete; asks before doing it |
 | `nix-trek roots` | every GC root, and what it frees alone |
-| `nix-trek together` | space several roots keep together, grouped by which roots |
+| `nix-trek together` | space several roots keep together, grouped by which roots (`--dot`: as a graph) |
 | `nix-trek paths` | every store path, biggest first, and what keeps it |
 | `nix-trek why <path or name>` | who asked for it, every root that keeps it, the shortest route, what uses it |
-| `nix-trek needs <path or name>` | what it needs directly, and what only each dependency brings in (`--build`: to build it, and what that takes in all) |
+| `nix-trek needs <path or name>` | what it needs directly, and what only each dependency brings in (`--build`: to build it, and what that takes in all; `--dot`: as a graph, with what its dependencies share) |
 | `nix-trek closure <path or name>` | everything it needs, at every level |
 | `nix-trek impact <path or name>` | what keeps it alive, and what removing that would free |
 | `nix-trek config` | what each file of your NixOS config sets |
@@ -96,6 +96,47 @@ a profile changes, for a status-bar widget.
 
 Piped, without `--json`, the output is plain tab-separated text with raw
 byte counts, ready for `sort`, `awk` and `cut`.
+
+### As a graph
+
+`together` and `needs` can print their answer as a graph in Graphviz's DOT
+format, for `dot` (from Graphviz) to draw as a picture:
+
+```sh
+nix-trek together --dot | dot -Tsvg > store.svg
+```
+
+| Command | Draws |
+|---|---|
+| `together --dot` | the roots and the 25 biggest groups of paths they keep together |
+| `together --dot --top 8` | only the 8 biggest groups |
+| `together --dot --bigger-than 1G` | only the groups of 1 GiB or more |
+| `together --dot --all` | every group and every root (busy on a big store) |
+| `needs git --dot` | what git needs: its direct dependencies with what each adds, and the groups they share |
+| `needs /run/current-system/sw --dot --top 10` | your system's packages, with their 10 biggest shared groups |
+| add `--no-key` | the same picture, without the key |
+
+![together --dot --top 8 on a test machine: profiles and build results on the left, the groups they keep together to the right, the key in the corner](demo/together-top-8.svg)
+
+**How to read it:**
+- A box of paths goes when every root its label names is deleted.
+- An arrow means something in one box refers to something in the other, so
+  the second stays while the first does. Arrows another route already
+  implies are left out.
+- The shapes are the app's (a double octagon for a profile's generations,
+  an octagon for another root, a rounded box for paths that go together),
+  the colours say kept, shared and garbage as on the screen, and a thicker
+  border holds more. Each picture's key says this for what it draws.
+- A group of four paths or fewer names them all; a bigger one names its
+  biggest and counts the rest.
+- In `needs`, a dependency others need too has no box of its own: the box
+  it shares with them says "git uses directly: glibc".
+
+What isn't drawn is folded into one dashed box each ("55 smaller groups",
+"108 more roots", "7 more dependencies"), so the sizes still add up: in
+`together` the boxes make the whole store; in `needs` the path's own size,
+what each dependency adds and the groups make the path with all it needs.
+The title says how many were left out.
 
 ## Settings
 

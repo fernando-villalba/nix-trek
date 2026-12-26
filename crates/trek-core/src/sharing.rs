@@ -18,6 +18,9 @@ use crate::graph::{NONE, reach_many};
 use crate::roots::Category;
 use crate::store::Snapshot;
 
+/// In `Sharing::alone_of`: used by running programs alone.
+pub const RUNNING: u32 = NONE - 1;
+
 /// A set of holders as bits, borrowed from the map's flat arena.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HolderSet<'a> {
@@ -67,6 +70,10 @@ pub struct Sharing {
     pub groups: Vec<Group>,
     /// The group each path belongs to; `NONE` when garbage or kept by one root.
     pub group_of: Vec<u32>,
+    /// Of a path in no group, the one root that keeps it (an index into the
+    /// holders); `RUNNING` when only running programs use it, `NONE` when
+    /// garbage or in a group.
+    pub alone_of: Vec<u32>,
     pub shared_bytes: u64,
     pub shared_paths: u32,
     /// Bits per group, `words` u64s each: the roots that keep all of it.
@@ -159,7 +166,6 @@ impl SetKey {
 }
 
 pub fn sharing(snap: &Snapshot, a: &Analysis) -> Sharing {
-    let n = snap.len();
     let targets: Vec<u32> = a.holders.iter().map(|h| h.target).collect();
     // Per 64 holders (as `reach_many` takes them), which are running
     // programs.
@@ -167,25 +173,94 @@ pub fn sharing(snap: &Snapshot, a: &Analysis) -> Sharing {
     for i in (0..a.holders.len()).filter(|&i| is_running(a, i)) {
         running_words[i / 64] |= 1 << (i % 64);
     }
+    group(snap, &a.gc, &targets, &running_words, NONE).0
+}
+
+/// What a path's direct dependencies share: its closure, the path itself
+/// aside, grouped by the exact set of its dependencies that need each part,
+/// as `sharing` groups the store by roots. A dependency then plays a root's
+/// part: what it alone needs is what the path would stop needing without
+/// it (the needs page's "adds"), and a group goes only when every
+/// dependency that needs it does.
+#[derive(Debug, Clone, Default)]
+pub struct Within {
+    /// The path's direct dependencies, itself aside, biggest `alone` first:
+    /// the "holders" `sharing.holders` counts in.
+    pub deps: Vec<u32>,
+    /// Per dependency: what only it needs, in bytes and paths.
+    pub alone: Vec<(u64, u32)>,
+    pub sharing: Sharing,
+}
+
+pub fn within(snap: &Snapshot, path: u32) -> Within {
+    let mut deps: Vec<u32> = snap.refs.succ(path).to_vec();
+    deps.retain(|&d| d != path);
+    deps.sort_unstable();
+    deps.dedup();
+    let (_, alone) = group(snap, &snap.refs, &deps, &[], path);
+    // Biggest alone first, as the holders are: so the groups' bits list
+    // them in that order.
+    let mut order: Vec<usize> = (0..deps.len()).collect();
+    order.sort_by_key(|&i| (std::cmp::Reverse(alone[i].0), deps[i]));
+    let deps: Vec<u32> = order.iter().map(|&i| deps[i]).collect();
+    let alone: Vec<(u64, u32)> = order.iter().map(|&i| alone[i]).collect();
+    let (sharing, _) = group(snap, &snap.refs, &deps, &[], path);
+    Within {
+        deps,
+        alone,
+        sharing,
+    }
+}
+
+/// Every path the `starts` reach in `g`, `except` aside, grouped by exactly
+/// which of them reach it; a start in `running_words` counts with every
+/// other running one as one. Also what each start alone reaches (bytes,
+/// paths).
+fn group(
+    snap: &Snapshot,
+    g: &crate::graph::Csr,
+    starts: &[u32],
+    running_words: &[u64],
+    except: u32,
+) -> (Sharing, Vec<(u64, u32)>) {
+    let n = snap.len();
+    let running_of = |first: usize| running_words.get(first / 64).copied().unwrap_or(0);
     let mut groups: Vec<Group> = Vec::new();
     let mut group_of = vec![NONE; n];
+    let mut alone = vec![(0u64, 0u32); starts.len()];
+    let mut alone_of = vec![NONE; n];
     {
-        let keys_of: Vec<(u64, u32)> = (0..a.holders.len()).map(|i| key(i as u64 + 1)).collect();
+        let keys_of: Vec<(u64, u32)> = (0..starts.len()).map(|i| key(i as u64 + 1)).collect();
         let mut keys = vec![SetKey::default(); n];
         let mut run = vec![false; n];
-        reach_many(&a.gc, &targets, |first, v, bits| {
-            let running = running_words[first / 64];
+        // The one start that reaches it, while it's only one.
+        let mut only = vec![NONE; n];
+        reach_many(g, starts, |first, v, bits| {
+            let running = running_of(first);
             run[v as usize] |= bits & running != 0;
             let mut others = bits & !running;
             while others != 0 {
-                keys[v as usize].add(keys_of[first + others.trailing_zeros() as usize]);
+                let i = first + others.trailing_zeros() as usize;
+                keys[v as usize].add(keys_of[i]);
+                only[v as usize] = i as u32;
                 others &= others - 1;
             }
         });
         let running_key = key(0);
         let mut index: HashMap<SetKey, u32> = HashMap::new();
         for v in 0..n {
+            if v as u32 == except {
+                continue;
+            }
             let mut k = keys[v];
+            if k.count == 1 && !run[v] {
+                let a = &mut alone[only[v] as usize];
+                a.0 += snap.nar_size[v];
+                a.1 += 1;
+                alone_of[v] = only[v];
+            } else if k.count == 0 && run[v] {
+                alone_of[v] = RUNNING;
+            }
             if run[v] {
                 k.add(running_key);
             }
@@ -229,37 +304,39 @@ pub fn sharing(snap: &Snapshot, a: &Analysis) -> Sharing {
     let groups: Vec<Group> = order.iter().map(|&o| groups[o as usize]).collect();
     drop(order);
 
-    // Who holds each group: walk every holder again. A root in a group's key
-    // reaches all of it, so its biggest path tells; a running program may
-    // touch only part of it.
-    let words = a.holders.len().div_ceil(64).max(1);
+    // Who holds each group: walk every start again. A start in a group's
+    // key reaches all of it, so its biggest path tells; a running program
+    // may touch only part of it.
+    let words = starts.len().div_ceil(64).max(1);
     let mut holder_bits = vec![0u64; groups.len() * words];
     let mut running_bits = vec![0u64; groups.len() * words];
-    reach_many(&a.gc, &targets, |first, v, bits| {
-        let g = group_of[v as usize];
-        if g == NONE {
+    reach_many(g, starts, |first, v, bits| {
+        let gi = group_of[v as usize];
+        if gi == NONE {
             return;
         }
-        let (w, running) = (first / 64, running_words[first / 64]);
-        let at = g as usize * words + w;
+        let (w, running) = (first / 64, running_of(first));
+        let at = gi as usize * words + w;
         running_bits[at] |= bits & running;
-        if groups[g as usize].biggest == v {
+        if groups[gi as usize].biggest == v {
             holder_bits[at] |= bits & !running;
         }
     });
-    Sharing {
+    let s = Sharing {
         shared_bytes: groups.iter().map(|g| g.bytes).sum(),
         shared_paths: groups.iter().map(|g| g.paths).sum(),
         groups,
         group_of,
+        alone_of,
         words,
         holder_bits,
         running_bits,
-    }
+    };
+    (s, alone)
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::fixture;
     use crate::graph::Marks;
@@ -339,7 +416,7 @@ mod tests {
 
     /// Random stores with cycles, and roots on random paths: some nested
     /// inside others, some holding each other.
-    fn random_loaded(seed: u64, n: usize, most_roots: usize) -> crate::load::Loaded {
+    pub(crate) fn random_loaded(seed: u64, n: usize, most_roots: usize) -> crate::load::Loaded {
         let mut x = seed
             .wrapping_mul(6364136223846793005)
             .wrapping_add(1442695040888963407);
@@ -394,6 +471,71 @@ mod tests {
         assert!(
             groups > 50 && with_running > 10,
             "{groups} groups, {with_running} with running programs"
+        );
+    }
+
+    /// `within` by brute force: for every path of random stores, which of
+    /// its dependencies reach each part of its closure; and what each
+    /// needs alone is the needs page's "adds". A path's dependency never
+    /// reaches the path back in a real store (Nix allows a path no
+    /// reference cycle but to itself), so paths where one does are left
+    /// out: there "adds" and this part ways.
+    #[test]
+    fn within_matches_brute_force_and_the_needs_pages_adds() {
+        let (mut groups, mut alone) = (0, 0);
+        for seed in 0..120 {
+            let l = random_loaded(seed, 30, 2);
+            let snap = &l.snapshot;
+            let n = snap.len();
+            let mut m = Marks::new(n);
+            let mut ex = crate::explore::Explorer::new(snap);
+            for p in 0..n as u32 {
+                let w = within(snap, p);
+                let mut reach: Vec<Vec<bool>> = Vec::new();
+                let mut cycle = false;
+                for &d in &w.deps {
+                    let mut r = vec![false; n];
+                    m.reach(&snap.refs, &[d], |v| r[v as usize] = true);
+                    cycle |= r[p as usize];
+                    reach.push(r);
+                }
+                if cycle {
+                    continue;
+                }
+                let mut own = vec![(0u64, 0u32); w.deps.len()];
+                for v in (0..n).filter(|&v| v != p as usize) {
+                    let by: Vec<usize> = (0..w.deps.len()).filter(|&i| reach[i][v]).collect();
+                    match (by.len(), w.sharing.group_of[v]) {
+                        (0 | 1, NONE) => {}
+                        (k, g) if k >= 2 && g != NONE => {
+                            assert_eq!(w.sharing.holders(g as usize).to_vec(), by, "{p}: {v}")
+                        }
+                        (k, g) => panic!("{p}: path {v} needed by {k}, group {g}"),
+                    }
+                    if let [i] = by[..] {
+                        own[i].0 += snap.nar_size[v];
+                        own[i].1 += 1;
+                    }
+                }
+                assert_eq!(w.alone, own, "{p}");
+                assert!(w.alone.windows(2).all(|x| x[0].0 >= x[1].0));
+                let adds = ex.dependencies(snap, p);
+                for (i, &d) in w.deps.iter().enumerate() {
+                    let dep = adds.iter().find(|x| x.path == d).unwrap();
+                    assert_eq!(
+                        (dep.only_via_bytes, dep.only_via_paths),
+                        w.alone[i],
+                        "{p}: {d}"
+                    );
+                }
+                groups += w.sharing.groups.len();
+                alone += w.alone.iter().filter(|a| a.1 > 0).count();
+            }
+        }
+        // The cases worth testing do come up.
+        assert!(
+            groups > 100 && alone > 100,
+            "{groups} groups, {alone} alone"
         );
     }
 
