@@ -17,6 +17,14 @@ scheduled. What is built, and why it works the way it does, is in
 
 ## Ideas
 
+- **What removing a path itself frees, in `impact`:** `impact ripgrep`
+  gives its own size and what removing every root that keeps it frees,
+  which counts all else those roots hold (five profile generations: jq,
+  btop and the rest). Missing is what goes with ripgrep alone: it and the
+  paths every route from a root reaches through it, the dominator idea
+  "frees alone" uses for roots. Design item 3 ("what it frees on its own")
+  promises it. Its own labelled line in every face, checked in the VM by
+  removing the path from a scratch profile and comparing `--print-dead`.
 - **What's in a group, from the CLI:** `together <name>` lists the paths of
   the group a path is in, biggest first, with who keeps it (text, piped
   lines, and `members` in `--json`). Only the app opens a group today,
