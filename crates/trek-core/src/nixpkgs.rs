@@ -273,14 +273,14 @@ impl Packages {
     /// The list an earlier download left.
     pub fn load() -> Option<Packages> {
         let file = file()?;
-        if !crate::system::is_root() {
-            crate::installed::forget_older(&file);
-        }
+        crate::installed::forget_old_names();
         Packages::new(std::fs::read_to_string(file).ok()?)
     }
 
     /// Whether there is one to load.
     pub fn here() -> bool {
+        // Under its old name, it's moved first: it's still good.
+        crate::installed::forget_old_names();
         file().is_some_and(|f| f.exists())
     }
 
@@ -539,7 +539,7 @@ fn rank<'a>(p: &Package<'a>, q: &str, words: &[String]) -> Option<(u32, Fit<'a>)
 // --- getting it ---------------------------------------------------------------------
 
 fn file() -> Option<PathBuf> {
-    Some(crate::installed::cache_dir()?.join("packages-1.tsv"))
+    Some(crate::installed::cache_dir()?.join("nixpkgs-list.tsv"))
 }
 
 /// A download under way. Share it between the thread that runs it and the
@@ -742,7 +742,7 @@ fn save(file: &Path, text: String) -> Result<Packages, String> {
         File::create(part)?.write_all(text.as_bytes())
     })
     .map_err(|e| format!("couldn't save the list: {e}"))?;
-    crate::installed::forget_older(file);
+    crate::installed::forget_old_names();
     Packages::new(text).ok_or_else(|| "the list made no sense".into())
 }
 

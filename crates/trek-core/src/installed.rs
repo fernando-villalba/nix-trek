@@ -1179,56 +1179,84 @@ pub(crate) fn cache_dir() -> Option<PathBuf> {
     Some(crate::dirs::xdg("XDG_CACHE_HOME", ".cache")?.join("nix-trek"))
 }
 
-/// Removes what an older nix-trek kept beside `file` under another number
-/// of the same name (`origins-4.json` beside `origins-5.json`), which no
-/// nix-trek reads now. Only that exact shape: a file being written
-/// (`origins-5.123.part`) is left alone.
-pub(crate) fn forget_older(file: &Path) {
-    let (Some(dir), Some(name)) = (file.parent(), file.file_name()) else {
+/// Removes what an older nix-trek kept under a name this one doesn't
+/// use, which nothing reads now: the names that carried a version
+/// (`origins-5.json`, `packages-1.tsv`, a config's `reading-….json`, and
+/// a config's `config-….json` named by its version). Never a file being
+/// written (`….<pid>.part`): its name has another shape.
+pub(crate) fn forget_old_names() {
+    if crate::system::is_root() {
         return;
-    };
-    let name = name.to_string_lossy();
-    let Some((stem, ext)) = older_shape(&name) else {
-        return;
-    };
+    }
+    if let Some(dir) = cache_dir() {
+        forget_old_names_in(&dir);
+    }
+}
+
+fn forget_old_names_in(dir: &Path) {
+    // Took a download to get, and is still good: moved, not removed.
+    let (list, was) = (dir.join("nixpkgs-list.tsv"), dir.join("packages-1.tsv"));
+    if !list.exists() {
+        let _ = std::fs::rename(&was, &list);
+    }
     let Ok(all) = std::fs::read_dir(dir) else {
         return;
     };
     for e in all.flatten() {
-        let other = e.file_name().to_string_lossy().into_owned();
-        if other != name && older_shape(&other) == Some((stem, ext)) {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if named_as_before(&name) || crate::config::named_by_version(&e.path()) {
             let _ = std::fs::remove_file(e.path());
         }
     }
 }
 
-/// `origins-5.json` as `("origins", "json")`: a name, a number, a kind.
-fn older_shape(name: &str) -> Option<(&str, &str)> {
-    let (rest, ext) = name.rsplit_once('.')?;
-    let (stem, n) = rest.rsplit_once('-')?;
-    (!n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) && !stem.is_empty())
-        .then_some((stem, ext))
+/// A name an older nix-trek gave a file that now has another.
+fn named_as_before(name: &str) -> bool {
+    let numbered = |stem: &str, ext: &str| {
+        name.strip_prefix(stem)
+            .and_then(|n| n.strip_suffix(ext))
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    };
+    let hashed = name
+        .strip_prefix("reading-")
+        .and_then(|n| n.strip_suffix(".json"))
+        .is_some_and(|h| h.len() == 16 && h.bytes().all(|b| b.is_ascii_hexdigit()));
+    numbered("origins-", ".json") || numbered("packages-", ".tsv") || hashed
 }
 
-/// Named anew whenever how it's worked out changes: an answer an older
-/// nix-trek remembered may be wrong.
+/// Which way of working out why packages are installed this nix-trek
+/// uses: one remembered by another way is worked out again, as it may be
+/// wrong. Kept inside the file, so a new way writes over the old answer.
+const WHY_INSTALLED: u32 = 5;
+
+#[derive(Serialize, Deserialize)]
+struct KeptOrigins {
+    format: u32,
+    origins: Origins,
+}
+
 fn cache_file() -> Option<PathBuf> {
-    Some(cache_dir()?.join("origins-5.json"))
+    Some(cache_dir()?.join("why-installed.json"))
 }
 
 /// What an earlier run found out about the system running now. A store
 /// path never changes, so it stays true.
 pub fn remembered(l: &Loaded) -> Option<Origins> {
     let file = cache_file()?;
-    // Read as often as it's written: an older one goes now, not only once
-    // this one is written again.
+    // Read as often as it's written: what an older nix-trek kept goes
+    // now, not only once this is written again.
     if !l.system.is_root {
-        forget_older(&file);
+        forget_old_names();
         // Or they'd wait for the next preview of a flake's update.
         crate::update::forget_old_locks();
     }
-    let o: Origins = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
-    o.applied(l).then_some(o)
+    kept_origins(&std::fs::read(file).ok()?).filter(|o| o.applied(l))
+}
+
+/// What a file kept, if it was worked out the way this nix-trek does.
+fn kept_origins(text: &[u8]) -> Option<Origins> {
+    let k: KeptOrigins = serde_json::from_slice(text).ok()?;
+    (k.format == WHY_INSTALLED).then_some(k.origins)
 }
 
 /// Keeps it for the next run. Only what is certain, and never as root.
@@ -1242,9 +1270,13 @@ pub fn remember(o: &Origins, l: &Loaded) {
         std::fs::create_dir_all(file.parent()?).ok()?;
         // Whole or not at all, if two run at once.
         let part = file.with_extension(format!("{}.part", std::process::id()));
-        let text = serde_json::to_vec(o).ok()?;
+        let kept = KeptOrigins {
+            format: WHY_INSTALLED,
+            origins: o.clone(),
+        };
+        let text = serde_json::to_vec(&kept).ok()?;
         crate::dirs::write_whole(&part, &file, |part| std::fs::write(part, text)).ok()?;
-        forget_older(&file);
+        forget_old_names();
         Some(())
     };
     let _ = write();
@@ -1894,6 +1926,28 @@ fn names_of(
 #[cfg(test)]
 mod tests {
     #[test]
+    fn an_answer_worked_out_another_way_is_not_read() {
+        let o = super::Origins {
+            system_path: "abc-system-path".into(),
+            ..Default::default()
+        };
+        let kept = |format| {
+            serde_json::to_vec(&super::KeptOrigins {
+                format,
+                origins: o.clone(),
+            })
+            .unwrap()
+        };
+        assert_eq!(
+            super::kept_origins(&kept(super::WHY_INSTALLED)),
+            Some(o.clone())
+        );
+        assert_eq!(super::kept_origins(&kept(super::WHY_INSTALLED - 1)), None);
+        // What nix-trek 0.1 wrote, without a format.
+        assert_eq!(super::kept_origins(&serde_json::to_vec(&o).unwrap()), None);
+    }
+
+    #[test]
     fn what_an_older_nix_trek_kept_goes_and_nothing_else() {
         let dir = std::env::temp_dir().join(format!("nix-trek-older-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -1903,26 +1957,36 @@ mod tests {
             "origins-5.123.part",
             "packages-1.tsv",
             "reading-0091d6fad28bc173.json",
+            "why-installed.json",
+            "nixpkgs-list.123.part",
+            "config-0091d6fad28bc173.json",
             "flake-update-0091d6fad28bc173-77.lock",
         ];
         for n in names {
             std::fs::write(dir.join(n), "").unwrap();
         }
-        super::forget_older(&dir.join("origins-5.json"));
+        std::fs::write(dir.join("packages-1.tsv"), "the list").unwrap();
+        super::forget_old_names_in(&dir);
+        // The list took a download: it's moved to its new name.
+        let list = std::fs::read_to_string(dir.join("nixpkgs-list.tsv"));
         let mut left: Vec<String> = std::fs::read_dir(&dir)
             .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
             .collect();
         left.sort();
         std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(list.unwrap(), "the list");
+        // A config's reading of now stays (one named by version is told by
+        // what's in it: config's own test); files being written stay.
         assert_eq!(
             left,
             [
+                "config-0091d6fad28bc173.json",
                 "flake-update-0091d6fad28bc173-77.lock",
+                "nixpkgs-list.123.part",
+                "nixpkgs-list.tsv",
                 "origins-5.123.part",
-                "origins-5.json",
-                "packages-1.tsv",
-                "reading-0091d6fad28bc173.json",
+                "why-installed.json",
             ]
         );
     }

@@ -1532,7 +1532,7 @@ config; it never edits one (`c` has the command).
   ahead).
 - **Kept between runs.** Reading a config takes Nix seconds, every time
   nix-trek starts. What Nix printed for the last good reading is kept
-  (`~/.cache/nix-trek/reading-*.json`, readable by you only; never as
+  (`~/.cache/nix-trek/config-*.json`, readable by you only; never as
   root) and replayed through the same code when the page opens, marked
   "as it was 2 hours ago" while it's read again, which replaces it; each
   setting's card says so too. It's replayed with the files' text as it was

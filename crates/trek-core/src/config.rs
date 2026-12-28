@@ -782,7 +782,7 @@ fn may_make(dir: &Path) -> bool {
 /// what your settings are, as your config's files do.
 fn kept_file(config: &Config) -> Option<PathBuf> {
     let h = fnv(&kept_name_key(config));
-    Some(kept_dir()?.join(format!("reading-{h:016x}.json")))
+    Some(kept_dir()?.join(format!("config-{h:016x}.json")))
 }
 
 /// Whether `dir` is in the temporary folder, by either of its names (on
@@ -793,24 +793,32 @@ fn in_temp(dir: &Path) -> bool {
     dir.starts_with(&tmp) || dir.starts_with(&real)
 }
 
-/// Whether `name` is a reading kept the way nix-trek 0.1 named them, with
-/// its version in the name (`config-<16 hex>.json`): none is read again.
-fn named_as_before(name: &str) -> bool {
-    name.strip_prefix("config-")
-        .and_then(|n| n.strip_suffix(".json"))
-        .is_some_and(|h| h.len() == 16 && h.bytes().all(|b| b.is_ascii_hexdigit()))
-}
-
-/// Removes the readings nix-trek 0.1 kept, which nothing reads now.
-fn forget_readings_named_as_before(dir: &Path) {
-    let Ok(all) = std::fs::read_dir(dir) else {
-        return;
+/// Whether `path` is a reading named the way nix-trek 0.1 named them:
+/// by the whole of its `key`, nix-trek's version and all, so that each
+/// version wrote a new file beside the last. Told by what's inside, as
+/// the name has the shape a reading has now.
+pub(crate) fn named_by_version(path: &Path) -> bool {
+    let Some(name) = path.file_name().map(|n| n.to_string_lossy()) else {
+        return false;
     };
-    for e in all.flatten() {
-        if named_as_before(&e.file_name().to_string_lossy()) {
-            let _ = std::fs::remove_file(e.path());
-        }
+    let Some(h) = name
+        .strip_prefix("config-")
+        .and_then(|n| n.strip_suffix(".json"))
+    else {
+        return false;
+    };
+    if h.len() != 16 || !h.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return false;
     }
+    #[derive(Deserialize)]
+    struct Named {
+        key: String,
+    }
+    // A reading is a few KB; anything bigger isn't one.
+    let Ok(text) = crate::store::read_small_file(path, 1 << 20) else {
+        return false;
+    };
+    serde_json::from_str::<Named>(&text).is_ok_and(|k| format!("{:016x}", fnv(&k.key)) == h)
 }
 
 fn keep(config: &Config, kept: &Kept) {
@@ -830,9 +838,7 @@ fn keep(config: &Config, kept: &Kept) {
     let Ok(text) = serde_json::to_vec(kept) else {
         return;
     };
-    if let Some(dir) = path.parent() {
-        forget_readings_named_as_before(dir);
-    }
+    crate::installed::forget_old_names();
     // Its own name: two nix-trek at once don't write into one.
     let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
     let _ = std::fs::remove_file(&tmp);
@@ -1513,20 +1519,30 @@ mod tests {
         let name = file.file_name().unwrap().to_string_lossy().into_owned();
         assert_eq!(
             name,
-            format!("reading-{:016x}.json", fnv(&kept_name_key(&c)))
+            format!("config-{:016x}.json", fnv(&kept_name_key(&c)))
         );
         assert!(!kept_name_key(&c).contains(crate::report::VERSION));
         assert!(kept_key(&c).contains(crate::report::VERSION));
-        // What nix-trek 0.1 kept is told apart, and nothing else is.
-        assert!(named_as_before("config-0091d6fad28bc173.json"));
-        for other in [
-            name.as_str(),
-            "config-0091d6fad28bc173.123.tmp",
-            "config-short.json",
-            "packages-1.tsv",
-        ] {
-            assert!(!named_as_before(other), "{other}");
-        }
+        // One nix-trek 0.1 kept is told from one kept now by what's in it:
+        // its name is the hash of its whole key, version and all.
+        let dir = std::env::temp_dir().join(format!("nix-trek-named-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let key = kept_key(&c);
+        let at = |name: String, key: &str| {
+            let p = dir.join(name);
+            std::fs::write(&p, format!(r#"{{"format":1,"key":{key:?}}}"#)).unwrap();
+            p
+        };
+        let old = at(format!("config-{:016x}.json", fnv(&key)), &key);
+        let now = at(name.clone(), &key);
+        let other = at("config-short.json".into(), &key);
+        let (old_is, now_is, other_is) = (
+            named_by_version(&old),
+            named_by_version(&now),
+            named_by_version(&other),
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(old_is && !now_is && !other_is);
     }
 
     #[test]
