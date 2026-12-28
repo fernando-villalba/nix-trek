@@ -62,8 +62,8 @@ scheduled. What is built, and why it works the way it does, is in
   icicle did; for single packages it should have depth.
 - **A package card with both closures:** what it needs to run, what it
   takes to build, and what building would leave behind, on one card. The
-  build side is built (`b`, `needs --build`, with what the caches would
-  send); what's left is the two together and the build-only remainder.
+  build side is built (`b`, `needs --build`); what's left is the two
+  together and the build-only remainder.
 
   ```
    ● hello 2.12.3                                       package · high confidence
@@ -73,6 +73,12 @@ scheduled. What is built, and why it works the way it does, is in
      BUILD-ONLY  345 paths: 312 still live (used elsewhere) · 33 garbage
   ```
 
+- **What building takes, in all, in the app:** `needs --build` ends with
+  the total (what's here, what the caches would send, unpacked and as
+  downloaded, and what no cache has), but the app's `b` page lists the
+  inputs without it. The same total, from the same engine (`build.rs`),
+  at the head of `b`, worked out after the page opens so it doesn't wait
+  on the caches.
 - **A profile entry's locked revision** on the installed page: it shows
   what was typed (`flake:nixpkgs`), not what that resolved to
   (`nixpkgs@a1b2c3`, 24.11).
