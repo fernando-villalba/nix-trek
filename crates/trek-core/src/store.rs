@@ -265,10 +265,10 @@ impl Snapshot {
         match opts.source {
             SourceChoice::Database => Snapshot::from_database(&opts.db_path),
             SourceChoice::NixCommand => Snapshot::from_nix_command(),
-            SourceChoice::Auto => match Snapshot::from_database(&opts.db_path) {
+            SourceChoice::Auto => match Snapshot::read_db(&opts.db_path) {
                 Ok(s) => Ok(s),
-                Err(why) if opts.db_explicit => Err(why),
-                Err(why) => {
+                Err((why, again)) if opts.db_explicit || !again => Err(why),
+                Err((why, _)) => {
                     let mut s = Snapshot::from_nix_command().map_err(|e| both_failed(&why, e))?;
                     s.fallback_reason = Some(why);
                     Ok(s)
@@ -480,6 +480,17 @@ impl Snapshot {
     // --- database ---------------------------------------------------------
 
     pub fn from_database(db_path: &Path) -> Result<Snapshot, String> {
+        Snapshot::read_db(db_path).map_err(|(why, _)| why)
+    }
+
+    /// `from_database`, with whether asking Nix instead could do better.
+    fn read_db(db_path: &Path) -> Result<Snapshot, (String, bool)> {
+        let conn = Snapshot::open_database(db_path).map_err(|why| (why, true))?;
+        read_database(&conn).map_err(|e| (e.to_string(), e.nix_could_do_better()))
+    }
+
+    /// Nix's database, opened to read only, once it looks like one.
+    fn open_database(db_path: &Path) -> Result<rusqlite::Connection, String> {
         use rusqlite::{Connection, OpenFlags};
 
         let db = db_path.display();
@@ -529,7 +540,7 @@ impl Snapshot {
         // Nix waits on its own lock, never on readers, so a short read is safe.
         conn.execute_batch("PRAGMA query_only = 1; PRAGMA busy_timeout = 2000;")
             .map_err(|e| format!("cannot configure database: {e}"))?;
-        read_database(&conn).map_err(|e| e.to_string())
+        Ok(conn)
     }
 
     // --- nix command ------------------------------------------------------
@@ -557,6 +568,7 @@ impl Snapshot {
         // before 2.33 knows no `--json-format`.
         let out = either(path_info, &[], &["--json-format", "1"])?;
         let raw = parse_path_info_json(&out)?;
+        fits(raw.len(), raw.iter().map(|p| p.references.len()).sum())?;
         let mut s = Snapshot::from_raw(raw, &[]);
         s.source = Some(Source::NixCommand);
         s.has_drv_outputs = false;
@@ -664,6 +676,17 @@ enum ReadError {
     Sql(rusqlite::Error),
     /// Its store isn't at /nix/store, which nix-trek doesn't read.
     Elsewhere(String),
+    /// More paths or references than nix-trek can number (`fits`).
+    TooBig(String),
+}
+
+impl ReadError {
+    /// Whether asking Nix for the store instead could do better: not when
+    /// it is too big to number, which Nix's answer would be too, read the
+    /// slow way first.
+    fn nix_could_do_better(&self) -> bool {
+        !matches!(self, ReadError::TooBig(_))
+    }
 }
 
 impl From<rusqlite::Error> for ReadError {
@@ -683,7 +706,25 @@ impl std::fmt::Display for ReadError {
         match self {
             ReadError::Sql(e) => write!(f, "cannot read database: {e}"),
             ReadError::Elsewhere(path) => f.write_str(&elsewhere(folder_of(path))),
+            ReadError::TooBig(said) => f.write_str(said),
         }
+    }
+}
+
+/// Whether nix-trek can number a store of `paths` paths and `refs`
+/// references: both are counted in 32 bits (`u32`, with `NONE` taken), so
+/// past that the graph would wrap round and be wrong without a word. Real
+/// stores have millions; this refuses the rest rather than guess.
+pub fn fits(paths: usize, refs: usize) -> Result<(), String> {
+    let most = NONE as usize - 1;
+    match paths > most || refs > most {
+        false => Ok(()),
+        true => Err(format!(
+            "this store has {} paths and {} references, more than nix-trek can count ({} of each)",
+            crate::format::count(paths as u64),
+            crate::format::count(refs as u64),
+            crate::format::count(most as u64)
+        )),
     }
 }
 
@@ -757,6 +798,7 @@ fn read_database(conn: &rusqlite::Connection) -> Result<Snapshot, ReadError> {
     let tx = conn.unchecked_transaction()?;
     let count: i64 = tx.query_row("SELECT count(*) FROM ValidPaths", [], |r| r.get(0))?;
     let cap = count.max(0) as usize;
+    fits(cap, 0).map_err(ReadError::TooBig)?;
     let mut s = Snapshot::with_capacity(cap);
     s.source = Some(Source::Database);
     // Derivers are resolved after every path is known: only their hashes
@@ -807,6 +849,7 @@ fn read_database(conn: &rusqlite::Connection) -> Result<Snapshot, ReadError> {
                 edges.push((a, b));
             }
         }
+        fits(n, edges.len()).map_err(ReadError::TooBig)?;
         s.refs = Csr::from_edges(n, &edges);
     }
     {
@@ -1126,6 +1169,27 @@ mod source_tests {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    /// Up to `NONE - 1` paths and references fit; one more of either is
+    /// refused with both counts, rather than wrapping round.
+    #[test]
+    fn a_store_too_big_to_number_is_refused() {
+        let most = NONE as usize - 1;
+        assert!(fits(most, most).is_ok());
+        assert!(fits(0, 0).is_ok());
+        let said = fits(most + 1, 7).unwrap_err();
+        assert!(
+            said.contains("4,294,967,295 paths and 7 references"),
+            "{said}"
+        );
+        assert!(fits(3, most + 1).is_err());
+        // Final: the slow way through Nix would only refuse it again.
+        assert!(!ReadError::TooBig(said).nix_could_do_better());
+        let other = ReadError::Sql(rusqlite::Error::QueryReturnedNoRows);
+        assert!(other.nix_could_do_better());
+    }
+
     /// "(source)" is said once under a list that has one.
     #[test]
     fn a_source_is_explained_once() {
@@ -1133,8 +1197,6 @@ mod tests {
         assert!(n.starts_with("(source): a folder Nix copied"), "{n}");
         assert_eq!(source_note(["jq-1.7", "source"]), None);
     }
-
-    use super::*;
 
     /// Files put in the store as they were, or a `-source`, are files; a
     /// build is not, nor is any derivation, whatever its name.
