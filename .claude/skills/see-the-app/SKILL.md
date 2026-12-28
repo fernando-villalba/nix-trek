@@ -68,11 +68,11 @@ is ever run in a snapshot: a cleanup confirmed there is only drawn.
 NIX_TREK_SNAPSHOT=137x41 NIX_TREK_KEYS="2,down,print" nix-trek
 NIX_TREK_SNAPSHOT_COLOR=1 … | python3 scripts/shot.py out.png   # Mac only
 # =256: as a 256-colour terminal; with NO_COLOR=1: as without colour
-scripts/vm.sh --no-shell bash -c 'NIX_TREK_SNAPSHOT=… ~/.cache/nix-trek/target/release/nix-trek'
+scripts/vm.sh --no-shell bash -c 'NIX_TREK_SNAPSHOT=… ~/.cache/nix-trek-dev/target/release/nix-trek'
 ```
 
 Build first in the VM with `scripts/vm.sh cargo build --release -q`. In the
-VM, the binary is under `~/.cache/nix-trek/target`, not `target/`.
+VM, the binary is under `~/.cache/nix-trek-dev/target`, not `target/`.
 
 ## Timing a page
 
@@ -121,7 +121,7 @@ compare after the change.
 
 - From a git worktree, `shots.sh` builds with the main checkout's dev
   shell (the worktree's `.git` names a Mac path the VM can't open) into
-  `~/.cache/nix-trek/target-<worktree>` in the VM, so worktrees don't
+  `~/.cache/nix-trek-dev/target-<worktree>` in the VM, so worktrees don't
   swap binaries; remove that folder when the worktree goes. By hand,
   `scripts/vm.sh` alone fails there with "opening Git repository".
 - Many pictures: one VM call per size is slow (about 2 s a run, a

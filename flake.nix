@@ -63,7 +63,7 @@
             # into ./target would fight the Mac's build, so Linux gets its own,
             # unless you've chosen one.
             if [ "$(uname -s)" = Linux ]; then
-              export CARGO_TARGET_DIR="''${CARGO_TARGET_DIR:-$HOME/.cache/nix-trek/target}"
+              export CARGO_TARGET_DIR="''${CARGO_TARGET_DIR:-$HOME/.cache/nix-trek-dev/target}"
             fi
           '';
         };

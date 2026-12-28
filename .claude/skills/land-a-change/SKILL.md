@@ -201,6 +201,15 @@ claude/shell-snapshots`, and in the VM `scripts/vm.sh --no-shell ps -eo
 pid,args` (your own command shows up too). Stop what is yours. Five wait loops once ran for four days
 unseen.
 
+Then leave nothing lying around: files are left behind as easily as
+programs, and stay longer. Go through what you made for this work:
+worktrees, branches, scratch scripts and their output, `/tmp` folders,
+and build folders (`~/.cache/nix-trek-dev/target-*` and any other
+`CARGO_TARGET_DIR`, here and in the VM: `scripts/vm.sh --no-shell du -sh
+~/.cache/*`). Remove what's yours and done with; say what you kept and
+why. Never `~/.cache/nix-trek` itself, which is the app's (the nixpkgs
+list in it took a download), nor anything you didn't make.
+
 Lead with what changed for them, then what was checked (and what wasn't),
 the commit hashes, and CI's result. If something failed or was skipped,
 say so plainly.

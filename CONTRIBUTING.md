@@ -19,7 +19,7 @@ cargo run -- status          # the CLI
 cargo test                   # unit and render tests
 ```
 
-On Linux the dev shell builds into `~/.cache/nix-trek/target` (unless you
+On Linux the dev shell builds into `~/.cache/nix-trek-dev/target` (unless you
 set `CARGO_TARGET_DIR`), so a VM that shares the repo with its host doesn't
 fight over `target/`.
 

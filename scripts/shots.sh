@@ -60,11 +60,11 @@ else
   # its own, so worktrees taking pictures at once don't swap binaries.
   main=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
   if [ "$main" != "$PWD" ]; then
-    target='$HOME/.cache/nix-trek/target-'"$(basename "$PWD")"
+    target='$HOME/.cache/nix-trek-dev/target-'"$(basename "$PWD")"
     scripts/vm.sh --no-shell bash -c "cd /mnt/mac$main && nix develop --quiet \
       --command bash -c 'cd /mnt/mac$PWD && CARGO_TARGET_DIR=$target cargo build --release --quiet'"
   else
-    target='${CARGO_TARGET_DIR:-$HOME/.cache/nix-trek/target}'
+    target='${CARGO_TARGET_DIR:-$HOME/.cache/nix-trek-dev/target}'
     scripts/vm.sh cargo build --release --quiet
   fi
   scripts/vm.sh --no-shell bash -c '

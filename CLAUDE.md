@@ -63,7 +63,7 @@ of work, so the next session starts from it.
 ## Working on the code
 
 - `nix develop` gives the toolchain. On Linux, builds go to
-  `~/.cache/nix-trek/target` (unless `CARGO_TARGET_DIR` is set), so a VM
+  `~/.cache/nix-trek-dev/target` (unless `CARGO_TARGET_DIR` is set), so a VM
   sharing the repo doesn't fight the host's `target/`.
 - `scripts/check.sh` runs everything: the flake, fmt, clippy `-D warnings`,
   shellcheck on `scripts/`, the docs' links (`scripts/check-docs.py`: a
@@ -117,3 +117,18 @@ of work, so the next session starts from it.
   constraint (a Nix or OS behaviour) that forces it.
 - Commit messages: `Area: imperative summary` (60 characters at most), a
   blank line, then what was wrong, why, what changed and how it was tested.
+- **Clean up after yourself, as you go.** Everything you make to do the
+  work (build folders and `CARGO_TARGET_DIR`s, worktrees, branches, temp
+  files and scripts, VM files, programs left running) is yours to
+  remove once it's done, here and in the dev VM. Keep a list as you make
+  them; before saying a job is done, go through it, remove what's
+  provably yours and no longer needed, and say what you removed and what
+  you left (and why). Builds go under `~/.cache/nix-trek-dev/`, never in
+  `~/.cache/nix-trek` (the app's own). Twelve build folders once came to
+  23 GB there, unnoticed for two weeks.
+- **nix-trek leaves nothing behind it doesn't need** (design rule 12).
+  Anything new it writes: a fixed name, no version in the name (it goes
+  inside, and a mismatch is written over), a reason to be read again,
+  and the code that removes it once nothing will; never in a place the
+  user didn't give it; never deleting what they made. Tests write
+  nothing outside the temporary folder.

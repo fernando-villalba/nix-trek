@@ -35,7 +35,7 @@ truth was 954 MiB, a size line that said −43 MiB where the system grew
   start the dev shell: the worktree's `.git` names a Mac path the VM
   doesn't have. Use the main checkout's flake for the shell and a target
   folder of your own, so other lanes don't overwrite your binary:
-  `cd /mnt/mac<worktree> && CARGO_TARGET_DIR=~/.cache/nix-trek/target-<lane>
+  `cd /mnt/mac<worktree> && CARGO_TARGET_DIR=~/.cache/nix-trek-dev/target-<lane>
   nix develop /mnt/mac<main checkout> -c cargo build --release`.
 - **Text with colour without a terminal:** pipe it (`--color always |
   cat`), never run a command under `script`: `cleanup` on a terminal asks,

@@ -43,7 +43,9 @@ one, and say which ones it touches:
 - nothing left out that Nix would show;
 - the same in the app, the CLI's text, piped lines and JSON;
 - read-only until a key says otherwise, and every command shown first;
-- within the speed budgets (`docs/design/design.md` section 11).
+- within the speed budgets (`docs/design/design.md` section 11);
+- leaves nothing behind it doesn't need (rule 12): name every file it
+  writes, where, how big, why it's read again, and what removes it.
 
 **Then a fresh reader, before the user sees it.** Give a fresh agent only
 the drawing and `docs/design/design.md`'s design rules, not your reasoning, and ask:

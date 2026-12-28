@@ -165,5 +165,10 @@ a week). But only agents' leftovers, and only what's provably on main:
   0 (all of it is on main) and no worktree has it checked out.
 - **A stash**: drop when `git stash show -p stash@{n} | git apply -R
   --check` passes on main (main has the change); else report it.
+- **A build folder**: each lane's own `CARGO_TARGET_DIR`, here and in
+  the dev VM (`~/.cache/nix-trek-dev/target-*`, and any other folder a
+  lane built into): delete it once its lane is done. One is 0.2–1.8 GB;
+  left behind, twelve came to 11 GB in two weeks. Never the shared
+  `~/.cache/nix-trek-dev/target`.
 
 Then `git worktree prune`. Done means nothing left but what you reported.
