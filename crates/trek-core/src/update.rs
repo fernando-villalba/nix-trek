@@ -1312,7 +1312,7 @@ pub(crate) fn updated_lock(dir: &str) -> Option<std::path::PathBuf> {
 
 /// Removes the lock files of earlier runs (a day old), which nothing
 /// reads any more.
-fn forget_old_locks() {
+pub(crate) fn forget_old_locks() {
     let Some(dir) = crate::config::kept_dir() else {
         return;
     };

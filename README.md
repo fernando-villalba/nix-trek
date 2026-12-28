@@ -96,6 +96,11 @@ never writes to the store or its database itself. See
 It uses the network only when you ask for something that needs it, such
 as searching nixpkgs: [what goes over the network](docs/guide.md#what-goes-over-the-network).
 
+What it keeps is in `~/.cache/nix-trek`: its last reading of your config,
+so the config page opens at once, and the list of nixpkgs if you
+downloaded it (about 13 MB). Your settings, if you made any, are in
+`~/.config/nix-trek`. Delete both and nothing of nix-trek is left.
+
 ## How it works
 
 - **The store graph** comes from Nix's SQLite database, opened read-only.

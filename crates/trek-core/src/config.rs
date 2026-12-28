@@ -724,12 +724,22 @@ const KEPT: u32 = 1;
 /// Everything that decides which config is read, and how: a reading kept
 /// under another isn't this one's.
 fn kept_key(config: &Config) -> String {
-    let env = |k: &str| std::env::var(k).unwrap_or_default();
     format!(
-        "{config:?} on {} by nix-trek {} ({:016x}); NIXOS_CONFIG={} NIX_PATH={} specialisation={}",
-        crate::installed::hostname(),
+        "{} by nix-trek {} ({:016x})",
+        kept_name_key(config),
         crate::report::VERSION,
         fnv(include_str!("config.nix")),
+    )
+}
+
+/// Which config of which machine, and nothing about nix-trek: what the
+/// file it's kept in is named by, so a new nix-trek writes over the last
+/// one's reading rather than beside it.
+fn kept_name_key(config: &Config) -> String {
+    let env = |k: &str| std::env::var(k).unwrap_or_default();
+    format!(
+        "{config:?} on {}; NIXOS_CONFIG={} NIX_PATH={} specialisation={}",
+        crate::installed::hostname(),
         env("NIXOS_CONFIG"),
         env("NIX_PATH"),
         crate::installed::running_specialisation().unwrap_or_default(),
@@ -771,8 +781,36 @@ fn may_make(dir: &Path) -> bool {
 /// Where it's kept: one file a config, readable by you only. It holds
 /// what your settings are, as your config's files do.
 fn kept_file(config: &Config) -> Option<PathBuf> {
-    let h = fnv(&kept_key(config));
-    Some(kept_dir()?.join(format!("config-{h:016x}.json")))
+    let h = fnv(&kept_name_key(config));
+    Some(kept_dir()?.join(format!("reading-{h:016x}.json")))
+}
+
+/// Whether `dir` is in the temporary folder, by either of its names (on
+/// macOS, /var/folders/… is /private/var/folders/…).
+fn in_temp(dir: &Path) -> bool {
+    let tmp = std::env::temp_dir();
+    let real = std::fs::canonicalize(&tmp).unwrap_or_else(|_| tmp.clone());
+    dir.starts_with(&tmp) || dir.starts_with(&real)
+}
+
+/// Whether `name` is a reading kept the way nix-trek 0.1 named them, with
+/// its version in the name (`config-<16 hex>.json`): none is read again.
+fn named_as_before(name: &str) -> bool {
+    name.strip_prefix("config-")
+        .and_then(|n| n.strip_suffix(".json"))
+        .is_some_and(|h| h.len() == 16 && h.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+/// Removes the readings nix-trek 0.1 kept, which nothing reads now.
+fn forget_readings_named_as_before(dir: &Path) {
+    let Ok(all) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for e in all.flatten() {
+        if named_as_before(&e.file_name().to_string_lossy()) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
 }
 
 fn keep(config: &Config, kept: &Kept) {
@@ -782,12 +820,19 @@ fn keep(config: &Config, kept: &Kept) {
     if crate::system::is_root() {
         return;
     }
+    // A config in the temporary folder will be gone: nothing to keep.
+    if in_temp(Path::new(&kept.dir)) {
+        return;
+    }
     let Some(path) = kept_file(config) else {
         return;
     };
     let Ok(text) = serde_json::to_vec(kept) else {
         return;
     };
+    if let Some(dir) = path.parent() {
+        forget_readings_named_as_before(dir);
+    }
     // Its own name: two nix-trek at once don't write into one.
     let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
     let _ = std::fs::remove_file(&tmp);
@@ -1453,6 +1498,70 @@ mod tests {
         assert!(c.is_stale());
         assert_eq!(c.times(), vec![None]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_reading_is_kept_once_for_each_config() {
+        let c = Config::Flake {
+            dir: "/etc/nixos".into(),
+            name: "pc".into(),
+            exact: false,
+        };
+        // Named by the config alone: a new nix-trek writes over the last
+        // one's reading, not beside it; the version is checked inside.
+        let file = kept_file(&c).unwrap();
+        let name = file.file_name().unwrap().to_string_lossy().into_owned();
+        assert_eq!(
+            name,
+            format!("reading-{:016x}.json", fnv(&kept_name_key(&c)))
+        );
+        assert!(!kept_name_key(&c).contains(crate::report::VERSION));
+        assert!(kept_key(&c).contains(crate::report::VERSION));
+        // What nix-trek 0.1 kept is told apart, and nothing else is.
+        assert!(named_as_before("config-0091d6fad28bc173.json"));
+        for other in [
+            name.as_str(),
+            "config-0091d6fad28bc173.123.tmp",
+            "config-short.json",
+            "packages-1.tsv",
+        ] {
+            assert!(!named_as_before(other), "{other}");
+        }
+    }
+
+    #[test]
+    fn a_config_in_the_temporary_folder_is_not_kept() {
+        let dir = std::env::temp_dir().join(format!("nix-trek-unkept-{}", std::process::id()));
+        let c = Config::Flake {
+            dir: dir.to_string_lossy().into_owned(),
+            name: "pc".into(),
+            exact: false,
+        };
+        let file = kept_file(&c).unwrap();
+        let kept = Kept {
+            format: KEPT,
+            key: kept_key(&c),
+            at: 0,
+            raw: String::new(),
+            dir: dir.to_string_lossy().into_owned(),
+            problem: None,
+            values: false,
+            alone: false,
+            inputs: vec![],
+            texts: vec![],
+        };
+        keep(&c, &kept);
+        let left = file.exists();
+        let _ = std::fs::remove_file(&file);
+        assert!(
+            !left,
+            "a reading of a config in /tmp was kept: {}",
+            file.display()
+        );
+        // By its other name too (macOS: /private/var/folders/…).
+        let real = std::fs::canonicalize(std::env::temp_dir()).unwrap();
+        assert!(in_temp(&real.join("x")));
+        assert!(!in_temp(Path::new("/etc/nixos")));
     }
 
     #[test]

@@ -1179,6 +1179,37 @@ pub(crate) fn cache_dir() -> Option<PathBuf> {
     Some(crate::dirs::xdg("XDG_CACHE_HOME", ".cache")?.join("nix-trek"))
 }
 
+/// Removes what an older nix-trek kept beside `file` under another number
+/// of the same name (`origins-4.json` beside `origins-5.json`), which no
+/// nix-trek reads now. Only that exact shape: a file being written
+/// (`origins-5.123.part`) is left alone.
+pub(crate) fn forget_older(file: &Path) {
+    let (Some(dir), Some(name)) = (file.parent(), file.file_name()) else {
+        return;
+    };
+    let name = name.to_string_lossy();
+    let Some((stem, ext)) = older_shape(&name) else {
+        return;
+    };
+    let Ok(all) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for e in all.flatten() {
+        let other = e.file_name().to_string_lossy().into_owned();
+        if other != name && older_shape(&other) == Some((stem, ext)) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
+/// `origins-5.json` as `("origins", "json")`: a name, a number, a kind.
+fn older_shape(name: &str) -> Option<(&str, &str)> {
+    let (rest, ext) = name.rsplit_once('.')?;
+    let (stem, n) = rest.rsplit_once('-')?;
+    (!n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) && !stem.is_empty())
+        .then_some((stem, ext))
+}
+
 /// Named anew whenever how it's worked out changes: an answer an older
 /// nix-trek remembered may be wrong.
 fn cache_file() -> Option<PathBuf> {
@@ -1188,7 +1219,15 @@ fn cache_file() -> Option<PathBuf> {
 /// What an earlier run found out about the system running now. A store
 /// path never changes, so it stays true.
 pub fn remembered(l: &Loaded) -> Option<Origins> {
-    let o: Origins = serde_json::from_slice(&std::fs::read(cache_file()?).ok()?).ok()?;
+    let file = cache_file()?;
+    // Read as often as it's written: an older one goes now, not only once
+    // this one is written again.
+    if !l.system.is_root {
+        forget_older(&file);
+        // Or they'd wait for the next preview of a flake's update.
+        crate::update::forget_old_locks();
+    }
+    let o: Origins = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
     o.applied(l).then_some(o)
 }
 
@@ -1204,7 +1243,9 @@ pub fn remember(o: &Origins, l: &Loaded) {
         // Whole or not at all, if two run at once.
         let part = file.with_extension(format!("{}.part", std::process::id()));
         let text = serde_json::to_vec(o).ok()?;
-        crate::dirs::write_whole(&part, &file, |part| std::fs::write(part, text)).ok()
+        crate::dirs::write_whole(&part, &file, |part| std::fs::write(part, text)).ok()?;
+        forget_older(&file);
+        Some(())
     };
     let _ = write();
 }
@@ -1852,6 +1893,40 @@ fn names_of(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn what_an_older_nix_trek_kept_goes_and_nothing_else() {
+        let dir = std::env::temp_dir().join(format!("nix-trek-older-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let names = [
+            "origins-4.json",
+            "origins-5.json",
+            "origins-5.123.part",
+            "packages-1.tsv",
+            "reading-0091d6fad28bc173.json",
+            "flake-update-0091d6fad28bc173-77.lock",
+        ];
+        for n in names {
+            std::fs::write(dir.join(n), "").unwrap();
+        }
+        super::forget_older(&dir.join("origins-5.json"));
+        let mut left: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(
+            left,
+            [
+                "flake-update-0091d6fad28bc173-77.lock",
+                "origins-5.123.part",
+                "origins-5.json",
+                "packages-1.tsv",
+                "reading-0091d6fad28bc173.json",
+            ]
+        );
+    }
+
     /// On a Mac before you install anything, ~/.nix-profile points to a
     /// profile that isn't there: only root's is listed, so yours is said
     /// to be missing. Once a generation of it is a root, it isn't.

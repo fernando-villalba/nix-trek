@@ -272,7 +272,11 @@ impl Packages {
 
     /// The list an earlier download left.
     pub fn load() -> Option<Packages> {
-        Packages::new(std::fs::read_to_string(file()?).ok()?)
+        let file = file()?;
+        if !crate::system::is_root() {
+            crate::installed::forget_older(&file);
+        }
+        Packages::new(std::fs::read_to_string(file).ok()?)
     }
 
     /// Whether there is one to load.
@@ -738,6 +742,7 @@ fn save(file: &Path, text: String) -> Result<Packages, String> {
         File::create(part)?.write_all(text.as_bytes())
     })
     .map_err(|e| format!("couldn't save the list: {e}"))?;
+    crate::installed::forget_older(file);
     Packages::new(text).ok_or_else(|| "the list made no sense".into())
 }
 

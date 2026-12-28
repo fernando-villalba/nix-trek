@@ -60,6 +60,12 @@ sections below argue each one; this is the list to hold a change up to.
 10. **Read-only until a key says otherwise.** Anything that changes the
     system shows every command first and asks.
 11. **Fast.** The budgets in [section 11](#11-performance) are requirements.
+12. **It leaves nothing behind it doesn't need.** A tool for clearing
+    away what's left over mustn't leave any itself. Whatever nix-trek
+    writes (in `~/.cache/nix-trek`, nowhere else of yours) has a fixed
+    name, a reason to be read again, and an end: a new version writes over
+    the old one's file, not beside it, and what no nix-trek reads now is
+    removed. Never anything you made or might want.
 
 ---
 
@@ -1526,7 +1532,7 @@ config; it never edits one (`c` has the command).
   ahead).
 - **Kept between runs.** Reading a config takes Nix seconds, every time
   nix-trek starts. What Nix printed for the last good reading is kept
-  (`~/.cache/nix-trek/config-*.json`, readable by you only; never as
+  (`~/.cache/nix-trek/reading-*.json`, readable by you only; never as
   root) and replayed through the same code when the page opens, marked
   "as it was 2 hours ago" while it's read again, which replaces it; each
   setting's card says so too. It's replayed with the files' text as it was
@@ -1536,9 +1542,13 @@ config; it never edits one (`c` has the command).
   around them) marks all of its settings. Edits while the page is open
   count. If the reading now fails, the kept one stays, as of then, under
   the error. A reading is kept for one config, machine, specialisation,
-  `NIXOS_CONFIG`, `NIX_PATH` and nix-trek, in a folder only you can write
-  to. It is only ever shown as of when it was read; the command line
-  always reads now.
+  `NIXOS_CONFIG` and `NIX_PATH`, in one file named by those alone, in a
+  folder only you can write to. Which nix-trek read it is checked inside:
+  a new one ignores the last one's reading and writes over it, rather
+  than beside it, so the folder never grows with versions (the files
+  nix-trek 0.1 named by version are removed). A config in the temporary
+  folder isn't kept: it will be gone. It is only ever shown as of when it
+  was read; the command line always reads now.
 - **What the files say, at once.** With nothing kept (the first time, or
   after a cache is cleared), the page opens on what the files write, read
   with `rnix` in a moment: from the file the config starts at, each file
