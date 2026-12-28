@@ -737,7 +737,10 @@ fn all_keys(t: &Theme, nixos: bool) -> Topic {
         ("/", "filter the list"),
         ("o", "sort it another way"),
         ("s", "search your store, and all of nixpkgs"),
-        ("u", "get the latest nixpkgs list, from search"),
+        (
+            "u",
+            "get the latest nixpkgs list: for search, and what packages are for",
+        ),
         ("c", "the Nix commands for here"),
         (
             "y",

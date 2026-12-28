@@ -59,6 +59,35 @@ impl App {
         });
     }
 
+    /// Reads what nixpkgs says the store's packages are off the list, if
+    /// there is one, away from the screen: only their names' lines are
+    /// kept (a few hundred KB, where the list is 12 MB).
+    pub fn read_descriptions(&mut self) {
+        let Some(d) = self.data.clone() else { return };
+        // Only the last asked for is kept: one of a reading and one of a
+        // download can cross, the older last.
+        self.described_asked += 1;
+        // Tests see only what they give it.
+        if self.offline {
+            return;
+        }
+        self.describing = true;
+        let (seq, asked, tx) = (self.data_seq, self.described_asked, self.tx.clone());
+        // Read for the search already, it's taken from there: not twice.
+        let list = self.packages().cloned();
+        std::thread::spawn(move || {
+            use trek_core::describe::{Descriptions, names_in};
+            let s = &d.snapshot;
+            let names = names_in((0..s.len() as u32).map(|i| s.base_name(i)));
+            let wanted = |n: &str| names.contains(n);
+            let read = match list {
+                Some(l) => Some(Descriptions::from_packages(&l, wanted)),
+                None => Descriptions::read(wanted),
+            };
+            let _ = tx.send(Msg::Described(seq, asked, read.map(Arc::new)));
+        });
+    }
+
     /// Downloads the list, or a newer one: from the row that offers it and
     /// from `u`. One at a time.
     pub fn get_list(&mut self) {
@@ -93,6 +122,9 @@ impl App {
                     self.list_error = l.note.clone();
                 }
                 self.list = List::Ready(Arc::from(l));
+                if asked {
+                    self.read_descriptions();
+                }
             }
             Err(e) => {
                 if asked {
@@ -545,20 +577,36 @@ pub fn ways_panel(f: &mut Frame, app: &App, area: Rect) {
     f.render_widget(Paragraph::new(out), inner);
 }
 
-/// Whether `u` can get a list here: the first one, or a newer one.
+/// `u` gets the list of nixpkgs, or a newer one, from any page: the
+/// search searches it, the inspector says what packages are for with it.
 pub fn can_update(app: &App) -> bool {
-    matches!(app.level().view, View::Search(_))
-        && matches!(app.list, List::Missing | List::Ready(_))
-        && app.fetching.is_none()
+    !matches!(app.list, List::Reading) && app.fetching.is_none() && app.data.is_some()
 }
 
-/// Why `u` gets nothing here: where it works instead.
+/// Whether `u` is worth showing in the key bar: on a search, or where
+/// the inspector offers the list to say what the package selected is for.
+/// It works everywhere; elsewhere it would mean nothing there.
+pub fn update_shown(app: &App, width: u16) -> bool {
+    if matches!(app.level().view, View::Search(_)) {
+        return true;
+    }
+    if !app.inspector_shown(width) {
+        return false;
+    }
+    let offered = app.described.is_none() && app.described_read;
+    let package = || {
+        let d = app.data.as_ref()?;
+        let p = app.selected_row().and_then(|r| app.path_of(r))?;
+        trek_core::describe::name_and_version(d.snapshot.base_name(p))
+    };
+    offered && package().is_some()
+}
+
+/// Why `u` gets nothing now.
 pub fn why_no_update(app: &App) -> &'static str {
     match () {
-        _ if !matches!(app.level().view, View::Search(_)) => {
-            "u gets the latest list of nixpkgs, on a search: s"
-        }
         _ if app.fetching.is_some() => "already getting the list of nixpkgs",
+        _ if app.data.is_none() => "still reading the store",
         _ => "still reading the list of nixpkgs",
     }
 }

@@ -665,6 +665,30 @@ boxes carry sizes and the lists keep the ranking.
 
 **What the inspector says of a path:**
 
+- **What it is**, in nixpkgs' words, under its name: "Unicode string
+  library (described for 1.4.1)". Nothing in the store says it (a
+  description is in the recipe), so it comes from the list of nixpkgs the
+  search downloads, matched by name and version: an output (`-man`) is its
+  package's; of several packages, the one by itself (`ghc`, not
+  `haskellPackages.ghc`); failing the version, the newest of the name,
+  said so. Only names with a version are matched: a `source` or a hook is
+  too plain a name to be sure of. Measured on a NixOS system, 87% of
+  installed packages match exactly and 2% by name; most of the rest are
+  NixOS's own tools, which nixpkgs doesn't list. Dim and set in under the
+  name, as a manual's NAME line, with no label: where it sits says what it
+  is, without colour too, and a `nixpkgs:` before each took a row of its
+  own (JSON and piped lines say where it came from). At most two rows, cut
+  at a word: most fit (82% in one row at 137 columns), and it's the first question
+  an unknown name raises ("what is libunistring?"), so it goes first, not
+  at the end of a card that scrolls. Without the list it offers it (`u`
+  gets what packages are for, 12 MB once); the why page puts it after the
+  answer, `why` (text, piped, JSON) too. Only the descriptions of names in
+  the store are kept (a few hundred KB), read off the list a line at a
+  time after the store is: the whole list is 12 MB, which the app holds
+  only once you search or get it, and then they're taken from that copy.
+  Sources and bundles named after a package (`zlib-1.3.1.tar.gz`,
+  `…-vendor`, `…-go-modules`) aren't it, so aren't matched; only an
+  output's name (`-man`, `-dev`) is taken off a version.
 - Where it **came from**: the cache that signed it, built on this
   machine, files put in as they are, or copied here with no signature. It
   is never a warning: what came with an installer or a machine image is
@@ -1342,6 +1366,12 @@ blank").
   channel yet (the server says there's no such list: 404, 403 or 410)
   takes `nixos-unstable`'s. Any other answer is an error, and the list you
   have stays.
+- **`u` gets it from any page** (but the search box, where it's a
+  letter): the search searches the list and the inspector says what
+  packages are for with it. The key bar shows `u` only where it's of use
+  (the search, and the inspector offering the list); while it comes, the
+  top bar of every page says so, with a spinner, as nothing else on
+  another page would.
 - **Staying fresh**: the search says how old its list is: in the heading,
   or, once it offers a newer one, beside that row, where it fits at any
   size. After a week it offers a newer one; `u` gets it any time, and

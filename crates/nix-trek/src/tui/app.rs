@@ -237,6 +237,8 @@ pub struct Facts<'a> {
     pub yours: &'a super::config::Page,
     /// The rows of changes that are open.
     pub folds: &'a std::collections::BTreeSet<Fold>,
+    /// What nixpkgs says the store's packages are, once read.
+    pub described: Option<&'a trek_core::describe::Descriptions>,
 }
 
 /// `Facts` from an app's fields, leaving the others free to change.
@@ -258,6 +260,7 @@ macro_rules! facts {
             compared: &$app.compared,
             yours: &$app.yours,
             folds: &$app.folds,
+            described: $app.described.as_deref(),
             find: find::Facts {
                 list: &$app.list,
                 fetching: $app.fetching.is_some(),
@@ -600,6 +603,8 @@ pub enum Msg {
     Loaded(u64, Box<Result<Reading, String>>),
     /// The sharing map for reading `n`, worked out after it arrived.
     Sharing(u64, Box<Sharing>),
+    /// What nixpkgs says reading `n`'s packages are, read off the list.
+    Described(u64, u64, Option<Arc<trek_core::describe::Descriptions>>),
     /// What reading the system config gave.
     Config(Result<Origins, String>),
     /// What the system config sets.
@@ -680,6 +685,17 @@ pub struct App {
     pub folds: std::collections::BTreeSet<Fold>,
     /// What deleting generations loses, each read once.
     pub(super) losses: trek_core::cleanup::Losses,
+    /// What nixpkgs says the packages in the store are, once read off
+    /// the downloaded list: only their names' lines, not the whole list.
+    pub described: Option<Arc<trek_core::describe::Descriptions>>,
+    /// The list has been looked for since the last reading: without it,
+    /// `described` stays empty and the inspector offers to get it.
+    pub described_read: bool,
+    /// Which read of them is the last asked for.
+    pub described_asked: u64,
+    /// That read is under way: its answer comes while the app waits for
+    /// a key, which mustn't keep the screen from showing it.
+    pub describing: bool,
     /// The list of nixpkgs, and a download of it under way.
     pub list: List,
     pub fetching: Option<Arc<trek_core::nixpkgs::Fetch>>,
@@ -815,6 +831,10 @@ impl App {
             losses: Default::default(),
             list: List::default(),
             fetching: None,
+            described: None,
+            described_read: false,
+            described_asked: 0,
+            describing: false,
             list_error: None,
             search_was: None,
             have: None,
@@ -1000,6 +1020,14 @@ impl App {
             }
             Msg::Update(round, a) => self.on_update(round, *a),
             Msg::List(r) => self.got_list(r),
+            Msg::Described(seq, asked, d) => {
+                if seq == self.data_seq && asked == self.described_asked {
+                    self.describing = false;
+                    self.described = d;
+                    self.described_read = true;
+                    self.rebuild_rows();
+                }
+            }
             // Ids are another reading's after a reload: one from before
             // would be put on another path.
             Msg::Inside(seq, p, v) => {
@@ -1125,10 +1153,12 @@ impl App {
                     self.switch_tab(Tab::Home);
                 }
                 let tx = self.tx.clone();
+                let read = l.clone();
                 std::thread::spawn(move || {
-                    let sh = sharing(&l.snapshot, &l.analysis);
+                    let sh = sharing(&read.snapshot, &read.analysis);
                     let _ = tx.send(Msg::Sharing(seq, Box::new(sh)));
                 });
+                self.read_descriptions();
                 self.error = None;
                 self.impact_cache.clear();
                 self.inside.clear();
@@ -1255,7 +1285,16 @@ impl App {
     /// An answer is on its way, with nothing on screen to say so.
     pub fn waiting(&self) -> bool {
         let sharing = self.data.is_some() && self.sharing.is_none();
-        sharing || matches!(self.list, List::Reading)
+        sharing || matches!(self.list, List::Reading) || self.describing
+    }
+
+    /// Whether the inspector is on screen at `width`: narrow, only when
+    /// `i` swapped it in for the map; wide, unless `i` hid it.
+    pub fn inspector_shown(&self, width: u16) -> bool {
+        match width < super::ui::INSPECTOR_MIN_WIDTH {
+            true => self.inspector == Some(true),
+            false => self.inspector != Some(false),
+        }
     }
 
     pub fn toast(&mut self, s: String) {

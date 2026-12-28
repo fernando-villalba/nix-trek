@@ -363,6 +363,17 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
     if d.system.reboot_pending {
         right.push(Span::styled("▲ restart pending", t.warn()));
     }
+    // A download of the list started from any page shows on every page,
+    // the last to go: nothing else on screen may say it's coming. The
+    // search says it on its own row.
+    if let Some(f) = app
+        .fetching
+        .as_ref()
+        .filter(|_| !matches!(app.level().view, View::Search(_)))
+    {
+        let said = super::find::get_label(&app.list, Some(f));
+        right.push(Span::styled(format!("{spinner} {said}"), t.accent()));
+    }
     let w = |v: &[Span]| v.iter().map(|s| s.content.width() + 3).sum::<usize>();
     while !right.is_empty() && used + w(&right) + 1 > width {
         right.remove(0);

@@ -5427,7 +5427,6 @@ fn keys_that_do_nothing_here_say_where_they_work() {
     a.config = Some(trek_core::installed::Config::File);
     // Space, with neither a config, a search, a cleanup nor details shown.
     assert!(said(&mut a, 'e').contains("config page: 5"));
-    assert!(said(&mut a, 'u').contains("on a search: s"));
     assert!(said(&mut a, ' ').contains("clean-up page: x"));
     assert!(said(&mut a, 'J').contains("i shows them"));
     assert!(said(&mut a, 'K').contains("i shows them"));
@@ -5447,8 +5446,9 @@ fn keys_that_do_nothing_here_say_where_they_work() {
     press(&mut a, KeyCode::Char('s'));
     typed(&mut a, "zsh");
     press(&mut a, KeyCode::Enter);
+    a.list = find::List::Reading;
     let u = said(&mut a, 'u');
-    assert!(u.contains("list of nixpkgs"), "{u}");
+    assert!(u.contains("still reading the list of nixpkgs"), "{u}");
 }
 
 #[test]
@@ -6410,4 +6410,166 @@ fn a_page_waiting_for_its_data_draws_it_within_a_few_milliseconds() {
     // Longer work only needs its spinner turned, and an idle app sleeps.
     assert_eq!(wait(false, true), SPIN);
     assert_eq!(wait(false, false), Duration::from_secs(2));
+}
+
+/// nixpkgs' words for a package, as the list would give them.
+fn described(lines: &[&str]) -> std::sync::Arc<trek_core::describe::Descriptions> {
+    let mut text = format!("{}\tnixos-25.11\t0\t\tstamp\n", "nix-trek packages 1");
+    for l in lines {
+        text.push_str(l);
+        text.push('\n');
+    }
+    let d = trek_core::describe::Descriptions::from_lines(text.as_bytes(), |_| true);
+    std::sync::Arc::new(d.expect("a list"))
+}
+
+const RIPGREP: &str = "ripgrep\tripgrep\t15.1.0\t\t\t\tUtility that combines the usability of The Silver Searcher with the raw speed of grep";
+
+/// The inspector's lines from the one starting `from`, as far as `n`.
+fn inspector_from(s: &str, from: &str, n: usize) -> Vec<String> {
+    let lines: Vec<&str> = s.lines().collect();
+    // The inspector's: below the list's, which may name it too.
+    let at = lines.iter().rposition(|l| l.contains(from)).expect(from);
+    let col = lines[at].find(from).unwrap();
+    lines[at..(at + n).min(lines.len())]
+        .iter()
+        .map(|l| {
+            l.get(col..)
+                .unwrap_or("")
+                .trim_end_matches(['│', ' '])
+                .to_string()
+        })
+        .collect()
+}
+
+#[test]
+fn the_inspector_says_what_nixpkgs_says_a_package_is() {
+    // The fixture's store has ripgrep 14.1.1; the list describes 15.1.0.
+    let mut a = search_for("ripgrep");
+    a.described = Some(described(&[RIPGREP]));
+    a.described_read = true;
+    for (w, h) in [(137, 41), (100, 30), (96, 24), (320, 75)] {
+        let s = render(&mut a, w, h);
+        let card = inspector_from(&s, "● ripgrep", 4);
+        // Under the name and before the path, marked as nixpkgs', said to
+        // be of another version, at most two rows.
+        assert!(
+            card[1].trim_start().starts_with("Utility that combines"),
+            "{w}x{h}:\n{s}"
+        );
+        let path = card
+            .iter()
+            .position(|l| l.contains("/nix/store/"))
+            .expect("path");
+        assert!((2..=3).contains(&path), "{w}x{h}: {card:?}");
+        let said = card[1..path].join(" ");
+        if w >= 137 {
+            assert!(said.contains("(described for 15.1.0)"), "{w}x{h}: {card:?}");
+        }
+    }
+    // No list yet: how to get it, and `u` in the key bar for it.
+    a.described = None;
+    let s = render(&mut a, 137, 41);
+    let card = inspector_from(&s, "● ripgrep", 2);
+    assert!(card[1].contains("u gets what packages are for"), "{s}");
+    // Before it has been looked for (a test, a reading under way): nothing.
+    a.described_read = false;
+    let s = render(&mut a, 137, 41);
+    assert!(!s.contains("u gets what packages"), "{s}");
+}
+
+#[test]
+fn the_why_page_says_it_after_the_answer() {
+    let mut a = search_for("ripgrep");
+    a.described = Some(described(&[RIPGREP]));
+    a.described_read = true;
+    a.rebuild_rows();
+    press(&mut a, KeyCode::Char('w'));
+    let s = render(&mut a, 137, 41);
+    let lines: Vec<&str> = s.lines().collect();
+    let head = lines
+        .iter()
+        .position(|l| l.contains("WHY IS ripgrep"))
+        .expect("why page");
+    let said = lines
+        .iter()
+        .position(|l| l.contains("Utility that combines"))
+        .expect("{s}");
+    assert!(said > head && said <= head + 3, "{s}");
+}
+
+#[test]
+fn u_gets_the_list_from_any_page_but_types_in_the_search_box() {
+    let mut a = app();
+    a.switch_tab(Tab::Installed);
+    a.list = find::List::Missing;
+    a.pretend = false;
+    press(&mut a, KeyCode::Char('u'));
+    assert!(a.fetching.is_some(), "u starts it on the installed page");
+    // Said on every page while it comes: the top bar.
+    let s = render(&mut a, 137, 41);
+    let top = s.lines().next().unwrap();
+    assert!(top.contains("downloading the list… 0%"), "{top}");
+    // On the search, its own row says it, not the top bar too.
+    press(&mut a, KeyCode::Char('s'));
+    press(&mut a, KeyCode::Enter);
+    let s = render(&mut a, 137, 41);
+    assert!(!s.lines().next().unwrap().contains("downloading"), "{s}");
+    assert!(s.contains("downloading the list… 0%"), "{s}");
+    press(&mut a, KeyCode::Esc);
+    a.fetching = None;
+    // In the search box, u is a letter.
+    press(&mut a, KeyCode::Char('s'));
+    press(&mut a, KeyCode::Char('u'));
+    assert!(a.fetching.is_none());
+    let s = render(&mut a, 137, 41);
+    assert!(s.contains("/ u"), "{s}");
+}
+
+#[test]
+fn u_is_offered_where_the_inspector_offers_the_list() {
+    let has_u = |a: &App| keys::page_keys(a, 320, false).iter().any(|k| k.key == "u");
+    let mut a = app();
+    a.switch_tab(Tab::Installed);
+    a.described_read = true;
+    let package = (0..a.level().rows.len()).find(|&i| {
+        a.move_to(i);
+        let d = a.data.clone().unwrap();
+        let p = a.selected_row().and_then(|r| a.path_of(r));
+        p.is_some_and(|p| trek_core::describe::name_and_version(d.snapshot.base_name(p)).is_some())
+    });
+    assert!(package.is_some(), "a package on the installed page");
+    assert!(has_u(&a), "no list: u gets it");
+    let bar = keys::bar(&a, 137);
+    assert!(bar.iter().any(|(k, _)| *k == "u"), "{bar:?}");
+    // Not with the inspector hidden: nothing there offers it.
+    a.inspector = Some(false);
+    assert!(!has_u(&a));
+    a.inspector = None;
+    // With it, nothing to offer there.
+    a.described = Some(described(&[RIPGREP]));
+    assert!(!has_u(&a));
+    // A read under way is an answer on its way: the screen is drawn
+    // again as soon as it comes, not at the next key.
+    a.describing = true;
+    assert!(a.waiting());
+    // A download that comes in asks for them again: the offer goes
+    // without moving away and back.
+    let before = a.described_asked;
+    a.list = find::List::Missing;
+    a.pretend = false;
+    a.get_list();
+    a.on_msg(app::Msg::List(Ok(Box::new(
+        trek_core::nixpkgs::Packages::sample(),
+    ))));
+    assert!(a.described_asked > before, "the list in asks for a read");
+    // A read asked for before the last that lands after it is dropped.
+    a.described = None;
+    a.described_asked = 2;
+    let seq = a.data_seq;
+    a.on_msg(app::Msg::Described(seq, 1, Some(described(&[RIPGREP]))));
+    assert!(a.described.is_none());
+    a.on_msg(app::Msg::Described(seq, 2, Some(described(&[RIPGREP]))));
+    assert!(a.described.is_some());
+    assert!(!a.waiting(), "its answer is in");
 }

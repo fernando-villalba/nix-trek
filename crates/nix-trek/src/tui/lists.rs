@@ -592,8 +592,16 @@ fn why(
     let w = e.why(s, a, &trek_core::report::current_holders(d), p);
     let mut rows = Vec::new();
     // What it's really about: who asked for it.
-    if let Some(o) = trek_core::installed::asked_for(facts.places, p) {
+    let asked = trek_core::installed::asked_for(facts.places, p);
+    if let Some(o) = &asked {
         rows.push(Row::Section(o.asked()));
+    }
+    // After the answer, what it is, in nixpkgs' words.
+    let said = facts.described.and_then(|n| n.of(base));
+    if let Some(n) = &said {
+        rows.push(Row::Note(n.said()));
+    }
+    if asked.is_some() || said.is_some() {
         rows.push(Row::Note(String::new()));
     }
     if w.garbage {

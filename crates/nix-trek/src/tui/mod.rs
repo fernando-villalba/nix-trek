@@ -606,15 +606,26 @@ pub fn snapshot(
         }
         Err(_) => return Err("timed out loading".into()),
     }
-    if app.data.is_some() {
+    // Both come on threads of their own, in either order: what nixpkgs
+    // says the packages are is read off the list beside the map.
+    while app.data.is_some() && (app.sharing.is_none() || !(app.described_read || app.offline)) {
         match app.rx.recv_timeout(Duration::from_secs(120)) {
             Ok(m) => {
-                took("sharing map arrived", started);
+                let map = matches!(m, app::Msg::Sharing(..));
+                if map {
+                    took("sharing map arrived", started);
+                }
                 let t = std::time::Instant::now();
                 app.on_msg(m);
-                took("sharing map taken in", t);
+                if map {
+                    took("sharing map taken in", t);
+                }
             }
-            Err(_) => return Err("timed out working out the sharing map".into()),
+            Err(_) => {
+                return Err(
+                    "timed out working out the sharing map, or reading the list of nixpkgs".into(),
+                );
+            }
         }
     }
     let mut term = Terminal::new(TestBackend::new(w, h)).map_err(|e| e.to_string())?;

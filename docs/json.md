@@ -249,7 +249,8 @@ how it got here says nothing.
 `name` (`null` otherwise). `what_it_is` says what it is when its name
 doesn't: `a recipe, not the program`, `the recipes for every package`,
 `a folder Nix copied into the store to build from: a flake you built or
-ran, or one of its inputs`. `added` is when it came into the store.
+ran, or one of its inputs`. `nixpkgs`, as in `why`: what nixpkgs says
+it is, absent without the list. `added` is when it came into the store.
 `biggest_inside`, for files put in the store as they were (a project's
 code, a download), is what fills them: `[name, bytes]`, biggest first,
 five at most.
@@ -307,6 +308,7 @@ that root too (`all_routes`): what every route passes through, and what holds th
   "path": "/nix/store/5zq1…-zlib-1.3.2", "name": "zlib-1.3.2", "size_bytes": 147080,
   "garbage": false,
   "who_asked": {"says": "NixOS brings it by itself", "origin": {"kind": "nixos", "module": "config/system-path"}},
+  "nixpkgs": {"text": "Lossless data-compression library", "channel": "nixos-25.11", "match": "exact", "version": "1.3.2", "attr": "zlib"},
   "kept_by": [ { "description": "system, generation 6 (current system)", "…": "a holder, as in roots" } ],
   "held_directly_by": { "description": "zlib-1.3.2 (in use)", "…": "a holder, or null" },
   "route_from": { "description": "system, generation 6 (current system)", "…": "a holder, or null when garbage" },
@@ -353,6 +355,17 @@ brings it: you set that in configuration.nix", "NixOS brings it by
 itself"), and `origin` as in `installed`. It knows what an earlier
 `installed --config` (or the app) read of your config; else only what
 profiles and NixOS say. `null` otherwise.
+
+`nixpkgs` is what nixpkgs says the path is, from the list of nixpkgs
+once it's been downloaded (the app's `u`, or `nix-trek find --update`;
+nix-trek never downloads it by itself); absent without the list, or when nothing in it matches. `text`
+in nixpkgs' words; `channel`, which nixpkgs the list describes;
+`match`, `exact` for the package of the same name and version (an
+output, `-man`, is its package's) or `name` for the same name at
+another version, the newest the list has, which is `version`; `attr`,
+the package it was said of (of several, the one by itself: `ghc`, not
+`haskellPackages.ghc`). A path with no version in its name (a source, a
+hook) isn't matched.
 
 `all_routes` is `null` unless `--all` is given, or when references don't
 lead from the route's root to the path (a recipe kept by gc). With
@@ -1063,14 +1076,16 @@ size_bytes, routes, within, root, kept_by: the kinds, comma-separated); a `who_a
 known (says, then the origin's kind and fields); last, the layout the
 text has: `itself_heading` and `no_other_root` when there are, an
 `others` line (the indexes, comma-separated) when not empty, and
-`others_heading` and `running_heading` when there are.
+`others_heading` and `running_heading` when there are; then a
+`nixpkgs` line (text, channel, match, version, attr) when there is one.
 
 `nix-trek impact` piped: `path`, `name`, `size_bytes`,
 `closure_bytes`, `closure_paths`, `came_from` (kind, cache) when it isn't
 a recipe, `nix_name`, `what_it_is`, `added`, `biggest_inside` lines (name,
 bytes), `garbage`, `held_by` and `direct_users` lines as `why` has them,
 `garbage_direct_users`, `frees_if_holders_removed_bytes`,
-`frees_if_holders_removed_paths` and `running_system`.
+`frees_if_holders_removed_paths` and `running_system`; then a `nixpkgs`
+line (text, channel, match, version, attr) when there is one.
 
 `nix-trek needs` piped: `path`, `name`, `size_bytes`, `closure_bytes`,
 `closure_paths`, then a `dependencies` line each (path, name, size_bytes,

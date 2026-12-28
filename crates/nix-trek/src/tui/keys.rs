@@ -261,16 +261,13 @@ pub fn page_keys(app: &App, width: u16, every: bool) -> Vec<Key> {
         "u",
         Some(list),
         "get the latest list of nixpkgs",
-        super::find::can_update(app),
+        super::find::can_update(app) && super::find::update_shown(app, width),
         |_| false,
     );
     if view != View::Home {
         // Narrow, `i` swaps the map for the details; wide, it hides them.
         let narrow = width < INSPECTOR_MIN_WIDTH;
-        let shown = match narrow {
-            true => app.inspector == Some(true),
-            false => app.inspector != Some(false),
-        };
+        let shown = app.inspector_shown(width);
         let map = match view {
             View::Config => "file",
             _ => "map",
@@ -344,14 +341,15 @@ pub fn bar(app: &App, width: u16) -> Vec<(&'static str, &'static str)> {
     let mut keys = all.clone();
     let mut dropped = Vec::new();
     // Showing and hiding panels go first: what's on screen says they're
-    // there. `d` matters most comparing generations, and once something
+    // there. `u` after them: where it shows, it's how to get what the
+    // inspector offers. `d` matters most comparing generations, and once something
     // is marked; on another page, comparing two paths makes room before
     // sorting and search.
     let marked = app.is_picking();
     let generations = app.level().view == View::Generations;
     let early = !generations && !marked;
     let order = [
-        "y", "b", "u", "m", "i", "d", "o", "s", "w", "c", "/", "f", "a", "d",
+        "y", "b", "m", "i", "u", "d", "o", "s", "w", "c", "/", "f", "a", "d",
     ];
     for (i, drop) in order.into_iter().enumerate() {
         // `d` is in the list twice: early, or last.

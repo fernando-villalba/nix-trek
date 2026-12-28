@@ -1534,6 +1534,7 @@ fn why(run: &Run, q: &str, all: bool) -> Result<ExitCode, ExitCode> {
         doc = doc.with_all_routes(&l);
     }
     doc.resolution = r;
+    doc.nixpkgs = described(l.snapshot.base_name(id));
     run.print(&doc, || cli::why(&doc, &run.painter, run.plain));
     Ok(ExitCode::SUCCESS)
 }
@@ -1543,8 +1544,17 @@ fn impact(run: &Run, q: &str) -> Result<ExitCode, ExitCode> {
     let (id, r) = resolve(run, &l, q, asking("impact"))?;
     let mut doc = report::impact_doc(&l, id);
     doc.resolution = r;
+    doc.nixpkgs = described(l.snapshot.base_name(id));
     run.print(&doc, || cli::impact(&l, id, &doc, &run.painter, run.plain));
     Ok(ExitCode::SUCCESS)
+}
+
+/// What nixpkgs says the path `base` is, when its list has been
+/// downloaded: only that name's lines are kept as the file is read.
+fn described(base: &str) -> Option<trek_core::describe::Description> {
+    use trek_core::describe::{Descriptions, name_and_version};
+    let (name, _) = name_and_version(base)?;
+    Descriptions::read(|n| n == name)?.of(base)
 }
 
 /// The command `why` answers, as a note to ask again would give it.

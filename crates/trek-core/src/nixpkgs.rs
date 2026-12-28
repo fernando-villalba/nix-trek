@@ -29,7 +29,7 @@ use crate::load::now;
 pub const DOWNLOAD: &str = "12 MB";
 /// When a list is worth getting again.
 pub const STALE_DAYS: u64 = 7;
-const MAGIC: &str = "nix-trek packages 1";
+pub(crate) const MAGIC: &str = "nix-trek packages 1";
 
 /// The list, as read from the cache.
 pub struct Packages {
@@ -66,7 +66,7 @@ pub struct Package<'a> {
 }
 
 impl<'a> Package<'a> {
-    fn parse(line: &'a str) -> Package<'a> {
+    pub(crate) fn parse(line: &'a str) -> Package<'a> {
         let mut f = line.split('\t');
         let mut next = || f.next().unwrap_or("");
         Package {
@@ -540,6 +540,12 @@ fn rank<'a>(p: &Package<'a>, q: &str, words: &[String]) -> Option<(u32, Fit<'a>)
 
 fn file() -> Option<PathBuf> {
     Some(crate::installed::cache_dir()?.join("nixpkgs-list.tsv"))
+}
+
+/// Where the downloaded list is, for what else reads it (`describe`).
+pub(crate) fn list_file() -> Option<PathBuf> {
+    crate::installed::forget_old_names();
+    file()
 }
 
 /// A download under way. Share it between the thread that runs it and the

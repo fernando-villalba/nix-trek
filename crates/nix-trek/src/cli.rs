@@ -2392,6 +2392,13 @@ pub fn impact(l: &Loaded, id: u32, d: &report::ImpactDoc, p: &Painter, plain: bo
         field(o, "frees_if_holders_removed_bytes", &[b.to_string()]);
         field(o, "frees_if_holders_removed_paths", &[n.to_string()]);
         field(o, "running_system", &[col(&d.running_system)]);
+        if let Some(n) = &d.nixpkgs {
+            field(
+                o,
+                "nixpkgs",
+                &[n.text.as_str(), &n.channel, n.matched, &n.version, &n.attr],
+            );
+        }
         return std::mem::take(o);
     }
     let _ = writeln!(
@@ -2400,6 +2407,10 @@ pub fn impact(l: &Loaded, id: u32, d: &report::ImpactDoc, p: &Painter, plain: bo
         p.paint(Token::Heading, &d.name),
         p.paint(Token::Muted, &d.path)
     );
+    // Under its name, what it is, in nixpkgs' words: as the inspector.
+    if let Some(n) = &d.nixpkgs {
+        let _ = writeln!(o, "{}", p.paint(Token::Muted, n.said()));
+    }
     let _ = writeln!(
         o,
         "{} alone · {} with everything it needs ({})",
@@ -2668,6 +2679,13 @@ pub fn why(d: &report::WhyDoc, p: &Painter, plain: bool) -> String {
                 field(o, name, &[v]);
             }
         }
+        if let Some(n) = &d.nixpkgs {
+            field(
+                o,
+                "nixpkgs",
+                &[n.text.as_str(), &n.channel, n.matched, &n.version, &n.attr],
+            );
+        }
         return std::mem::take(o);
     }
     let _ = writeln!(
@@ -2680,6 +2698,12 @@ pub fn why(d: &report::WhyDoc, p: &Painter, plain: bool) -> String {
     // What it's really about, as the app: who asked for it.
     if let Some(w) = &d.who_asked {
         let _ = writeln!(o, "{}", p.paint(Token::Heading, &w.says));
+    }
+    // After the answer: what it is, in nixpkgs' words.
+    if let Some(n) = &d.nixpkgs {
+        let _ = writeln!(o, "{}", p.paint(Token::Muted, n.said()));
+    }
+    if d.who_asked.is_some() || d.nixpkgs.is_some() {
         let _ = writeln!(o);
     }
     if d.garbage {
@@ -3621,6 +3645,59 @@ mod tests {
         let d = report::why_doc(&l, &mut e, id, &[]);
         assert!(d.who_asked.is_none());
         assert!(!why(&d, &p, true).contains("who_asked"));
+    }
+
+    /// What nixpkgs says it is, after the answer and marked as nixpkgs';
+    /// piped and in JSON too; nothing at all without it.
+    #[test]
+    fn why_says_what_nixpkgs_says_it_is() {
+        let l = trek_core::fixture::loaded();
+        let p = Painter {
+            color: false,
+            truecolor: false,
+        };
+        let mut e = trek_core::explore::Explorer::new(&l.snapshot);
+        let mut d = report::why_doc(&l, &mut e, 0, &[]);
+        assert!(!why(&d, &p, false).contains("Unicode string library"));
+        assert!(!why(&d, &p, true).contains("nixpkgs"));
+        assert!(serde_json::to_value(&d).unwrap().get("nixpkgs").is_none());
+        d.nixpkgs = Some(trek_core::describe::Description {
+            text: "Unicode string library".into(),
+            channel: "nixos-25.11".into(),
+            matched: "name",
+            version: "1.4.1".into(),
+            attr: "libunistring".into(),
+        });
+        let text = why(&d, &p, false);
+        let said = "Unicode string library (described for 1.4.1)";
+        assert_eq!(text.lines().nth(2), Some(said), "{text}");
+        let piped = why(&d, &p, true);
+        assert_eq!(
+            piped.lines().last(),
+            Some("nixpkgs\tUnicode string library\tnixos-25.11\tname\t1.4.1\tlibunistring"),
+            "{piped}"
+        );
+        let v = serde_json::to_value(&d).unwrap();
+        assert_eq!(v["nixpkgs"]["match"], "name");
+        assert_eq!(v["nixpkgs"]["version"], "1.4.1");
+        // `impact` too, under its name, as the inspector.
+        let mut i = report::impact_doc(&l, 0);
+        i.nixpkgs = d.nixpkgs.clone();
+        let text = impact(&l, 0, &i, &p, false);
+        assert_eq!(text.lines().nth(1), Some(said), "{text}");
+        let piped = impact(&l, 0, &i, &p, true);
+        assert!(
+            piped
+                .lines()
+                .last()
+                .unwrap()
+                .starts_with("nixpkgs\tUnicode"),
+            "{piped}"
+        );
+        assert_eq!(
+            serde_json::to_value(&i).unwrap()["nixpkgs"]["attr"],
+            "libunistring"
+        );
     }
 
     /// The meter says kept, shared and garbage as the app's store bar does:

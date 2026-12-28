@@ -725,6 +725,9 @@ pub struct ImpactDoc {
     pub generated_at: u64,
     pub path: String,
     pub name: String,
+    /// What nixpkgs says it is, as in `WhyDoc`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nixpkgs: Option<crate::describe::Description>,
     /// The name it was asked about by, and what else that name matches.
     #[serde(flatten)]
     pub resolution: Resolution,
@@ -792,6 +795,7 @@ pub fn impact_doc(l: &Loaded, path: u32) -> ImpactDoc {
     let i: Impact = impact(&l.snapshot, &l.analysis, path);
     let full = l.snapshot.full_path(path);
     ImpactDoc {
+        nixpkgs: None,
         schema: SCHEMA,
         resolution: Resolution::default(),
         nix_trek_version: VERSION,
@@ -903,6 +907,10 @@ pub struct WhyDoc {
     /// Who asked for it, when it is one of the installed packages' paths
     /// and that is known: "you asked for it, in hosts/laptop.nix".
     pub who_asked: Option<WhoAsked>,
+    /// What nixpkgs says it is, when the list of nixpkgs has been
+    /// downloaded and has its package.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nixpkgs: Option<crate::describe::Description>,
     /// Every root whose closure contains the path, current generations first.
     pub kept_by: Vec<HolderDoc>,
     /// A root that points at the path itself, if any.
@@ -1163,6 +1171,7 @@ pub fn why_doc(
         generated_at: now(),
         name: l.snapshot.display_name(path).to_string(),
         size_bytes: l.snapshot.nar_size[path as usize],
+        nixpkgs: None,
         garbage: w.garbage,
         who_asked: who_asked(places, path),
         kept_by: w.kept_by.iter().map(|&h| holder_doc(l, h)).collect(),

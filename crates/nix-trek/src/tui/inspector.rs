@@ -655,6 +655,10 @@ pub(super) fn draw_inspector(f: &mut Frame, app: &mut App, area: Rect, changes: 
         && lines.first().is_some_and(|l| l.heading)
     {
         lines.insert(1, full_path(&t, d, p));
+        // Between the two, what it is, in nixpkgs' words.
+        if let Some(said) = nixpkgs_line(app, &t, d.snapshot.base_name(p), w) {
+            lines.insert(1, said);
+        }
     }
     let lines = lines.into_iter().flat_map(|l| {
         let rows = wrap_line(l.line, w, l.hang);
@@ -779,6 +783,45 @@ pub(super) fn wrap_line<'a>(line: Line<'a>, w: usize, indent: usize) -> Vec<Line
         l.alignment = alignment;
     }
     out
+}
+
+/// What nixpkgs says the package at `base` is, under its name: dim and
+/// set in, which says it isn't the name nor the path (the words themselves
+/// say they're a description, without a label to say whose), at most two
+/// rows of `w`, cut at a word. Without the
+/// list yet, how to get it, while it's coming, that it is. Nothing for
+/// what isn't a package (no version in its name), nor what nixpkgs has
+/// nothing to say of.
+pub(super) fn nixpkgs_line<'a>(app: &App, t: &Theme, base: &str, w: usize) -> Option<CardLine<'a>> {
+    trek_core::describe::name_and_version(base)?;
+    let words = match &app.described {
+        Some(d) => d.of(base)?.said(),
+        None if app.fetching.is_some() => "getting the list of nixpkgs…".into(),
+        // Got, and being read: offering it again would say it's not.
+        None if app.describing => return None,
+        None if app.described_read => format!(
+            "u gets what packages are for (downloads {}, once)",
+            trek_core::nixpkgs::DOWNLOAD
+        ),
+        None => return None,
+    };
+    const INDENT: usize = 2;
+    let line = |s: String| CardLine {
+        line: Line::from(vec![
+            Span::raw(" ".repeat(INDENT)),
+            Span::styled(s, t.muted()),
+        ]),
+        hang: INDENT,
+        heading: false,
+    };
+    let rows = |c: &CardLine| wrap_line(c.line.clone(), w, c.hang).len();
+    let mut max = words.width();
+    let mut said = line(words.clone());
+    while rows(&said) > 2 && max > 8 {
+        max -= 4;
+        said = line(trek_core::format::cut_words(&words, max));
+    }
+    Some(said)
 }
 
 /// A store path whole, muted: `/nix/store/<hash>-<name>`. It wraps when
