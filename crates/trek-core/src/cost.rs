@@ -849,8 +849,11 @@ fn narinfos(cache: &str, bases: &[String]) -> Option<std::collections::BTreeMap<
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null());
     let said = cmd.spawn().ok().and_then(|mut child| {
-        child.stdin.take()?.write_all(config.as_bytes()).ok()?;
-        child.wait_with_output().ok()
+        let _tracked = crate::children::track(&child);
+        let written = child.stdin.take()?.write_all(config.as_bytes());
+        // Waited for even if the writing failed, before `_tracked` goes.
+        let said = child.wait_with_output().ok();
+        written.ok().and(said)
     });
     let mut out = std::collections::BTreeMap::new();
     if let Some(said) = &said {

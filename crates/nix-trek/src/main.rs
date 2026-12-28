@@ -938,6 +938,7 @@ fn main() -> ExitCode {
         unsafe {
             libc::signal(libc::SIGPIPE, libc::SIG_DFL);
         }
+        trek_core::children::end_on_signals(&CLEANING, &INTERRUPTED);
     }
     // Neither needs a setting, so a bad one mustn't hide them.
     match args.cmd {
@@ -1872,53 +1873,58 @@ fn agreed() -> bool {
     matches!(s.trim().to_lowercase().as_str(), "y" | "yes")
 }
 
-/// Ctrl-c was pressed during a cleanup.
-static INTERRUPTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// A cleanup is under way: being told to end only sets `INTERRUPTED`.
+static CLEANING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-extern "C" fn interrupted(_: i32) {
-    INTERRUPTED.store(true, std::sync::atomic::Ordering::SeqCst);
-}
+/// Ctrl-c was pressed (or nix-trek told to end) during a cleanup.
+static INTERRUPTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn run_cleanup(plan: &trek_core::cleanup::Plan) -> ExitCode {
     use std::sync::atomic::Ordering;
     use trek_core::format::{bytes, plural};
     let job = trek_core::cleanup::Job::default();
     let tty = std::io::stderr().is_terminal();
-    // Ctrl-c stops it as the app's esc does: at once while deleting from the
-    // store, else once the step under way has ended. The steps themselves
-    // don't hear it.
-    let handler = interrupted as *const () as libc::sighandler_t;
-    // SAFETY: the handler only sets an atomic, which is safe at any moment.
-    let before = unsafe { libc::signal(libc::SIGINT, handler) };
+    // Ctrl-c, or being told to end, stops it as the app's esc does: at once
+    // while deleting from the store, else once the step under way has ended
+    // (it may be writing the boot menu). The steps themselves don't hear it.
+    CLEANING.store(true, Ordering::SeqCst);
+    // The terminal may have gone (SIGHUP is held too): not worth a panic.
+    let line = |s: &str| {
+        use std::io::Write;
+        let _ = write!(std::io::stderr(), "{s}");
+    };
     let r = std::thread::scope(|s| {
         let run = s.spawn(|| job.run(plan, Sudo::Ask));
         while !run.is_finished() {
             if INTERRUPTED.swap(false, Ordering::SeqCst) && !job.stopping() {
                 job.stop();
                 if tty {
-                    eprintln!("\r\x1b[Kstopping…");
+                    line("\r\x1b[Kstopping…\n");
                 }
             }
             // sudo may be asking for a password on the last line: leave it
             // be until something has been deleted.
             let p = job.progress();
             if tty && p.paths > 0 && !job.stopping() {
-                eprint!(
+                line(&format!(
                     "\r\x1b[K{} of {} freed, {} of {}",
                     bytes(p.bytes),
                     bytes(plan.bytes),
                     trek_core::format::count(p.paths as u64),
                     plural(plan.paths.len() as u64, "path", "paths")
-                );
+                ));
             }
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
         run.join().expect("the cleanup thread panicked")
     });
-    // SAFETY: what `signal` just said was there.
-    unsafe { libc::signal(libc::SIGINT, before) };
+    CLEANING.store(false, Ordering::SeqCst);
+    // Told to end once the cleanup had stopped looking: end as told now.
+    if INTERRUPTED.load(Ordering::SeqCst) && !job.stopping() {
+        trek_core::children::end_if_held(&INTERRUPTED);
+    }
     if tty {
-        eprint!("\r\x1b[K");
+        line("\r\x1b[K");
     }
     match r {
         Ok(p) => {

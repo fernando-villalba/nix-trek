@@ -547,17 +547,17 @@ impl Snapshot {
 
     pub fn from_nix_command() -> Result<Snapshot, String> {
         let path_info = |format: &[&str]| -> Result<Vec<u8>, String> {
-            let out = Command::new("nix")
-                .args([
-                    "--extra-experimental-features",
-                    "nix-command",
-                    "path-info",
-                    "--all",
-                    "--json",
-                ])
-                .args(format)
-                .output()
-                .map_err(|e| format!("cannot run nix: {e}"))?;
+            let mut nix = Command::new("nix");
+            nix.args([
+                "--extra-experimental-features",
+                "nix-command",
+                "path-info",
+                "--all",
+                "--json",
+            ])
+            .args(format);
+            let out =
+                crate::children::output(&mut nix).map_err(|e| format!("cannot run nix: {e}"))?;
             if !out.status.success() {
                 let err = String::from_utf8_lossy(&out.stderr);
                 return Err(format!("nix path-info failed: {}", err.trim()));

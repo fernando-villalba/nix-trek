@@ -775,7 +775,7 @@ struct There {
 }
 
 pub(crate) fn curl(args: &[&str]) -> Result<Vec<u8>, String> {
-    let out = curl_command(args).output().map_err(cannot_run_curl)?;
+    let out = crate::children::output(&mut curl_command(args)).map_err(cannot_run_curl)?;
     if out.status.success() {
         return Ok(out.stdout);
     }
@@ -875,6 +875,7 @@ fn get(url: &str, to: &Path) -> Result<(), String> {
     .stderr(std::process::Stdio::piped())
     .spawn()
     .map_err(cannot_run_curl)?;
+    let _tracked = crate::children::track(&child);
     let poured = pour(child.stdout.take().expect("piped"), &mut file);
     if let Err(Spill::Writing(e)) = poured {
         let _ = child.kill();
