@@ -794,7 +794,7 @@ pub fn find(doc: &report::FindDoc, p: &Painter, plain: bool) -> String {
         let _ = writeln!(o, "{}", p.paint(Token::Heading, "all of nixpkgs"));
         let _ = writeln!(
             o,
-            "  not downloaded yet: nix-trek find --update gets the list ({})",
+            "  not searched, with no list of it here: nix-trek find --update gets it ({})",
             trek_core::nixpkgs::DOWNLOAD
         );
         return o;

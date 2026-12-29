@@ -82,18 +82,6 @@ scheduled. What is built, and why it works the way it does, is in
 - **A profile entry's locked revision** on the installed page: it shows
   what was typed (`flake:nixpkgs`), not what that resolved to
   (`nixpkgs@a1b2c3`, 24.11).
-- **A palette (`:`):** ask a question from anywhere.
-
-  ```
-   : which pg_isready      → postgresql 17.10   (bin/pg_isready)
-   : why zlib              → opens the why tree
-   : roots ~/repos         → roots under this folder
-   : size                  → store total, with the command that computes it
-  ```
-
-  `which`, the "program → package" gap, is already answered by `s`
-  (finding packages), which searches commands too.
-
 ## Dropped, and why
 
 - **The full dependency tree** of whatever you're looking at, drawn on a

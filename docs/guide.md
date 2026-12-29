@@ -28,7 +28,10 @@ On any page:
 | `/` `o` | filter and sort the list |
 | `s` | search your store and nixpkgs |
 | `c` | the Nix commands for what you're looking at |
+| `:` | go to a page by the command line's words: `:why ripgrep`, `:needs firefox`, `:compare 6 7`, `:q` |
 | `?` | explain this page, with your system's numbers |
+
+`j` `k` `g` `G` `h` `l` and `ctrl-d` `ctrl-u` move as in vim and `less`.
 
 The key bar shows only the keys that work on the selected row.
 
@@ -160,8 +163,9 @@ from.
 Nothing, unless you ask for something that needs it:
 
 - **Searching nixpkgs** needs a list of what's in it: 12 MB from
-  channels.nixos.org, downloaded with `curl` when you ask, and offered
-  again after a week. Which commands each package gives you comes from
+  channels.nixos.org, downloaded with `curl` the first time you search
+  (`s` or `nix-trek find`), or with `u`; a newer one is offered after a
+  week, and got only when you say so. Which commands each package gives you comes from
   nix-community's nix-index-database on github.com.
 - **The update preview** asks channels.nixos.org what the latest nixpkgs
   is, has Nix download it, then asks your binary cache what's ready-made

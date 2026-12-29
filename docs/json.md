@@ -357,8 +357,8 @@ itself"), and `origin` as in `installed`. It knows what an earlier
 profiles and NixOS say. `null` otherwise.
 
 `nixpkgs` is what nixpkgs says the path is, from the list of nixpkgs
-once it's been downloaded (the app's `u`, or `nix-trek find --update`;
-nix-trek never downloads it by itself); absent without the list, or when nothing in it matches. `text`
+once it's been downloaded (by the first search, the app's `u`, or
+`nix-trek find --update`; nothing else downloads it); absent without the list, or when nothing in it matches. `text`
 in nixpkgs' words; `channel`, which nixpkgs the list describes;
 `match`, `exact` for the package of the same name and version (an
 output, `-man`, is its package's) or `name` for the same name at
@@ -559,7 +559,7 @@ What matches in the store and in nixpkgs, at most 50 of each.
 
 | Field | Meaning |
 |---|---|
-| `list` | the list of nixpkgs that was searched; `null` when none is downloaded (`--update` does) |
+| `list` | the list of nixpkgs that was searched; `null` when there's none (a first `find` gets it; `null` then only as root, or when it couldn't be got) |
 | `list.checked_at` | when it was last known to be the latest |
 | `list.stale` | that was a week ago or more: `--update` gets a newer one |
 | `list.knows_commands` | it says which commands each package gives (from nix-index-database); when `false`, nothing is found by its command (`packages[].command` and `commands` are empty) |

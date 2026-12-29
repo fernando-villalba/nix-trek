@@ -437,6 +437,22 @@ The UI ideas we're building on, and what each one becomes here.
 | dense but calm screens; rounded boxes with titles in the border; gradient meters; braille graphs; themes; mouse support | the **pulse bar**: one meter for the whole store (live / shared / garbage), used as a headline, not as decoration |
 | personality; one hero element; animation that *means* something; theming as a feature | boxes leave the map as Nix deletes them: animation only while something is happening, and it shows progress |
 
+**The `:` line: the command line's words, to a page.** `:why ripgrep`
+opens the why page `w` would; `:needs`, `:closure`, `:build`, `:find`,
+`:compare 6 7` (one: with the one in use), `:cleanup`, `:roots`,
+`:preview`, a tab by its name, `:help` and `:q` likewise. It runs
+nothing: a page by its name, so what's learnt in one face works in the
+other (`nix-trek why ripgrep` is the same question). A name is taken as
+the command line takes it; one several paths share opens the search on
+it to pick from, as the command line would refuse it. A box above the
+line suggests verbs, then the store's names (live, then biggest) or the
+system's generations; Tab takes one, Enter goes, esc or rubbing it all
+out closes it. In the search box and the filter `:` is a letter, and
+what's typed in the line never reaches the page (`q` there doesn't
+quit). A verb is known by its start (`:wh`), and `q`, `clean`, `search`,
+`status`, `paths` and `impact` by the words the command line or vim use.
+`ctrl-d` and `ctrl-u` move half a page, as in vim and `less`.
+
 ### Principles
 
 - **Calm by default, dense on demand.** First screen: under ten numbers. You
@@ -1351,7 +1367,13 @@ or fewer, recipes last; past that, eight and "→ show them all" (never one
 result and "show them all 7" over a blank list: that breaks "nothing
 blank").
 
-- **A list is downloaded, once you say so.** Nothing on a machine can
+- **A list is downloaded, the first time you search.** A search of
+  nixpkgs is what `s` and `nix-trek find` are for, so without a list the
+  first one is got as the search opens (`find` says so on stderr, then
+  answers): asking to run `--update` first was a step for nothing. Not as
+  root (nothing is kept), and when it can't be got the store is searched
+  all the same and says why. A list only old is never got again by
+  itself. Nothing on a machine can
   answer "which package has `pg_isready`?": the recipes (nixpkgs' source)
   may be there, but reading them all takes 43 s, and no recipe says which
   commands come out. So: `packages.json.br` of the channel (names, what
@@ -1377,7 +1399,8 @@ blank").
   size. After a week it offers a newer one; `u` gets it any time, and
   the first one too, with the progress on that row as if it had been
   chosen (one download at a time). The server is asked when its
-  lists changed first, so nothing is downloaded twice. Never by itself.
+  lists changed first, so nothing is downloaded twice. A newer one never
+  by itself: only the first, for a search.
   When GitHub can't be reached for the commands, the last list's are
   kept (and it says so, above the row that tries again), rather than
   losing them; the next update asks for them again.

@@ -715,6 +715,7 @@ fn all_keys(t: &Theme, nixos: bool) -> Topic {
     let keys: &[(&str, &str)] = &[
         ("↑ ↓  j k", "move"),
         ("PgUp PgDn", "move a page (g G  home end: top / bottom)"),
+        ("ctrl-d ctrl-u", "move half a page"),
         ("⏎  →  l", "open, or go down to what it needs"),
         ("esc ←  h  ⌫", "back"),
         pages,
@@ -750,6 +751,10 @@ fn all_keys(t: &Theme, nixos: bool) -> Topic {
         ("m", "show or hide the map"),
         ("shift ↑↓  J K", "scroll the inspector"),
         ("r", "refresh (also automatic)"),
+        (
+            ":",
+            "go to a page by name: :why ripgrep, :needs firefox, :compare 6 7, :q",
+        ),
         ("?", "this help"),
         ("q  ctrl-c", "quit"),
     ];

@@ -44,6 +44,13 @@ const MANY: usize = 100;
 impl App {
     /// On the search page: reads the list, if an earlier run left one.
     pub fn want_list(&mut self) {
+        self.read_list();
+        self.first_list();
+    }
+
+    /// Reads the list an earlier run left, if there is one; downloads
+    /// nothing (to pick among the store's own paths, say).
+    pub fn read_list(&mut self) {
         if !matches!(self.list, List::Unknown) || self.offline {
             return;
         }
@@ -86,6 +93,16 @@ impl App {
             };
             let _ = tx.send(Msg::Described(seq, asked, read.map(Arc::new)));
         });
+    }
+
+    /// A search of nixpkgs is what the search is for: without a list, the
+    /// first one is got as it opens (its row says how it's going). Not as
+    /// root, which keeps no files, and not for a picture.
+    pub fn first_list(&mut self) {
+        let root = self.data.as_ref().is_some_and(|d| d.system.is_root);
+        if matches!(self.list, List::Missing) && !root && !self.pretend {
+            self.get_list();
+        }
     }
 
     /// Downloads the list, or a newer one: from the row that offers it and

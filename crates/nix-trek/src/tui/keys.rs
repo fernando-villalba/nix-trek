@@ -314,6 +314,11 @@ pub fn page_keys(app: &App, width: u16, every: bool) -> Vec<Key> {
         _ => "read everything again (also automatic)",
     };
     k.always("r", None, again);
+    k.always(
+        ":",
+        Some("go to"),
+        "go to a page by the command line's words: :why ripgrep",
+    );
     k.always("?", Some("help"), "this help");
     k.always("q", Some("quit"), "quit");
     k.out
@@ -349,7 +354,7 @@ pub fn bar(app: &App, width: u16) -> Vec<(&'static str, &'static str)> {
     let generations = app.level().view == View::Generations;
     let early = !generations && !marked;
     let order = [
-        "y", "b", "m", "i", "u", "d", "o", "s", "w", "c", "/", "f", "a", "d",
+        "y", "b", "m", "i", "u", "d", "o", ":", "s", "w", "c", "/", "f", "a", "d",
     ];
     for (i, drop) in order.into_iter().enumerate() {
         // `d` is in the list twice: early, or last.

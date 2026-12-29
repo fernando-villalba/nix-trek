@@ -1618,9 +1618,34 @@ fn needs_dot(run: &Run, q: &str, d: Drawing) -> Result<ExitCode, ExitCode> {
 }
 
 fn find(run: &Run, q: &str, update: bool) -> Result<ExitCode, ExitCode> {
+    let mut tried = false;
     let list = match update {
         true => Some(update_list(run.json).map_err(|e| run.fail("download", &e))?),
-        false => trek_core::nixpkgs::Packages::load(),
+        false => match trek_core::nixpkgs::Packages::load() {
+            Some(l) => Some(l),
+            // Searching nixpkgs is what `find` is for: the first time, its
+            // list is got (once; a newer one only with --update). Not as
+            // root, which keeps no files.
+            None if !q.is_empty() && !trek_core::system::is_root() => {
+                tried = true;
+                if !run.json {
+                    eprintln!(
+                        "nix-trek: getting the list of nixpkgs to search ({}, once)",
+                        trek_core::nixpkgs::DOWNLOAD
+                    );
+                }
+                match update_list(run.json) {
+                    Ok(l) => Some(l),
+                    Err(e) => {
+                        eprintln!(
+                            "nix-trek: couldn't get the list of nixpkgs, so only the store was searched: {e}"
+                        );
+                        None
+                    }
+                }
+            }
+            None => None,
+        },
     };
     if q.is_empty() {
         // Only `--update`: nothing to search, so the store isn't read.
@@ -1633,7 +1658,7 @@ fn find(run: &Run, q: &str, update: bool) -> Result<ExitCode, ExitCode> {
     let doc = report::find_doc(&l, list.as_ref(), q);
     run.print(&doc, || cli::find(&doc, &run.painter, run.plain));
     if run.plain && !run.json {
-        if list.is_none() {
+        if list.is_none() && !tried {
             eprintln!("nix-trek: only the store was searched; --update gets the list of nixpkgs");
         }
         for n in cli::find_notes(&doc) {

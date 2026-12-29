@@ -13,9 +13,13 @@ fn failing_nix_store() -> PathBuf {
     let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let dir = std::env::temp_dir().join(format!("nix-trek-noroots-{}-{n}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let f = dir.join("nix-store");
-    std::fs::write(&f, "#!/bin/sh\necho broken >&2\nexit 3\n").unwrap();
-    std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // curl too: a first `find` gets nixpkgs' list, and a test asks
+    // nothing of the network.
+    for name in ["nix-store", "curl"] {
+        let f = dir.join(name);
+        std::fs::write(&f, "#!/bin/sh\necho broken >&2\nexit 3\n").unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
     dir
 }
 
@@ -24,6 +28,8 @@ fn without_roots(args: &[&str]) -> Output {
     let path = format!("{}:{}", dir.display(), std::env::var("PATH").unwrap());
     let o = Command::new(env!("CARGO_BIN_EXE_nix-trek"))
         .env("XDG_CONFIG_HOME", "/nonexistent/nix-trek-test")
+        // Its own cache: nothing is written into yours, and no list is.
+        .env("XDG_CACHE_HOME", dir.join("cache"))
         .env("PATH", path)
         .args(args)
         .output()
@@ -57,6 +63,16 @@ fn what_doesnt_need_the_roots_answers_without_them() {
     assert_eq!(o.status.code(), Some(0), "{o:?}");
     let err = String::from_utf8_lossy(&o.stderr);
     assert!(err.contains("can't say which packages are here"), "{err}");
+    // No list: the first find tries to get it, and says why it couldn't
+    // (not as root, which keeps none and doesn't try).
+    if unsafe { libc::geteuid() } != 0 {
+        assert!(
+            err.contains("couldn't get the list of nixpkgs, so only the store was searched"),
+            "{err}"
+        );
+    }
+    let doc: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert!(doc["list"].is_null(), "{doc}");
 }
 
 #[test]

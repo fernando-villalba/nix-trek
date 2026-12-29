@@ -736,6 +736,8 @@ pub struct App {
     pub help: Option<Help>,
     /// The command menu (`c`), frozen at the moment it opened.
     pub command: Option<CommandMenu>,
+    /// The `:` line, while it's open.
+    pub prompt: Option<super::prompt::Prompt>,
     pub toast: Option<(String, Instant)>,
     pub spinner: usize,
     pub quit: bool,
@@ -874,6 +876,7 @@ impl App {
             inspector_drawn: false,
             help: None,
             command: None,
+            prompt: None,
             toast: None,
             spinner: 0,
             quit: false,

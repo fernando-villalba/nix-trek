@@ -14,6 +14,7 @@ mod lists;
 mod map;
 mod menu;
 mod narrow;
+mod prompt;
 mod rows;
 mod source;
 pub(crate) mod theme;
@@ -391,6 +392,9 @@ fn sudo_validate() -> SudoGot {
 /// Pasted text is something typed, where something is being typed; anywhere
 /// else it's nothing.
 fn on_paste(app: &mut App, text: &str) {
+    if app.prompt.is_some() {
+        return app.prompt_paste(text);
+    }
     if app.typing && app.cleaning.is_none() && app.command.is_none() {
         let line = text.lines().next().unwrap_or_default();
         let printable: String = line.chars().filter(|c| !c.is_control()).collect();
@@ -405,7 +409,8 @@ fn on_key(app: &mut App, k: KeyEvent) {
     let other = k
         .modifiers
         .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
-    if other && !(ctrl && k.code == KeyCode::Char('c')) {
+    // ctrl-d and ctrl-u half a page, as in vim and less.
+    if other && !(ctrl && matches!(k.code, KeyCode::Char('c' | 'd' | 'u'))) {
         return;
     }
     // A message lasts until the next key, if not its `TOAST`: it never sits
@@ -427,9 +432,18 @@ fn on_key(app: &mut App, k: KeyEvent) {
         }
         return;
     }
+    if app.prompt.is_some() {
+        match k.code {
+            KeyCode::Char('c') if ctrl => app.quit = true,
+            _ if ctrl => {}
+            code => app.prompt_key(code),
+        }
+        return;
+    }
     if app.typing {
         match k.code {
             KeyCode::Char('c') if ctrl => app.quit = true,
+            _ if ctrl => {}
             KeyCode::Char(c) => app.edit_text(|q| q.push(c)),
             KeyCode::Backspace => app.edit_text(|q| {
                 q.pop();
@@ -445,6 +459,7 @@ fn on_key(app: &mut App, k: KeyEvent) {
     if let Some(menu) = &mut app.command {
         match k.code {
             KeyCode::Char('c') if ctrl => app.quit = true,
+            _ if ctrl => {}
             KeyCode::Down | KeyCode::Char('j') => menu.move_by(1),
             KeyCode::Up | KeyCode::Char('k') => menu.move_by(-1),
             // `c` opened it, so `c` closes it, as esc does; ⏎ or y copies.
@@ -468,7 +483,10 @@ fn on_key(app: &mut App, k: KeyEvent) {
     }
     match k.code {
         KeyCode::Char('c') if ctrl => app.quit = true,
+        KeyCode::Char('d') if ctrl => app.move_by((app.page / 2).max(1) as isize),
+        KeyCode::Char('u') if ctrl => app.move_by(-((app.page / 2).max(1) as isize)),
         KeyCode::Char('q') => app.quit = true,
+        KeyCode::Char(':') => app.start_prompt(),
         KeyCode::Char('?') => app.help = Some(help::Help::default()),
         // Shift ↑↓ or J K: the inspector, when it's there. Some terminals
         // keep shift PgUp/PgDn, and the Linux console shift ↑↓, for

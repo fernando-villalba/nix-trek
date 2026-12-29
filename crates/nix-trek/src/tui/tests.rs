@@ -6518,7 +6518,9 @@ fn u_gets_the_list_from_any_page_but_types_in_the_search_box() {
     assert!(s.contains("downloading the list… 0%"), "{s}");
     press(&mut a, KeyCode::Esc);
     a.fetching = None;
-    // In the search box, u is a letter.
+    // In the search box, u is a letter (with a list here: no search
+    // getting its first one).
+    a.list = find::List::Ready(std::sync::Arc::new(trek_core::nixpkgs::Packages::sample()));
     press(&mut a, KeyCode::Char('s'));
     press(&mut a, KeyCode::Char('u'));
     assert!(a.fetching.is_none());
@@ -6572,4 +6574,430 @@ fn u_is_offered_where_the_inspector_offers_the_list() {
     a.on_msg(app::Msg::Described(seq, 2, Some(described(&[RIPGREP]))));
     assert!(a.described.is_some());
     assert!(!a.waiting(), "its answer is in");
+}
+
+fn typed_line(a: &mut App, text: &str) {
+    press(a, KeyCode::Char(':'));
+    text.chars().for_each(|c| press(a, KeyCode::Char(c)));
+}
+
+#[test]
+fn colon_opens_the_page_the_command_line_would_answer() {
+    let mut a = app();
+    typed_line(&mut a, "why ripgrep");
+    press(&mut a, KeyCode::Enter);
+    assert!(a.prompt.is_none());
+    assert_eq!(
+        a.level().view,
+        app::View::Why("rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr-ripgrep-14.1.1".into())
+    );
+    // A verb by the one it begins, and the others.
+    for (line, want) in [
+        ("ne ripgrep", "Needs"),
+        ("closure ripgrep", "NeedsAll"),
+        ("build ripgrep", "Build"),
+        ("impact ripgrep", "Why"),
+        ("find pg_isready", "Search"),
+        ("roots", "AllRoots"),
+    ] {
+        let mut a = app();
+        typed_line(&mut a, line);
+        press(&mut a, KeyCode::Enter);
+        let view = format!("{:?}", a.level().view);
+        assert!(view.starts_with(want), "{line}: {view}");
+    }
+    let mut a = app();
+    typed_line(&mut a, "installed");
+    press(&mut a, KeyCode::Enter);
+    assert_eq!(a.tab, Tab::Installed);
+    let mut a = app();
+    typed_line(&mut a, "q");
+    press(&mut a, KeyCode::Enter);
+    assert!(a.quit);
+}
+
+#[test]
+fn colon_compares_generations_of_the_system() {
+    let mut a = app();
+    typed_line(&mut a, "compare 1");
+    press(&mut a, KeyCode::Enter);
+    // One: with the one in use.
+    assert!(
+        matches!(&a.level().view, app::View::Compare(p, 1, 2) if p.ends_with("/system")),
+        "{:?}",
+        a.level().view
+    );
+    let mut a = app();
+    typed_line(&mut a, "compare 1 9");
+    press(&mut a, KeyCode::Enter);
+    let said = a.toast.as_ref().map(|(s, _)| s.clone()).unwrap_or_default();
+    assert!(said.contains("has 2, 1"), "{said}");
+    assert!(!matches!(a.level().view, app::View::Compare(..)));
+}
+
+#[test]
+fn colon_says_what_it_can_t_do() {
+    let said = |line: &str| {
+        let mut a = app();
+        typed_line(&mut a, line);
+        press(&mut a, KeyCode::Enter);
+        a.toast.map(|(s, _)| s).unwrap_or_default()
+    };
+    assert!(said("why").contains(":why ripgrep"));
+    assert!(said("why nothing-here").contains("nothing in the store is called nothing-here"));
+    assert!(said("frobnicate").contains("no :frobnicate"));
+    assert!(said("roots now").contains("takes nothing after it"));
+    assert!(said("compare six").contains(":compare 6 7"));
+}
+
+#[test]
+fn colon_suggests_and_completes() {
+    let mut a = app();
+    press(&mut a, KeyCode::Char(':'));
+    // Every verb, before anything is typed; then those it begins.
+    assert!(a.suggestions().len() > 10);
+    press(&mut a, KeyCode::Char('c'));
+    let verbs: Vec<String> = a.suggestions().into_iter().map(|s| s.shown).collect();
+    assert_eq!(verbs, ["closure", "compare", "cleanup", "config"]);
+    // A name after a verb: the store's, beginning so.
+    for c in "losure fi".chars() {
+        press(&mut a, KeyCode::Char(c));
+    }
+    let names: Vec<String> = a.suggestions().into_iter().map(|s| s.shown).collect();
+    assert_eq!(names.len(), 2, "{names:?}");
+    assert!(names.iter().all(|n| n.starts_with("firefox-")), "{names:?}");
+    press(&mut a, KeyCode::Down);
+    press(&mut a, KeyCode::Tab);
+    let text = a.prompt.as_ref().unwrap().text.clone();
+    assert!(text.starts_with("closure firefox-"), "{text}");
+    // Generations for compare, the one in use said so.
+    let mut a = app();
+    typed_line(&mut a, "compare ");
+    let gens: Vec<(String, String)> = a
+        .suggestions()
+        .into_iter()
+        .map(|s| (s.shown, s.says))
+        .collect();
+    assert_eq!(gens[0], ("2".to_string(), "in use".to_string()));
+    // Drawn above the line, which takes the key bar's place.
+    let s = render(&mut a, 80, 24);
+    let lines: Vec<&str> = s.lines().collect();
+    assert!(lines[23].starts_with(":compare █"), "{s}");
+    // In a box of its own, the newest first.
+    assert!(lines[22].starts_with("╰"), "{s}");
+    assert!(lines[21].contains("│ 1 "), "{s}");
+    assert!(lines[20].contains("│ 2  in use"), "{s}");
+    assert!(lines[19].starts_with("╭ go to"), "{s}");
+}
+
+#[test]
+fn colon_closes_and_types_where_it_should() {
+    let mut a = app();
+    press(&mut a, KeyCode::Char(':'));
+    press(&mut a, KeyCode::Esc);
+    assert!(a.prompt.is_none());
+    // Rubbed out to nothing, as vim.
+    press(&mut a, KeyCode::Char(':'));
+    press(&mut a, KeyCode::Char('w'));
+    press(&mut a, KeyCode::Backspace);
+    assert!(a.prompt.is_some());
+    press(&mut a, KeyCode::Backspace);
+    assert!(a.prompt.is_none());
+    // In the search box and the filter, `:` is a letter.
+    let mut a = app();
+    press(&mut a, KeyCode::Char('s'));
+    press(&mut a, KeyCode::Char(':'));
+    assert!(a.prompt.is_none());
+    let mut a = app();
+    a.switch_tab(Tab::Installed);
+    press(&mut a, KeyCode::Char('/'));
+    assert!(a.typing, "the filter is open");
+    press(&mut a, KeyCode::Char(':'));
+    assert!(a.prompt.is_none());
+    assert_eq!(a.level().narrow.filter, ":");
+    // Letters typed in it don't reach the page: q, u, x.
+    let mut a = app();
+    typed_line(&mut a, "qux");
+    assert!(!a.quit && a.fetching.is_none() && a.cleaning.is_none());
+    assert_eq!(a.prompt.as_ref().unwrap().text, "qux");
+}
+
+#[test]
+fn ctrl_d_and_ctrl_u_move_half_a_page() {
+    let mut a = app();
+    a.switch_tab(Tab::Installed);
+    let _ = render(&mut a, 137, 41);
+    let half = (a.page / 2).max(1);
+    let at = a.level().selected;
+    on_key(
+        &mut a,
+        KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL),
+    );
+    let moved = a.level().selected - at;
+    assert!(moved > 0 && moved <= half, "{moved} of {half}");
+    on_key(
+        &mut a,
+        KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL),
+    );
+    assert_eq!(a.level().selected, at);
+    // Not the `d` and `u` they'd be without ctrl.
+    assert!(a.toast.is_none() && a.fetching.is_none());
+}
+
+#[test]
+fn the_search_gets_its_first_list_by_itself() {
+    // Opening the search, as `s` does.
+    let mut a = app();
+    a.pretend = false;
+    a.list = find::List::Missing;
+    press(&mut a, KeyCode::Char('s'));
+    assert!(a.fetching.is_some(), "no list: the search gets it");
+    // Picking among the store's own paths asks for nothing.
+    let mut a = app();
+    a.pretend = false;
+    a.list = find::List::Missing;
+    a.read_list();
+    assert!(a.fetching.is_none());
+    // Not twice, nor for a picture, nor as root.
+    let mut a = app();
+    a.list = find::List::Missing;
+    a.first_list();
+    assert!(a.fetching.is_none(), "a picture downloads nothing");
+    let mut l = trek_core::fixture::loaded();
+    l.system.is_root = true;
+    let mut a = App::new_with(l, Theme::new(true, true));
+    a.pretend = false;
+    a.list = find::List::Missing;
+    a.first_list();
+    assert!(a.fetching.is_none(), "as root, nothing is kept");
+}
+
+#[test]
+fn colon_takes_what_was_chosen_and_says_what_a_word_could_be() {
+    // ↓ onto a suggestion, then Enter: that one, not what was typed.
+    let mut a = app();
+    typed_line(&mut a, "why fire");
+    press(&mut a, KeyCode::Down);
+    let picked = a.prompt.as_ref().unwrap().found[1].shown.clone();
+    press(&mut a, KeyCode::Enter);
+    assert!(
+        matches!(&a.level().view, app::View::Why(b) if b.ends_with(&format!("-{picked}"))),
+        "{picked}: {:?}",
+        a.level().view
+    );
+    // Past six, the box moves with the one picked, and Tab takes it.
+    let mut a = app();
+    press(&mut a, KeyCode::Char(':'));
+    for _ in 0..8 {
+        press(&mut a, KeyCode::Down);
+    }
+    let s = render(&mut a, 137, 41);
+    let picked = a.prompt.as_ref().unwrap().found[8].shown.clone();
+    assert!(s.contains(&picked), "{picked} drawn:\n{s}");
+    // A word several verbs begin says which; another word for one works.
+    let said = |line: &str| {
+        let mut a = app();
+        typed_line(&mut a, line);
+        press(&mut a, KeyCode::Enter);
+        (
+            a.toast.clone().map(|(s, _)| s).unwrap_or_default(),
+            format!("{:?}", a.level().view),
+        )
+    };
+    assert!(
+        said("c")
+            .0
+            .contains(":c could be :closure, :compare, :cleanup, :config")
+    );
+    assert!(said("se ripgrep").1.starts_with("Search"));
+    // A verb chosen that takes a name: the line stays, to type it.
+    let mut a = app();
+    press(&mut a, KeyCode::Char(':'));
+    press(&mut a, KeyCode::Down);
+    press(&mut a, KeyCode::Enter);
+    assert_eq!(a.prompt.as_ref().map(|p| p.text.as_str()), Some("needs "));
+    // One that takes nothing goes.
+    let mut a = app();
+    typed_line(&mut a, "ro");
+    press(&mut a, KeyCode::Down);
+    press(&mut a, KeyCode::Up);
+    press(&mut a, KeyCode::Enter);
+    assert_eq!(a.level().view, app::View::AllRoots);
+    // Asked again for the page it's on: not a second of it.
+    let mut a = app();
+    typed_line(&mut a, "find pg");
+    press(&mut a, KeyCode::Enter);
+    let deep = a.stack.len();
+    typed_line(&mut a, "find pg");
+    press(&mut a, KeyCode::Enter);
+    assert_eq!(a.stack.len(), deep);
+    // Pasted in, its first line.
+    let mut a = app();
+    press(&mut a, KeyCode::Char(':'));
+    a.prompt_paste("why ripgrep\nmore");
+    assert_eq!(a.prompt.as_ref().unwrap().text, "why ripgrep");
+}
+
+#[test]
+fn colon_offers_no_page_this_machine_has_not() {
+    let mut l = trek_core::fixture::loaded();
+    l.system.nixos = false;
+    let mut a = App::new_with(l, Theme::new(true, true));
+    a.rebuild_rows();
+    typed_line(&mut a, "con");
+    assert!(
+        a.prompt
+            .as_ref()
+            .unwrap()
+            .found
+            .iter()
+            .all(|s| s.shown != "config")
+    );
+    press(&mut a, KeyCode::Enter);
+    assert_ne!(a.tab, Tab::Config);
+}
+
+#[test]
+fn colon_goes_to_every_page_it_names() {
+    let opened = |line: &str| {
+        let mut a = app();
+        typed_line(&mut a, line);
+        press(&mut a, KeyCode::Enter);
+        a
+    };
+    // Generations given newest first are still compared older first.
+    let a = opened("compare 2 1");
+    assert!(
+        matches!(&a.level().view, app::View::Compare(_, 1, 2)),
+        "{:?}",
+        a.level().view
+    );
+    // A generation compared with itself is said to be one.
+    let a = opened("compare 2 2");
+    assert!(!matches!(a.level().view, app::View::Compare(..)));
+    assert!(a.toast.is_some());
+    for (line, tab) in [
+        ("home", Tab::Home),
+        ("status", Tab::Home),
+        ("generations", Tab::Generations),
+        ("space", Tab::Space),
+        ("paths", Tab::Space),
+        ("config", Tab::Config),
+    ] {
+        assert_eq!(opened(line).tab, tab, "{line}");
+    }
+    assert!(opened("help").help.is_some());
+    assert!(
+        opened("cleanup").cleaning.is_some()
+            || opened("cleanup").level().view == app::View::Cleanup
+    );
+    assert_eq!(opened("preview").level().view, app::View::Next);
+    // A name that's the path itself, whole.
+    let a = app();
+    let d = a.data.clone().unwrap();
+    let rg = (0..d.snapshot.len() as u32)
+        .find(|&i| d.snapshot.base_name(i).ends_with("ripgrep-14.1.1"))
+        .unwrap();
+    let a = opened(&format!("needs {}", d.snapshot.full_path(rg)));
+    assert_eq!(
+        a.level().view,
+        app::View::Needs(d.snapshot.base_name(rg).to_string())
+    );
+}
+
+#[test]
+fn colon_keeps_its_place_as_what_fits_changes() {
+    let mut a = app();
+    press(&mut a, KeyCode::Char(':'));
+    for _ in 0..20 {
+        press(&mut a, KeyCode::Down);
+    }
+    let all = a.prompt.as_ref().unwrap().found.len();
+    assert_eq!(
+        a.prompt.as_ref().unwrap().pick,
+        all - 1,
+        "the last, not past it"
+    );
+    // Fewer fit: the pick starts again, inside them.
+    press(&mut a, KeyCode::Char('q'));
+    let p = a.prompt.as_ref().unwrap();
+    assert!(p.pick < p.found.len().max(1) && !p.chosen);
+    // Tab with nothing to take leaves the line as it is.
+    let mut a = app();
+    typed_line(&mut a, "find pg");
+    press(&mut a, KeyCode::Tab);
+    assert_eq!(a.prompt.as_ref().unwrap().text, "find pg");
+    // ↓ with nothing to choose chooses nothing: Enter runs what's typed.
+    press(&mut a, KeyCode::Down);
+    press(&mut a, KeyCode::Enter);
+    assert_eq!(a.level().view, app::View::Search("pg".into()));
+}
+
+#[test]
+fn ctrl_d_stops_at_the_end_of_the_list() {
+    let ctrl =
+        |a: &mut App, c: char| on_key(a, KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL));
+    let mut a = app();
+    a.switch_tab(Tab::Installed);
+    let _ = render(&mut a, 137, 41);
+    (0..50).for_each(|_| ctrl(&mut a, 'd'));
+    let last = a.level().selected;
+    ctrl(&mut a, 'd');
+    assert_eq!(a.level().selected, last);
+    (0..50).for_each(|_| ctrl(&mut a, 'u'));
+    // Where `g` goes: the first row that can be selected.
+    let top = a.level().selected;
+    press(&mut a, KeyCode::Char('g'));
+    assert_eq!(a.level().selected, top);
+}
+
+/// Any keys typed into the line: nothing panics, nothing reaches the page
+/// but what Enter runs, and it's drawn at every size.
+#[test]
+fn colon_takes_any_keys() {
+    let keys = [
+        KeyCode::Char('w'),
+        KeyCode::Char('h'),
+        KeyCode::Char('y'),
+        KeyCode::Char(' '),
+        KeyCode::Char('r'),
+        KeyCode::Char('é'),
+        KeyCode::Char('漢'),
+        KeyCode::Char('q'),
+        KeyCode::Char('x'),
+        KeyCode::Char('u'),
+        KeyCode::Char('1'),
+        KeyCode::Char(':'),
+        KeyCode::Char('/'),
+        KeyCode::Up,
+        KeyCode::Down,
+        KeyCode::Tab,
+        KeyCode::Right,
+        KeyCode::Left,
+        KeyCode::Backspace,
+        KeyCode::PageDown,
+        KeyCode::Home,
+    ];
+    let mut rng = trek_core::fuzz::Rng::new(11);
+    trek_core::fuzz::within(60, "keys in the : line", || {
+        for round in 0..150 {
+            let mut a = app();
+            press(&mut a, KeyCode::Char(':'));
+            let (view, tab) = (a.level().view.clone(), a.tab);
+            for _ in 0..rng.below(30) {
+                press(&mut a, *rng.pick(&keys));
+                if a.prompt.is_none() {
+                    break;
+                }
+                assert!(!a.quit, "round {round}: q in the line quit");
+                assert_eq!((&a.level().view, a.tab), (&view, tab), "round {round}");
+            }
+            let (w, h) = *rng.pick(&[(60u16, 16u16), (80, 24), (137, 41)]);
+            let _ = render(&mut a, w, h);
+            if a.prompt.is_some() {
+                press(&mut a, KeyCode::Enter);
+                let _ = render(&mut a, w, h);
+            }
+        }
+    });
 }

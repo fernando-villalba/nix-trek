@@ -117,7 +117,8 @@ if [[ -n $old && $old != "$new" ]]; then
     run "compare two: nix store diff-closures" 5 nix store diff-closures "$old" "$new"
     run "  nix-trek compare --json" 10 "$trek" compare "$old" "$new" --json
 fi
-if "$trek" find ripgrep --json >/dev/null 2>&1; then
+# Only with the list here: a first find would download it.
+if [[ -f ${XDG_CACHE_HOME:-$HOME/.cache}/nix-trek/nixpkgs-list.tsv ]]; then
     run "search: nix search nixpkgs ripgrep" 3 nix search nixpkgs ripgrep
     run "  nix-trek find ripgrep --json" 10 "$trek" find ripgrep --json
 else

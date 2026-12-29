@@ -67,6 +67,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     if let Some(m) = &app.command {
         draw_command(f, &app.theme, m, area);
     }
+    super::prompt::draw(f, app, &app.theme, keys);
 }
 
 /// Where things are, the same on every page, so moving around changes what
@@ -722,7 +723,8 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
 fn draw_keys(f: &mut Frame, app: &App, area: Rect) {
     let t = &app.theme;
     // What's on top has keys of its own, and says which.
-    if app.cleaning.is_some() || app.help.is_some() || app.command.is_some() {
+    if app.cleaning.is_some() || app.help.is_some() || app.command.is_some() || app.prompt.is_some()
+    {
         return;
     }
     if app.typing {
