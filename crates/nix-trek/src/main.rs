@@ -570,7 +570,17 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
                 ));
             }
             if cut {
-                return Err(format!("--{s} cuts the graph: add --dot (try --help)"));
+                // `--all` on its own most likely meant every dependency.
+                let closure = match (&args.cmd, s) {
+                    (Cmd::Needs { what, .. }, "all") => format!(
+                        ". For everything it needs, at every level: nix-trek closure {}",
+                        trek_core::commands::quote(what)
+                    ),
+                    _ => String::new(),
+                };
+                return Err(format!(
+                    "--{s} is for the graph: add --dot to draw it (try --help){closure}"
+                ));
             }
             if s == "no-key" {
                 return Err(
@@ -2468,9 +2478,20 @@ mod tests {
                 .contains("--no-key leaves the key out of the graph: add --dot")
         );
         assert!(err("status --no-key").contains("--no-key doesn't go with `status`"));
-        assert!(err("together --top 5").contains("--top cuts the graph: add --dot"));
-        assert!(err("together --all").contains("--all cuts the graph: add --dot"));
-        assert!(err("needs hello --bigger-than 1G").contains("--bigger-than cuts the graph"));
+        assert!(err("together --top 5").contains("--top is for the graph: add --dot to draw it"));
+        assert!(err("together --all").contains("--all is for the graph: add --dot"));
+        assert!(!err("together --all").contains("closure"));
+        assert!(err("needs hello --bigger-than 1G").contains("--bigger-than is for the graph"));
+        // On needs, --all most likely meant every dependency: say where.
+        let said = err("needs hello --all");
+        assert!(
+            said.contains("--all is for the graph: add --dot to draw it"),
+            "{said}"
+        );
+        assert!(
+            said.ends_with("For everything it needs, at every level: nix-trek closure hello"),
+            "{said}"
+        );
         assert!(err("status --top 5").contains("--top doesn't go with `status`"));
         assert!(err("status --dot").contains("--dot doesn't go with `status`"));
         assert!(err("together --dot --json").contains("pick one"));
