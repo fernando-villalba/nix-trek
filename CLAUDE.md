@@ -65,7 +65,9 @@ of work, so the next session starts from it.
 - `nix develop` gives the toolchain. On Linux, builds go to
   `~/.cache/nix-trek-dev/target` (unless `CARGO_TARGET_DIR` is set), so a VM
   sharing the repo doesn't fight the host's `target/`.
-- `scripts/check.sh` runs everything: the flake, fmt, clippy `-D warnings`,
+- `scripts/check.sh` runs everything: the rules a script can check
+  (`scripts/check-rules.sh`: commit subjects, no builds in the app's
+  cache), the flake, fmt, clippy `-D warnings`,
   shellcheck on `scripts/`, the docs' links (`scripts/check-docs.py`: a
   moved or renamed file breaks the check), unit and render tests, the
   sandboxed package build, and the live-store
@@ -124,8 +126,8 @@ of work, so the next session starts from it.
   them; before saying a job is done, go through it, remove what's
   provably yours and no longer needed, and say what you removed and what
   you left (and why). Builds go under `~/.cache/nix-trek-dev/`, never in
-  `~/.cache/nix-trek` (the app's own). Twelve build folders once came to
-  23 GB there, unnoticed for two weeks.
+  `~/.cache/nix-trek` (the app's own; `scripts/check-rules.sh` fails on
+  one there).
 - **nix-trek leaves nothing behind it doesn't need** (design rule 12).
   Anything new it writes: a fixed name, no version in the name (it goes
   inside, and a mismatch is written over), a reason to be read again,

@@ -188,7 +188,8 @@ The rules that keep it that way:
 ## Commits
 
 One logical change per commit. The subject is `Area: imperative summary`,
-60 characters at most, with no full stop.
+60 characters at most, with no full stop (`scripts/check.sh` checks the
+commits you haven't pushed).
 
 After a blank line, the body says what was wrong, why, what changed and
 how it was tested. A real one:

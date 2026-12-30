@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Every check, on this machine and in the dev VM if there is one:
-#   the flake for every platform, formatting, lints (the scripts' too),
-#   the docs' links,
+#   the repo's written rules a script can check, the flake for every
+#   platform, formatting, lints (the scripts' too), the docs' links,
 #   unit tests, render tests, the package's own build, and the live-store
 #   tests that compare nix-trek's answers with Nix's own commands (and, in the
 #   VM, what reading a flake puts in the store).
@@ -23,6 +23,8 @@ cd "$(dirname "$0")/.."
 
 step() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 
+step "the repo's rules: commit subjects, no builds in the app's cache"
+scripts/check-rules.sh
 step "flake: every platform evaluates"
 nix flake check --quiet --all-systems --no-build
 step "format"
@@ -47,6 +49,8 @@ nix develop --quiet --command cargo test --quiet --release -p nix-trek --test li
 if [ -n "$here" ] || ! command -v orb >/dev/null; then
   step "no VM: skipped its checks"
 else
+  step "the repo's rules (VM)"
+  scripts/vm.sh --no-shell scripts/check-rules.sh
   step "tests (VM, NixOS)"
   scripts/vm.sh cargo test --quiet
   step "live store (VM): answers match Nix's own commands"

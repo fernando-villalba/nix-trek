@@ -73,6 +73,10 @@ it's committed: the diff and the code around it, not what you think of
 it, asked to find what's wrong. It has found real problems in changes
 that already passed every test.
 
+Before calling a change safe, name the one fact it's safe because of
+("this only drops entries nothing reads again") and prove that fact by
+running the real code, not by reading it.
+
 ## 3. Checks
 
 While working: `nix develop -c cargo fmt`, then
@@ -148,13 +152,12 @@ message. Name the paths: `git add <paths>` then `git commit`, or
 `git commit -- <paths>`. Never `git add -A` on a shared tree.
 
 Subject `Area: imperative summary`, at most 60 characters, no full stop
-(`Installed: open biggest first; names as people read them`). After a blank
-line: what was wrong (as the user saw it), why, what changed, and how it was
-tested, with the sizes and pages looked at. Write it for someone reading
-`git log` in a year.
-
-**No attribution of any kind**: no `Co-Authored-By`, `Signed-off-by`,
-"Generated with…" or similar, in commits or files.
+(`Installed: open biggest first; names as people read them`);
+`scripts/check-rules.sh` (in check.sh) fails one that isn't, so fix it
+with `git commit --amend` before pushing. After a blank line: what was
+wrong (as the user saw it), why, what changed, and how it was tested, with
+the sizes and pages looked at. Write it for someone reading `git log` in a
+year.
 
 ## 6. Push and watch CI
 
@@ -222,9 +225,7 @@ finding got").
 
 ## Rules that never bend
 
-CLAUDE.md's "Rules" and "Where to run things" (always loaded: the tool
-never writes to the store; anyone's own machine is read-only; budgets
-are requirements). Two more:
+Beside CLAUDE.md's:
 
 - Never trade speed for a smaller binary.
 - Stop only the background programs you started; the user runs nix-trek
