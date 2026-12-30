@@ -12,42 +12,52 @@
       systems = [ "aarch64-darwin" "aarch64-linux" "x86_64-linux" ];
       inherit (builtins.fromTOML (builtins.readFile ./Cargo.toml)) workspace;
       forAll = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
+      nixTrek = pkgs: pkgs.rustPlatform.buildRustPackage {
+        pname = "nix-trek";
+        inherit (workspace.package) version;
+        # Only what the build reads: a change to the docs, pictures or
+        # scripts is no reason to build again.
+        src = pkgs.lib.fileset.toSource {
+          root = ./.;
+          fileset = pkgs.lib.fileset.unions [ ./Cargo.toml ./Cargo.lock ./crates ];
+        };
+        cargoLock.lockFile = ./Cargo.lock;
+        # nixpkgs' Rust builder makes rusqlite link nixpkgs' SQLite rather
+        # than the copy Cargo.toml bundles, so the build needs it here.
+        # Static builds use the bundled copy: nixpkgs' static SQLite needs
+        # libm, which that link never passes, and as an input it would
+        # stay in the package's closure for nothing.
+        buildInputs = pkgs.lib.optional (!pkgs.stdenv.hostPlatform.isStatic) pkgs.sqlite;
+        preBuild = pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isStatic ''
+          export LIBSQLITE3_SYS_USE_PKG_CONFIG=0
+        '';
+        # The tests start these, as nix-trek does on a machine.
+        nativeCheckInputs = [ pkgs.git pkgs.ps ];
+        # Notes of a cleanup go only in a home of your own: the sandbox's
+        # HOME is none.
+        preCheck = ''
+          export HOME="$TMPDIR/home"
+          mkdir -p "$HOME"
+        '';
+        meta = {
+          description = "See how your Nix system fits together: what is on it, why, and what changed";
+          license = pkgs.lib.licenses.mit;
+          mainProgram = "nix-trek";
+        };
+      };
     in
     {
       packages = forAll (pkgs: rec {
-        default = pkgs.rustPlatform.buildRustPackage {
-          pname = "nix-trek";
-          inherit (workspace.package) version;
-          # Only what the build reads: a change to the docs, pictures or
-          # scripts is no reason to build again.
-          src = pkgs.lib.fileset.toSource {
-            root = ./.;
-            fileset = pkgs.lib.fileset.unions [ ./Cargo.toml ./Cargo.lock ./crates ];
-          };
-          cargoLock.lockFile = ./Cargo.lock;
-          # rusqlite bundles SQLite, but on some platforms the build links the
-          # system library anyway; provide it so the sandboxed build finds one.
-          buildInputs = [ pkgs.sqlite ];
-          # The tests start these, as nix-trek does on a machine.
-          nativeCheckInputs = [ pkgs.git pkgs.ps ];
-          # Notes of a cleanup go only in a home of your own: the sandbox's
-          # HOME is none.
-          preCheck = ''
-            export HOME="$TMPDIR/home"
-            mkdir -p "$HOME"
-          '';
-          meta = {
-            description = "See how your Nix system fits together: what is on it, why, and what changed";
-            license = pkgs.lib.licenses.mit;
-            mainProgram = "nix-trek";
-          };
-        };
+        default = nixTrek pkgs;
         # The same, built sooner: for a slow machine, or a quick look.
         quick = default.overrideAttrs {
           doCheck = false;
           CARGO_PROFILE_RELEASE_LTO = "off";
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS = "16";
         };
+      } // nixpkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+        # One file with nothing to load, for musl systems or to copy.
+        static = nixTrek pkgs.pkgsStatic;
       });
 
       # Plain `nix flake check` builds the package, and so runs its tests.

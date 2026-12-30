@@ -71,6 +71,12 @@ nix run github:fernando-villalba/nix-trek
 On a slow machine, `nix run github:fernando-villalba/nix-trek#quick` builds
 sooner (no link-time optimisation, tests skipped).
 
+## A static build (Linux)
+
+`nix build github:fernando-villalba/nix-trek#static` makes one file that
+loads no libraries, linked with musl: for musl systems, or to copy to
+another machine with Nix.
+
 ## Where it runs
 
 | | NixOS | macOS (plain Nix or nix-darwin) | Nix on another Linux |
