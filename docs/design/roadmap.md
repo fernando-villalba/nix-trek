@@ -40,6 +40,13 @@ scheduled. What is built, and why it works the way it does, is in
   naming both, the bar's `w` saying "why, from a" while something is
   marked; and the `c` menu's same answer from nix-trek for a step of a
   route. Drawn and read by a fresh reader before it's built.
+- **Which file holds each reference (`why … --precise`):** as `nix
+  why-depends --precise`, each step of the route says which of its files
+  mentions the next path, with the text around it ("git-p4's first line
+  runs python3"): what it takes to know whether a dependency is worth
+  removing. Read-only and cheap, as only the route's paths are read; only
+  for paths in the store, as a path that isn't has no files here. Then
+  the why page, for the selected step.
 - **A package's history across generations:** added, updated, removed,
   per generation.
 - **Why is something missing?** The inverse of "why is this here": what
@@ -89,6 +96,17 @@ scheduled. What is built, and why it works the way it does, is in
   what was typed (`flake:nixpkgs`), not what that resolved to
   (`nixpkgs@a1b2c3`, 24.11).
 ## Dropped, and why
+
+- **`why nixpkgs#git --depends-on nixpkgs#python3`, for what isn't
+  installed.** Tried as a working version: Nix evaluated each name
+  read-only, and what wasn't in the store had its references read from
+  the binary caches, so nothing was downloaded. It wasn't good enough:
+  about 600 lines, and slower than `nix why-depends` itself when both are
+  installed (4.4 s against 2.2 s, as each name was a separate
+  evaluation, about 2.3 s each, which run side by side barely sped up).
+  It won only when they weren't (6 s, nothing downloaded, against 11 s
+  and 130 MiB for one elixir package). Worth trying again if people ask
+  for it, starting from one evaluation for both names.
 
 - **The full dependency tree** of whatever you're looking at, drawn on a
   whole screen. A closure isn't a tree but a web: glibc hangs under
