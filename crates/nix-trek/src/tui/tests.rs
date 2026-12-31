@@ -6618,10 +6618,15 @@ fn colon_opens_the_page_the_command_line_would_answer() {
             "{line}"
         );
     }
-    // A plain why, a space after its name: nothing more to suggest.
+    // A plain why, a space after its name: no more names, only the flag
+    // that asks why it needs one.
     let mut a = app();
     typed_line(&mut a, "why ripgrep-14.1.1 ");
-    assert_eq!(a.suggestions(), vec![]);
+    let s = a.suggestions();
+    assert!(
+        matches!(&s[..], [one] if one.shown == "--depends-on …"),
+        "{s:?}"
+    );
     // What follows --depends-on is suggested, the start kept.
     let mut a = app();
     typed_line(&mut a, "why user-environment --depends-on rip");
@@ -6674,18 +6679,25 @@ fn colon_says_what_it_can_t_do() {
     assert!(said("frobnicate").contains("no :frobnicate"));
     assert!(said("roots now").contains("takes nothing after it"));
     assert!(said("compare six").contains(":compare 6 7"));
-    // From one path to another has no page: the command line's words,
+    // From one path to another: the why page from it, as `W` opens it,
     // whichever side of the flag the start is on.
     for line in [
         "why user-environment --depends-on ripgrep",
         "why --depends-on ripgrep user-environment",
     ] {
-        let from = said(line);
+        let mut a = app();
+        typed_line(&mut a, line);
+        press(&mut a, KeyCode::Enter);
         assert!(
-            from.ends_with("nix-trek why user-environment --depends-on ripgrep"),
-            "{line}: {from}"
+            matches!(&a.level().view, app::View::Why(b) if b.ends_with("-ripgrep-14.1.1")),
+            "{line}: {:?}",
+            a.level().view
         );
+        let from = a.level().narrow.from.clone().unwrap_or_default();
+        assert!(from.ends_with("-user-environment"), "{line}: {from}");
     }
+    // Not needed: said so, nothing opened.
+    assert!(said("why ripgrep-14.1.1 --depends-on glibc").contains("doesn't depend on glibc"));
     assert!(said("why ripgrep --depends-on").contains("needs what it depends on"));
     assert!(said("needs ripgrep --depends-on x").contains("--depends-on goes with :why"));
 }
@@ -7040,4 +7052,290 @@ fn colon_takes_any_keys() {
             }
         }
     });
+}
+
+/// `W`: with something marked (`d`), why it needs the selection, the route
+/// from it; `w` stays the why page from the roots; nothing marked, or not
+/// needed, it says so and opens nothing.
+#[test]
+fn shift_w_asks_why_the_marked_one_needs_the_selection() {
+    let mut a = app();
+    let said = |a: &App| a.toast.as_ref().map(|(s, _)| s.clone()).unwrap_or_default();
+    let row_of = |a: &App, name: &str| {
+        let d = a.data.clone().unwrap();
+        (a.level().rows.iter())
+            .position(|r| {
+                a.path_of(r)
+                    .is_some_and(|p| d.snapshot.display_name(p) == name)
+            })
+            .unwrap_or_else(|| panic!("no {name} row"))
+    };
+    typed_line(&mut a, "needs nixos-system-2");
+    press(&mut a, KeyCode::Enter);
+    // Nothing marked yet.
+    a.move_to(row_of(&a, "glibc-2.40"));
+    press(&mut a, KeyCode::Char('W'));
+    assert!(said(&a).contains("mark one with d first"), "{}", said(&a));
+    assert!(!keys::bar(&a, 320).iter().any(|(k, _)| *k == "W"));
+    // The system marked, from the page that says what it needs... by its
+    // own row on the page of what needs it: glibc's why page lists roots.
+    press(&mut a, KeyCode::Char('w'));
+    let d = a.data.clone().unwrap();
+    let system = (a.level().rows.iter())
+        .position(|r| {
+            a.path_of(r)
+                .is_some_and(|p| d.snapshot.display_name(p) == "nixos-system-2")
+        })
+        .expect("glibc's why page lists the system that keeps it");
+    a.move_to(system);
+    press(&mut a, KeyCode::Char('d'));
+    assert!(a.is_picking());
+    // Back to what the system needs; W on firefox.
+    press(&mut a, KeyCode::Esc);
+    a.move_to(row_of(&a, "firefox-146.0"));
+    let bar = keys::bar(&a, 320);
+    assert!(
+        bar.iter()
+            .any(|(k, b)| *k == "W" && *b == "why it needs this"),
+        "{bar:?}"
+    );
+    assert!(
+        bar.iter().any(|(k, _)| *k == "d"),
+        "d stays in the bar: {bar:?}"
+    );
+    press(&mut a, KeyCode::Char('W'));
+    assert!(
+        matches!(&a.level().view, app::View::Why(b) if b.ends_with("-firefox-146.0")),
+        "{:?}",
+        a.level().view
+    );
+    assert!(
+        a.level()
+            .narrow
+            .from
+            .as_deref()
+            .is_some_and(|f| f.ends_with("-nixos-system-2"))
+    );
+    let s = render(&mut a, 120, 30);
+    assert!(s.contains("WHY system 2 NEEDS firefox-146.0"), "{s}");
+    assert!(s.contains("system 2 refers to it directly"), "{s}");
+    assert!(
+        !s.contains("directly or through other paths"),
+        "what keeps it is w's: {s}"
+    );
+    // `c`: Nix's same question from it, and the same answer from nix-trek.
+    press(&mut a, KeyCode::Char('c'));
+    let menu = a.command.as_ref().expect("the c menu");
+    let commands: Vec<String> = (menu.items.iter())
+        .filter_map(|i| i.shown.command.clone())
+        .collect();
+    let sys = d.snapshot.full_path(
+        d.snapshot
+            .lookup(a.level().narrow.from.as_deref().unwrap())
+            .unwrap(),
+    );
+    assert!(
+        commands
+            .iter()
+            .any(|c| c.contains("why-depends") && c.contains(&sys)),
+        "{commands:?}"
+    );
+    assert!(
+        commands.iter().any(|c| c.contains("--depends-on")),
+        "{commands:?}"
+    );
+    press(&mut a, KeyCode::Esc);
+    // `w` from here is the usual why page, mark or not.
+    press(&mut a, KeyCode::Char('w'));
+    assert!(a.level().narrow.from.is_none());
+    assert!(render(&mut a, 120, 30).contains("WHY IS"));
+    // Not needed: said so, in the command line's words; nothing opens.
+    typed_line(&mut a, "needs user-environment");
+    press(&mut a, KeyCode::Enter);
+    a.move_to(row_of(&a, "ripgrep-14.1.1"));
+    let before = (a.stack.len(), a.level().view.clone());
+    press(&mut a, KeyCode::Char('W'));
+    assert!(
+        said(&a).contains("doesn't depend on ripgrep-14.1.1"),
+        "{}",
+        said(&a)
+    );
+    assert_eq!((a.stack.len(), a.level().view.clone()), before);
+    assert!(a.is_picking(), "the mark stays");
+}
+
+/// The page `W` opens, from a generation marked on the generations page:
+/// called as the mark calls it; `w` on any step, the last included, is the
+/// usual why page; `a` counts every route from it; `W` on the marked one
+/// says there's nothing to ask.
+#[test]
+fn shift_w_from_a_generation_and_on_its_page() {
+    let mut a = app();
+    let said = |a: &App| a.toast.as_ref().map(|(s, _)| s.clone()).unwrap_or_default();
+    let d = a.data.clone().unwrap();
+    let row_of = |a: &App, name: &str| {
+        (a.level().rows.iter())
+            .position(|r| {
+                a.path_of(r)
+                    .is_some_and(|p| d.snapshot.display_name(p) == name)
+            })
+            .unwrap_or_else(|| panic!("no {name} row"))
+    };
+    press(&mut a, KeyCode::Char('3'));
+    let gen2 = (a.level().rows.iter())
+        .position(|r| matches!(r, app::Row::Gen(g) if a.history[g.profile].generations[g.index].number == 2))
+        .expect("generation 2");
+    a.move_to(gen2);
+    press(&mut a, KeyCode::Char('d'));
+    assert_eq!(a.marked_label().as_deref(), Some("system 2"));
+    typed_line(&mut a, "needs nixos-system-2");
+    press(&mut a, KeyCode::Enter);
+    // On the marked one: nothing to ask.
+    a.switch_tab(Tab::Generations);
+    a.move_to(gen2);
+    press(&mut a, KeyCode::Char('W'));
+    assert!(said(&a).contains("that's the marked one"), "{}", said(&a));
+    // From it to glibc, through firefox or not: the page, named as marked.
+    typed_line(&mut a, "needs firefox-146.0");
+    press(&mut a, KeyCode::Enter);
+    a.move_to(row_of(&a, "glibc-2.40"));
+    press(&mut a, KeyCode::Char('W'));
+    let s = render(&mut a, 120, 30);
+    assert!(s.contains("WHY system 2 NEEDS glibc-2.40"), "{s}");
+    assert!(s.contains("system 2 refers to it directly"), "{s}");
+    // `a`: every route, counted from it.
+    press(&mut a, KeyCode::Char('a'));
+    assert!(
+        said(&a).contains("every route from system 2"),
+        "{}",
+        said(&a)
+    );
+    assert!(render(&mut a, 120, 30).contains("routes from system 2"));
+    // `W` from a page showing every route keeps them on, as `w` does.
+    let held = (a.level().rows.iter())
+        .position(|r| matches!(r, app::Row::HeldBy(h) if d.snapshot.display_name(h.path) == "firefox-146.0"))
+        .expect("firefox holds glibc on a route");
+    a.move_to(held);
+    press(&mut a, KeyCode::Char('W'));
+    assert!(
+        a.level().narrow.from.is_some() && a.level().narrow.all,
+        "{:?}",
+        a.level().narrow
+    );
+    press(&mut a, KeyCode::Esc);
+    press(&mut a, KeyCode::Char('a'));
+    // `w` on the route's last step: the usual why page of it.
+    let last = (a.level().rows.iter()).rposition(|r| matches!(r, app::Row::Step(..)));
+    a.move_to(last.expect("a route"));
+    press(&mut a, KeyCode::Char('w'));
+    assert!(
+        a.level().narrow.from.is_none(),
+        "w opened the why page from the roots"
+    );
+    assert!(render(&mut a, 120, 30).contains("WHY IS glibc-2.40"));
+}
+
+/// The `:` line offers `--depends-on` after a whole name, then only what
+/// that path needs.
+#[test]
+fn colon_offers_depends_on_and_then_what_it_needs() {
+    let mut a = app();
+    typed_line(&mut a, "why nixos-system-2 ");
+    let s = a.suggestions();
+    assert_eq!(s.len(), 1, "{s:?}");
+    assert_eq!(s[0].text, "why nixos-system-2 --depends-on ");
+    press(&mut a, KeyCode::Tab);
+    let names: Vec<String> = a.suggestions().into_iter().map(|s| s.shown).collect();
+    assert!(names.iter().any(|n| n.starts_with("glibc")), "{names:?}");
+    assert!(
+        names.iter().any(|n| n.starts_with("firefox-146")),
+        "{names:?}"
+    );
+    // ripgrep is the user's, not the system's: not where it can lead.
+    assert!(!names.iter().any(|n| n.starts_with("ripgrep")), "{names:?}");
+    assert!(
+        !names.iter().any(|n| n.starts_with("nixos-system-2")),
+        "{names:?}"
+    );
+}
+
+/// The page from a path: `c` on its first step isn't Nix's question of a
+/// path and itself; `:why --depends-on ` still suggests names, not the
+/// flag again; and the help says how to reach the top and the bottom.
+#[test]
+fn the_page_from_a_path_asks_nothing_of_its_start() {
+    let mut a = app();
+    typed_line(&mut a, "why nixos-system-2 --depends-on firefox-146.0");
+    press(&mut a, KeyCode::Enter);
+    assert!(a.level().narrow.from.is_some());
+    let first = (a.level().rows.iter()).position(|r| matches!(r, app::Row::Step(..)));
+    a.move_to(first.expect("the route's start"));
+    press(&mut a, KeyCode::Char('c'));
+    let menu = a.command.as_ref().expect("the c menu");
+    let d = a.data.clone().unwrap();
+    let start = d.snapshot.full_path(
+        d.snapshot
+            .lookup(a.level().narrow.from.as_deref().unwrap())
+            .unwrap(),
+    );
+    let itself = format!("why-depends {start} {start}");
+    for i in &menu.items {
+        let c = i.shown.command.clone().unwrap_or_default();
+        assert!(!c.contains(&itself), "{c}");
+    }
+    press(&mut a, KeyCode::Esc);
+    // The flag first, then a space: names, not the flag twice.
+    let mut b = app();
+    typed_line(&mut b, "why --depends-on ");
+    let s = b.suggestions();
+    assert!(
+        !s.is_empty() && s.iter().all(|s| !s.shown.starts_with("--")),
+        "{s:?}"
+    );
+    // The help: the top and the bottom.
+    press(&mut a, KeyCode::Char('?'));
+    let s = render(&mut a, 120, 60);
+    assert!(s.contains("g G") && s.contains("top, bottom"), "{s}");
+}
+
+/// The page from a plain path: its start drawn as a path is, the help
+/// about this page, every route kept by `W` from a page showing them, and
+/// gone with its start when a reload finds it no longer in the store.
+#[test]
+fn the_page_from_a_path_starts_as_a_path_and_goes_with_it() {
+    let mut a = App::new_with(
+        trek_core::fixture::with_a_recipe(),
+        Theme::new(false, false),
+    );
+    a.rebuild_rows();
+    typed_line(&mut a, "why hello-share --depends-on hello-doc.patch");
+    press(&mut a, KeyCode::Enter);
+    assert!(a.level().narrow.from.is_some(), "{:?}", a.toast);
+    let s = render(&mut a, 120, 30);
+    assert!(
+        s.contains("  ● hello-share"),
+        "the start as a path is listed: {s}"
+    );
+    assert!(s.contains("hello-share needs it through hello-data"), "{s}");
+    press(&mut a, KeyCode::Char('?'));
+    let help = render(&mut a, 120, 40);
+    assert!(help.contains("this page: why it needs this"), "{help}");
+    assert!(!help.contains("The roots that keep this"), "{help}");
+    press(&mut a, KeyCode::Esc);
+    // Every route on: W from here keeps it on, as w does.
+    press(&mut a, KeyCode::Char('a'));
+    assert!(a.level().narrow.all);
+    let depth = a.stack.len();
+    // The line done: nothing more to suggest.
+    typed_line(&mut a, "why hello-share --depends-on hello-data ");
+    assert_eq!(a.suggestions(), vec![]);
+    press(&mut a, KeyCode::Esc);
+    // A reload whose store hasn't the start: the page goes, said why.
+    a.reload_with(trek_core::fixture::loaded());
+    assert!(a.stack.len() < depth, "the page went");
+    let said = a.toast.as_ref().map(|(s, _)| s.clone()).unwrap_or_default();
+    assert!(
+        said.contains("hello-share is no longer in the store"),
+        "{said}"
+    );
 }

@@ -273,16 +273,36 @@ impl App {
             // The word being typed: after `why systemd --depends-on `, what
             // it depends on, the rest kept.
             Takes::Path => {
+                let why = matches!(v.does, Does::Why);
+                // After a whole name and a space: the flag that asks why it
+                // needs something, where it goes.
+                let first = rest.trim();
+                if why
+                    && rest.ends_with(' ')
+                    && first.split_whitespace().count() == 1
+                    && !first.starts_with('-')
+                {
+                    return vec![Suggestion {
+                        text: format!("{} {first} --depends-on ", v.name),
+                        shown: "--depends-on …".into(),
+                        says: "why it needs something: the route from it".into(),
+                    }];
+                }
                 let (before, last) = match rest.rsplit_once(' ') {
-                    Some((b, l)) if matches!(v.does, Does::Why) && b.contains("--depends-on") => {
-                        (format!("{b} "), l)
-                    }
+                    Some((b, l)) if why && b.contains("--depends-on") => (format!("{b} "), l),
                     _ => (String::new(), rest),
                 };
-                if last.starts_with('-') {
+                // A name after the flag and a space: the line is whole.
+                let after = before.split_once("--depends-on").map(|(_, t)| t.trim());
+                if last.starts_with('-')
+                    || (last.is_empty() && after.is_some_and(|t| !t.is_empty()))
+                {
                     return vec![];
                 }
-                self.names_like(last)
+                // After the flag, only what the start needs: nothing else
+                // can be the answer.
+                let among = self.needed_by(&before);
+                self.names_like_among(last, among.as_deref())
                     .into_iter()
                     .map(|(name, says)| Suggestion {
                         text: format!("{} {before}{name}", v.name),
@@ -304,9 +324,26 @@ impl App {
         }
     }
 
+    /// What the path named before `--depends-on` in `before` needs, by
+    /// number: where the name after it can be. `None` when there's no
+    /// such path, or the start comes after the flag.
+    fn needed_by(&self, before: &str) -> Option<Vec<bool>> {
+        let d = self.data.as_ref()?;
+        let (start, _) = before.split_once("--depends-on")?;
+        let start = start.trim();
+        if start.is_empty() {
+            return None;
+        }
+        let Resolved::Found { path, .. } = trek_core::report::resolve(d, start) else {
+            return None;
+        };
+        Some(trek_core::report::needed_by(d, path))
+    }
+
     /// The store's names beginning `typed` (without hashes; a name several
     /// paths share once), live first, then the biggest, with their size.
-    fn names_like(&self, typed: &str) -> Vec<(String, String)> {
+    /// With `among`, only the paths it says (by number).
+    fn names_like_among(&self, typed: &str, among: Option<&[bool]>) -> Vec<(String, String)> {
         let Some(d) = &self.data else { return vec![] };
         let s = &d.snapshot;
         // Per key, over every path: no copy of a name unless it fits.
@@ -318,7 +355,8 @@ impl App {
             std::collections::HashMap::new();
         for i in 0..s.len() as u32 {
             let name = trek_core::store::name_of(s.base_name(i));
-            if !fits(name) || name.ends_with(".drv") {
+            let left_out = among.is_some_and(|a| !a[i as usize]);
+            if left_out || !fits(name) || name.ends_with(".drv") {
                 continue;
             }
             let live = d.analysis.mask[i as usize] != 0;
@@ -484,8 +522,8 @@ impl App {
         match v.does {
             Does::Why | Does::Needs | Does::Closure | Does::Build => {
                 // `why A --depends-on B`, as the command line takes it: B
-                // alone is from every root, the why page; from A, no page
-                // answers it.
+                // alone is from every root, the why page; from A, the why
+                // page from it, as `W` opens it.
                 let words: Vec<&str> = rest.split_whitespace().collect();
                 let flag = words
                     .iter()
@@ -511,14 +549,29 @@ impl App {
                         .filter(|(i, _)| *i < at || *i >= at + taken)
                         .map(|(_, w)| *w)
                         .collect();
+                    // From a path: the why page from it, as `W` opens it.
                     if !from.is_empty() {
-                        let from = from.join(" ");
-                        let q = trek_core::commands::quote;
-                        return self.toast(format!(
-                            "the why page is from every root; for why {from} needs {on}, in a terminal: nix-trek why {} --depends-on {}",
-                            q(&from),
-                            q(on)
-                        ));
+                        let Some(base) = self.resolve_for_prompt(&from.join(" ")) else {
+                            return;
+                        };
+                        let Some(d) = self.data.clone() else { return };
+                        let Some(a) = d.snapshot.lookup(&base) else {
+                            return;
+                        };
+                        // The name after it means what that needs.
+                        let b = match trek_core::report::resolve_needed_by(&d, on, a) {
+                            Resolved::Found { path, .. } => path,
+                            Resolved::Ambiguous(ids) => {
+                                return self.toast(format!(
+                                    "{} paths are called {on}: give its store path",
+                                    ids.len()
+                                ));
+                            }
+                            Resolved::NotFound => {
+                                return self.toast(format!("nothing in the store is called {on}"));
+                            }
+                        };
+                        return self.why_from(&d, a, b);
                     }
                     rest = on;
                 }

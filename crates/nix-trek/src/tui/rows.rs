@@ -196,6 +196,16 @@ pub(super) fn view_heading<'a>(
                 w,
             )
         }
+        View::Why(b) if app.level().narrow.from.is_some() => {
+            let a = app.level().narrow.from.as_deref().unwrap_or_default();
+            let (a, b) = super::lists::from_and_to(d, a, b);
+            // What the words leave, the end's name first (it's the page's),
+            // the start in what's left.
+            let room = w.saturating_sub("   WHY  NEEDS ".len() + 1).max(24);
+            let b = brief(&b, room / 2 + room / 4);
+            let a = brief(&a, room.saturating_sub(b.chars().count()).max(12));
+            heading_cols(t, &format!("WHY {a} NEEDS {b}"), &[], w)
+        }
         View::Why(b) => {
             let name = super::lists::subject(d, b);
             heading_cols(
@@ -1469,6 +1479,12 @@ fn step_row<'a>(cx: &RowCtx<'a>, p: &u32, from: &u32, depth: usize) -> Line<'a> 
                 &report::describe_holder(d, i),
                 w.saturating_sub(4 + 9 + 2 + 1),
             )),
+        ],
+        // Where a route from a path starts (`W`): at the top, under
+        // nothing, as a path is listed, its dot its state's.
+        None if depth == 0 => vec![
+            Span::styled("  ● ", state_style(t, a.mask[*p as usize])),
+            Span::raw(s.display_name(*p).to_string()),
         ],
         None => {
             let indent = " ".repeat(step_indent(depth, w));

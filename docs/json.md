@@ -322,7 +322,7 @@ and exits 0), its message saying when it's the other way round; `a` and
 {
   "schema": 1, "nix_trek_version": "0.1.0", "generated_at": 1796899696,
   "path": "/nix/store/5zq1…-zlib-1.3.2", "name": "zlib-1.3.2", "size_bytes": 147080,
-  "from": null,
+  "from": null, "through": null,
   "garbage": false,
   "who_asked": {"says": "NixOS brings it by itself", "origin": {"kind": "nixos", "module": "config/system-path"}},
   "nixpkgs": {"text": "Lossless data-compression library", "channel": "nixos-25.11", "match": "exact", "version": "1.3.2", "attr": "zlib"},
@@ -373,14 +373,21 @@ itself"), and `origin` as in `installed`. It knows what an earlier
 `installed --config` (or the app) read of your config; else only what
 profiles and NixOS say. `null` otherwise.
 
+`through`, with `--depends-on`, is the answer in words, as the text and
+the app put it first: "systemd-258.7 needs it through libssh2-1.11.1"
+(the step that refers to it), or "… refers to it directly"; `null`
+without it.
+
 `from`, with `--depends-on`, is the path the routes start from, as
 `shortest_route`'s steps are given (`path`, `name`, `size_bytes`), and
 the name it was asked by (`resolved_from`, `alternatives`, as for
-`path`); `null` without it:
+`path`), and `called`, what nix-trek calls it in its words (the heading,
+`through`, every route's `heading`): a generation as "system 7" ("system
+7–8" for two at one path), any other path by its name; `null` without it:
 
 ```json
 "from": {"path": "/nix/store/f99j…-systemd-258.7", "name": "systemd-258.7", "size_bytes": 72745536,
-         "resolved_from": "systemd", "alternatives": []}
+         "resolved_from": "systemd", "alternatives": [], "called": "systemd-258.7"}
 ```
 
 `nixpkgs` is what nixpkgs says the path is, from the list of nixpkgs
@@ -1091,25 +1098,25 @@ reading).
 `nix-trek why` piped: `path`, `name`, `size_bytes`, `garbage`, then
 `kept_by`, `held_directly_by` and `route_from` lines (a root: target,
 category, description, frees_alone_bytes, recipes_bytes, closure_bytes,
-recipes_paths, frees_nothing),
-after each `kept_by` its `kept_by_also` lines (target, category,
-description: the other roots at its target),
+recipes_paths, frees_nothing), after each `kept_by` its `kept_by_also`
+lines (target, category, description: the other roots at its target),
 `shortest_route` lines (path, name, size_bytes), `direct_users` lines
 (path, name, size_bytes, kept_by: the kinds, comma-separated), and
 `garbage_direct_users`; with `--all`, an `all_routes_note` line when
-there is one, an `all_routes.count` line, an
-`all_routes.count_capped` line, an `all_routes.ending` line each (path,
-name, size_bytes), and an `all_routes.held_by` line each (path, name,
-size_bytes, routes, within, root, kept_by: the kinds, comma-separated); a `who_asked` line when it's
+there is one, an `all_routes.count` line, an `all_routes.count_capped`
+line, an `all_routes.ending` line each (path, name, size_bytes), and an
+`all_routes.held_by` line each (path, name, size_bytes, routes, within,
+root, kept_by: the kinds, comma-separated); a `who_asked` line when it's
 known (says, then the origin's kind and fields); last, the layout the
 text has: `itself_heading` and `no_other_root` when there are, an
 `others` line (the indexes, comma-separated) when not empty, and
-`others_heading` and `running_heading` when there are; then a
-`nixpkgs` line (text, channel, match, version, attr) when there is one;
-then, with `--depends-on`, a `from` line (path, name, size_bytes,
-resolved_from) and a `from.alternatives` line each (path, name,
-size_bytes). With `--depends-on` the text shows the route alone, but the
-piped lines are still all of the document's, the layout ones included.
+`others_heading` and `running_heading` when there are; then a `nixpkgs`
+line (text, channel, match, version, attr) when there is one; then, with
+`--depends-on`, a `from` line (path, name, size_bytes, resolved_from,
+called), a `from.alternatives` line each (path, name, size_bytes) and a
+`through` line. With `--depends-on` the text shows the route alone, but
+the piped lines are still all of the document's, the layout ones
+included.
 
 `nix-trek impact` piped: `path`, `name`, `size_bytes`,
 `closure_bytes`, `closure_paths`, `came_from` (kind, cache) when it isn't

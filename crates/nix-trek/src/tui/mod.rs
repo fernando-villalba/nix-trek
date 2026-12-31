@@ -534,6 +534,7 @@ fn on_key(app: &mut App, k: KeyEvent) {
             app.switch_tab(tabs[(at + step) % n]);
         }
         KeyCode::Char('w') => app.open_why(),
+        KeyCode::Char('W') => app.open_why_from(),
         KeyCode::Char('f') => app.open_frees(),
         KeyCode::Char('a') => app.toggle_all(),
         KeyCode::Char('b') => app.open_build(),

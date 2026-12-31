@@ -22,6 +22,9 @@ pub struct Narrow {
     /// All there is, not the few: the why page's every route, not only
     /// the shortest (`a`); a search's every store path found, not a few.
     pub all: bool,
+    /// The why page from a path rather than from the roots (`W`): why that
+    /// path (its base name) needs the page's, as `why a --depends-on b`.
+    pub from: Option<String>,
 }
 
 impl Narrow {

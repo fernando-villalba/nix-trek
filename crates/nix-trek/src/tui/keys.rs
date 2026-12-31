@@ -120,6 +120,15 @@ pub fn page_keys(app: &App, width: u16, every: bool) -> Vec<Key> {
         app.can_open_why(),
         |a| !why_page && any_row(a, path),
     );
+    // While something is marked: why that needs the selection, `w` left
+    // as it is.
+    k.add(
+        "W",
+        Some("why it needs this"),
+        "why the one marked with d needs it: the route from it (why --depends-on)",
+        app.can_open_why_from(),
+        |a| a.is_picking() && any_row(a, path),
+    );
     let free_page = matches!(view, View::Frees(..));
     k.add(
         "f",
@@ -196,7 +205,10 @@ pub fn page_keys(app: &App, width: u16, every: bool) -> Vec<Key> {
         View::Why(_) if app.level().narrow.all => k.always(
             "a",
             Some("shortest route"),
-            "only the shortest route from a root",
+            match app.level().narrow.from {
+                Some(_) => "only the shortest route",
+                None => "only the shortest route from a root",
+            },
         ),
         View::Why(_) => k.always(
             "a",
@@ -347,14 +359,15 @@ pub fn bar(app: &App, width: u16) -> Vec<(&'static str, &'static str)> {
     let mut dropped = Vec::new();
     // Showing and hiding panels go first: what's on screen says they're
     // there. `u` after them: where it shows, it's how to get what the
-    // inspector offers. `d` matters most comparing generations, and once something
+    // inspector offers. `W` late: it shows only with something marked,
+    // when it's what the mark is for. `d` matters most comparing generations, and once something
     // is marked; on another page, comparing two paths makes room before
     // sorting and search.
     let marked = app.is_picking();
     let generations = app.level().view == View::Generations;
     let early = !generations && !marked;
     let order = [
-        "y", "b", "m", "i", "u", "d", "o", ":", "s", "w", "c", "/", "f", "a", "d",
+        "y", "b", "m", "i", "u", "d", "o", ":", "s", "w", "c", "/", "W", "f", "a", "d",
     ];
     for (i, drop) in order.into_iter().enumerate() {
         // `d` is in the list twice: early, or last.

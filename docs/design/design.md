@@ -446,12 +446,14 @@ other (`nix-trek why ripgrep` is the same question). A name is taken as
 the command line takes it; one several paths share opens the search on
 it to pick from, as the command line would refuse it. A box above the
 line suggests verbs, then the store's names (live, then biggest) or the
-system's generations; Tab takes one, Enter goes, esc or rubbing it all
-out closes it. In the search box and the filter `:` is a letter, and
-what's typed in the line never reaches the page (`q` there doesn't
-quit). A verb is known by its start (`:wh`), and `q`, `clean`, `search`,
-`status`, `paths` and `impact` by the words the command line or vim use.
-`ctrl-d` and `ctrl-u` move half a page, as in vim and `less`.
+system's generations; after `:why <name> `, `--depends-on …`, and after
+it only what that path needs, as nothing else can be the answer; Tab
+takes one, Enter goes, esc or rubbing it all out closes it. In the
+search box and the filter `:` is a letter, and what's typed in the line
+never reaches the page (`q` there doesn't quit). A verb is known by its
+start (`:wh`), and `q`, `clean`, `search`, `status`, `paths` and
+`impact` by the words the command line or vim use. `ctrl-d` and `ctrl-u`
+move half a page, as in vim and `less`.
 
 ### Principles
 
@@ -1670,6 +1672,8 @@ marked ("⇄ marked: nix-tree-0.7.0", "⇄ marked: system 7"; narrower, "⇄
 marked", and narrower still "⇄") on every page until it's compared or
 forgotten, its row has ⇄ where it's listed, and the bar's `d` says
 "compare" or "forget it" (never left out while something is marked).
+The mark is also where `W` starts: why the marked one needs the
+selection (below, "Why one path needs another").
 
 The page puts the older first (as it came into the store), its title
 "firefox 145.0 → 146.0", or the two hashes for two of one name. Only two
@@ -2137,9 +2141,24 @@ route alone: the question as its title, the chain from `a` as a
 staircase, `--all`'s every route counted from `a`, and `nix why-depends
 a b` to check it; what keeps `b` stays in the JSON and is `why b`'s to
 show. When `a` doesn't need `b` it fails, and says so when `b` needs `a`
-instead, with the question turned. The app's why page is from every
-root, so `:why a --depends-on b` gives the command to run in a terminal
-(`:why --depends-on b` is the why page).
+instead, with the question turned. Its first line, after the question,
+is the answer in words ("system 7 needs it through systemd-258.7", the
+step that refers to it), in the CLI, piped (`through`) and the app.
+
+**In the app it's `W`.** With a path or a generation marked (`d`), `W` on
+another opens the why page from the marked one: the answer, the route
+from it, `a` for every route, `c` for `nix why-depends a b` and the same
+answer as `nix-trek why a --depends-on b`. Not `w` while something is
+marked: the mark is not a mode (see "Comparing any two store paths"),
+and `w` stays the why page from the roots, so both can be asked with
+something marked, and a mark set long ago can't turn `w` into another
+question unseen. `W` is in the bar only while something is marked. A
+generation is named as the mark names it, "system 7". Not needed, it
+says so in the command line's words and opens nothing; on the marked one
+itself it says there's nothing to ask. `:why a --depends-on b` opens the
+same page (`:why --depends-on b` is the why page from the roots). A name after the
+flag that several of what `a` needs share asks for the store path rather
+than opening the search: the search would list paths `a` doesn't need.
 
 **A long answer goes through a pager.** On a terminal, text taller than
 the screen goes to `$PAGER`, else `less` with git's `LESS=FRX` (quit if

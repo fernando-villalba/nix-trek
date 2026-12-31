@@ -150,7 +150,8 @@ fn page(view: &View, nixos: bool) -> (&'static str, &'static str) {
             "why it's here",
             "The roots that keep this, the shortest way from one, and what uses it \
              directly. a: every route, what they all pass through, what holds that, and \
-             the routes through each (w on one goes up).",
+             the routes through each (w on one goes up). With something marked (d), W \
+             on a row asks why the marked one needs that row's path.",
         ),
         View::Needs(_) | View::NeedsAll(_) => ("what it needs", "What this needs in order to run."),
         View::Build(..) => (
@@ -720,6 +721,7 @@ fn all_keys(t: &Theme, nixos: bool) -> Topic {
         ("esc ←  h  ⌫", "back"),
         pages,
         ("w", "why this is here"),
+        ("W", "why the one marked with d needs this"),
         ("f", "what removing this root frees"),
         (
             "a",
@@ -912,13 +914,22 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
     let (topics, about_nix) = topics(&t, app.data.as_deref(), &app.history, &view, &rebuild);
     let nixos = app.data.as_ref().is_none_or(|d| d.system.nixos);
     let keys = super::keys::page_keys(app, area.width, true);
+    let from_a_path = app.level().narrow.from.is_some();
     let Some(h) = &mut app.help else { return };
     h.open.resize(topics.len(), false);
     h.selected = h.selected.min(topics.len().saturating_sub(1));
 
     let w = 76.min(area.width.saturating_sub(4));
     let inner = w.saturating_sub(4) as usize;
-    let (title, about) = page(&view, nixos);
+    let (title, about) = match (&view, from_a_path) {
+        // From a path (`W`): the route from it, not the roots.
+        (View::Why(_), true) => (
+            "why it needs this",
+            "Why the path at the top needs this one: the shortest route from it, and \
+             with a, every route. What keeps this is w's page.",
+        ),
+        _ => page(&view, nixos),
+    };
     // What nix-trek is, and that looking changes nothing: first, on every
     // page, for whoever opened help to find out.
     let mut lines: Vec<Line> = wrap(&intro(), inner).into_iter().map(Line::from).collect();
@@ -939,6 +950,11 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
         let indent = l.spans[0].content.width();
         wrap_line(l, inner, indent)
     }));
+    // Moving one row needs no saying; the top, the bottom and a page do,
+    // as nothing on screen shows them.
+    let far = key_line(&t, "g G", "top, bottom (home, end); PgUp PgDn a page");
+    let indent = far.spans[0].content.width();
+    lines.extend(wrap_line(far, inner, indent));
     h.spans.clear();
     for (i, topic) in topics.into_iter().enumerate() {
         // Each heading over its topics, where there are any.
@@ -1139,7 +1155,7 @@ mod tests {
             })
             .collect();
         let has = |k: &str| keys.iter().any(|s| s.split_whitespace().any(|w| w == k));
-        for k in "w f a d x b / o s c y i r q u e ? space".split(' ') {
+        for k in "w W f a d x b / o s c y i r q u e ? space".split(' ') {
             assert!(has(k), "{k}: {keys:?}");
         }
     }

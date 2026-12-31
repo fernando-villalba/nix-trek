@@ -47,6 +47,27 @@ pub(super) fn subject(d: &Loaded, base: &str) -> String {
     d.snapshot.display_name(id).to_string()
 }
 
+/// The two ends of a why page from a path (`W`), as its title names them:
+/// a root by whose it is, a path by its name; two of one name with the
+/// start of their hash, as the compare page has them.
+pub(super) fn from_and_to(d: &Loaded, from: &str, to: &str) -> (String, String) {
+    let s = &d.snapshot;
+    let (Some(a), Some(b)) = (s.lookup(from), s.lookup(to)) else {
+        return (from.to_string(), to.to_string());
+    };
+    let hashes = s.twin_hashes_among(&[a, b]);
+    // As every face calls the start ("system 7"); a path, with its hash
+    // when the other has its name.
+    let start = match hashes[0] {
+        Some(h) => trek_core::store::twin_label(s.display_name(a), Some(h)),
+        None => trek_core::report::start_called(d, a),
+    };
+    (
+        start,
+        trek_core::store::twin_label(s.display_name(b), hashes[1]),
+    )
+}
+
 /// The root of `kind` at path `t`: a frees page's, as two roots of two
 /// kinds can point at one path.
 pub(super) fn root_of_kind(d: &Loaded, t: u32, kind: Category) -> Option<usize> {
@@ -174,12 +195,12 @@ pub(super) fn rows_for(
 ) -> Listing {
     // Installed comes by name and opens biggest first: always sorted.
     if !n.active() && !matches!(view, View::Installed) {
-        return all_rows(d, ex, sh, &facts, view, (ROW_LIMIT, true), n.all);
+        return all_rows(d, ex, sh, &facts, view, (ROW_LIMIT, true), n);
     }
     // All of them: what is looked for may be among the ones left out. Only
     // a filter looks among the folded ones; sorting leaves them folded.
     let fold = n.filter.trim().is_empty();
-    let (rows, truncated) = all_rows(d, ex, sh, &facts, view, (ALL, fold), n.all);
+    let (rows, truncated) = all_rows(d, ex, sh, &facts, view, (ALL, fold), n);
     let rows = super::narrow::narrow(rows, d, sh, &facts, view, n);
     (rows, truncated)
 }
@@ -191,8 +212,9 @@ fn all_rows(
     facts: &Facts,
     view: &View,
     (limit, fold): (usize, bool),
-    every_route: bool,
+    n: &Narrow,
 ) -> Listing {
+    let every_route = n.all;
     match view {
         View::Home => home(facts),
         View::Installed => installed_rows(d, facts),
@@ -219,7 +241,10 @@ fn all_rows(
         View::Cleanup => (super::cleanup::rows(d, facts), None),
         View::Garbage => garbage(d, limit),
         View::Frees(base, kind) => frees(d, base, *kind, limit),
-        View::Why(base) => why(d, ex, facts, base, every_route),
+        View::Why(base) => match &n.from {
+            Some(from) => why_from(d, ex, facts, from, base, every_route),
+            None => why(d, ex, facts, base, every_route),
+        },
         View::Needs(base) => needs(d, ex, base, limit),
         View::Build(base, all) => building(d, ex, base, *all),
         View::NeedsAll(base) => needs_all(d, ex, base),
@@ -646,7 +671,7 @@ fn why(
             .then(|| trek_core::routes::all(&d.snapshot, w.route[0], p))
             .flatten();
         if let Some(r) = all.as_ref().filter(|r| r.count > 1) {
-            rows.extend(every_route_rows(&d.snapshot, r));
+            rows.extend(every_route_rows(&d.snapshot, r, "the root"));
         } else if w.route.len() > 1 {
             rows.push(Row::Note(String::new()));
             rows.push(Row::Section("shortest route from a root".into()));
@@ -673,6 +698,56 @@ fn why(
     let total = w.direct_users.len();
     rows.extend(w.direct_users.iter().take(ROW_LIMIT).map(|&u| Row::Path(u)));
     (rows, (total > ROW_LIMIT).then_some(total))
+}
+
+/// The why page from a path (`W`): the answer, what it is, and the
+/// shortest route from that path, or every route (`a`). What keeps it is
+/// the why page from the roots, `w`.
+fn why_from(
+    d: &Loaded,
+    ex: &mut Option<Explorer>,
+    facts: &Facts,
+    from: &str,
+    base: &str,
+    every_route: bool,
+) -> Listing {
+    let s = &d.snapshot;
+    let (Some(a), Some(p)) = (s.lookup(from), s.lookup(base)) else {
+        return empty(GONE);
+    };
+    let e = ex.get_or_insert_with(|| Explorer::new(s));
+    let Some(route) = e.route_between(s, a, p) else {
+        // The store changed under it.
+        let no = trek_core::report::NoRoute::NotNeeded { other_way: false };
+        return empty(&no.message(d, a, p));
+    };
+    // The answer, as every face words it (the title tells twins apart).
+    let start = trek_core::report::start_called(d, a);
+    let mut names: Vec<&str> = route.iter().map(|&v| s.display_name(v)).collect();
+    names[0] = &start;
+    let mut rows = vec![Row::Section(trek_core::report::through(&names))];
+    if let Some(n) = facts.described.and_then(|n| n.of(base)) {
+        rows.push(Row::Note(n.said()));
+    }
+    let all = every_route
+        .then(|| trek_core::routes::all(s, a, p))
+        .flatten()
+        .filter(|r| r.count > 1);
+    match all {
+        Some(r) => rows.extend(every_route_rows(s, &r, &start)),
+        None => {
+            rows.push(Row::Note(String::new()));
+            rows.push(Row::Section("shortest route".into()));
+            if every_route {
+                rows.push(Row::Note(trek_core::routes::ONLY_ROUTE.into()));
+            }
+            let steps = route.iter().enumerate();
+            // Each step from the start, which is where `nix why-depends`
+            // begins; the start itself, from nowhere.
+            rows.extend(steps.map(|(i, &v)| Row::Step(v, a, (i > 0).then_some(a), i)));
+        }
+    }
+    (rows, None)
 }
 
 fn needs(d: &Loaded, ex: &mut Option<Explorer>, base: &str, limit: usize) -> Listing {
@@ -745,8 +820,15 @@ fn needs_all(d: &Loaded, ex: &mut Option<Explorer>, base: &str) -> Listing {
 
 /// The why page's every route: how many, the end they share, and what
 /// holds its top, the most routes first. Going further up is `w` on one.
-fn every_route_rows(s: &trek_core::store::Snapshot, r: &trek_core::routes::AllRoutes) -> Vec<Row> {
-    let mut rows = vec![Row::Note(String::new()), Row::Section(r.heading(s))];
+fn every_route_rows(
+    s: &trek_core::store::Snapshot,
+    r: &trek_core::routes::AllRoutes,
+    start: &str,
+) -> Vec<Row> {
+    let mut rows = vec![
+        Row::Note(String::new()),
+        Row::Section(r.heading_from(s, start)),
+    ];
     // The root, how it's joined to the end every route shares, that end.
     rows.push(Row::Step(r.root, r.root, None, 0));
     rows.push(Row::Note(format!("  ⋮ {}", r.via())));

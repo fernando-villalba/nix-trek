@@ -2691,9 +2691,13 @@ pub fn why(d: &report::WhyDoc, p: &Painter, plain: bool) -> String {
         if let Some(f) = &d.from {
             let mut cols = path_cols(&f.path);
             cols.push(col(&f.resolution.resolved_from));
+            cols.push(f.called.clone());
             field(o, "from", &cols);
             for a in &f.resolution.alternatives {
                 field(o, "from.alternatives", &path_cols(a));
+            }
+            if let Some(t) = &d.through {
+                field(o, "through", &[t]);
             }
         }
         return std::mem::take(o);
@@ -2881,10 +2885,14 @@ fn why_from(d: &report::WhyDoc, f: &report::FromDoc, p: &Painter) -> String {
         "{}",
         p.paint(
             Token::Heading,
-            format!("WHY DOES {} DEPEND ON {}", f.path.name, d.name)
+            format!("WHY DOES {} DEPEND ON {}", f.called, d.name)
         )
     );
-    // Under the question: what b is, in nixpkgs' words.
+    // The answer, before the route it comes from.
+    if let Some(t) = &d.through {
+        let _ = writeln!(o, "{t}");
+    }
+    // Under it: what b is, in nixpkgs' words.
     if let Some(n) = &d.nixpkgs {
         let _ = writeln!(o, "{}", p.paint(Token::Muted, n.said()));
     }
@@ -3789,8 +3797,23 @@ mod tests {
             assert!(!text.contains(roots), "{text}");
         }
         let piped = why(&d, &p, true);
+        // Its columns: path, name, size, the name asked by, what it's called.
         let from = format!("from\t{}\t{na}\t", s.full_path(*a));
-        assert!(piped.lines().last().unwrap().starts_with(&from), "{piped}");
+        let last: Vec<&str> = piped.lines().rev().take(2).collect();
+        assert!(last[1].starts_with(&from), "{piped}");
+        let called = trek_core::report::start_called(&l, *a);
+        assert!(last[1].ends_with(&format!("\t{called}")), "{piped}");
+        // Then the answer, as the text has it first.
+        assert!(
+            last[0].starts_with(&format!("through\t{na} needs it through ")),
+            "{piped}"
+        );
+        assert!(
+            text.lines()
+                .nth(1)
+                .is_some_and(|l| l.starts_with(&format!("{na} needs it through "))),
+            "{text}"
+        );
         assert!(
             piped.contains(&format!("path\t{}", s.full_path(*b))),
             "{piped}"
@@ -3809,11 +3832,10 @@ mod tests {
             .unwrap()
             .with_all_routes(&l);
         let text = why(&d, &p, false);
-        let head = format!("FROM {}", s.display_name(*a).to_uppercase());
-        assert!(
-            text.lines().nth(2).is_some_and(|h| h.contains(&head)),
-            "{text}"
-        );
+        // The start as every face calls it ("system 1"), not its path's name.
+        let called = trek_core::report::start_called(&l, *a);
+        let head = format!("FROM {}", called.to_uppercase());
+        assert!(text.lines().any(|h| h.contains(&head)), "{text}");
         assert!(text.contains(" why-depends --all "), "{text}");
     }
 

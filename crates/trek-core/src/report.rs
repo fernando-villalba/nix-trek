@@ -906,6 +906,10 @@ pub struct WhyDoc {
     /// --depends-on B`: A, and `path` is B); the route and every route
     /// are then from it. `null` when they start from the roots.
     pub from: Option<FromDoc>,
+    /// With `--depends-on`, the answer in words, before the route: "systemd-
+    /// 258.7 needs it through libssh2-1.11.1", the step that refers to it,
+    /// or "… refers to it directly". `null` without it.
+    pub through: Option<String>,
     /// Nothing keeps it; gc would delete it.
     pub garbage: bool,
     /// Who asked for it, when it is one of the installed packages' paths
@@ -963,6 +967,10 @@ pub struct FromDoc {
     pub path: PathRef,
     #[serde(flatten)]
     pub resolution: Resolution,
+    /// What it's called where nix-trek says it: a generation as the app's
+    /// mark names it ("system 7", "system 7–8" for two at one path), any
+    /// other path by its name (`start_called`).
+    pub called: String,
 }
 
 /// `nix-trek needs <path>` and `nix-trek closure <path>`: what a path needs,
@@ -1190,6 +1198,7 @@ pub fn why_doc(
         name: l.snapshot.display_name(path).to_string(),
         size_bytes: l.snapshot.nar_size[path as usize],
         from: None,
+        through: None,
         nixpkgs: None,
         garbage: w.garbage,
         who_asked: who_asked(places, path),
@@ -1240,7 +1249,9 @@ impl NoRoute {
     pub fn message(self, l: &Loaded, from: u32, path: u32) -> String {
         let s = &l.snapshot;
         let quote = commands::quote;
-        let (a, b) = (s.display_name(from), s.display_name(path));
+        // The start as every face calls it ("system 2"); a path by its name.
+        let a = start_called(l, from);
+        let (a, b) = (a.as_str(), s.display_name(path));
         let (pa, pb) = (quote(&s.full_path(from)), quote(&s.full_path(path)));
         match self {
             NoRoute::SamePath => {
@@ -1271,20 +1282,22 @@ pub fn why_from_doc(
     places: &[crate::installed::Place],
 ) -> Result<WhyDoc, NoRoute> {
     let s = &l.snapshot;
-    if from == path {
-        return Err(NoRoute::SamePath);
+    if let Some(no) = no_route(l, e, from, path) {
+        return Err(no);
     }
-    let Some(route) = e.route_between(s, from, path) else {
-        let other_way = e.route_between(s, path, from).is_some();
-        return Err(NoRoute::NotNeeded { other_way });
-    };
+    let route = e.route_between(s, from, path).unwrap_or_default();
     let mut doc = why_doc(l, e, path, places);
+    let start = start_called(l, from);
     doc.from = Some(FromDoc {
         path: path_ref(l, from),
         resolution: asked,
+        called: start.clone(),
     });
     doc.route_from = None;
     doc.shortest_route = route.iter().map(|&v| path_ref(l, v)).collect();
+    let mut names: Vec<&str> = route.iter().map(|&v| s.display_name(v)).collect();
+    names[0] = &start;
+    doc.through = Some(through(&names));
     doc.commands = vec![commands::why_depends(
         &l.system,
         &s.full_path(from),
@@ -1292,6 +1305,56 @@ pub fn why_from_doc(
         commands::Start::Asked,
     )];
     Ok(doc)
+}
+
+/// Why `why from --depends-on path` has no route, if it hasn't: decided
+/// once for every face, and with no document made, for the app to ask
+/// before it opens the page.
+pub fn no_route(l: &Loaded, e: &mut Explorer, from: u32, path: u32) -> Option<NoRoute> {
+    let s = &l.snapshot;
+    if from == path {
+        return Some(NoRoute::SamePath);
+    }
+    e.route_between(s, from, path)
+        .is_none()
+        .then(|| NoRoute::NotNeeded {
+            other_way: e.route_between(s, path, from).is_some(),
+        })
+}
+
+/// What the start of `why a --depends-on b` is called, in every face: a
+/// generation by its profile and number, as the app's mark names it
+/// ("system 7"; "system 7–8" when two have one path), any other path by
+/// its name. A `result` at a path isn't what the path is called.
+pub fn start_called(l: &Loaded, path: u32) -> String {
+    if let Some(i) = root_at(l, path) {
+        let best = best_root(l, i);
+        if let Some((who, n)) = generation_of(&best.kind) {
+            let profile = crate::roots::profile_of(&best.link).map_or(who.clone(), str::to_string);
+            let all: Vec<u32> = (generations_held(l, i).into_iter())
+                .filter(|(p, _, _)| *p == profile)
+                .map(|(_, _, n)| n)
+                .collect();
+            return match all.len() > 1 {
+                true => format!("{who} {}", runs(all)),
+                false => format!("{who} {n}"),
+            };
+        }
+    }
+    l.snapshot.display_name(path).to_string()
+}
+
+/// A route from one path to another in words, the answer before it:
+/// "systemd-258.7 needs it through libssh2-1.11.1", the step that refers
+/// to it, or "systemd-258.7 refers to it directly". `route`: its steps'
+/// names, both ends included.
+pub fn through(route: &[&str]) -> String {
+    match route {
+        [a, _] => format!("{a} refers to it directly"),
+        [a, .., by, _] => format!("{a} needs it through {by}"),
+        [a, ..] => format!("{a} is it"),
+        [] => String::new(),
+    }
 }
 
 /// Every route from a root to a path (`routes::all`), its paths named.
@@ -1338,7 +1401,7 @@ impl WhyDoc {
         let from = self.shortest_route.first().and_then(|r| s.lookup(&r.path));
         let to = s.lookup(&self.path);
         let start = match &self.from {
-            Some(f) => f.path.name.clone(),
+            Some(f) => f.called.clone(),
             None => "the root".to_string(),
         };
         self.all_routes = from
@@ -1557,16 +1620,21 @@ pub fn resolve(l: &Loaded, query: &str) -> Resolved {
 /// that's installed. A name nothing it needs has is resolved as anywhere,
 /// so the answer can say it isn't needed.
 pub fn resolve_needed_by(l: &Loaded, query: &str, from: u32) -> Resolved {
-    let s = &l.snapshot;
-    let mut needed = vec![false; s.len()];
-    crate::graph::Marks::new(s.len()).reach(&s.refs, &[from], |v| needed[v as usize] = true);
-    // Never `from` itself, which it can't need: two outputs of one name
-    // (nix and nix) are the other one.
-    needed[from as usize] = false;
-    match resolve_among(l, query, Some(&needed)) {
+    match resolve_among(l, query, Some(&needed_by(l, from))) {
         Resolved::NotFound => resolve(l, query),
         r => r,
     }
+}
+
+/// What `from` needs at any depth, by path number: where the name after
+/// `--depends-on` can be. Never `from` itself, which it can't need: two
+/// outputs of one name (nix and nix) are the other one.
+pub fn needed_by(l: &Loaded, from: u32) -> Vec<bool> {
+    let s = &l.snapshot;
+    let mut needed = vec![false; s.len()];
+    crate::graph::Marks::new(s.len()).reach(&s.refs, &[from], |v| needed[v as usize] = true);
+    needed[from as usize] = false;
+    needed
 }
 
 /// `among`: only these paths can be what a name means.
@@ -2295,6 +2363,78 @@ mod shared_tests {
         assert_eq!(
             d.from.unwrap().resolution.resolved_from.as_deref(),
             Some("hello")
+        );
+    }
+
+    /// A generation is called as the app's mark calls it, in every face;
+    /// two at one path by both numbers; a `result` at a path isn't its name.
+    #[test]
+    fn a_routes_start_is_called_as_the_mark_calls_it() {
+        let name = |l: &Loaded, n: &str| {
+            let s = &l.snapshot;
+            let v = (0..s.len() as u32)
+                .find(|&v| s.display_name(v) == n)
+                .unwrap();
+            start_called(l, v)
+        };
+        let l = crate::fixture::loaded();
+        assert_eq!(name(&l, "nixos-system-2"), "system 2");
+        assert_eq!(name(&l, "glibc-2.40"), "glibc-2.40");
+        let twins = crate::fixture::with_twins();
+        let both = name(&twins, "nixos-system-1");
+        assert!(
+            both.starts_with("system 0") && both.ends_with('1'),
+            "{both}"
+        );
+        let result = crate::fixture::with_firefox_kept_by_a_result();
+        assert_eq!(name(&result, "firefox-146.0"), "firefox-146.0");
+        // In the document, its answer and its every-route heading.
+        let s = &l.snapshot;
+        let id = |n: &str| {
+            (0..s.len() as u32)
+                .find(|&v| s.display_name(v) == n)
+                .unwrap()
+        };
+        let mut e = Explorer::new(s);
+        let asked = (id("nixos-system-2"), Resolution::default());
+        let d = why_from_doc(&l, &mut e, asked, id("glibc-2.40"), &[]).unwrap();
+        assert_eq!(d.from.as_ref().unwrap().called, "system 2");
+        assert_eq!(d.through.as_deref(), Some("system 2 refers to it directly"));
+        let d = d.with_all_routes(&l);
+        let a = d.all_routes.unwrap();
+        assert!(a.heading.contains("from system 2"), "{}", a.heading);
+        // And where there's no route, the message calls it so too.
+        let no = NoRoute::NotNeeded { other_way: false };
+        let said = no.message(&l, id("nixos-system-2"), id("ripgrep-14.1.1"));
+        assert!(
+            said.starts_with("system 2 doesn't depend on ripgrep-14.1.1"),
+            "{said}"
+        );
+    }
+
+    #[test]
+    fn a_route_is_said_by_the_step_that_refers_to_it() {
+        assert_eq!(through(&["git", "python3"]), "git refers to it directly");
+        assert_eq!(
+            through(&["system 7", "systemd", "libssh2", "openssl"]),
+            "system 7 needs it through libssh2"
+        );
+        let l = crate::fixture::with_a_recipe();
+        let s = &l.snapshot;
+        let at = |c: char, n: &str| {
+            s.lookup(&format!("{}-{n}", c.to_string().repeat(32)))
+                .unwrap()
+        };
+        let mut e = Explorer::new(s);
+        let asked = (at('h', "hello-2.12"), Resolution::default());
+        let d = why_from_doc(&l, &mut e, asked, at('q', "hello-doc.patch"), &[]).unwrap();
+        assert_eq!(
+            d.through.as_deref(),
+            Some("hello-2.12 needs it through hello-data")
+        );
+        assert_eq!(
+            why_doc(&l, &mut e, at('q', "hello-doc.patch"), &[]).through,
+            None
         );
     }
 
@@ -3628,6 +3768,7 @@ mod contract {
             "alternatives",
             "size_bytes",
             "from",
+            "through",
             "garbage",
             "who_asked",
             "kept_by",
@@ -3660,6 +3801,7 @@ mod contract {
                 "size_bytes",
                 "resolved_from",
                 "alternatives",
+                "called",
             ],
         );
     }

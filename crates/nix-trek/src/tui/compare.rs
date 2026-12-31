@@ -107,6 +107,11 @@ impl App {
         d.snapshot.lookup(self.picking_path.as_deref()?)
     }
 
+    /// The store path of what's marked: a generation's system, or the path.
+    pub fn marked_path(&self) -> Option<u32> {
+        self.marked_side().map(Side::path)
+    }
+
     /// What's marked, named for the bottom line: "nix-tree-0.7.0",
     /// "system 7".
     pub fn marked_label(&self) -> Option<String> {

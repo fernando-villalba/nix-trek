@@ -45,7 +45,11 @@ pub(super) fn shown_for(app: &App) -> Option<Shown> {
             &d.system,
             &d.snapshot.full_path(*from),
             &d.snapshot.full_path(*p),
-            start(from == root),
+            // From a path (`W`), the start is the one asked about.
+            match app.level().narrow.from {
+                Some(_) => commands::Start::Asked,
+                None => start(from == root),
+            },
         ),
         Some(Row::Recipe(p, _)) => commands::show_recipe(&d.system, &d.snapshot.full_path(*p)),
         // Any other row about a path (a package, a step, a change): what
@@ -131,8 +135,9 @@ pub(super) fn page_shown(
     d: &Loaded,
     view: &View,
     route: Option<(u32, bool)>,
-    all: bool,
+    narrow: &super::narrow::Narrow,
 ) -> Option<Shown> {
+    let all = narrow.all;
     let s = &d.snapshot;
     let path = |b: &str| s.lookup(b).map(|p| s.full_path(p));
     Some(match view {
@@ -159,6 +164,14 @@ pub(super) fn page_shown(
             return None;
         }
         View::Frees(..) => return None,
+        // From a path (`W`): Nix's same question, from it.
+        View::Why(b) if narrow.from.is_some() => {
+            let a = path(narrow.from.as_deref()?)?;
+            match all {
+                true => commands::why_depends_all(&d.system, &a, &path(b)?, commands::Start::Asked),
+                false => commands::why_depends(&d.system, &a, &path(b)?, commands::Start::Asked),
+            }
+        }
         View::Why(b) => match route {
             // Every route shown (`a`): Nix's own --all, from the same root.
             Some((r, true)) if all => commands::why_depends_all(
@@ -340,7 +353,7 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
             "page",
             commands::generations(sys, &p.path, kind),
         );
-    } else if let Some(page) = page_shown(d, &view, page_route, app.level().narrow.all) {
+    } else if let Some(page) = page_shown(d, &view, page_route, &app.level().narrow) {
         add("for this page", "page", page);
     }
     // Comparing two: how to go to either, unless it's the one in use.
@@ -490,7 +503,16 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
                 "What it needs: each direct dependency with what it \"adds\" and its size \"with deps\".",
             )
         }),
-        View::Why(_) => page_path.map(|p| why(p, "Why it's here")),
+        View::Why(_) => match (&app.level().narrow.from, page_path) {
+            (Some(a), Some(p)) => s.lookup(a).map(|a| {
+                let every = if every_route { "--all " } else { "" };
+                script(
+                    format!("why {every}{} --depends-on {}", s.full_path(a), s.full_path(p)),
+                    "Why the one it starts from needs it: the route from it.",
+                )
+            }),
+            _ => page_path.map(|p| why(p, "Why it's here")),
+        },
         View::Frees(..) => page_path.map(|p| {
             script(
                 format!("impact {}", s.full_path(p)),

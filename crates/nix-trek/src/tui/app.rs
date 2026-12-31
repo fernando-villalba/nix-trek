@@ -1350,9 +1350,11 @@ impl App {
                     let root = super::lists::root_of_kind(d, t, *kind).is_some();
                     (!root).then(|| format!("{} isn't a root any more", name(b)))
                 }),
-                View::Why(b) | View::Needs(b) | View::NeedsAll(b) | View::Build(b, _) => {
-                    gone_from_store(b)
-                }
+                // A why page from a path (`W`) is gone with either end.
+                View::Why(b) => (lvl.narrow.from.as_deref())
+                    .and_then(gone_from_store)
+                    .or_else(|| gone_from_store(b)),
+                View::Needs(b) | View::NeedsAll(b) | View::Build(b, _) => gone_from_store(b),
                 View::Diff(old, new) => gone_from_store(old).or_else(|| gone_from_store(new)),
                 View::Compare(path, old, new) if self.compared_for(&lvl.view).is_none() => {
                     let p = self.history.iter().find(|p| p.path == *path);
@@ -1749,7 +1751,8 @@ impl App {
             return self.toast(self.no_path(hint));
         };
         let view = View::Why(d.snapshot.base_name(p).to_string());
-        if self.level().view == view {
+        // From a path (`W`), the why page of the same path is another.
+        if self.level().view == view && self.level().narrow.from.is_none() {
             return;
         }
         // From every route, the next why shows every route too: going up a
@@ -1762,6 +1765,49 @@ impl App {
                 ..Narrow::default()
             },
         );
+    }
+
+    /// `W`: why what's marked with `d` needs the selected path, as `why a
+    /// --depends-on b`: the why page from it, not from the roots. `w` stays
+    /// as ever, so both can be asked with something marked.
+    pub fn open_why_from(&mut self) {
+        let Some(d) = self.data.clone() else { return };
+        let Some(a) = self.marked_path() else {
+            return self.toast(
+                "W asks why what d marked needs the selection: mark one with d first".into(),
+            );
+        };
+        let Some(b) = self.selected_path() else {
+            let hint = "select a path to ask why the marked one needs it";
+            return self.toast(self.no_path(hint));
+        };
+        if a == b {
+            return self
+                .toast("that's the marked one: W on another path asks why it needs that".into());
+        }
+        self.why_from(&d, a, b);
+    }
+
+    /// The why page of `b` from `a`, or what to say when there's none.
+    pub fn why_from(&mut self, d: &Loaded, a: u32, b: u32) {
+        let s = &d.snapshot;
+        let mut e = Explorer::new(s);
+        if let Some(no) = trek_core::report::no_route(d, &mut e, a, b) {
+            return self.toast(no.message(d, a, b));
+        }
+        let view = View::Why(s.base_name(b).to_string());
+        // From a why page showing every route, so does this one, as `w`
+        // keeps it.
+        let all = matches!(self.level().view, View::Why(_)) && self.level().narrow.all;
+        let narrow = Narrow {
+            from: Some(s.base_name(a).to_string()),
+            all,
+            ..Narrow::default()
+        };
+        if self.level().view == view && self.level().narrow == narrow {
+            return;
+        }
+        self.push_with(view, narrow);
     }
 
     /// The root target `f` would show what removing frees: a selected root,
@@ -1807,7 +1853,18 @@ impl App {
         let (Some(d), Some(p)) = (&self.data, self.selected_path()) else {
             return false;
         };
-        self.level().view != View::Why(d.snapshot.base_name(p).to_string())
+        // From a path (`W`), the usual why page of the same path is another.
+        self.level().narrow.from.is_some()
+            || self.level().view != View::Why(d.snapshot.base_name(p).to_string())
+    }
+
+    /// `W` has something to ask: something marked, and another path
+    /// selected.
+    pub fn can_open_why_from(&self) -> bool {
+        let (Some(a), Some(b)) = (self.marked_path(), self.selected_path()) else {
+            return false;
+        };
+        a != b
     }
 
     /// `f` has somewhere to go: not the page on screen.
@@ -1861,6 +1918,11 @@ impl App {
             // Every route, or the shortest: the same page.
             View::Why(_) => {
                 let all = !self.level().narrow.all;
+                // From a path (`W`, or the `:` line), named as the page
+                // names it: there may be no mark.
+                let from = (self.level().narrow.from.as_deref())
+                    .and_then(|f| d.snapshot.lookup(f))
+                    .map(|f| trek_core::report::start_called(d, f));
                 if let Some(l) = self.stack.last_mut() {
                     l.narrow.all = all;
                 }
@@ -1878,9 +1940,10 @@ impl App {
                 if let Some(i) = if keep { Some(at) } else { route } {
                     self.move_to(i);
                 }
-                return self.toast(match all {
-                    true => "every route from the root".into(),
-                    false => "the shortest route".into(),
+                return self.toast(match (all, from) {
+                    (true, None) => "every route from the root".into(),
+                    (true, Some(f)) => format!("every route from {f}"),
+                    (false, _) => "the shortest route".into(),
                 });
             }
             _ => {
@@ -2141,7 +2204,18 @@ impl App {
                     };
                     format!("{} frees", trek_core::format::brief(&name, 36))
                 }
-                View::Why(b) => format!("why {}", short(d, b)),
+                View::Why(b) => match &l.narrow.from {
+                    Some(a) => {
+                        let start = d.and_then(|d| {
+                            let v = d.snapshot.lookup(a)?;
+                            Some(trek_core::report::start_called(d, v))
+                        });
+                        let start =
+                            start.map_or_else(|| short(d, a), |s| trek_core::format::brief(&s, 36));
+                        format!("why {start} needs {}", short(d, b))
+                    }
+                    None => format!("why {}", short(d, b)),
+                },
                 View::Needs(b) => format!("{} needs", short(d, b)),
                 View::NeedsAll(b) => format!("all {} needs", short(d, b)),
                 View::Build(b, _) => format!("building {}", short(d, b)),

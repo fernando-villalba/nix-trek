@@ -22,6 +22,7 @@ On any page:
 |---|---|
 | ⏎ | open: what the selection needs, one level down |
 | `w` | why is it here |
+| `W` | with something marked (`d`), why that needs this: the route from it |
 | `f` | what removing this root would free |
 | `d` | compare: `d` on a generation or store path, then `d` on another, on any page |
 | `x` | clean up |
