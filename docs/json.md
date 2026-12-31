@@ -22,7 +22,7 @@ the header alone: `{"schema": 1, "nix_trek_version": "0.1.0",
   order: `schema` first, and in `error`, `kind` and `message` before any
   fields a kind adds (such as `ambiguous`'s `candidates`). Kinds:
   `usage`, `load`, `roots_unavailable`, `not_found`, `ambiguous`,
-  `no_recipe`, `no_config`, `config`, `check` and `preview` (looking for an update),
+  `not_a_dependency`, `no_recipe`, `no_config`, `config`, `check` and `preview` (looking for an update),
   `download`, `other_store` (`cleanup` of a database that isn't the one of the
   store Nix uses, such as a copy given with `--db`).
 - **No confident wrong answers.** If the GC roots can't be read, `roots`,
@@ -296,16 +296,33 @@ ones and then the biggest first; the `message` shows the first ten:
   "candidates": ["/nix/store/…-zlib-1.3.1", "/nix/store/…-zlib-1.3.1"]}}
 ```
 
-## `nix-trek why <path|name> [--all] --json`
+## `nix-trek why <path|name> [--all] --json`, `nix-trek why <a> --depends-on <b> [--all] --json`
 
 Why a path is on the system: who asked for it, every root that keeps it, the shortest route
 from one of them, and what uses it directly. With `--all`, every route from
 that root too (`all_routes`): what every route passes through, and what holds that.
 
+With `--depends-on`, why one path needs another, as `nix why-depends a b`
+asks: the document is about `b` (`path`), and `from` is `a`, where its
+routes start. `shortest_route` is then the chain of references from `a`
+to `b` and `route_from` is `null`, as no root starts it; `all_routes`
+(with `--all`) counts the routes from `a`, its `heading` naming it ("all
+3 routes from systemd-258.7 pass through …"); `commands` is Nix's same
+question, `nix why-depends a b` (`--all` with it). What keeps `b`
+(`kept_by` and the layout fields) is as without it. A name `b` means
+one of the paths `a` needs (of two versions, the one it uses), so
+`resolved_from` and `alternatives` are of those; a name nothing `a` needs
+has is looked for anywhere. `--depends-on b`
+with no `a` is `why b`, `from` `null`. When `a` doesn't need `b` at any
+depth, it fails with `not_a_dependency` (exit code 1; Nix's own says so
+and exits 0), its message saying when it's the other way round; `a` and
+`b` the same path is a `usage` error.
+
 ```json
 {
   "schema": 1, "nix_trek_version": "0.1.0", "generated_at": 1796899696,
   "path": "/nix/store/5zq1…-zlib-1.3.2", "name": "zlib-1.3.2", "size_bytes": 147080,
+  "from": null,
   "garbage": false,
   "who_asked": {"says": "NixOS brings it by itself", "origin": {"kind": "nixos", "module": "config/system-path"}},
   "nixpkgs": {"text": "Lossless data-compression library", "channel": "nixos-25.11", "match": "exact", "version": "1.3.2", "attr": "zlib"},
@@ -356,6 +373,16 @@ itself"), and `origin` as in `installed`. It knows what an earlier
 `installed --config` (or the app) read of your config; else only what
 profiles and NixOS say. `null` otherwise.
 
+`from`, with `--depends-on`, is the path the routes start from, as
+`shortest_route`'s steps are given (`path`, `name`, `size_bytes`), and
+the name it was asked by (`resolved_from`, `alternatives`, as for
+`path`); `null` without it:
+
+```json
+"from": {"path": "/nix/store/f99j…-systemd-258.7", "name": "systemd-258.7", "size_bytes": 72745536,
+         "resolved_from": "systemd", "alternatives": []}
+```
+
 `nixpkgs` is what nixpkgs says the path is, from the list of nixpkgs
 once it's been downloaded (by the first search, the app's `u`, or
 `nix-trek find --update`; nothing else downloads it); absent without the list, or when nothing in it matches. `text`
@@ -399,11 +426,11 @@ lead here: it's kept through its recipe"; otherwise it is `null`. Like
 
 | Field | Meaning |
 |---|---|
-| `count` | how many routes there are from the root (`shortest_route`'s first step) to the path. glibc in a system has billions |
+| `count` | how many routes there are from the root (`shortest_route`'s first step; with `--depends-on`, `from`) to the path. glibc in a system has billions |
 | `count_capped` | there are at least `count` (2^64-1) routes: more than can be counted |
 | `heading`, `via`, `held_heading` | the words nix-trek shows: the heading, what joins the root to `ending`, and the heading of `held_by` |
 | `ending` | the end every route shares: from where routes stop differing down to the path. Just the path when they have no step in common |
-| `held_by` | the paths that refer to `ending`'s first step on a route, the most routes first: every route comes through one of them, so their `routes` add up to `count` (unless capped). Going further up is `nix-trek why --all` on one's `path`. `routes_words`: "3 routes", or "at least …" when capped. Beside another of the same name, `within` names what holds this one (when that tells them apart), else `twin_hash` is the start of its hash. `root`: whose root it is, when a root points at it. `kept_by`: the kinds of root that keep it, as a direct user's (empty when garbage) |
+| `held_by` | the paths that refer to `ending`'s first step on a route, the most routes first: every route comes through one of them, so their `routes` add up to `count` (unless capped). Going further up is `nix-trek why --all` on one's `path` (with `--depends-on`, `nix-trek why <from> --depends-on <its path> --all`). `routes_words`: "3 routes", or "at least …" when capped. Beside another of the same name, `within` names what holds this one (when that tells them apart), else `twin_hash` is the start of its hash. `root`: whose root it is, when a root points at it. `kept_by`: the kinds of root that keep it, as a direct user's (empty when garbage) |
 
 ## `nix-trek needs <path|name> --json`, `nix-trek closure <path|name> --json`
 
@@ -1077,7 +1104,11 @@ known (says, then the origin's kind and fields); last, the layout the
 text has: `itself_heading` and `no_other_root` when there are, an
 `others` line (the indexes, comma-separated) when not empty, and
 `others_heading` and `running_heading` when there are; then a
-`nixpkgs` line (text, channel, match, version, attr) when there is one.
+`nixpkgs` line (text, channel, match, version, attr) when there is one;
+then, with `--depends-on`, a `from` line (path, name, size_bytes,
+resolved_from) and a `from.alternatives` line each (path, name,
+size_bytes). With `--depends-on` the text shows the route alone, but the
+piped lines are still all of the document's, the layout ones included.
 
 `nix-trek impact` piped: `path`, `name`, `size_bytes`,
 `closure_bytes`, `closure_paths`, `came_from` (kind, cache) when it isn't

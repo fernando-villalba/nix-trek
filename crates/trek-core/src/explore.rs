@@ -247,6 +247,35 @@ impl Explorer {
         }
     }
 
+    /// The shortest chain of references from `from` down to `to`, both ends
+    /// included, as `nix why-depends from to` follows them; `None` when
+    /// `from` doesn't need `to` at any depth. References only, not gc's
+    /// graph: the question is what one path needs, not what keeps it.
+    pub fn route_between(&mut self, snap: &Snapshot, from: u32, to: u32) -> Option<Vec<u32>> {
+        let mut parent = vec![NONE; snap.len()];
+        parent[from as usize] = from;
+        let mut queue = std::collections::VecDeque::from([from]);
+        while let Some(v) = queue.pop_front() {
+            if v == to {
+                let mut route = vec![to];
+                let mut at = to;
+                while at != from {
+                    at = parent[at as usize];
+                    route.push(at);
+                }
+                route.reverse();
+                return Some(route);
+            }
+            for &w in snap.refs.succ(v) {
+                if parent[w as usize] == NONE {
+                    parent[w as usize] = v;
+                    queue.push_back(w);
+                }
+            }
+        }
+        None
+    }
+
     /// `Why::depends_from` for `route`.
     fn depends_from(&mut self, snap: &Snapshot, route: &[u32]) -> Vec<Option<u32>> {
         let Some(&start) = route.first() else {
@@ -573,6 +602,61 @@ mod tests {
         // References all the way.
         let w = e.why(s, a, &current, id(s, "hello-data"));
         assert_eq!(w.depends_from, [None, Some(hello), Some(hello)]);
+    }
+
+    #[test]
+    fn a_route_between_two_paths_is_the_shortest_over_references() {
+        for seed in 0..100 {
+            let s = random_store(seed, 25);
+            let mut e = Explorer::new(&s);
+            for from in 0..s.len() as u32 {
+                // How far each path is from `from`, step by step.
+                let mut far = vec![usize::MAX; s.len()];
+                far[from as usize] = 0;
+                let mut at = vec![from];
+                while !at.is_empty() {
+                    let mut next = vec![];
+                    for &v in &at {
+                        for &w in s.refs.succ(v) {
+                            if far[w as usize] == usize::MAX {
+                                far[w as usize] = far[v as usize] + 1;
+                                next.push(w);
+                            }
+                        }
+                    }
+                    at = next;
+                }
+                for to in 0..s.len() as u32 {
+                    match e.route_between(&s, from, to) {
+                        None => assert_eq!(far[to as usize], usize::MAX, "{from} → {to}"),
+                        Some(r) => {
+                            assert_eq!((r[0], *r.last().unwrap()), (from, to));
+                            assert_eq!(r.len() - 1, far[to as usize], "{from} → {to}");
+                            for pair in r.windows(2) {
+                                assert!(s.refs.succ(pair[0]).contains(&pair[1]));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_route_between_two_paths_follows_references_not_recipes() {
+        let l = fixture::with_a_recipe();
+        let s = &l.snapshot;
+        let mut e = Explorer::new(s);
+        let hello = id(s, "hello-2.12");
+        // gc keeps the patch for hello's recipe, but hello doesn't need it.
+        assert_eq!(e.route_between(s, hello, id(s, "hello-fix.patch")), None);
+        let (share, data) = (id(s, "hello-share"), id(s, "hello-data"));
+        assert_eq!(
+            e.route_between(s, hello, id(s, "hello-doc.patch")),
+            Some(vec![hello, share, data, id(s, "hello-doc.patch")])
+        );
+        // Nothing needs what it's made from.
+        assert_eq!(e.route_between(s, data, hello), None);
     }
 
     #[test]

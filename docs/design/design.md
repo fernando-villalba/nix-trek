@@ -2107,6 +2107,8 @@ nix-trek paths [--garbage] [--top <n>]
                                  every store path, or the garbage, biggest first, and what keeps it
 nix-trek why <path|name>         who asked for it, every root that keeps it, the shortest route from one, its users
                                  (--all: every route, as `a` on the why page shows)
+nix-trek why <a> --depends-on <b> [--all]
+                                 why a needs b: the chain of references from a to b
 nix-trek needs <x> [--build | --dot [--top <n> | --bigger-than <size> | --all] [--no-key]]
                                  what it needs directly to run (or build); or drawn, with
                                  what its dependencies share
@@ -2115,6 +2117,29 @@ nix-trek impact <path|name>      what keeps it, and what removing that frees
 nix-trek config                  what each file of your NixOS config sets
 nix-trek settings                nix-trek's own settings, and where each came from
 ```
+
+**Why one path needs another (`why a --depends-on b`).** `nix
+why-depends a b` asks it with two bare words, and which is which has to
+be remembered; `nix-trek why systemd --depends-on openssl` reads as the
+question ("why does systemd depend on openssl?"). The answer is about
+`b`, as `why b` is, and the other word (before the flag, or after its
+value) is only where its routes start, every root when there is none;
+a name `b` means what `a` needs (of two openssl, the one `a` uses; glibc's
+library, not the `-bin` that's installed): `why --depends-on b` is `why b`,
+which stays the short way to ask (`--from a` read worse, and dropping
+`why b` would break what 0.1.0 has). It follows references only, as
+Nix does: the question is what `a` needs, not what keeps `b` (gc's graph,
+which the plain why follows, also counts recipes). The route is the
+shortest; the chain `nix why-depends` picks isn't always (8 steps on a
+Mac's recipes where `nix-store --query --references` gives a chain of 7),
+and the live test allows for that. So its page is the
+route alone: the question as its title, the chain from `a` as a
+staircase, `--all`'s every route counted from `a`, and `nix why-depends
+a b` to check it; what keeps `b` stays in the JSON and is `why b`'s to
+show. When `a` doesn't need `b` it fails, and says so when `b` needs `a`
+instead, with the question turned. The app's why page is from every
+root, so `:why a --depends-on b` gives the command to run in a terminal
+(`:why --depends-on b` is the why page).
 
 An option that only one command has doesn't go with another: that is an
 error, never ignored. With no command, nix-trek opens the app, so an

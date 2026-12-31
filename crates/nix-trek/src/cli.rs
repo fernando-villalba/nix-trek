@@ -2686,7 +2686,20 @@ pub fn why(d: &report::WhyDoc, p: &Painter, plain: bool) -> String {
                 &[n.text.as_str(), &n.channel, n.matched, &n.version, &n.attr],
             );
         }
+        // Added after the rest, so a script reading by position keeps its
+        // place; its name, if it was asked by one, after it.
+        if let Some(f) = &d.from {
+            let mut cols = path_cols(&f.path);
+            cols.push(col(&f.resolution.resolved_from));
+            field(o, "from", &cols);
+            for a in &f.resolution.alternatives {
+                field(o, "from.alternatives", &path_cols(a));
+            }
+        }
         return std::mem::take(o);
+    }
+    if let Some(f) = &d.from {
+        return why_from(d, f, p);
     }
     let _ = writeln!(
         o,
@@ -2853,6 +2866,84 @@ pub fn why(d: &report::WhyDoc, p: &Painter, plain: bool) -> String {
             report::garbage_users_note(d.direct_users.len(), d.garbage_direct_users as usize);
         users_heading(&mut o, p, d.direct_users.len(), note);
         user_lines(&mut o, p, &d.direct_users);
+    }
+    let _ = writeln!(o);
+    say_commands(&mut o, p, "", &d.commands);
+    o
+}
+
+/// `why <a> --depends-on <b>`: the answer is the chain from a to b, so
+/// that is all it shows; what keeps b is `why b`'s.
+fn why_from(d: &report::WhyDoc, f: &report::FromDoc, p: &Painter) -> String {
+    let mut o = String::new();
+    let _ = writeln!(
+        o,
+        "{}",
+        p.paint(
+            Token::Heading,
+            format!("WHY DOES {} DEPEND ON {}", f.path.name, d.name)
+        )
+    );
+    // Under the question: what b is, in nixpkgs' words.
+    if let Some(n) = &d.nixpkgs {
+        let _ = writeln!(o, "{}", p.paint(Token::Muted, n.said()));
+    }
+    let at = |r: &report::PathRef| p.paint(Token::Muted, format!("  {}", r.path));
+    let start = |o: &mut String| {
+        let _ = writeln!(o, "  {}{}", f.path.name, at(&f.path));
+    };
+    // A route is a staircase: each step under the one that needs it.
+    let stairs = |o: &mut String, route: &[report::PathRef]| {
+        let last = route.len().saturating_sub(1);
+        for (i, r) in route.iter().enumerate() {
+            let pad = "  ".repeat(i + 1);
+            let name = match i == last {
+                true => p.paint(Token::Heading, &r.name),
+                false => r.name.clone(),
+            };
+            let _ = writeln!(o, "  {pad}{} {name}{}", p.paint(Token::Muted, "└"), at(r));
+        }
+    };
+    let _ = writeln!(o);
+    match &d.all_routes {
+        // Every route: the start, the end they share, then what holds it.
+        Some(a) if a.routes.count > 1 => {
+            let _ = writeln!(o, "{}", p.paint(Token::Heading, a.heading.to_uppercase()));
+            start(&mut o);
+            let _ = writeln!(o, "    {}", p.paint(Token::Muted, format!("⋮ {}", a.via)));
+            stairs(&mut o, &a.ending);
+            let _ = writeln!(o);
+            let _ = writeln!(
+                o,
+                "{}",
+                p.paint(Token::Heading, a.held_heading.to_uppercase())
+            );
+            let name = |h: &report::HeldByDoc| match &h.within {
+                Some(w) => format!("{}  in {w}", h.path.name),
+                None => h.path.name.clone(),
+            };
+            let wide = a.held_by.iter().map(|h| name(h).chars().count()).max();
+            let rw = a.held_by.iter().map(|h| h.routes_words.len()).max();
+            let (wide, rw) = (wide.unwrap_or(0), rw.unwrap_or(0));
+            for h in &a.held_by {
+                let _ = writeln!(
+                    o,
+                    "  {} {:<wide$}  {}{}",
+                    p.paint(state_token(&h.kept_by), "●"),
+                    name(h),
+                    p.paint(Token::Muted, format!("{:<rw$}", h.routes_words)),
+                    at(&h.path)
+                );
+            }
+        }
+        _ => {
+            let _ = writeln!(o, "{}", p.paint(Token::Heading, "SHORTEST ROUTE"));
+            if let Some(note) = &d.all_routes_note {
+                let _ = writeln!(o, "  {}", p.paint(Token::Muted, note));
+            }
+            start(&mut o);
+            stairs(&mut o, d.shortest_route.get(1..).unwrap_or_default());
+        }
     }
     let _ = writeln!(o);
     say_commands(&mut o, p, "", &d.commands);
@@ -3645,6 +3736,85 @@ mod tests {
         let d = report::why_doc(&l, &mut e, id, &[]);
         assert!(d.who_asked.is_none());
         assert!(!why(&d, &p, true).contains("who_asked"));
+    }
+
+    /// `why A --depends-on B`: the question as its title, the chain from A
+    /// as a staircase, Nix's same question to check it; nothing of what
+    /// keeps B, which is `why B`'s. Piped, the `from` line comes last.
+    #[test]
+    fn why_from_a_path_shows_the_chain_from_it() {
+        let p = Painter {
+            color: false,
+            truecolor: false,
+        };
+        // Every pair of paths one leads to, with the shortest route.
+        let pairs = |l: &trek_core::load::Loaded| -> Vec<(u32, u32, Vec<u32>)> {
+            let s = &l.snapshot;
+            let mut e = trek_core::explore::Explorer::new(s);
+            let all = (0..s.len() as u32).flat_map(|a| (0..s.len() as u32).map(move |b| (a, b)));
+            all.filter(|(a, b)| a != b)
+                .filter_map(|(a, b)| Some((a, b, e.route_between(s, a, b)?)))
+                .collect()
+        };
+        // hello → hello-share → hello-data → hello-doc.patch.
+        let l = trek_core::fixture::with_a_recipe();
+        let s = &l.snapshot;
+        let mut e = trek_core::explore::Explorer::new(s);
+        let found = pairs(&l);
+        let longest = found.iter().max_by_key(|p| p.2.len()).unwrap();
+        assert!(longest.2.len() >= 3, "a route with a step between");
+        let (a, b, route) = longest;
+        let d = report::why_from_doc(&l, &mut e, (*a, Default::default()), *b, &[]).unwrap();
+        let text = why(&d, &p, false);
+        let (na, nb) = (s.display_name(*a), s.display_name(*b));
+        assert_eq!(
+            text.lines().next(),
+            Some(format!("WHY DOES {na} DEPEND ON {nb}").as_str()),
+            "{text}"
+        );
+        let mut stairs = format!(
+            "SHORTEST ROUTE\n  {}  {}\n",
+            s.display_name(route[0]),
+            s.full_path(route[0])
+        );
+        for (i, &v) in route.iter().enumerate().skip(1) {
+            let pad = "  ".repeat(i);
+            let (n, at) = (s.display_name(v), s.full_path(v));
+            stairs.push_str(&format!("  {pad}└ {n}  {at}\n"));
+        }
+        assert!(text.contains(&stairs), "{text}");
+        let nix = format!("why-depends {} {}", s.full_path(*a), s.full_path(*b));
+        assert!(text.contains(&nix), "{text}");
+        for roots in ["KEPT ALIVE", "ROOT", "USED DIRECTLY"] {
+            assert!(!text.contains(roots), "{text}");
+        }
+        let piped = why(&d, &p, true);
+        let from = format!("from\t{}\t{na}\t", s.full_path(*a));
+        assert!(piped.lines().last().unwrap().starts_with(&from), "{piped}");
+        assert!(
+            piped.contains(&format!("path\t{}", s.full_path(*b))),
+            "{piped}"
+        );
+        // Every route, counted from A and named so: a system has two ways
+        // to glibc.
+        let l = trek_core::fixture::loaded();
+        let s = &l.snapshot;
+        let mut e = trek_core::explore::Explorer::new(s);
+        let found = pairs(&l);
+        let many = found
+            .iter()
+            .find(|(a, b, _)| trek_core::routes::all(s, *a, *b).is_some_and(|r| r.count > 1));
+        let (a, b, _) = many.expect("the fixture has two paths with two routes");
+        let d = report::why_from_doc(&l, &mut e, (*a, Default::default()), *b, &[])
+            .unwrap()
+            .with_all_routes(&l);
+        let text = why(&d, &p, false);
+        let head = format!("FROM {}", s.display_name(*a).to_uppercase());
+        assert!(
+            text.lines().nth(2).is_some_and(|h| h.contains(&head)),
+            "{text}"
+        );
+        assert!(text.contains(" why-depends --all "), "{text}");
     }
 
     /// What nixpkgs says it is, after the answer and marked as nixpkgs';

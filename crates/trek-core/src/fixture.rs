@@ -358,6 +358,32 @@ pub fn with_a_twin_in_use() -> Loaded {
     build(paths, vec![running], |r| r.link == "/run/current-system")
 }
 
+/// A running system with two versions of one library, each needed by its
+/// own program: the name `openssl` alone is either. And two paths of one
+/// name, one needing the other (as nix's outputs).
+pub fn with_two_versions_of_a_library() -> Loaded {
+    let paths = vec![
+        path('2', "openssl-3.0.15", 1_000, &[]),
+        path('5', "openssl-3.4.1", 1_000, &[]),
+        path('a', "curl-8.20.0", 1_000, &[('2', "openssl-3.0.15")]),
+        path('b', "wget-1.25.0", 1_000, &[('5', "openssl-3.4.1")]),
+        path('e', "nix-2.35.4", 1_000, &[]),
+        path('c', "nix-2.35.4", 1_000, &[('e', "nix-2.35.4")]),
+        path(
+            'q',
+            "nixos-system-3",
+            10_000,
+            &[
+                ('a', "curl-8.20.0"),
+                ('b', "wget-1.25.0"),
+                ('c', "nix-2.35.4"),
+            ],
+        ),
+    ];
+    let running = root("/run/current-system", 'q', "nixos-system-3");
+    build(paths, vec![running], |r| r.link == "/run/current-system")
+}
+
 /// The same, with the recipes of packages that aren't here, left behind as
 /// garbage: one with a name too long for its column.
 pub fn with_a_lone_recipe() -> Loaded {

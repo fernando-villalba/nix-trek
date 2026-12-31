@@ -902,6 +902,10 @@ pub struct WhyDoc {
     #[serde(flatten)]
     pub resolution: Resolution,
     pub size_bytes: u64,
+    /// With `--depends-on`, the path the question starts from (`why A
+    /// --depends-on B`: A, and `path` is B); the route and every route
+    /// are then from it. `null` when they start from the roots.
+    pub from: Option<FromDoc>,
     /// Nothing keeps it; gc would delete it.
     pub garbage: bool,
     /// Who asked for it, when it is one of the installed packages' paths
@@ -949,6 +953,16 @@ pub struct WhyDoc {
     /// why: "the only route", or `routes::NO_ROUTE`.
     pub all_routes_note: Option<String>,
     pub commands: Vec<Shown>,
+}
+
+/// The path a `why … --depends-on` question starts from, and the name it
+/// was asked by.
+#[derive(Debug, Serialize)]
+pub struct FromDoc {
+    #[serde(flatten)]
+    pub path: PathRef,
+    #[serde(flatten)]
+    pub resolution: Resolution,
 }
 
 /// `nix-trek needs <path>` and `nix-trek closure <path>`: what a path needs,
@@ -1148,11 +1162,15 @@ pub fn why_doc(
     let full = l.snapshot.full_path(path);
     let mut commands = vec![];
     if let Some(from) = w.depends_from.last().copied().flatten() {
+        let start = match w.route.first() == Some(&from) {
+            true => commands::Start::Root,
+            false => commands::Start::OnRoute,
+        };
         commands.push(commands::why_depends(
             &l.system,
             &l.snapshot.full_path(from),
             &full,
-            w.route.first() == Some(&from),
+            start,
         ));
     }
     commands.push(commands::roots_of(&full));
@@ -1171,6 +1189,7 @@ pub fn why_doc(
         generated_at: now(),
         name: l.snapshot.display_name(path).to_string(),
         size_bytes: l.snapshot.nar_size[path as usize],
+        from: None,
         nixpkgs: None,
         garbage: w.garbage,
         who_asked: who_asked(places, path),
@@ -1196,6 +1215,83 @@ pub fn why_doc(
         all_routes: None,
         all_routes_note: None,
     }
+}
+
+/// Why `why a --depends-on b` has no route to show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoRoute {
+    /// a and b are one path.
+    SamePath,
+    /// Nothing a needs is b; `other_way`: b needs a, so the question was
+    /// most likely asked the wrong way round.
+    NotNeeded { other_way: bool },
+}
+
+impl NoRoute {
+    /// The error's kind, in the JSON.
+    pub fn kind(self) -> &'static str {
+        match self {
+            NoRoute::SamePath => "usage",
+            NoRoute::NotNeeded { .. } => "not_a_dependency",
+        }
+    }
+
+    /// What to say, about `from` and `path`, with what to ask instead.
+    pub fn message(self, l: &Loaded, from: u32, path: u32) -> String {
+        let s = &l.snapshot;
+        let quote = commands::quote;
+        let (a, b) = (s.display_name(from), s.display_name(path));
+        let (pa, pb) = (quote(&s.full_path(from)), quote(&s.full_path(path)));
+        match self {
+            NoRoute::SamePath => {
+                format!("{a} is the path --depends-on names too: ask why one path needs another")
+            }
+            NoRoute::NotNeeded { other_way: true } => format!(
+                "{a} doesn't depend on {b}: nothing it needs, at any depth, is {b}. It's the \
+                 other way round, {b} depends on {a}: nix-trek why {pb} --depends-on {pa}"
+            ),
+            NoRoute::NotNeeded { other_way: false } => format!(
+                "{a} doesn't depend on {b}: nothing it needs, at any depth, is {b}. Why {b} \
+                 is here at all: nix-trek why {pb}"
+            ),
+        }
+    }
+}
+
+/// `nix-trek why <from> --depends-on <path>`: why `from` needs `path`, the
+/// shortest chain of references between them. What keeps `path` is as
+/// `why_doc` has it; the route starts from `from`, at no root, and the
+/// command to check it against is `nix why-depends from path`. `asked`:
+/// how `from` was found from what was typed.
+pub fn why_from_doc(
+    l: &Loaded,
+    e: &mut Explorer,
+    (from, asked): (u32, Resolution),
+    path: u32,
+    places: &[crate::installed::Place],
+) -> Result<WhyDoc, NoRoute> {
+    let s = &l.snapshot;
+    if from == path {
+        return Err(NoRoute::SamePath);
+    }
+    let Some(route) = e.route_between(s, from, path) else {
+        let other_way = e.route_between(s, path, from).is_some();
+        return Err(NoRoute::NotNeeded { other_way });
+    };
+    let mut doc = why_doc(l, e, path, places);
+    doc.from = Some(FromDoc {
+        path: path_ref(l, from),
+        resolution: asked,
+    });
+    doc.route_from = None;
+    doc.shortest_route = route.iter().map(|&v| path_ref(l, v)).collect();
+    doc.commands = vec![commands::why_depends(
+        &l.system,
+        &s.full_path(from),
+        &doc.path,
+        commands::Start::Asked,
+    )];
+    Ok(doc)
 }
 
 /// Every route from a root to a path (`routes::all`), its paths named.
@@ -1235,11 +1331,16 @@ pub struct HeldByDoc {
 }
 
 impl WhyDoc {
-    /// With every route from the route's root, as `--all` asks.
+    /// With every route from the route's root, or from the path asked
+    /// from, as `--all` asks.
     pub fn with_all_routes(mut self, l: &Loaded) -> Self {
         let s = &l.snapshot;
         let from = self.shortest_route.first().and_then(|r| s.lookup(&r.path));
         let to = s.lookup(&self.path);
+        let start = match &self.from {
+            Some(f) => f.path.name.clone(),
+            None => "the root".to_string(),
+        };
         self.all_routes = from
             .zip(to)
             .and_then(|(f, t)| crate::routes::all(s, f, t))
@@ -1260,7 +1361,7 @@ impl WhyDoc {
                         kept_by: Category::from_bits(l.analysis.mask[h.path as usize]).collect(),
                     })
                     .collect(),
-                heading: r.heading(s),
+                heading: r.heading_from(s, &start),
                 via: r.via(),
                 held_heading: r.held_heading(s),
                 routes: r,
@@ -1274,7 +1375,11 @@ impl WhyDoc {
             _ => None,
         };
         if let (true, Some(from)) = (many, self.shortest_route.first()) {
-            let all = commands::why_depends_all(&l.system, &from.path, &self.path);
+            let start = match self.from {
+                Some(_) => commands::Start::Asked,
+                None => commands::Start::Root,
+            };
+            let all = commands::why_depends_all(&l.system, &from.path, &self.path, start);
             let one = self.commands.iter().position(|c| {
                 c.command
                     .as_deref()
@@ -1443,7 +1548,31 @@ pub enum Resolved {
 /// (`/run/current-system`, `./result`), a base name, or a package name
 /// (`hello`, `hello-2.12.3`).
 pub fn resolve(l: &Loaded, query: &str) -> Resolved {
+    resolve_among(l, query, None)
+}
+
+/// `resolve`, for what `from` needs (`why a --depends-on b`'s b): a name
+/// means one of the paths `from` reaches, so `openssl` is the one of two
+/// versions it uses, and `glibc` its library rather than the `-bin`
+/// that's installed. A name nothing it needs has is resolved as anywhere,
+/// so the answer can say it isn't needed.
+pub fn resolve_needed_by(l: &Loaded, query: &str, from: u32) -> Resolved {
     let s = &l.snapshot;
+    let mut needed = vec![false; s.len()];
+    crate::graph::Marks::new(s.len()).reach(&s.refs, &[from], |v| needed[v as usize] = true);
+    // Never `from` itself, which it can't need: two outputs of one name
+    // (nix and nix) are the other one.
+    needed[from as usize] = false;
+    match resolve_among(l, query, Some(&needed)) {
+        Resolved::NotFound => resolve(l, query),
+        r => r,
+    }
+}
+
+/// `among`: only these paths can be what a name means.
+fn resolve_among(l: &Loaded, query: &str, among: Option<&[bool]>) -> Resolved {
+    let s = &l.snapshot;
+    let may = |v: u32| among.is_none_or(|a| a[v as usize]);
     // A path means what it says: there's nothing else it could be.
     let at = |path| Resolved::Found {
         path,
@@ -1491,6 +1620,9 @@ pub fn resolve(l: &Loaded, query: &str) -> Resolved {
             .renamed(id)
             .then(|| crate::store::name_of(s.base_name(id)));
         let names = || std::iter::once(s.display_name(id)).chain(real);
+        if !may(id) {
+            continue;
+        }
         if names().any(|n| n == query) {
             exact.push(id);
         } else if names().any(versioned_as) {
@@ -1505,11 +1637,12 @@ pub fn resolve(l: &Loaded, query: &str) -> Resolved {
         .flat_map(|p| &p.items)
         .filter(|i| i.name == query)
         .filter_map(|i| i.path)
+        .filter(|&p| may(p))
         .collect();
     if here.len() == 1
         && let Some(&path) = here.first()
     {
-        let whole = whole_package(l, path);
+        let whole = whole_package(l, path).filter(|&w| may(w));
         let mut also = all.clone();
         also.extend(whole.filter(|w| !all.contains(w)));
         return Resolved::Found {
@@ -2033,6 +2166,135 @@ mod shared_tests {
         assert!(
             data.contains(&format!("{}-hello-2.12 ", "h".repeat(32))),
             "{data}"
+        );
+    }
+
+    #[test]
+    fn why_from_a_path_starts_its_routes_there() {
+        let l = crate::fixture::with_a_recipe();
+        let s = &l.snapshot;
+        let mut e = Explorer::new(s);
+        let at = |c: char, n: &str| s.lookup(&format!("{}-{n}", c.to_string().repeat(32)));
+        let (hello, patch) = (at('h', "hello-2.12").unwrap(), at('q', "hello-doc.patch"));
+        let patch = patch.expect("the fixture has hello-doc.patch");
+        let d = why_from_doc(&l, &mut e, (hello, Resolution::default()), patch, &[]).unwrap();
+        let from = d.from.as_ref().unwrap();
+        assert_eq!(from.path.path, s.full_path(hello));
+        assert_eq!(d.path, s.full_path(patch));
+        let names: Vec<&str> = d.shortest_route.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["hello-2.12", "hello-share", "hello-data", "hello-doc.patch"]
+        );
+        // No root starts it, and the one command is Nix's same question.
+        assert!(d.route_from.is_none());
+        let commands: Vec<String> = d
+            .commands
+            .iter()
+            .filter_map(|c| c.command.clone())
+            .collect();
+        let nix = format!("why-depends {} {}", s.full_path(hello), s.full_path(patch));
+        assert!(
+            matches!(&commands[..], [c] if c.ends_with(&nix)),
+            "{commands:?}"
+        );
+        // What keeps it is still the path's own.
+        assert_eq!(
+            d.kept_by.len(),
+            why_doc(&l, &mut e, patch, &[]).kept_by.len()
+        );
+        // Every route: counted from the path asked from, and said so.
+        let d = d.with_all_routes(&l);
+        let a = d.all_routes.as_ref().unwrap();
+        assert!(a.heading.contains("from hello-2.12"), "{}", a.heading);
+        // gc keeps the fix patch for hello's recipe; hello doesn't need it.
+        let fix = at('z', "hello-fix.patch").unwrap();
+        assert!(why_from_doc(&l, &mut e, (hello, Resolution::default()), fix, &[]).is_err());
+        let v = serde_json::to_value(why_doc(&l, &mut e, patch, &[])).unwrap();
+        assert!(v["from"].is_null(), "{v}");
+    }
+
+    /// After --depends-on, a name means what the path asked from needs:
+    /// of two versions, the one it uses; one it doesn't have is found
+    /// anywhere, so the answer can say it isn't needed.
+    #[test]
+    fn a_name_after_depends_on_means_what_the_start_needs() {
+        let l = crate::fixture::with_two_versions_of_a_library();
+        let s = &l.snapshot;
+        let id = |n: &str| {
+            (0..s.len() as u32)
+                .find(|&v| s.display_name(v) == n)
+                .unwrap()
+        };
+        let (curl, wget) = (id("curl-8.20.0"), id("wget-1.25.0"));
+        assert!(matches!(resolve(&l, "openssl"), Resolved::Ambiguous(v) if v.len() == 2));
+        let found = |from: u32| match resolve_needed_by(&l, "openssl", from) {
+            Resolved::Found { path, .. } => s.display_name(path).to_string(),
+            _ => "not found".into(),
+        };
+        assert_eq!(found(curl), "openssl-3.0.15");
+        assert_eq!(found(wget), "openssl-3.4.1");
+        // Of two of one name, the one the other needs, never itself.
+        let nix_at = |c: char| s.lookup(&format!("{}-nix-2.35.4", c.to_string().repeat(32)));
+        let (nix, other) = (nix_at('c').unwrap(), nix_at('e').unwrap());
+        let named = resolve_needed_by(&l, "nix-2.35.4", nix);
+        assert!(matches!(named, Resolved::Found { path, .. } if path == other));
+        // curl doesn't have wget at all: it's found where it is.
+        let wget_named = resolve_needed_by(&l, "wget", curl);
+        assert!(matches!(wget_named, Resolved::Found { path, .. } if path == wget));
+    }
+
+    /// Why a route can't be shown, decided once for every face, with what
+    /// to ask instead: the question turned when it's the other way round.
+    #[test]
+    fn no_route_says_which_way_it_goes() {
+        let l = crate::fixture::with_a_recipe();
+        let s = &l.snapshot;
+        let mut e = Explorer::new(s);
+        let at = |c: char, n: &str| {
+            s.lookup(&format!("{}-{n}", c.to_string().repeat(32)))
+                .unwrap()
+        };
+        let (hello, data, fix) = (
+            at('h', "hello-2.12"),
+            at('v', "hello-data"),
+            at('z', "hello-fix.patch"),
+        );
+        let no = |from, to| {
+            let mut e = Explorer::new(s);
+            why_from_doc(&l, &mut e, (from, Resolution::default()), to, &[]).unwrap_err()
+        };
+        assert_eq!(no(hello, hello), NoRoute::SamePath);
+        assert_eq!(no(hello, hello).kind(), "usage");
+        let back = no(data, hello);
+        assert_eq!(back, NoRoute::NotNeeded { other_way: true });
+        assert_eq!(back.kind(), "not_a_dependency");
+        assert_eq!(
+            back.message(&l, data, hello),
+            format!(
+                "hello-data doesn't depend on hello-2.12: nothing it needs, at any depth, is \
+                 hello-2.12. It's the other way round, hello-2.12 depends on hello-data: \
+                 nix-trek why {} --depends-on {}",
+                s.full_path(hello),
+                s.full_path(data)
+            )
+        );
+        let neither = no(hello, fix);
+        assert_eq!(neither, NoRoute::NotNeeded { other_way: false });
+        let said = neither.message(&l, hello, fix);
+        assert!(
+            said.ends_with(&format!("nix-trek why {}", s.full_path(fix))),
+            "{said}"
+        );
+        // How the start was found goes into the document.
+        let asked = Resolution {
+            resolved_from: Some("hello".into()),
+            alternatives: vec![],
+        };
+        let d = why_from_doc(&l, &mut e, (hello, asked), data, &[]).unwrap();
+        assert_eq!(
+            d.from.unwrap().resolution.resolved_from.as_deref(),
+            Some("hello")
         );
     }
 
@@ -3352,6 +3614,53 @@ mod contract {
         has(
             &v["preview"],
             &["changes", "kernel", "problems", "same", "warnings"],
+        );
+        // why, and why from one path to another.
+        let l = crate::fixture::with_a_recipe();
+        let s = &l.snapshot;
+        let mut e = Explorer::new(s);
+        let at = |c: char, n: &str| s.lookup(&format!("{}-{n}", c.to_string().repeat(32)));
+        let (hello, patch) = (at('h', "hello-2.12").unwrap(), at('q', "hello-doc.patch"));
+        let names = [
+            "path",
+            "name",
+            "resolved_from",
+            "alternatives",
+            "size_bytes",
+            "from",
+            "garbage",
+            "who_asked",
+            "kept_by",
+            "held_directly_by",
+            "route_from",
+            "shortest_route",
+            "direct_users",
+            "garbage_direct_users",
+            "all_routes",
+            "all_routes_note",
+            "commands",
+        ];
+        has(&json(&why_doc(&l, &mut e, patch.unwrap(), &[])), &names);
+        let v = json(
+            &why_from_doc(
+                &l,
+                &mut e,
+                (hello, Resolution::default()),
+                patch.unwrap(),
+                &[],
+            )
+            .unwrap(),
+        );
+        has(&v, &names);
+        has(
+            &v["from"],
+            &[
+                "path",
+                "name",
+                "size_bytes",
+                "resolved_from",
+                "alternatives",
+            ],
         );
     }
 

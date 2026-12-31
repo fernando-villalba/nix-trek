@@ -411,24 +411,38 @@ pub fn referrers(path: &str) -> Shown {
     )
 }
 
-/// Why one path depends on another: the chain from `from` to `to`. `from`
-/// is where references reach `to` (`explore::Why::depends_from`): the
-/// route's root when `from_root`, else a path further along it.
-pub fn why_depends(sys: &System, from: &str, to: &str, from_root: bool) -> Shown {
+/// Where `nix why-depends A B`'s A comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Start {
+    /// The root's target nix-trek's route starts from.
+    Root,
+    /// A path further along that route: where references alone reach the
+    /// path (`explore::Why::depends_from`).
+    OnRoute,
+    /// The path asked about (`why A --depends-on B`).
+    Asked,
+}
+
+impl Start {
+    fn says(self) -> &'static str {
+        match self {
+            Start::Root => "the root's target nix-trek's shortest route starts from",
+            Start::OnRoute => {
+                "where references alone reach it on nix-trek's route: Nix keeps the step \
+                 before without a reference (a recipe, kept for what it built), and \
+                 why-depends follows references only"
+            }
+            Start::Asked => "the path nix-trek was asked to start from",
+        }
+    }
+}
+
+/// Why one path depends on another: the chain from `from` to `to`.
+pub fn why_depends(sys: &System, from: &str, to: &str, start: Start) -> Shown {
     let mut parts = flag_part(sys);
     parts.extend([
         part("why-depends A B", "the chain of references from A to B"),
-        part(
-            "A",
-            match from_root {
-                true => "the root's target nix-trek's shortest route starts from",
-                false => {
-                    "where references alone reach it on nix-trek's route: Nix keeps the step \
-                     before without a reference (a recipe, kept for what it built), and \
-                     why-depends follows references only"
-                }
-            },
-        ),
+        part("A", start.says()),
     ]);
     shown(
         format!("{} why-depends {} {}", nix(sys), quote(from), quote(to)),
@@ -436,21 +450,32 @@ pub fn why_depends(sys: &System, from: &str, to: &str, from_root: bool) -> Shown
         "Shows how one path ends up needing the other, through which references.",
         parts,
     )
-    .differs(
-        "Nix shows one root at a time and doesn't say which roots keep the path; nix-trek \
-         lists every root that does and the shortest route from one of them. Add --all to \
-         see every route.",
-    )
+    .differs(match start {
+        Start::Asked => {
+            "nix-trek gives the shortest chain; the one Nix picks can be a step or two longer."
+        }
+        _ => {
+            "Nix shows one root at a time and doesn't say which roots keep the path; nix-trek \
+             lists every root that does and the shortest route from one of them. Add --all to \
+             see every route."
+        }
+    })
 }
 
-/// Every route from a root's target to a path, as `nix-trek why --all`
-/// shows them: the same paths, as Nix draws them.
-pub fn why_depends_all(sys: &System, from: &str, to: &str) -> Shown {
+/// Every route from `from` to a path, as `nix-trek why --all` shows them:
+/// the same paths, as Nix draws them.
+pub fn why_depends_all(sys: &System, from: &str, to: &str, start: Start) -> Shown {
     let mut parts = flag_part(sys);
     parts.extend([
         part("why-depends A B", "the chain of references from A to B"),
         part("--all", "every route, not only one"),
-        part("A", "the root's target nix-trek's routes start from"),
+        part(
+            "A",
+            match start {
+                Start::Asked => Start::Asked.says(),
+                _ => "the root's target nix-trek's routes start from",
+            },
+        ),
     ]);
     shown(
         format!(

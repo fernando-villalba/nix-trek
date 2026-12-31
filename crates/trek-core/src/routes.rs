@@ -93,17 +93,23 @@ impl AllRoutes {
     /// system-path", or "15 routes from the root, no step in common" (they
     /// meet only at the path). The root is the line under it.
     pub fn heading(&self, s: &Snapshot) -> String {
+        self.heading_from(s, "the root")
+    }
+
+    /// `heading`, from where the routes start: "the root", or a path's
+    /// name when they start from one asked about (`why A --depends-on B`).
+    pub fn heading_from(&self, s: &Snapshot, start: &str) -> String {
         let n = self.count_words();
         match (self.shares_end(), self.count_capped) {
             (true, false) => format!(
-                "all {n} routes from the root pass through {}",
+                "all {n} routes from {start} pass through {}",
                 s.display_name(self.ending[0])
             ),
             (true, true) => format!(
-                "{n} routes from the root, all through {}",
+                "{n} routes from {start}, all through {}",
                 s.display_name(self.ending[0])
             ),
-            (false, _) => format!("{n} routes from the root, no step in common"),
+            (false, _) => format!("{n} routes from {start}, no step in common"),
         }
     }
 
@@ -323,6 +329,11 @@ mod tests {
         assert_eq!(
             r.heading(&s),
             "all 4 routes from the root pass through system-path"
+        );
+        // From a path asked about, by its name.
+        assert_eq!(
+            r.heading_from(&s, "nixos-system"),
+            "all 4 routes from nixos-system pass through system-path"
         );
         assert_eq!(r.via(), "4 routes, through the 3 paths below");
         assert_eq!(r.held_heading(&s), "3 paths hold system-path");

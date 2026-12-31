@@ -34,6 +34,12 @@ scheduled. What is built, and why it works the way it does, is in
   store path or a link (`./result`) is exact (531 names repeat in the dev
   VM's store). A big box's label can then give the command, with the
   store path when its name isn't unique.
+- **Why one path needs another, in the app:** what `why a --depends-on b`
+  answers, with no page there. Likely `d` on `a` (the mark `d` already
+  keeps across pages), then `w` on `b`: the why page from `a`, its title
+  naming both, the bar's `w` saying "why, from a" while something is
+  marked; and the `c` menu's same answer from nix-trek for a step of a
+  route. Drawn and read by a fresh reader before it's built.
 - **A package's history across generations:** added, updated, removed,
   per generation.
 - **Why is something missing?** The inverse of "why is this here": what

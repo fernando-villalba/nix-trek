@@ -242,3 +242,53 @@ fn comparing_generations_names_all_diff_closures_lists() {
         );
     }
 }
+
+/// `why a --depends-on b` against `nix why-depends a b`: from the path
+/// with the most references, to some of what it needs and some it doesn't,
+/// the same answer; each step a reference Nix lists, and no more steps
+/// than Nix's chain (which isn't always the shortest).
+#[test]
+#[ignore]
+fn a_route_between_two_paths_matches_why_depends() {
+    let _one = one_at_a_time();
+    let s = database();
+    let mut e = trek_core::explore::Explorer::new(&s);
+    // Its closure for each path would take minutes on a big store.
+    let Some(from) = (0..s.len() as u32).max_by_key(|&v| s.refs.succ(v).len()) else {
+        return;
+    };
+    let needed = e.closure_list(&s, from);
+    let mut targets: Vec<u32> = needed
+        .iter()
+        .copied()
+        .step_by(needed.len() / 12 + 1)
+        .collect();
+    targets.retain(|&t| t != from);
+    let not_needed = (0..s.len() as u32).filter(|v| !needed.contains(v));
+    targets.extend(not_needed.take(4));
+    for to in targets {
+        let (a, b) = (s.full_path(from), s.full_path(to));
+        let out = Command::new("nix")
+            .args(["--extra-experimental-features", "nix-command"])
+            .args(["why-depends", &a, &b])
+            .output()
+            .expect("run nix why-depends");
+        let said = String::from_utf8_lossy(&out.stdout);
+        // Nix draws the chain one path a line.
+        let steps = said.lines().filter(|l| l.contains("/nix/store/")).count();
+        let Some(route) = e.route_between(&s, from, to) else {
+            assert_eq!(steps, 0, "{a} → {b}:\n{said}");
+            continue;
+        };
+        assert!(steps > 0 && route.len() <= steps, "{a} → {b}:\n{said}");
+        for pair in route.windows(2) {
+            let refs = nix_store(&["--query", "--references", &s.full_path(pair[0])]);
+            let next = s.full_path(pair[1]);
+            assert!(
+                refs.lines().any(|r| r == next),
+                "{} → {next}",
+                s.full_path(pair[0])
+            );
+        }
+    }
+}

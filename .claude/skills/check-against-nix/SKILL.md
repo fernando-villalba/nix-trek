@@ -47,6 +47,7 @@ truth was 954 MiB, a size line that said −43 MiB where the system grew
 |---|---|
 | garbage (what gc would delete) | `nix-store --gc --print-dead` (the live-store tests demand an exact match) |
 | the roots, and what keeps a path | `nix-store --gc --print-roots`; `nix why-depends <root> <path>` |
+| why one path needs another (`why a --depends-on b`) | `nix why-depends a b` (the same question: whether it does, and a chain; nix-trek's is never longer) |
 | size with deps (closure) | `nix path-info -rS <path>` (`-Sh` for humans) |
 | a path's own size | `nix path-info -s <path>` |
 | what changed between two generations | `nix store diff-closures <old> <new>` (the compare page must show everything it lists, folded where sensible, never left out) |
@@ -146,6 +147,9 @@ back. Take what you made away with `sweep.sh`, nothing else.
 
 ## Things that look like bugs and aren't
 
+- `nix why-depends a b` can show a longer chain than nix-trek's: Nix
+  doesn't always pick the shortest. Check nix-trek's steps with
+  `nix-store -q --references` instead.
 - `--print-dead`'s count moves while any Nix command runs: commands hold
   what they use as temporary roots, which gc keeps but nix-trek can't see
   (they're the daemon's; a normal user can't read them), so nix-trek

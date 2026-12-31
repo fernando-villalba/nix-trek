@@ -18,6 +18,15 @@ use super::theme::Theme;
 
 use super::ui::block;
 
+/// Where a why page's `nix why-depends` starts: the route's root, or a
+/// path along it.
+fn start(root: bool) -> commands::Start {
+    match root {
+        true => commands::Start::Root,
+        false => commands::Start::OnRoute,
+    }
+}
+
 /// The Nix command for what is selected, as the `c` dialog shows it.
 pub(super) fn shown_for(app: &App) -> Option<Shown> {
     let d = app.data.as_ref()?;
@@ -36,7 +45,7 @@ pub(super) fn shown_for(app: &App) -> Option<Shown> {
             &d.system,
             &d.snapshot.full_path(*from),
             &d.snapshot.full_path(*p),
-            from == root,
+            start(from == root),
         ),
         Some(Row::Recipe(p, _)) => commands::show_recipe(&d.system, &d.snapshot.full_path(*p)),
         // Any other row about a path (a package, a step, a change): what
@@ -152,10 +161,15 @@ pub(super) fn page_shown(
         View::Frees(..) => return None,
         View::Why(b) => match route {
             // Every route shown (`a`): Nix's own --all, from the same root.
-            Some((r, true)) if all => {
-                commands::why_depends_all(&d.system, &s.full_path(r), &path(b)?)
+            Some((r, true)) if all => commands::why_depends_all(
+                &d.system,
+                &s.full_path(r),
+                &path(b)?,
+                commands::Start::Root,
+            ),
+            Some((r, root)) => {
+                commands::why_depends(&d.system, &s.full_path(r), &path(b)?, start(root))
             }
-            Some((r, root)) => commands::why_depends(&d.system, &s.full_path(r), &path(b)?, root),
             None => commands::roots_of(&path(b)?),
         },
         View::Needs(b) => commands::references(&path(b)?),
@@ -289,7 +303,7 @@ pub(super) fn command_menu(app: &mut App) -> Option<CommandMenu> {
                 add(
                     &group,
                     "why",
-                    commands::why_depends(sys, &s.full_path(r), &full, root),
+                    commands::why_depends(sys, &s.full_path(r), &full, start(root)),
                 );
             }
             add(&group, "needs", commands::references(&full));

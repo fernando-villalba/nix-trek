@@ -51,6 +51,7 @@ Every view is also a command:
 | `nix-trek together` | space several roots keep together, grouped by which roots (`--dot`: as a graph) |
 | `nix-trek paths` | every store path, biggest first, and what keeps it |
 | `nix-trek why <path or name>` | who asked for it, every root that keeps it, the shortest route, what uses it |
+| `nix-trek why <a> --depends-on <b>` | why `a` needs `b`: the chain of references from one to the other (`--all`: every route) |
 | `nix-trek needs <path or name>` | what it needs directly, and what only each dependency brings in (`--build`: to build it, and what that takes in all; `--dot`: as a graph, with what its dependencies share) |
 | `nix-trek closure <path or name>` | everything it needs, at every level |
 | `nix-trek impact <path or name>` | what keeps it alive, and what removing that would free |

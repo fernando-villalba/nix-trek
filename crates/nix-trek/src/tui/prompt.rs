@@ -270,15 +270,27 @@ impl App {
         };
         let rest = rest.trim_start();
         match v.takes {
-            Takes::Path => self
-                .names_like(rest)
-                .into_iter()
-                .map(|(name, says)| Suggestion {
-                    text: format!("{} {name}", v.name),
-                    shown: name,
-                    says,
-                })
-                .collect(),
+            // The word being typed: after `why systemd --depends-on `, what
+            // it depends on, the rest kept.
+            Takes::Path => {
+                let (before, last) = match rest.rsplit_once(' ') {
+                    Some((b, l)) if matches!(v.does, Does::Why) && b.contains("--depends-on") => {
+                        (format!("{b} "), l)
+                    }
+                    _ => (String::new(), rest),
+                };
+                if last.starts_with('-') {
+                    return vec![];
+                }
+                self.names_like(last)
+                    .into_iter()
+                    .map(|(name, says)| Suggestion {
+                        text: format!("{} {before}{name}", v.name),
+                        shown: name,
+                        says,
+                    })
+                    .collect()
+            }
             Takes::Generations => self
                 .system_generations(rest)
                 .into_iter()
@@ -471,6 +483,45 @@ impl App {
         }
         match v.does {
             Does::Why | Does::Needs | Does::Closure | Does::Build => {
+                // `why A --depends-on B`, as the command line takes it: B
+                // alone is from every root, the why page; from A, no page
+                // answers it.
+                let words: Vec<&str> = rest.split_whitespace().collect();
+                let flag = words
+                    .iter()
+                    .position(|w| *w == "--depends-on" || w.starts_with("--depends-on="));
+                let mut rest = rest;
+                if let Some(at) = flag {
+                    if !matches!(v.does, Does::Why) {
+                        return self.toast(
+                            "--depends-on goes with :why: :why systemd --depends-on openssl".into(),
+                        );
+                    }
+                    let (on, taken) = match words[at].strip_prefix("--depends-on=") {
+                        Some(on) => (Some(on).filter(|o| !o.is_empty()), 1),
+                        None => (words.get(at + 1).copied(), 2),
+                    };
+                    let Some(on) = on else {
+                        return self.toast(
+                            "--depends-on needs what it depends on: :why systemd --depends-on openssl"
+                                .into(),
+                        );
+                    };
+                    let from: Vec<&str> = (words.iter().enumerate())
+                        .filter(|(i, _)| *i < at || *i >= at + taken)
+                        .map(|(_, w)| *w)
+                        .collect();
+                    if !from.is_empty() {
+                        let from = from.join(" ");
+                        let q = trek_core::commands::quote;
+                        return self.toast(format!(
+                            "the why page is from every root; for why {from} needs {on}, in a terminal: nix-trek why {} --depends-on {}",
+                            q(&from),
+                            q(on)
+                        ));
+                    }
+                    rest = on;
+                }
                 if rest.is_empty() {
                     return self.toast(example("a name or a store path"));
                 }

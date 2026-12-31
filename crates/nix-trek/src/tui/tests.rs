@@ -6606,6 +6606,32 @@ fn colon_opens_the_page_the_command_line_would_answer() {
         let view = format!("{:?}", a.level().view);
         assert!(view.starts_with(want), "{line}: {view}");
     }
+    // What it depends on, from every root: the same why page, as the
+    // command line writes it either way.
+    for line in ["why --depends-on ripgrep", "why --depends-on=ripgrep"] {
+        let mut a = app();
+        typed_line(&mut a, line);
+        press(&mut a, KeyCode::Enter);
+        assert_eq!(
+            a.level().view,
+            app::View::Why("rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr-ripgrep-14.1.1".into()),
+            "{line}"
+        );
+    }
+    // A plain why, a space after its name: nothing more to suggest.
+    let mut a = app();
+    typed_line(&mut a, "why ripgrep-14.1.1 ");
+    assert_eq!(a.suggestions(), vec![]);
+    // What follows --depends-on is suggested, the start kept.
+    let mut a = app();
+    typed_line(&mut a, "why user-environment --depends-on rip");
+    let s = a.suggestions();
+    let first = s.first().map(|s| s.text.as_str());
+    assert_eq!(
+        first,
+        Some("why user-environment --depends-on ripgrep-14.1.1"),
+        "{s:?}"
+    );
     let mut a = app();
     typed_line(&mut a, "installed");
     press(&mut a, KeyCode::Enter);
@@ -6648,6 +6674,20 @@ fn colon_says_what_it_can_t_do() {
     assert!(said("frobnicate").contains("no :frobnicate"));
     assert!(said("roots now").contains("takes nothing after it"));
     assert!(said("compare six").contains(":compare 6 7"));
+    // From one path to another has no page: the command line's words,
+    // whichever side of the flag the start is on.
+    for line in [
+        "why user-environment --depends-on ripgrep",
+        "why --depends-on ripgrep user-environment",
+    ] {
+        let from = said(line);
+        assert!(
+            from.ends_with("nix-trek why user-environment --depends-on ripgrep"),
+            "{line}: {from}"
+        );
+    }
+    assert!(said("why ripgrep --depends-on").contains("needs what it depends on"));
+    assert!(said("needs ripgrep --depends-on x").contains("--depends-on goes with :why"));
 }
 
 #[test]

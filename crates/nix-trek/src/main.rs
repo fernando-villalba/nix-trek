@@ -45,6 +45,8 @@ USAGE
   nix-trek together             space several roots keep together, grouped by which
   nix-trek paths                every store path, biggest first, and what keeps it
   nix-trek why <path|name>      why it is here: the roots that keep it, the shortest route, its users
+  nix-trek why <a> --depends-on <b>
+                                why a needs b: the chain from a to b (nix why-depends a b)
   nix-trek needs <path|name>    what it needs directly, and what only each dependency brings in
   nix-trek closure <path|name>  everything it needs, at every level (Nix calls this its closure)
   nix-trek impact <path|name>   what keeps something alive, and what removing that frees
@@ -66,8 +68,12 @@ OPTIONS
                     shells left (the folders and your files stay; with
                     --older-than, only links that old)
   --yes             cleanup only: don't ask
-  --all             why, together and needs (--dot) only: every route from the root,
-                    not only the shortest; with --dot, every group and every root
+  --all             why, together and needs (--dot) only: every route from the root
+                    (or from a, with --depends-on), not only the shortest; with --dot,
+                    every group and every root
+  --depends-on <b>  why only: why the other path given needs b, rather than why b
+                    is here at all (a name b means what that path needs); alone,
+                    from every root, as nix-trek why b
   --garbage         paths only: only what nothing keeps (what gc would delete)
   --top <n>         paths, together and needs (--dot) only: the n biggest
   --dot             together and needs only: the answer as a graph, in Graphviz's DOT:
@@ -128,8 +134,9 @@ fn command_named(word: &str) -> Option<&'static str> {
     }
 }
 
-/// One example of each command, for its own help.
-const EXAMPLES: [(&str, &str); 15] = [
+/// An example of each command, for its own help: two for `why`, one of
+/// each question it answers.
+const EXAMPLES: [(&str, &str); 16] = [
     ("status", "nix-trek status --watch"),
     ("installed", "nix-trek installed"),
     ("find", "nix-trek find pg_isready"),
@@ -141,6 +148,7 @@ const EXAMPLES: [(&str, &str); 15] = [
     ("together", "nix-trek together"),
     ("paths", "nix-trek paths --garbage --top 20"),
     ("why", "nix-trek why firefox"),
+    ("why", "nix-trek why firefox --depends-on glibc"),
     ("needs", "nix-trek needs firefox"),
     ("closure", "nix-trek closure ./result"),
     ("impact", "nix-trek impact firefox"),
@@ -154,14 +162,16 @@ const EXAMPLES: [(&str, &str); 15] = [
 fn command_help(m: trek_core::system::Machine, cmd: &str) -> String {
     let whole = help(m);
     let lines: Vec<&str> = whole.lines().collect();
-    // Its lines: the one that names it, and those that go on from it.
+    // Its lines: each that names it (`why` has two), and those that go
+    // on from each.
     let usage = format!("  nix-trek {cmd}");
     let mut out = vec!["USAGE".to_string()];
-    if let Some(at) = lines.iter().position(|l| {
+    let names_it = |l: &&str| {
         l.strip_prefix(&usage)
             .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
-    }) {
-        out.push(lines[at].to_string());
+    };
+    for (at, l) in lines.iter().enumerate().filter(|(_, l)| names_it(l)) {
+        out.push(l.to_string());
         let more = lines[at + 1..]
             .iter()
             .take_while(|l| l.starts_with(&" ".repeat(32)));
@@ -197,10 +207,18 @@ fn command_help(m: trek_core::system::Machine, cmd: &str) -> String {
         out.push("OPTIONS".into());
         out.extend(own);
     }
-    if let Some((_, example)) = EXAMPLES.iter().find(|(c, _)| *c == cmd) {
+    let examples: Vec<&str> = EXAMPLES
+        .iter()
+        .filter(|(c, _)| *c == cmd)
+        .map(|(_, e)| *e)
+        .collect();
+    if !examples.is_empty() {
         out.push(String::new());
-        out.push("EXAMPLE".into());
-        out.push(format!("  {example}"));
+        out.push(match examples.len() {
+            1 => "EXAMPLE".into(),
+            _ => "EXAMPLES".into(),
+        });
+        out.extend(examples.iter().map(|e| format!("  {e}")));
     }
     out.push(String::new());
     out.push(
@@ -272,7 +290,13 @@ enum Cmd {
         garbage: bool,
         top: Option<usize>,
     },
-    Why(String, bool),
+    /// Why `path` is here, from every root; with `from`, why that path
+    /// depends on it (`why <from> --depends-on <path>`). `all`: every route.
+    Why {
+        path: String,
+        from: Option<String>,
+        all: bool,
+    },
     /// What something needs: to run, or to build.
     Needs {
         what: String,
@@ -335,6 +359,7 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
     let mut older_than = None;
     let mut top = None;
     let mut bigger_than = None;
+    let mut depends_on: Option<String> = None;
     let mut flags = HashMap::new();
     let (mut json, mut sudo, mut about) = (false, false, None);
     let text = |v: Result<std::ffi::OsString, lexopt::Error>| {
@@ -358,6 +383,7 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
                 let n = v.parse().ok().filter(|&n: &usize| n > 0);
                 top = Some(n.ok_or_else(|| format!("--top takes how many, like 20, not `{v}`"))?);
             }
+            Long("depends-on") => depends_on = Some(text(p.value())?),
             Long("bigger-than") => {
                 let v = text(p.value())?;
                 bigger_than = Some(size(&v).ok_or_else(|| {
@@ -418,6 +444,7 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
             .first()
             .copied()
             .or(valued(older_than, top, bigger_than))
+            .or(depends_on.as_ref().map(|_| "depends-on"))
         {
             Some(s) => Err(format!("--{s} needs a command to go with (try --help)")),
             None => Ok(args),
@@ -520,7 +547,35 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
             garbage: given("garbage"),
             top: top.take(),
         },
-        "why" => Cmd::Why(what()?, given("all")),
+        // `why A --depends-on B`: why A needs B. B alone is from every
+        // root, as `why B` is.
+        "why" => {
+            let path = depends_on.take();
+            if path.as_ref().is_some_and(|p| p.trim().is_empty()) {
+                return Err(
+                    "--depends-on needs what it depends on: nix-trek why systemd --depends-on openssl"
+                        .into(),
+                );
+            }
+            let (path, from) = match path {
+                // A blank word names nothing, as `why " "` doesn't.
+                Some(p) => match words.next() {
+                    Some(w) if w.trim().is_empty() => {
+                        return Err(
+                            "which one? Give a store path or a name: nix-trek why systemd --depends-on openssl"
+                                .into(),
+                        );
+                    }
+                    w => (p, w),
+                },
+                None => (what()?, None),
+            };
+            Cmd::Why {
+                path,
+                from,
+                all: given("all"),
+            }
+        }
         "impact" => Cmd::Impact(what()?),
         "needs" => {
             let what = what()?;
@@ -556,6 +611,12 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
     };
     if let Some(extra) = words.next() {
         return Err(format!("unexpected argument `{extra}`"));
+    }
+    if depends_on.is_some() {
+        return Err(
+            "--depends-on goes with why: nix-trek why systemd --depends-on openssl (try --help)"
+                .into(),
+        );
     }
     let left = switches.first().copied();
     if let Some(s) = left.or(valued(older_than, top, bigger_than)) {
@@ -678,6 +739,7 @@ fn known_options() -> Vec<&'static str> {
         "older-than",
         "top",
         "bigger-than",
+        "depends-on",
     ];
     all.extend(OF_ONE_COMMAND);
     all.extend(SETTINGS.iter().map(|s| s.key));
@@ -1037,7 +1099,7 @@ fn main() -> ExitCode {
             run.print(&doc, || cli::paths(&doc, &run.painter, run.plain));
             ExitCode::SUCCESS
         }),
-        Cmd::Why(q, all) => why(&run, &q, all),
+        Cmd::Why { path, from, all } => why(&run, &path, from.as_deref(), all),
         Cmd::Impact(q) => impact(&run, &q),
         Cmd::Needs {
             what,
@@ -1393,7 +1455,18 @@ fn resolve(
     q: &str,
     again: impl Fn(&str) -> String,
 ) -> Result<(u32, report::Resolution), ExitCode> {
-    match report::resolve(l, q) {
+    resolved(run, l, q, report::resolve(l, q), again)
+}
+
+/// `resolve`, from what `report::resolve` or its like found.
+fn resolved(
+    run: &Run,
+    l: &Loaded,
+    q: &str,
+    found: Resolved,
+    again: impl Fn(&str) -> String,
+) -> Result<(u32, report::Resolution), ExitCode> {
+    match found {
         Resolved::Found {
             path,
             whole,
@@ -1531,15 +1604,40 @@ fn ambiguous(q: &str, paths: &[String]) -> String {
     )
 }
 
-fn why(run: &Run, q: &str, all: bool) -> Result<ExitCode, ExitCode> {
+/// `why <q>`, or with `from`, `why <from> --depends-on <q>`.
+fn why(run: &Run, q: &str, from: Option<&str>, all: bool) -> Result<ExitCode, ExitCode> {
+    let quote = trek_core::commands::quote;
     let l = run.load_with_roots()?;
-    let (id, r) = resolve(run, &l, q, asking(why_command(all)))?;
+    let command = why_command(all);
+    // Where it starts first: the name after --depends-on means what that
+    // needs. A note to ask again names the other path as it was given.
+    let start = match from {
+        None => None,
+        Some(f) => Some(resolve(run, &l, f, |name| {
+            format!("{command} {} --depends-on {}", quote(name), quote(q))
+        })?),
+    };
+    let (id, r) = match (from, &start) {
+        (Some(f), Some((a, _))) => {
+            let found = report::resolve_needed_by(&l, q, *a);
+            resolved(run, &l, q, found, |name| {
+                format!("{command} {} --depends-on {}", quote(f), quote(name))
+            })?
+        }
+        _ => resolve(run, &l, q, asking(command))?,
+    };
     let mut e = Explorer::new(&l.snapshot);
     // Who asked for it, as far as an earlier read of the config knows:
     // reading it again would take far longer than the rest.
     let origins = trek_core::installed::remembered(&l);
     let places = trek_core::installed::places(&l, origins.as_ref());
-    let mut doc = report::why_doc(&l, &mut e, id, &places);
+    let mut doc = match start {
+        None => report::why_doc(&l, &mut e, id, &places),
+        Some((a, asked)) => match report::why_from_doc(&l, &mut e, (a, asked), id, &places) {
+            Ok(d) => d,
+            Err(no) => return Err(run.fail(no.kind(), &no.message(&l, a, id))),
+        },
+    };
     if all {
         doc = doc.with_all_routes(&l);
     }
@@ -2086,6 +2184,13 @@ mod tests {
             "{why}"
         );
         assert!(why.contains("  nix-trek why firefox"), "{why}");
+        // Both its lines, its option and an example of each.
+        assert!(why.contains("  nix-trek why <a> --depends-on <b>"), "{why}");
+        assert!(why.contains("  --depends-on <b>"), "{why}");
+        assert!(
+            why.contains("nix-trek why firefox --depends-on glibc"),
+            "{why}"
+        );
         // needs and closure share --build; compare's lines go on.
         assert!(command_help(Machine::NixOs, "closure").contains("--build"));
         let compare = command_help(Machine::NixOs, "compare");
@@ -2673,6 +2778,9 @@ mod tests {
             .filter(|l| !l.starts_with(' '))
             .filter_map(|l| l.split_whitespace().next())
             .collect();
+        // `why` has two lines, one after the other.
+        let mut listed = listed;
+        listed.dedup();
         assert_eq!(listed, COMMANDS);
         assert_eq!(COMMAND_WORDS[..COMMANDS.len()], COMMANDS);
         for c in COMMAND_WORDS {
@@ -2707,6 +2815,36 @@ mod tests {
             assert!(line.ends_with(&format!("[{}]", env_name(s.key))), "{line}");
         }
         assert!(HELP.contains(&format!("({})", trek_core::nixpkgs::DOWNLOAD)));
+    }
+
+    /// `why A --depends-on B` is about B, from A; B alone is from every
+    /// root, as `why B`; either order of the words.
+    #[test]
+    fn why_depends_on_names_the_dependency_and_where_to_start() {
+        let why = |path: &str, from: Option<&str>, all| Cmd::Why {
+            path: path.into(),
+            from: from.map(String::from),
+            all,
+        };
+        assert_eq!(cmd("why openssl"), why("openssl", None, false));
+        assert_eq!(cmd("why --depends-on openssl"), why("openssl", None, false));
+        assert_eq!(
+            cmd("why systemd --depends-on openssl"),
+            why("openssl", Some("systemd"), false)
+        );
+        assert_eq!(
+            cmd("why --depends-on openssl systemd --all"),
+            why("openssl", Some("systemd"), true)
+        );
+        let err = |line: &str| parse(line).unwrap_err();
+        assert!(err("why a --depends-on b c").contains("unexpected argument `c`"));
+        assert!(err("needs a --depends-on b").contains("--depends-on goes with why"));
+        assert!(err("--depends-on b").contains("needs a command"));
+        assert!(err("why --depends-on").contains("missing argument"));
+        let blank_a = parse_args(lexopt::Parser::from_args(["why", " ", "--depends-on", "b"]));
+        assert!(blank_a.unwrap_err().contains("which one?"));
+        let blank = parse_args(lexopt::Parser::from_args(["why", "a", "--depends-on", " "]));
+        assert!(blank.unwrap_err().contains("needs what it depends on"));
     }
 
     #[test]
