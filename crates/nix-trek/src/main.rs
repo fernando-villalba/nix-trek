@@ -372,20 +372,23 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
             Long("json") => json = true,
             Long("sudo") => sudo = true,
             Long("older-than") => {
-                let v = text(p.value())?;
+                let v = value(&mut p, "--older-than takes days: --older-than 30d")?;
                 let days = v.strip_suffix('d').unwrap_or(&v).parse();
                 older_than = Some(
                     days.map_err(|_| format!("--older-than takes days, like 30d, not `{v}`"))?,
                 );
             }
             Long("top") => {
-                let v = text(p.value())?;
+                let v = value(&mut p, "--top takes how many: --top 20")?;
                 let n = v.parse().ok().filter(|&n: &usize| n > 0);
                 top = Some(n.ok_or_else(|| format!("--top takes how many, like 20, not `{v}`"))?);
             }
-            Long("depends-on") => depends_on = Some(text(p.value())?),
+            Long("depends-on") => {
+                let missing = "--depends-on takes what it depends on: nix-trek why systemd --depends-on openssl";
+                depends_on = Some(value(&mut p, missing)?);
+            }
             Long("bigger-than") => {
-                let v = text(p.value())?;
+                let v = value(&mut p, "--bigger-than takes a size: --bigger-than 500M")?;
                 bigger_than = Some(size(&v).ok_or_else(|| {
                     format!("--bigger-than takes a size, like 500M or 2G, not `{v}`")
                 })?);
@@ -394,7 +397,7 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
                 if let Some(s) = OF_ONE_COMMAND.iter().find(|s| **s == name) {
                     switches.push(s);
                 } else if let Some(s) = SETTINGS.iter().find(|s| s.key == name) {
-                    flags.insert(s.key, text(p.value())?);
+                    flags.insert(s.key, value(&mut p, &takes(s))?);
                 } else {
                     let err = Long(name).unexpected().to_string();
                     return Err(match closest(name, &known_options()) {
@@ -652,6 +655,47 @@ fn parse_args(mut p: lexopt::Parser) -> Result<Args, String> {
         return Err(format!("--{s} doesn't go with `{name}` (try --help)"));
     }
     Ok(args)
+}
+
+/// The value after an option, or, when there's none, `missing`: what it
+/// takes, with an example, rather than the parser's "missing argument".
+fn value(p: &mut lexopt::Parser, missing: &str) -> Result<String, String> {
+    match p.value() {
+        Err(lexopt::Error::MissingValue { .. }) => Err(missing.to_string()),
+        v => v
+            .and_then(lexopt::ValueExt::string)
+            .map_err(|e| e.to_string()),
+    }
+}
+
+/// What a setting's flag takes, as its help says: its values, or the
+/// word `HELP` gives it, with an example: its default, or for `--flake`,
+/// whose default is none, the one nix-trek gives where it asks for one.
+fn takes(s: &settings::Setting) -> String {
+    let flag = format!("--{}", s.key);
+    if !s.values.is_empty() {
+        let (last, rest) = s.values.split_last().expect("not empty");
+        return format!(
+            "{flag} takes {} or {last}: {flag} {}",
+            rest.join(", "),
+            s.values.get(1).unwrap_or(last)
+        );
+    }
+    let word = HELP
+        .lines()
+        .find_map(|l| l.trim_start().strip_prefix(&format!("{flag} <")))
+        .and_then(|rest| rest.split_once('>'))
+        .map_or("a value", |(w, _)| w);
+    let example = match s.default {
+        "" => settings::NAME_CONFIG
+            .iter()
+            .find_map(|e| e.strip_prefix(&format!("nix-trek {flag} "))),
+        d => Some(d),
+    };
+    match example {
+        Some(e) => format!("{flag} takes a {word}: {flag} {e}"),
+        None => format!("{flag} takes a {word} (see --help)"),
+    }
 }
 
 /// `--dot`, with how it's cut (`--top`, `--bigger-than`, `--all`) and
@@ -2840,11 +2884,53 @@ mod tests {
         assert!(err("why a --depends-on b c").contains("unexpected argument `c`"));
         assert!(err("needs a --depends-on b").contains("--depends-on goes with why"));
         assert!(err("--depends-on b").contains("needs a command"));
-        assert!(err("why --depends-on").contains("missing argument"));
+        assert!(err("why --depends-on").starts_with("--depends-on takes what it depends on"));
         let blank_a = parse_args(lexopt::Parser::from_args(["why", " ", "--depends-on", "b"]));
         assert!(blank_a.unwrap_err().contains("which one?"));
         let blank = parse_args(lexopt::Parser::from_args(["why", "a", "--depends-on", " "]));
         assert!(blank.unwrap_err().contains("needs what it depends on"));
+    }
+
+    /// An option with nothing after it says what it takes, as the help
+    /// does, not the parser's "missing argument".
+    #[test]
+    fn a_missing_value_says_what_goes_there() {
+        let err = |line: &str| parse(line).unwrap_err();
+        assert_eq!(
+            err("paths --color"),
+            "--color takes auto, always or never: --color always"
+        );
+        assert_eq!(
+            err("paths --source"),
+            "--source takes auto, database or nix: --source database"
+        );
+        assert_eq!(
+            err("paths --db"),
+            "--db takes a path: --db /nix/var/nix/db/db.sqlite"
+        );
+        assert_eq!(
+            err("installed --flake"),
+            "--flake takes a folder: --flake ~/nixos"
+        );
+        assert_eq!(err("paths --top"), "--top takes how many: --top 20");
+        assert_eq!(
+            err("cleanup --older-than"),
+            "--older-than takes days: --older-than 30d"
+        );
+        assert_eq!(
+            err("together --dot --bigger-than"),
+            "--bigger-than takes a size: --bigger-than 500M"
+        );
+        // Every setting, whatever it is.
+        for s in SETTINGS {
+            let said = err(&format!("status --{}", s.key));
+            assert!(said.starts_with(&format!("--{} takes ", s.key)), "{said}");
+            // Named as the help names it, with an example to copy.
+            assert!(
+                !said.contains("a value") && !said.contains("see --help"),
+                "{said}"
+            );
+        }
     }
 
     #[test]
