@@ -2141,6 +2141,20 @@ instead, with the question turned. The app's why page is from every
 root, so `:why a --depends-on b` gives the command to run in a terminal
 (`:why --depends-on b` is the why page).
 
+**A long answer goes through a pager.** On a terminal, text taller than
+the screen goes to `$PAGER`, else `less` with git's `LESS=FRX` (quit if
+it fits, keep colour, leave it on screen), as git, man, systemctl and
+Nix's own help do: scrolling and search are a pager's, and people choose
+theirs. A `$PAGER` that isn't installed (or can't be run) falls back to
+`less`, and with neither the text is printed, as it is when it fits;
+`PAGER=cat`, or set but empty, asks for none, as git takes it. JSON and piped text
+never are: they're for programs. Nor is `cleanup`, whose list ends in a
+question, or `status --watch`, which prints again. While it shows, Ctrl-C
+is the pager's (less stops a search with it) and quitting early isn't an
+error. `pager = never` (`--pager never`, `NIX_TREK_PAGER`) prints it
+whole. A paging of nix-trek's own would be a worse `less`; the app is
+where nix-trek scrolls things itself.
+
 An option that only one command has doesn't go with another: that is an
 error, never ignored. With no command, nix-trek opens the app, so an
 option that needs one (`--watch`, `--json`) is refused there too. There

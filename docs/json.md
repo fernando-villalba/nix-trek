@@ -980,7 +980,8 @@ nix-trek's own settings, and where each came from.
 
 ## Plain text (piped)
 
-`--color always` gives the text people read, even when piped.
+`--color always` gives the text people read, even when piped. Neither
+`--json` nor piped output is ever paged: only text on a terminal is.
 
 Without `--json`, output piped to another program is plain: tab-separated,
 raw bytes, one record per line, with the JSON's names and in its order. A

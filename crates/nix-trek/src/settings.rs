@@ -41,6 +41,12 @@ pub const SETTINGS: &[Setting] = &[
         values: &[],
         help: "Your NixOS config's flake, as `folder` or `folder#name`. Empty: what `nixos-rebuild` uses, in /etc/nixos.",
     },
+    Setting {
+        key: "pager",
+        default: "auto",
+        values: &["auto", "never"],
+        help: "A text answer taller than the terminal goes through $PAGER, else less; `never` prints it whole.",
+    },
 ];
 
 pub fn env_name(key: &str) -> String {
@@ -294,7 +300,7 @@ mod tests {
         let e = parse_file("color = never\ncolour = never\nsauce = nix\n").unwrap_err();
         assert_eq!(
             e,
-            "line 2: unknown setting `colour` (known: color, source, db, flake)"
+            "line 2: unknown setting `colour` (known: color, source, db, flake, pager)"
         );
         let e = parse_file("flake = /a\n# later\nflake = /b\n").unwrap_err();
         assert_eq!(e, "line 3: `flake` is set twice");

@@ -101,6 +101,12 @@ a profile changes, for a status-bar widget.
 Piped, without `--json`, the output is plain tab-separated text with raw
 byte counts, ready for `sort`, `awk` and `cut`.
 
+On a terminal, an answer taller than the screen opens in your pager
+(`$PAGER`, else `less`), coloured, to scroll and search; one that fits
+prints as usual. `--pager never` (or `NIX_TREK_PAGER=never`, or
+`pager = "never"` in the config file) prints it whole. `cleanup`, which
+asks a question after its list, and `status --watch` are never paged.
+
 ### As a graph
 
 `together` and `needs` can print their answer as a graph in Graphviz's DOT
@@ -150,6 +156,7 @@ The title says how many were left out.
 | store source | `--source` | `NIX_TREK_SOURCE` | `auto`, `database`, `nix` |
 | database | `--db` | `NIX_TREK_DB` | a path |
 | your NixOS flake | `--flake` | `NIX_TREK_FLAKE` | `folder` or `folder#name`; empty: /etc/nixos |
+| long answers in a pager | `--pager` | `NIX_TREK_PAGER` | `auto`, `never` |
 
 A flag wins over a variable, which wins over the optional config file,
 `~/.config/nix-trek/config.toml` (or under `$XDG_CONFIG_HOME`), with

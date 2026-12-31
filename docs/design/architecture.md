@@ -107,6 +107,8 @@ code, no layout. Must not write to the store.
   colours it with the TUI's semantic tokens.
 - [`dot.rs`](../../crates/nix-trek/src/dot.rs): `--dot`, the engine's picture as Graphviz's DOT, in the app's
   shapes and colours.
+- [`pager.rs`](../../crates/nix-trek/src/pager.rs): a text answer taller than the terminal through `$PAGER`,
+  else `less`, else printed.
 - [`tui/`](../../crates/nix-trek/src/tui): the app (ratatui + crossterm).
   - [`mod.rs`](../../crates/nix-trek/src/tui/mod.rs): terminal setup, `event_loop`, `on_key`, and `snapshot`
     (frames as text, for tests and review).

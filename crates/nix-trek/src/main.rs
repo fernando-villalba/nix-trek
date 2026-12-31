@@ -7,6 +7,7 @@
 
 mod cli;
 mod dot;
+mod pager;
 mod settings;
 mod style;
 mod tui;
@@ -92,12 +93,15 @@ OPTIONS
   --db <path>       Nix's database                          [NIX_TREK_DB]
   --flake <folder>  your NixOS config's flake              [NIX_TREK_FLAKE]
                     (installed, config, preview and the app read it)
+  --pager <when>    auto or never                         [NIX_TREK_PAGER]
+                    (a long answer on a terminal goes through $PAGER, else less)
   -h, --help        this help
   -V, --version     the version
 
 Every setting can also come from $XDG_CONFIG_HOME/nix-trek/config.toml (`key = value`).
 Precedence: flag, then environment variable, then config file, then default.
 Output is coloured on a terminal and plain when piped: tab-separated, raw bytes, the JSON's names.
+On a terminal, an answer taller than it goes through $PAGER, else less (--pager never: printed whole).
 
 nix-trek only reads, except for `cleanup` (and `x` in the app), which shows the Nix commands
 it will run and asks first. It never writes to the store or its database itself.";
@@ -953,16 +957,35 @@ struct Run {
     painter: Painter,
     /// Piped: plain text, for other programs.
     plain: bool,
+    /// Text for a terminal, which a long answer may be paged on.
+    page: bool,
     opts: LoadOptions,
 }
 
 impl Run {
-    /// A document as JSON, or as text.
+    /// A document as JSON, or as text: paged when it's long.
     fn print<T: serde::Serialize>(&self, doc: &T, text: impl FnOnce() -> String) {
         if self.json {
             print_json(doc, true);
         } else {
+            self.say_long(&text());
+        }
+    }
+
+    /// `print`, never paged: for what goes on to ask a question.
+    fn print_whole<T: serde::Serialize>(&self, doc: &T, text: impl FnOnce() -> String) {
+        if self.json {
+            print_json(doc, true);
+        } else {
             say(&text());
+        }
+    }
+
+    /// Text that may be long: through a pager when it's taller than the
+    /// terminal (`pager`), else printed.
+    fn say_long(&self, text: &str) {
+        if !(self.page && pager::page(text)) {
+            say(text);
         }
     }
 
@@ -1025,6 +1048,12 @@ impl Run {
     }
 }
 
+/// Whether a long text answer may go through a pager: only on a terminal,
+/// not as JSON (for programs, even there), unless `pager` says never.
+fn pages(stdout_tty: bool, json: bool, pager: &str) -> bool {
+    stdout_tty && !json && pager != "never"
+}
+
 /// Whether `--json` was asked for, so that a usage error is JSON too:
 /// as an option, not a word after `--` (`nix-trek why -- --json`).
 fn asked_for_json(args: impl IntoIterator<Item = std::ffi::OsString>) -> bool {
@@ -1060,11 +1089,20 @@ fn main() -> ExitCode {
     match args.cmd {
         Cmd::Help(about) => {
             let m = trek_core::system::Machine::here();
-            let text = match about {
-                Some(c) => command_help(m, c),
-                None => help(m),
-            };
-            say(&format!("{text}\n"));
+            let text = format!(
+                "{}\n",
+                match about {
+                    Some(c) => command_help(m, c),
+                    None => help(m),
+                }
+            );
+            // Paged as any long answer, unless a setting says not; one
+            // that's wrong is said by the next command, not by the help.
+            let page = std::io::stdout().is_terminal()
+                && Settings::resolve(&args.flags).is_ok_and(|s| s.get("pager") != "never");
+            if !(page && pager::page(&text)) {
+                say(&text);
+            }
             return ExitCode::SUCCESS;
         }
         Cmd::Version => {
@@ -1096,6 +1134,7 @@ fn main() -> ExitCode {
         },
         // Asking for colour is asking for what people read: `| less -R`.
         plain: !stdout_tty && settings.get("color") != "always",
+        page: pages(stdout_tty, args.json, settings.get("pager")),
         opts: load_options(&settings),
         settings,
     };
@@ -1332,7 +1371,7 @@ fn show_settings(run: &Run) -> ExitCode {
             s.help
         );
     }
-    say(&out);
+    run.say_long(&out);
     ExitCode::SUCCESS
 }
 
@@ -1440,7 +1479,8 @@ fn cleanup(
         return Err(run.fail("other_store", &format!("can't clean up: {why}")));
     }
     let (plan, doc) = report::cleanup_doc(&l, older_than, links);
-    run.print(&doc, || {
+    // Whole, as the question comes after it.
+    run.print_whole(&doc, || {
         cli::cleanup(&doc, older_than, links, &run.painter, run.plain)
     });
     let go = go(
@@ -2395,6 +2435,7 @@ mod tests {
                 truecolor: false,
             },
             plain: true,
+            page: false,
             opts: LoadOptions::default(),
         };
         let path = l.snapshot.full_path(0);
@@ -2502,6 +2543,7 @@ mod tests {
                 truecolor: false,
             },
             plain,
+            page: false,
             opts: LoadOptions::default(),
         };
         let (_, err) = reading(&run(false, true), &l);
@@ -2931,6 +2973,23 @@ mod tests {
                 "{said}"
             );
         }
+    }
+
+    /// A pager only for text on a terminal, unless told never; and never
+    /// for a cleanup's list, which ends in its question.
+    #[test]
+    fn only_text_on_a_terminal_is_paged() {
+        assert!(pages(true, false, "auto"));
+        assert!(!pages(false, false, "auto"), "piped");
+        assert!(!pages(true, true, "auto"), "JSON");
+        assert!(!pages(true, false, "never"));
+        let src = include_str!("main.rs");
+        let cleanup = &src[src.find("\nfn cleanup(").unwrap()..];
+        let cleanup = &cleanup[..cleanup.find("\n}\n").unwrap()];
+        assert!(cleanup.contains("run.print_whole(") && !cleanup.contains("run.print("));
+        let watch = &src[src.find("\nfn watch_status(").unwrap()..];
+        let watch = &watch[..watch.find("\n}\n").unwrap()];
+        assert!(!watch.contains("say_long") && !watch.contains("run.print("));
     }
 
     #[test]
