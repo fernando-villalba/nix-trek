@@ -45,7 +45,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "theme",
         default: "auto",
         values: &[],
-        help: "The colours: auto (dark or light, as the terminal's background is); for dark, dark, colorblind, catppuccin-mocha, tokyo-night, dracula, gruvbox-dark, github-dark or kanagawa; for light, light, catppuccin-latte, gruvbox-light or github-light; terminal (the terminal's own colours and background); or one of yours in themes/ beside the config file. No colour at all is color = never.",
+        help: "The colours: auto (github-dark or github-light, as the terminal's background is); for dark, github-dark, classic, colorblind, catppuccin-mocha, tokyo-night, dracula, gruvbox-dark or kanagawa; for light, github-light, classic-light, catppuccin-latte or gruvbox-light; terminal (the terminal's own colours and background); or one of yours in themes/ beside the config file. No colour at all is color = never.",
     },
     Setting {
         key: "pager",

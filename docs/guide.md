@@ -29,7 +29,7 @@ On any page:
 | `/` `o` | filter and sort the list |
 | `s` | search your store and nixpkgs |
 | `c` | the Nix commands for what you're looking at |
-| `:` | go to a page by the command line's words: `:why ripgrep`, `:needs firefox`, `:compare 6 7`, `:q`; `:theme light` changes the colours for now, and says the line that keeps them; `:theme ` then ↑↓ shows each theme as you move (Esc goes back, Enter keeps it) |
+| `:` | go to a page by the command line's words: `:why ripgrep`, `:needs firefox`, `:compare 6 7`, `:q`; `:theme github-light` changes the colours for now, and says the line that keeps them; `:theme ` then ↑↓ shows each theme as you move (Esc goes back, Enter keeps it) |
 | `?` | explain this page, with your system's numbers |
 
 `j` `k` `g` `G` `h` `l` and `ctrl-d` `ctrl-u` move as in vim and `less`.
@@ -158,7 +158,7 @@ The title says how many were left out.
 | database | `--db` | `NIX_TREK_DB` | a path |
 | your NixOS flake | `--flake` | `NIX_TREK_FLAKE` | `folder` or `folder#name`; empty: /etc/nixos |
 | long answers in a pager | `--pager` | `NIX_TREK_PAGER` | `auto`, `never` |
-| colours | `--theme` | `NIX_TREK_THEME` | `auto`, `dark`, `light`, `colorblind`, `terminal`, or one of yours |
+| colours | `--theme` | `NIX_TREK_THEME` | `auto` or a theme's name (Themes, below), or one of yours |
 
 A flag wins over a variable, which wins over the optional config file,
 `~/.config/nix-trek/config.toml` (or under `$XDG_CONFIG_HOME`), with
@@ -172,12 +172,12 @@ from.
 
 | Theme | For | |
 |---|---|---|
-| `auto` (the default) | either | asks the terminal its background and picks `dark` or `light` (`dark` when it doesn't say) |
-| `dark` | dark terminals | on black |
-| `colorblind` | dark terminals | colours that stay apart without red or green cones (Okabe and Ito's) |
-| `light` | light terminals | |
-| `catppuccin-mocha`, `tokyo-night`, `dracula`, `gruvbox-dark`, `github-dark`, `kanagawa` | dark terminals | well-loved palettes, in their own colours |
-| `catppuccin-latte`, `gruvbox-light`, `github-light` | light terminals | the same, for light |
+| `auto` (the default) | either | asks the terminal its background and picks `github-dark` or `github-light` (`github-dark` when it doesn't say) |
+| `github-dark`, `github-light` | dark, light | GitHub's, the highest contrast |
+| `classic`, `classic-light` | dark, light | nix-trek's own, on black and on white |
+| `colorblind` | dark terminals | colours that stay apart without red or green cones (Okabe and Ito's); kept and garbage are clearest here of all |
+| `catppuccin-mocha`, `tokyo-night`, `dracula`, `gruvbox-dark`, `kanagawa` | dark terminals | well-loved palettes, in their own colours |
+| `catppuccin-latte`, `gruvbox-light` | light terminals | the same, for light |
 | `terminal` | either | the terminal's own 16 colours and background: its palette, and its transparency. Its greys are the palette's bright black, which some (Solarized) make the background's colour: there, hints and the selection fade out |
 
 The app paints its theme's background, so any theme looks right in any

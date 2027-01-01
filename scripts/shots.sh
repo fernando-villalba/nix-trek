@@ -2,7 +2,7 @@
 # Pictures of the app, without a terminal: one per size, as text and (on a
 # Mac) as a colour PNG, from a build of the working tree.
 #
-#   scripts/shots.sh [--here] [--sizes "137x41 80x24"] [--colors 256] [--theme light] [--light] <keys> <out-dir>
+#   scripts/shots.sh [--here] [--sizes "137x41 80x24"] [--colors 256] [--theme github-light] [--light] <keys> <out-dir>
 #
 # <keys> is NIX_TREK_KEYS ("print" is added at the end): "3,down,enter",
 # or "" for home. By default it runs in the dev VM, whose store has

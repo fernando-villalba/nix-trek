@@ -527,7 +527,7 @@ fn what_colour_shows_every_way_of_drawing_shows() {
         ("256 colours".into(), Theme::new(true, false)),
         ("no colour".into(), Theme::new(false, false)),
     ];
-    for (name, _) in BUILT_IN.iter().filter(|(n, _)| *n != "dark") {
+    for (name, _) in BUILT_IN.iter().filter(|(n, _)| *n != "classic") {
         let p = Palette::built_in(name).unwrap();
         ways.push((name.to_string(), Theme::of(&p, true, true)));
     }

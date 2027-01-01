@@ -93,11 +93,12 @@ OPTIONS
   --db <path>       Nix's database                          [NIX_TREK_DB]
   --flake <folder>  your NixOS config's flake              [NIX_TREK_FLAKE]
                     (installed, config, preview and the app read it)
-  --theme <name>    auto: dark or light, as the terminal is [NIX_TREK_THEME]
-                    for dark: dark, colorblind, catppuccin-mocha,
-                    tokyo-night, dracula, gruvbox-dark, github-dark, kanagawa;
-                    for light: light, catppuccin-latte, gruvbox-light,
-                    github-light;
+  --theme <name>    auto, or one of the themes below      [NIX_TREK_THEME]
+                    auto: github-dark or github-light, as the terminal is;
+                    for dark: github-dark, classic, colorblind,
+                    catppuccin-mocha, tokyo-night, dracula, gruvbox-dark,
+                    kanagawa; for light: github-light, classic-light,
+                    catppuccin-latte, gruvbox-light;
                     terminal: the terminal's own colours and background
                     (or yours: a file in themes/ beside the config file;
                     no colour at all: --color never)
@@ -696,7 +697,10 @@ fn takes(s: &settings::Setting) -> String {
     // Themes are files, yours too: named as they are, not as help was.
     if s.key == "theme" {
         let all = tui::theme::names(settings::themes_dir().as_deref());
-        return format!("{flag} takes one of {}: {flag} light", all.join(", "));
+        return format!(
+            "{flag} takes one of {}: {flag} github-light",
+            all.join(", ")
+        );
     }
     let word = HELP
         .lines()
@@ -2992,8 +2996,9 @@ mod tests {
         assert_eq!(err("paths --top"), "--top takes how many: --top 20");
         // Every theme there is (the user's own after, if there are any).
         assert!(
-            err("status --theme")
-                .starts_with("--theme takes one of auto, dark, light, colorblind, terminal"),
+            err("status --theme").starts_with(
+                "--theme takes one of auto, classic, classic-light, colorblind, terminal"
+            ),
             "{}",
             err("status --theme")
         );

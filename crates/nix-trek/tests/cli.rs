@@ -137,7 +137,9 @@ fn a_theme_is_one_of_those_there_are() {
     let said = String::from_utf8_lossy(&bad.stderr);
     assert!(said.contains("no theme called `sparkly`"), "{said}");
     assert!(
-        said.contains("auto, dark, light, colorblind, terminal"),
+        ["auto", "github-dark", "github-light", "classic", "terminal"]
+            .iter()
+            .all(|n| said.contains(n)),
         "{said}"
     );
     // Drawing no colours, a command goes on (to fail here on the store,
@@ -156,12 +158,15 @@ fn a_theme_is_one_of_those_there_are() {
     }
     let checked = nix_trek(&["settings", "--json", "--theme", "sparkly"], &[]);
     assert_eq!(checked.status.code(), Some(2), "{checked:?}");
-    let good = nix_trek(&["settings", "--theme", "light"], &[("NO_COLOR", "1")]);
+    let good = nix_trek(
+        &["settings", "--theme", "classic-light"],
+        &[("NO_COLOR", "1")],
+    );
     assert!(good.status.success(), "{good:?}");
     let out = stdout(&good);
     assert!(
         out.lines()
-            .any(|l| l.contains("theme") && l.contains("light") && l.contains("flag")),
+            .any(|l| l.contains("theme") && l.contains("classic-light") && l.contains("flag")),
         "{out}"
     );
 }

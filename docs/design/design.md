@@ -44,7 +44,7 @@ sections below argue each one; this is the list to hold a change up to.
    or arrows side by side ([section 7](#7-views), "the route is a staircase").
    A picture for Graphviz (`--dot`) is the one place arrows are the point.
 4. **Shape says what a thing is; colour says its state.** One glyph per
-   kind everywhere; one colour per state, from the theme (in the dark one:
+   kind everywhere; one colour per state, from the theme (in classic:
    green kept, yellow shared, red garbage, blue current, purple the accent
    and new). Colour is never decoration (sections [5](#5-interaction-ideas), [9](#9-visual-language)).
 5. **It works without colour.** Nothing is told apart by colour alone: in
@@ -816,7 +816,7 @@ had.
 - **Generations as the generations page's bars,** a line each: as long as
   what it needs in all, what the one before didn't have in purple, the
   rest in the blue of the one in use (green said "kept", which these bars
-  aren't). What changed is written on the bar (`bar_ink`, white in dark), cut where the bar
+  aren't). What changed is written on the bar (`bar_ink`, white in classic), cut where the bar
   is short (after it when too short for any). A profile's first
   generation, all new, says "first" (on the bar, in the list, and in its
   "what changed": everything in it is new); one whose older ones were
@@ -2402,11 +2402,11 @@ each mark's colour against the engine's state for that thing.
 | `shared` | held by 2+ kinds of root; no one kind alone frees it |
 | `garbage` | a cleanup would delete it |
 | `current` | the generation its profile points to now, and nothing else: a bar that only counts, or a line that only informs, is grey. Every profile has one, so the label says whose: "(current system)", "(current profile)", "(current channels)". A system the profile points to that isn't running (after `nixos-rebuild boot`) is "starts next", and the one running instead "running" |
-| `warn` | needs your attention, with `▲`: apart from shared and garbage (in dark, orange between amber and red) |
+| `warn` | needs your attention, with `▲`: apart from shared and garbage (in classic, orange between amber and red) |
 | `accent` | what you can act on: links, keys, the box the cursor is on; and what's new: the part of a generation's bar the one before didn't have, `◌` next. Purple; the help's legend has it |
 | `muted` | commands, hints, units; on the selected row a lighter grey |
 
-The colours named here and below are dark's; each theme has its own.
+The colours named here and below are classic's; each theme has its own.
 
 One exception to "purple is new": change marks follow the usual diff
 convention, `+` added in green and `−` removed in red (with `~` changed
@@ -2417,7 +2417,10 @@ marks themselves (`+ −`) say it without colour.
 **Themes.** The tokens' colours come from a theme, one file each in
 `crates/nix-trek/themes/` (built in) or the user's
 `~/.config/nix-trek/themes/` (same format), so a new theme is a file and
-no code: `dark` (on black), `light`, `colorblind` (Okabe-Ito on black,
+no code. The default, `auto`, is GitHub's pair (`github-dark`,
+`github-light`): the highest contrast measured, one design in both
+halves, and the look most developers read code in; nix-trek's own are
+`classic` (on black) and `classic-light`. Then `colorblind` (Okabe-Ito on black,
 with the map's boxes bright and their words dark, so shared and garbage
 differ in lightness as well as hue) and `terminal` (the terminal's own
 16 and its background, so it takes on whatever palette the terminal has,
@@ -2426,7 +2429,12 @@ Neovim configs, stars and installs), each with an MIT licence: Catppuccin
 Mocha and Latte, Tokyo Night, Dracula, Gruvbox dark and light, GitHub
 dark and light, Kanagawa. Left out: Rosé Pine (no real green), Nord and
 Solarized (too little contrast), Monokai Pro (its licence), Kanagawa's
-light (green and red one to a red-green colour-blind eye). Their words
+light (green and red one to a red-green colour-blind eye). Every theme
+keeps kept and garbage apart, in words and on the map (its small
+boxes too, and in 256 colours), as red-green colour blindness sees them (a test: 8 apart in CIE Lab, 20 for
+`colorblind`); the default, github-dark in its own colours, is at the
+least of them (classic is at 13), so for someone colour-blind
+`colorblind` is the one, and the guide says so. Their words
 and states are the palettes' own, darkened only where they don't read
 (Latte's yellow, green and orange on its white; Dracula, which has no
 blue, draws current in its purple); the map's boxes are the palettes'
@@ -2448,7 +2456,7 @@ doesn't answer the others costs no wait. It asks whatever the theme, for
 true colour. Only some terminals answer the true-colour question (xterm,
 kitty, foot, WezTerm, Windows Terminal, VS Code's; tmux keeps it to
 itself); the others get 256 colours over ssh unless `COLORTERM` is sent,
-and Terminal.app isn't asked it, as it prints it. In 256 colours dark's
+and Terminal.app isn't asked it, as it prints it. In 256 colours classic's
 black is the grey ramp's darkest (232), not the cube's (16), which base16
 colour scripts repaint. Light or dark is the
 background's lightness as the eye sees it (CIE L* over 50). It asks only
@@ -2473,7 +2481,7 @@ Code's): a theme is judged by seeing it, and only there, since showing
 what another verb would open as it's passed over would jump between
 pages.
 A picture (`--dot`) takes the theme, but `terminal`'s has no colours of
-its own to give it, so it is drawn in dark's. In
+its own to give it, so it is drawn in github-dark's. In
 256 colours a map box's shades keep their legend's hue, and kept's read
 green at both (29 and 22; not 23, a teal). With `NO_COLOR` or
 `--color never` the app falls back to shapes, fills (`▓` kept, `▒`

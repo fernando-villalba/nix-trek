@@ -1,7 +1,7 @@
 # dracula: Dracula, the most vivid: bright colours on dark purple-grey.
 # Its colours are Dracula's, from draculatheme.com/spec (MIT); nix-trek's shades
 # (the map's boxes, the selection, what's faded) are mixed from them.
-# (What each colour is for: dark.toml.)
+# (What each colour is for: classic.toml.)
 
 background = "#282a36"
 light = "false"

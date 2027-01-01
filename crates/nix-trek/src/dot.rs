@@ -17,7 +17,7 @@ const BACKGROUND: &str = "#1c1f2a";
 const FILL: &str = "#262a37";
 
 /// The theme a picture is drawn in: this run's, but for one with any of
-/// the terminal's own colours, which a picture has none of (dark's then).
+/// the terminal's own colours, which a picture has none of (github-dark's then).
 fn picture_theme() -> (Theme, String, String) {
     picture_theme_of(crate::tui::theme::chosen())
 }
@@ -26,7 +26,7 @@ fn picture_theme() -> (Theme, String, String) {
 fn picture_theme_of(p: crate::tui::theme::Palette) -> (Theme, String, String) {
     let p = match p.all_its_own() {
         true => p,
-        false => crate::tui::theme::Palette::built_in("dark").expect("built in"),
+        false => crate::tui::theme::Palette::built_in("github-dark").expect("built in"),
     };
     let t = Theme::of(&p, true, true);
     // A light one on its own background; a dark one on a dark grey, softer
@@ -157,22 +157,22 @@ mod tests {
     use super::*;
 
     /// A picture in a light theme is on its background; in the terminal's
-    /// own colours, which a picture has none of, in dark's.
+    /// own colours, which a picture has none of, in github-dark's.
     #[test]
     fn a_picture_is_drawn_in_the_theme() {
         use crate::tui::theme::Palette;
-        let (t, bg, fill) = picture_theme_of(Palette::built_in("light").unwrap());
+        let (t, bg, fill) = picture_theme_of(Palette::built_in("classic-light").unwrap());
         assert_eq!((bg.as_str(), fill.as_str()), ("#fafbfc", "#e4e9ef"));
         assert_eq!(hex(t.text), "#1f2328");
         let (t, bg, _) = picture_theme_of(Palette::built_in("terminal").unwrap());
-        assert_eq!((bg.as_str(), hex(t.text).as_str()), (BACKGROUND, "#e4e7f0"));
+        assert_eq!((bg.as_str(), hex(t.text).as_str()), (BACKGROUND, "#e6edf3"));
         // One of the terminal's among its colours is enough.
         let mixed = crate::tui::theme::BUILT_IN[1]
             .1
             .replace("kept = \"#1a7f37 28\"", "kept = \"green\"");
         let (_, bg, _) = picture_theme_of(Palette::parse("mixed", &mixed).unwrap());
         assert_eq!(bg, BACKGROUND);
-        let (_, bg, fill) = picture_theme_of(Palette::built_in("dark").unwrap());
+        let (_, bg, fill) = picture_theme_of(Palette::built_in("classic").unwrap());
         assert_eq!((bg.as_str(), fill.as_str()), (BACKGROUND, FILL));
     }
     use trek_core::picture::Edge;

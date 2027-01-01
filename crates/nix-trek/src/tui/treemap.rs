@@ -1392,7 +1392,7 @@ mod tests {
         let states = [t.map[0], t.map[2], t.map[4]];
         let inks: Vec<Color> = states.iter().map(|&c| faded(&t, c).1).collect();
         assert_eq!(inks, [Color::Green, Color::Yellow, Color::Red]);
-        let t = Theme::of(&Palette::built_in("dark").unwrap(), true, true);
+        let t = Theme::of(&Palette::built_in("classic").unwrap(), true, true);
         let fills: Vec<Color> = [t.map[0], t.map[2], t.map[4]]
             .iter()
             .map(|&c| faded(&t, c).0)

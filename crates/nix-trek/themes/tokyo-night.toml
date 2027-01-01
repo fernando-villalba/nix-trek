@@ -1,7 +1,7 @@
 # tokyo-night: Tokyo Night, vivid on deep navy.
 # Its colours are Tokyo Night's, from github.com/enkia/tokyo-night-vscode-theme (MIT); nix-trek's shades
 # (the map's boxes, the selection, what's faded) are mixed from them.
-# (What each colour is for: dark.toml.)
+# (What each colour is for: classic.toml.)
 
 background = "#1a1b26"
 light = "false"

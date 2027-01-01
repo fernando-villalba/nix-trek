@@ -2,7 +2,7 @@
 # stay apart for people who can't tell red from green: kept sky blue,
 # shared yellow, garbage vermillion, the running one bluish green. The
 # shapes and words that say each state stay as in every theme. (What each
-# colour is for: dark.toml.)
+# colour is for: classic.toml.)
 
 # Black; without true colour the grey ramp's darkest, not the cube's
 # black (16), which base16 colour scripts make one of their colours.

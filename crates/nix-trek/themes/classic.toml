@@ -1,4 +1,4 @@
-# dark: nix-trek's own colours, for a dark terminal.
+# classic: nix-trek's own colours, for a dark terminal.
 #
 # Every theme gives every colour below: what it's for is its name's. A
 # colour is "#rrggbb", with the 256-colour palette's nearest used where a
@@ -35,11 +35,11 @@ warn = "#ff9646 208"
 # The map's boxes, each state from its biggest (strong) to its smallest
 # (faint), and the words on them.
 map_kept = "#408e6c 29"
-map_kept_faint = "#305c50 22"
+map_kept_faint = "#295c46 22"
 map_shared = "#8c682a 94"
 map_shared_faint = "#6e5834 58"
 map_garbage = "#a84c50 131"
-map_garbage_faint = "#603a42 52"
+map_garbage_faint = "#5c292c 52"
 ink = "#eeeeee 255"
 # The box the selection is in, when it isn't its own.
 within = "#5f5089 60"

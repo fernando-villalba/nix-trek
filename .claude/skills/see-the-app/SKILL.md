@@ -47,12 +47,13 @@ lit nothing without colour. `what_colour_shows_every_way_of_drawing_shows`
 (`tui/symbols.rs`) checks this on every page, for 256 colours, no colour
 and every theme; a new way of lighting something up belongs in its walk.
 
-**And every theme.** `--theme light` (also `colorblind`, `terminal`;
-`dark` is the default) draws in that theme. Every theme but `terminal`
+**And every theme.** `--theme github-light` (or any other: `classic`,
+`colorblind`, `terminal`, …; without it, auto's `github-dark`, as a
+snapshot doesn't ask the terminal) draws in that theme. Every theme but `terminal`
 paints its own background, so its picture is the same on any canvas;
 `terminal` takes the terminal's, so shoot it on both (`--light` draws
 on a light terminal's background). A colour change is done when it reads in all of them: a
-shade picked for dark can vanish on light's white.
+shade picked for a dark theme can vanish on a light one's white.
 
 **Before and after.** For a visible change, take the same shots of the
 code before it, so the user (and you) can compare: a worktree at `HEAD`

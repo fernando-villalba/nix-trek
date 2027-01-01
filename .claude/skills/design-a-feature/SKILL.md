@@ -116,7 +116,7 @@ Order of work, because the engine decides and the faces lay out:
   and how to try it (`git switch <feature>`, `nix run .#quick`).
 - **Hand it over as a checklist to try:** `- [ ]` items, one per thing
   to look at, each with the exact command or keys to copy and what
-  should happen (`--theme light` in a dark terminal: all light, no black
+  should happen (`--theme github-light` in a dark terminal: all light, no black
   gaps). Cover every surface it touches (the app, the CLI, piped, no
   colour, sizes), so nothing is missed and no command has to be looked
   up. The same when handing over anything to try (land-a-change).

@@ -1,6 +1,6 @@
-# light: nix-trek's colours for a light terminal. The same meanings as
-# dark's, each deep enough to read on white; the map's boxes pale, with
-# dark words on them. (What each colour is for: dark.toml.)
+# classic-light: nix-trek's colours for a light terminal. The same
+# meanings as classic's, each deep enough to read on white; the map's boxes pale, with
+# dark words on them. (What each colour is for: classic.toml.)
 
 background = "#fafbfc"
 light = "true"
@@ -19,12 +19,12 @@ garbage = "#c4202b 160"
 current = "#0b5fcc 26"
 warn = "#b34000 130"
 
-map_kept = "#8fd1a6 115"
-map_kept_faint = "#cdebd6 194"
+map_kept = "#8abd99"
+map_kept_faint = "#abcfb7"
 map_shared = "#eac77a 222"
 map_shared_faint = "#f5e4bd 223"
-map_garbage = "#eea0a0 217"
-map_garbage_faint = "#f7d3d3 224"
+map_garbage = "#e9b9bd"
+map_garbage_faint = "#f1dadc"
 ink = "#1f2328 235"
 within = "#d9cdf7 183"
 folded = "#e4e9ef 254"

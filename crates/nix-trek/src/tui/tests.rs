@@ -7355,17 +7355,17 @@ fn colon_theme_changes_the_colours_for_now() {
     let drawn = render(&mut a, 100, 30);
     assert!(drawn.contains(&format!("1/{all}")), "{drawn}");
     press(&mut a, KeyCode::Esc);
-    typed_line(&mut a, "theme li");
+    typed_line(&mut a, "theme classic-l");
     let s = a.suggestions();
     assert_eq!(
         s.first().map(|s| s.text.as_str()),
-        Some("theme light"),
+        Some("theme classic-light"),
         "{s:?}"
     );
     press(&mut a, KeyCode::Tab);
     press(&mut a, KeyCode::Enter);
     let light = Theme::of(
-        &super::theme::Palette::built_in("light").unwrap(),
+        &super::theme::Palette::built_in("classic-light").unwrap(),
         true,
         true,
     )
@@ -7373,14 +7373,14 @@ fn colon_theme_changes_the_colours_for_now() {
     assert_eq!(a.theme.text, light, "the text is light's");
     assert_ne!(a.theme.text, dark);
     let said = a.toast.as_ref().map(|(s, _)| s.clone()).unwrap_or_default();
-    assert!(said.contains("theme = \"light\""), "{said}");
+    assert!(said.contains("theme = \"classic-light\""), "{said}");
     let s = render(&mut a, 100, 30);
     assert!(s.contains("home"), "it still draws: {s}");
     typed_line(&mut a, "theme sparkly");
     press(&mut a, KeyCode::Enter);
     let said = a.toast.as_ref().map(|(s, _)| s.clone()).unwrap_or_default();
     assert!(
-        said.contains("one of auto, dark, light, colorblind, terminal"),
+        said.contains("one of auto, classic, classic-light, colorblind, terminal"),
         "{said}"
     );
     assert_eq!(a.theme.text, light, "a wrong name changes nothing");
@@ -7401,10 +7401,10 @@ fn colon_theme_shows_each_theme_as_it_is_picked() {
     // `:theme ` alone shows nothing yet.
     typed_line(&mut a, "theme ");
     assert_eq!(a.theme.text, mine);
-    // auto, dark, light: down twice is light, drawn so.
+    // auto, classic, classic-light: down twice is classic-light.
     press(&mut a, KeyCode::Down);
     press(&mut a, KeyCode::Down);
-    assert_eq!(a.theme.text, text("light"));
+    assert_eq!(a.theme.text, text("classic-light"));
     press(&mut a, KeyCode::Esc);
     assert_eq!(a.theme.text, mine, "Esc puts back the theme before");
     assert!(a.theme_before.is_none());
@@ -7419,9 +7419,9 @@ fn colon_theme_shows_each_theme_as_it_is_picked() {
     let said = a.toast.as_ref().map(|(s, _)| s.clone()).unwrap_or_default();
     assert!(said.contains("theme = \"dracula\""), "{said}");
     // Rubbed out to nothing: as Esc, the theme before.
-    typed_line(&mut a, "theme l");
-    assert_eq!(a.theme.text, text("light"));
-    for _ in 0.."theme l".len() + 1 {
+    typed_line(&mut a, "theme k");
+    assert_eq!(a.theme.text, text("kanagawa"));
+    for _ in 0.."theme k".len() + 1 {
         press(&mut a, KeyCode::Backspace);
     }
     assert!(a.prompt.is_none());

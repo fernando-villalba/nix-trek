@@ -1,7 +1,7 @@
 # catppuccin-mocha: Catppuccin's dark flavour, soft pastels on deep blue-grey.
 # Its colours are Catppuccin Mocha's, from github.com/catppuccin/palette (MIT); nix-trek's shades
 # (the map's boxes, the selection, what's faded) are mixed from them.
-# (What each colour is for: dark.toml.)
+# (What each colour is for: classic.toml.)
 
 background = "#1e1e2e"
 light = "false"

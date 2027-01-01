@@ -4,7 +4,7 @@
 # background in this theme). Its shades can't be finer than those 16: the map's boxes are
 # one colour a state, and a box the cursor isn't about is a light
 # texture (░) in its state's colour.
-# (What each colour is for: dark.toml.)
+# (What each colour is for: classic.toml.)
 
 background = "default"
 light = "false"

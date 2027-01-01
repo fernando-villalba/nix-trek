@@ -56,8 +56,11 @@ pub struct Theme {
 /// The built-in themes, by name: each a file in `themes/`.
 /// nix-trek's own first, then well-loved palettes, dark then light.
 pub const BUILT_IN: [(&str, &str); 13] = [
-    ("dark", include_str!("../../themes/dark.toml")),
-    ("light", include_str!("../../themes/light.toml")),
+    ("classic", include_str!("../../themes/classic.toml")),
+    (
+        "classic-light",
+        include_str!("../../themes/classic-light.toml"),
+    ),
     ("colorblind", include_str!("../../themes/colorblind.toml")),
     ("terminal", include_str!("../../themes/terminal.toml")),
     (
@@ -342,7 +345,7 @@ impl Palette {
     }
 }
 
-/// The theme this run uses: dark until `choose` says otherwise.
+/// The theme this run uses: classic until `choose` says otherwise.
 static CHOSEN: RwLock<Option<Palette>> = RwLock::new(None);
 
 /// This run's theme, for every face to draw in.
@@ -400,7 +403,9 @@ pub fn chosen() -> Palette {
     if let Some(p) = CHOSEN.read().unwrap_or_else(|e| e.into_inner()).as_ref() {
         return p.clone();
     }
-    let dark = Palette::built_in("dark").expect("dark is built in");
+    // Before a run has chosen one (the tests): classic, whose colours
+    // their expected output is in.
+    let dark = Palette::built_in("classic").expect("classic is built in");
     choose(dark.clone());
     dark
 }
@@ -433,9 +438,9 @@ pub fn said() -> Said {
 pub fn resolve(name: &str, user: Option<&std::path::Path>) -> Result<Palette, String> {
     if name == "auto" {
         let pick = if said().light == Some(true) {
-            "light"
+            "github-light"
         } else {
-            "dark"
+            "github-dark"
         };
         return Ok(Palette::built_in(pick).expect("built in"));
     }
@@ -1008,12 +1013,24 @@ mod tests {
             all(&states, 25.0, &|c| c, "");
             all(&["warn", "shared", "garbage"], 12.0, &|c| c, "");
             all(&map, 20.0, &|c| c, "");
-            if p.name == "colorblind" {
-                for cone in ['d', 'p'] {
-                    let seen = |c| as_seen_without(cone, c);
+            for cone in ['d', 'p'] {
+                let seen = |c| as_seen_without(cone, c);
+                if p.name == "colorblind" {
                     all(&states, 20.0, &seen, " without a cone");
                     all(&map, 15.0, &seen, " without a cone");
                 }
+                // Every theme: kept and garbage, in words and on the map,
+                // apart as red-green colour blindness sees them (1 man in
+                // 20 or so), if less than the colour-blind theme keeps
+                // them (github-dark, in its own colours, is the least).
+                all(&["kept", "garbage"], 8.0, &seen, " without a cone");
+                all(&["map_kept", "map_garbage"], 8.0, &seen, " without a cone");
+                all(
+                    &["map_kept_faint", "map_garbage_faint"],
+                    8.0,
+                    &seen,
+                    " without a cone",
+                );
             }
         }
     }
@@ -1035,12 +1052,49 @@ mod tests {
             // The box the selection is in, the selection's own, and one
             // the cursor isn't about (the selection's grey, in the 256).
             distinct("within", &[t.within, t.accent, t.select_bg]);
-            let t = Theme::of(&p, true, true);
-            distinct("within", &[t.within, t.accent, t.select_bg]);
+            let tc = Theme::of(&p, true, true);
+            distinct("within", &[tc.within, tc.accent, tc.select_bg]);
+            // No box of one state the colour of another's, faint or not.
+            for (i, a) in t.map.iter().enumerate() {
+                for (j, b) in t.map.iter().enumerate() {
+                    assert!(
+                        i / 2 == j / 2 || a != b,
+                        "{}: map {i} and {j} are {a:?}",
+                        p.name
+                    );
+                }
+            }
+            // And kept and garbage apart, as red-green colour blindness
+            // sees the 256's colours (the terminal's own 16 are its to
+            // choose).
+            if !p.all_its_own() {
+                continue;
+            }
+            let rgb = |c: Color| match c {
+                Color::Indexed(i @ 232..) => {
+                    let v = 8 + 10 * (i - 232);
+                    (v, v, v)
+                }
+                Color::Indexed(i) => of_cube(i).expect("a colour of the cube or the greys"),
+                c => panic!("{c:?}"),
+            };
+            for (k, g) in [(0, 4), (1, 5)] {
+                for cone in ['d', 'p'] {
+                    let d = apart(
+                        as_seen_without(cone, rgb(t.map[k])),
+                        as_seen_without(cone, rgb(t.map[g])),
+                    );
+                    assert!(
+                        d >= 8.0,
+                        "{}: map {k} and {g} in the 256 are {d:.1} apart without a cone",
+                        p.name
+                    );
+                }
+            }
         }
     }
 
-    /// The 256 picks: a theme's own where it gives one (dark's were picked
+    /// The 256 picks: a theme's own where it gives one (classic's were picked
     /// by eye), the palette's nearest where it doesn't.
     #[test]
     fn a_colour_without_true_colour_is_the_nearest_of_the_256() {
@@ -1048,11 +1102,11 @@ mod tests {
         assert_eq!(nearest(230, 180, 90), 179);
         assert_eq!(nearest(0, 0, 0), 16);
         assert_eq!(nearest(128, 128, 128), 244);
-        let t = Theme::of(&Palette::built_in("dark").unwrap(), true, false);
+        let t = Theme::of(&Palette::built_in("classic").unwrap(), true, false);
         assert_eq!(t.live, Color::Indexed(115));
         assert_eq!(t.map[0], Color::Indexed(29));
         // With true colour, its own.
-        let t = Theme::of(&Palette::built_in("dark").unwrap(), true, true);
+        let t = Theme::of(&Palette::built_in("classic").unwrap(), true, true);
         assert_eq!(t.live, Color::Rgb(122, 200, 160));
         // The terminal's own colours are its own either way.
         let t = Theme::of(&Palette::built_in("terminal").unwrap(), true, true);
@@ -1098,7 +1152,10 @@ mod tests {
                 .contains(&format!("one of {}", all.join(", ")))
         );
         // A name of the built-in ones is theirs.
-        assert_eq!(resolve("light", None).unwrap().name, "light");
+        assert_eq!(
+            resolve("classic-light", None).unwrap().name,
+            "classic-light"
+        );
     }
 
     /// Asked on a real terminal, the answer is read. The terminal is a
@@ -1216,9 +1273,10 @@ mod tests {
     #[test]
     fn each_theme_says_what_its_for() {
         let of = |n| made_for(n, None);
-        assert_eq!(of("dark"), "dark");
+        assert_eq!(of("classic"), "dark");
+        assert_eq!(of("github-dark"), "dark");
         assert_eq!(of("colorblind"), "dark");
-        assert_eq!(of("light"), "light");
+        assert_eq!(of("classic-light"), "light");
         assert_eq!(of("terminal"), "the terminal's own colours");
         assert_eq!(of("auto"), "dark or light, as the terminal is");
     }
