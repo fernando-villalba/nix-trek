@@ -1,0 +1,43 @@
+# colorblind: for a dark terminal, in the Okabe-Ito palette's hues, which
+# stay apart for people who can't tell red from green: kept sky blue,
+# shared yellow, garbage vermillion, the running one bluish green. The
+# shapes and words that say each state stay as in every theme. (What each
+# colour is for: dark.toml.)
+
+# Black; without true colour the grey ramp's darkest, not the cube's
+# black (16), which base16 colour scripts make one of their colours.
+background = "#000000 232"
+light = "false"
+
+text = "#e4e7f0 255"
+muted = "#878c9b 245"
+border = "#484e5e 239"
+accent = "#cc79a7 175"
+on_accent = "#1e1a22 234"
+select_bg = "#3a4056 237"
+select_muted = "#aaafbe 249"
+
+kept = "#56b4e9 74"
+shared = "#f0e442 227"
+garbage = "#e8743c 208"
+current = "#2ec4a0 43"
+warn = "#e69f00 214"
+
+# The map's boxes bright, with dark words, so shared's yellow and
+# garbage's vermillion differ in lightness as well as hue: without red
+# and green cones, hue alone would make them one.
+map_kept = "#5aa7d8 74"
+map_kept_faint = "#3f7fa8 67"
+map_shared = "#e0d44a 185"
+map_shared_faint = "#b0a63a 142"
+map_garbage = "#e06a30 166"
+map_garbage_faint = "#b85226 130"
+ink = "#1a1a1a 234"
+# Lighter than the accent: the box the selection is in, not the
+# selection.
+within = "#e8b4d2 182"
+folded = "#3a3f4d 238"
+folded_ink = "#d0d0d0 252"
+faded_ink = "#a0a5b4 248"
+# Words on home's generation bars.
+bar_ink = "#f5f6fa 255"

@@ -44,8 +44,9 @@ sections below argue each one; this is the list to hold a change up to.
    or arrows side by side ([section 7](#7-views), "the route is a staircase").
    A picture for Graphviz (`--dot`) is the one place arrows are the point.
 4. **Shape says what a thing is; colour says its state.** One glyph per
-   kind everywhere; green kept, yellow shared, red garbage, blue current,
-   purple the accent and new. Colour is never decoration (sections [5](#5-interaction-ideas), [9](#9-visual-language)).
+   kind everywhere; one colour per state, from the theme (in the dark one:
+   green kept, yellow shared, red garbage, blue current, purple the accent
+   and new). Colour is never decoration (sections [5](#5-interaction-ideas), [9](#9-visual-language)).
 5. **It works without colour.** Nothing is told apart by colour alone: in
    256 colours and with `NO_COLOR`, shapes and words still carry it.
 6. **Nothing blank, at any size.** From 60x16 to 320x75 every panel
@@ -815,7 +816,7 @@ had.
 - **Generations as the generations page's bars,** a line each: as long as
   what it needs in all, what the one before didn't have in purple, the
   rest in the blue of the one in use (green said "kept", which these bars
-  aren't). What changed is written on the bar in white, cut where the bar
+  aren't). What changed is written on the bar (`bar_ink`, white in dark), cut where the bar
   is short (after it when too short for any). A profile's first
   generation, all new, says "first" (on the bar, in the list, and in its
   "what changed": everything in it is new); one whose older ones were
@@ -2296,7 +2297,10 @@ and nowhere to put a file.
   `NIX_TREK_FLAKE` → flag `--flake`.
 - **The config file is optional, never required.** No file means defaults.
   nix-trek never creates or writes it.
-- **A setting it can't take is refused, never passed over** for the next
+- **A setting it can't take is refused, never passed over** (one
+  exception: a theme that can't be found or read stops only a command
+  that draws colours, and `settings`, so a script's `--json` or piped
+  output isn't stopped by a theme file gone missing) for the next
   source: a file key it doesn't know, or one set twice (TOML refuses it,
   and the first looks as if it counts), is named by its line, the first
   wrong line in the file; a `NIX_TREK_*` variable that isn't UTF-8 text is
@@ -2398,9 +2402,11 @@ each mark's colour against the engine's state for that thing.
 | `shared` | held by 2+ kinds of root; no one kind alone frees it |
 | `garbage` | a cleanup would delete it |
 | `current` | the generation its profile points to now, and nothing else: a bar that only counts, or a line that only informs, is grey. Every profile has one, so the label says whose: "(current system)", "(current profile)", "(current channels)". A system the profile points to that isn't running (after `nixos-rebuild boot`) is "starts next", and the one running instead "running" |
-| `warn` | needs your attention, with `▲`: orange, apart from shared's amber and garbage's red |
+| `warn` | needs your attention, with `▲`: apart from shared and garbage (in dark, orange between amber and red) |
 | `accent` | what you can act on: links, keys, the box the cursor is on; and what's new: the part of a generation's bar the one before didn't have, `◌` next. Purple; the help's legend has it |
 | `muted` | commands, hints, units; on the selected row a lighter grey |
+
+The colours named here and below are dark's; each theme has its own.
 
 One exception to "purple is new": change marks follow the usual diff
 convention, `+` added in green and `−` removed in red (with `~` changed
@@ -2408,8 +2414,51 @@ in blue), as every diff tool draws them, rather than a purple `+`. A line
 of changes reads like a diff, so the familiar colours win there; the
 marks themselves (`+ −`) say it without colour.
 
-One dark palette, in truecolor or 256 colours; no themes
-([roadmap](roadmap.md#ideas)). In
+**Themes.** The tokens' colours come from a theme, one file each in
+`crates/nix-trek/themes/` (built in) or the user's
+`~/.config/nix-trek/themes/` (same format), so a new theme is a file and
+no code: `dark` (on black), `light`, `colorblind` (Okabe-Ito on black,
+with the map's boxes bright and their words dark, so shared and garbage
+differ in lightness as well as hue) and `terminal` (the terminal's own
+16 and its background, so it takes on whatever palette the terminal has,
+and its transparency). The app paints every cell in its theme's
+background, as btop does: a theme then looks as it was made in any
+terminal, and one picked for the wrong kind of terminal looks
+surprising, never unreadable (no warning needed). It paints at the end
+of each frame whatever was left to the terminal's, so a popup's clear
+can't punch a hole; a test walks every page for one. The CLI's text
+can't paint (its lines sit in the scrollback among other programs'), so
+its colours still have to suit the terminal: that, and a first frame that
+doesn't flash the other kind, is what `auto` is for. It asks the
+terminal once, at the start: its background (OSC 11), whether it draws
+true colour (it's set a 24-bit colour and asked to give it back,
+DECRQSS, so true colour is seen over ssh, which loses `COLORTERM`), and
+its device attributes, which every terminal answers, last, so one that
+doesn't answer the others costs no wait. It asks whatever the theme, for
+true colour. Only some terminals answer the true-colour question (xterm,
+kitty, foot, WezTerm, Windows Terminal, VS Code's; tmux keeps it to
+itself); the others get 256 colours over ssh unless `COLORTERM` is sent,
+and Terminal.app isn't asked it, as it prints it. In 256 colours dark's
+black is the grey ramp's darkest (232), not the cube's (16), which base16
+colour scripts repaint. Light or dark is the
+background's lightness as the eye sees it (CIE L* over 50). It asks only
+in the terminal's foreground (from the background, `&`, changing its
+settings would stop nix-trek), only when the output is drawn there, and
+not under GNU screen (which answers out of order; known by `$STY`, as
+it may call itself anything), the Linux console or
+Emacs' terminal (which know neither question); an answer not in within
+a second is thrown away, so it isn't read as keys. A local terminal
+answers in about a millisecond. Setting the terminal's own background
+(OSC 11, as Helix does, so the window's padding matches) is left out:
+it must be put back exactly on every way out, races other readers of
+the terminal, and changes how terminals draw transparency
+([roadmap](roadmap.md#ideas)). The help names states, never hues, since a theme changes
+them. Tests hold every theme to contrast (WCAG: 7 for text, 3 for
+states), keep its states apart (CIE Lab), and the colour-blind one apart
+as red-green colour blindness sees it. `:theme` changes it for the run
+and says the config line to keep it; nix-trek never writes the config.
+A picture (`--dot`) takes the theme, but `terminal`'s has no colours of
+its own to give it, so it is drawn in dark's. In
 256 colours a map box's shades keep their legend's hue, and kept's read
 green at both (29 and 22; not 23, a teal). With `NO_COLOR` or
 `--color never` the app falls back to shapes, fills (`▓` kept, `▒`

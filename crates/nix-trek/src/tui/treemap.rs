@@ -251,43 +251,53 @@ impl State {
     }
 }
 
-/// From strong (`0`) to faint (`1`).
+/// From strong (`0`) to faint (`1`): the theme's two shades of the state,
+/// and between them in true colour; else one or the other.
 fn shade(t: &Theme, s: State, k: f64) -> Color {
-    let lerp = |a: (u8, u8, u8), b: (u8, u8, u8)| {
-        let m = |x: u8, y: u8| (x as f64 + (y as f64 - x as f64) * k) as u8;
-        Color::Rgb(m(a.0, b.0), m(a.1, b.1), m(a.2, b.2))
+    let i = match s {
+        State::Kept => 0,
+        State::Shared => 2,
+        State::Garbage => 4,
     };
-    if matches!(t.live, Color::Rgb(..)) {
-        match s {
-            State::Kept => lerp((64, 142, 108), (48, 92, 80)),
-            // Dark enough for the white names on it to be read.
-            State::Shared => lerp((140, 104, 42), (110, 88, 52)),
-            State::Garbage => lerp((168, 76, 80), (96, 58, 66)),
+    match (t.map[i], t.map[i + 1]) {
+        (Color::Rgb(r, g, b), Color::Rgb(x, y, z)) => {
+            let (r, g, b) = crate::tui::theme::mix((r, g, b), (x, y, z), k);
+            Color::Rgb(r, g, b)
         }
-    } else {
-        let pick = |a: u8, b: u8| Color::Indexed(if k < 0.5 { a } else { b });
-        match s {
-            // Green, both: not 23, as much blue as green, a teal.
-            State::Kept => pick(29, 22),
-            State::Shared => pick(94, 58),
-            State::Garbage => pick(131, 52),
-        }
+        (strong, faint) => match k < 0.5 {
+            true => strong,
+            false => faint,
+        },
     }
 }
 
 /// A box the cursor is not about: its own colour, most of the way to the
-/// background.
+/// background; where that can't be worked out (no true colour, or the
+/// terminal's own background), the selection's shade.
 fn faded(t: &Theme, c: Color) -> (Color, Color) {
-    match c {
-        Color::Rgb(r, g, b) if matches!(t.live, Color::Rgb(..)) => {
-            let m = |x: u8, y: u8| (x as f64 * 0.34 + y as f64 * 0.66) as u8;
-            (
-                Color::Rgb(m(r, 42), m(g, 46), m(b, 55)),
-                Color::Rgb(128, 133, 148),
-            )
-        }
-        _ => (Color::Indexed(237), Color::Indexed(244)),
+    match (c, t.background) {
+        (Color::Rgb(..), Color::Rgb(..)) => (t.toward_background(c, 0.66), t.faded_ink),
+        // The 256 have no shade between: the selection's grey.
+        (Color::Indexed(_), _) => (t.select_bg, t.faded_ink),
+        // A terminal's own colours can't be dimmed, and one grey for all
+        // would lose the state: no fill, the words in the state's colour.
+        _ => (Color::Reset, c),
     }
+}
+
+/// What a box is to the selection: in colour, its colours say it;
+/// without colour, how it is drawn does.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Look {
+    /// Neither lit nor faded: its fill.
+    Plain,
+    /// The box the cursor is on: reversed, as the selected row is.
+    Lit,
+    /// The box the selection is in, when it isn't its own: empty, its
+    /// name reversed.
+    Within,
+    /// What the selection isn't about: dim.
+    Faded,
 }
 
 struct Painted {
@@ -296,9 +306,7 @@ struct Painted {
     ink: Color,
     /// Without colour: what fills the box.
     fill: &'static str,
-    /// The box the cursor is on: without colour it is reversed, as the
-    /// selected row is, since lighting it up is all colour.
-    lit: bool,
+    look: Look,
     /// The name, and shorter ones for when it doesn't fit.
     names: Vec<String>,
     /// Its name is a count: never cut ("123 p…s" is no better than "123").
@@ -334,17 +342,16 @@ impl Strip {
         let w = self.x1 - self.x0;
         let room = w.saturating_sub(2);
         let style = if !t.color {
-            Style::new()
+            match self.faded {
+                true => Style::new().add_modifier(Modifier::DIM),
+                false => Style::new(),
+            }
         } else {
-            let grey = match t.live {
-                Color::Rgb(..) => Color::Rgb(58, 63, 77),
-                _ => Color::Indexed(238),
-            };
             if self.faded {
-                let (bg, fg) = faded(t, grey);
+                let (bg, fg) = faded(t, t.folded);
                 Style::new().fg(fg).bg(bg)
             } else {
-                Style::new().fg(Color::Indexed(252)).bg(grey)
+                Style::new().fg(t.folded_ink).bg(t.folded)
             }
         };
         buf.set_string(x, y, " ".repeat(w), style);
@@ -700,26 +707,25 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
                 Some(_) => shade(t, state, k),
                 None => shade(t, state, 0.5),
             };
-            let mut ink = Color::Indexed(255);
+            let mut ink = t.ink;
+            let mut look = Look::Plain;
             if is {
-                (color, ink) = (t.accent, t.on_accent);
+                (color, ink, look) = (t.accent, t.on_accent, Look::Lit);
             } else if within {
                 // Not its own box, but the one it is in.
-                color = match t.accent {
-                    Color::Rgb(r, g, b) => Color::Rgb(r / 2, g / 2, b / 2 + 10),
-                    _ => Color::Indexed(60),
-                };
+                (color, look) = (t.within, Look::Within);
             } else if let Some(set) = hi.set
                 && !p.map_or(rest_lit, |p| set[p as usize])
             {
                 (color, ink) = faded(t, color);
+                look = Look::Faded;
             }
             painted.push(Painted {
                 at,
                 color,
                 ink,
                 fill: state.fill(),
-                lit: is,
+                look,
                 names: match p {
                     Some(p) => names(&trek_core::report::called(d, *p)),
                     // "123 paths" whole or not at all: a bare "123" says
@@ -748,20 +754,32 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
             let (a, b) = (px[y * 2 * w + x], px[(y * 2 + 1) * w + x]);
             let col = |i: usize| painted[i].color;
             if !t.color {
-                match (a, b) {
-                    (Some(i), _) if painted[i].lit => {
+                match a.map(|i| (&painted[i], painted[i].look)) {
+                    Some((_, Look::Lit)) => {
                         cell.set_symbol(" ").modifier.insert(Modifier::REVERSED);
                     }
-                    (Some(i), _) => {
-                        cell.set_symbol(painted[i].fill);
+                    Some((p, Look::Faded)) => {
+                        cell.set_symbol(p.fill).modifier.insert(Modifier::DIM);
                     }
-                    _ => {
+                    Some((p, Look::Plain)) => {
+                        cell.set_symbol(p.fill);
+                    }
+                    Some((_, Look::Within)) | None => {
                         cell.set_symbol(" ");
                     }
                 }
                 continue;
             }
-            match (a, b) {
+            // A box with no fill (the terminal's own colours, faded, which
+            // can't be dimmed) is a light texture in its state's colour,
+            // so it keeps its shape; half a block in the terminal's text
+            // colour would be a bar across it.
+            let filled = |p: Option<usize>| p.filter(|&i| painted[i].color != Color::Reset);
+            if let Some(i) = a.or(b).filter(|&i| painted[i].color == Color::Reset) {
+                cell.set_symbol("░").set_fg(painted[i].ink);
+                continue;
+            }
+            match (filled(a), filled(b)) {
                 (Some(i), Some(j)) if col(i) == col(j) => {
                     cell.set_symbol(" ").set_bg(col(i));
                 }
@@ -790,10 +808,12 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
         }
         let style = if t.color {
             Style::new().fg(p.ink).bg(p.color)
-        } else if p.lit {
-            Style::new().add_modifier(Modifier::REVERSED)
         } else {
-            Style::new()
+            match p.look {
+                Look::Lit | Look::Within => Style::new().add_modifier(Modifier::REVERSED),
+                Look::Faded => Style::new().add_modifier(Modifier::DIM),
+                Look::Plain => Style::new(),
+            }
         };
         let x = area.x + p.at.x0 as u16 + 1;
         let mut put = |row: usize, s: &str, style: Style| {
@@ -1361,5 +1381,22 @@ mod tests {
         let (d, groups) = two_sides((170_000_000, 0, 0), (30_000_000, 0, 0));
         let map: String = drawn(&d, &groups, 60, 8).concat().concat();
         assert!(map.contains("▓1 path▓"), "{map}");
+    }
+
+    /// A box the cursor doesn't light keeps its state in every theme: in
+    /// the terminal's own colours, which can't be dimmed, as its words.
+    #[test]
+    fn a_faded_box_keeps_its_state() {
+        use crate::tui::theme::Palette;
+        let t = Theme::of(&Palette::built_in("terminal").unwrap(), true, true);
+        let states = [t.map[0], t.map[2], t.map[4]];
+        let inks: Vec<Color> = states.iter().map(|&c| faded(&t, c).1).collect();
+        assert_eq!(inks, [Color::Green, Color::Yellow, Color::Red]);
+        let t = Theme::of(&Palette::built_in("dark").unwrap(), true, true);
+        let fills: Vec<Color> = [t.map[0], t.map[2], t.map[4]]
+            .iter()
+            .map(|&c| faded(&t, c).0)
+            .collect();
+        assert!(fills[0] != fills[1] && fills[1] != fills[2], "{fills:?}");
     }
 }

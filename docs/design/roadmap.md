@@ -59,7 +59,18 @@ scheduled. What is built, and why it works the way it does, is in
 - **Search inside sets and for other machines:** libraries inside sets
   (`python3Packages.…`) and packages built for other platforms. A name
   typed as `python3Packages.x` is understood; the sets aren't searched.
-- **Themes:** one dark palette today, in truecolor or 256 colours.
+- **More themes:** popular named palettes (Catppuccin, Gruvbox, Nord,
+  Solarized…) as built-in files, once the four have been lived with; a
+  light colour-blind one.
+- **The terminal's own background to match (OSC 11),** so a window's
+  padding takes the theme's colour, as Helix does: query first, put back
+  exactly that on exit, suspend and panic, skip in tmux. Its pitfalls
+  (Helix #15498, #15532, #15621) are why it waits.
+- **Light and dark switched live** (mode 2031): the terminal says when
+  the system's appearance changes, and `auto` follows it.
+- **Any theme on the terminal's background** (btop's
+  `theme_background = false`), for transparent terminals that want a
+  theme's colours.
 - **Who brings what.** A path's whole closure as a tree in which each path
   appears once, under the one dependency that alone brings it in (its
   dominator, as "adds" counts it), with what several need in a group of

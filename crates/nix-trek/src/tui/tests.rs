@@ -7339,3 +7339,42 @@ fn the_page_from_a_path_starts_as_a_path_and_goes_with_it() {
         "{said}"
     );
 }
+
+/// `:theme`: the colours from now on, in everything the app draws, and
+/// the setting that keeps them said; a name there isn't says which there
+/// are; its suggestions are the themes.
+#[test]
+fn colon_theme_changes_the_colours_for_now() {
+    let mut a = App::new_with(trek_core::fixture::loaded(), Theme::new(true, true));
+    a.rebuild_rows();
+    let dark = a.theme.text;
+    typed_line(&mut a, "theme li");
+    let s = a.suggestions();
+    assert_eq!(
+        s.first().map(|s| s.text.as_str()),
+        Some("theme light"),
+        "{s:?}"
+    );
+    press(&mut a, KeyCode::Tab);
+    press(&mut a, KeyCode::Enter);
+    let light = Theme::of(
+        &super::theme::Palette::built_in("light").unwrap(),
+        true,
+        true,
+    )
+    .text;
+    assert_eq!(a.theme.text, light, "the text is light's");
+    assert_ne!(a.theme.text, dark);
+    let said = a.toast.as_ref().map(|(s, _)| s.clone()).unwrap_or_default();
+    assert!(said.contains("theme = \"light\""), "{said}");
+    let s = render(&mut a, 100, 30);
+    assert!(s.contains("home"), "it still draws: {s}");
+    typed_line(&mut a, "theme sparkly");
+    press(&mut a, KeyCode::Enter);
+    let said = a.toast.as_ref().map(|(s, _)| s.clone()).unwrap_or_default();
+    assert!(
+        said.contains("one of auto, dark, light, colorblind, terminal"),
+        "{said}"
+    );
+    assert_eq!(a.theme.text, light, "a wrong name changes nothing");
+}

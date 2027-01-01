@@ -2,13 +2,24 @@
 """Turn a coloured snapshot into a picture (macOS).
 
     NIX_TREK_SNAPSHOT=120x40 NIX_TREK_SNAPSHOT_COLOR=1 nix-trek | scripts/shot.py out.png
+    … | scripts/shot.py --light out.png    # as a light terminal draws it
 
-Only the last frame is drawn.
+Only the last frame is drawn. The terminal's own 16 colours (the
+`terminal` theme) are drawn from a common palette, dark or light.
 """
 import html, os, re, subprocess, sys, tempfile
 
 CW, CH = 8.0, 17.0
-BG, FG = "#282c34", "#dcdfe4"
+LIGHT = "--light" in sys.argv
+BG, FG = ("#fafbfc", "#1f2328") if LIGHT else ("#282c34", "#dcdfe4")
+# A terminal's own 16, as a common theme has them (One Dark, One Light).
+ANSI = (
+    ["#383a42", "#e45649", "#50a14f", "#c18401", "#4078f2", "#a626a4", "#0184bc", "#a0a1a7",
+     "#696c77", "#e06c75", "#50a14f", "#986801", "#4078f2", "#a626a4", "#0184bc", "#fafafa"]
+    if LIGHT else
+    ["#282c34", "#e06c75", "#98c379", "#e5c07b", "#61afef", "#c678dd", "#56b6c2", "#abb2bf",
+     "#5c6370", "#e06c75", "#98c379", "#e5c07b", "#61afef", "#c678dd", "#56b6c2", "#ffffff"]
+)
 
 def idx(i):
     if i >= 232:
@@ -18,7 +29,7 @@ def idx(i):
         i -= 16
         l = [0, 95, 135, 175, 215, 255]
         return "#%02x%02x%02x" % (l[i // 36], l[i // 6 % 6], l[i % 6])
-    return FG
+    return ANSI[i]
 
 def main(out):
     text = sys.stdin.read()
@@ -59,7 +70,10 @@ def main(out):
                 fg, bg = (bg or BG), fg
             def rect(x0, y0, w, h, col):
                 body.append(f'<rect x="{x0:.2f}" y="{y0:.2f}" width="{w+.15:.2f}" height="{h+.15:.2f}" fill="{col}"/>')
-            if bg: rect(X, Y, CW, CH, bg)
+            # A cell's background a little over its neighbours', with
+            # crisp edges: softened, the canvas shows through the seams as
+            # lines a terminal doesn't draw.
+            if bg: body.append(f'<rect x="{X:.2f}" y="{Y:.2f}" width="{CW+.6:.2f}" height="{CH+.6:.2f}" fill="{bg}" shape-rendering="crispEdges"/>')
             low = "▁▂▃▄▅▆▇█"
             if ch == "▀": rect(X, Y, CW, CH / 2, fg)
             elif ch in low:
@@ -88,4 +102,4 @@ def main(out):
         k = px / side
         subprocess.run(["magick", p + ".png", "-crop", f"{int(W*k)}x{int(H*k)}+0+0", "+repage", out], check=True)
 
-main(sys.argv[1])
+main([a for a in sys.argv[1:] if a != "--light"][0])

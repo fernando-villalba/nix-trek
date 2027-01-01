@@ -1,0 +1,52 @@
+# dark: nix-trek's own colours, for a dark terminal.
+#
+# Every theme gives every colour below: what it's for is its name's. A
+# colour is "#rrggbb", with the 256-colour palette's nearest used where a
+# terminal has no true colour, or "#rrggbb 115" to choose that one; or a
+# terminal colour by its name ("green", "bright-black", "default").
+# tests check each theme: text readable on its background, each state
+# unlike the others.
+
+# The background the app paints, under everything: what faded colours go
+# toward.
+# Black; without true colour the grey ramp's darkest, not the cube's
+# black (16), which base16 colour scripts make one of their colours.
+background = "#000000 232"
+light = "false"
+
+# Words.
+text = "#e4e7f0 255"
+muted = "#7d8291 245"
+border = "#484e5e 239"
+# The page you're on, the search, what's new; and words on it.
+accent = "#bea0ff 183"
+on_accent = "#221e30 235"
+# The selected row, and muted words on it.
+select_bg = "#3a4056 237"
+select_muted = "#aaafbe 249"
+
+# What each path's state is, in words and dots.
+kept = "#7ac8a0 115"
+shared = "#e6b45a 179"
+garbage = "#dc6e6e 167"
+current = "#78aaff 111"
+warn = "#ff9646 208"
+
+# The map's boxes, each state from its biggest (strong) to its smallest
+# (faint), and the words on them.
+map_kept = "#408e6c 29"
+map_kept_faint = "#305c50 22"
+map_shared = "#8c682a 94"
+map_shared_faint = "#6e5834 58"
+map_garbage = "#a84c50 131"
+map_garbage_faint = "#603a42 52"
+ink = "#eeeeee 255"
+# The box the selection is in, when it isn't its own.
+within = "#5f5089 60"
+# What's too small to draw, the line under a group's boxes.
+folded = "#3a3f4d 238"
+folded_ink = "#d0d0d0 252"
+# Words on what the cursor isn't about.
+faded_ink = "#808594 244"
+# Words on home's generation bars.
+bar_ink = "#f5f6fa 255"

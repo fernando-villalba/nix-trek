@@ -42,6 +42,12 @@ pub const SETTINGS: &[Setting] = &[
         help: "Your NixOS config's flake, as `folder` or `folder#name`. Empty: what `nixos-rebuild` uses, in /etc/nixos.",
     },
     Setting {
+        key: "theme",
+        default: "auto",
+        values: &[],
+        help: "The colours: auto (dark or light, as the terminal's background is); for dark, dark or colorblind; for light, light; terminal (the terminal's own colours and background); or one of yours in themes/ beside the config file. No colour at all is color = never.",
+    },
+    Setting {
         key: "pager",
         default: "auto",
         values: &["auto", "never"],
@@ -94,6 +100,12 @@ pub fn config_file() -> Option<PathBuf> {
     Some(base.join("nix-trek").join("config.toml"))
 }
 
+/// Where your own themes are: `themes/` beside the config file, a file a
+/// theme (`mine.toml` is `--theme mine`).
+pub fn themes_dir() -> Option<PathBuf> {
+    Some(config_file()?.parent()?.join("themes"))
+}
+
 /// A value from the config file, and the line it's on, to name it by
 /// when it's wrong.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -137,7 +149,7 @@ pub fn parse_file(text: &str) -> Result<HashMap<String, FileValue>, String> {
 /// One value. A quoted one ends at the same quote it starts with, and only
 /// a comment may follow it. Without quotes, `#` starts a comment only after
 /// a space, so `folder#name` stays whole.
-fn parse_value(v: &str) -> Result<String, String> {
+pub(crate) fn parse_value(v: &str) -> Result<String, String> {
     if let Some(quote) = v.chars().next().filter(|c| *c == '"' || *c == '\'') {
         let rest = &v[1..];
         let Some(end) = rest.find(quote) else {
@@ -300,7 +312,7 @@ mod tests {
         let e = parse_file("color = never\ncolour = never\nsauce = nix\n").unwrap_err();
         assert_eq!(
             e,
-            "line 2: unknown setting `colour` (known: color, source, db, flake, pager)"
+            "line 2: unknown setting `colour` (known: color, source, db, flake, theme, pager)"
         );
         let e = parse_file("flake = /a\n# later\nflake = /b\n").unwrap_err();
         assert_eq!(e, "line 3: `flake` is set twice");

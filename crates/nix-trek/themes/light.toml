@@ -1,0 +1,34 @@
+# light: nix-trek's colours for a light terminal. The same meanings as
+# dark's, each deep enough to read on white; the map's boxes pale, with
+# dark words on them. (What each colour is for: dark.toml.)
+
+background = "#fafbfc"
+light = "true"
+
+text = "#1f2328 235"
+muted = "#59636e 241"
+border = "#c8d1da 252"
+accent = "#7c3aed 92"
+on_accent = "#ffffff 231"
+select_bg = "#dce6f2 189"
+select_muted = "#424a53 238"
+
+kept = "#1a7f37 28"
+shared = "#8a5a00 94"
+garbage = "#c4202b 160"
+current = "#0b5fcc 26"
+warn = "#b34000 130"
+
+map_kept = "#8fd1a6 115"
+map_kept_faint = "#cdebd6 194"
+map_shared = "#eac77a 222"
+map_shared_faint = "#f5e4bd 223"
+map_garbage = "#eea0a0 217"
+map_garbage_faint = "#f7d3d3 224"
+ink = "#1f2328 235"
+within = "#d9cdf7 183"
+folded = "#e4e9ef 254"
+folded_ink = "#1f2328 235"
+faded_ink = "#8c959f 246"
+# Words on home's generation bars.
+bar_ink = "#1f2328 235"

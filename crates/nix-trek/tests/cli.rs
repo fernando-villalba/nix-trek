@@ -123,3 +123,45 @@ fn off_nixos_config_doesnt_ask_for_flake() {
         "reading a NixOS config works on NixOS only, for now"
     );
 }
+
+/// A theme that isn't is refused before anything is read, saying which
+/// there are, as a usage error, when colours are drawn; one that is,
+/// `settings` says where from.
+#[test]
+fn a_theme_is_one_of_those_there_are() {
+    let bad = nix_trek(
+        &["settings", "--theme", "sparkly", "--color", "always"],
+        &[],
+    );
+    assert_eq!(bad.status.code(), Some(2), "{bad:?}");
+    let said = String::from_utf8_lossy(&bad.stderr);
+    assert!(said.contains("no theme called `sparkly`"), "{said}");
+    assert!(
+        said.contains("auto, dark, light, colorblind, terminal"),
+        "{said}"
+    );
+    // Drawing no colours, a command goes on (to fail here on the store,
+    // never the theme): a script isn't stopped by a theme. `settings`,
+    // for checking them, says, without colour too.
+    let db = ["--db", "/nonexistent/nix-trek-test/db.sqlite"];
+    for quiet in [
+        &["status", "--theme", "sparkly"][..],
+        &[
+            "status", "--json", "--theme", "sparkly", "--color", "always",
+        ],
+    ] {
+        let out = nix_trek(&[quiet, &db[..]].concat(), &[]);
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(!said.contains("no theme"), "{quiet:?}: {said}");
+    }
+    let checked = nix_trek(&["settings", "--json", "--theme", "sparkly"], &[]);
+    assert_eq!(checked.status.code(), Some(2), "{checked:?}");
+    let good = nix_trek(&["settings", "--theme", "light"], &[("NO_COLOR", "1")]);
+    assert!(good.status.success(), "{good:?}");
+    let out = stdout(&good);
+    assert!(
+        out.lines()
+            .any(|l| l.contains("theme") && l.contains("light") && l.contains("flag")),
+        "{out}"
+    );
+}

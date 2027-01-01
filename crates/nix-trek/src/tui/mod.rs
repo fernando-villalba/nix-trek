@@ -736,6 +736,35 @@ fn snapshot_modes(asked: Option<&str>, no_color: bool) -> (bool, bool, bool) {
     (escapes, color, color && asked != Some("256"))
 }
 
+/// One of the terminal's own 16 colours, by its number; `None` for its
+/// default.
+pub(crate) fn ansi_number(c: ratatui::style::Color) -> Option<u8> {
+    ANSI16.iter().position(|&a| a == c).map(|i| i as u8)
+}
+
+/// The terminal's 16 colours, by their number.
+pub(crate) const ANSI16: [ratatui::style::Color; 16] = {
+    use ratatui::style::Color as C;
+    [
+        C::Black,
+        C::Red,
+        C::Green,
+        C::Yellow,
+        C::Blue,
+        C::Magenta,
+        C::Cyan,
+        C::Gray,
+        C::DarkGray,
+        C::LightRed,
+        C::LightGreen,
+        C::LightYellow,
+        C::LightBlue,
+        C::LightMagenta,
+        C::LightCyan,
+        C::White,
+    ]
+};
+
 /// A cell's style as a terminal escape code.
 fn escape(s: ratatui::style::Style) -> String {
     use ratatui::style::{Color, Modifier};
@@ -744,7 +773,13 @@ fn escape(s: ratatui::style::Style) -> String {
         match c {
             Some(Color::Rgb(r, g, b)) => v.push(format!("{base};2;{r};{g};{b}")),
             Some(Color::Indexed(i)) => v.push(format!("{base};5;{i}")),
-            _ => {}
+            // The terminal's own 16 (the `terminal` theme), by number.
+            Some(c) => {
+                if let Some(i) = ansi_number(c) {
+                    v.push(format!("{base};5;{i}"));
+                }
+            }
+            None => {}
         }
     }
     for (m, code) in [

@@ -28,6 +28,29 @@ pub fn spinner(tick: usize) -> &'static str {
 pub const INSPECTOR_MIN_WIDTH: u16 = 96;
 
 pub fn draw(f: &mut Frame, app: &mut App) {
+    draw_all(f, app);
+    paint(f, &app.theme);
+}
+
+/// The theme's own background, and its words' colour, wherever the
+/// frame left the terminal's: what a widget or a clear left unstyled. So
+/// a theme looks as it's made in any terminal, light or dark; `terminal`,
+/// whose background is the terminal's, changes nothing.
+fn paint(f: &mut Frame, t: &super::theme::Theme) {
+    if !t.color {
+        return;
+    }
+    for c in f.buffer_mut().content.iter_mut() {
+        if c.bg == ratatui::style::Color::Reset {
+            c.bg = t.background;
+        }
+        if c.fg == ratatui::style::Color::Reset {
+            c.fg = t.text;
+        }
+    }
+}
+
+fn draw_all(f: &mut Frame, app: &mut App) {
     app.inspector_drawn = false;
     let area = f.area();
     app.width = area.width;

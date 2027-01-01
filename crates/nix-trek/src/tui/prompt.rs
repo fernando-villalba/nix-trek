@@ -33,6 +33,8 @@ enum Takes {
     Words,
     /// Two generations of the system (`6 7`), or one and the one in use.
     Generations,
+    /// A theme's name.
+    Theme,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -48,6 +50,7 @@ enum Does {
     Preview,
     Tab(Tab),
     Help,
+    Theme,
     Quit,
 }
 
@@ -160,6 +163,13 @@ const VERBS: &[Verb] = &[
         takes: Takes::Nothing,
         does: Does::Tab(Tab::Config),
         says: "what each file of your config sets",
+    },
+    Verb {
+        name: "theme",
+        also: &[],
+        takes: Takes::Theme,
+        does: Does::Theme,
+        says: "the colours, for now (Tab lists them)",
     },
     Verb {
         name: "help",
@@ -320,6 +330,19 @@ impl App {
                     says,
                 })
                 .collect(),
+            Takes::Theme => {
+                let dir = crate::settings::themes_dir();
+                crate::tui::theme::names(dir.as_deref())
+                    .into_iter()
+                    .filter(|n| n.starts_with(rest))
+                    .take(SHOWN)
+                    .map(|n| Suggestion {
+                        text: format!("{} {n}", v.name),
+                        says: crate::tui::theme::made_for(&n, dir.as_deref()).to_string(),
+                        shown: n,
+                    })
+                    .collect()
+            }
             Takes::Words | Takes::Nothing => vec![],
         }
     }
@@ -604,7 +627,31 @@ impl App {
             Does::Preview => self.open_next(),
             Does::Tab(t) => self.switch_tab(t),
             Does::Help => self.help = Some(super::help::Help::default()),
+            Does::Theme => self.use_theme(rest),
             Does::Quit => self.quit = true,
+        }
+    }
+
+    /// `:theme <name>`: the colours from now on, for this run; the setting
+    /// that keeps them is said, as nix-trek doesn't write the config file.
+    fn use_theme(&mut self, name: &str) {
+        let dir = crate::settings::themes_dir();
+        if name.is_empty() {
+            let all = crate::tui::theme::names(dir.as_deref()).join(", ");
+            return self.toast(format!(":theme takes one of {all}"));
+        }
+        match crate::tui::theme::resolve(name, dir.as_deref()) {
+            Ok(p) => {
+                // The app's own: everything it draws, it draws in this.
+                self.theme = super::theme::Theme::of(&p, self.theme.color, self.theme.truecolor);
+                self.rebuild_rows();
+                let file = crate::settings::config_file()
+                    .map_or("the config file".into(), |f| f.display().to_string());
+                self.toast(format!(
+                    "theme {name}, for now: theme = \"{name}\" in {file} keeps it (unless --theme or NIX_TREK_THEME says otherwise)"
+                ));
+            }
+            Err(e) => self.toast(e),
         }
     }
 

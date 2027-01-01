@@ -1,7 +1,6 @@
 //! Colour for the text CLI: semantic tokens, never decoration. The same
 //! tokens, and the same colours, as the TUI's theme.
 
-use crate::tui::theme::Theme;
 use ratatui::style::Color;
 
 #[derive(Debug, Clone, Copy)]
@@ -40,10 +39,11 @@ pub struct Painter {
 
 /// True when the terminal says it supports 24-bit colour.
 pub fn truecolor() -> bool {
+    // Or it showed it can, when asked (over ssh, COLORTERM is lost).
     matches!(
         std::env::var("COLORTERM").as_deref(),
         Ok("truecolor") | Ok("24bit")
-    )
+    ) || crate::tui::theme::said().truecolor
 }
 
 impl Painter {
@@ -53,7 +53,7 @@ impl Painter {
             return s.to_string();
         }
         // The app's own colours, so the two faces can't drift apart.
-        let theme = Theme::new(true, self.truecolor);
+        let theme = crate::tui::theme::chosen_theme(self.truecolor);
         let color = match t {
             Token::Heading => return format!("\x1b[1m{s}\x1b[0m"),
             Token::Live => theme.live,
@@ -66,9 +66,13 @@ impl Painter {
         let code = match color {
             Color::Rgb(r, g, b) => format!("38;2;{r};{g};{b}"),
             Color::Indexed(i) => format!("38;5;{i}"),
-            // The theme makes only these; anything else is printed plain
-            // rather than crash a command over a colour.
-            _ => return s.to_string(),
+            // The terminal's own (the `terminal` theme), in the codes
+            // even a 16-colour console knows; its default is no colour.
+            c => match crate::tui::ansi_number(c) {
+                Some(n @ 0..8) => format!("{}", 30 + n),
+                Some(n) => format!("{}", 90 + n - 8),
+                None => return s.to_string(),
+            },
         };
         format!("\x1b[{code}m{s}\x1b[0m")
     }
@@ -78,12 +82,27 @@ impl Painter {
 mod tests {
     use super::*;
 
+    /// The `terminal` theme's words are in the terminal's own colours, in
+    /// the codes a 16-colour console knows too.
+    #[test]
+    fn the_terminals_own_colours_are_painted() {
+        let p = crate::tui::theme::Palette::built_in("terminal").unwrap();
+        let _held = crate::tui::theme::hold(p);
+        let paint = Painter {
+            color: true,
+            truecolor: true,
+        };
+        assert_eq!(paint.paint(Token::Live, "kept"), "\x1b[32mkept\x1b[0m");
+        assert_eq!(paint.paint(Token::Warn, "!"), "\x1b[91m!\x1b[0m");
+        assert_eq!(paint.paint(Token::Muted, "m"), "\x1b[90mm\x1b[0m");
+    }
+
     /// Each of the CLI's tokens is the app's colour of the same name, in
     /// true colour and in 256: a state looks the same in both faces.
     #[test]
     fn each_token_is_the_apps_colour_of_that_name() {
         for truecolor in [true, false] {
-            let t = Theme::new(true, truecolor);
+            let t = crate::tui::theme::Theme::new(true, truecolor);
             let p = Painter {
                 color: true,
                 truecolor,

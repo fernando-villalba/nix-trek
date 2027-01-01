@@ -755,7 +755,7 @@ fn all_keys(t: &Theme, nixos: bool) -> Topic {
         ("r", "refresh (also automatic)"),
         (
             ":",
-            "go to a page by name: :why ripgrep, :needs firefox, :compare 6 7, :q",
+            "go to a page by name: :why ripgrep, :needs firefox, :compare 6 7, :q; :theme light for other colours",
         ),
         ("?", "this help"),
         ("q  ctrl-c", "quit"),

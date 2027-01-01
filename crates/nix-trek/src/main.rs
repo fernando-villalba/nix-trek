@@ -93,6 +93,11 @@ OPTIONS
   --db <path>       Nix's database                          [NIX_TREK_DB]
   --flake <folder>  your NixOS config's flake              [NIX_TREK_FLAKE]
                     (installed, config, preview and the app read it)
+  --theme <name>    auto: dark or light, as the terminal is [NIX_TREK_THEME]
+                    for dark: dark, colorblind; for light: light;
+                    terminal: the terminal's own colours and background
+                    (or yours: a file in themes/ beside the config file;
+                    no colour at all: --color never)
   --pager <when>    auto or never                         [NIX_TREK_PAGER]
                     (a long answer on a terminal goes through $PAGER, else less)
   -h, --help        this help
@@ -685,6 +690,11 @@ fn takes(s: &settings::Setting) -> String {
             s.values.get(1).unwrap_or(last)
         );
     }
+    // Themes are files, yours too: named as they are, not as help was.
+    if s.key == "theme" {
+        let all = tui::theme::names(settings::themes_dir().as_deref());
+        return format!("{flag} takes one of {}: {flag} light", all.join(", "));
+    }
     let word = HELP
         .lines()
         .find_map(|l| l.trim_start().strip_prefix(&format!("{flag} <")))
@@ -1125,6 +1135,27 @@ fn main() -> ExitCode {
                 && std::env::var_os("TERM").is_none_or(|t| t != "dumb")
         }
     };
+    // The colours, for every face. The terminal is asked (its background,
+    // and whether it draws true colour) only when colour is drawn on it:
+    // not when piped (`less -R` reads the terminal itself) nor for a
+    // snapshot. Without an answer, auto is dark and true colour is
+    // COLORTERM's word.
+    let ask = color && stdout_tty && std::env::var_os("NIX_TREK_SNAPSHOT").is_none();
+    let themes = settings::themes_dir();
+    if ask {
+        tui::theme::ask_terminal();
+    }
+    match tui::theme::resolve(settings.get("theme"), themes.as_deref()) {
+        Ok(p) => tui::theme::choose(p),
+        // A theme is for colours: a command drawing none (--json, piped,
+        // --color never) goes on without it, a script never stopped by a
+        // theme file gone missing; `settings`, which is for checking them,
+        // always says.
+        Err(e) if color && !args.json || args.cmd == Cmd::Settings => {
+            return fail(args.json, "usage", &e, 2);
+        }
+        Err(_) => {}
+    }
     let run = Run {
         json: args.json,
         sudo: args.sudo,
@@ -1405,9 +1436,10 @@ fn open_app(run: Run) -> ExitCode {
 }
 
 /// Whether the app draws in colour. The Linux text console has 16
-/// colours: with the theme's, the selection and the map's states can't be
-/// told apart, while without colour the app marks them by fill and
-/// reverse. Asking for colour (`asked`) still gets it.
+/// colours, and draws a background in only the darker 8 (its bright black
+/// is black): the selection and the map's states can't be told apart,
+/// even in the `terminal` theme, while without colour the app marks them
+/// by fill and reverse. Asking for colour (`asked`) still gets it.
 fn app_colour(color: bool, asked: bool, term: Option<&std::ffi::OsStr>) -> bool {
     color && (asked || term.is_none_or(|t| t != "linux"))
 }
@@ -2955,6 +2987,13 @@ mod tests {
             "--flake takes a folder: --flake ~/nixos"
         );
         assert_eq!(err("paths --top"), "--top takes how many: --top 20");
+        // Every theme there is (the user's own after, if there are any).
+        assert!(
+            err("status --theme")
+                .starts_with("--theme takes one of auto, dark, light, colorblind, terminal"),
+            "{}",
+            err("status --theme")
+        );
         assert_eq!(
             err("cleanup --older-than"),
             "--older-than takes days: --older-than 30d"

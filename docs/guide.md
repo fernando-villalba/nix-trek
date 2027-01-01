@@ -29,7 +29,7 @@ On any page:
 | `/` `o` | filter and sort the list |
 | `s` | search your store and nixpkgs |
 | `c` | the Nix commands for what you're looking at |
-| `:` | go to a page by the command line's words: `:why ripgrep`, `:needs firefox`, `:compare 6 7`, `:q` |
+| `:` | go to a page by the command line's words: `:why ripgrep`, `:needs firefox`, `:compare 6 7`, `:q`; `:theme light` changes the colours for now, and says the line that keeps them |
 | `?` | explain this page, with your system's numbers |
 
 `j` `k` `g` `G` `h` `l` and `ctrl-d` `ctrl-u` move as in vim and `less`.
@@ -158,6 +158,7 @@ The title says how many were left out.
 | database | `--db` | `NIX_TREK_DB` | a path |
 | your NixOS flake | `--flake` | `NIX_TREK_FLAKE` | `folder` or `folder#name`; empty: /etc/nixos |
 | long answers in a pager | `--pager` | `NIX_TREK_PAGER` | `auto`, `never` |
+| colours | `--theme` | `NIX_TREK_THEME` | `auto`, `dark`, `light`, `colorblind`, `terminal`, or one of yours |
 
 A flag wins over a variable, which wins over the optional config file,
 `~/.config/nix-trek/config.toml` (or under `$XDG_CONFIG_HOME`), with
@@ -166,6 +167,36 @@ or one set twice, is refused with its line number, as is a `NIX_TREK_*`
 variable that isn't UTF-8 text: a usage error (exit code 2), never passed
 over. `NO_COLOR` is respected. `nix-trek settings` shows where each value came
 from.
+
+### Themes
+
+| Theme | For | |
+|---|---|---|
+| `auto` (the default) | either | asks the terminal its background and picks `dark` or `light` (`dark` when it doesn't say) |
+| `dark` | dark terminals | on black |
+| `colorblind` | dark terminals | colours that stay apart without red or green cones (Okabe and Ito's) |
+| `light` | light terminals | |
+| `terminal` | either | the terminal's own 16 colours and background: its palette, and its transparency. Its greys are the palette's bright black, which some (Solarized) make the background's colour: there, hints and the selection fade out |
+
+The app paints its theme's background, so any theme looks right in any
+terminal; only `terminal` shows the terminal's own. The theme also
+colours the CLI's text and `--dot` pictures. A see-through terminal stays
+see-through only in `terminal`: the others paint over it. In Ghostty, the window's
+edge outside the cells keeps the terminal's colour; `window-padding-color
+= extend` in Ghostty's config makes it match. No colour at all isn't a theme but the colour
+setting: `--color never` (or `NO_COLOR`), which draws states as fills
+and the selection reversed.
+
+To make your own, copy one from
+[`crates/nix-trek/themes/`](../crates/nix-trek/themes) to
+`~/.config/nix-trek/themes/mine.toml`, change its colours, and use
+`theme = "mine"`. Each line is a colour, `"#rrggbb"` (with the 256-colour
+one to use without true colour after it, if you want to choose it) or one
+of the terminal's 16 by name (`"green"`, `"bright-black"`); every colour
+must be there, and a mistake is refused with its line number. Give it a
+name of its own: a built-in theme's name means the built-in one. A theme
+that can't be found or read stops only a command that draws colours:
+`--json`, piped output and `--color never` go on without it.
 
 ## What goes over the network
 

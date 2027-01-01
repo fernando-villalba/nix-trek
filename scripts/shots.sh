@@ -2,14 +2,16 @@
 # Pictures of the app, without a terminal: one per size, as text and (on a
 # Mac) as a colour PNG, from a build of the working tree.
 #
-#   scripts/shots.sh [--here] [--sizes "137x41 80x24"] [--colors 256] <keys> <out-dir>
+#   scripts/shots.sh [--here] [--sizes "137x41 80x24"] [--colors 256] [--theme light] [--light] <keys> <out-dir>
 #
 # <keys> is NIX_TREK_KEYS ("print" is added at the end): "3,down,enter",
 # or "" for home. By default it runs in the dev VM, whose store has
 # generations, garbage and build results to show; --here uses this
 # machine's store. Sizes default to the five a layout change is checked at.
 # --colors picks the terminal: truecolor (the default), 256, or none
-# (NO_COLOR); a colour change is checked in all three.
+# (NO_COLOR); a colour change is checked in all three. --theme picks one
+# of nix-trek's themes. --light draws on a light terminal's background:
+# what `terminal`, the one theme that doesn't paint its own, shows there.
 #
 #   scripts/shots.sh "2,wait" /tmp/installed
 #   → /tmp/installed/2,wait-137x41.txt, …-137x41.png, …
@@ -17,6 +19,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 here=""
+theme=""
+light=""
 colors=truecolor
 sizes="60x16 80x24 100x30 137x41 320x75"
 while [ $# -gt 0 ]; do
@@ -24,10 +28,12 @@ while [ $# -gt 0 ]; do
     --here) here=1; shift ;;
     --sizes) sizes="$2"; shift 2 ;;
     --colors) colors="$2"; shift 2 ;;
+    --theme) theme="$2"; shift 2 ;;
+    --light) light="--light"; shift ;;
     *) break ;;
   esac
 done
-[ $# -eq 2 ] || { sed -n '2,15p' "$0" >&2; exit 2; }
+[ $# -eq 2 ] || { sed -n '2,17p' "$0" >&2; exit 2; }
 keys="$1"
 out="$2"
 mkdir -p "$out"
@@ -41,6 +47,12 @@ case "$colors" in
   *) echo "--colors: truecolor, 256 or none" >&2; exit 2 ;;
 esac
 [ "$colors" = 256 ] && name="$name-256"
+if [ -n "$theme" ]; then
+  env="$env NIX_TREK_THEME=$theme"
+  name="$name-$theme"
+fi
+# A light theme is looked at as a light terminal draws it.
+[ -n "$light" ] && name="$name-on-light"
 
 # The VM sees the repo, not the Mac's other folders: it writes here first.
 tmp=".shots-tmp"
@@ -80,7 +92,7 @@ for s in $sizes; do
   # A picture needs a Mac (scripts/shot.py uses Quick Look); elsewhere the
   # text is the picture.
   if [ "$(uname -s)" = Darwin ]; then
-    python3 scripts/shot.py "$out/$name-$s.png" < "$tmp/$s.ansi"
+    python3 scripts/shot.py ${light:+"$light"} "$out/$name-$s.png" < "$tmp/$s.ansi"
   fi
 done
 for f in "$out/$name-"*; do echo "${f##*/}"; done

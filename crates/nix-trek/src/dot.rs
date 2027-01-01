@@ -10,11 +10,33 @@ use trek_core::picture::{Kind, Node, Picture, State};
 
 use crate::tui::theme::Theme;
 
-/// The app's background, which a terminal gives it: the darkest of its
-/// own greys, a step below the selection's.
+/// A picture's background in a dark theme: a dark grey a step below the
+/// selection's, softer on a page or a slide than the app's black.
 const BACKGROUND: &str = "#1c1f2a";
-/// A box's fill: a step above the background.
+/// A box's fill, on it: a step above the background.
 const FILL: &str = "#262a37";
+
+/// The theme a picture is drawn in: this run's, but for one with any of
+/// the terminal's own colours, which a picture has none of (dark's then).
+fn picture_theme() -> (Theme, String, String) {
+    picture_theme_of(crate::tui::theme::chosen())
+}
+
+/// `picture_theme`, of a theme.
+fn picture_theme_of(p: crate::tui::theme::Palette) -> (Theme, String, String) {
+    let p = match p.all_its_own() {
+        true => p,
+        false => crate::tui::theme::Palette::built_in("dark").expect("built in"),
+    };
+    let t = Theme::of(&p, true, true);
+    // A light one on its own background; a dark one on a dark grey, softer
+    // on a page or a slide than the app's black.
+    let (bg, fill) = match p.light {
+        true => (hex(t.background), hex(t.folded)),
+        false => (BACKGROUND.into(), FILL.into()),
+    };
+    (t, bg, fill)
+}
 
 fn hex(c: Color) -> String {
     match c {
@@ -87,7 +109,7 @@ fn look(t: &Theme, n: &Node) -> String {
 /// The picture as DOT; `key` false (`--no-key`) leaves its key out, for
 /// several pictures shown with one key beside them.
 pub fn dot(p: &Picture, key: bool) -> String {
-    let t = Theme::new(true, true);
+    let (t, background, fill) = picture_theme();
     let (text, muted, border) = (hex(t.text), hex(t.muted), hex(t.border));
     let mut o = String::new();
     let mut caption = vec![p.title.clone()];
@@ -95,12 +117,12 @@ pub fn dot(p: &Picture, key: bool) -> String {
     let _ = writeln!(o, "digraph nix_trek {{");
     let _ = writeln!(
         o,
-        "  graph [rankdir=LR, bgcolor=\"{BACKGROUND}\", fontname=\"sans-serif\", fontcolor=\"{text}\", fontsize=13, labelloc=t, labeljust=l, nodesep=0.25, ranksep=0.9, pad=0.4, label={}];",
+        "  graph [rankdir=LR, bgcolor=\"{background}\", fontname=\"sans-serif\", fontcolor=\"{text}\", fontsize=13, labelloc=t, labeljust=l, nodesep=0.25, ranksep=0.9, pad=0.4, label={}];",
         quoted(&caption)
     );
     let _ = writeln!(
         o,
-        "  node [fontname=\"sans-serif\", fontsize=11, fontcolor=\"{text}\", style=filled, fillcolor=\"{FILL}\", color=\"{border}\", penwidth=1.6, margin=\"0.15,0.06\"];"
+        "  node [fontname=\"sans-serif\", fontsize=11, fontcolor=\"{text}\", style=filled, fillcolor=\"{fill}\", color=\"{border}\", penwidth=1.6, margin=\"0.15,0.06\"];"
     );
     let _ = writeln!(
         o,
@@ -133,6 +155,26 @@ pub fn dot(p: &Picture, key: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A picture in a light theme is on its background; in the terminal's
+    /// own colours, which a picture has none of, in dark's.
+    #[test]
+    fn a_picture_is_drawn_in_the_theme() {
+        use crate::tui::theme::Palette;
+        let (t, bg, fill) = picture_theme_of(Palette::built_in("light").unwrap());
+        assert_eq!((bg.as_str(), fill.as_str()), ("#fafbfc", "#e4e9ef"));
+        assert_eq!(hex(t.text), "#1f2328");
+        let (t, bg, _) = picture_theme_of(Palette::built_in("terminal").unwrap());
+        assert_eq!((bg.as_str(), hex(t.text).as_str()), (BACKGROUND, "#e4e7f0"));
+        // One of the terminal's among its colours is enough.
+        let mixed = crate::tui::theme::BUILT_IN[1]
+            .1
+            .replace("kept = \"#1a7f37 28\"", "kept = \"green\"");
+        let (_, bg, _) = picture_theme_of(Palette::parse("mixed", &mixed).unwrap());
+        assert_eq!(bg, BACKGROUND);
+        let (_, bg, fill) = picture_theme_of(Palette::built_in("dark").unwrap());
+        assert_eq!((bg.as_str(), fill.as_str()), (BACKGROUND, FILL));
+    }
     use trek_core::picture::Edge;
 
     fn node(kind: Kind, state: State, lines: &[&str]) -> Node {

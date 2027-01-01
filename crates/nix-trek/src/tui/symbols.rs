@@ -235,7 +235,12 @@ fn fixtures() -> Vec<fn() -> trek_core::load::Loaded> {
 /// generations. Help and its legend aside: they draw shapes plain.
 pub(super) fn every_page() -> Vec<Mark> {
     let mut out = Vec::new();
-    let mut look = |a: &mut App| out.extend(marks(a, 120, 30));
+    walk(|a| out.extend(marks(a, 120, 30)));
+    out
+}
+
+/// `every_page`'s walk: `look` at each place it reaches.
+pub(super) fn walk(mut look: impl FnMut(&mut App)) {
     for (n, fixture) in fixtures().into_iter().enumerate() {
         let d = fixture();
         let mut a = app_with(fixture());
@@ -291,7 +296,6 @@ pub(super) fn every_page() -> Vec<Mark> {
             }
         }
     }
-    out
 }
 
 /// Each shape in only the colours its meaning allows (docs/design/design.md's
@@ -438,5 +442,201 @@ fn the_legends_marks_are_design_mds() {
                 "{m} isn't in docs/design/design.md's table of marks"
             );
         }
+    }
+}
+
+/// A cell as drawn: its symbol, colours and modifiers.
+type Cell = (String, Color, Color, ratatui::style::Modifier);
+/// A frame as drawn, row by row.
+type Frame = Vec<Vec<Cell>>;
+
+fn frame(a: &mut App, w: u16, h: u16) -> Frame {
+    let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+    term.draw(|f| ui::draw(f, a)).unwrap();
+    let buf = term.backend().buffer().clone();
+    (0..h)
+        .map(|y| {
+            (0..w)
+                .map(|x| {
+                    let c = &buf[(x, y)];
+                    (c.symbol().to_string(), c.fg, c.bg, c.modifier)
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// Half a block (▀ ▄): drawing finer than whole cells, which a screen
+/// without colour has.
+fn half(c: &Cell) -> bool {
+    matches!(c.0.as_str(), "▀" | "▄")
+}
+
+/// A row's words, its half blocks taken as blank.
+fn words(row: &[Cell]) -> String {
+    row.iter()
+        .map(|c| if half(c) { " " } else { c.0.as_str() })
+        .collect()
+}
+
+/// A row's runs: its stretches on one background, as a box of the map or
+/// a line of words is.
+fn runs(row: &[Cell]) -> Vec<std::ops::Range<usize>> {
+    let mut out = Vec::new();
+    let mut x0 = 0;
+    while x0 < row.len() {
+        let x1 = (x0..row.len())
+            .find(|&x| row[x].2 != row[x0].2)
+            .unwrap_or(row.len());
+        out.push(x0..x1);
+        x0 = x1;
+    }
+    out
+}
+
+/// Two cells look different: not by half a block, nor by a shade too
+/// slight to see (the map's boxes shade by size, so a box a little bigger
+/// is a little brighter).
+fn looks_different(a: &Cell, b: &Cell) -> bool {
+    let far = |p: Color, q: Color| match (p, q) {
+        (Color::Rgb(r, g, b), Color::Rgb(s, h, c)) => {
+            let d = |x: u8, y: u8| (x as f64 - y as f64).powi(2);
+            (d(r, s) + d(g, h) + d(b, c)).sqrt() > 20.0
+        }
+        (p, q) => p != q,
+    };
+    let seen = a.0 != b.0 || a.3 != b.3 || far(a.1, b.1) || far(a.2, b.2);
+    a != b && !half(a) && !half(b) && seen
+}
+
+fn describe(c: &Cell) -> String {
+    format!("{:?} fg {:?} bg {:?} {:?}", c.0, c.1, c.2, c.3)
+}
+
+/// What moving the selection shows in true colour, every other way of
+/// drawing shows too: in 256 colours, without colour (NO_COLOR) and in
+/// every theme. A part of the screen that changes in one but not in
+/// another says something only some people see (the map lit what a row
+/// of Space holds, in colour alone). Run by run of each row, on every
+/// page the walk reaches, between each two looks at one page.
+#[test]
+fn what_colour_shows_every_way_of_drawing_shows() {
+    use super::theme::{BUILT_IN, Palette};
+    let (w, h) = (120, 30);
+    let mut ways: Vec<(String, Theme)> = vec![
+        ("256 colours".into(), Theme::new(true, false)),
+        ("no colour".into(), Theme::new(false, false)),
+    ];
+    for (name, _) in BUILT_IN.iter().filter(|(n, _)| *n != "dark") {
+        let p = Palette::built_in(name).unwrap();
+        ways.push((name.to_string(), Theme::of(&p, true, true)));
+    }
+    // Each page's last look: the walk opens a row before it moves on, so
+    // the look before may be of another page.
+    let mut last: BTreeMap<String, Vec<Frame>> = BTreeMap::new();
+    let mut missed: BTreeMap<String, String> = BTreeMap::new();
+    walk(|a| {
+        let reference = a.theme;
+        let mut frames = vec![frame(a, w, h)];
+        // The top line names the store (its size and garbage): the walk
+        // goes through several, with pages of one name.
+        let store = words(&frames[0][0]);
+        let page = format!("{:?} {:?} {}", a.tab, a.level().view, store.trim());
+        for (_, t) in &ways {
+            a.theme = *t;
+            frames.push(frame(a, w, h));
+        }
+        a.theme = reference;
+        let Some(before) = last.get(&page) else {
+            last.insert(page, frames);
+            return;
+        };
+        for y in 0..h as usize {
+            let (was, now) = (&before[0][y], &frames[0][y]);
+            // A row whose words moved says so in words, every way: only a
+            // row that reads the same can say something in colour alone.
+            if words(was) != words(now) {
+                continue;
+            }
+            for run in runs(now) {
+                let Some(x) = run.clone().find(|&x| looks_different(&was[x], &now[x])) else {
+                    continue;
+                };
+                for (i, (way, _)) in ways.iter().enumerate() {
+                    let (was_way, now_way) = (&before[i + 1][y], &frames[i + 1][y]);
+                    if was_way[run.clone()] != now_way[run.clone()] {
+                        continue;
+                    }
+                    missed.entry(format!("{way}: {page}")).or_insert_with(|| {
+                        let text = words(&now[run.clone()]);
+                        format!(
+                            "row {y}, columns {run:?}: {}\n    in colour, at {x}: {} became {}\n    {way}: {} both times",
+                            text.trim_end(),
+                            describe(&was[x]),
+                            describe(&now[x]),
+                            describe(&now_way[x]),
+                        )
+                    });
+                }
+            }
+        }
+        last.insert(page, frames);
+    });
+    let all: Vec<String> = missed
+        .iter()
+        .map(|(k, v)| format!("{k}\n    {v}"))
+        .collect();
+    assert!(all.is_empty(), "shown in colour alone:\n{}", all.join("\n"));
+}
+
+/// A theme with a background of its own paints every cell with it, and
+/// its words in its colours, on every page the walk reaches, help open
+/// too: none is left to the terminal's, which could be any colour.
+/// `terminal`'s background is the terminal's: it paints nothing.
+#[test]
+fn every_cell_is_on_the_themes_background() {
+    use super::theme::{BUILT_IN, Palette};
+    for (name, _) in BUILT_IN {
+        let p = Palette::built_in(name).unwrap();
+        let t = Theme::of(&p, true, true);
+        let (mut left, mut bars) = (None, None);
+        walk(|a| {
+            let was = a.theme;
+            a.theme = t;
+            let mut look = |a: &mut App, what: &str| {
+                for (y, row) in frame(a, 120, 30).iter().enumerate() {
+                    if let Some(x) = row
+                        .iter()
+                        .position(|c| c.1 == Color::Reset || c.2 == Color::Reset)
+                    {
+                        left.get_or_insert(format!(
+                            "{what} {:?}: row {y}, column {x}",
+                            a.level().view
+                        ));
+                    }
+                    // Half a block in the terminal's own text colour is a
+                    // bar across what it's on, in any theme.
+                    if let Some(x) = row.iter().position(|c| half(c) && c.1 == Color::Reset) {
+                        bars.get_or_insert(format!(
+                            "{what} {:?}: row {y}, column {x}",
+                            a.level().view
+                        ));
+                    }
+                }
+            };
+            look(a, "page");
+            a.help = Some(super::help::Help::default());
+            look(a, "help on");
+            a.help = None;
+            a.theme = was;
+        });
+        match p.has_background() {
+            true => assert_eq!(left, None, "{name}: a cell on the terminal's background"),
+            false => assert!(left.is_some(), "{name}: the terminal's own background"),
+        }
+        assert_eq!(
+            bars, None,
+            "{name}: half a block in the terminal's text colour"
+        );
     }
 }

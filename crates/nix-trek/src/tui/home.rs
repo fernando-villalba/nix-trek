@@ -646,11 +646,8 @@ fn history(t: &Theme, app: &App, w: usize, room: usize) -> Vec<Line<'static>> {
             // little deeper still, so bars on rows next to each other
             // stay apart (in a 256-colour terminal too: see `sunk`).
             let deep = if i % 2 == 0 { 0.38 } else { 0.70 };
-            let (old_bg, new_bg) = (sunk(t.current, deep), sunk(t.accent, deep));
-            let ink = match t.live {
-                Color::Rgb(..) => Style::new().fg(Color::Rgb(245, 246, 250)),
-                _ => Style::new().fg(Color::Indexed(255)),
-            };
+            let (old_bg, new_bg) = (sunk(t, t.current, deep), sunk(t, t.accent, deep));
+            let ink = Style::new().fg(t.bar_ink);
             // Without colour, the shapes alone.
             let cell_style = |j: usize| -> Style {
                 match t.color {
@@ -709,31 +706,26 @@ fn history(t: &Theme, app: &App, w: usize, room: usize) -> Vec<Line<'static>> {
     lines
 }
 
-/// A colour taken toward the panels' own background by `k` (0 to 1), in
-/// a terminal with true colour; elsewhere as it is.
-fn sunk(c: Color, k: f64) -> Color {
-    let m = |x: u8, y: u8| (x as f64 * (1.0 - k) + y as f64 * k) as u8;
-    match c {
-        Color::Rgb(r, g, b) => Color::Rgb(m(r, 42), m(g, 46), m(b, 55)),
-        // A 256-colour terminal: the same shade, as the nearest colour of
-        // its 6x6x6 cube.
-        Color::Indexed(i @ 16..=231) => {
-            const LEVELS: [u8; 6] = [0, 95, 135, 175, 215, 255];
-            let n = i - 16;
-            let (r, g, b) = (
-                LEVELS[(n / 36) as usize],
-                LEVELS[(n / 6 % 6) as usize],
-                LEVELS[(n % 6) as usize],
-            );
-            let near = |v: u8| {
-                (0..6u8)
-                    .min_by_key(|&l| (LEVELS[l as usize] as i16 - v as i16).abs())
-                    .unwrap_or(0)
-            };
-            Color::Indexed(16 + 36 * near(m(r, 42)) + 6 * near(m(g, 46)) + near(m(b, 55)))
-        }
-        c => c,
+/// A colour taken toward the theme's background by `k` (0 to 1); in a
+/// 256-colour terminal the nearest of its cube; with the terminal's own
+/// colours, as it is.
+fn sunk(t: &Theme, c: Color, k: f64) -> Color {
+    // The terminal's own colours can't be mixed: the deeper rows take the
+    // colour's other half of the 16 (blue and bright blue), so bars on
+    // rows next to each other still stay apart.
+    if let Some(n) = crate::tui::ansi_number(c) {
+        return match k > 0.5 {
+            true => other_half(n),
+            false => c,
+        };
     }
+    t.toward_background(c, k)
+}
+
+/// One of the terminal's 16 colours, in its other half: normal for
+/// bright, bright for normal.
+fn other_half(n: u8) -> Color {
+    crate::tui::ANSI16[((n + 8) % 16) as usize]
 }
 
 /// A divider that names what's under it: "your profile  5 packages ────".
@@ -1595,7 +1587,7 @@ mod tests {
         // colours of the 256-colour cube, not the plain colour unchanged.
         for t in [Theme::new(true, true), Theme::new(true, false)] {
             for c in [t.current, t.accent] {
-                let (a, b) = (sunk(c, 0.38), sunk(c, 0.70));
+                let (a, b) = (sunk(&t, c, 0.38), sunk(&t, c, 0.70));
                 assert!(a != c && b != c && a != b, "{c:?}: {a:?} {b:?}");
             }
         }
@@ -1806,5 +1798,17 @@ mod layout_tests {
         assert_eq!((items[1].1.as_str(), items[1].3), ("+ git", 3 << 20));
         assert_eq!(items[2].1, "+ libfoo 1.0");
         assert!(checked == 320);
+    }
+
+    /// In the terminal's own colours, bars on rows next to each other are
+    /// apart too: blue and bright blue, not one blue.
+    #[test]
+    fn the_terminals_bars_alternate() {
+        let p = crate::tui::theme::Palette::built_in("terminal").unwrap();
+        let t = Theme::of(&p, true, true);
+        for c in [t.current, t.accent] {
+            assert_ne!(sunk(&t, c, 0.38), sunk(&t, c, 0.70), "{c:?}");
+        }
+        assert_eq!(sunk(&t, Color::Blue, 0.70), Color::LightBlue);
     }
 }
