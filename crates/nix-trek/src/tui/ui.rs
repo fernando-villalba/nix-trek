@@ -9,7 +9,7 @@ use trek_core::format::{ago, bytes, count, cut_words};
 use trek_core::load::{Loaded, now};
 use unicode_width::UnicodeWidthStr;
 
-use super::app::{App, Link, Row, View};
+use super::app::{App, Hit, Link, Row, Tab, View};
 use super::inspector::draw_inspector;
 use super::menu::draw_command;
 use super::rows::{RowCtx, row_line, row_value, view_heading};
@@ -52,6 +52,9 @@ fn paint(f: &mut Frame, t: &super::theme::Theme) {
 
 fn draw_all(f: &mut Frame, app: &mut App) {
     app.inspector_drawn = false;
+    // Before anything can return: a frame too small to draw has nothing to
+    // click, not the last one's places.
+    app.hits.clear();
     let area = f.area();
     app.width = area.width;
     if area.width < 60 || area.height < 16 {
@@ -69,7 +72,9 @@ fn draw_all(f: &mut Frame, app: &mut App) {
         Constraint::Length(1),
     ])
     .areas(area);
-    draw_header(f, app, header);
+    let mut hits = Vec::new();
+    draw_header(f, app, header, &mut hits);
+    app.hits.extend(hits);
     app.cursor_y = None;
     if app.level().view == View::Home && app.data.is_some() {
         super::home::draw(f, app, body);
@@ -81,16 +86,20 @@ fn draw_all(f: &mut Frame, app: &mut App) {
     if let Some((msg, at)) = &app.toast
         && at.elapsed().as_millis() < 2500
     {
-        draw_toast(f, &app.theme, msg, body, app.cursor_y);
+        let at = draw_toast(f, &app.theme, msg, body, app.cursor_y);
+        // Over what's under it: a click on it is on it, not them.
+        app.hits.push((at, Hit::Message));
     }
     if app.help.is_some() {
         super::help::draw(f, app, area);
     }
     super::cleanup::draw(f, app, area);
     if let Some(m) = &app.command {
-        draw_command(f, &app.theme, m, area);
+        let hits = draw_command(f, &app.theme, m, area);
+        app.hits.extend(hits);
     }
-    super::prompt::draw(f, app, &app.theme, keys);
+    let hits = super::prompt::draw(f, app, &app.theme, keys);
+    app.hits.extend(hits);
 }
 
 /// Where things are, the same on every page, so moving around changes what
@@ -255,7 +264,9 @@ fn draw_map(f: &mut Frame, app: &mut App, area: Rect) {
         parts: m.parts.as_ref().map(|(n, p)| (n.as_str(), p.as_slice())),
         gone: gone.as_deref(),
     };
-    super::treemap::draw(f, &t, &d, inner, &m.groups, hi);
+    let boxes = super::treemap::draw(f, &t, &d, inner, &m.groups, hi);
+    app.hits
+        .extend(boxes.into_iter().map(|(at, p)| (at, Hit::Path(p))));
 }
 
 /// "more below: shift ↓ or J": what a panel cut short says, and the keys
@@ -305,7 +316,7 @@ fn platform(d: &Loaded) -> String {
 }
 
 /// One line: the name, the pages, and what matters wherever you are.
-fn draw_header(f: &mut Frame, app: &App, area: Rect) {
+fn draw_header(f: &mut Frame, app: &App, area: Rect, hits: &mut Vec<(Rect, Hit)>) {
     let t = &app.theme;
     let width = area.width as usize;
     // Warnings, each as long as it can be: whole, without the error, short.
@@ -340,20 +351,39 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
         if name {
             v.push(Span::styled(" nix-trek  ", t.accent()));
         }
-        v.extend(tabs(app, named));
+        v.extend(tabs(app, named).into_iter().flat_map(|(_, s)| s));
         for w in &warnings {
             v.push(Span::styled(format!("  {}", w[long]), t.warn()));
         }
         v
     };
     let wide = |v: &[Span]| v.iter().map(|s| s.content.width()).sum::<usize>();
-    let left = ways
-        .into_iter()
-        .map(line)
-        .find(|v| wide(v) <= width)
-        .unwrap_or_else(|| line((false, false, 2)));
+    let way = (ways.into_iter())
+        .find(|&w| wide(&line(w)) <= width)
+        .unwrap_or((false, false, 2));
+    let left = line(way);
     let used: usize = left.iter().map(|s| s.content.width()).sum();
     f.render_widget(Paragraph::new(Line::from(left)), area);
+    // Where each page's name is, to be clicked.
+    let (name, named, _) = way;
+    let mut x = area.x
+        + if name {
+            " nix-trek  ".width() as u16
+        } else {
+            0
+        };
+    for (tab, spans) in tabs(app, named) {
+        let w = wide(&spans) as u16;
+        let at = Rect {
+            x,
+            y: area.y,
+            width: w,
+            height: 1,
+        }
+        .intersection(area);
+        hits.push((at, Hit::Tab(tab)));
+        x += w;
+    }
 
     let Some(d) = &app.data else { return };
     // On the right, as much as fits; the first to go comes first.
@@ -421,19 +451,23 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
 
 /// The pages, by key; the one on screen by name too, and the others if
 /// `named`.
-fn tabs<'a>(app: &App, named: bool) -> Vec<Span<'a>> {
+/// Each page's name in the header, with the page: where a click on it goes.
+fn tabs<'a>(app: &App, named: bool) -> Vec<(Tab, Vec<Span<'a>>)> {
     let t = &app.theme;
     let mut v = Vec::new();
     for (i, tab) in app.tabs().into_iter().enumerate() {
         let n = i + 1;
-        if tab == app.tab {
-            v.push(Span::styled(format!(" {n} {} ", tab.name()), t.pill()));
+        let spans = if tab == app.tab {
+            vec![Span::styled(format!(" {n} {} ", tab.name()), t.pill())]
+        } else if named {
+            vec![
+                Span::styled(format!(" {n} "), t.accent()),
+                Span::styled(format!("{} ", tab.name()), t.muted()),
+            ]
         } else {
-            v.push(Span::styled(format!(" {n} "), t.accent()));
-            if named {
-                v.push(Span::styled(format!("{} ", tab.name()), t.muted()));
-            }
-        }
+            vec![Span::styled(format!(" {n} "), t.accent())]
+        };
+        v.push((tab, spans));
     }
     v
 }
@@ -665,6 +699,20 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
         i if i + 1 == rows && button == 1 => button_area.map(|a| a.y),
         _ => None,
     };
+    // Each row where it's drawn, to be clicked; the top one may be the
+    // heading of the rows under it, held in place.
+    let mut hits = Vec::new();
+    for i in shown.clone() {
+        let at = Rect {
+            y: list_area.y + (i - top) as u16,
+            height: 1,
+            ..list_area
+        };
+        hits.push((at, Hit::Row(stuck.filter(|_| i == top).unwrap_or(i))));
+    }
+    if let Some(area) = button_area {
+        hits.push((area, Hit::Row(rows - 1)));
+    }
     let lines: Vec<Line> = shown
         .map(|i| draw_row(stuck.filter(|_| i == top).unwrap_or(i)))
         .collect();
@@ -739,6 +787,7 @@ fn draw_main(f: &mut Frame, app: &mut App, area: Rect) {
     foot.push(Span::raw(" "));
     f.render_widget(frame.title_bottom(Line::from(foot).right_aligned()), area);
     app.cursor_y = cursor_y;
+    app.hits.extend(hits);
 }
 
 // --- keys and messages --------------------------------------------------------
@@ -816,7 +865,8 @@ fn toast_rows(msg: &str, room: usize) -> Vec<String> {
 
 /// A short message, near the bottom, but never over the selected row
 /// (`cursor`). One too long for a line goes on to the next, up to three.
-fn draw_toast(f: &mut Frame, t: &Theme, msg: &str, body: Rect, cursor: Option<u16>) {
+/// Where it drew the message.
+fn draw_toast(f: &mut Frame, t: &Theme, msg: &str, body: Rect, cursor: Option<u16>) -> Rect {
     let room = body.width.saturating_sub(8) as usize;
     let rows = toast_rows(msg, room);
     let wide = rows.iter().map(|r| r.width()).max().unwrap_or(0) as u16;
@@ -837,6 +887,7 @@ fn draw_toast(f: &mut Frame, t: &Theme, msg: &str, body: Rect, cursor: Option<u1
     f.render_widget(Clear, area);
     let lines: Vec<Line> = rows.into_iter().map(Line::from).collect();
     f.render_widget(Paragraph::new(lines).block(block(t, Line::from(""))), area);
+    area
 }
 
 #[cfg(test)]

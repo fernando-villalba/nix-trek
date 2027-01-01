@@ -684,12 +684,21 @@ pub(super) fn command_details<'a>(
 }
 
 /// The `c` menu: the commands, grouped, then the highlighted one explained.
-pub(super) fn draw_command(f: &mut Frame, t: &Theme, m: &CommandMenu, area: Rect) {
+/// Draws the menu; gives back where it is and where each command is, to
+/// be clicked.
+pub(super) fn draw_command(
+    f: &mut Frame,
+    t: &Theme,
+    m: &CommandMenu,
+    area: Rect,
+) -> Vec<(Rect, super::app::Hit)> {
     let w = 84.min(area.width.saturating_sub(4));
     let inner = w.saturating_sub(4) as usize;
     let mut list: Vec<Line> = Vec::new();
     // Which of those lines are commands, not headings or gaps.
     let mut items: Vec<bool> = Vec::new();
+    // Each command's line.
+    let mut lines_of: Vec<(usize, usize)> = Vec::new();
     // The selected line, and its group's heading.
     let (mut at, mut head) = (0, 0);
     let mut group = "";
@@ -708,6 +717,7 @@ pub(super) fn draw_command(f: &mut Frame, t: &Theme, m: &CommandMenu, area: Rect
             items.push(false);
         }
         items.push(true);
+        lines_of.push((list.len(), i));
         let cmd = it
             .shown
             .command
@@ -815,6 +825,17 @@ pub(super) fn draw_command(f: &mut Frame, t: &Theme, m: &CommandMenu, area: Rect
         shown -= 1;
         words += 1;
     }
+    let mut hits = vec![(popup, super::app::Hit::Over)];
+    for &(line, i) in &lines_of {
+        if (skip..skip + shown).contains(&line) {
+            let at = Rect {
+                y: inside.y + (line - skip) as u16,
+                height: 1,
+                ..inside
+            };
+            hits.push((at, super::app::Hit::MenuItem(i)));
+        }
+    }
     let seen: Vec<Line> = list.into_iter().skip(skip).take(shown).collect();
     let hidden = items[skip + shown..].iter().filter(|&&i| i).count();
     part(f, shown, Paragraph::new(seen));
@@ -842,4 +863,5 @@ pub(super) fn draw_command(f: &mut Frame, t: &Theme, m: &CommandMenu, area: Rect
         part(f, words, Paragraph::new(details));
     }
     part(f, 1, Paragraph::new(Line::from(foot)));
+    hits
 }

@@ -7427,3 +7427,373 @@ fn colon_theme_shows_each_theme_as_it_is_picked() {
     assert!(a.prompt.is_none());
     assert_eq!(a.theme.text, text("dracula"));
 }
+
+/// A click, where the last frame drew `hit`.
+fn click(a: &mut App, hit: app::Hit) -> bool {
+    let (at, _) = *a.hits.iter().rev().find(|(_, h)| *h == hit).expect("drawn");
+    use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    let m = MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: at.x + at.width / 2,
+        row: at.y + at.height / 2,
+        modifiers: KeyModifiers::NONE,
+    };
+    super::on_mouse(a, m)
+}
+
+/// The mouse does what the keys do: a click on a page's name goes to it;
+/// on a row picks it, and again opens it; on a box of the map picks its
+/// row, or opens its path where no row is it; the wheel moves as ↑↓.
+/// Not while help is open: the keys answer it, the wheel too.
+#[test]
+fn a_click_does_what_its_keys_do() {
+    use ratatui::crossterm::event::{MouseEvent, MouseEventKind};
+    let mut a = App::new_with(trek_core::fixture::loaded(), Theme::new(true, true));
+    a.rebuild_rows();
+    a.switch_tab(Tab::Space);
+    render(&mut a, 120, 30);
+    // A page's name.
+    assert!(click(&mut a, app::Hit::Tab(Tab::Installed)));
+    assert_eq!(a.tab, Tab::Installed);
+    a.switch_tab(Tab::Space);
+    render(&mut a, 120, 30);
+    // A row: picked, then opened.
+    let other = (0..a.level().rows.len())
+        .find(|&i| i != a.level().selected && a.level().rows[i].selectable())
+        .unwrap();
+    click(&mut a, app::Hit::Row(other));
+    assert_eq!(a.level().selected, other);
+    let depth = a.stack.len();
+    render(&mut a, 120, 30);
+    click(&mut a, app::Hit::Row(other));
+    assert_eq!(a.stack.len(), depth + 1, "opened");
+    a.stack.truncate(1);
+    // A box whose path no row is (Space's rows are kinds of root): opened.
+    render(&mut a, 120, 30);
+    let p = a.hits.iter().find_map(|&(_, h)| match h {
+        app::Hit::Path(p) => Some(p),
+        _ => None,
+    });
+    let p = p.expect("the map has a box of a path");
+    click(&mut a, app::Hit::Path(p));
+    assert_eq!(a.stack.len(), 2, "its page");
+    let name = a.data.as_ref().unwrap().snapshot.base_name(p).to_string();
+    assert!(
+        format!("{:?}", a.level().view).contains(&name),
+        "{:?}",
+        a.level().view
+    );
+    // A box whose path a row is (Installed: its rows are the packages
+    // its map draws).
+    a.switch_tab(Tab::Installed);
+    render(&mut a, 120, 30);
+    let row_path = a.hits.iter().find_map(|&(_, h)| match h {
+        app::Hit::Path(q) => {
+            let i = a
+                .level()
+                .rows
+                .iter()
+                .position(|r| a.path_of(r) == Some(q))?;
+            (i != a.level().selected).then_some((q, i))
+        }
+        _ => None,
+    });
+    let (q, i) = row_path.expect("a box of a path its list has, not picked");
+    let depth = a.stack.len();
+    click(&mut a, app::Hit::Path(q));
+    assert_eq!(
+        (a.stack.len(), a.level().selected),
+        (depth, i),
+        "its row, picked"
+    );
+    // The wheel, from the top: down one, and back.
+    a.move_to(0);
+    let was = a.level().selected;
+    let wheel = |kind| MouseEvent {
+        kind,
+        column: 0,
+        row: 0,
+        modifiers: KeyModifiers::NONE,
+    };
+    super::on_mouse(&mut a, wheel(MouseEventKind::ScrollDown));
+    assert_ne!(a.level().selected, was, "the wheel moved it");
+    super::on_mouse(&mut a, wheel(MouseEventKind::ScrollUp));
+    assert_eq!(a.level().selected, was, "down and back");
+    // Help open: a click does nothing.
+    a.help = Some(super::help::Help::default());
+    render(&mut a, 120, 30);
+    assert!(!click(&mut a, app::Hit::Tab(Tab::Home)));
+    assert_eq!(a.tab, Tab::Installed);
+}
+
+/// A click where the screen shows something, found by what's drawn there.
+fn click_at(a: &mut App, x: u16, y: u16) -> bool {
+    use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    let m = MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: x,
+        row: y,
+        modifiers: KeyModifiers::NONE,
+    };
+    super::on_mouse(a, m)
+}
+
+/// Where the screen shows `text`, on rows from `from`, left of `before`:
+/// its column and row.
+fn shown_at(screen: &str, text: &str, from: usize, before: usize) -> (u16, u16) {
+    let at = |l: &str| {
+        let x = l[..l.find(text)?].chars().count();
+        (x < before).then_some(x)
+    };
+    let (y, x) = (screen.lines().enumerate().skip(from))
+        .find_map(|(y, l)| Some((y, at(l)?)))
+        .expect(text);
+    (x as u16, y as u16)
+}
+
+/// Clicks land where things are drawn: on a page's number in the header,
+/// on a row's words; a window too small to draw in has nothing to click,
+/// not the last frame's places; a message catches a click (and goes),
+/// and a click puts away a message as a key does.
+#[test]
+fn a_click_lands_where_it_is_drawn() {
+    let mut a = App::new_with(trek_core::fixture::loaded(), Theme::new(true, true));
+    a.rebuild_rows();
+    a.switch_tab(Tab::Space);
+    let screen = render(&mut a, 120, 30);
+    // The "2" of "2 installed".
+    let (x, y) = shown_at(&screen, " 2 ", 0, 120);
+    assert!(click_at(&mut a, x + 1, y));
+    assert_eq!(a.tab, Tab::Installed);
+    a.switch_tab(Tab::Space);
+    // A row, by its words: picked, drawn picked where it was clicked.
+    let screen = render(&mut a, 120, 30);
+    let (x, y) = shown_at(&screen, "garbage", 2, 56);
+    click_at(&mut a, x, y);
+    render(&mut a, 120, 30);
+    assert_eq!(a.cursor_y, Some(y), "the row clicked is the one picked");
+    // Too small: nothing to click.
+    let screen = render(&mut a, 120, 30);
+    let (x, y) = shown_at(&screen, " 2 ", 0, 120);
+    render(&mut a, 50, 12);
+    assert!(!click_at(&mut a, x + 1, y));
+    assert_eq!(a.tab, Tab::Space);
+    // A message: a click on it is on it, and puts it away.
+    a.toast("a message over the page".to_string());
+    render(&mut a, 120, 30);
+    let (at, _) = *a
+        .hits
+        .iter()
+        .find(|(_, h)| *h == app::Hit::Message)
+        .expect("drawn");
+    let (was, depth) = (a.level().selected, a.stack.len());
+    click_at(&mut a, at.x + 1, at.y + 1);
+    assert!(a.toast.is_none());
+    assert_eq!(
+        (a.level().selected, a.stack.len()),
+        (was, depth),
+        "nothing under it"
+    );
+    // A click elsewhere puts one away too.
+    a.toast("another".to_string());
+    render(&mut a, 120, 30);
+    let (x, y) = shown_at(&render(&mut a, 120, 30), " 1 ", 0, 120);
+    click_at(&mut a, x + 1, y);
+    assert!(a.toast.is_none());
+}
+
+/// What's in a box over the page is clicked as its keys would take it: a
+/// help heading opens or closes, a command of the `c` menu is taken (as
+/// Enter), a suggestion of the `:` line too; home's status lines are
+/// rows as any page's are: picked, then followed.
+#[test]
+fn a_click_takes_what_a_box_offers() {
+    let mut a = App::new_with(trek_core::fixture::loaded(), Theme::new(true, true));
+    a.rebuild_rows();
+    a.switch_tab(Tab::Space);
+    // Help: each heading where it's drawn (its ▸ or ▾); one, clicked,
+    // opens (the frame grows by its words).
+    press(&mut a, KeyCode::Char('?'));
+    let closed = render(&mut a, 120, 40);
+    let lines: Vec<&str> = closed.lines().collect();
+    let headings: Vec<(ratatui::layout::Rect, usize)> = a
+        .hits
+        .iter()
+        .filter_map(|&(r, h)| match h {
+            app::Hit::HelpTopic(i) => Some((r, i)),
+            _ => None,
+        })
+        .collect();
+    assert!(!headings.is_empty());
+    for (r, i) in &headings {
+        let line = lines[r.y as usize];
+        assert!(
+            line.contains('▸') || line.contains('▾'),
+            "heading {i} at {}: {line}",
+            r.y
+        );
+    }
+    let topic = headings
+        .iter()
+        .map(|&(_, i)| i)
+        .find(|&i| i > 0)
+        .expect("a heading");
+    assert!(click(&mut a, app::Hit::HelpTopic(topic)));
+    assert_eq!(a.help.as_ref().map(|h| h.selected), Some(topic));
+    let open = render(&mut a, 120, 40);
+    assert_ne!(open, closed, "it opened");
+    press(&mut a, KeyCode::Esc);
+    // The `c` menu: each command where it's drawn (its label on its
+    // line); one, clicked, is taken.
+    to_roots(&mut a);
+    press(&mut a, KeyCode::Char('c'));
+    let screen = render(&mut a, 120, 40);
+    let lines: Vec<&str> = screen.lines().collect();
+    let menu = a.command.as_ref().unwrap();
+    let items: Vec<(ratatui::layout::Rect, usize)> = a
+        .hits
+        .iter()
+        .filter_map(|&(r, h)| match h {
+            app::Hit::MenuItem(i) => Some((r, i)),
+            _ => None,
+        })
+        .collect();
+    assert!(items.len() > 1);
+    for &(r, i) in &items {
+        let label = menu.items[i].label;
+        assert!(
+            lines[r.y as usize].contains(label),
+            "{label} at {}: {}",
+            r.y,
+            lines[r.y as usize]
+        );
+    }
+    click(&mut a, app::Hit::MenuItem(items[1].1));
+    assert!(a.command.is_none() && a.toast.is_some(), "taken");
+    // The `:` line: a suggestion, clicked, is taken: the fourth theme,
+    // kept once the line is gone.
+    a.stack.truncate(1);
+    press(&mut a, KeyCode::Char(':'));
+    for c in "theme ".chars() {
+        press(&mut a, KeyCode::Char(c));
+    }
+    render(&mut a, 120, 40);
+    let name = a.prompt.as_ref().unwrap().found[3].shown.clone();
+    click(&mut a, app::Hit::Suggestion(3));
+    assert!(a.prompt.is_none(), "taken");
+    let p = super::theme::Palette::built_in(&name).unwrap();
+    assert_eq!(a.theme.text, Theme::of(&p, true, true).text, "{name}, kept");
+    // Home's status: each line where it's drawn (its mark); one, picked,
+    // then followed.
+    a.switch_tab(Tab::Home);
+    let screen = render(&mut a, 120, 40);
+    let lines: Vec<&str> = screen.lines().collect();
+    let rows: Vec<(ratatui::layout::Rect, usize)> = a
+        .hits
+        .iter()
+        .filter_map(|&(r, h)| match h {
+            app::Hit::Row(i) => Some((r, i)),
+            _ => None,
+        })
+        .collect();
+    for (r, _) in &rows {
+        let line: String = lines[r.y as usize]
+            .chars()
+            .skip(r.x as usize)
+            .take(r.width as usize)
+            .collect();
+        assert!(
+            ["▲", "→", "✓"]
+                .iter()
+                .any(|m| line.trim_start().starts_with(m)),
+            "at {}: {line}",
+            r.y
+        );
+    }
+    let row = rows
+        .iter()
+        .map(|&(_, i)| i)
+        .find(|&i| i != a.level().selected);
+    let row = row.expect("a status line besides the one picked");
+    click(&mut a, app::Hit::Row(row));
+    assert_eq!(a.level().selected, row, "picked");
+    let (tab, depth) = (a.tab, a.stack.len());
+    render(&mut a, 120, 40);
+    click(&mut a, app::Hit::Row(row));
+    assert!((a.tab, a.stack.len()) != (tab, depth), "followed");
+}
+
+/// A double-click: its second click falls on nothing where the first did
+/// more than pick (opened, took), not on what that revealed; where the
+/// first only picked, the second opens, as on any row. A click on the
+/// picked path's box opens it; a click on nothing puts away a message.
+#[test]
+fn a_double_click_acts_once() {
+    let mut a = App::new_with(trek_core::fixture::loaded(), Theme::new(true, true));
+    a.rebuild_rows();
+    a.switch_tab(Tab::Space);
+    render(&mut a, 120, 30);
+    // On a row not picked: picked, then opened.
+    let other = (0..a.level().rows.len())
+        .find(|&i| i != a.level().selected && a.level().rows[i].selectable())
+        .unwrap();
+    click(&mut a, app::Hit::Row(other));
+    render(&mut a, 120, 30);
+    click(&mut a, app::Hit::Row(other));
+    assert_eq!(a.stack.len(), 2, "picked, then opened");
+    // On the picked row of the page it opened: one level, not two.
+    render(&mut a, 120, 30);
+    let (at, _) = *a
+        .hits
+        .iter()
+        .find(|(_, h)| *h == app::Hit::Row(a.level().selected))
+        .unwrap();
+    let (x, y) = (at.x + 2, at.y);
+    click_at(&mut a, x, y);
+    render(&mut a, 120, 30);
+    click_at(&mut a, x, y);
+    assert_eq!(a.stack.len(), 3, "opened once");
+    // The `c` menu: the second click doesn't fall on the page under it.
+    a.stack.truncate(1);
+    to_roots(&mut a);
+    press(&mut a, KeyCode::Char('c'));
+    render(&mut a, 120, 40);
+    let (at, _) = *a
+        .hits
+        .iter()
+        .find(|(_, h)| matches!(h, app::Hit::MenuItem(_)))
+        .unwrap();
+    let (x, y) = (at.x + 2, at.y);
+    let (was, depth) = (a.level().selected, a.stack.len());
+    click_at(&mut a, x, y);
+    assert!(a.command.is_none());
+    render(&mut a, 120, 40);
+    click_at(&mut a, x, y);
+    assert_eq!(
+        (a.level().selected, a.stack.len()),
+        (was, depth),
+        "nothing under it"
+    );
+    // The picked path's box: opened, not picked again.
+    a.stack.truncate(1);
+    a.switch_tab(Tab::Installed);
+    render(&mut a, 120, 30);
+    let p = a.selected_path().expect("a package picked");
+    let depth = a.stack.len();
+    assert!(
+        a.hits.iter().any(|(_, h)| *h == app::Hit::Path(p)),
+        "its box drawn"
+    );
+    a.took = None;
+    click(&mut a, app::Hit::Path(p));
+    assert_eq!(a.stack.len(), depth + 1, "opened");
+    a.stack.truncate(1);
+    // A click on nothing puts away a message.
+    a.toast("a message".to_string());
+    render(&mut a, 120, 30);
+    let screen = render(&mut a, 120, 30);
+    let bottom = screen.lines().count() as u16 - 1;
+    a.took = None;
+    click_at(&mut a, 119, bottom);
+    assert!(a.toast.is_none());
+}

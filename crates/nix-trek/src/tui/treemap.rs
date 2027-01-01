@@ -307,6 +307,8 @@ struct Painted {
     /// Without colour: what fills the box.
     fill: &'static str,
     look: Look,
+    /// The store path it is; none for a box of many.
+    path: Option<u32>,
     /// The name, and shorter ones for when it doesn't fit.
     names: Vec<String>,
     /// Its name is a count: never cut ("123 p…s" is no better than "123").
@@ -332,6 +334,8 @@ struct Strip {
     /// The highlighted path, when it is one of them: saying its size is
     /// its own files, and shorter.
     within: Option<[String; 2]>,
+    /// The path it names that way, where a click on it goes.
+    names: Option<u32>,
     /// The cursor is about other things.
     faded: bool,
 }
@@ -481,10 +485,19 @@ fn arrange(d: &Loaded, g: &Group, spot: &Spot) -> (usize, Vec<Box2>) {
     })
 }
 
-pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], hi: Highlight) {
+/// Draws the map; gives back where each box of a store path is, to be
+/// clicked.
+pub fn draw(
+    f: &mut Frame,
+    t: &Theme,
+    d: &Loaded,
+    area: Rect,
+    groups: &[Group],
+    hi: Highlight,
+) -> Vec<(Rect, u32)> {
     let (w, h) = (area.width as usize, area.height as usize);
     if w < 4 || h < 1 {
-        return;
+        return Vec::new();
     }
     let groups: Vec<&Group> = groups.iter().filter(|g| g.bytes > 0).collect();
     // Nothing takes any room: said, not a blank box.
@@ -495,7 +508,7 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
         };
         let said = trek_core::format::cut_words(said, w);
         f.buffer_mut().set_string(area.x, area.y, said, t.muted());
-        return;
+        return Vec::new();
     }
     let sizes: Vec<f64> = groups.iter().map(|g| g.bytes as f64).collect();
     let whole = Box2 {
@@ -645,6 +658,7 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
                         ]
                     }
                 },
+                names: within.filter(|_| tag.is_some()),
                 within: tag,
                 faded: hi
                     .set
@@ -726,6 +740,7 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
                 ink,
                 fill: state.fill(),
                 look,
+                path: *p,
                 names: match p {
                     Some(p) => names(&trek_core::report::called(d, *p)),
                     // "123 paths" whole or not at all: a bare "123" says
@@ -844,8 +859,18 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
             }
         }
     }
+    let mut strip_hits = Vec::new();
     for s in strips {
         s.draw(t, buf, area);
+        if let Some(p) = s.names {
+            let at = Rect::new(
+                area.x + s.x0 as u16,
+                area.y + s.y as u16,
+                (s.x1 - s.x0) as u16,
+                1,
+            );
+            strip_hits.push((at.intersection(area), p));
+        }
     }
     let style = |g: &Group| {
         let style = if g.garbage { t.garbage() } else { t.live() };
@@ -910,9 +935,24 @@ pub fn draw(f: &mut Frame, t: &Theme, d: &Loaded, area: Rect, groups: &[Group], 
             said.is_none()
         });
     }
-    if let Some((at, name, size)) = callout {
-        label(f, t, area, at, &name, &size);
+    let label_at = callout.and_then(|(at, name, size)| label(f, t, area, at, &name, &size));
+    // Half-rows to whole ones: a box is clicked where any of it is.
+    let at = |c: &Cells| Rect {
+        x: area.x + c.x0 as u16,
+        y: area.y + (c.y0 / 2) as u16,
+        width: c.x1.saturating_sub(c.x0) as u16,
+        height: (c.y1.div_ceil(2)).saturating_sub(c.y0 / 2) as u16,
+    };
+    let mut hits: Vec<(Rect, u32)> = (painted.iter())
+        .filter_map(|p| Some((at(&p.at).intersection(area), p.path?)))
+        .collect();
+    // A strip naming the highlighted path goes to it; the label names it
+    // over boxes of others: last, so a click on it is on what it names.
+    hits.extend(strip_hits);
+    if let (Some(spot), Some(p)) = (label_at, hi.path) {
+        hits.push((spot, p));
     }
+    hits
 }
 
 /// What a box's size is: the path's own files, not what it needs too.
@@ -921,7 +961,15 @@ const OWN: &str = "its own files";
 /// The highlighted path's name and size, on top of the map and next to its
 /// box, so nothing has to move or grow. The lens says the label's size
 /// means nothing. The size says it is its own files where that fits.
-fn label(f: &mut Frame, t: &Theme, area: Rect, at: Cells, name: &str, size: &[String; 2]) {
+/// Where it drew the label, if it had room for one.
+fn label(
+    f: &mut Frame,
+    t: &Theme,
+    area: Rect,
+    at: Cells,
+    name: &str,
+    size: &[String; 2],
+) -> Option<Rect> {
     let name = format!("⌕ {name}");
     let room = area.width.saturating_sub(4) as usize;
     let [long, short] = size.clone().map(|s| format!("  {s}"));
@@ -930,7 +978,7 @@ fn label(f: &mut Frame, t: &Theme, area: Rect, at: Cells, name: &str, size: &[St
     let w = (name.width().max(size.width()) + 4) as u16;
     let h = 4;
     if area.height < h || area.width < w {
-        return;
+        return None;
     }
     // Below its box, else above, else beside; never off the map.
     let (top, bottom) = ((at.y0 / 2) as u16, at.y1.div_ceil(2) as u16);
@@ -955,6 +1003,7 @@ fn label(f: &mut Frame, t: &Theme, area: Rect, at: Cells, name: &str, size: &[St
     ];
     let frame = super::ui::block(t, Line::default()).border_style(t.accent());
     f.render_widget(Paragraph::new(lines).block(frame), spot);
+    Some(spot)
 }
 
 #[cfg(test)]
@@ -1052,8 +1101,10 @@ mod tests {
             set: None,
             gone: None,
         };
-        term.draw(|f| draw(f, &t, &d, f.area(), &groups, hi))
-            .unwrap();
+        term.draw(|f| {
+            draw(f, &t, &d, f.area(), &groups, hi);
+        })
+        .unwrap();
         let buf = term.backend().buffer();
         let text: String = buf.content.iter().map(|c| c.symbol()).collect();
         assert!(text.contains("kept 117 KiB"), "{text}");
@@ -1074,8 +1125,10 @@ mod tests {
         let t = Theme::new(true, true);
         let mut term = Terminal::new(TestBackend::new(100, 20)).unwrap();
         let hi = Highlight::default();
-        term.draw(|f| draw(f, &t, &d, f.area(), &groups, hi))
-            .unwrap();
+        term.draw(|f| {
+            draw(f, &t, &d, f.area(), &groups, hi);
+        })
+        .unwrap();
         let buf = term.backend().buffer();
         let text: String = buf.content.iter().map(|c| c.symbol()).collect();
         assert!(text.contains(&want), "{want}\n{text}");
@@ -1186,8 +1239,10 @@ mod tests {
             path: Some(ff),
             ..Highlight::default()
         };
-        term.draw(|f| draw(f, &t, &d, f.area(), &groups, hi))
-            .unwrap();
+        term.draw(|f| {
+            draw(f, &t, &d, f.area(), &groups, hi);
+        })
+        .unwrap();
         let buf = term.backend().buffer();
         let reversed = |c: &ratatui::buffer::Cell| c.modifier.contains(Modifier::REVERSED);
         let lit: Vec<_> = buf.content.iter().filter(|c| reversed(c)).collect();
@@ -1229,8 +1284,10 @@ mod tests {
         use ratatui::backend::TestBackend;
         let t = Theme::new(false, false);
         let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
-        term.draw(|f| draw(f, &t, d, f.area(), groups, Highlight::default()))
-            .unwrap();
+        term.draw(|f| {
+            draw(f, &t, d, f.area(), groups, Highlight::default());
+        })
+        .unwrap();
         let buf = term.backend().buffer();
         let cell = |x, y| buf[(x, y)].symbol().to_string();
         (0..h)
@@ -1327,8 +1384,10 @@ mod tests {
             parts: Some(("bind 9.20.23", &parts)),
             ..Highlight::default()
         };
-        term.draw(|f| draw(f, &t, &d, f.area(), &groups, hi))
-            .unwrap();
+        term.draw(|f| {
+            draw(f, &t, &d, f.area(), &groups, hi);
+        })
+        .unwrap();
         let buf = term.backend().buffer();
         let text: String = buf.content.iter().map(|c| c.symbol()).collect();
         assert!(
@@ -1337,6 +1396,41 @@ mod tests {
         );
         // Not among the rest any more.
         assert!(text.contains("+ 198 more"), "{text}");
+    }
+
+    /// The label says where it drew itself: the map puts that place last
+    /// among its boxes', so a click on it goes to the path it names, not a
+    /// box it's drawn over.
+    #[test]
+    fn the_label_says_where_it_is() {
+        use ratatui::{Terminal, backend::TestBackend};
+        let t = Theme::new(true, true);
+        let mut term = Terminal::new(TestBackend::new(40, 20)).unwrap();
+        let at = Cells {
+            x0: 4,
+            y0: 6,
+            x1: 10,
+            y1: 8,
+        };
+        let size = ["3.8 MiB its own files".to_string(), "3.8 MiB".to_string()];
+        let mut spot = None;
+        term.draw(|f| {
+            spot = label(f, &t, f.area(), at, "firefox-146.0", &size);
+        })
+        .unwrap();
+        let spot = spot.expect("room for it");
+        let buf = term.backend().buffer();
+        let inside: String = (spot.top()..spot.bottom())
+            .flat_map(|y| (spot.left()..spot.right()).map(move |x| (x, y)))
+            .map(|(x, y)| buf[(x, y)].symbol().to_string())
+            .collect();
+        assert!(inside.contains("⌕ firefox"), "{inside}");
+        // Nothing of it outside the place it says.
+        let outside = (0..20u16).flat_map(|y| (0..40u16).map(move |x| (x, y)));
+        let stray = outside
+            .filter(|&(x, y)| !spot.contains(ratatui::layout::Position::new(x, y)))
+            .any(|(x, y)| buf[(x, y)].symbol() == "⌕");
+        assert!(!stray);
     }
 
     /// A bare number in a box: a count with nothing to say what of.

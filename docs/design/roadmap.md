@@ -9,9 +9,6 @@ scheduled. What is built, and why it works the way it does, is in
 
 - **Declared at, line level.** Origins are file level only; is line level
   feasible at all for `systemPackages`?
-- **Mouse.** The app is keyboard only. Mouse capture stops the terminal's
-  own text selection, which matters for copying store paths; decide with
-  that trade-off in view.
 - **Allocated disk size,** with hard links counted once: walk the store's
   inodes (slow on big stores), or only on request?
 

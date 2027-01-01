@@ -31,6 +31,7 @@ On any page:
 | `c` | the Nix commands for what you're looking at |
 | `:` | go to a page by the command line's words: `:why ripgrep`, `:needs firefox`, `:compare 6 7`, `:q`; `:theme github-light` changes the colours for now, and says the line that keeps them; `:theme ` then ↑↓ shows each theme as you move (Esc goes back, Enter keeps it) |
 | `?` | explain this page, with your system's numbers |
+| mouse | click a page's name to go to it; a row or a box of the map to pick it, and again to do what Enter does (open it; on Clean up, tick it); the wheel moves; in help, the `c` menu or the `:` line's suggestions, a click takes what it's on. To select text as the terminal does, hold shift (Option in iTerm2, Fn in Terminal.app) (`y` copies the picked path) |
 
 `j` `k` `g` `G` `h` `l` and `ctrl-d` `ctrl-u` move as in vim and `less`.
 

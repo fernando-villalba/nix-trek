@@ -74,6 +74,28 @@ impl Tab {
     }
 }
 
+/// What a click on the screen picks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hit {
+    /// A page's name in the header.
+    Tab(Tab),
+    /// A row of the list, by its index.
+    Row(usize),
+    /// A box of the map: a store path.
+    Path(u32),
+    /// A message, over what's under it: a click puts it away.
+    Message,
+    /// A box over the page (help, a menu, the `:` line's suggestions): a
+    /// click in it is on it, not the page.
+    Over,
+    /// A heading of help: a click opens it or closes it.
+    HelpTopic(usize),
+    /// A command of the `c` menu: a click does what Enter does on it.
+    MenuItem(usize),
+    /// A suggestion of the `:` line: a click takes it, as Enter would.
+    Suggestion(usize),
+}
+
 /// One screenful of rows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum View {
@@ -626,6 +648,11 @@ pub struct App {
     /// While `:theme`'s suggestions are shown in the one picked, the theme
     /// before: what Esc puts back.
     pub theme_before: Option<Theme>,
+    /// Where the last frame drew what a click can pick: rebuilt each frame.
+    pub hits: Vec<(ratatui::layout::Rect, Hit)>,
+    /// When and where the last click did more than pick: a second click
+    /// there, at once, is a double-click's, and falls on nothing.
+    pub took: Option<(std::time::Instant, u16, u16)>,
     pub data: Option<Arc<Loaded>>,
     /// The sharing map for `data`, once worked out (it takes a moment on a
     /// big store, so it follows the first frame).
@@ -820,6 +847,8 @@ impl App {
             opts,
             theme,
             theme_before: None,
+            hits: Vec::new(),
+            took: None,
             data: None,
             history: Vec::new(),
             choices: Vec::new(),
@@ -1521,6 +1550,54 @@ impl App {
         l.on = None;
         let i = index.min(l.rows.len().saturating_sub(1));
         l.selected = snap(&l.rows, i, if index == usize::MAX { -1 } else { 1 });
+    }
+
+    /// A click on what the last frame drew there, as the keys that do the
+    /// same: a page's name goes to it (its number); a row, or a box of the
+    /// map, is picked (↑↓), and the one picked is opened (Enter). A box
+    /// whose path is picked opens it; one whose path is a row of the list
+    /// picks that row; one that isn't opens the path, as Enter on it
+    /// would. Whether it did more than pick: what a double-click's second
+    /// click mustn't fall on, as it would on what the first opened.
+    pub fn click(&mut self, hit: Hit) -> bool {
+        match hit {
+            // What the keys do to a box over the page is theirs (on_mouse).
+            Hit::Message
+            | Hit::Over
+            | Hit::HelpTopic(_)
+            | Hit::MenuItem(_)
+            | Hit::Suggestion(_) => false,
+            Hit::Tab(tab) => {
+                self.switch_tab(tab);
+                true
+            }
+            Hit::Row(i) if i == self.level().selected => {
+                self.open();
+                true
+            }
+            Hit::Row(i) => {
+                if self.level().rows.get(i).is_some_and(|r| r.selectable()) {
+                    self.move_to(i);
+                }
+                false
+            }
+            Hit::Path(p) if self.selected_path() == Some(p) => {
+                self.open();
+                true
+            }
+            Hit::Path(p) => {
+                let here = |r: &Row| r.selectable() && self.path_of(r) == Some(p);
+                match self.level().rows.iter().position(here) {
+                    Some(i) => self.click(Hit::Row(i)),
+                    None => {
+                        let Some(d) = &self.data else { return false };
+                        let view = down(d, p);
+                        self.push(view);
+                        true
+                    }
+                }
+            }
+        }
     }
 
     /// Enter: drill into the selected row.

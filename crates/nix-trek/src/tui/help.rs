@@ -757,6 +757,10 @@ fn all_keys(t: &Theme, nixos: bool) -> Topic {
             ":",
             "go to a page by name: :why ripgrep, :needs firefox, :compare 6 7, :q; :theme then ↑↓ to see each theme",
         ),
+        (
+            "mouse",
+            "click a page's name to go to it; a row or a box of the map to pick it, again for what Enter does; in help, a menu or the : line, what's clicked is taken; wheel to move; shift-drag selects text (Option in iTerm2, Fn in Terminal.app)",
+        ),
         ("?", "this help"),
         ("q  ctrl-c", "quit"),
     ];
@@ -956,6 +960,8 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
     let indent = far.spans[0].content.width();
     lines.extend(wrap_line(far, inner, indent));
     h.spans.clear();
+    // Each topic's heading, by its line: where a click opens it.
+    let mut titles: Vec<(usize, usize)> = Vec::new();
     for (i, topic) in topics.into_iter().enumerate() {
         // Each heading over its topics, where there are any.
         let heading = match i {
@@ -968,6 +974,7 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
             lines.push(Line::from(Span::styled(heading, t.heading())));
         }
         let start = lines.len();
+        titles.push((start, i));
         let open = h.open[i];
         let title = Line::from(vec![
             Span::styled(if open { "▾ " } else { "▸ " }, t.accent()),
@@ -1053,7 +1060,21 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
         &t,
         Line::from(Span::styled(format!(" help: {title} "), t.accent())),
     );
+    let inside = block.inner(popup);
     f.render_widget(Paragraph::new(body).block(block), popup);
+    let offset = h.offset;
+    app.hits.push((popup, super::app::Hit::Over));
+    for (line, i) in titles {
+        if (offset..offset + shown).contains(&line) {
+            let y = inside.y + (line - offset) as u16;
+            let at = Rect {
+                y,
+                height: 1,
+                ..inside
+            };
+            app.hits.push((at, super::app::Hit::HelpTopic(i)));
+        }
+    }
 }
 
 #[cfg(test)]

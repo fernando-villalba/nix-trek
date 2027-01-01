@@ -35,7 +35,9 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
     let wide = p.map.zip(p.about).filter(|(m, a)| m.x == a.x);
 
     let (list, w) = (p.list, p.list.width as usize - 4);
-    let know = knowing(&t, app, &d, w, list.height >= 16);
+    let (know, know_rows) = knowing(&t, app, &d, w, list.height >= 16);
+    // Where the status lines were drawn, to be clicked.
+    let clicks;
     let profiles = app
         .history
         .iter()
@@ -76,7 +78,7 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
             sel = Some((a, end.min(a + room.saturating_sub(3))));
         }
         shown = (room.saturating_sub(2), lines.len());
-        words(f, &t, list, ("home", ""), (lines, sel), every);
+        clicks = words(f, &t, list, ("home", ""), (lines, sel), every, &know_rows);
     } else if wide.is_some() {
         let kh = know.0.len() + 2;
         let left = room - kh;
@@ -95,8 +97,8 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
         let big = left.saturating_sub(hist.len() + 2) >= BIG / 2 + 2;
         let [gh, bh] = grow_unless(big, hist.len() + 2);
         let [k, g, b] = Layout::vertical([Constraint::Length(kh as u16), gh, bh]).areas(list);
-        words(f, &t, k, ("status", ""), know, insights);
-        words(f, &t, g, ("generations", "3"), (hist, None), None);
+        clicks = words(f, &t, k, ("status", ""), know, insights, &know_rows);
+        words(f, &t, g, ("generations", "3"), (hist, None), None, &[]);
         if big {
             let all = biggest_paths(app.store_map(), &d);
             biggest_panel(f, &t, &d, "biggest paths", &all, b);
@@ -126,8 +128,8 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
             Constraint::Length(if with_config { ch as u16 } else { 0 }),
         ])
         .areas(list);
-        words(f, &t, k, ("status", ""), know, insights);
-        words(f, &t, g, ("generations", "3"), (hist, None), None);
+        clicks = words(f, &t, k, ("status", ""), know, insights, &know_rows);
+        words(f, &t, g, ("generations", "3"), (hist, None), None, &[]);
         if under {
             installed_panel(f, &t, &places, missing, i);
         }
@@ -137,6 +139,7 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
     }
     // A page is as many items as the lines on screen hold, as they're drawn.
     app.page = (shown.0 * items / shown.1.max(1)).max(1);
+    app.hits.extend(clicks);
 
     if let Some((map, about)) = wide {
         // The right column: the map, then installed and config as tall as
@@ -227,7 +230,9 @@ fn biggest_paths(groups: &[treemap::Group], d: &Loaded) -> Vec<u32> {
 type Words = (Vec<Line<'static>>, Option<(usize, usize)>);
 
 /// A panel of words, scrolled to the selection. `at` is where the
-/// selection is among the panel's items, and how many there are.
+/// selection is among the panel's items, and how many there are; `rows`,
+/// which of its lines are rows of the list (by the row's index): where
+/// each was drawn is given back, to be clicked.
 fn words(
     f: &mut Frame,
     t: &Theme,
@@ -235,7 +240,8 @@ fn words(
     title: (&str, &str),
     w: Words,
     at: Option<(usize, usize)>,
-) {
+    rows: &[(usize, usize)],
+) -> Vec<(Rect, super::app::Hit)> {
     let (lines, sel) = w;
     let room = area.height.saturating_sub(2) as usize;
     let mut skip = match sel {
@@ -263,8 +269,20 @@ fn words(
         };
         b = b.title_bottom(Line::from(Span::styled(said, t.muted())).right_aligned());
     }
+    let inside = b.inner(area);
     let shown: Vec<Line> = lines.into_iter().skip(skip).take(room).collect();
     f.render_widget(Paragraph::new(shown).block(b), area);
+    (rows.iter())
+        .filter(|&&(line, _)| (skip..skip + room).contains(&line))
+        .map(|&(line, row)| {
+            let at = Rect {
+                y: inside.y + (line - skip) as u16,
+                height: 1,
+                ..inside
+            };
+            (at, super::app::Hit::Row(row))
+        })
+        .collect()
 }
 
 /// A panel's title, after the key that opens its page: "[3] generations".
@@ -324,12 +342,17 @@ fn map_panel(f: &mut Frame, t: &Theme, app: &mut App, d: &Loaded, area: Rect) {
     let b = with_legend(t, title, area.width);
     let inner = b.inner(area);
     f.render_widget(b, area);
-    treemap::draw(f, t, d, inner, app.store_map(), Highlight::default());
+    let boxes = treemap::draw(f, t, d, inner, app.store_map(), Highlight::default());
+    let hits = boxes
+        .into_iter()
+        .map(|(at, p)| (at, super::app::Hit::Path(p)));
+    app.hits.extend(hits);
 }
 
 /// The glance at the top, if there's room for it, then what's worth a
 /// look: a line each, and what the selected one means under it.
-fn knowing(t: &Theme, app: &App, d: &Loaded, w: usize, room: bool) -> Words {
+/// With which of its lines are rows of the list, by the row's index.
+fn knowing(t: &Theme, app: &App, d: &Loaded, w: usize, room: bool) -> (Words, Vec<(usize, usize)>) {
     let selected = app.selected_row();
     let mut lines = Vec::new();
     if room {
@@ -339,9 +362,13 @@ fn knowing(t: &Theme, app: &App, d: &Loaded, w: usize, room: bool) -> Words {
         }
     }
     let mut sel = None;
+    let mut rows = Vec::new();
     for (i, n) in app.insights.iter().enumerate() {
         let on = selected == Some(&Row::Insight(i));
         let start = lines.len();
+        if let Some(row) = app.level().rows.iter().position(|r| *r == Row::Insight(i)) {
+            rows.push((start, row));
+        }
         let (mark, style) = match n.level {
             Level::Warn => ("▲", t.warn()),
             // Grey: blue is the current generation's alone.
@@ -367,7 +394,7 @@ fn knowing(t: &Theme, app: &App, d: &Loaded, w: usize, room: bool) -> Words {
             sel = Some((start, lines.len() - 1));
         }
     }
-    (lines, sel)
+    ((lines, sel), rows)
 }
 
 /// Three lines to take in before reading anything: the system, the store

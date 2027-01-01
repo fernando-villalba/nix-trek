@@ -26,7 +26,10 @@ mod update;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use ratatui::crossterm::event::{
+    self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent,
+    MouseEventKind,
+};
 use trek_core::roots::Sudo;
 use trek_core::store::LoadOptions;
 
@@ -108,13 +111,42 @@ fn start() -> ratatui::DefaultTerminal {
     let mut terminal = ratatui::init();
     let _ = terminal.clear();
     let _ = ratatui::crossterm::execute!(std::io::stdout(), event::EnableBracketedPaste);
+    mouse(true);
+    // A panic puts the terminal back (ratatui's hook), the mouse too: left
+    // on, every move would type into the shell. Once, however often the
+    // terminal is taken back (after sudo).
+    static HOOKED: std::sync::Once = std::sync::Once::new();
+    HOOKED.call_once(|| {
+        let was = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            mouse(false);
+            let _ = ratatui::crossterm::execute!(std::io::stdout(), event::DisableBracketedPaste);
+            was(info);
+        }));
+    });
     terminal
+}
+
+/// Clicks and the wheel, reported (1000, as SGR's 1006 writes them), or
+/// not. Not movement (1002, 1003): the app does nothing while the mouse
+/// only passes over it. Taking the mouse keeps the terminal's own text
+/// selection from it (shift-drag still has it, Option-drag in iTerm2, Fn in
+/// Terminal.app); `y` copies what's picked.
+fn mouse(on: bool) {
+    use std::io::Write;
+    let codes: &[u8] = match on {
+        true => b"\x1b[?1000h\x1b[?1006h",
+        false => b"\x1b[?1006l\x1b[?1000l",
+    };
+    let mut out = std::io::stdout();
+    let _ = out.write_all(codes).and_then(|()| out.flush());
 }
 
 /// Gives the terminal back, blank, for the same terminals: the prompt
 /// mustn't come back in the middle of the app's last frame.
 fn stop() {
     use ratatui::crossterm::{cursor::MoveTo, terminal::Clear, terminal::ClearType};
+    mouse(false);
     let _ = ratatui::crossterm::execute!(
         std::io::stdout(),
         event::DisableBracketedPaste,
@@ -326,6 +358,9 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<
                     on_paste(app, &text);
                     dirty = true;
                 }
+                Event::Mouse(m) => {
+                    dirty = on_mouse(app, m);
+                }
                 Event::Resize(..) => dirty = true,
                 _ => {}
             }
@@ -387,6 +422,84 @@ fn sudo_validate() -> SudoGot {
         true => SudoGot::Yes,
         false => SudoGot::Forgets,
     }
+}
+
+/// How soon a second click at the same place is a double-click's.
+const DOUBLE: Duration = Duration::from_millis(400);
+
+/// A click or the wheel, as the keys that do the same: the wheel moves as
+/// ↑↓ do, in whatever takes keys; a click picks what the last frame drew
+/// there. With a box over the page (help, a menu, the `:` line), only what
+/// it drew counts: a heading, a command or a suggestion is picked and
+/// taken as Enter takes it; anywhere else does nothing. Not while a
+/// question or a filter is open, which only the keys answer. Whether it
+/// changed anything to draw.
+fn on_mouse(app: &mut App, m: MouseEvent) -> bool {
+    use app::Hit;
+    let key = |code| KeyEvent::new(code, KeyModifiers::NONE);
+    match m.kind {
+        MouseEventKind::ScrollDown => on_key(app, key(KeyCode::Down)),
+        MouseEventKind::ScrollUp => on_key(app, key(KeyCode::Up)),
+        MouseEventKind::Down(MouseButton::Left) => {
+            if app.cleaning.is_some() || app.typing {
+                return false;
+            }
+            // Any click puts away a message, as any key does, wherever.
+            let said = app.toast.take().is_some();
+            // A double-click's second click, where the first did more
+            // than pick: on nothing (not on what the first opened).
+            let now = std::time::Instant::now();
+            if let Some((at, x, y)) = app.took
+                && (x, y) == (m.column, m.row)
+                && now.duration_since(at) < DOUBLE
+            {
+                app.took = None;
+                return said;
+            }
+            let over = app.help.is_some() || app.prompt.is_some() || app.command.is_some();
+            let mine = |h: &Hit| {
+                let on_box = matches!(
+                    h,
+                    Hit::Over | Hit::HelpTopic(_) | Hit::MenuItem(_) | Hit::Suggestion(_)
+                );
+                on_box == over || matches!(h, Hit::Message)
+            };
+            let at = ratatui::layout::Position::new(m.column, m.row);
+            let hit = app
+                .hits
+                .iter()
+                .rev()
+                .find(|(r, h)| r.contains(at) && mine(h));
+            let took = match hit.map(|&(_, h)| h) {
+                Some(Hit::HelpTopic(i)) => {
+                    if let Some(help) = &mut app.help {
+                        help.selected = i;
+                    }
+                    on_key(app, key(KeyCode::Enter));
+                    true
+                }
+                Some(Hit::MenuItem(i)) => {
+                    if let Some(menu) = &mut app.command {
+                        menu.selected = i;
+                    }
+                    on_key(app, key(KeyCode::Enter));
+                    true
+                }
+                Some(Hit::Suggestion(i)) => {
+                    if let Some(p) = &mut app.prompt {
+                        (p.pick, p.chosen) = (i, true);
+                    }
+                    on_key(app, key(KeyCode::Enter));
+                    true
+                }
+                Some(Hit::Over) | None => return said,
+                Some(h) => app.click(h),
+            };
+            app.took = took.then_some((now, m.column, m.row));
+        }
+        _ => return false,
+    }
+    true
 }
 
 /// Pasted text is something typed, where something is being typed; anywhere

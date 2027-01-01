@@ -1478,6 +1478,28 @@ every key, and what nix-trek can't see come last.
   help lists every key the page has, also those for other rows ("on a
   root or a generation") and those the bar had no room for. No key may
   work while neither the bar nor help names it.
+- **The mouse does what keys do, nothing of its own.** A click on a
+  page's name goes to it; on a row, or a box of the map, picks it, and
+  on the one picked opens it (Enter); a box whose path isn't a row of
+  the list opens that path's page; the map's label (or the strip that
+  names the picked path) is a click on what it names, not the box it's
+  drawn over; any click puts away a message, and one on it goes no
+  further. A double-click's second click, where the first did more than
+  pick (opened, took, went to a page), falls on nothing: not on what the
+  first revealed (a row of the page it opened, the page under a menu it
+  closed); where the first only picked, the second opens, as on any row.
+  The wheel moves as ↑↓, in whatever has the keys. A box over the page
+  (help, the `c` menu, the `:` line's suggestions) takes a click on what
+  it offers as Enter would (a heading opens, a command or a suggestion
+  is taken) and nothing outside it; home's status lines are rows as any
+  page's. Clicks pass over a question and a filter, which only the keys
+  answer. Only clicks and the wheel are reported, not movement, so the
+  app does nothing while the mouse passes over it; reporting is switched
+  off on every way out (a panic too), or every move would type into the
+  shell. Taking the mouse takes the terminal's own text selection
+  (shift-drag keeps it; Option-drag in iTerm2, Fn-drag in Terminal.app);
+  `y` copies what's picked, which is what selection was mostly for, and
+  is why it's worth it: the map is read by pointing at it.
 - **Only the width cuts the bar**, never a count of keys (a cap of ten
   hid keys even at 320 columns). The widest bar has every key that works
   on the row (a test holds it to that); narrower, copy, build needs and the list key go first, then `m` and

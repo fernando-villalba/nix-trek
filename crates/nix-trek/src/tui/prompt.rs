@@ -749,8 +749,10 @@ impl App {
 }
 
 /// The line in place of the key bar, and its suggestions above it.
-pub fn draw(f: &mut Frame, app: &App, t: &Theme, keys: Rect) {
-    let Some(p) = &app.prompt else { return };
+/// Draws the line and what fits it; gives back where the line and each
+/// suggestion are, to be clicked.
+pub fn draw(f: &mut Frame, app: &App, t: &Theme, keys: Rect) -> Vec<(Rect, super::app::Hit)> {
+    let Some(p) = &app.prompt else { return vec![] };
     let line = Line::from(vec![
         Span::styled(":", t.accent()),
         Span::styled(p.text.clone(), t.heading()),
@@ -759,8 +761,9 @@ pub fn draw(f: &mut Frame, app: &App, t: &Theme, keys: Rect) {
     f.render_widget(Clear, keys);
     f.render_widget(Paragraph::new(line), keys);
     let all = &p.found;
+    let mut hits = vec![(keys, super::app::Hit::Over)];
     if all.is_empty() {
-        return;
+        return hits;
     }
     // Six at a time, moving with the one picked; as wide as all of them,
     // so it doesn't change as it moves.
@@ -814,4 +817,14 @@ pub fn draw(f: &mut Frame, app: &App, t: &Theme, keys: Rect) {
         })
         .collect();
     f.render_widget(Paragraph::new(lines), inner);
+    hits.push((area, super::app::Hit::Over));
+    for i in 0..shown.len() {
+        let at = Rect {
+            y: inner.y + i as u16,
+            height: 1,
+            ..inner
+        };
+        hits.push((at, super::app::Hit::Suggestion(first + i)));
+    }
+    hits
 }

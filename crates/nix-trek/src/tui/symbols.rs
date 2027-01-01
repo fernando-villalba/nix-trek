@@ -2,7 +2,7 @@
 //! "Visual language" says the shape is what a thing is, the colour its
 //! state, so one thing has one colour wherever a page names it.
 
-use super::app::{App, Tab, View};
+use super::app::{self, App, Tab, View};
 use super::theme::Theme;
 use super::*;
 use ratatui::Terminal;
@@ -639,4 +639,34 @@ fn every_cell_is_on_the_themes_background() {
             "{name}: half a block in the terminal's text colour"
         );
     }
+}
+
+/// A click on the map's label ("⌕ firefox", drawn over other boxes)
+/// goes to the path it names, not a box under it: on every page the walk
+/// reaches where one is drawn, and there is one.
+#[test]
+fn a_click_on_the_label_is_on_what_it_names() {
+    let mut labels = 0;
+    walk(|a| {
+        // Small too, where boxes are too small for their names.
+        for (w, h) in [(120, 30), (80, 24), (60, 16)] {
+            let f = frame(a, w, h);
+            let found = f.iter().enumerate().find_map(|(y, row)| {
+                let x = row.iter().position(|c| c.0 == "⌕")?;
+                Some((x as u16, y as u16))
+            });
+            let Some((x, y)) = found else { continue };
+            labels += 1;
+            let at = ratatui::layout::Position::new(x, y);
+            let hit = a
+                .hits
+                .iter()
+                .rev()
+                .find(|(r, _)| r.contains(at))
+                .map(|&(_, h)| h);
+            let named = a.selected_path().map(app::Hit::Path);
+            assert_eq!(hit, named, "{w}x{h} {:?}", a.level().view);
+        }
+    });
+    assert!(labels > 0, "a label somewhere");
 }
