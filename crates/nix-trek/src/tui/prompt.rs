@@ -335,7 +335,6 @@ impl App {
                 crate::tui::theme::names(dir.as_deref())
                     .into_iter()
                     .filter(|n| n.starts_with(rest))
-                    .take(SHOWN)
                     .map(|n| Suggestion {
                         text: format!("{} {n}", v.name),
                         says: crate::tui::theme::made_for(&n, dir.as_deref()).to_string(),
@@ -445,13 +444,50 @@ impl App {
 
     /// The key pressed while the line is open.
     pub fn prompt_key(&mut self, code: ratatui::crossterm::event::KeyCode) {
+        self.prompt_key_only(code);
+        self.preview_theme();
+    }
+
+    /// While `:theme`'s suggestions are open, the app in the theme picked
+    /// among them, so moving through them shows each, as a theme picker
+    /// does: a theme is seen to be judged. Closing the line any way but
+    /// taking one (Esc, or rubbing it out) puts back the theme before.
+    fn preview_theme(&mut self) {
+        // Once one is picked or a name begun: `:theme ` alone doesn't
+        // turn the app into the first suggestion's theme.
+        let picked = self.prompt.as_ref().and_then(|p| {
+            let typed = p.text.strip_prefix("theme ")?;
+            let s = p.found.get(p.pick)?;
+            let name = s.text.strip_prefix("theme ")?.trim();
+            let begun = p.chosen || !typed.trim().is_empty();
+            (begun && !name.is_empty()).then(|| name.to_string())
+        });
+        let dir = crate::settings::themes_dir();
+        let theme = picked.and_then(|n| crate::tui::theme::resolve(&n, dir.as_deref()).ok());
+        match theme {
+            Some(p) => {
+                self.theme_before.get_or_insert(self.theme);
+                self.theme = super::theme::Theme::of(&p, self.theme.color, self.theme.truecolor);
+            }
+            // None picked, or one that can't be read: the theme before.
+            None => {
+                if let Some(before) = self.theme_before.take() {
+                    self.theme = before;
+                }
+            }
+        }
+    }
+
+    fn prompt_key_only(&mut self, code: ratatui::crossterm::event::KeyCode) {
         use ratatui::crossterm::event::KeyCode;
         let Some(p) = &mut self.prompt else { return };
         let n = p.found.len();
         match code {
             KeyCode::Esc => self.prompt = None,
             KeyCode::Enter => {
-                if p.chosen {
+                // A theme shown is the one taken: what's seen, not what's
+                // typed (`:theme gruvbox` shows gruvbox-dark).
+                if p.chosen || self.theme_before.is_some() {
                     self.take_suggestion();
                     // A verb that takes something: still to type it.
                     if self.prompt.as_ref().is_some_and(|p| p.text.ends_with(' ')) {
@@ -497,6 +533,7 @@ impl App {
         p.text.extend(line.chars().filter(|c| !c.is_control()));
         (p.pick, p.chosen) = (0, false);
         self.refresh_prompt();
+        self.preview_theme();
     }
 
     /// The suggestion picked, on the line in place of what was typed.
@@ -644,6 +681,8 @@ impl App {
             Ok(p) => {
                 // The app's own: everything it draws, it draws in this.
                 self.theme = super::theme::Theme::of(&p, self.theme.color, self.theme.truecolor);
+                // Taken: no preview to put back.
+                self.theme_before = None;
                 self.rebuild_rows();
                 let file = crate::settings::config_file()
                     .map_or("the config file".into(), |f| f.display().to_string());
@@ -723,16 +762,17 @@ pub fn draw(f: &mut Frame, app: &App, t: &Theme, keys: Rect) {
     if all.is_empty() {
         return;
     }
-    // Six at a time, moving with the one picked.
+    // Six at a time, moving with the one picked; as wide as all of them,
+    // so it doesn't change as it moves.
     let first = p.pick.saturating_sub(SHOWN - 1);
     let shown: Vec<&Suggestion> = all.iter().skip(first).take(SHOWN).collect();
-    let name_w = shown
+    let name_w = all
         .iter()
         .map(|s| s.shown.width())
         .max()
         .unwrap_or(0)
         .min(40);
-    let says_w = shown.iter().map(|s| s.says.width()).max().unwrap_or(0);
+    let says_w = all.iter().map(|s| s.says.width()).max().unwrap_or(0);
     // A box of its own, as the command menu: over the page, not of it.
     let inner_w = (name_w + 2 + says_w).max(24);
     let w = (inner_w + 4).min(keys.width as usize);
@@ -744,7 +784,12 @@ pub fn draw(f: &mut Frame, app: &App, t: &Theme, keys: Rect) {
         height: h,
     };
     f.render_widget(Clear, area);
-    let b = super::ui::block(t, Line::from(Span::styled(" go to ", t.muted())));
+    let mut b = super::ui::block(t, Line::from(Span::styled(" go to ", t.muted())));
+    // More than fit: where the one picked is, as a list says it.
+    if all.len() > SHOWN {
+        let at = format!(" {}/{} ", p.pick + 1, all.len());
+        b = b.title_bottom(Line::from(Span::styled(at, t.muted())).right_aligned());
+    }
     let inner = b.inner(area);
     f.render_widget(b, area);
     let room = inner.width as usize;

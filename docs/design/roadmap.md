@@ -59,9 +59,8 @@ scheduled. What is built, and why it works the way it does, is in
 - **Search inside sets and for other machines:** libraries inside sets
   (`python3Packages.…`) and packages built for other platforms. A name
   typed as `python3Packages.x` is understood; the sets aren't searched.
-- **More themes:** popular named palettes (Catppuccin, Gruvbox, Nord,
-  Solarized…) as built-in files, once the four have been lived with; a
-  light colour-blind one.
+- **A light colour-blind theme,** as GitHub's Light Colorblind is (the
+  research that chose the built-in palettes put it tenth).
 - **The terminal's own background to match (OSC 11),** so a window's
   padding takes the theme's colour, as Helix does: query first, put back
   exactly that on exit, suspend and panic, skip in tmux. Its pitfalls

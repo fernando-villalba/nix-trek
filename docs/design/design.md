@@ -2421,7 +2421,17 @@ no code: `dark` (on black), `light`, `colorblind` (Okabe-Ito on black,
 with the map's boxes bright and their words dark, so shared and garbage
 differ in lightness as well as hue) and `terminal` (the terminal's own
 16 and its background, so it takes on whatever palette the terminal has,
-and its transparency). The app paints every cell in its theme's
+and its transparency), then nine of the most used palettes (by
+Neovim configs, stars and installs), each with an MIT licence: Catppuccin
+Mocha and Latte, Tokyo Night, Dracula, Gruvbox dark and light, GitHub
+dark and light, Kanagawa. Left out: Rosé Pine (no real green), Nord and
+Solarized (too little contrast), Monokai Pro (its licence), Kanagawa's
+light (green and red one to a red-green colour-blind eye). Their words
+and states are the palettes' own, darkened only where they don't read
+(Latte's yellow, green and orange on its white; Dracula, which has no
+blue, draws current in its purple); the map's boxes are the palettes'
+colours under dark words on dark themes, as vivid as they are, and
+mixed toward the background under dark words on light ones. The app paints every cell in its theme's
 background, as btop does: a theme then looks as it was made in any
 terminal, and one picked for the wrong kind of terminal looks
 surprising, never unreadable (no warning needed). It paints at the end
@@ -2457,6 +2467,11 @@ them. Tests hold every theme to contrast (WCAG: 7 for text, 3 for
 states), keep its states apart (CIE Lab), and the colour-blind one apart
 as red-green colour blindness sees it. `:theme` changes it for the run
 and says the config line to keep it; nix-trek never writes the config.
+Its suggestions show each theme as they're moved through (Esc puts back
+the one before, Enter keeps it), as theme pickers do (Helix's, VS
+Code's): a theme is judged by seeing it, and only there, since showing
+what another verb would open as it's passed over would jump between
+pages.
 A picture (`--dot`) takes the theme, but `terminal`'s has no colours of
 its own to give it, so it is drawn in dark's. In
 256 colours a map box's shades keep their legend's hue, and kept's read

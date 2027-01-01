@@ -1,0 +1,32 @@
+# gruvbox-dark: Gruvbox, warm and retro, on dark.
+# Its colours are Gruvbox's, from github.com/morhetz/gruvbox (MIT); nix-trek's shades
+# (the map's boxes, the selection, what's faded) are mixed from them.
+# (What each colour is for: dark.toml.)
+
+background = "#282828"
+light = "false"
+
+text = "#ebdbb2"
+muted = "#928374"
+border = "#504945"
+accent = "#d3869b"
+on_accent = "#282828"
+select_bg = "#3c3836"
+select_muted = "#bdae93"
+kept = "#b8bb26"
+shared = "#fabd2f"
+garbage = "#fb4934"
+current = "#83a598"
+warn = "#fe8019"
+map_kept = "#8ec07c"
+map_kept_faint = "#79a16b"
+map_shared = "#fabd2f"
+map_shared_faint = "#d09f2d"
+map_garbage = "#fb4934"
+map_garbage_faint = "#d04231"
+ink = "#282828"
+within = "#b07384"
+folded = "#3c3836"
+folded_ink = "#ebdbb2"
+faded_ink = "#bdae93"
+bar_ink = "#ffffff"

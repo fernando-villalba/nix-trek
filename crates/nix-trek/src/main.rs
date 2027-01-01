@@ -94,7 +94,10 @@ OPTIONS
   --flake <folder>  your NixOS config's flake              [NIX_TREK_FLAKE]
                     (installed, config, preview and the app read it)
   --theme <name>    auto: dark or light, as the terminal is [NIX_TREK_THEME]
-                    for dark: dark, colorblind; for light: light;
+                    for dark: dark, colorblind, catppuccin-mocha,
+                    tokyo-night, dracula, gruvbox-dark, github-dark, kanagawa;
+                    for light: light, catppuccin-latte, gruvbox-light,
+                    github-light;
                     terminal: the terminal's own colours and background
                     (or yours: a file in themes/ beside the config file;
                     no colour at all: --color never)

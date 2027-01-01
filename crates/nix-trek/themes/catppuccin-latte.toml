@@ -1,0 +1,32 @@
+# catppuccin-latte: Catppuccin's light flavour.
+# Its colours are Catppuccin Latte's, from github.com/catppuccin/palette (MIT); nix-trek's shades
+# (the map's boxes, the selection, what's faded) are mixed from them.
+# (What each colour is for: dark.toml.)
+
+background = "#eff1f5"
+light = "true"
+
+text = "#4c4f69"
+muted = "#6c6f85"
+border = "#bcc0cc"
+accent = "#8839ef"
+on_accent = "#eff1f5"
+select_bg = "#ccd0da"
+select_muted = "#5c5f77"
+kept = "#358a22"
+shared = "#a86a10"
+garbage = "#d20f39"
+current = "#1e66f5"
+warn = "#c94f08"
+map_kept = "#a0cc9a"
+map_kept_faint = "#c3dcc2"
+map_shared = "#e7c493"
+map_shared_faint = "#ebd8bf"
+map_garbage = "#e18ba0"
+map_garbage_faint = "#e7b8c6"
+ink = "#4c4f69"
+within = "#d2bdf3"
+folded = "#ccd0da"
+folded_ink = "#4c4f69"
+faded_ink = "#6c6f85"
+bar_ink = "#000000"

@@ -29,7 +29,7 @@ On any page:
 | `/` `o` | filter and sort the list |
 | `s` | search your store and nixpkgs |
 | `c` | the Nix commands for what you're looking at |
-| `:` | go to a page by the command line's words: `:why ripgrep`, `:needs firefox`, `:compare 6 7`, `:q`; `:theme light` changes the colours for now, and says the line that keeps them |
+| `:` | go to a page by the command line's words: `:why ripgrep`, `:needs firefox`, `:compare 6 7`, `:q`; `:theme light` changes the colours for now, and says the line that keeps them; `:theme ` then ↑↓ shows each theme as you move (Esc goes back, Enter keeps it) |
 | `?` | explain this page, with your system's numbers |
 
 `j` `k` `g` `G` `h` `l` and `ctrl-d` `ctrl-u` move as in vim and `less`.
@@ -176,6 +176,8 @@ from.
 | `dark` | dark terminals | on black |
 | `colorblind` | dark terminals | colours that stay apart without red or green cones (Okabe and Ito's) |
 | `light` | light terminals | |
+| `catppuccin-mocha`, `tokyo-night`, `dracula`, `gruvbox-dark`, `github-dark`, `kanagawa` | dark terminals | well-loved palettes, in their own colours |
+| `catppuccin-latte`, `gruvbox-light`, `github-light` | light terminals | the same, for light |
 | `terminal` | either | the terminal's own 16 colours and background: its palette, and its transparency. Its greys are the palette's bright black, which some (Solarized) make the background's colour: there, hints and the selection fade out |
 
 The app paints its theme's background, so any theme looks right in any

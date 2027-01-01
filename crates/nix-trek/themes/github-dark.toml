@@ -1,0 +1,32 @@
+# github-dark: GitHub's dark, the highest contrast.
+# Its colours are GitHub's, from github.com/primer/primitives (MIT); nix-trek's shades
+# (the map's boxes, the selection, what's faded) are mixed from them.
+# (What each colour is for: dark.toml.)
+
+background = "#0d1117"
+light = "false"
+
+text = "#e6edf3"
+muted = "#8d96a0"
+border = "#30363d"
+accent = "#bc8cff"
+on_accent = "#0d1117"
+select_bg = "#21262d"
+select_muted = "#b1bac4"
+kept = "#3fb950"
+shared = "#d29922"
+garbage = "#f85149"
+current = "#58a6ff"
+warn = "#db6d28"
+map_kept = "#3fb950"
+map_kept_faint = "#328f41"
+map_shared = "#d29922"
+map_shared_faint = "#a0771f"
+map_garbage = "#f85149"
+map_garbage_faint = "#bd413c"
+ink = "#0d1117"
+within = "#9973d0"
+folded = "#21262d"
+folded_ink = "#e6edf3"
+faded_ink = "#8d96a0"
+bar_ink = "#ffffff"

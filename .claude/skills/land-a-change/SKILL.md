@@ -213,7 +213,9 @@ and build folders (`~/.cache/nix-trek-dev/target-*` and any other
 why. Never `~/.cache/nix-trek` itself, which is the app's (the nixpkgs
 list in it took a download), nor anything you didn't make.
 
-Lead with what changed for them, then what was checked (and what wasn't),
+When it is something for them to try, end with a checklist to try it
+(`- [ ]` items, each with the command or keys to copy and what should
+happen; see design-a-feature, "Show it"). Lead with what changed for them, then what was checked (and what wasn't),
 the commit hashes, and CI's result. If something failed or was skipped,
 say so plainly.
 

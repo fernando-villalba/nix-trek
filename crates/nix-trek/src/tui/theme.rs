@@ -54,11 +54,36 @@ pub struct Theme {
 }
 
 /// The built-in themes, by name: each a file in `themes/`.
-pub const BUILT_IN: [(&str, &str); 4] = [
+/// nix-trek's own first, then well-loved palettes, dark then light.
+pub const BUILT_IN: [(&str, &str); 13] = [
     ("dark", include_str!("../../themes/dark.toml")),
     ("light", include_str!("../../themes/light.toml")),
     ("colorblind", include_str!("../../themes/colorblind.toml")),
     ("terminal", include_str!("../../themes/terminal.toml")),
+    (
+        "catppuccin-mocha",
+        include_str!("../../themes/catppuccin-mocha.toml"),
+    ),
+    ("tokyo-night", include_str!("../../themes/tokyo-night.toml")),
+    ("dracula", include_str!("../../themes/dracula.toml")),
+    (
+        "gruvbox-dark",
+        include_str!("../../themes/gruvbox-dark.toml"),
+    ),
+    ("github-dark", include_str!("../../themes/github-dark.toml")),
+    ("kanagawa", include_str!("../../themes/kanagawa.toml")),
+    (
+        "catppuccin-latte",
+        include_str!("../../themes/catppuccin-latte.toml"),
+    ),
+    (
+        "gruvbox-light",
+        include_str!("../../themes/gruvbox-light.toml"),
+    ),
+    (
+        "github-light",
+        include_str!("../../themes/github-light.toml"),
+    ),
 ];
 
 /// Every colour a theme gives, in its file's words, in `Palette`'s order.
@@ -1063,13 +1088,14 @@ mod tests {
         let err = resolve("nope", Some(&dir));
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(p.unwrap().name, "mine");
-        assert_eq!(
-            names,
-            ["auto", "dark", "light", "colorblind", "terminal", "mine"]
-        );
+        let mut all: Vec<&str> = std::iter::once("auto")
+            .chain(BUILT_IN.map(|(n, _)| n))
+            .collect();
+        all.push("mine");
+        assert_eq!(names, all);
         assert!(
             err.unwrap_err()
-                .contains("one of auto, dark, light, colorblind, terminal, mine")
+                .contains(&format!("one of {}", all.join(", ")))
         );
         // A name of the built-in ones is theirs.
         assert_eq!(resolve("light", None).unwrap().name, "light");

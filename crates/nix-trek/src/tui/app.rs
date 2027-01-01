@@ -623,6 +623,9 @@ pub enum Msg {
 pub struct App {
     pub opts: LoadOptions,
     pub theme: Theme,
+    /// While `:theme`'s suggestions are shown in the one picked, the theme
+    /// before: what Esc puts back.
+    pub theme_before: Option<Theme>,
     pub data: Option<Arc<Loaded>>,
     /// The sharing map for `data`, once worked out (it takes a moment on a
     /// big store, so it follows the first frame).
@@ -816,6 +819,7 @@ impl App {
         App {
             opts,
             theme,
+            theme_before: None,
             data: None,
             history: Vec::new(),
             choices: Vec::new(),

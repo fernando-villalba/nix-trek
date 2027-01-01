@@ -7348,6 +7348,13 @@ fn colon_theme_changes_the_colours_for_now() {
     let mut a = App::new_with(trek_core::fixture::loaded(), Theme::new(true, true));
     a.rebuild_rows();
     let dark = a.theme.text;
+    // Every theme is offered, more than fit: the box says where you are.
+    typed_line(&mut a, "theme ");
+    let all = a.suggestions().len();
+    assert!(all > super::theme::BUILT_IN.len(), "{all}");
+    let drawn = render(&mut a, 100, 30);
+    assert!(drawn.contains(&format!("1/{all}")), "{drawn}");
+    press(&mut a, KeyCode::Esc);
     typed_line(&mut a, "theme li");
     let s = a.suggestions();
     assert_eq!(
@@ -7377,4 +7384,46 @@ fn colon_theme_changes_the_colours_for_now() {
         "{said}"
     );
     assert_eq!(a.theme.text, light, "a wrong name changes nothing");
+}
+
+/// `:theme`'s suggestions show each theme as they're moved through: the
+/// app is drawn in the one picked; Esc puts back the one before, Enter
+/// keeps the one picked; typing shows the first that fits.
+#[test]
+fn colon_theme_shows_each_theme_as_it_is_picked() {
+    let text = |name: &str| {
+        let p = super::theme::Palette::built_in(name).unwrap();
+        Theme::of(&p, true, true).text
+    };
+    let mut a = App::new_with(trek_core::fixture::loaded(), Theme::new(true, true));
+    a.rebuild_rows();
+    let mine = a.theme.text;
+    // `:theme ` alone shows nothing yet.
+    typed_line(&mut a, "theme ");
+    assert_eq!(a.theme.text, mine);
+    // auto, dark, light: down twice is light, drawn so.
+    press(&mut a, KeyCode::Down);
+    press(&mut a, KeyCode::Down);
+    assert_eq!(a.theme.text, text("light"));
+    press(&mut a, KeyCode::Esc);
+    assert_eq!(a.theme.text, mine, "Esc puts back the theme before");
+    assert!(a.theme_before.is_none());
+    // Typed: the first that fits, shown, and what Enter keeps, though
+    // the word typed isn't a theme's whole name.
+    typed_line(&mut a, "theme drac");
+    assert_eq!(a.theme.text, text("dracula"));
+    press(&mut a, KeyCode::Enter);
+    assert!(a.prompt.is_none());
+    assert_eq!(a.theme.text, text("dracula"), "Enter keeps it");
+    assert!(a.theme_before.is_none());
+    let said = a.toast.as_ref().map(|(s, _)| s.clone()).unwrap_or_default();
+    assert!(said.contains("theme = \"dracula\""), "{said}");
+    // Rubbed out to nothing: as Esc, the theme before.
+    typed_line(&mut a, "theme l");
+    assert_eq!(a.theme.text, text("light"));
+    for _ in 0.."theme l".len() + 1 {
+        press(&mut a, KeyCode::Backspace);
+    }
+    assert!(a.prompt.is_none());
+    assert_eq!(a.theme.text, text("dracula"));
 }

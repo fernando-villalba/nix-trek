@@ -1,0 +1,32 @@
+# kanagawa: Kanagawa (wave), muted ink and Hokusai's colours.
+# Its colours are Kanagawa's, from github.com/rebelot/kanagawa.nvim (MIT); nix-trek's shades
+# (the map's boxes, the selection, what's faded) are mixed from them.
+# (What each colour is for: dark.toml.)
+
+background = "#1f1f28"
+light = "false"
+
+text = "#dcd7ba"
+muted = "#727169"
+border = "#363646"
+accent = "#957fb8"
+on_accent = "#1f1f28"
+select_bg = "#2d4f67"
+select_muted = "#c8c093"
+kept = "#98bb6c"
+shared = "#e6c384"
+garbage = "#e46876"
+current = "#7e9cd8"
+warn = "#ffa066"
+map_kept = "#76946a"
+map_kept_faint = "#607659"
+map_shared = "#e6c384"
+map_shared_faint = "#b49a6d"
+map_garbage = "#e46876"
+map_garbage_faint = "#b25562"
+ink = "#1f1f28"
+within = "#7d6b9b"
+folded = "#2d4f67"
+folded_ink = "#dcd7ba"
+faded_ink = "#c8c093"
+bar_ink = "#ffffff"
